@@ -35008,3 +35008,143 @@ export function buildSpaceMagazineRearmAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave RQ (PR 100): Port Intake Drip & Lapsed-Hold Release + Co-op Proceeds Share Rules ──
+
+export interface PortIntakeDripRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortIntakeDripAndHoldReleasePlan {
+  maxClerkRows: number;
+  maxStockAttemptsPerBoot: number;
+  maxDripsPerIcDay: number;
+  maxBankedDripsAtCap: number;
+  maxReleasingInFlight: number;
+  releaseGraceFires: number;
+  releaseWatchFires: number;
+  lapsedHoldReleasedAsVaultOwner: boolean;
+  downtimeAccruesAtMostOneDrip: boolean;
+  rules: PortIntakeDripRuleRow[];
+  status: "port_intake_drip_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkOreDepthCommand: string;
+}
+
+export function buildPortIntakeDripAndHoldReleaseAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortIntakeDripAndHoldReleasePlan {
+  const rules: PortIntakeDripRuleRow[] = [
+    {
+      id: "seeded_origin_stock",
+      label: "Origin-Minted Seed Stock & Durable Stock Receipts",
+      valueText: "Up to 64 clerk rows · 3 mint attempts per boot · Draw supply",
+      detail: "Each port clerk mints authored stock via tacsim_port_stock with a durable StockReceipt replay guard, dissolves lots into the storefront pool, and posts asks as Draw listings when stock stands.",
+    },
+    {
+      id: "ore_intake_drip_cap",
+      label: "Ore Intake Drip Cadence & Single Banked Drip",
+      valueText: "At most 1 drip per IC day · min(cap, unfilled + per_ic_day) · max 1 banked",
+      detail: "Ore intake bids refresh at most once per IC day within house capital; downtime accrues at most one drip, and a bid sitting at cap banks at most one drip spent immediately after a sale into it.",
+    },
+    {
+      id: "lapsed_hold_owner_release",
+      label: "Lapsed Hold-Backed Lot Release as Vault Owner",
+      valueText: "Up to 64 in-flight · 24-fire grace (~2 m) · 240-fire watch (~20 m)",
+      detail: "Expired player hold-backed lot listings are released by the port tick acting strictly as the vault's owner (never by a blanket system market sweep) and notify the holder once after the listing deletes.",
+    },
+  ];
+  return {
+    maxClerkRows: 64,
+    maxStockAttemptsPerBoot: 3,
+    maxDripsPerIcDay: 1,
+    maxBankedDripsAtCap: 1,
+    maxReleasingInFlight: 64,
+    releaseGraceFires: 24,
+    releaseWatchFires: 240,
+    lapsedHoldReleasedAsVaultOwner: true,
+    downtimeAccruesAtMostOneDrip: true,
+    rules,
+    status: "port_intake_drip_ready",
+    statusLabel: "1 Drip/IC Day (Max 1 Banked) · 64 Clerk Rows · Owner-Scoped Hold Release",
+    advisoryNote:
+      "Port clerks seed up to 64 stock rows with durable receipts (3 boot retries), refresh ore intake bids at most 1 drip per IC day to min(cap, unfilled + per_ic_day) with at most 1 banked drip at cap, and release lapsed player hold-backed lots strictly as the vault's owner (24-fire grace, 240-fire watch, 64 in-flight cap).",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkOreDepthCommand: "+market/depth tacsim:metal_ore",
+  };
+}
+
+export interface CoopProceedsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoopProceedsShareRulesPlan {
+  defaultSharePermille: number;
+  kirkwoodHoldSharePermille: number;
+  referenceTiersCount: number;
+  floorRoundsInPilotFavor: boolean;
+  zeroShareAtOrBelowReference: boolean;
+  orgAskOfCharteredHoldRefused: boolean;
+  graduatedEnrollmentFoldsZeroShare: boolean;
+  buyoutPriceFrozenAtEnrollment: boolean;
+  rules: CoopProceedsRuleRow[];
+  status: "coop_proceeds_share_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildCoopProceedsShareRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoopProceedsShareRulesPlan {
+  const rules: CoopProceedsRuleRow[] = [
+    {
+      id: "margin_share_floor",
+      label: "Enrolled Hold Margin Share & Pilot-Favor Floor",
+      valueText: "250 permille default (300 permille under Kirkwood hold) · 0 at/below ref",
+      detail: "Co-op proceeds share is floor(max(0, price - reference) * qty * permille / 1000) in minor units, rounded down in the pilot's favor, with zero payout row whenever sale price is at or below reference.",
+    },
+    {
+      id: "three_tier_reference",
+      label: "Three-Tier Reference Price Resolution Order",
+      valueText: "1. Fixed ore reference_minor · 2. Live referenced ask · 3. Baseline ref fallback",
+      detail: "Contract pricing checks fixed reference_minor first for ores no port asks (no baseline warning), then the live referenced ask price at contract build, and finally the goods table reference_major with a baseline ref memo.",
+    },
+    {
+      id: "charter_pilot_and_graduation",
+      label: "Chartered Pilot Exclusive, Graduation & Frozen Buyout",
+      valueText: "Pilot-only hold sales · Org ask refused · Graduated folds 0 · Buyout frozen",
+      detail: "Only the chartered pilot can sell or list cargo out of an enrolled hold (organization asks from a chartered hold are refused); graduated enrollments fold zero share while buyout remains frozen at buyout_minor.",
+    },
+  ];
+  return {
+    defaultSharePermille: 250,
+    kirkwoodHoldSharePermille: 300,
+    referenceTiersCount: 3,
+    floorRoundsInPilotFavor: true,
+    zeroShareAtOrBelowReference: true,
+    orgAskOfCharteredHoldRefused: true,
+    graduatedEnrollmentFoldsZeroShare: true,
+    buyoutPriceFrozenAtEnrollment: true,
+    rules,
+    status: "coop_proceeds_share_ready",
+    statusLabel: "250‰ Margin Share (300‰ Kirkwood) · Pilot-Favor Floor · 3-Tier Ref · Frozen Buyout",
+    advisoryNote:
+      "Enrolled Co-op hold sales share floor(max(0, price - ref) * qty * permille / 1000) at 250 permille (300 under Kirkwood hold, 0 at or below ref), resolving reference via fixed ore reference_minor -> live ask -> baseline ref fallback. Only the chartered pilot may sell or list chartered cargo, organization asks are refused, graduated charters fold 0 share, and buyout stays frozen at buyout_minor.",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+  };
+}

@@ -26241,6 +26241,59 @@ namespace TacSim.UI
             plan.Rules.Add(new SpaceRearmRuleRow { Id = "hold_first_stores_split", Label = "Ship Hold First, Then Workshop Storefront Split", ValueText = "Draws hold first · shortfall bought at catalog price into escrow", Detail = "Bay rearm draws munitions from the ship's own hold first and purchases only the remaining shortfall from the workshop operator's storefront at catalog price, escrowed alongside per-round labor." });
             return plan;
         }
+
+        // ── Wave RQ (PR 100): Port Intake Drip & Lapsed-Hold Release + Co-op Proceeds Share Rules ──
+
+        public static PortIntakeDripAndHoldReleasePlan BuildPortIntakeDripAndHoldReleaseAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortIntakeDripAndHoldReleasePlan
+            {
+                MaxClerkRows = 64,
+                MaxStockAttemptsPerBoot = 3,
+                MaxDripsPerIcDay = 1,
+                MaxBankedDripsAtCap = 1,
+                MaxReleasingInFlight = 64,
+                ReleaseGraceFires = 24,
+                ReleaseWatchFires = 240,
+                LapsedHoldReleasedAsVaultOwner = true,
+                DowntimeAccruesAtMostOneDrip = true,
+                Status = "port_intake_drip_ready",
+                StatusLabel = "1 Drip/IC Day (Max 1 Banked) · 64 Clerk Rows · Owner-Scoped Hold Release",
+                AdvisoryNote = "Port clerks seed up to 64 stock rows with durable receipts (3 boot retries), refresh ore intake bids at most 1 drip per IC day to min(cap, unfilled + per_ic_day) with at most 1 banked drip at cap, and release lapsed player hold-backed lots strictly as the vault's owner (24-fire grace, 240-fire watch, 64 in-flight cap).",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckOreDepthCommand = "+market/depth tacsim:metal_ore"
+            };
+            plan.Rules.Add(new PortIntakeDripRuleRow { Id = "seeded_origin_stock", Label = "Origin-Minted Seed Stock & Durable Stock Receipts", ValueText = "Up to 64 clerk rows · 3 mint attempts per boot · Draw supply", Detail = "Each port clerk mints authored stock via tacsim_port_stock with a durable StockReceipt replay guard, dissolves lots into the storefront pool, and posts asks as Draw listings when stock stands." });
+            plan.Rules.Add(new PortIntakeDripRuleRow { Id = "ore_intake_drip_cap", Label = "Ore Intake Drip Cadence & Single Banked Drip", ValueText = "At most 1 drip per IC day · min(cap, unfilled + per_ic_day) · max 1 banked", Detail = "Ore intake bids refresh at most once per IC day within house capital; downtime accrues at most one drip, and a bid sitting at cap banks at most one drip spent immediately after a sale into it." });
+            plan.Rules.Add(new PortIntakeDripRuleRow { Id = "lapsed_hold_owner_release", Label = "Lapsed Hold-Backed Lot Release as Vault Owner", ValueText = "Up to 64 in-flight · 24-fire grace (~2 m) · 240-fire watch (~20 m)", Detail = "Expired player hold-backed lot listings are released by the port tick acting strictly as the vault's owner (never by a blanket system market sweep) and notify the holder once after the listing deletes." });
+            return plan;
+        }
+
+        public static CoopProceedsShareRulesPlan BuildCoopProceedsShareRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoopProceedsShareRulesPlan
+            {
+                DefaultSharePermille = 250,
+                KirkwoodHoldSharePermille = 300,
+                ReferenceTiersCount = 3,
+                FloorRoundsInPilotFavor = true,
+                ZeroShareAtOrBelowReference = true,
+                OrgAskOfCharteredHoldRefused = true,
+                GraduatedEnrollmentFoldsZeroShare = true,
+                BuyoutPriceFrozenAtEnrollment = true,
+                Status = "coop_proceeds_share_ready",
+                StatusLabel = "250‰ Margin Share (300‰ Kirkwood) · Pilot-Favor Floor · 3-Tier Ref · Frozen Buyout",
+                AdvisoryNote = "Enrolled Co-op hold sales share floor(max(0, price - ref) * qty * permille / 1000) at 250 permille (300 under Kirkwood hold, 0 at or below ref), resolving reference via fixed ore reference_minor -> live ask -> baseline ref fallback. Only the chartered pilot may sell or list chartered cargo, organization asks are refused, graduated charters fold 0 share, and buyout stays frozen at buyout_minor.",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new CoopProceedsRuleRow { Id = "margin_share_floor", Label = "Enrolled Hold Margin Share & Pilot-Favor Floor", ValueText = "250 permille default (300 permille under Kirkwood hold) · 0 at/below ref", Detail = "Co-op proceeds share is floor(max(0, price - reference) * qty * permille / 1000) in minor units, rounded down in the pilot's favor, with zero payout row whenever sale price is at or below reference." });
+            plan.Rules.Add(new CoopProceedsRuleRow { Id = "three_tier_reference", Label = "Three-Tier Reference Price Resolution Order", ValueText = "1. Fixed ore reference_minor · 2. Live referenced ask · 3. Baseline ref fallback", Detail = "Contract pricing checks fixed reference_minor first for ores no port asks (no baseline warning), then the live referenced ask price at contract build, and finally the goods table reference_major with a baseline ref memo." });
+            plan.Rules.Add(new CoopProceedsRuleRow { Id = "charter_pilot_and_graduation", Label = "Chartered Pilot Exclusive, Graduation & Frozen Buyout", ValueText = "Pilot-only hold sales · Org ask refused · Graduated folds 0 · Buyout frozen", Detail = "Only the chartered pilot can sell or list cargo out of an enrolled hold (organization asks from a chartered hold are refused); graduated enrollments fold zero share while buyout remains frozen at buyout_minor." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32335,5 +32388,60 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PortIntakeDripRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortIntakeDripAndHoldReleasePlan
+    {
+        public int MaxClerkRows = 64;
+        public int MaxStockAttemptsPerBoot = 3;
+        public int MaxDripsPerIcDay = 1;
+        public int MaxBankedDripsAtCap = 1;
+        public int MaxReleasingInFlight = 64;
+        public int ReleaseGraceFires = 24;
+        public int ReleaseWatchFires = 240;
+        public bool LapsedHoldReleasedAsVaultOwner = true;
+        public bool DowntimeAccruesAtMostOneDrip = true;
+        public List<PortIntakeDripRuleRow> Rules { get; } = new List<PortIntakeDripRuleRow>();
+        public string Status = "port_intake_drip_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckOreDepthCommand = "+market/depth tacsim:metal_ore";
+    }
+
+    public sealed class CoopProceedsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoopProceedsShareRulesPlan
+    {
+        public int DefaultSharePermille = 250;
+        public int KirkwoodHoldSharePermille = 300;
+        public int ReferenceTiersCount = 3;
+        public bool FloorRoundsInPilotFavor = true;
+        public bool ZeroShareAtOrBelowReference = true;
+        public bool OrgAskOfCharteredHoldRefused = true;
+        public bool GraduatedEnrollmentFoldsZeroShare = true;
+        public bool BuyoutPriceFrozenAtEnrollment = true;
+        public List<CoopProceedsRuleRow> Rules { get; } = new List<CoopProceedsRuleRow>();
+        public string Status = "coop_proceeds_share_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
     }
 }

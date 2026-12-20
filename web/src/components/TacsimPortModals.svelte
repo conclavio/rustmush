@@ -327,6 +327,8 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
+    buildCoopProceedsShareRulesAdvisor,
+    buildPortIntakeDripAndHoldReleaseAdvisor,
     buildSpaceMagazineRearmAdvisor,
     buildSurfaceMiningCyclesAdvisor,
     buildSurfaceReadingFootingAdvisor,
@@ -3096,6 +3098,12 @@
   );
   const liveSpaceMagazineRearm = $derived(
     buildSpaceMagazineRearmAdvisor(app.tacsim.trade),
+  );
+  const livePortIntakeDripAndHoldRelease = $derived(
+    buildPortIntakeDripAndHoldReleaseAdvisor(app.tacsim.trade),
+  );
+  const liveCoopProceedsShareRules = $derived(
+    buildCoopProceedsShareRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15407,6 +15415,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceMagazineRearm.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Stock Intake Drip &amp; Lapsed-Hold Release Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortIntakeDripAndHoldRelease.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortIntakeDripAndHoldRelease.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortIntakeDripAndHoldRelease.checkOreDepthCommand)}>
+                      Ore Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port stock intake drip and lapsed-hold release rules">
+                  <div class="order-card-head">
+                    <strong>Ore Intake Drip &amp; Hold Release</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortIntakeDripAndHoldRelease.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortIntakeDripAndHoldRelease.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op Trading Margin Share &amp; Reference Fallback Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoopProceedsShareRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopProceedsShareRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopProceedsShareRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="co-op trading margin share and reference fallback rules">
+                  <div class="order-card-head">
+                    <strong>Margin Share &amp; Reference Order</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoopProceedsShareRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopProceedsShareRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
