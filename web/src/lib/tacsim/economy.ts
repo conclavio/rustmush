@@ -33606,3 +33606,147 @@ export function buildEscortContractPresenceAndGraceAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave RG: Port Facility Sale Eligibility Gate + Freeport Prospecting License Grace & Entitlement Rules ──
+
+export interface FacilitySaleRuleRow {
+  id: string;
+  label: string;
+  statusText: string;
+  detail: string;
+}
+
+export interface FacilitySaleEligibilityPlan {
+  sellableFacilityKindCount: number;
+  nonSellableFacilityKindCount: number;
+  requiresIdleNoOpenOrders: boolean;
+  requiresEmptyStores: boolean;
+  requiresZeroRunningDebt: boolean;
+  requiresLocalPortSale: boolean;
+  soldYardStaysPublic: boolean;
+  rules: FacilitySaleRuleRow[];
+  status: "facility_sale_gates_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkWorksQuoteCommand: string;
+}
+
+export function buildFacilitySaleEligibilityAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FacilitySaleEligibilityPlan {
+  const rules: FacilitySaleRuleRow[] = [
+    {
+      id: "sellable_kinds",
+      label: "3 Sellable vs 4 Non-Sellable Facility Kinds",
+      statusText: "Refinery / Works / Yard only",
+      detail: "Only a port's refinery, works, or shipyard may be listed; relay foundries, program workshops, medical rooms, and active vendor storefronts are never for sale.",
+    },
+    {
+      id: "idle_empty_debt_free",
+      label: "Idle, Empty Stores & Zero Upkeep Debt",
+      statusText: "0 orders · 0 stores · 0 debt · local port",
+      detail: "Facility must have every work order and commission closed, completely empty stores vault, and zero unpaid running-cost debt, listed at its own port.",
+    },
+    {
+      id: "digest_lock",
+      label: "State-Digest Quote Protection",
+      statusText: "Re-term or new debt voids quote",
+      detail: "Quotes digest owner, slots, capabilities, cost model, and upkeep debt standing; mutating terms or accruing debt before settlement voids the quote and refunds escrow.",
+    },
+    {
+      id: "buyer_ownership",
+      label: "Buyer Vault Transfer & Public Shipyard Rule",
+      statusText: "Stores vault re-homes · sold yard stays public",
+      detail: "Settlement marks the facility owner-held, re-homes the stores vault and payee to the buyer, preserves the authored cost model, and keeps sold shipyards open to all customers.",
+    },
+  ];
+  return {
+    sellableFacilityKindCount: 3,
+    nonSellableFacilityKindCount: 4,
+    requiresIdleNoOpenOrders: true,
+    requiresEmptyStores: true,
+    requiresZeroRunningDebt: true,
+    requiresLocalPortSale: true,
+    soldYardStaysPublic: true,
+    rules,
+    status: "facility_sale_gates_ready",
+    statusLabel: "Refinery / Works / Yard Only · Idle, Empty & Debt-Free · Sold Yard Stays Public",
+    advisoryNote:
+      "Only a port's refinery, works, or shipyard can be sold (never relay foundries, program workshops, medical rooms, or active vendor storefronts). Listing requires local port presence, zero open orders or layups, empty stores vault, and zero running-cost debt; settlement re-homes the stores vault and payee to the buyer while keeping a sold shipyard open to every customer.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkWorksQuoteCommand: "+works/quote structural_alloys",
+  };
+}
+
+export interface ProspectingLicenseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ProspectingLicenseGracePlan {
+  feeCr: number;
+  termIcDays: number;
+  graceIcDays: number;
+  settleWindowSecs: number;
+  oneLicensePerAccount: boolean;
+  graceStillAuthorizes: boolean;
+  lapseReadPureNoTickWrite: boolean;
+  expiryForfeitsEscrowToRegistry: boolean;
+  unpaidResidueStaysFrozen: boolean;
+  rules: ProspectingLicenseRuleRow[];
+  status: "license_grace_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildProspectingLicenseGraceAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ProspectingLicenseGracePlan {
+  const rules: ProspectingLicenseRuleRow[] = [
+    {
+      id: "term_and_grace",
+      label: "168-Day Term + 28-Day Active Grace Window",
+      valueText: "2,500 cr · 168 IC d + 28 IC d grace",
+      detail: "One Freeport Registry prospecting license per account costs 2,500 cr from anywhere for 168 IC days plus 28 IC days of grace.",
+    },
+    {
+      id: "grace_continuity",
+      label: "Grace Authorizes & Extends From Expiry",
+      valueText: "Authorized during grace · renewal stacks on expiry",
+      detail: "During the 28-day grace window, rig leasing, mining, and claim actions stay authorized and renewing extends continuously from the expiry date; after lapse, a fresh term starts from now.",
+    },
+    {
+      id: "pure_read_gate",
+      label: "Pure-Read Lapse & Frozen Unpaid Residue Guard",
+      valueText: "Account stays open · Frozen until fee activates",
+      detail: "Entitlement accounts open Frozen and activate only after fee contract activation (3,600 s window, forfeit on stall); refused buys leave reusable Frozen residue that is never active without payment.",
+    },
+  ];
+  return {
+    feeCr: 2500,
+    termIcDays: 168,
+    graceIcDays: 28,
+    settleWindowSecs: 3600,
+    oneLicensePerAccount: true,
+    graceStillAuthorizes: true,
+    lapseReadPureNoTickWrite: true,
+    expiryForfeitsEscrowToRegistry: true,
+    unpaidResidueStaysFrozen: true,
+    rules,
+    status: "license_grace_ready",
+    statusLabel: "2,500 cr / 168 d + 28 d Active Grace · Renew Stacks on Expiry · 1/Account",
+    advisoryNote:
+      "Freeport Registry prospecting licenses cost 2,500 cr (1 per account, bought anywhere via public contract with 3,600 s settle window) for 168 IC days plus 28 IC days grace. Grace still authorizes rig leasing, mining, and claim staking/renewal, and renewing during grace extends from expiry rather than now; lapse is read purely against timestamps and unpaid entitlement residue stays Frozen.",
+    checkSurveyCommand: "+survey",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}

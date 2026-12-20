@@ -232,10 +232,12 @@ import {
   buildCrewWagesAndSynodicReachAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
   buildEscortContractPresenceAndGraceAdvisor,
+  buildFacilitySaleEligibilityAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildProspectingLicenseGraceAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildLineTankVariantRefitAdvisor,
@@ -6894,5 +6896,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(escort.checkShipCommand).toBe("+ship");
     expect(escort.checkCrewCommand).toBe("+sortie/crew");
     expect(escort.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave RG: computes facility sale eligibility gates and Freeport prospecting license grace continuity rules", () => {
+    // 1. Port Facility Sale Eligibility Gate
+    const sale = buildFacilitySaleEligibilityAdvisor({});
+    expect(sale.status).toBe("facility_sale_gates_ready");
+    expect(sale.sellableFacilityKindCount).toBe(3);
+    expect(sale.nonSellableFacilityKindCount).toBe(4);
+    expect(sale.requiresIdleNoOpenOrders).toBe(true);
+    expect(sale.requiresEmptyStores).toBe(true);
+    expect(sale.requiresZeroRunningDebt).toBe(true);
+    expect(sale.requiresLocalPortSale).toBe(true);
+    expect(sale.soldYardStaysPublic).toBe(true);
+    expect(sale.rules).toHaveLength(4);
+    expect(sale.checkMarketCommand).toBe("+market");
+    expect(sale.checkVendorsCommand).toBe("+market/vendors");
+    expect(sale.checkWorksQuoteCommand).toBe("+works/quote structural_alloys");
+
+    // 2. Freeport Prospecting License Grace & Entitlement Rules
+    const lic = buildProspectingLicenseGraceAdvisor({});
+    expect(lic.status).toBe("license_grace_ready");
+    expect(lic.feeCr).toBe(2500);
+    expect(lic.termIcDays).toBe(168);
+    expect(lic.graceIcDays).toBe(28);
+    expect(lic.settleWindowSecs).toBe(3600);
+    expect(lic.oneLicensePerAccount).toBe(true);
+    expect(lic.graceStillAuthorizes).toBe(true);
+    expect(lic.lapseReadPureNoTickWrite).toBe(true);
+    expect(lic.expiryForfeitsEscrowToRegistry).toBe(true);
+    expect(lic.unpaidResidueStaysFrozen).toBe(true);
+    expect(lic.rules).toHaveLength(3);
+    expect(lic.checkSurveyCommand).toBe("+survey");
+    expect(lic.checkTvCommand).toBe("+tv");
+    expect(lic.checkGroundChartCommand).toBe("+chart/ground");
   });
 });
