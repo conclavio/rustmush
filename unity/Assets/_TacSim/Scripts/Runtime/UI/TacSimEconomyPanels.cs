@@ -1896,6 +1896,15 @@ namespace TacSim.UI
         private Button _mndSchPlansBtn;
         public UngovernedMindSealRulesPlan LatestUngovernedMindSealRules { get; private set; }
         public MindParameterSchemaRulesPlan LatestMindParameterSchemaRules { get; private set; }
+        // Wave TV (PR 157): Target Condition Scan Bands & Zero-Leak Reading + Core Class Live Hardware Hierarchy
+        private Button _cndScnPlansBtn;
+        private Button _cndScnTvBtn;
+        private Button _cndScnMindsBtn;
+        private Button _corClsCoreBtn;
+        private Button _corClsMindsBtn;
+        private Button _corClsBayBtn;
+        public TargetConditionScanRulesPlan LatestTargetConditionScanRules { get; private set; }
+        public CoreClassHierarchyRulesPlan LatestCoreClassHierarchyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3904,6 +3913,12 @@ namespace TacSim.UI
                 "mnd_sch_minds" => _mndSchMindsBtn,
                 "mnd_sch_core" => _mndSchCoreBtn,
                 "mnd_sch_plans" => _mndSchPlansBtn,
+                "cnd_scn_plans" => _cndScnPlansBtn,
+                "cnd_scn_tv" => _cndScnTvBtn,
+                "cnd_scn_minds" => _cndScnMindsBtn,
+                "cor_cls_core" => _corClsCoreBtn,
+                "cor_cls_minds" => _corClsMindsBtn,
+                "cor_cls_bay" => _corClsBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6327,6 +6342,14 @@ namespace TacSim.UI
             _mndSchMindsBtn = null;
             _mndSchCoreBtn = null;
             _mndSchPlansBtn = null;
+            LatestTargetConditionScanRules = null;
+            LatestCoreClassHierarchyRules = null;
+            _cndScnPlansBtn = null;
+            _cndScnTvBtn = null;
+            _cndScnMindsBtn = null;
+            _corClsCoreBtn = null;
+            _corClsMindsBtn = null;
+            _corClsBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12277,6 +12300,14 @@ namespace TacSim.UI
             _mndSchMindsBtn = null;
             _mndSchCoreBtn = null;
             _mndSchPlansBtn = null;
+            LatestTargetConditionScanRules = null;
+            LatestCoreClassHierarchyRules = null;
+            _cndScnPlansBtn = null;
+            _cndScnTvBtn = null;
+            _cndScnMindsBtn = null;
+            _corClsCoreBtn = null;
+            _corClsMindsBtn = null;
+            _corClsBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18770,6 +18801,36 @@ namespace TacSim.UI
                 SetRect(_mndSchCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndSchPlansBtn = CreateButton(schcTu.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(schPlansCmdTu));
                 SetRect(_mndSchPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTargetConditionScanRules = TacSimEconomyParsers.BuildTargetConditionScanRulesAdvisor(tradeForIndustry);
+                var scnTv = LatestTargetConditionScanRules;
+                var scncTv = CreateCardRow(_industryOrderCardsRoot, "TargetConditionScanCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var scnlTv = CreateText(scncTv.transform, $"[TARGET SCAN: {scnTv.StatusLabel}] {scnTv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scnlTv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scnPlansCmdTv = scnTv.CheckSortiePlansCommand;
+                string scnTvCmdTv = scnTv.CheckTvCommand;
+                string scnMindsCmdTv = scnTv.CheckMindsCommand;
+                _cndScnPlansBtn = CreateButton(scncTv.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scnPlansCmdTv));
+                SetRect(_cndScnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cndScnTvBtn = CreateButton(scncTv.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scnTvCmdTv));
+                SetRect(_cndScnTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cndScnMindsBtn = CreateButton(scncTv.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scnMindsCmdTv));
+                SetRect(_cndScnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoreClassHierarchyRules = TacSimEconomyParsers.BuildCoreClassHierarchyRulesAdvisor(tradeForIndustry);
+                var corTv = LatestCoreClassHierarchyRules;
+                var corcTv = CreateCardRow(_industryOrderCardsRoot, "CoreClassHierarchyCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var corlTv = CreateText(corcTv.transform, $"[CORE CLASS: {corTv.StatusLabel}] {corTv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(corlTv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string corCoreCmdTv = corTv.CheckCoreCommand;
+                string corMindsCmdTv = corTv.CheckMindsCommand;
+                string corBayCmdTv = corTv.CheckBayCommand;
+                _corClsCoreBtn = CreateButton(corcTv.transform, "CORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(corCoreCmdTv));
+                SetRect(_corClsCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _corClsMindsBtn = CreateButton(corcTv.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corMindsCmdTv));
+                SetRect(_corClsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _corClsBayBtn = CreateButton(corcTv.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corBayCmdTv));
+                SetRect(_corClsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

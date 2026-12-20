@@ -42376,3 +42376,127 @@ export function buildMindParameterSchemaRulesAdvisor(
     checkSortiePlansCommand: "+sortie/plans",
   };
 }
+
+export interface TargetConditionScanRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TargetConditionScanRulesPlan {
+  maxScannedSections: number;
+  conditionBandsCount: number;
+  conditionTiersCount: number;
+  readingBytesSize: number;
+  requiresClassifiedContactAndGoesStale: boolean;
+  rules: TargetConditionScanRuleRow[];
+  status: "target_condition_scan_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildTargetConditionScanRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TargetConditionScanRulesPlan {
+  const rules: TargetConditionScanRuleRow[] = [
+    {
+      id: "sixteen_section_two_bit_packing_and_thirteen_byte_zero_leak_reading",
+      label: "16-Section 2-Bit Band Packing & 13-Byte Zero-Leak Contact Reading",
+      valueText: "MAX_SCANNED_SECTIONS = 16 · 2 bits/section in u32 · 13 B/contact · zero exact armor numbers stored",
+      detail: "Scanning another unit packs at most 16 sections at 2 bits each into a 13-byte Reading storing only coarse optical bands—never exact armor or internal hit-point figures—so no downstream surface can leak enemy gauges.",
+    },
+    {
+      id: "four_section_bands_and_four_whole_hull_tiers",
+      label: "4 Section Bands (green/yellow/red/destroyed) & 4 Hull Tiers (intact/damaged/crippled/wreck)",
+      valueText: "Bands: g/y/r/d · Tiers: intact (all green) · damaged (yellow) · crippled (red/non-fatal gone) · wreck (fatal gone)",
+      detail: "Sections map onto 4 bands (green, yellow, red, destroyed) from configurable permille floors, summarized into 4 whole-hull tiers where wreck triggers specifically when a chassis-fatal section reads destroyed.",
+    },
+    {
+      id: "classified_contact_gate_and_scan_staleness_clock",
+      label: "Classified-Only Optical Scan & Timestamped Staleness Until Rescan",
+      valueText: "Unclassified return yields no tier · stamped at arena scan time · goes stale until next scan",
+      detail: "A condition reading is taken only while the target contact is classified (never on an unclassified return) and retains its arena timestamp, going stale as combat continues until the crew runs another scan.",
+    },
+  ];
+  return {
+    maxScannedSections: 16,
+    conditionBandsCount: 4,
+    conditionTiersCount: 4,
+    readingBytesSize: 13,
+    requiresClassifiedContactAndGoesStale: true,
+    rules,
+    status: "target_condition_scan_rules_ready",
+    statusLabel: "16 Sections · 4 Bands (g/y/r/d) · 4 Hull Tiers · 13 B Zero-Leak · Classified Scan Only",
+    advisoryNote:
+      "Target condition scans pack up to 16 sections at 2 bits each into a 13-byte zero-leak reading across 4 section bands (green, yellow, red, destroyed) and 4 hull tiers (intact, damaged, crippled, wreck), taken only on classified contacts and aging stale until rescanned.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface CoreClassHierarchyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoreClassHierarchyRulesPlan {
+  coreClassesCount: number;
+  maxConditionSlots: number;
+  readLiveOffUnitNeverCopiedAtCheckout: boolean;
+  effectiveMindClassIsMinOfRatedAndCore: boolean;
+  noCoreOfAnyClassIssuesDetachmentOrders: boolean;
+  rules: CoreClassHierarchyRuleRow[];
+  status: "core_class_hierarchy_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildCoreClassHierarchyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoreClassHierarchyRulesPlan {
+  const rules: CoreClassHierarchyRuleRow[] = [
+    {
+      id: "four_compact_core_classes_and_six_condition_slot_ceiling",
+      label: "4 Compact Core Classes (0 / I / II / III) & 6-Slot Condition Ceiling",
+      valueText: "0 (ROM) · I (Doctrine) · II (Line) · III (Command) · MAX_CONDITION_SLOTS = 6 for pilot & mind",
+      detail: "Every hull hardware profile falls into 4 Compact core classes (0 = drive ROM only, I = doctrine, II = line, III = command), governing think cadence, op ceiling, contact/odds rows, memory keys, trace budget, and up to 6 hull condition slots shared by pilot and mind.",
+    },
+    {
+      id: "live_core_cell_read_and_immediate_mid_match_degradation",
+      label: "Live Hardware Cell Read (Never Copied) & Mid-Match Class Step-Down",
+      valueText: "Reads tacsim.core + core_class cell live every call · hits step III -> II -> I -> 0 immediately",
+      detail: "Core capability and class are read live from the unit's current core_class cell rather than copied at checkout, so a battle hit that degrades the core immediately steps its class down (III -> II -> I -> 0) and a missing or revoked core reads class 0 ROM.",
+    },
+    {
+      id: "min_rated_core_mind_class_and_no_core_detachment_orders",
+      label: "Effective Mind Class = min(rated, core) & Zero Command Authority on Any Core",
+      valueText: "mind_class = min(rated, core) · Standard Doctrine rated I · even Class III never issues orders",
+      detail: "A running mind thinks at the lesser of its rated class and the fitted core's live class (Standard Doctrine runs at class I on any I+ core), and no compute core of any class—including a Class III command core—can issue detachment orders.",
+    },
+  ];
+  return {
+    coreClassesCount: 4,
+    maxConditionSlots: 6,
+    readLiveOffUnitNeverCopiedAtCheckout: true,
+    effectiveMindClassIsMinOfRatedAndCore: true,
+    noCoreOfAnyClassIssuesDetachmentOrders: true,
+    rules,
+    status: "core_class_hierarchy_rules_ready",
+    statusLabel: "4 Core Classes (0/I/II/III) · Max 6 Slots · Live Cell Read · min(rated, core) · Zero Order Power",
+    advisoryNote:
+      "Compact compute cores span 4 classes (0 ROM, I doctrine, II line, III command; up to 6 shared condition slots) read live from the unit's core_class cell so battle hits degrade class immediately, running minds at min(rated, core) with zero detachment-order authority on any core.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkBayCommand: "+bay ship",
+  };
+}
