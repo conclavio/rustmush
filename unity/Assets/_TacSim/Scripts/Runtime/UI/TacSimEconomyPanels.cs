@@ -813,6 +813,17 @@ namespace TacSim.UI
         private Button _baleCraftPartsBtn;
         public PersonalOrderBookAdvisorPlan LatestPersonalOrderBook { get; private set; }
         public FieldRepairBalePlan LatestFieldRepairBale { get; private set; }
+        // Wave PE: Mind License Economics & Active Contract / Escort Risk Advisor
+        private Button _mindEconHoldingsBtn;
+        private Button _mindEconBrowseBtn;
+        private Button _mindEconPriorityBtn;
+        private Button _contractPortHaulsBtn;
+        private Button _contractPortEscortsBtn;
+        private Button _contractPortFindEscortBtn;
+        private Button _contractPortPriorityBtn;
+        private Button _contractPortCorridorRulesBtn;
+        public MindLicenseEconomicsPlan LatestMindLicenseEconomics { get; private set; }
+        public ActiveContractPortfolioPlan LatestActiveContractPortfolio { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2101,6 +2112,14 @@ namespace TacSim.UI
                 "bale_quote_parts" => _baleQuotePartsBtn,
                 "bale_craft_alloys" => _baleCraftAlloysBtn,
                 "bale_craft_parts" => _baleCraftPartsBtn,
+                "mind_econ_holdings" => _mindEconHoldingsBtn,
+                "mind_econ_browse" => _mindEconBrowseBtn,
+                "mind_econ_priority" => _mindEconPriorityBtn,
+                "contract_port_hauls" => _contractPortHaulsBtn,
+                "contract_port_escorts" => _contractPortEscortsBtn,
+                "contract_port_find_escort" => _contractPortFindEscortBtn,
+                "contract_port_priority" => _contractPortPriorityBtn,
+                "contract_port_rules" => _contractPortCorridorRulesBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3562,6 +3581,16 @@ namespace TacSim.UI
             _baleQuotePartsBtn = null;
             _baleCraftAlloysBtn = null;
             _baleCraftPartsBtn = null;
+            LatestMindLicenseEconomics = null;
+            LatestActiveContractPortfolio = null;
+            _mindEconHoldingsBtn = null;
+            _mindEconBrowseBtn = null;
+            _mindEconPriorityBtn = null;
+            _contractPortHaulsBtn = null;
+            _contractPortEscortsBtn = null;
+            _contractPortFindEscortBtn = null;
+            _contractPortPriorityBtn = null;
+            _contractPortCorridorRulesBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8598,6 +8627,14 @@ namespace TacSim.UI
             _baleQuotePartsBtn = null;
             _baleCraftAlloysBtn = null;
             _baleCraftPartsBtn = null;
+            _mindEconHoldingsBtn = null;
+            _mindEconBrowseBtn = null;
+            _mindEconPriorityBtn = null;
+            _contractPortHaulsBtn = null;
+            _contractPortEscortsBtn = null;
+            _contractPortFindEscortBtn = null;
+            _contractPortPriorityBtn = null;
+            _contractPortCorridorRulesBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11158,6 +11195,61 @@ namespace TacSim.UI
                     string qpCmd = frb.QuotePartsCommand;
                     _baleQuotePartsBtn = CreateButton(frbc.transform, $"PART +{frb.MissingPartsTonnes}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(qpCmd));
                     SetRect(_baleQuotePartsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PE: Mind License Economics & Active Contract / Escort Risk Advisor
+                LatestMindLicenseEconomics = TacSimEconomyParsers.BuildMindLicenseEconomicsAdvisor(mindMktDesk, tradeForIndustry, wrkDesk);
+                var mle = LatestMindLicenseEconomics;
+                var mlec = CreateCardRow(_industryOrderCardsRoot, "MindLicenseEconCard", mle.Status == "healthy" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.16f, 0.96f), 40f);
+                var mlel = CreateText(mlec.transform, $"[MIND ECON: {mle.StatusLabel}] Held {mle.HoldingsCount} · Escrows {mle.WaitingEscrowCount} · Offers {mle.PrivateOfferCount}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mlel.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-326f, -2f));
+                string mHldCmd = mle.RefreshHoldingsCommand;
+                string mBrwCmd = mle.BrowseMarketCommand;
+                _mindEconHoldingsBtn = CreateButton(mlec.transform, "HOLDINGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mHldCmd));
+                SetRect(_mindEconHoldingsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-320f, 4f), new Vector2(-240f, -4f));
+                _mindEconBrowseBtn = CreateButton(mlec.transform, "MARKET", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mBrwCmd));
+                SetRect(_mindEconBrowseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-234f, 4f), new Vector2(-162f, -4f));
+                if (!string.IsNullOrEmpty(mle.PriorityActionCommand))
+                {
+                    string mpCmd = mle.PriorityActionCommand;
+                    string mpLbl = mle.PriorityActionLabel;
+                    _mindEconPriorityBtn = mle.PriorityRequiresConfirm
+                        ? CreateConfirmButton(mlec.transform, "mind_econ_prio", mpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                            () => NotifyIndustryConfirm(mpCmd),
+                            () => _emitCommand?.Invoke(mpCmd))
+                        : CreateButton(mlec.transform, mpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(mpCmd));
+                    SetRect(_mindEconPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-156f, 4f), new Vector2(-6f, -4f));
+                }
+
+                var cachedContracts = (_lastJobsEchoLines != null && _lastJobsEchoLines.Count > 0)
+                    ? TacSimEconomyParsers.ParseActiveContractsLines(_lastJobsEchoLines)
+                    : new List<ParsedActiveContractCard>();
+                LatestActiveContractPortfolio = TacSimEconomyParsers.BuildActiveContractPortfolioAdvisor(cachedContracts, corridorDesk);
+                var acp = LatestActiveContractPortfolio;
+                var acpc = CreateCardRow(_industryOrderCardsRoot, "ActiveContractPortfolioCard", acp.UnescortedHaulRisk ? new Color(0.36f, 0.16f, 0.14f, 0.96f) : new Color(0.10f, 0.22f, 0.28f, 0.96f), 40f);
+                var acpl = CreateText(acpc.transform, $"[CONTRACTS: {acp.StatusLabel}] H:{acp.HaulCount} E:{acp.EscortCount} S:{acp.SurveyCount} R:{acp.RetrievalCount}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(acpl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-380f, -2f));
+                string chCmd = acp.RefreshHaulsCommand;
+                string ceCmd = acp.RefreshEscortsCommand;
+                string cfeCmd = acp.FindEscortsCommand;
+                _contractPortHaulsBtn = CreateButton(acpc.transform, "HAULS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chCmd));
+                SetRect(_contractPortHaulsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-374f, 4f), new Vector2(-316f, -4f));
+                _contractPortEscortsBtn = CreateButton(acpc.transform, "ESCORTS", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ceCmd));
+                SetRect(_contractPortEscortsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-240f, -4f));
+                _contractPortFindEscortBtn = CreateButton(acpc.transform, "HIRE ESC", new Color(0.38f, 0.26f, 0.14f), () => _emitCommand?.Invoke(cfeCmd));
+                SetRect(_contractPortFindEscortBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-234f, 4f), new Vector2(-156f, -4f));
+                if (!string.IsNullOrEmpty(acp.InspectCorridorRulesCommand))
+                {
+                    string crCmd = acp.InspectCorridorRulesCommand;
+                    _contractPortCorridorRulesBtn = CreateButton(acpc.transform, "RULES", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(crCmd));
+                    SetRect(_contractPortCorridorRulesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-150f, 4f), new Vector2(-84f, -4f));
+                }
+                if (!string.IsNullOrEmpty(acp.PriorityContractCommand))
+                {
+                    string cpCmd = acp.PriorityContractCommand;
+                    string cpLbl = !string.IsNullOrEmpty(acp.PriorityContractLabel) ? acp.PriorityContractLabel : "ACT";
+                    _contractPortPriorityBtn = CreateButton(acpc.transform, cpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(cpCmd));
+                    SetRect(_contractPortPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
