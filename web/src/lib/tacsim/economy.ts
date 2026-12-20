@@ -35548,3 +35548,129 @@ export function buildSurfaceDrivePlannerRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave RU (PR 104): Detachment Launch Preflight & Carrier Clearance + Contracted Crew Sortie Seating Rules ──
+
+export interface DetachmentPreflightRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DetachmentPreflightRulesPlan {
+  requiredPreLaunchChecksCount: number;
+  observationsOnlyNoCachedPermit: boolean;
+  requiresOrganizerAboardCarrier: boolean;
+  departureClearanceBlocksSurfaceLaunch: boolean;
+  requiresLiveUnitAndPersonReservations: boolean;
+  rules: DetachmentPreflightRuleRow[];
+  status: "detachment_preflight_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildDetachmentPreflightRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DetachmentPreflightRulesPlan {
+  const rules: DetachmentPreflightRuleRow[] = [
+    {
+      id: "fresh_non_cached_preflight",
+      label: "Fresh Private Observations Only — Zero Cached Launch Permit",
+      valueText: "4 live checks · moves nothing · launch re-verifies every fact",
+      detail: "Detachment preflight reads fresh private state of the accepted activation revision without granting a cached launch permit; actual launch rechecks station leases, reservations, crew authority, and any selected mind live.",
+    },
+    {
+      id: "carrier_berth_and_departure_gate",
+      label: "Organizer Aboard Bay Carrier & No Filed Departure Clearance",
+      valueText: "Must board carrier · settled field berth · departure clearance blocks launch",
+      detail: "The organizer must stand physically aboard the selected bay-equipped carrier settled at a field site; any filed or unreadable carrier departure clearance blocks surface sortie launch.",
+    },
+    {
+      id: "reservations_and_deploy_authority",
+      label: "Intact Unit/Person Reservations & Live Deploy Capability",
+      valueText: "All roster entities reserved · units aboard carrier · Deploy allowed now",
+      detail: "Every accepted unit and operator reservation must remain intact, each assigned unit must sit physically aboard the carrier, and live unit authority must allow Deploy for that hull.",
+    },
+  ];
+  return {
+    requiredPreLaunchChecksCount: 4,
+    observationsOnlyNoCachedPermit: true,
+    requiresOrganizerAboardCarrier: true,
+    departureClearanceBlocksSurfaceLaunch: true,
+    requiresLiveUnitAndPersonReservations: true,
+    rules,
+    status: "detachment_preflight_ready",
+    statusLabel: "4 Live Preflight Checks · No Cached Permit · Carrier Berth & Clearance Gate",
+    advisoryNote:
+      "Detachment launch preflight inspects 4 live facts (intact unit/operator reservations, settled carrier field berth with no filed departure clearance, units aboard carrier with Deploy authority, and live crew/mind readiness) while the organizer is aboard. It moves nothing and grants zero cached permit—actual launch re-verifies every condition.",
+    checkPlansCommand: "+sortie/plans",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface SortieSeatingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SortieSeatingAndConsoleRulesPlan {
+  combatDutyRequiredForFireConsole: boolean;
+  refusesCrossUnitOrphanedBillets: boolean;
+  playersTakeOwnStations: boolean;
+  requiresExactlyOneHelmConsoleInBay: boolean;
+  openFlightBlocksLeavingOrReseating: boolean;
+  rules: SortieSeatingRuleRow[];
+  status: "sortie_seating_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSortieSeatingAndConsoleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SortieSeatingAndConsoleRulesPlan {
+  const rules: SortieSeatingRuleRow[] = [
+    {
+      id: "armed_console_combat_duty_gate",
+      label: "Combat-Duty Gate on Consoles Carrying a Fire Channel",
+      valueText: "Mining/recovery rosters cannot seat hired crew at armed consoles",
+      detail: "Any rig console carrying the fire channel requires both a crew contract covering combat and an activation roster activated for combat duty—non-combat sorties must seat hired crew in unarmed rigs.",
+    },
+    {
+      id: "no_orphaned_helm_billets",
+      label: "Single-Billet Guard Against Cross-Unit Orphaned Leases",
+      valueText: "Refuses crew seated or inside another unit · players take own seats",
+      detail: "Contracted crew seating refuses moving a crew member who still holds a station billet on another host or stands physically inside another unit, and player-controller slots always take their own stations directly.",
+    },
+    {
+      id: "bay_console_and_open_flight_gate",
+      label: "Vehicle-Bay Placement, Single Helm Console & Open-Flight Lock",
+      valueText: "Unquarantined in carrier bay · 1 physical helm console · no open flight",
+      detail: "Boarding requires the unit to sit unquarantined in the carrier's actual vehicle bay with exactly one authored physical helm console and no open flight; leaving also blocks until an open flight returns or cancels.",
+    },
+  ];
+  return {
+    combatDutyRequiredForFireConsole: true,
+    refusesCrossUnitOrphanedBillets: true,
+    playersTakeOwnStations: true,
+    requiresExactlyOneHelmConsoleInBay: true,
+    openFlightBlocksLeavingOrReseating: true,
+    rules,
+    status: "sortie_seating_rules_ready",
+    statusLabel: "Combat Duty for Fire Consoles · No Cross-Unit Billets · 1 Bay Helm Console",
+    advisoryNote:
+      "Contracted crew seating requires Deploy + OperateCrew authority, exact contract digest match, an unquarantined unit in the carrier's vehicle bay with 1 physical helm console, and no open flight. Armed fire-channel consoles require combat activation duty (even if the contract allows combat), players take their own seats, and re-seating across units without releasing prior billets is refused.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

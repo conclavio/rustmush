@@ -1419,6 +1419,15 @@ namespace TacSim.UI
         private Button _rigDriveShipBtn;
         public SurfaceFillPlanBoundsPlan LatestSurfaceFillPlanBounds { get; private set; }
         public SurfaceDrivePlannerRulesPlan LatestSurfaceDrivePlannerRules { get; private set; }
+        // Wave RU (PR 104): Detachment Launch Preflight & Carrier Clearance + Contracted Crew Sortie Seating Rules
+        private Button _sortiePreflightPlansBtn;
+        private Button _sortiePreflightCrewBtn;
+        private Button _sortiePreflightShipBtn;
+        private Button _sortieSeatCrewBtn;
+        private Button _sortieSeatPlansBtn;
+        private Button _sortieSeatTvBtn;
+        public DetachmentPreflightRulesPlan LatestDetachmentPreflightRules { get; private set; }
+        public SortieSeatingAndConsoleRulesPlan LatestSortieSeatingAndConsoleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3109,6 +3118,12 @@ namespace TacSim.UI
                 "rig_drive_tv" => _rigDriveTvBtn,
                 "rig_drive_chart" => _rigDriveChartBtn,
                 "rig_drive_ship" => _rigDriveShipBtn,
+                "sortie_preflight_plans" => _sortiePreflightPlansBtn,
+                "sortie_preflight_crew" => _sortiePreflightCrewBtn,
+                "sortie_preflight_ship" => _sortiePreflightShipBtn,
+                "sortie_seat_crew" => _sortieSeatCrewBtn,
+                "sortie_seat_plans" => _sortieSeatPlansBtn,
+                "sortie_seat_tv" => _sortieSeatTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5108,6 +5123,14 @@ namespace TacSim.UI
             _rigDriveTvBtn = null;
             _rigDriveChartBtn = null;
             _rigDriveShipBtn = null;
+            LatestDetachmentPreflightRules = null;
+            LatestSortieSeatingAndConsoleRules = null;
+            _sortiePreflightPlansBtn = null;
+            _sortiePreflightCrewBtn = null;
+            _sortiePreflightShipBtn = null;
+            _sortieSeatCrewBtn = null;
+            _sortieSeatPlansBtn = null;
+            _sortieSeatTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10634,6 +10657,14 @@ namespace TacSim.UI
             _rigDriveTvBtn = null;
             _rigDriveChartBtn = null;
             _rigDriveShipBtn = null;
+            LatestDetachmentPreflightRules = null;
+            LatestSortieSeatingAndConsoleRules = null;
+            _sortiePreflightPlansBtn = null;
+            _sortiePreflightCrewBtn = null;
+            _sortiePreflightShipBtn = null;
+            _sortieSeatCrewBtn = null;
+            _sortieSeatPlansBtn = null;
+            _sortieSeatTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15487,6 +15518,37 @@ namespace TacSim.UI
                 SetRect(_rigDriveChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigDriveShipBtn = CreateButton(sdpcRt.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdpShipCmdRt));
                 SetRect(_rigDriveShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RU (PR 104): Detachment Launch Preflight & Carrier Clearance + Contracted Crew Sortie Seating Rules
+                LatestDetachmentPreflightRules = TacSimEconomyParsers.BuildDetachmentPreflightRulesAdvisor(tradeForIndustry);
+                var dprRu = LatestDetachmentPreflightRules;
+                var dprcRu = CreateCardRow(_industryOrderCardsRoot, "DetachmentPreflightCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var dprlRu = CreateText(dprcRu.transform, $"[SORTIE PREFLIGHT: {dprRu.StatusLabel}] {dprRu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dprlRu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dprPlansCmdRu = dprRu.CheckPlansCommand;
+                string dprCrewCmdRu = dprRu.CheckCrewCommand;
+                string dprShipCmdRu = dprRu.CheckShipCommand;
+                _sortiePreflightPlansBtn = CreateButton(dprcRu.transform, "SORTIE PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dprPlansCmdRu));
+                SetRect(_sortiePreflightPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sortiePreflightCrewBtn = CreateButton(dprcRu.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dprCrewCmdRu));
+                SetRect(_sortiePreflightCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sortiePreflightShipBtn = CreateButton(dprcRu.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dprShipCmdRu));
+                SetRect(_sortiePreflightShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSortieSeatingAndConsoleRules = TacSimEconomyParsers.BuildSortieSeatingAndConsoleRulesAdvisor(tradeForIndustry);
+                var ssrRu = LatestSortieSeatingAndConsoleRules;
+                var ssrcRu = CreateCardRow(_industryOrderCardsRoot, "SortieSeatingConsoleCard", new Color(0.26f, 0.16f, 0.18f, 0.96f), 40f);
+                var ssrlRu = CreateText(ssrcRu.transform, $"[CREW SEATING: {ssrRu.StatusLabel}] {ssrRu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ssrlRu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ssrCrewCmdRu = ssrRu.CheckCrewCommand;
+                string ssrPlansCmdRu = ssrRu.CheckPlansCommand;
+                string ssrTvCmdRu = ssrRu.CheckTvCommand;
+                _sortieSeatCrewBtn = CreateButton(ssrcRu.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ssrCrewCmdRu));
+                SetRect(_sortieSeatCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sortieSeatPlansBtn = CreateButton(ssrcRu.transform, "SORTIE PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ssrPlansCmdRu));
+                SetRect(_sortieSeatPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sortieSeatTvBtn = CreateButton(ssrcRu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ssrTvCmdRu));
+                SetRect(_sortieSeatTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

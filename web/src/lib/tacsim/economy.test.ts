@@ -254,10 +254,12 @@ import {
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildBulletinCostBasisAndJobsAdvisor,
   buildCoopProceedsShareRulesAdvisor,
+  buildDetachmentPreflightRulesAdvisor,
   buildHaulerHouseDispatchRulesAdvisor,
   buildNpcConsumptionAndExportFaucetAdvisor,
   buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
+  buildSortieSeatingAndConsoleRulesAdvisor,
   buildSpaceMagazineRearmAdvisor,
   buildSurfaceDrivePlannerRulesAdvisor,
   buildSurfaceFillPlanBoundsAdvisor,
@@ -7400,5 +7402,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drv.checkTvCommand).toBe("+tv");
     expect(drv.checkGroundChartCommand).toBe("+chart/ground");
     expect(drv.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave RU: computes detachment launch preflight and contracted crew sortie seating rules", () => {
+    // 1. Detachment Launch Preflight & Carrier Clearance Guards
+    const pre = buildDetachmentPreflightRulesAdvisor({});
+    expect(pre.status).toBe("detachment_preflight_ready");
+    expect(pre.requiredPreLaunchChecksCount).toBe(4);
+    expect(pre.observationsOnlyNoCachedPermit).toBe(true);
+    expect(pre.requiresOrganizerAboardCarrier).toBe(true);
+    expect(pre.departureClearanceBlocksSurfaceLaunch).toBe(true);
+    expect(pre.requiresLiveUnitAndPersonReservations).toBe(true);
+    expect(pre.rules).toHaveLength(3);
+    expect(pre.checkPlansCommand).toBe("+sortie/plans");
+    expect(pre.checkCrewCommand).toBe("+sortie/crew");
+    expect(pre.checkShipCommand).toBe("+ship");
+
+    // 2. Contracted Crew Sortie Seating & Armed-Console Combat Gate
+    const seat = buildSortieSeatingAndConsoleRulesAdvisor({});
+    expect(seat.status).toBe("sortie_seating_rules_ready");
+    expect(seat.combatDutyRequiredForFireConsole).toBe(true);
+    expect(seat.refusesCrossUnitOrphanedBillets).toBe(true);
+    expect(seat.playersTakeOwnStations).toBe(true);
+    expect(seat.requiresExactlyOneHelmConsoleInBay).toBe(true);
+    expect(seat.openFlightBlocksLeavingOrReseating).toBe(true);
+    expect(seat.rules).toHaveLength(3);
+    expect(seat.checkCrewCommand).toBe("+sortie/crew");
+    expect(seat.checkPlansCommand).toBe("+sortie/plans");
+    expect(seat.checkTvCommand).toBe("+tv");
   });
 });

@@ -26443,6 +26443,52 @@ namespace TacSim.UI
             plan.Rules.Add(new SurfaceDriveRuleRow { Id = "reverse_dijkstra_home_reserve", Label = "Reverse-Dijkstra Home Charge Field & 2x Safety Bound", ValueText = "Exact least charge home · 2x conservative bound · refuses stranded target", Detail = "A reverse Dijkstra field from beside the carrier ramp computes exact least return charge for every cell; drives to cells with no path home are refused, and unreachable stands fall back to a 2x conservative bound." });
             return plan;
         }
+
+        // ── Wave RU (PR 104): Detachment Launch Preflight & Carrier Clearance + Contracted Crew Sortie Seating Rules ──
+
+        public static DetachmentPreflightRulesPlan BuildDetachmentPreflightRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DetachmentPreflightRulesPlan
+            {
+                RequiredPreLaunchChecksCount = 4,
+                ObservationsOnlyNoCachedPermit = true,
+                RequiresOrganizerAboardCarrier = true,
+                DepartureClearanceBlocksSurfaceLaunch = true,
+                RequiresLiveUnitAndPersonReservations = true,
+                Status = "detachment_preflight_ready",
+                StatusLabel = "4 Live Preflight Checks · No Cached Permit · Carrier Berth & Clearance Gate",
+                AdvisoryNote = "Detachment launch preflight inspects 4 live facts (intact unit/operator reservations, settled carrier field berth with no filed departure clearance, units aboard carrier with Deploy authority, and live crew/mind readiness) while the organizer is aboard. It moves nothing and grants zero cached permit—actual launch re-verifies every condition.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new DetachmentPreflightRuleRow { Id = "fresh_non_cached_preflight", Label = "Fresh Private Observations Only — Zero Cached Launch Permit", ValueText = "4 live checks · moves nothing · launch re-verifies every fact", Detail = "Detachment preflight reads fresh private state of the accepted activation revision without granting a cached launch permit; actual launch rechecks station leases, reservations, crew authority, and any selected mind live." });
+            plan.Rules.Add(new DetachmentPreflightRuleRow { Id = "carrier_berth_and_departure_gate", Label = "Organizer Aboard Bay Carrier & No Filed Departure Clearance", ValueText = "Must board carrier · settled field berth · departure clearance blocks launch", Detail = "The organizer must stand physically aboard the selected bay-equipped carrier settled at a field site; any filed or unreadable carrier departure clearance blocks surface sortie launch." });
+            plan.Rules.Add(new DetachmentPreflightRuleRow { Id = "reservations_and_deploy_authority", Label = "Intact Unit/Person Reservations & Live Deploy Capability", ValueText = "All roster entities reserved · units aboard carrier · Deploy allowed now", Detail = "Every accepted unit and operator reservation must remain intact, each assigned unit must sit physically aboard the carrier, and live unit authority must allow Deploy for that hull." });
+            return plan;
+        }
+
+        public static SortieSeatingAndConsoleRulesPlan BuildSortieSeatingAndConsoleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SortieSeatingAndConsoleRulesPlan
+            {
+                CombatDutyRequiredForFireConsole = true,
+                RefusesCrossUnitOrphanedBillets = true,
+                PlayersTakeOwnStations = true,
+                RequiresExactlyOneHelmConsoleInBay = true,
+                OpenFlightBlocksLeavingOrReseating = true,
+                Status = "sortie_seating_rules_ready",
+                StatusLabel = "Combat Duty for Fire Consoles · No Cross-Unit Billets · 1 Bay Helm Console",
+                AdvisoryNote = "Contracted crew seating requires Deploy + OperateCrew authority, exact contract digest match, an unquarantined unit in the carrier's vehicle bay with 1 physical helm console, and no open flight. Armed fire-channel consoles require combat activation duty (even if the contract allows combat), players take their own seats, and re-seating across units without releasing prior billets is refused.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SortieSeatingRuleRow { Id = "armed_console_combat_duty_gate", Label = "Combat-Duty Gate on Consoles Carrying a Fire Channel", ValueText = "Mining/recovery rosters cannot seat hired crew at armed consoles", Detail = "Any rig console carrying the fire channel requires both a crew contract covering combat and an activation roster activated for combat duty—non-combat sorties must seat hired crew in unarmed rigs." });
+            plan.Rules.Add(new SortieSeatingRuleRow { Id = "no_orphaned_helm_billets", Label = "Single-Billet Guard Against Cross-Unit Orphaned Leases", ValueText = "Refuses crew seated or inside another unit · players take own seats", Detail = "Contracted crew seating refuses moving a crew member who still holds a station billet on another host or stands physically inside another unit, and player-controller slots always take their own stations directly." });
+            plan.Rules.Add(new SortieSeatingRuleRow { Id = "bay_console_and_open_flight_gate", Label = "Vehicle-Bay Placement, Single Helm Console & Open-Flight Lock", ValueText = "Unquarantined in carrier bay · 1 physical helm console · no open flight", Detail = "Boarding requires the unit to sit unquarantined in the carrier's actual vehicle bay with exactly one authored physical helm console and no open flight; leaving also blocks until an open flight returns or cancels." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32747,5 +32793,53 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class DetachmentPreflightRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DetachmentPreflightRulesPlan
+    {
+        public int RequiredPreLaunchChecksCount = 4;
+        public bool ObservationsOnlyNoCachedPermit = true;
+        public bool RequiresOrganizerAboardCarrier = true;
+        public bool DepartureClearanceBlocksSurfaceLaunch = true;
+        public bool RequiresLiveUnitAndPersonReservations = true;
+        public List<DetachmentPreflightRuleRow> Rules { get; } = new List<DetachmentPreflightRuleRow>();
+        public string Status = "detachment_preflight_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SortieSeatingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SortieSeatingAndConsoleRulesPlan
+    {
+        public bool CombatDutyRequiredForFireConsole = true;
+        public bool RefusesCrossUnitOrphanedBillets = true;
+        public bool PlayersTakeOwnStations = true;
+        public bool RequiresExactlyOneHelmConsoleInBay = true;
+        public bool OpenFlightBlocksLeavingOrReseating = true;
+        public List<SortieSeatingRuleRow> Rules { get; } = new List<SortieSeatingRuleRow>();
+        public string Status = "sortie_seating_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }

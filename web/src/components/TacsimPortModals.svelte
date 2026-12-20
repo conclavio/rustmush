@@ -329,10 +329,12 @@
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildBulletinCostBasisAndJobsAdvisor,
     buildCoopProceedsShareRulesAdvisor,
+    buildDetachmentPreflightRulesAdvisor,
     buildHaulerHouseDispatchRulesAdvisor,
     buildNpcConsumptionAndExportFaucetAdvisor,
     buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
+    buildSortieSeatingAndConsoleRulesAdvisor,
     buildSpaceMagazineRearmAdvisor,
     buildSurfaceDrivePlannerRulesAdvisor,
     buildSurfaceFillPlanBoundsAdvisor,
@@ -3128,6 +3130,12 @@
   );
   const liveSurfaceDrivePlannerRules = $derived(
     buildSurfaceDrivePlannerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDetachmentPreflightRules = $derived(
+    buildDetachmentPreflightRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSortieSeatingAndConsoleRules = $derived(
+    buildSortieSeatingAndConsoleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15631,6 +15639,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceDrivePlannerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Launch Preflight &amp; Carrier Clearance Guards</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDetachmentPreflightRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentPreflightRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentPreflightRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="detachment launch preflight and carrier clearance guards">
+                  <div class="order-card-head">
+                    <strong>Live Preflight &amp; Berth Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDetachmentPreflightRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentPreflightRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Contracted Crew Sortie Seating &amp; Armed-Console Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSortieSeatingAndConsoleRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieSeatingAndConsoleRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieSeatingAndConsoleRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="contracted crew sortie seating and armed-console gate">
+                  <div class="order-card-head">
+                    <strong>Fire-Console Duty &amp; Billet Lock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSortieSeatingAndConsoleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSortieSeatingAndConsoleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
