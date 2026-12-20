@@ -30686,3 +30686,261 @@ export function buildCorridorQuestRoadmapAdvisor(
     checkPassageCommand: "+passage",
   };
 }
+
+// ── Wave QO: Space Combat Mount & Point-Defense Screen Calculator + Rig Battery, Core Drill & Survey Mast Sortie Budget ──
+
+export interface SpaceCombatFitScreenRow {
+  fitId: string;
+  label: string;
+  decoys: number;
+  torpedoMag: number;
+  spinalMag: number;
+  spinalMuzzleKms: number;
+  rotaryCount: number;
+  rotaryTotalMag: number;
+  defaultDefenseLasers: number;
+  stopsLoneTorpedoSalvoDefault: boolean;
+  screenVerdict: string;
+}
+
+export interface SpaceCombatMountAndScreenPlan {
+  activeHullClass: string;
+  torpedoSalvoSize: number;
+  torpedoWarheadDamage: number;
+  torpedoIntegrity: number;
+  torpedoReloadMs: number;
+  laserDefenseRangeKm: number;
+  laserDefenseCycleMs: number;
+  laserFalloffHalfKm: number;
+  rotaryEnvelopeMeters: number;
+  rotaryBurstDamage: number;
+  spinalDamage: number;
+  spinalStandardMuzzleKms: number;
+  spinalRaiderMuzzleKms: number;
+  fits: SpaceCombatFitScreenRow[];
+  status: "hauler_screen_leaks" | "warship_screen_sealed";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  quotePdBoxCommand: string;
+  quoteTorpedoCommand: string;
+}
+
+export function buildSpaceCombatMountAndScreenPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SpaceCombatMountAndScreenPlan {
+  const activeHullClass = (trade?.hullClass ?? "dray").trim().toLowerCase() || "dray";
+  const isWarship = activeHullClass === "corvette" || activeHullClass === "halcyon";
+
+  const fits: SpaceCombatFitScreenRow[] = [
+    {
+      fitId: "dray",
+      label: "Dray Bulk Hauler",
+      decoys: 4,
+      torpedoMag: 0,
+      spinalMag: 0,
+      spinalMuzzleKms: 0,
+      rotaryCount: 2,
+      rotaryTotalMag: 4000,
+      defaultDefenseLasers: 0,
+      stopsLoneTorpedoSalvoDefault: false,
+      screenVerdict: "Leaks 1 of 2 torpedoes unless at least 1 laser flips to defense (45km, 4s cycle).",
+    },
+    {
+      fitId: "dray_p",
+      label: "Dray-P Prospector",
+      decoys: 4,
+      torpedoMag: 0,
+      spinalMag: 0,
+      spinalMuzzleKms: 0,
+      rotaryCount: 2,
+      rotaryTotalMag: 4000,
+      defaultDefenseLasers: 0,
+      stopsLoneTorpedoSalvoDefault: false,
+      screenVerdict: "Same hauler screen as Dray — flip 1 laser to defense when under torpedo fire.",
+    },
+    {
+      fitId: "corvette",
+      label: "Customs Corvette",
+      decoys: 6,
+      torpedoMag: 8,
+      spinalMag: 24,
+      spinalMuzzleKms: 20,
+      rotaryCount: 2,
+      rotaryTotalMag: 6000,
+      defaultDefenseLasers: 1,
+      stopsLoneTorpedoSalvoDefault: true,
+      screenVerdict: "Warship screen (1 defense laser + 2 rotaries stops lone salvo); 45-dmg short laser + 20 km/s spinal.",
+    },
+    {
+      fitId: "corvette_interdictor",
+      label: "Interdictor Picket",
+      decoys: 6,
+      torpedoMag: 8,
+      spinalMag: 24,
+      spinalMuzzleKms: 20,
+      rotaryCount: 2,
+      rotaryTotalMag: 6000,
+      defaultDefenseLasers: 1,
+      stopsLoneTorpedoSalvoDefault: true,
+      screenVerdict: "Warship screen (1 defense laser + 2 rotaries); dual 150km turret lasers + 20 km/s spinal.",
+    },
+    {
+      fitId: "raider_heavy",
+      label: "Belt Raider",
+      decoys: 6,
+      torpedoMag: 8,
+      spinalMag: 24,
+      spinalMuzzleKms: 12,
+      rotaryCount: 2,
+      rotaryTotalMag: 6000,
+      defaultDefenseLasers: 1,
+      stopsLoneTorpedoSalvoDefault: true,
+      screenVerdict: "Warship screen, but slow 12 km/s spinal gives 67% longer burn-dodge window.",
+    },
+    {
+      fitId: "halcyon",
+      label: "Halcyon Cruiser",
+      decoys: 8,
+      torpedoMag: 16,
+      spinalMag: 32,
+      spinalMuzzleKms: 20,
+      rotaryCount: 4,
+      rotaryTotalMag: 16000,
+      defaultDefenseLasers: 0,
+      stopsLoneTorpedoSalvoDefault: true,
+      screenVerdict: "4 rotaries alone stop a lone salvo while both lasers stay in offense; 16 torps / 32 spinal.",
+    },
+  ];
+
+  return {
+    activeHullClass,
+    torpedoSalvoSize: 2,
+    torpedoWarheadDamage: 180,
+    torpedoIntegrity: 100,
+    torpedoReloadMs: 8000,
+    laserDefenseRangeKm: 45,
+    laserDefenseCycleMs: 4000,
+    laserFalloffHalfKm: 25,
+    rotaryEnvelopeMeters: 4000,
+    rotaryBurstDamage: 50,
+    spinalDamage: 145,
+    spinalStandardMuzzleKms: 20,
+    spinalRaiderMuzzleKms: 12,
+    fits,
+    status: isWarship ? "warship_screen_sealed" : "hauler_screen_leaks",
+    statusLabel: isWarship
+      ? "Warship Screen Sealed · Stops Lone 2-Torp Salvo"
+      : "Hauler Screen Leaks 1/2 Torps · Flip 1 Laser to Defense",
+    advisoryNote: isWarship
+      ? "Warship PD screen (1 defense laser @ 45km/4s + 2 rotaries @ 4km/0.5s, or Halcyon's 4 rotaries) stops a lone 2-torpedo salvo (180 dmg each). Spinal rounds (145 dmg, 20 km/s standard vs 12 km/s raider) bypass PD & lasers completely — dodge with lateral dV burns!"
+      : "Hauler defense warning: Dray/Dray-P start with both lasers in offense — 2 rotaries alone (4km envelope, 50 dmg/0.5s) stop only 1 of 2 torpedoes in a salvo (100 int / 180 dmg). Flip 1 laser to defense (45km, 4s cycle) to seal your screen! Spinal slugs (145 dmg) bypass PD — dodge by burning.",
+    checkShipCommand: "+ship",
+    quotePdBoxCommand: "+works/quote pd_box",
+    quoteTorpedoCommand: "+works/quote torpedo",
+  };
+}
+
+export interface CoreDrillRichnessBudgetRow {
+  richness: "rich" | "fair" | "lean";
+  label: string;
+  yieldTonnesPerCycle: number;
+  cyclesFor12tHopper: number;
+  hoursFor12tHopperTenths: number;
+  drillEnergyCu: number;
+  remainingDriveCuAfterScanSound: number;
+  maxRoundTripRegolithKmTenths: number;
+  maxOneWayRadiusKmTenths: number;
+}
+
+export interface RigBatteryAndMastBudgetPlan {
+  batteryCapacityCu: number;
+  reserveFloorCu: number;
+  usableBudgetCu: number;
+  bayRechargeCuPerHour: number;
+  unload10mRechargeCu: number;
+  regolithCuPerKm: number;
+  wideScanSeconds: number;
+  wideScanRadiusCells: number;
+  wideScanEnergyCu: number;
+  soundingSeconds: number;
+  soundingRadiusCells: number;
+  quietSoundingRadiusCells: number;
+  soundingEnergyCu: number;
+  drillCycleSeconds: number;
+  drillEnergyPerCycleCu: number;
+  richnessRows: CoreDrillRichnessBudgetRow[];
+  status: "rig_energy_budget_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildRigBatteryAndMastBudgetPlanner(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RigBatteryAndMastBudgetPlan {
+  const capacityCu = 100_000;
+  const reserveFloorCu = 5_000; // 5% hard floor
+  const usableBudgetCu = capacityCu - reserveFloorCu; // 95,000 cu
+  const regolithCuPerKm = 2_250; // 15 cu nominal * 1.5 regolith * 100 cells/km
+  const scanPlusSoundCu = 1_000 + 2_000; // 3,000 cu
+
+  const makeRow = (
+    richness: "rich" | "fair" | "lean",
+    label: string,
+    yieldT: number,
+  ): CoreDrillRichnessBudgetRow => {
+    const cycles = Math.ceil(12 / yieldT);
+    const hoursTenths = cycles * 5; // 0.5h per cycle
+    const drillCu = cycles * 2_000;
+    const remDriveCu = Math.max(0, usableBudgetCu - scanPlusSoundCu - drillCu);
+    const rtKmTenths = Math.floor((remDriveCu * 10) / regolithCuPerKm);
+    return {
+      richness,
+      label,
+      yieldTonnesPerCycle: yieldT,
+      cyclesFor12tHopper: cycles,
+      hoursFor12tHopperTenths: hoursTenths,
+      drillEnergyCu: drillCu,
+      remainingDriveCuAfterScanSound: remDriveCu,
+      maxRoundTripRegolithKmTenths: rtKmTenths,
+      maxOneWayRadiusKmTenths: Math.floor(rtKmTenths / 2),
+    };
+  };
+
+  const richnessRows: CoreDrillRichnessBudgetRow[] = [
+    makeRow("rich", "Rich Pocket (3 t / 30m)", 3),
+    makeRow("fair", "Fair Pocket (2 t / 30m)", 2),
+    makeRow("lean", "Lean Pocket (1 t / 30m)", 1),
+  ];
+
+  const richRow = richnessRows[0]!;
+
+  return {
+    batteryCapacityCu: capacityCu,
+    reserveFloorCu,
+    usableBudgetCu,
+    bayRechargeCuPerHour: 50_000,
+    unload10mRechargeCu: 8_333, // 600s / 3600s * 50,000 cu (~8,300 cu in note)
+    regolithCuPerKm,
+    wideScanSeconds: 600,
+    wideScanRadiusCells: 48,
+    wideScanEnergyCu: 1_000,
+    soundingSeconds: 1_200,
+    soundingRadiusCells: 16,
+    quietSoundingRadiusCells: 8,
+    soundingEnergyCu: 2_000,
+    drillCycleSeconds: 1_800,
+    drillEnergyPerCycleCu: 2_000,
+    richnessRows,
+    status: "rig_energy_budget_ready",
+    statusLabel: `95k Usable CU · Rich 12t = 2.0h / ${(richRow.maxOneWayRadiusKmTenths / 10).toFixed(1)}km Radius`,
+    advisoryNote:
+      "Mk1 battery holds 100k cu (5k reserve -> 95k usable; 2,250 cu/km on regolith; bay umbilical recharges 50k cu/h -> +8.3k cu per 10m unload). Survey mast: wide scan 10m / 1k cu (48-cell radius = 9 fields), sounding 20m / 2k cu (16 cells; quiet 8). Filling a 12t hopper takes 4 cycles / 2.0h / 8k cu on Rich (18.6 km max one-way radius), 6 cycles / 3.0h on Fair, or 12 cycles / 6.0h / 24k cu on Lean (15.1 km radius).",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}

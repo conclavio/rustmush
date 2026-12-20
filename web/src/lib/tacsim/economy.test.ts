@@ -225,8 +225,10 @@ import {
   buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
+  buildRigBatteryAndMastBudgetPlanner,
   buildSensorEcmConcealmentCalculator,
   buildSlackLineCrewDirectory,
+  buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
@@ -6170,5 +6172,53 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(road.checkQuestCommand).toBe("+quest");
     expect(road.checkCoopCommand).toBe("+coop");
     expect(road.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave QO: evaluates space PD torpedo screen leakage and computes rig battery/drill/mast sortie range budgets", () => {
+    // 1. Space Combat Mount & Point-Defense Screen Planner
+    const drayScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "dray" });
+    expect(drayScreen.status).toBe("hauler_screen_leaks");
+    expect(drayScreen.fits).toHaveLength(6);
+    expect(drayScreen.torpedoSalvoSize).toBe(2);
+    expect(drayScreen.torpedoWarheadDamage).toBe(180);
+    expect(drayScreen.laserDefenseRangeKm).toBe(45);
+    expect(drayScreen.rotaryEnvelopeMeters).toBe(4000);
+    expect(drayScreen.spinalStandardMuzzleKms).toBe(20);
+    expect(drayScreen.spinalRaiderMuzzleKms).toBe(12);
+    expect(drayScreen.fits.find((f) => f.fitId === "dray")!.stopsLoneTorpedoSalvoDefault).toBe(false);
+    expect(drayScreen.fits.find((f) => f.fitId === "halcyon")!.rotaryCount).toBe(4);
+    expect(drayScreen.fits.find((f) => f.fitId === "halcyon")!.stopsLoneTorpedoSalvoDefault).toBe(true);
+    expect(drayScreen.checkShipCommand).toBe("+ship");
+    expect(drayScreen.quotePdBoxCommand).toBe("+works/quote pd_box");
+    expect(drayScreen.quoteTorpedoCommand).toBe("+works/quote torpedo");
+
+    const corvScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "corvette" });
+    expect(corvScreen.status).toBe("warship_screen_sealed");
+
+    // 2. Rig Battery, Core Drill & Survey Mast Sortie Budget
+    const rig = buildRigBatteryAndMastBudgetPlanner({});
+    expect(rig.batteryCapacityCu).toBe(100_000);
+    expect(rig.reserveFloorCu).toBe(5_000);
+    expect(rig.usableBudgetCu).toBe(95_000);
+    expect(rig.regolithCuPerKm).toBe(2_250);
+    expect(rig.wideScanRadiusCells).toBe(48);
+    expect(rig.soundingRadiusCells).toBe(16);
+    expect(rig.quietSoundingRadiusCells).toBe(8);
+    expect(rig.richnessRows).toHaveLength(3);
+
+    const rich = rig.richnessRows.find((r) => r.richness === "rich")!;
+    expect(rich.cyclesFor12tHopper).toBe(4);
+    expect(rich.hoursFor12tHopperTenths).toBe(20); // 2.0h
+    expect(rich.drillEnergyCu).toBe(8_000);
+    expect(rich.remainingDriveCuAfterScanSound).toBe(84_000);
+    expect(rich.maxOneWayRadiusKmTenths).toBe(186); // 18.6 km
+
+    const lean = rig.richnessRows.find((r) => r.richness === "lean")!;
+    expect(lean.cyclesFor12tHopper).toBe(12);
+    expect(lean.drillEnergyCu).toBe(24_000);
+    expect(lean.maxOneWayRadiusKmTenths).toBe(151); // 15.1 km
+    expect(rig.checkTvCommand).toBe("+tv");
+    expect(rig.checkGroundChartCommand).toBe("+chart/ground");
+    expect(rig.checkSurveyCommand).toBe("+survey");
   });
 });

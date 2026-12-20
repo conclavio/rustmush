@@ -1131,6 +1131,15 @@ namespace TacSim.UI
         private Button _questRoadPassageBtn;
         public LineTankVariantRefitPlan LatestLineTankVariantRefit { get; private set; }
         public CorridorQuestRoadmapPlan LatestCorridorQuestRoadmap { get; private set; }
+        // Wave QO: Space Combat Mount & Point-Defense Screen Planner + Rig Battery, Core Drill & Survey Mast Sortie Budget
+        private Button _spaceScreenShipBtn;
+        private Button _spaceScreenPdBtn;
+        private Button _spaceScreenTorpBtn;
+        private Button _rigEnergyTvBtn;
+        private Button _rigEnergyChartBtn;
+        private Button _rigEnergySurveyBtn;
+        public SpaceCombatMountAndScreenPlan LatestSpaceCombatScreen { get; private set; }
+        public RigBatteryAndMastBudgetPlan LatestRigBatteryBudget { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2629,6 +2638,12 @@ namespace TacSim.UI
                 "quest_road_list" => _questRoadListBtn,
                 "quest_road_coop" => _questRoadCoopBtn,
                 "quest_road_passage" => _questRoadPassageBtn,
+                "space_screen_ship" => _spaceScreenShipBtn,
+                "space_screen_pd" => _spaceScreenPdBtn,
+                "space_screen_torp" => _spaceScreenTorpBtn,
+                "rig_energy_tv" => _rigEnergyTvBtn,
+                "rig_energy_chart" => _rigEnergyChartBtn,
+                "rig_energy_survey" => _rigEnergySurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4372,6 +4387,14 @@ namespace TacSim.UI
             _questRoadListBtn = null;
             _questRoadCoopBtn = null;
             _questRoadPassageBtn = null;
+            LatestSpaceCombatScreen = null;
+            LatestRigBatteryBudget = null;
+            _spaceScreenShipBtn = null;
+            _spaceScreenPdBtn = null;
+            _spaceScreenTorpBtn = null;
+            _rigEnergyTvBtn = null;
+            _rigEnergyChartBtn = null;
+            _rigEnergySurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9642,6 +9665,14 @@ namespace TacSim.UI
             _questRoadListBtn = null;
             _questRoadCoopBtn = null;
             _questRoadPassageBtn = null;
+            LatestSpaceCombatScreen = null;
+            LatestRigBatteryBudget = null;
+            _spaceScreenShipBtn = null;
+            _spaceScreenPdBtn = null;
+            _spaceScreenTorpBtn = null;
+            _rigEnergyTvBtn = null;
+            _rigEnergyChartBtn = null;
+            _rigEnergySurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13503,6 +13534,37 @@ namespace TacSim.UI
                 SetRect(_questRoadCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _questRoadPassageBtn = CreateButton(cqrc.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cqrPassCmd));
                 SetRect(_questRoadPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QO: Space Combat Mount & Point-Defense Screen Planner + Rig Battery, Core Drill & Survey Mast Sortie Budget
+                LatestSpaceCombatScreen = TacSimEconomyParsers.BuildSpaceCombatMountAndScreenPlanner(tradeForIndustry);
+                var scsQo = LatestSpaceCombatScreen;
+                var scscQo = CreateCardRow(_industryOrderCardsRoot, "SpaceCombatScreenCard", scsQo.Status == "warship_screen_sealed" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var scslQo = CreateText(scscQo.transform, $"[PD SCREEN: {scsQo.StatusLabel}] {scsQo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scslQo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scsShipCmd = scsQo.CheckShipCommand;
+                string scsPdCmd = scsQo.QuotePdBoxCommand;
+                string scsTorpCmd = scsQo.QuoteTorpedoCommand;
+                _spaceScreenShipBtn = CreateButton(scscQo.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scsShipCmd));
+                SetRect(_spaceScreenShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceScreenPdBtn = CreateButton(scscQo.transform, "PD BOX", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scsPdCmd));
+                SetRect(_spaceScreenPdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceScreenTorpBtn = CreateButton(scscQo.transform, "TORP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scsTorpCmd));
+                SetRect(_spaceScreenTorpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRigBatteryBudget = TacSimEconomyParsers.BuildRigBatteryAndMastBudgetPlanner(tradeForIndustry);
+                var rbb = LatestRigBatteryBudget;
+                var rbbc = CreateCardRow(_industryOrderCardsRoot, "RigBatteryBudgetCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rbbl = CreateText(rbbc.transform, $"[RIG ENERGY: {rbb.StatusLabel}] {rbb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rbbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rbbTvCmd = rbb.CheckTvCommand;
+                string rbbChartCmd = rbb.CheckGroundChartCommand;
+                string rbbSurveyCmd = rbb.CheckSurveyCommand;
+                _rigEnergyTvBtn = CreateButton(rbbc.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rbbTvCmd));
+                SetRect(_rigEnergyTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigEnergyChartBtn = CreateButton(rbbc.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbbChartCmd));
+                SetRect(_rigEnergyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigEnergySurveyBtn = CreateButton(rbbc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbbSurveyCmd));
+                SetRect(_rigEnergySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

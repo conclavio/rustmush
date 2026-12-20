@@ -321,8 +321,10 @@
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
+    buildRigBatteryAndMastBudgetPlanner,
     buildSensorEcmConcealmentCalculator,
     buildSlackLineCrewDirectory,
+    buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
@@ -2872,6 +2874,12 @@
   );
   const liveCorridorQuestRoadmap = $derived(
     buildCorridorQuestRoadmapAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceCombatScreen = $derived(
+    buildSpaceCombatMountAndScreenPlanner(app.tacsim.trade),
+  );
+  const liveRigBatteryBudget = $derived(
+    buildRigBatteryAndMastBudgetPlanner(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13839,6 +13847,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCorridorQuestRoadmap.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Combat Mount Performance &amp; Point-Defense Screen Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceCombatScreen.checkShipCommand)}>
+                      Ship Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceCombatScreen.quotePdBoxCommand)}>
+                      Quote PD Box
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceCombatScreen.quoteTorpedoCommand)}>
+                      Quote Torpedo
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space combat mount performance and point-defense screen planner">
+                  <div class="order-card-head">
+                    <strong>Space PD Screen</strong>
+                    <span class="badge" data-tone={liveSpaceCombatScreen.status === "warship_screen_sealed" ? "ok" : "warn"}>
+                      {liveSpaceCombatScreen.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceCombatScreen.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Rig Battery, Core Drill &amp; Survey Mast Sortie Budget</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigBatteryBudget.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBatteryBudget.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBatteryBudget.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="rig battery core drill and survey mast sortie budget">
+                  <div class="order-card-head">
+                    <strong>Rig Energy Budget</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigBatteryBudget.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBatteryBudget.advisoryNote}</p>
                 </div>
               </section>
             {/if}
