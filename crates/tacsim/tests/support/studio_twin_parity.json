@@ -4152,5 +4152,56 @@
       "readyForReleaseAfter": true,
       "secondRunHealed": false
     }
+  },
+  "workspaceMultiPackQualityRollupAndHealer": {
+    "before": {
+      "totalFiles": 5,
+      "auditedFiles": 4,
+      "unsupportedFiles": 1,
+      "passingFiles": 0,
+      "blockedFiles": 4,
+      "healableFiles": 4,
+      "totalErrors": 15,
+      "totalWarnings": 6,
+      "totalAutoFixable": 21,
+      "lowestScore": 13,
+      "averageScore": 43,
+      "overallScore": 34,
+      "overallGrade": "F",
+      "readyForRelease": false,
+      "worstFileId": "tacsim.goods.table",
+      "rowOrder": [
+        "tacsim.goods.table",
+        "tacsim.relays.service",
+        "tacsim.market.workshop_tariff",
+        "neighborhood.broken_hub",
+        "minds/patrol.rhai"
+      ]
+    },
+    "after": {
+      "healed": true,
+      "healedFilesCount": 4,
+      "totalActions": 26,
+      "scoreBefore": 34,
+      "scoreAfter": 100,
+      "gradeBefore": "F",
+      "gradeAfter": "A",
+      "healedIds": [
+        "neighborhood.broken_hub",
+        "tacsim.goods.table",
+        "tacsim.market.workshop_tariff",
+        "tacsim.relays.service"
+      ],
+      "perFileActions": [8, 5, 3, 10],
+      "passingFilesAfter": 4,
+      "blockedFilesAfter": 0,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "totalAutoFixableAfter": 0,
+      "overallScoreAfter": 100,
+      "overallGradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    }
   }
 }

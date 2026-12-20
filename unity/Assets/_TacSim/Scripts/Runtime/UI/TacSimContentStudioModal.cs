@@ -1018,6 +1018,41 @@ namespace TacSim.UI
         }
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport LastWorkspaceReleasePrep { get; private set; }
+        public StudioWorkspaceQualityRollupReport LastWorkspaceQualityRollup { get; private set; }
+
+        public StudioWorkspaceQualityRollupReport AnalyzeWorkspaceQualityRollup()
+        {
+            LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
+            return LastWorkspaceQualityRollup;
+        }
+
+        public StudioWorkspaceBatchHealResult TriggerHealAllStagedPacks()
+        {
+            var res = TacSimWorkspaceQualityRollupModel.HealStagedPacks(Workspace.GetAllFiles(), Catalog);
+            if (res.Healed)
+            {
+                for (int i = 0; i < res.HealedFiles.Count; i++)
+                {
+                    var hf = res.HealedFiles[i];
+                    var existing = Workspace.Get(hf.Id);
+                    if (existing != null)
+                    {
+                        JsonNode baseDoc = null;
+                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                        {
+                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                        }
+                        Workspace.StageEdit(hf.Id, existing.RepoPath, baseDoc, hf.NextDoc, existing.LatchedVersion);
+                    }
+                }
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
+                StatusMessage = res.Summary;
+                RefreshAllViews();
+            }
+            return res;
+        }
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport AnalyzeWorkspaceReleasePrep()
         {
