@@ -50,6 +50,7 @@ namespace TacSim.UI
         public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
         public StudioSpriteMuzzleAuditReport LastSpriteMuzzleAudit { get; private set; }
         public StudioSpriteContrastReport LastSpriteContrastReport { get; private set; }
+        public TacSimSpriteSheetModel.StudioSpriteFacingConsistencyReport LastSpriteConsistencyAudit { get; private set; }
         public StudioDollCoverageReport LastDollCoverageReport { get; private set; }
 
         public TacSimLookStudioView(Transform parent, Font font, Action<JsonNode, string> onMutateDoc)
@@ -614,6 +615,31 @@ namespace TacSim.UI
             return modified;
         }
 
+        public int TriggerApplySpriteMaterialLivery(string schemeId)
+        {
+            if (_sheet == null || string.IsNullOrWhiteSpace(schemeId)) return 0;
+            int changed = TacSimSpriteSheetModel.ApplyMaterialLivery(_sheet, schemeId);
+            if (changed <= 0) return 0;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Applied sprite livery {schemeId} ({changed} palette binding(s) updated).");
+            return changed;
+        }
+
+        public int TriggerAutoAnimateStaticFacings(out int animatedFacingsCount)
+        {
+            animatedFacingsCount = 0;
+            if (_sheet == null) return 0;
+            int modified = TacSimSpriteSheetModel.AutoAnimateStaticFacings(_sheet, out animatedFacingsCount);
+            if (animatedFacingsCount <= 0 || modified <= 0) return 0;
+            var updated = TacSimSpriteSheetModel.ApplyToDoc(_activeDoc, _sheet);
+            _activeDoc = updated;
+            RenderSummary();
+            _onMutateDoc?.Invoke(updated, $"Auto-animated {animatedFacingsCount} static facing(s) ({modified} pixel(s) updated).");
+            return modified;
+        }
+
         private List<string> CollectBoundWeaponSlots()
         {
             var slots = new List<string>();
@@ -768,15 +794,17 @@ namespace TacSim.UI
                     ? TacSimSpriteSheetModel.AuditMuzzlesAgainstUnits(_sheet, boundSlots)
                     : null;
                 LastSpriteContrastReport = TacSimSpriteSheetModel.AnalyzeContrast(_sheet);
+                LastSpriteConsistencyAudit = TacSimSpriteSheetModel.AuditFacingConsistency(_sheet);
                 string muzzleSuffix = LastSpriteMuzzleAudit != null
                     ? $" | Muzzles: {LastSpriteMuzzleAudit.Score}%"
                     : string.Empty;
-                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")} | Contrast: {LastSpriteContrastReport.ContrastScore}%{muzzleSuffix}");
+                sb.AppendLine($"Sprites: {_sheet.Width}x{_sheet.Height} | Facings: {_sheet.Facings.Count} | Anchor: ({_sheet.Anchor.X},{_sheet.Anchor.Y}) | Step: {_spriteAnimStep} | Sheet: {(spIssues.Count == 0 ? "PASS" : spIssues.Count + " issue(s)")} | Contrast: {LastSpriteContrastReport.ContrastScore}% | Consistency: {LastSpriteConsistencyAudit.ConsistencyScore}%{muzzleSuffix}");
             }
             else
             {
                 LastSpriteMuzzleAudit = null;
                 LastSpriteContrastReport = null;
+                LastSpriteConsistencyAudit = null;
             }
             if (_catalog != null && _catalog.Models.Count > 0)
             {

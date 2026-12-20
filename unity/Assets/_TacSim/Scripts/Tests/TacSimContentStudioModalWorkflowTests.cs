@@ -1627,5 +1627,48 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void LookStudioView_SpriteLiveryAndFacingConsistencyAudit_WorksEndToEnd()
+        {
+            var host = new GameObject("LookLiveryHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimLookStudioView(host.transform, null, (d, _) => committed = d);
+                var lookDoc = JsonNode.Parse(@"{
+                    ""units"": [""tacsim.unit.line_tank""],
+                    ""label"": ""Line Tank"",
+                    ""short"": ""TNK"",
+                    ""size_cm"": [620, 260],
+                    ""weapons"": { ""cannon_105"": ""105"" }
+                }");
+                view.Refresh(lookDoc, ContentStudioCatalog.Empty());
+                view.CreateStarterSpriteSheet("vehicle", "cannon_105");
+                Assert.IsNotNull(view.LastSpriteConsistencyAudit);
+                Assert.AreEqual(85, view.LastSpriteConsistencyAudit.ConsistencyScore);
+                Assert.AreEqual(34, view.LastSpriteContrastReport.TeamPixelPct);
+
+                Assert.AreEqual(4, view.TriggerApplySpriteMaterialLivery("faction_parade"));
+                Assert.AreEqual(41, view.LastSpriteContrastReport.TeamPixelPct);
+                Assert.AreEqual(4, view.TriggerApplySpriteMaterialLivery("standard_hull"));
+                Assert.AreEqual(34, view.LastSpriteContrastReport.TeamPixelPct);
+
+                view.UpgradeSpritesToEightFacings();
+                Assert.AreEqual(100, view.LastSpriteConsistencyAudit.ConsistencyScore);
+                view.CopyStillToMovingFrame("front", 0);
+                Assert.AreEqual(90, view.LastSpriteConsistencyAudit.ConsistencyScore);
+
+                int modified = view.TriggerAutoAnimateStaticFacings(out int animFacings);
+                Assert.AreEqual(1, animFacings);
+                Assert.AreEqual(14, modified);
+                Assert.AreEqual(100, view.LastSpriteConsistencyAudit.ConsistencyScore);
+                Assert.IsNotNull(committed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

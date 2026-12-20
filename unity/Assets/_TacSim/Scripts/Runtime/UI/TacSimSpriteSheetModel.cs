@@ -1697,5 +1697,311 @@ namespace TacSim.UI
 
             return modified;
         }
+
+        public sealed class StudioSpriteFacingConsistencyRow
+        {
+            public string Facing = string.Empty;
+            public int FilledPixels;
+            public int MovingFrameCount;
+            public int AnimatedPixelDelta;
+            public int MuzzleCount;
+        }
+
+        public sealed class StudioSpriteConsistencyFinding
+        {
+            public string Code = string.Empty;
+            public string Facing = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioSpriteFacingConsistencyReport
+        {
+            public int AuthoredFacingCount;
+            public bool HasAllEightFacings;
+            public bool HasWreckFrames;
+            public int FrontFilledPixels;
+            public int MinFacingPixels;
+            public int MaxFacingPixels;
+            public int ScaleDriftPct;
+            public int TotalMuzzleCount;
+            public readonly List<string> StaticAnimationFacings = new List<string>();
+            public int ConsistencyScore = 100;
+            public readonly List<StudioSpriteFacingConsistencyRow> Facings = new List<StudioSpriteFacingConsistencyRow>();
+            public readonly List<StudioSpriteConsistencyFinding> Findings = new List<StudioSpriteConsistencyFinding>();
+        }
+
+        public static int ApplyMaterialLivery(StudioSpriteSheetModel sheet, string schemeId)
+        {
+            if (sheet == null || string.IsNullOrWhiteSpace(schemeId)) return 0;
+            string norm = schemeId.Trim();
+            int changed = 0;
+            for (int i = 0; i < sheet.Palette.Count; i++)
+            {
+                var entry = sheet.Palette[i];
+                string mat = entry.Material;
+                string nextMat = mat;
+                if (norm == "standard_hull")
+                {
+                    switch (entry.Glyph)
+                    {
+                        case 'd': nextMat = "team-dark"; break;
+                        case 't': nextMat = "team"; break;
+                        case 'l': nextMat = "team-light"; break;
+                        case 'k': nextMat = "black"; break;
+                        case 's': nextMat = "steel-dark"; break;
+                        case 'm': nextMat = "steel"; break;
+                        case 'h': nextMat = "steel-light"; break;
+                        case 'p': nextMat = "pale"; break;
+                        case 'r': nextMat = "rubber"; break;
+                        case 'u': nextMat = "rubber-light"; break;
+                        case 'g': nextMat = "lamp"; break;
+                    }
+                }
+                else if (norm == "faction_parade")
+                {
+                    if (mat == "steel-dark") nextMat = "team-dark";
+                    else if (mat == "steel") nextMat = "team";
+                    else if (mat == "steel-light") nextMat = "team-light";
+                    else if (mat == "rubber-light") nextMat = "pale";
+                }
+                else if (norm == "gunmetal_stealth")
+                {
+                    if (mat == "team-light") nextMat = "steel";
+                    else if (mat == "team") nextMat = "steel-dark";
+                    else if (mat == "steel-light") nextMat = "steel";
+                    else if (mat == "pale") nextMat = "steel";
+                    else if (mat == "rubber-light") nextMat = "rubber";
+                }
+                else if (norm == "high_vis_industrial")
+                {
+                    if (mat == "team-dark") nextMat = "team";
+                    else if (mat == "team") nextMat = "team-light";
+                    else if (mat == "steel-dark") nextMat = "steel";
+                    else if (mat == "steel") nextMat = "steel-light";
+                    else if (mat == "steel-light") nextMat = "pale";
+                    else if (mat == "rubber") nextMat = "rubber-light";
+                }
+                else
+                {
+                    return 0;
+                }
+                if (!string.Equals(nextMat, mat, StringComparison.Ordinal))
+                {
+                    entry.Material = nextMat;
+                    changed++;
+                }
+            }
+            return changed;
+        }
+
+        private static int CountNonEmptyPixels(List<string> rows)
+        {
+            if (rows == null) return 0;
+            int n = 0;
+            for (int y = 0; y < rows.Count; y++)
+            {
+                string row = rows[y] ?? string.Empty;
+                for (int x = 0; x < row.Length; x++)
+                    if (row[x] != '.') n++;
+            }
+            return n;
+        }
+
+        private static int DiffFramePixels(List<string> a, List<string> b, int width, int height)
+        {
+            int diff = 0;
+            for (int y = 0; y < height; y++)
+            {
+                string ra = a != null && y < a.Count ? (a[y] ?? string.Empty) : string.Empty;
+                string rb = b != null && y < b.Count ? (b[y] ?? string.Empty) : string.Empty;
+                for (int x = 0; x < width; x++)
+                {
+                    char ca = x < ra.Length ? ra[x] : '.';
+                    char cb = x < rb.Length ? rb[x] : '.';
+                    if (ca != cb) diff++;
+                }
+            }
+            return diff;
+        }
+
+        public static StudioSpriteFacingConsistencyReport AuditFacingConsistency(StudioSpriteSheetModel sheet)
+        {
+            var rep = new StudioSpriteFacingConsistencyReport();
+            if (sheet == null) return rep;
+
+            bool hasFacingWreck = false;
+            int minPx = int.MaxValue;
+            int maxPx = 0;
+            bool hasFront = sheet.Facings.ContainsKey("front");
+
+            for (int i = 0; i < AllFacings.Length; i++)
+            {
+                string fName = AllFacings[i];
+                if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
+                int filled = CountNonEmptyPixels(f.Still);
+                if (fName == "front" || (!hasFront && rep.FrontFilledPixels == 0))
+                    rep.FrontFilledPixels = filled;
+                if (filled < minPx) minPx = filled;
+                if (filled > maxPx) maxPx = filled;
+                if (f.Wreck != null && f.Wreck.Count > 0) hasFacingWreck = true;
+
+                int maxDelta = 0;
+                for (int m = 0; m < f.Moving.Count; m++)
+                {
+                    int d = DiffFramePixels(f.Still, f.Moving[m], sheet.Width, sheet.Height);
+                    if (d > maxDelta) maxDelta = d;
+                }
+                if (f.Moving.Count > 0 && maxDelta == 0)
+                    rep.StaticAnimationFacings.Add(fName);
+
+                int muzzles = f.Muzzles.Count;
+                rep.TotalMuzzleCount += muzzles;
+                rep.Facings.Add(new StudioSpriteFacingConsistencyRow
+                {
+                    Facing = fName,
+                    FilledPixels = filled,
+                    MovingFrameCount = f.Moving.Count,
+                    AnimatedPixelDelta = maxDelta,
+                    MuzzleCount = muzzles,
+                });
+            }
+
+            rep.AuthoredFacingCount = rep.Facings.Count;
+            rep.HasAllEightFacings = rep.AuthoredFacingCount == AllFacings.Length;
+            rep.HasWreckFrames = sheet.Wreck.Count > 0 || hasFacingWreck;
+            rep.MinFacingPixels = rep.AuthoredFacingCount > 0 ? minPx : 0;
+            rep.MaxFacingPixels = maxPx;
+            rep.ScaleDriftPct = rep.FrontFilledPixels > 0
+                ? (int)Math.Round(((maxPx - rep.MinFacingPixels) / (double)rep.FrontFilledPixels) * 100.0, MidpointRounding.AwayFromZero)
+                : 0;
+
+            int score = 100;
+            if (!rep.HasAllEightFacings)
+            {
+                score -= 15;
+                rep.Findings.Add(new StudioSpriteConsistencyFinding
+                {
+                    Code = "INCOMPLETE_8_FACINGS",
+                    Message = $"Only {rep.AuthoredFacingCount}/8 directional facings authored; upgrade to 8-way facings for smooth rotation.",
+                });
+            }
+            if (!rep.HasWreckFrames)
+            {
+                score -= 15;
+                rep.Findings.Add(new StudioSpriteConsistencyFinding
+                {
+                    Code = "MISSING_WRECK_FRAME",
+                    Message = "No wreck sprite frame authored for destroyed-hull rendering.",
+                });
+            }
+            int staticPen = 0;
+            for (int i = 0; i < rep.StaticAnimationFacings.Count; i++)
+            {
+                staticPen = Math.Min(30, staticPen + 10);
+                rep.Findings.Add(new StudioSpriteConsistencyFinding
+                {
+                    Code = "STATIC_MOVING_ANIMATION",
+                    Facing = rep.StaticAnimationFacings[i],
+                    Message = $"Facing '{rep.StaticAnimationFacings[i]}' moving frames are identical to still (0 animated pixels).",
+                });
+            }
+            score -= staticPen;
+            if (rep.ScaleDriftPct > 60)
+            {
+                score -= 15;
+                rep.Findings.Add(new StudioSpriteConsistencyFinding
+                {
+                    Code = "SILHOUETTE_SCALE_DRIFT",
+                    Message = $"Facing silhouette area varies by {rep.ScaleDriftPct}% ({rep.MinFacingPixels}..{rep.MaxFacingPixels} px vs {rep.FrontFilledPixels} px front).",
+                });
+            }
+            if (rep.TotalMuzzleCount == 0)
+            {
+                score -= 10;
+                rep.Findings.Add(new StudioSpriteConsistencyFinding
+                {
+                    Code = "MISSING_MUZZLE_ANCHORS",
+                    Message = "No weapon muzzle anchors pinned on any facing.",
+                });
+            }
+
+            rep.ConsistencyScore = Math.Max(0, score);
+            return rep;
+        }
+
+        public static int AutoAnimateStaticFacings(StudioSpriteSheetModel sheet, out int animatedFacingsCount)
+        {
+            animatedFacingsCount = 0;
+            if (sheet == null) return 0;
+
+            char rubberG = '\0', rubberLightG = '\0', lampG = '\0', paleG = '\0';
+            for (int i = 0; i < sheet.Palette.Count; i++)
+            {
+                var e = sheet.Palette[i];
+                if (e.Material == "rubber" && rubberG == '\0') rubberG = e.Glyph;
+                else if (e.Material == "rubber-light" && rubberLightG == '\0') rubberLightG = e.Glyph;
+                else if (e.Material == "lamp" && lampG == '\0') lampG = e.Glyph;
+                else if (e.Material == "pale" && paleG == '\0') paleG = e.Glyph;
+            }
+
+            int totalModified = 0;
+            for (int i = 0; i < AllFacings.Length; i++)
+            {
+                string fName = AllFacings[i];
+                if (!sheet.Facings.TryGetValue(fName, out var f) || f.Moving.Count == 0) continue;
+                int maxDelta = 0;
+                for (int m = 0; m < f.Moving.Count; m++)
+                {
+                    int d = DiffFramePixels(f.Still, f.Moving[m], sheet.Width, sheet.Height);
+                    if (d > maxDelta) maxDelta = d;
+                }
+                if (maxDelta > 0) continue;
+
+                var baseRows = new List<string>(f.Still);
+                ResizeRowsInPlace(baseRows, sheet.Width, sheet.Height);
+                char[][] grid = new char[sheet.Height][];
+                for (int y = 0; y < sheet.Height; y++) grid[y] = baseRows[y].ToCharArray();
+
+                int changed = 0;
+                for (int y = 0; y < sheet.Height; y++)
+                {
+                    for (int x = 0; x < sheet.Width; x++)
+                    {
+                        char ch = grid[y][x];
+                        if (rubberG != '\0' && rubberLightG != '\0' && ch == rubberG) { grid[y][x] = rubberLightG; changed++; }
+                        else if (rubberG != '\0' && rubberLightG != '\0' && ch == rubberLightG) { grid[y][x] = rubberG; changed++; }
+                        else if (lampG != '\0' && paleG != '\0' && ch == lampG) { grid[y][x] = paleG; changed++; }
+                        else if (lampG != '\0' && paleG != '\0' && ch == paleG) { grid[y][x] = lampG; changed++; }
+                    }
+                }
+
+                if (changed == 0 && sheet.Width > 1)
+                {
+                    for (int y = sheet.Height - 1; y >= 0; y--)
+                    {
+                        bool hasPainted = false;
+                        for (int x = 0; x < sheet.Width; x++) if (grid[y][x] != '.') { hasPainted = true; break; }
+                        if (!hasPainted) continue;
+                        char last = grid[y][sheet.Width - 1];
+                        for (int x = sheet.Width - 1; x > 0; x--) grid[y][x] = grid[y][x - 1];
+                        grid[y][0] = last;
+                        var nextRows = new List<string>(sheet.Height);
+                        for (int r = 0; r < sheet.Height; r++) nextRows.Add(new string(grid[r]));
+                        changed = DiffFramePixels(baseRows, nextRows, sheet.Width, sheet.Height);
+                        break;
+                    }
+                }
+
+                if (changed > 0)
+                {
+                    var outRows = new List<string>(sheet.Height);
+                    for (int r = 0; r < sheet.Height; r++) outRows.Add(new string(grid[r]));
+                    f.Moving[0] = outRows;
+                    animatedFacingsCount++;
+                    totalModified += changed;
+                }
+            }
+            return totalModified;
+        }
     }
 }

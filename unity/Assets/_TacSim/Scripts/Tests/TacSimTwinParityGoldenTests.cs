@@ -1859,6 +1859,73 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("safetyScore", -1), evAfter.SafetyScore);
                 Assert.AreEqual(expA.Str("safetyGrade", ""), evAfter.SafetyGrade);
             }
+
+            // Sprite Material Livery Presets & 8-Facing Consistency Auditor + Auto-Animator (engine #45)
+            {
+                var slSec = fx["spriteLiveryAndFacingConsistency"];
+                var liveryArr = slSec["liverySchemes"].AsArray();
+                for (int i = 0; i < liveryArr.Count; i++)
+                {
+                    var ls = liveryArr[i];
+                    var s = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon_105");
+                    int changed = TacSimSpriteSheetModel.ApplyMaterialLivery(s, ls.Str("id", ""));
+                    Assert.AreEqual(ls.Int("changedEntries", -1), changed, $"livery={ls.Str("id", "")} changed");
+                    var cr = TacSimSpriteSheetModel.AnalyzeContrast(s);
+                    Assert.AreEqual(ls.Int("teamPixelPct", -1), cr.TeamPixelPct, $"livery={ls.Str("id", "")} teamPct");
+                    Assert.AreEqual(ls.Int("contrastScore", -1), cr.ContrastScore, $"livery={ls.Str("id", "")} contrast");
+                }
+                var parade = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon_105");
+                TacSimSpriteSheetModel.ApplyMaterialLivery(parade, "faction_parade");
+                int restoredChanged = TacSimSpriteSheetModel.ApplyMaterialLivery(parade, "standard_hull");
+                Assert.AreEqual(slSec.Int("restoreStandardChangedEntries", -1), restoredChanged);
+                Assert.AreEqual(slSec.Int("restoreStandardTeamPixelPct", -1), TacSimSpriteSheetModel.AnalyzeContrast(parade).TeamPixelPct);
+
+                var veh = TacSimSpriteSheetModel.BuildStarterSheet("vehicle", "cannon_105");
+                var aud3 = TacSimSpriteSheetModel.AuditFacingConsistency(veh);
+                var exp3 = slSec["starterThreeFacing"];
+                Assert.AreEqual(exp3.Int("authoredFacingCount", -1), aud3.AuthoredFacingCount);
+                Assert.AreEqual(exp3.Bool("hasAllEightFacings", true), aud3.HasAllEightFacings);
+                Assert.AreEqual(exp3.Bool("hasWreckFrames", false), aud3.HasWreckFrames);
+                Assert.AreEqual(exp3.Int("frontFilledPixels", -1), aud3.FrontFilledPixels);
+                Assert.AreEqual(exp3.Int("minFacingPixels", -1), aud3.MinFacingPixels);
+                Assert.AreEqual(exp3.Int("maxFacingPixels", -1), aud3.MaxFacingPixels);
+                Assert.AreEqual(exp3.Int("scaleDriftPct", -1), aud3.ScaleDriftPct);
+                Assert.AreEqual(exp3.Int("totalMuzzleCount", -1), aud3.TotalMuzzleCount);
+                Assert.AreEqual(exp3.Int("staticCount", -1), aud3.StaticAnimationFacings.Count);
+                Assert.AreEqual(exp3.Int("consistencyScore", -1), aud3.ConsistencyScore);
+                Assert.AreEqual(exp3["findingCodes"].AsArray().Count, aud3.Findings.Count);
+                Assert.AreEqual(exp3["findingCodes"].AsArray()[0].AsString(""), aud3.Findings[0].Code);
+
+                TacSimSpriteSheetModel.UpgradeToEightFacings(veh);
+                var aud8 = TacSimSpriteSheetModel.AuditFacingConsistency(veh);
+                var exp8 = slSec["upgradedEightFacing"];
+                Assert.AreEqual(exp8.Int("authoredFacingCount", -1), aud8.AuthoredFacingCount);
+                Assert.AreEqual(exp8.Bool("hasAllEightFacings", false), aud8.HasAllEightFacings);
+                Assert.AreEqual(exp8.Int("scaleDriftPct", -1), aud8.ScaleDriftPct);
+                Assert.AreEqual(exp8.Int("totalMuzzleCount", -1), aud8.TotalMuzzleCount);
+                Assert.AreEqual(exp8.Int("staticCount", -1), aud8.StaticAnimationFacings.Count);
+                Assert.AreEqual(exp8.Int("consistencyScore", -1), aud8.ConsistencyScore);
+
+                var frontFacing = veh.Facings["front"];
+                frontFacing.Moving.Clear();
+                frontFacing.Moving.Add(new List<string>(frontFacing.Still));
+                frontFacing.Moving.Add(new List<string>(frontFacing.Still));
+
+                var audStatic = TacSimSpriteSheetModel.AuditFacingConsistency(veh);
+                var expSt = slSec["withStaticFront"];
+                Assert.AreEqual(expSt.Int("staticCount", -1), audStatic.StaticAnimationFacings.Count);
+                Assert.AreEqual(expSt.Int("consistencyScore", -1), audStatic.ConsistencyScore);
+                Assert.AreEqual(expSt["findingCodes"].AsArray()[0].AsString(""), audStatic.Findings[0].Code);
+
+                int animPx = TacSimSpriteSheetModel.AutoAnimateStaticFacings(veh, out int animFacings);
+                var expFx = slSec["afterAutoAnimate"];
+                Assert.AreEqual(expFx.Int("animatedFacingsCount", -1), animFacings);
+                Assert.AreEqual(expFx.Int("modifiedPixels", -1), animPx);
+                var audFixed = TacSimSpriteSheetModel.AuditFacingConsistency(veh);
+                Assert.AreEqual(expFx.Int("staticCount", -1), audFixed.StaticAnimationFacings.Count);
+                Assert.AreEqual(expFx.Int("consistencyScore", -1), audFixed.ConsistencyScore);
+                Assert.AreEqual(expFx.Int("frontAnimatedPixelDelta", -1), audFixed.Facings[0].AnimatedPixelDelta);
+            }
         }
     }
 }

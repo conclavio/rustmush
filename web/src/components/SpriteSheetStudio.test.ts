@@ -17,20 +17,20 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
       weapons: { cannon_105: "105" },
     };
 
+    const handleChange = (next: JsonValue) => {
+      latestDoc = next;
+      view.rerender({
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: handleChange,
+      });
+    };
+
     const view = render(LookStudio, {
       props: {
         documentJson: latestDoc,
         catalog: EMPTY_CATALOG,
-        onChange: (next: JsonValue) => {
-          latestDoc = next;
-          view.rerender({
-            documentJson: latestDoc,
-            catalog: EMPTY_CATALOG,
-            onChange: (n: JsonValue) => {
-              latestDoc = n;
-            },
-          });
-        },
+        onChange: handleChange,
       },
     });
 
@@ -188,20 +188,20 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
       },
     };
 
+    const handleChange = (next: JsonValue) => {
+      latestDoc = next;
+      view.rerender({
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: handleChange,
+      });
+    };
+
     const view = render(LookStudio, {
       props: {
         documentJson: latestDoc,
         catalog: EMPTY_CATALOG,
-        onChange: (next: JsonValue) => {
-          latestDoc = next;
-          view.rerender({
-            documentJson: latestDoc,
-            catalog: EMPTY_CATALOG,
-            onChange: (n: JsonValue) => {
-              latestDoc = n;
-            },
-          });
-        },
+        onChange: handleChange,
       },
     });
 
@@ -248,20 +248,20 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
       },
     };
 
+    const handleChange = (next: JsonValue) => {
+      latestDoc = next;
+      view.rerender({
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: handleChange,
+      });
+    };
+
     const view = render(LookStudio, {
       props: {
         documentJson: latestDoc,
         catalog: EMPTY_CATALOG,
-        onChange: (next: JsonValue) => {
-          latestDoc = next;
-          view.rerender({
-            documentJson: latestDoc,
-            catalog: EMPTY_CATALOG,
-            onChange: (n: JsonValue) => {
-              latestDoc = n;
-            },
-          });
-        },
+        onChange: handleChange,
       },
     });
 
@@ -274,5 +274,57 @@ describe("LookStudio Sprite Sheet & Animation tab", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Corvette Sheet" }));
     expect(screen.getByText("Sheet Valid")).toBeTruthy();
     expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Contrast 100%");
+  });
+
+  it("applies faction livery schemes and auto-animates static moving frames via 8-facing consistency bar", async () => {
+    let latestDoc: JsonValue = {
+      units: ["tacsim.unit.line_tank"],
+      label: "Line Tank",
+      short: "TNK",
+      size_cm: [620, 260],
+      weapons: { cannon_105: "105" },
+    };
+
+    const handleChange = (next: JsonValue) => {
+      latestDoc = next;
+      view.rerender({
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: handleChange,
+      });
+    };
+
+    const view = render(LookStudio, {
+      props: {
+        documentJson: latestDoc,
+        catalog: EMPTY_CATALOG,
+        onChange: handleChange,
+      },
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Sprite Sheet & Animation" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Vehicle Sheet" }));
+    expect(screen.getByTestId("sprite-consistency-bar").textContent).toContain("8-Facing 85%");
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Team 34%");
+
+    // Apply Faction Parade livery -> boosts team pixels to 41%
+    await fireEvent.click(screen.getByRole("button", { name: "Faction Parade" }));
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Team 41%");
+
+    // Restore Standard Hull livery -> back to 34%
+    await fireEvent.click(screen.getByRole("button", { name: "Standard Hull" }));
+    expect(screen.getByTestId("sprite-contrast-bar").textContent).toContain("Team 34%");
+
+    // Upgrade to 8 facings -> 100% consistency, then make front static via Copy Still on Move #1
+    await fireEvent.click(screen.getByRole("button", { name: "Upgrade to 8 Facings" }));
+    expect(screen.getByTestId("sprite-consistency-bar").textContent).toContain("8-Facing 100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Move #1" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Copy Still" }));
+    expect(screen.getByTestId("sprite-consistency-bar").textContent).toContain("8-Facing 90%");
+
+    // One-click Animate Static Frames restores 100% consistency
+    await fireEvent.click(screen.getByRole("button", { name: "Animate Static Frames" }));
+    expect(screen.getByTestId("sprite-consistency-bar").textContent).toContain("8-Facing 100%");
   });
 });
