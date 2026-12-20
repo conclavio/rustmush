@@ -12455,6 +12455,332 @@ namespace TacSim.UI
             if (plans.Count > limit) plans.RemoveRange(limit, plans.Count - limit);
             return plans;
         }
+
+        // ── Wave OS: Volume-Aware Round-Trip Trade Circuit Planner & Co-op Charter Buyout Forecaster ──
+
+        private const long DefaultPropellantUnitMinor = 4000L;
+        private const long DefaultProvisionsUnitMinor = 1000L;
+
+        private static readonly (string A, string B, int RoundTripDays, int PropTonnes)[] CircuitProfileTable =
+        {
+            ("ceres", "stickney", 24, 24),
+            ("ceres", "luna", 32, 30),
+            ("ceres", "deimos", 26, 26),
+            ("ceres", "titan", 70, 56),
+            ("ceres", "rheasilvia", 16, 18),
+            ("ceres", "commons", 2, 4),
+            ("ceres", "occator", 2, 4),
+            ("stickney", "luna", 24, 22),
+            ("stickney", "deimos", 4, 6),
+            ("stickney", "isidis", 2, 4),
+            ("luna", "deimos", 22, 22),
+            ("luna", "titan", 64, 52)
+        };
+
+        private static (int RoundTripDays, int PropTonnes) EstimateRoundTripFlightProfile(string originHub, string destHub)
+        {
+            for (int i = 0; i < CircuitProfileTable.Length; i++)
+            {
+                var row = CircuitProfileTable[i];
+                if ((row.A == originHub && row.B == destHub) || (row.A == destHub && row.B == originHub))
+                    return (row.RoundTripDays, row.PropTonnes);
+            }
+            if (originHub == "titan" || destHub == "titan") return (68, 54);
+            return (20, 20);
+        }
+
+        private static (int Qty, string Reason, int VolL) ClampCircuitLegQuantity(
+            string goodSlug,
+            long buyUnitMinor,
+            int bookCapQty,
+            int freeMassTonnes,
+            long freeVolumeLiters,
+            long creditsMinor)
+        {
+            int volL = UnitVolumeLiters(goodSlug);
+            int byMass = Math.Max(1, freeMassTonnes);
+            int byVol = Math.Max(1, (int)(Math.Max((long)volL, freeVolumeLiters) / Math.Max(1, volL)));
+            int byBook = Math.Max(1, bookCapQty);
+            int byCredits = (creditsMinor > 0L && buyUnitMinor > 0L)
+                ? Math.Max(1, (int)Math.Min(int.MaxValue, creditsMinor / buyUnitMinor))
+                : byBook;
+
+            int qty = byBook;
+            string reason = "book";
+            if (byMass < qty) { qty = byMass; reason = "mass"; }
+            if (byVol < qty) { qty = byVol; reason = "volume"; }
+            if (byCredits < qty) { qty = byCredits; reason = "credits"; }
+            return (Math.Max(1, qty), reason, volL);
+        }
+
+        public static List<RoundTripCircuitRow> BuildRoundTripCircuitPlan(
+            TacSimTradeAndShipState trade,
+            ParsedCoopStatement coop = null,
+            int crewCount = 1,
+            int maxRows = 5)
+        {
+            var circuits = new List<RoundTripCircuitRow>();
+            if (trade?.Listings == null || trade.Listings.Count == 0 || trade.BulletinByGood == null || trade.BulletinByGood.Count == 0)
+                return circuits;
+
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.ShipDockedPort);
+            string originPortName = !string.IsNullOrEmpty(trade.ShipDockedPort)
+                ? trade.ShipDockedPort
+                : (!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : "Current Port");
+            long creditsMinor = Math.Max(0L, trade.CreditsMinor);
+            int safeCrew = Math.Max(1, Math.Min(16, crewCount));
+
+            long maxKg = trade.HoldMassLimitKg > 0L ? trade.HoldMassLimitKg : (trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = trade.HoldMassKg > 0L ? trade.HoldMassKg : trade.HoldMassTonnes * 1000L;
+            int freeMassTonnes = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+            int fullMassTonnes = Math.Max(1, (int)(maxKg / 1000L));
+
+            long maxVolL = trade.HoldVolumeLimitL > 0L
+                ? trade.HoldVolumeLimitL
+                : (trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            long usedVolL = trade.HoldVolumeL > 0L
+                ? trade.HoldVolumeL
+                : (long)Math.Round(trade.HoldVolumeM3 * 1000f);
+            long freeVolL = Math.Max(1000L, maxVolL - usedVolL);
+
+            long propAskUnit = LowestLocalAskForGood(trade, "propellant") ?? DefaultPropellantUnitMinor;
+            long provAskUnit = LowestLocalAskForGood(trade, "provisions") ?? DefaultProvisionsUnitMinor;
+            int activeSharePermille = (coop != null && coop.HasStatement && coop.CharterStatus == "in_force" && coop.SharePermille > 0)
+                ? coop.SharePermille
+                : 0;
+
+            var localAsksByGood = new Dictionary<string, (long AskMinor, int Qty, string Label, ulong ListingId)>(StringComparer.OrdinalIgnoreCase);
+            var originBidByGood = new Dictionary<string, (long BidMinor, int Qty, string Label)>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < trade.Listings.Count; i++)
+            {
+                var row = trade.Listings[i];
+                if (row == null || row.UnitPriceMinor <= 0L) continue;
+                string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+                string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
+                if (!row.IsWantedBid)
+                {
+                    if (row.Quantity <= 0) continue;
+                    if (!localAsksByGood.TryGetValue(slug, out var prev) || row.UnitPriceMinor < prev.AskMinor)
+                        localAsksByGood[slug] = (row.UnitPriceMinor, row.Quantity, label, row.ListingId);
+                }
+                else if (row.IsFunded)
+                {
+                    int bQty = row.Quantity > 0 ? row.Quantity : 50;
+                    if (!originBidByGood.TryGetValue(slug, out var prev) || row.UnitPriceMinor > prev.BidMinor)
+                        originBidByGood[slug] = (row.UnitPriceMinor, bQty, label);
+                }
+            }
+
+            foreach (var kv in trade.BulletinByGood)
+            {
+                string slug = NormalizeGoodSlug(kv.Key);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions" || kv.Value == null) continue;
+                for (int i = 0; i < kv.Value.Count; i++)
+                {
+                    var q = kv.Value[i];
+                    if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                    string qHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                    if (!q.IsCurrentPort && qHub != originHub) continue;
+                    int bQty = q.BidQuantity > 0 ? q.BidQuantity : 50;
+                    if (!originBidByGood.TryGetValue(slug, out var prev) || q.BestBidMinor.Value > prev.BidMinor)
+                        originBidByGood[slug] = (q.BestBidMinor.Value, bQty, slug.Replace('_', ' '));
+                }
+            }
+
+            var bestOutboundByDest = new Dictionary<string, (string DestPortName, RoundTripCircuitLeg Leg)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in localAsksByGood)
+            {
+                string slug = kv.Key;
+                var ask = kv.Value;
+                if (!trade.BulletinByGood.TryGetValue(slug, out var quotes) || quotes == null) continue;
+                for (int i = 0; i < quotes.Count; i++)
+                {
+                    var q = quotes[i];
+                    if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= ask.AskMinor) continue;
+                    string destHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                    if (string.IsNullOrEmpty(destHub) || destHub == originHub) continue;
+                    string destName = !string.IsNullOrEmpty(q.PortName) ? q.PortName : (!string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue);
+                    long unitMargin = q.BestBidMinor.Value - ask.AskMinor;
+                    int bookCap = Math.Min(ask.Qty, q.BidQuantity > 0 ? q.BidQuantity : ask.Qty);
+                    var clamped = ClampCircuitLegQuantity(slug, ask.AskMinor, bookCap, freeMassTonnes, freeVolL, creditsMinor);
+                    long legProfit = unitMargin * clamped.Qty;
+                    var leg = new RoundTripCircuitLeg
+                    {
+                        GoodId = slug,
+                        ItemLabel = ask.Label,
+                        BuyPortName = originPortName,
+                        SellPortName = destName,
+                        BuyUnitMinor = ask.AskMinor,
+                        SellUnitMinor = q.BestBidMinor.Value,
+                        UnitMarginMinor = unitMargin,
+                        RecommendedQty = clamped.Qty,
+                        LimitReason = clamped.Reason,
+                        VolumePerUnitL = clamped.VolL,
+                        LegGrossProfitMinor = legProfit,
+                        BuyListingId = ask.ListingId > 0UL ? (ulong?)ask.ListingId : null,
+                        MarketQuoteCommand = ask.ListingId > 0UL ? $"+market/quote {ask.ListingId}={clamped.Qty}" : string.Empty
+                    };
+                    if (!bestOutboundByDest.TryGetValue(destHub, out var prev) || leg.LegGrossProfitMinor > prev.Leg.LegGrossProfitMinor)
+                        bestOutboundByDest[destHub] = (destName, leg);
+                }
+            }
+
+            foreach (var kv in bestOutboundByDest)
+            {
+                string destHub = kv.Key;
+                string destName = kv.Value.DestPortName;
+                var outLeg = kv.Value.Leg;
+                long destCashMinor = creditsMinor > 0L ? creditsMinor + outLeg.LegGrossProfitMinor : 0L;
+
+                RoundTripCircuitLeg bestBackhaul = null;
+                foreach (var bkv in trade.BulletinByGood)
+                {
+                    string slug = NormalizeGoodSlug(bkv.Key);
+                    if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions" || bkv.Value == null) continue;
+                    if (!originBidByGood.TryGetValue(slug, out var originBid)) continue;
+                    for (int i = 0; i < bkv.Value.Count; i++)
+                    {
+                        var q = bkv.Value[i];
+                        if (q == null || !q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0L) continue;
+                        string qHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                        if (qHub != destHub || originBid.BidMinor <= q.BestAskMinor.Value) continue;
+                        long unitMargin = originBid.BidMinor - q.BestAskMinor.Value;
+                        int askCap = q.AskQuantity > 0 ? q.AskQuantity : 50;
+                        int bookCap = Math.Min(askCap, originBid.Qty);
+                        var clamped = ClampCircuitLegQuantity(slug, q.BestAskMinor.Value, bookCap, fullMassTonnes, maxVolL, destCashMinor);
+                        long legProfit = unitMargin * clamped.Qty;
+                        if (bestBackhaul == null || legProfit > bestBackhaul.LegGrossProfitMinor)
+                        {
+                            bestBackhaul = new RoundTripCircuitLeg
+                            {
+                                GoodId = slug,
+                                ItemLabel = originBid.Label,
+                                BuyPortName = destName,
+                                SellPortName = originPortName,
+                                BuyUnitMinor = q.BestAskMinor.Value,
+                                SellUnitMinor = originBid.BidMinor,
+                                UnitMarginMinor = unitMargin,
+                                RecommendedQty = clamped.Qty,
+                                LimitReason = clamped.Reason,
+                                VolumePerUnitL = clamped.VolL,
+                                LegGrossProfitMinor = legProfit
+                            };
+                        }
+                    }
+                }
+
+                var flight = EstimateRoundTripFlightProfile(originHub, destHub);
+                int estProvDays = flight.RoundTripDays * safeCrew;
+                long propCost = flight.PropTonnes * propAskUnit;
+                long provCost = estProvDays * provAskUnit;
+                long opCost = propCost + provCost;
+
+                long grossLoop = outLeg.LegGrossProfitMinor + (bestBackhaul != null ? bestBackhaul.LegGrossProfitMinor : 0L);
+                long coopDed = (activeSharePermille > 0 && grossLoop > 0L) ? (grossLoop * activeSharePermille) / 1000L : 0L;
+                long netTakeHome = grossLoop - opCost - coopDed;
+                long netPerDay = (long)Math.Round((double)netTakeHome / Math.Max(1, flight.RoundTripDays));
+                var risk = ResolveCorridorRisk(originHub, destHub);
+                bool validVenue = CorridorVenueWordSet.Contains(destHub);
+
+                circuits.Add(new RoundTripCircuitRow
+                {
+                    Id = $"{originHub}_{destHub}",
+                    OriginPortId = !string.IsNullOrEmpty(originHub) ? originHub : "local",
+                    OriginPortName = originPortName,
+                    DestPortId = destHub,
+                    DestPortName = destName,
+                    CorridorId = risk.CorridorId,
+                    RiskTier = risk.RiskTier,
+                    HazardHint = risk.HazardHint,
+                    RoundTripIcDays = flight.RoundTripDays,
+                    EstPropellantTonnes = flight.PropTonnes,
+                    EstProvisionsCrewDays = estProvDays,
+                    PropellantCostMinor = propCost,
+                    ProvisionsCostMinor = provCost,
+                    OperatingCostMinor = opCost,
+                    Outbound = outLeg,
+                    Backhaul = bestBackhaul,
+                    GrossLoopProfitMinor = grossLoop,
+                    CoopSharePermille = activeSharePermille,
+                    CoopShareDeductionMinor = coopDed,
+                    NetTakeHomeMinor = netTakeHome,
+                    NetMinorPerIcDay = netPerDay,
+                    PlotRouteCommand = validVenue ? $"+ship/plan {destHub}" : string.Empty,
+                    InspectCorridorCommand = !string.IsNullOrEmpty(risk.CorridorId) ? $"@corridor/rules {risk.CorridorId}" : string.Empty
+                });
+            }
+
+            circuits.Sort((a, b) =>
+            {
+                int cmp = b.NetTakeHomeMinor.CompareTo(a.NetTakeHomeMinor);
+                return cmp != 0 ? cmp : b.NetMinorPerIcDay.CompareTo(a.NetMinorPerIcDay);
+            });
+            int limit = Math.Max(1, maxRows);
+            if (circuits.Count > limit) circuits.RemoveRange(limit, circuits.Count - limit);
+            return circuits;
+        }
+
+        public static CoopBuyoutForecast BuildCoopBuyoutForecast(
+            ParsedCoopStatement coop,
+            TacSimTradeAndShipState trade,
+            IReadOnlyList<RoundTripCircuitRow> circuits = null)
+        {
+            bool hasCharter = coop != null && coop.HasStatement && !coop.NoCharter && coop.CharterStatus != "none";
+            string status = coop != null ? coop.CharterStatus : "none";
+            string statusLabel = coop != null ? coop.CharterStatusLabel : "No Charter";
+            long buyoutMinor = coop != null ? Math.Max(0L, coop.BuyoutMinor) : 0L;
+            long tradeCash = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long stmtCash = (coop != null && coop.HasCashAccount) ? Math.Max(0L, coop.CashAvailableMinor) : 0L;
+            long availCash = stmtCash > 0L ? Math.Max(stmtCash, tradeCash) : tradeCash;
+            long shortfall = (hasCharter && status == "in_force" && buyoutMinor > 0L)
+                ? Math.Max(0L, buyoutMinor - availCash)
+                : 0L;
+            int pct = (hasCharter && buyoutMinor > 0L)
+                ? (status == "bought_out" ? 100 : Math.Min(100, (int)Math.Round(Math.Min(availCash, buyoutMinor) * 100.0 / buyoutMinor)))
+                : 0;
+            bool ready = hasCharter && status == "in_force" && buyoutMinor > 0L && shortfall == 0L;
+
+            RoundTripCircuitRow top = (circuits != null && circuits.Count > 0 && circuits[0].NetTakeHomeMinor > 0L) ? circuits[0] : null;
+            int? trips = null;
+            int? estDays = null;
+            if (hasCharter && status == "in_force" && buyoutMinor > 0L)
+            {
+                if (shortfall == 0L)
+                {
+                    trips = 0;
+                    estDays = 0;
+                }
+                else if (top != null && top.NetTakeHomeMinor > 0L)
+                {
+                    trips = (int)((shortfall + top.NetTakeHomeMinor - 1L) / top.NetTakeHomeMinor);
+                    estDays = trips.Value * top.RoundTripIcDays;
+                }
+            }
+
+            return new CoopBuyoutForecast
+            {
+                HasCharter = hasCharter,
+                CharterStatus = status,
+                CharterStatusLabel = statusLabel,
+                HullName = coop != null ? coop.HullName : string.Empty,
+                Mark = coop != null ? coop.Mark : string.Empty,
+                SharePermille = coop != null ? coop.SharePermille : 0,
+                BuyoutMinor = buyoutMinor,
+                AvailableCashMinor = availCash,
+                RemainingShortfallMinor = shortfall,
+                ProgressPct = pct,
+                ReadyForBuyout = ready,
+                BestCircuitLabel = top != null ? $"{top.OriginPortName} <-> {top.DestPortName}" : string.Empty,
+                BestCircuitNetMinor = top != null ? (long?)top.NetTakeHomeMinor : null,
+                BestCircuitIcDays = top != null ? (int?)top.RoundTripIcDays : null,
+                TripsToBuyout = trips,
+                EstIcDaysToBuyout = estDays,
+                StatementCommand = "+coop/statement",
+                BuyoutCommand = ready ? "+coop/buyout" : string.Empty
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -13164,6 +13490,72 @@ namespace TacSim.UI
         public string QuoteRecipeCommand = string.Empty;
         public string OrderRecipeCommand = string.Empty;
         public List<RecipeProcurementIngredient> Ingredients { get; } = new List<RecipeProcurementIngredient>();
+    }
+
+    public sealed class RoundTripCircuitLeg
+    {
+        public string GoodId = string.Empty;
+        public string ItemLabel = string.Empty;
+        public string BuyPortName = string.Empty;
+        public string SellPortName = string.Empty;
+        public long BuyUnitMinor;
+        public long SellUnitMinor;
+        public long UnitMarginMinor;
+        public int RecommendedQty;
+        public string LimitReason = "book";
+        public int VolumePerUnitL;
+        public long LegGrossProfitMinor;
+        public ulong? BuyListingId;
+        public string MarketQuoteCommand = string.Empty;
+    }
+
+    public sealed class RoundTripCircuitRow
+    {
+        public string Id = string.Empty;
+        public string OriginPortId = string.Empty;
+        public string OriginPortName = string.Empty;
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public string CorridorId = string.Empty;
+        public string RiskTier = "low";
+        public string HazardHint = string.Empty;
+        public int RoundTripIcDays;
+        public int EstPropellantTonnes;
+        public int EstProvisionsCrewDays;
+        public long PropellantCostMinor;
+        public long ProvisionsCostMinor;
+        public long OperatingCostMinor;
+        public RoundTripCircuitLeg Outbound = new RoundTripCircuitLeg();
+        public RoundTripCircuitLeg Backhaul;
+        public long GrossLoopProfitMinor;
+        public int CoopSharePermille;
+        public long CoopShareDeductionMinor;
+        public long NetTakeHomeMinor;
+        public long NetMinorPerIcDay;
+        public string PlotRouteCommand = string.Empty;
+        public string InspectCorridorCommand = string.Empty;
+    }
+
+    public sealed class CoopBuyoutForecast
+    {
+        public bool HasCharter;
+        public string CharterStatus = "none";
+        public string CharterStatusLabel = "No Charter";
+        public string HullName = string.Empty;
+        public string Mark = string.Empty;
+        public int SharePermille;
+        public long BuyoutMinor;
+        public long AvailableCashMinor;
+        public long RemainingShortfallMinor;
+        public int ProgressPct;
+        public bool ReadyForBuyout;
+        public string BestCircuitLabel = string.Empty;
+        public long? BestCircuitNetMinor;
+        public int? BestCircuitIcDays;
+        public int? TripsToBuyout;
+        public int? EstIcDaysToBuyout;
+        public string StatementCommand = "+coop/statement";
+        public string BuyoutCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow

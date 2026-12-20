@@ -13362,6 +13362,8 @@ export interface TradeAnalyzerSnapshotLike {
   stowage?: {
     cargoKg?: number;
     cargoMaxKg?: number;
+    cargoL?: number;
+    cargoMaxL?: number;
     cargoLines?: readonly TradeAnalyzerCargoLike[];
     supplyLines?: readonly TradeAnalyzerCargoLike[];
   } | null;
@@ -14488,4 +14490,413 @@ export function rankProcurementReadyRecipes(
     return a.totalWorkUnits - b.totalWorkUnits;
   });
   return plans.slice(0, Math.max(1, maxRows));
+}
+
+// ── Wave OS: Volume-Aware Round-Trip Trade Circuit Planner & Co-op Charter Buyout Forecaster ──
+
+export type LoadLimitReason = "mass" | "volume" | "credits" | "book";
+
+export interface RoundTripCircuitLeg {
+  goodId: string;
+  itemLabel: string;
+  buyPortName: string;
+  sellPortName: string;
+  buyUnitMinor: number;
+  sellUnitMinor: number;
+  unitMarginMinor: number;
+  recommendedQty: number;
+  limitReason: LoadLimitReason;
+  volumePerUnitL: number;
+  legGrossProfitMinor: number;
+  buyListingId: number | null;
+  marketQuoteCommand: string | null;
+}
+
+export interface RoundTripCircuitRow {
+  id: string;
+  originPortId: string;
+  originPortName: string;
+  destPortId: string;
+  destPortName: string;
+  corridorId: string | null;
+  riskTier: CorridorRiskTier;
+  hazardHint: string;
+  roundTripIcDays: number;
+  estPropellantTonnes: number;
+  estProvisionsCrewDays: number;
+  propellantCostMinor: number;
+  provisionsCostMinor: number;
+  operatingCostMinor: number;
+  outbound: RoundTripCircuitLeg;
+  backhaul: RoundTripCircuitLeg | null;
+  grossLoopProfitMinor: number;
+  coopSharePermille: number;
+  coopShareDeductionMinor: number;
+  netTakeHomeMinor: number;
+  netMinorPerIcDay: number;
+  plotRouteCommand: string | null;
+  inspectCorridorCommand: string | null;
+}
+
+export interface CoopBuyoutForecast {
+  hasCharter: boolean;
+  charterStatus: ParsedCoopStatement["charterStatus"];
+  charterStatusLabel: string;
+  hullName: string | null;
+  mark: string | null;
+  sharePermille: number;
+  buyoutMinor: number;
+  availableCashMinor: number;
+  remainingShortfallMinor: number;
+  progressPct: number;
+  readyForBuyout: boolean;
+  bestCircuitLabel: string | null;
+  bestCircuitNetMinor: number | null;
+  bestCircuitIcDays: number | null;
+  tripsToBuyout: number | null;
+  estIcDaysToBuyout: number | null;
+  statementCommand: string;
+  buyoutCommand: string | null;
+}
+
+const DEFAULT_PROPELLANT_UNIT_MINOR = 4_000; // 40cr/t reference from goods.json
+const DEFAULT_PROVISIONS_UNIT_MINOR = 1_000; // 10cr/crew_day reference from goods.json
+
+const CIRCUIT_PROFILE_TABLE: ReadonlyArray<{
+  a: string;
+  b: string;
+  roundTripDays: number;
+  propTonnes: number;
+}> = [
+  { a: "ceres", b: "stickney", roundTripDays: 24, propTonnes: 24 },
+  { a: "ceres", b: "luna", roundTripDays: 32, propTonnes: 30 },
+  { a: "ceres", b: "deimos", roundTripDays: 26, propTonnes: 26 },
+  { a: "ceres", b: "titan", roundTripDays: 70, propTonnes: 56 },
+  { a: "ceres", b: "rheasilvia", roundTripDays: 16, propTonnes: 18 },
+  { a: "ceres", b: "commons", roundTripDays: 2, propTonnes: 4 },
+  { a: "ceres", b: "occator", roundTripDays: 2, propTonnes: 4 },
+  { a: "stickney", b: "luna", roundTripDays: 24, propTonnes: 22 },
+  { a: "stickney", b: "deimos", roundTripDays: 4, propTonnes: 6 },
+  { a: "stickney", b: "isidis", roundTripDays: 2, propTonnes: 4 },
+  { a: "luna", b: "deimos", roundTripDays: 22, propTonnes: 22 },
+  { a: "luna", b: "titan", roundTripDays: 64, propTonnes: 52 },
+];
+
+function estimateRoundTripFlightProfile(
+  originHub: string,
+  destHub: string,
+): { roundTripDays: number; propTonnes: number } {
+  for (const row of CIRCUIT_PROFILE_TABLE) {
+    if ((row.a === originHub && row.b === destHub) || (row.a === destHub && row.b === originHub)) {
+      return { roundTripDays: row.roundTripDays, propTonnes: row.propTonnes };
+    }
+  }
+  if (originHub === "titan" || destHub === "titan") return { roundTripDays: 68, propTonnes: 54 };
+  return { roundTripDays: 20, propTonnes: 20 };
+}
+
+function clampLegQuantity(
+  goodSlug: string,
+  buyUnitMinor: number,
+  bookCapQty: number,
+  freeMassTonnes: number,
+  freeVolumeLiters: number,
+  creditsMinor: number,
+): { qty: number; reason: LoadLimitReason; volL: number } {
+  const volL = unitVolumeLiters(goodSlug);
+  const byMass = Math.max(1, freeMassTonnes);
+  const byVol = Math.max(1, Math.floor(Math.max(volL, freeVolumeLiters) / Math.max(1, volL)));
+  const byBook = Math.max(1, bookCapQty);
+  const byCredits =
+    creditsMinor > 0 && buyUnitMinor > 0 ? Math.max(1, Math.floor(creditsMinor / buyUnitMinor)) : byBook;
+
+  let qty = byBook;
+  let reason: LoadLimitReason = "book";
+  if (byMass < qty) {
+    qty = byMass;
+    reason = "mass";
+  }
+  if (byVol < qty) {
+    qty = byVol;
+    reason = "volume";
+  }
+  if (byCredits < qty) {
+    qty = byCredits;
+    reason = "credits";
+  }
+  return { qty: Math.max(1, qty), reason, volL };
+}
+
+export function buildRoundTripCircuitPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  coop?: ParsedCoopStatement | null,
+  crewCount = 1,
+  maxRows = 5,
+): RoundTripCircuitRow[] {
+  if (!trade?.asks?.length || !trade?.marketBulletins?.byGood) return [];
+
+  const originHub = normalizeCorridorHubId(trade.venueId || trade.portName);
+  const originPortName = trade.portName?.trim() || trade.venueId?.trim() || "Current Port";
+  const creditsMinor = Math.max(0, Math.trunc(trade.creditsMinor ?? 0));
+  const safeCrew = Math.max(1, Math.min(16, Math.trunc(crewCount || 1)));
+
+  const freeKg = Math.max(
+    1_000,
+    Math.trunc((trade.stowage?.cargoMaxKg ?? 100_000) - (trade.stowage?.cargoKg ?? 0)),
+  );
+  const freeMassTonnes = Math.max(1, Math.floor(freeKg / 1_000));
+  const freeVolumeLiters = Math.max(
+    1_000,
+    Math.trunc((trade.stowage?.cargoMaxL ?? 120_000) - (trade.stowage?.cargoL ?? 0)),
+  );
+  // Full empty-hold budget for the return leg (since outbound cargo is sold at destination).
+  const fullMassTonnes = Math.max(1, Math.floor((trade.stowage?.cargoMaxKg ?? 100_000) / 1_000));
+  const fullVolumeLiters = Math.max(1_000, Math.trunc(trade.stowage?.cargoMaxL ?? 120_000));
+
+  const propAskUnit = lowestLocalAskForGood(trade, "propellant") ?? DEFAULT_PROPELLANT_UNIT_MINOR;
+  const provAskUnit = lowestLocalAskForGood(trade, "provisions") ?? DEFAULT_PROVISIONS_UNIT_MINOR;
+  const activeSharePermille =
+    coop && coop.hasStatement && coop.charterStatus === "in_force" && coop.sharePermille > 0
+      ? coop.sharePermille
+      : 0;
+
+  // Lowest local ask per trade commodity (excluding ship consumables).
+  const localAsksByGood = new Map<
+    string,
+    { askMinor: number; qty: number; label: string; listingId: number | null }
+  >();
+  for (const ask of trade.asks) {
+    const slug = normalizeGoodSlug(ask.goodId);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    if (ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    const prev = localAsksByGood.get(slug);
+    if (!prev || ask.unitPriceMinor < prev.askMinor) {
+      localAsksByGood.set(slug, {
+        askMinor: ask.unitPriceMinor,
+        qty: Math.trunc(ask.quantity),
+        label: ask.itemName || slug.replace(/_/g, " "),
+        listingId: ask.listingId && ask.listingId > 0 ? ask.listingId : null,
+      });
+    }
+  }
+
+  // Best local bid at origin port (for evaluating return backhauls from destination).
+  const originBidByGood = new Map<string, { bidMinor: number; qty: number; label: string }>();
+  for (const bid of trade.bids ?? []) {
+    if (bid.funded === false) continue;
+    const slug = normalizeGoodSlug(bid.goodId);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    if (bid.unitPriceMinor <= 0) continue;
+    const prev = originBidByGood.get(slug);
+    if (!prev || bid.unitPriceMinor > prev.bidMinor) {
+      originBidByGood.set(slug, {
+        bidMinor: bid.unitPriceMinor,
+        qty: Math.max(1, Math.trunc(bid.quantity || 50)),
+        label: bid.itemName || slug.replace(/_/g, " "),
+      });
+    }
+  }
+  for (const [rawKey, quotes] of Object.entries(trade.marketBulletins.byGood)) {
+    const slug = normalizeGoodSlug(rawKey);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    for (const q of quotes ?? []) {
+      const qHub = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+      if (!q.isCurrentPort && qHub !== originHub) continue;
+      if (q.bestBidMinor !== null && q.bestBidMinor > 0) {
+        const prev = originBidByGood.get(slug);
+        if (!prev || q.bestBidMinor > prev.bidMinor) {
+          originBidByGood.set(slug, {
+            bidMinor: q.bestBidMinor,
+            qty: Math.max(1, Math.trunc(q.bidQty || 50)),
+            label: slug.replace(/_/g, " "),
+          });
+        }
+      }
+    }
+  }
+
+  // Group best outbound leg per destination port.
+  const bestOutboundByDest = new Map<string, { destPortName: string; leg: RoundTripCircuitLeg }>();
+  for (const [slug, ask] of localAsksByGood.entries()) {
+    const quotes = trade.marketBulletins.byGood[slug] ?? [];
+    for (const q of quotes) {
+      if (q.isCurrentPort || q.bestBidMinor === null || q.bestBidMinor <= ask.askMinor) continue;
+      const destHub = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+      if (!destHub || destHub === originHub) continue;
+      const destPortName = q.portName || q.portId || q.venue;
+      const unitMargin = q.bestBidMinor - ask.askMinor;
+      const bookCap = Math.min(ask.qty, q.bidQty > 0 ? q.bidQty : ask.qty);
+      const clamped = clampLegQuantity(slug, ask.askMinor, bookCap, freeMassTonnes, freeVolumeLiters, creditsMinor);
+      const legProfit = unitMargin * clamped.qty;
+      const leg: RoundTripCircuitLeg = {
+        goodId: slug,
+        itemLabel: ask.label,
+        buyPortName: originPortName,
+        sellPortName: destPortName,
+        buyUnitMinor: ask.askMinor,
+        sellUnitMinor: q.bestBidMinor,
+        unitMarginMinor: unitMargin,
+        recommendedQty: clamped.qty,
+        limitReason: clamped.reason,
+        volumePerUnitL: clamped.volL,
+        legGrossProfitMinor: legProfit,
+        buyListingId: ask.listingId,
+        marketQuoteCommand: ask.listingId !== null ? `+market/quote ${ask.listingId}=${clamped.qty}` : null,
+      };
+      const prev = bestOutboundByDest.get(destHub);
+      if (!prev || leg.legGrossProfitMinor > prev.leg.legGrossProfitMinor) {
+        bestOutboundByDest.set(destHub, { destPortName, leg });
+      }
+    }
+  }
+
+  const circuits: RoundTripCircuitRow[] = [];
+  for (const [destHub, outEntry] of bestOutboundByDest.entries()) {
+    // Cash available at destination after selling outbound cargo.
+    const destCashMinor =
+      creditsMinor > 0 ? creditsMinor + outEntry.leg.legGrossProfitMinor : 0;
+
+    // Best backhaul commodity from destHub -> originHub using destination ask & origin bid.
+    let bestBackhaul: RoundTripCircuitLeg | null = null;
+    for (const [rawKey, quotes] of Object.entries(trade.marketBulletins.byGood)) {
+      const slug = normalizeGoodSlug(rawKey);
+      if (!slug || slug === "propellant" || slug === "provisions") continue;
+      const originBid = originBidByGood.get(slug);
+      if (!originBid) continue;
+      for (const q of quotes ?? []) {
+        const qHub = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+        if (qHub !== destHub || q.bestAskMinor === null || q.bestAskMinor <= 0) continue;
+        if (originBid.bidMinor <= q.bestAskMinor) continue;
+        const unitMargin = originBid.bidMinor - q.bestAskMinor;
+        const askCap = q.askQty > 0 ? q.askQty : 50;
+        const bookCap = Math.min(askCap, originBid.qty);
+        const clamped = clampLegQuantity(slug, q.bestAskMinor, bookCap, fullMassTonnes, fullVolumeLiters, destCashMinor);
+        const legProfit = unitMargin * clamped.qty;
+        if (!bestBackhaul || legProfit > bestBackhaul.legGrossProfitMinor) {
+          bestBackhaul = {
+            goodId: slug,
+            itemLabel: originBid.label,
+            buyPortName: outEntry.destPortName,
+            sellPortName: originPortName,
+            buyUnitMinor: q.bestAskMinor,
+            sellUnitMinor: originBid.bidMinor,
+            unitMarginMinor: unitMargin,
+            recommendedQty: clamped.qty,
+            limitReason: clamped.reason,
+            volumePerUnitL: clamped.volL,
+            legGrossProfitMinor: legProfit,
+            buyListingId: null,
+            marketQuoteCommand: null,
+          };
+        }
+      }
+    }
+
+    const flight = estimateRoundTripFlightProfile(originHub, destHub);
+    const estProvisionsCrewDays = flight.roundTripDays * safeCrew;
+    const propellantCostMinor = flight.propTonnes * propAskUnit;
+    const provisionsCostMinor = estProvisionsCrewDays * provAskUnit;
+    const operatingCostMinor = propellantCostMinor + provisionsCostMinor;
+
+    const grossLoopProfitMinor =
+      outEntry.leg.legGrossProfitMinor + (bestBackhaul ? bestBackhaul.legGrossProfitMinor : 0);
+    const coopShareDeductionMinor =
+      activeSharePermille > 0 && grossLoopProfitMinor > 0
+        ? Math.floor((grossLoopProfitMinor * activeSharePermille) / 1_000)
+        : 0;
+    const netTakeHomeMinor = grossLoopProfitMinor - operatingCostMinor - coopShareDeductionMinor;
+    const netMinorPerIcDay = Math.round(netTakeHomeMinor / Math.max(1, flight.roundTripDays));
+    const risk = resolveCorridorRisk(originHub, destHub);
+    const validVenue = CORRIDOR_VENUE_WORD_SET.has(destHub) ? destHub : null;
+
+    circuits.push({
+      id: `${originHub}_${destHub}`,
+      originPortId: originHub || "local",
+      originPortName,
+      destPortId: destHub,
+      destPortName: outEntry.destPortName,
+      corridorId: risk.corridorId,
+      riskTier: risk.riskTier,
+      hazardHint: risk.hazardHint,
+      roundTripIcDays: flight.roundTripDays,
+      estPropellantTonnes: flight.propTonnes,
+      estProvisionsCrewDays,
+      propellantCostMinor,
+      provisionsCostMinor,
+      operatingCostMinor,
+      outbound: outEntry.leg,
+      backhaul: bestBackhaul,
+      grossLoopProfitMinor,
+      coopSharePermille: activeSharePermille,
+      coopShareDeductionMinor,
+      netTakeHomeMinor,
+      netMinorPerIcDay,
+      plotRouteCommand: validVenue ? `+ship/plan ${validVenue}` : null,
+      inspectCorridorCommand: risk.corridorId ? `@corridor/rules ${risk.corridorId}` : null,
+    });
+  }
+
+  circuits.sort((a, b) => b.netTakeHomeMinor - a.netTakeHomeMinor || b.netMinorPerIcDay - a.netMinorPerIcDay);
+  return circuits.slice(0, Math.max(1, maxRows));
+}
+
+export function buildCoopBuyoutForecast(
+  coop: ParsedCoopStatement | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  circuits?: readonly RoundTripCircuitRow[],
+): CoopBuyoutForecast {
+  const hasCharter = Boolean(coop?.hasStatement && !coop.noCharter && coop.charterStatus !== "none");
+  const charterStatus = coop?.charterStatus ?? "none";
+  const charterStatusLabel = coop?.charterStatusLabel ?? "No Charter";
+  const buyoutMinor = Math.max(0, Math.trunc(coop?.buyoutMinor ?? 0));
+  const tradeCash = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const stmtCash = coop?.hasCashAccount ? Math.max(0, Math.trunc(coop.cashAvailableMinor ?? 0)) : 0;
+  const availableCashMinor = stmtCash > 0 ? Math.max(stmtCash, tradeCash) : tradeCash;
+  const remainingShortfallMinor =
+    hasCharter && charterStatus === "in_force" && buyoutMinor > 0
+      ? Math.max(0, buyoutMinor - availableCashMinor)
+      : 0;
+  const progressPct =
+    hasCharter && buyoutMinor > 0
+      ? charterStatus === "bought_out"
+        ? 100
+        : Math.min(100, Math.round((Math.min(availableCashMinor, buyoutMinor) * 100) / buyoutMinor))
+      : 0;
+  const readyForBuyout = hasCharter && charterStatus === "in_force" && buyoutMinor > 0 && remainingShortfallMinor === 0;
+
+  const topCircuit = circuits && circuits.length > 0 && circuits[0]!.netTakeHomeMinor > 0 ? circuits[0]! : null;
+  let tripsToBuyout: number | null = null;
+  let estIcDaysToBuyout: number | null = null;
+  if (hasCharter && charterStatus === "in_force" && buyoutMinor > 0) {
+    if (remainingShortfallMinor === 0) {
+      tripsToBuyout = 0;
+      estIcDaysToBuyout = 0;
+    } else if (topCircuit && topCircuit.netTakeHomeMinor > 0) {
+      tripsToBuyout = Math.ceil(remainingShortfallMinor / topCircuit.netTakeHomeMinor);
+      estIcDaysToBuyout = tripsToBuyout * topCircuit.roundTripIcDays;
+    }
+  }
+
+  return {
+    hasCharter,
+    charterStatus,
+    charterStatusLabel,
+    hullName: coop?.hullName ?? null,
+    mark: coop?.mark ?? null,
+    sharePermille: coop?.sharePermille ?? 0,
+    buyoutMinor,
+    availableCashMinor,
+    remainingShortfallMinor,
+    progressPct,
+    readyForBuyout,
+    bestCircuitLabel: topCircuit
+      ? `${topCircuit.originPortName} <-> ${topCircuit.destPortName}`
+      : null,
+    bestCircuitNetMinor: topCircuit ? topCircuit.netTakeHomeMinor : null,
+    bestCircuitIcDays: topCircuit ? topCircuit.roundTripIcDays : null,
+    tripsToBuyout,
+    estIcDaysToBuyout,
+    statementCommand: "+coop/statement",
+    buyoutCommand: readyForBuyout ? "+coop/buyout" : null,
+  };
 }

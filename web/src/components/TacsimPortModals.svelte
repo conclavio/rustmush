@@ -268,8 +268,10 @@
     type OperationTermField,
     analyzeRefiningMargins,
     buildBayTriagePlan,
+    buildCoopBuyoutForecast,
     buildOreHaulPipelinePlan,
     buildRecipeProcurementPlan,
+    buildRoundTripCircuitPlan,
     formatMinorCreditsCompact,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
@@ -560,6 +562,8 @@
   let bomRecipeIdDraft = $state<string>("tv_prospector");
   let bomBatchesDraft = $state<string>("1");
   let armedBomOrderKey = $state<string | null>(null);
+  // Wave OS: Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
+  let armedBuyoutForecast = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1376,6 +1380,26 @@
       return;
     }
     armedBomOrderKey = null;
+    onCmd(cmd);
+  }
+  const liveRoundTripCircuits = $derived(
+    buildRoundTripCircuitPlan(
+      app.tacsim.trade,
+      parsedCoopStatement,
+      1 + (parsedActiveRoster.crew?.length ?? 0),
+      5,
+    ),
+  );
+  const liveCoopBuyoutForecast = $derived(
+    buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, liveRoundTripCircuits),
+  );
+  function triggerArmedBuyoutForecast(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedBuyoutForecast) {
+      armedBuyoutForecast = true;
+      return;
+    }
+    armedBuyoutForecast = false;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -9726,6 +9750,113 @@
                     </div>
                   </div>
                 {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Round-Trip Net Profit Circuits (Volume, Fuel, Stores &amp; Charter Share)</h4>
+                </div>
+                {#if liveRoundTripCircuits.length > 0}
+                  <div class="order-cards" aria-label="round-trip net profit circuits">
+                    {#each liveRoundTripCircuits as cir (`rtcir-${cir.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{cir.originPortName} ⇄ {cir.destPortName}</strong>
+                          <span
+                            class="badge"
+                            data-tone={cir.netTakeHomeMinor > 0 ? (cir.riskTier === "high" ? "warn" : "ok") : "warn"}
+                          >
+                            Net {cir.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(cir.netTakeHomeMinor)} ({formatMinorCreditsCompact(cir.netMinorPerIcDay)}/day)
+                          </span>
+                          <span class="muted">
+                            {cir.roundTripIcDays}d · Fuel {cir.estPropellantTonnes}t ({formatMinorCreditsCompact(cir.propellantCostMinor)}) · Stores {cir.estProvisionsCrewDays}d ({formatMinorCreditsCompact(cir.provisionsCostMinor)})
+                            {#if cir.coopShareDeductionMinor > 0}
+                              {" "}· Co-op {cir.coopSharePermille}‰ (-{formatMinorCreditsCompact(cir.coopShareDeductionMinor)})
+                            {/if}
+                          </span>
+                          {#if cir.outbound.marketQuoteCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(cir.outbound.marketQuoteCommand!)}>
+                              Quote Out ×{cir.outbound.recommendedQty}
+                            </button>
+                          {/if}
+                          {#if cir.inspectCorridorCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(cir.inspectCorridorCommand!)}>
+                              Rules
+                            </button>
+                          {/if}
+                          {#if cir.plotRouteCommand}
+                            <button type="button" class="buybtn sm" onclick={() => onCmd(cir.plotRouteCommand!)}>
+                              Plot Circuit
+                            </button>
+                          {/if}
+                        </div>
+                        <div class="muted">
+                          Outbound: <strong>{cir.outbound.recommendedQty}t {cir.outbound.itemLabel}</strong> ({cir.outbound.limitReason}-limited, +{formatMinorCreditsCompact(cir.outbound.legGrossProfitMinor)})
+                          {#if cir.backhaul}
+                            {" "}· Backhaul: <strong>{cir.backhaul.recommendedQty}t {cir.backhaul.itemLabel}</strong> ({cir.backhaul.limitReason}-limited, +{formatMinorCreditsCompact(cir.backhaul.legGrossProfitMinor)})
+                          {:else}
+                            {" "}· Backhaul: Empty return
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted" style="margin-top: 0.35rem;">
+                    No profitable round-trip circuits computed from current port asks and published bulletins.
+                  </p>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op Charter Buyout Progress Forecaster</h4>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopBuyoutForecast.statementCommand)}>
+                    Refresh Charter
+                  </button>
+                </div>
+                <div class="order-card" aria-label="coop charter buyout forecaster">
+                  <div class="order-card-head">
+                    {#if liveCoopBuyoutForecast.hasCharter}
+                      <strong>
+                        {liveCoopBuyoutForecast.hullName || "Charter Hull"}{liveCoopBuyoutForecast.mark ? ` (${liveCoopBuyoutForecast.mark})` : ""}
+                      </strong>
+                      <span
+                        class="badge"
+                        data-tone={liveCoopBuyoutForecast.readyForBuyout || liveCoopBuyoutForecast.charterStatus === "bought_out" ? "ok" : "neutral"}
+                      >
+                        {liveCoopBuyoutForecast.progressPct}% Paid · {liveCoopBuyoutForecast.charterStatusLabel}
+                      </span>
+                      <span class="muted">
+                        Cash {formatMinorCreditsCompact(liveCoopBuyoutForecast.availableCashMinor)} / Buyout {formatMinorCreditsCompact(liveCoopBuyoutForecast.buyoutMinor)}
+                        {#if liveCoopBuyoutForecast.remainingShortfallMinor > 0}
+                          {" "}· Shortfall <strong>{formatMinorCreditsCompact(liveCoopBuyoutForecast.remainingShortfallMinor)}</strong>
+                        {/if}
+                      </span>
+                      {#if liveCoopBuyoutForecast.buyoutCommand}
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => triggerArmedBuyoutForecast(liveCoopBuyoutForecast.buyoutCommand)}
+                        >
+                          {armedBuyoutForecast ? "Confirm Buyout" : "Buy Out Charter"}
+                        </button>
+                      {/if}
+                    {:else}
+                      <strong>No Active Co-op Charter Loaded</strong>
+                      <span class="muted">Click Refresh Charter (+coop/statement) to calculate trips remaining to hull ownership.</span>
+                    {/if}
+                  </div>
+                  {#if liveCoopBuyoutForecast.hasCharter && liveCoopBuyoutForecast.tripsToBuyout !== null}
+                    <div class="muted">
+                      {#if liveCoopBuyoutForecast.readyForBuyout}
+                        Ready to sign buyout at the Registry &amp; Co-op desk!
+                      {:else if liveCoopBuyoutForecast.bestCircuitLabel && liveCoopBuyoutForecast.bestCircuitNetMinor !== null}
+                        At top circuit ({liveCoopBuyoutForecast.bestCircuitLabel}, +{formatMinorCreditsCompact(liveCoopBuyoutForecast.bestCircuitNetMinor)}/trip net):
+                        <strong>{liveCoopBuyoutForecast.tripsToBuyout} round trip(s)</strong>
+                        {#if liveCoopBuyoutForecast.estIcDaysToBuyout !== null}
+                          {" "}(~{liveCoopBuyoutForecast.estIcDaysToBuyout} IC days)
+                        {/if}
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               </section>
             {/if}
 

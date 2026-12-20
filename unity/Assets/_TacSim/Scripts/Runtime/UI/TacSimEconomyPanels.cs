@@ -676,6 +676,15 @@ namespace TacSim.UI
         public List<OreHaulPipelineRow> LatestOreHaulPipelines { get; private set; } = new List<OreHaulPipelineRow>();
         public RecipeProcurementPlan LatestBomProcurementPlan { get; private set; }
         public List<RecipeProcurementPlan> LatestTopProcurementPlans { get; private set; } = new List<RecipeProcurementPlan>();
+        // Wave OS: Volume-Aware Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
+        private int _circuitCrewCount = 1;
+        private readonly Dictionary<string, Button> _circuitQuoteOutBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _circuitRulesBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _circuitPlotBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _buyoutRefreshBtn;
+        private Button _buyoutSignBtn;
+        public List<RoundTripCircuitRow> LatestRoundTripCircuits { get; private set; } = new List<RoundTripCircuitRow>();
+        public CoopBuyoutForecast LatestCoopBuyoutForecast { get; private set; }
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1838,6 +1847,12 @@ namespace TacSim.UI
             RebuildIndustryOrderCards(Array.Empty<string>());
         }
 
+        public void SetCircuitCrewCountForTests(int crewCount)
+        {
+            _circuitCrewCount = Math.Max(1, Math.Min(16, crewCount));
+            RebuildIndustryOrderCards(Array.Empty<string>());
+        }
+
         public bool TriggerProfitAdvisorActionForTests(string action, string key)
         {
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
@@ -1854,6 +1869,11 @@ namespace TacSim.UI
                 "bom_shortfall_quote" => _bomShortfallQuoteBtns.TryGetValue(k, out var bsq) ? bsq : null,
                 "bom_quote_recipe" => _bomQuoteRecipeBtn,
                 "bom_order_recipe" => _bomOrderRecipeBtn,
+                "circuit_quote_out" => _circuitQuoteOutBtns.TryGetValue(k, out var cqo) ? cqo : null,
+                "circuit_rules" => _circuitRulesBtns.TryGetValue(k, out var crb) ? crb : null,
+                "circuit_plot" => _circuitPlotBtns.TryGetValue(k, out var cpb) ? cpb : null,
+                "buyout_refresh" => _buyoutRefreshBtn,
+                "buyout_sign" => _buyoutSignBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3191,6 +3211,14 @@ namespace TacSim.UI
             _bomShortfallQuoteBtns.Clear();
             _bomQuoteRecipeBtn = null;
             _bomOrderRecipeBtn = null;
+            _circuitCrewCount = 1;
+            LatestRoundTripCircuits.Clear();
+            LatestCoopBuyoutForecast = null;
+            _circuitQuoteOutBtns.Clear();
+            _circuitRulesBtns.Clear();
+            _circuitPlotBtns.Clear();
+            _buyoutRefreshBtn = null;
+            _buyoutSignBtn = null;
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
             if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
@@ -8120,6 +8148,11 @@ namespace TacSim.UI
             _bomShortfallQuoteBtns.Clear();
             _bomQuoteRecipeBtn = null;
             _bomOrderRecipeBtn = null;
+            _circuitQuoteOutBtns.Clear();
+            _circuitRulesBtns.Clear();
+            _circuitPlotBtns.Clear();
+            _buyoutRefreshBtn = null;
+            _buyoutSignBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -9752,6 +9785,74 @@ namespace TacSim.UI
                             _bomShortfallQuoteBtns[gKey] = mqBtn;
                         }
                     }
+                }
+
+                // Wave OS: Volume-Aware Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
+                ParsedCoopStatement parsedCoop = (tradeForIndustry.CoopStatementLines != null && tradeForIndustry.CoopStatementLines.Count > 0)
+                    ? TacSimEconomyParsers.ParseCoopStatementLines(tradeForIndustry.CoopStatementLines)
+                    : null;
+                LatestRoundTripCircuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, _circuitCrewCount, 5);
+                for (int ci = 0; ci < LatestRoundTripCircuits.Count; ci++)
+                {
+                    var cir = LatestRoundTripCircuits[ci];
+                    string cid = cir.Id;
+                    string backTxt = cir.Backhaul != null
+                        ? $" + Back {cir.Backhaul.RecommendedQty}t {cir.Backhaul.ItemLabel} ({cir.Backhaul.LimitReason})"
+                        : " + Empty return";
+                    string shareTxt = cir.CoopShareDeductionMinor > 0L
+                        ? $" · Share -{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.CoopShareDeductionMinor)}"
+                        : string.Empty;
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"RoundTripCircuitCard_{cid}", cir.NetTakeHomeMinor > 0L ? new Color(0.08f, 0.24f, 0.26f, 0.96f) : new Color(0.24f, 0.16f, 0.16f, 0.96f), 42f);
+                    var cl = CreateText(cc.transform,
+                        $"[NET {(cir.NetTakeHomeMinor >= 0L ? "+" : string.Empty)}{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.NetTakeHomeMinor)} · {cir.RoundTripIcDays}d] {cir.OriginPortName} <-> {cir.DestPortName}: Out {cir.Outbound.RecommendedQty}t {cir.Outbound.ItemLabel} ({cir.Outbound.LimitReason}){backTxt} · Fuel/Stores -{TacSimEconomyParsers.FormatMinorCreditsCompact(cir.OperatingCostMinor)}{shareTxt}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
+
+                    if (!string.IsNullOrEmpty(cir.Outbound.MarketQuoteCommand))
+                    {
+                        string qOutCmd = cir.Outbound.MarketQuoteCommand;
+                        var qoBtn = CreateButton(cc.transform, $"QUOTE x{cir.Outbound.RecommendedQty}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(qOutCmd));
+                        SetRect(qoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-186f, -4f));
+                        _circuitQuoteOutBtns[cid] = qoBtn;
+                    }
+                    if (!string.IsNullOrEmpty(cir.InspectCorridorCommand))
+                    {
+                        string rCmd = cir.InspectCorridorCommand;
+                        var rBtn = CreateButton(cc.transform, "RULES", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(rCmd));
+                        SetRect(rBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-102f, -4f));
+                        _circuitRulesBtns[cid] = rBtn;
+                    }
+                    if (!string.IsNullOrEmpty(cir.PlotRouteCommand))
+                    {
+                        string pCmd = cir.PlotRouteCommand;
+                        var pBtn = CreateButton(cc.transform, "PLOT", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(pCmd));
+                        SetRect(pBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
+                        _circuitPlotBtns[cid] = pBtn;
+                    }
+                }
+
+                LatestCoopBuyoutForecast = TacSimEconomyParsers.BuildCoopBuyoutForecast(parsedCoop, tradeForIndustry, LatestRoundTripCircuits);
+                var bf = LatestCoopBuyoutForecast;
+                string bfSummary = bf.HasCharter
+                    ? (bf.ReadyForBuyout
+                        ? $"[BUYOUT READY {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Cash {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.AvailableCashMinor)} / {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.BuyoutMinor)}"
+                        : bf.TripsToBuyout.HasValue
+                            ? $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)} · Est {bf.TripsToBuyout.Value} trip(s) (~{bf.EstIcDaysToBuyout ?? 0}d)"
+                            : $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)}")
+                    : "[CHARTER FORECAST] No active Co-op statement loaded — refresh +coop/statement";
+                var bfc = CreateCardRow(_industryOrderCardsRoot, "CoopBuyoutForecastCard", bf.ReadyForBuyout ? new Color(0.08f, 0.32f, 0.22f, 0.96f) : new Color(0.14f, 0.20f, 0.28f, 0.96f), 40f);
+                var bfl = CreateText(bfc.transform, bfSummary, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-220f, -2f));
+                string stmtCmd = bf.StatementCommand;
+                _buyoutRefreshBtn = CreateButton(bfc.transform, "STATEMENT", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(stmtCmd));
+                SetRect(_buyoutRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-214f, 4f), new Vector2(-114f, -4f));
+                if (!string.IsNullOrEmpty(bf.BuyoutCommand))
+                {
+                    string boCmd = bf.BuyoutCommand;
+                    _buyoutSignBtn = CreateConfirmButton(bfc.transform, "coop_buyout_forecast", "BUY OUT", "CONFIRM", new Color(0.14f, 0.52f, 0.34f),
+                        () => NotifyIndustryConfirm(boCmd),
+                        () => _emitCommand?.Invoke(boCmd));
+                    SetRect(_buyoutSignBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
