@@ -272,6 +272,7 @@
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
     buildBidVsAskNetProceedsAdvisor,
+    buildCabAndCoreSpecMatrixAdvisor,
     buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
     buildCarrierJourneyAdvisor,
@@ -321,6 +322,7 @@
     buildPersonalOrderBookAdvisor,
     buildPolityCustomsDutyAdvisor,
     buildPortServicesAndReleaseFeeAdvisor,
+    buildPowerPlantWorksAdvisor,
     buildProcessMillFeedstockAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
@@ -2800,6 +2802,12 @@
   );
   const liveTwoStageRelayChain = $derived(
     buildTwoStageRelayChainPlanner(app.tacsim.trade),
+  );
+  const livePowerPlantWorks = $derived(
+    buildPowerPlantWorksAdvisor(app.tacsim.trade),
+  );
+  const liveCabAndCoreMatrix = $derived(
+    buildCabAndCoreSpecMatrixAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13335,6 +13343,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTwoStageRelayChain.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Power Plant Works Production &amp; Refit Economics</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePowerPlantWorks.quoteTopPlantCommand)}>
+                      Quote Top Plant
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.quoteVehiclePlantCommand)}>
+                      Quote Vehicle
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="power plant works production and refit economics advisor">
+                  <div class="order-card-head">
+                    <strong>Power Plant Economics</strong>
+                    <span class="badge" data-tone={livePowerPlantWorks.status === "works_plant_ready" ? "ok" : "warn"}>
+                      {livePowerPlantWorks.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePowerPlantWorks.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Armor/Walker Cab Endurance &amp; Compute Core Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCabAndCoreMatrix.checkCoreCommand)}>
+                      Governed Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCabAndCoreMatrix.checkMindsCommand)}>
+                      Minds Catalog
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCabAndCoreMatrix.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="armor and walker cab endurance and compute core spec matrix">
+                  <div class="order-card-head">
+                    <strong>Cab &amp; Core Matrix</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCabAndCoreMatrix.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCabAndCoreMatrix.advisoryNote}</p>
                 </div>
               </section>
             {/if}
