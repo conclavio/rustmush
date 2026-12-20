@@ -1658,5 +1658,23 @@
       "guardrailCodes": ["EMPTY_BUNDLE_NOOP"],
       "safetyGrade": "noop"
     }
+  },
+  "stationOccupancyAutoRebalance": {
+    "beforeLivelinessScore": 55,
+    "afterLivelinessScore": 92,
+    "livelinessGain": 37,
+    "beforeCrowdedCount": 1,
+    "afterCrowdedCount": 0,
+    "beforeUnstaffedCount": 1,
+    "afterUnstaffedCount": 0,
+    "beforeOrphanCount": 1,
+    "afterOrphanCount": 0,
+    "pinnedCodeBoundCount": 1,
+    "unresolvedCrowdedRooms": 0,
+    "moves": [
+      { "npcEntryId": "npc.lost", "fromRoomId": "room.deleted_wing", "toRoomId": "room.market", "reason": "staff_storefront_from_orphan" },
+      { "npcEntryId": "npc.c1", "fromRoomId": "room.concourse", "toRoomId": "room.med_bay", "reason": "relieve_crowding" }
+    ],
+    "appliedCastMoves": 2
   }
 }

@@ -70,6 +70,7 @@ namespace TacSim.UI
         public StudioShortestPathResult LastWalkRoute { get; private set; }
         public StudioStationProseLintReport LastProseLintReport { get; private set; }
         public StudioStationOccupancyReport LastOccupancyReport { get; private set; }
+        public StudioOccupancyRebalancePlan LastOccupancyRebalancePlan { get; private set; }
         public StudioStationDetailAuditReport LastDetailAuditReport { get; private set; }
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
@@ -156,6 +157,7 @@ namespace TacSim.UI
             LastEvacuationReport = TacSimStationWalkabilityModel.AnalyzeEvacuation(_blueprint);
             LastMultiDeckStack = TacSimStationWalkabilityModel.ExtractMultiDeckStack(_blueprint);
             LastOccupancyReport = TacSimStationOccupancyModel.Analyze(_blueprint, _catalog);
+            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, _catalog);
             RenderDecks();
             RenderFloorplanTiles();
             RenderDiagnosticsAndInspector();
@@ -166,6 +168,14 @@ namespace TacSim.UI
             OccupancyHeatmapMode = !OccupancyHeatmapMode;
             if (OccupancyHeatmapMode) WalkabilityOverlayMode = false;
             if (_blueprint != null) RenderFloorplanTiles();
+        }
+
+        public JsonNode TriggerOccupancyRebalanceOnCastDoc(JsonNode castDoc, out int appliedMoves)
+        {
+            appliedMoves = 0;
+            if (_blueprint == null) return castDoc;
+            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, _catalog);
+            return TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(castDoc, LastOccupancyRebalancePlan, out appliedMoves);
         }
 
         public void ToggleWalkabilityOverlay()

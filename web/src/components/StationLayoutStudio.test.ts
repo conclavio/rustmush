@@ -638,4 +638,58 @@ describe("StationLayoutStudio component", () => {
     expect(getByTestId("station-evac-pill").textContent).toContain("Evac A (100%");
     expect(getByTestId("station-evac-pill").textContent).not.toContain("trapped");
   });
+
+  it("plans occupancy auto-rebalance for unstaffed storefronts and applies moves to cast pack in one click", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["item.market_kiosk"] = {
+      kind: "item",
+      def: { name: "Market Kiosk", room: "room.c03_arrivals" },
+    };
+    const castDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.ceres_freeport", kind: "campaign_seed", version: 1, requires: [] },
+      entries: {
+        "npc.a": { kind: "npc", def: { name: "Clerk A", tier: "minor", room_pack: "neighborhood.ceres_freeport", room: "room.c01_berth", profile: { persona: "A." } } },
+        "npc.b": { kind: "npc", def: { name: "Clerk B", tier: "minor", room_pack: "neighborhood.ceres_freeport", room: "room.c01_berth", profile: { persona: "B." } } },
+      },
+    };
+    const rpc = {
+      request: vi.fn(async (req: { op: string; id?: string }) => {
+        if (req.op === "read" && req.id === "tacsim.cast.ceres_freeport") {
+          return { status: "document", id: req.id, repo_path: "cast/ceres_freeport.json", latched_version: 1, retired: false, content: castDoc };
+        }
+        return { status: "error", code: "not_found", message: "missing" };
+      }),
+    };
+    const catalog = {
+      packs: [{ id: "tacsim.cast.ceres_freeport", repo_path: "cast/ceres_freeport.json", kind: "campaign_seed", version: 1, latched_version: 1, retired: false }],
+      npcs: [],
+      units: [],
+      stations: [],
+      ports: [],
+      quests: [],
+    };
+    const companionUpdates: Array<{ packId: string; doc: JsonValue }> = [];
+    const { getByRole, findByTestId } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as JsonValue,
+        catalog: catalog as never,
+        rpc: rpc as never,
+        onChange: vi.fn(),
+        onCompanionChange: (packId, _repoPath, nextDoc) => companionUpdates.push({ packId, doc: nextDoc }),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Occupancy /i }));
+    const banner = await findByTestId("station-occupancy-rebalance");
+    expect(banner.textContent).toContain("Rebalance Plan:");
+    expect(banner.textContent).toContain("1 move(s)");
+
+    await fireEvent.click(getByRole("button", { name: "Auto-Rebalance Cast (1)" }));
+    expect(companionUpdates.length).toBeGreaterThan(0);
+    const updatedCast = companionUpdates[companionUpdates.length - 1]!.doc as {
+      entries: Record<string, { def: { room: string } }>;
+    };
+    expect(updatedCast.entries["npc.a"]!.def.room).toBe("room.c03_arrivals");
+  });
 });
