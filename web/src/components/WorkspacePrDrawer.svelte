@@ -46,6 +46,7 @@
     healWorkspaceStagedPacks,
     runWorkspaceReleasePipeline,
   } from "$lib/content/workspace-quality-rollup";
+  import { buildWorkspaceReleaseDossier } from "$lib/content/release-dossier";
   import {
     auditWorkspaceCrossPackRefs,
     syncWorkspaceCrossPackRefs,
@@ -116,6 +117,7 @@
   let showDependencyDag = $state<boolean>(false);
   let showQualityRollup = $state<boolean>(false);
   let showCrossPackRefs = $state<boolean>(false);
+  let showReleaseDossier = $state<boolean>(false);
   const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
   const qualityDelta = $derived(analyzeWorkspaceQualityDelta(stagedFiles, catalog));
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
@@ -353,6 +355,17 @@
 
   const releaseImpact = $derived(
     analyzePrReleaseImpact(stagedFiles, catalogPacks, codeBoundIds, preflightResult),
+  );
+  const releaseDossier = $derived(
+    showReleaseDossier && stagedFiles.length > 0
+      ? buildWorkspaceReleaseDossier(stagedFiles, catalog, {
+          catalogPacks,
+          codeBoundIds,
+          preflight: preflightResult,
+          title: prTitle,
+          branchSlug,
+        })
+      : null,
   );
   const releasePrep = $derived(
     analyzeWorkspaceReleasePrep(stagedFiles, catalogPacks),
@@ -790,6 +803,13 @@
             </button>
           {/if}
         {/if}
+        <button
+          type="button"
+          data-testid="workspace-dossier-btn"
+          onclick={() => (showReleaseDossier = !showReleaseDossier)}
+        >
+          {showReleaseDossier ? "Hide Dossier" : "Release Dossier"}
+        </button>
       {/if}
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
@@ -820,6 +840,69 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if showReleaseDossier && releaseDossier}
+    <div class="batch-box" data-testid="workspace-dossier-drawer" aria-label="Unified Content Studio Release Dossier">
+      <div class="ws-toolbar">
+        <strong>{releaseDossier.summary}</strong>
+        <button
+          type="button"
+          data-testid="dossier-copy-md-btn"
+          onclick={() =>
+            void copyTextToClipboard(
+              releaseDossier.releaseNotesMarkdown,
+              "Copied Release Dossier Markdown to clipboard.",
+            )}
+        >
+          Copy Release Notes (.md)
+        </button>
+        <button
+          type="button"
+          data-testid="dossier-copy-json-btn"
+          onclick={() =>
+            void copyTextToClipboard(
+              releaseDossier.auditManifestJson,
+              "Copied Release Audit Manifest JSON to clipboard.",
+            )}
+        >
+          Copy Audit Manifest (.json)
+        </button>
+        <button
+          type="button"
+          data-testid="dossier-copy-script-btn"
+          onclick={() =>
+            void copyTextToClipboard(
+              releaseDossier.offlineApplyScript,
+              "Copied Offline Apply Script (.mjs) to clipboard.",
+            )}
+        >
+          Copy Offline Apply Script (.mjs)
+        </button>
+      </div>
+      {#if releaseDossier.blockerReasons.length > 0}
+        <div class="batch-preview-list">
+          {#each releaseDossier.blockerReasons as br, idx (idx)}
+            <div class="batch-preview-row">
+              <span class="badge warn">blocker</span>
+              <span>{br}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      <div class="batch-preview-list">
+        {#each releaseDossier.files as df (df.path)}
+          <div class="batch-preview-row">
+            <code>{df.path}</code>
+            <span>{df.bytes} B</span>
+            <span>fnv1a32={df.fnv1a32}</span>
+            {#if df.isHistoricalSnapshot}
+              <span class="badge">snapshot</span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </div>
   {/if}
 
   {#if showCrossPackRefs && stagedFiles.length > 0}

@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildWorkspaceReleaseDossier,
+  computeFnv1a32Hex,
+  RELEASE_DOSSIER_SCHEMA,
+} from "./release-dossier";
+import type { StagedWorkspaceFile } from "./workspace-pr";
+
+describe("release-dossier", () => {
+  it("computes deterministic UTF-8 FNV-1a 32-bit hex digests", () => {
+    expect(computeFnv1a32Hex("")).toBe("811c9dc5");
+    expect(computeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok")).toBe("135d3bcb");
+  });
+
+  it("exports unified Audit Manifest JSON, Release Notes Markdown, and checksum-verified offline apply script with historical snapshots", () => {
+    const baseRegion = {
+      manifest: { id: "region.vesta_ridge", kind: "atlas_region", version: 2, requires: [] },
+      entries: {
+        "region.vesta_ridge": {
+          kind: "region",
+          def: {
+            name: "Vesta Ridge",
+            kind: "surface",
+            body: "vesta_ridge",
+            extent: [[0, 0], [400, 400]],
+            datum_m: 0,
+            background: { surface: "regolith", mix: [], relief_cm: 0, relief_period_cm: 1000, seed: 2350 },
+            ground_resolution_cm: 1000,
+            theme: {
+              name: "TacSim 2350",
+              banned: ["warp", "hyperspace", "FTL", "teleport", "alien", "android", "gravity plating", "you see"],
+              desc_length: "medium",
+              pov_rules: "Present tense, no second person.",
+            },
+          },
+        },
+      },
+    };
+    const nextRegion = JSON.parse(JSON.stringify(baseRegion));
+    nextRegion.manifest.version = 3;
+    nextRegion.entries["region.vesta_ridge"].def.name = "Vesta High Ridge";
+
+    const staged: StagedWorkspaceFile[] = [
+      {
+        id: "region.vesta_ridge",
+        repoPath: "atlas/region.vesta_ridge.json",
+        baselineDoc: baseRegion,
+        currentDoc: nextRegion,
+        checked: true,
+        digest: "a".repeat(64),
+        refusals: [],
+        cascade: false,
+        latchedVersion: 2,
+        preserveHistorical: true,
+      },
+    ];
+
+    const dossier = buildWorkspaceReleaseDossier(staged, null, {
+      title: "feat(atlas): update Vesta High Ridge",
+      branchSlug: "vesta-high-ridge",
+    });
+
+    expect(dossier.schema).toBe(RELEASE_DOSSIER_SCHEMA);
+    expect(dossier.releaseGrade).toBe("A");
+    expect(dossier.payloadFilesCount).toBe(2);
+    expect(dossier.historicalSnapshotsCount).toBe(1);
+    expect(dossier.blockerReasons).toHaveLength(0);
+    expect(dossier.files.map((f) => f.path)).toEqual([
+      "crates/tacsim/content/atlas/region.vesta_ridge-v2.json",
+      "crates/tacsim/content/atlas/region.vesta_ridge.json",
+    ]);
+
+    const manifest = JSON.parse(dossier.auditManifestJson);
+    expect(manifest.schema).toBe(RELEASE_DOSSIER_SCHEMA);
+    expect(manifest.files).toHaveLength(2);
+    expect(dossier.releaseNotesMarkdown).toContain("Payload Checksums (FNV-1a 32-bit)");
+    expect(dossier.releaseNotesMarkdown).toContain(dossier.files[0]!.fnv1a32);
+    expect(dossier.offlineApplyScript).toContain("apply-content-dossier.mjs");
+    expect(dossier.offlineApplyScript).toContain(dossier.files[1]!.fnv1a32);
+  });
+
+  it("blocks release dossier when 31-domain errors or empty workspace exist", () => {
+    const empty = buildWorkspaceReleaseDossier([], null);
+    expect(empty.overallVerdict).toBe("blocked");
+    expect(empty.blockerReasons[0]).toContain("No staged workspace files");
+
+    const broken = buildWorkspaceReleaseDossier(
+      [
+        {
+          id: "region.broken",
+          repoPath: "atlas/region.broken.json",
+          baselineDoc: null,
+          currentDoc: { manifest: { id: "region.broken", kind: "atlas_region", version: 1, requires: [] }, entries: {} },
+          checked: true,
+          digest: "b".repeat(64),
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ],
+      null,
+    );
+    expect(broken.overallVerdict).toBe("blocked");
+    expect(broken.releaseScore).toBeLessThanOrEqual(74);
+    expect(broken.blockerReasons.some((r) => r.includes("31-Domain Quality Gate"))).toBe(true);
+  });
+});

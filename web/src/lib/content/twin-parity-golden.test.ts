@@ -244,6 +244,10 @@ import {
   healRelayConductSuite,
 } from "./relay-conduct-studio";
 import {
+  buildWorkspaceReleaseDossier,
+  computeFnv1a32Hex,
+} from "./release-dossier";
+import {
   analyzeRegionBiomeReadiness,
   healRegionBiomePack,
 } from "./region-biome-audit";
@@ -10126,6 +10130,68 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cfrCode.codeBoundBlocked).toBe(cfrSec.expectedCodeBound.codeBoundBlocked);
       expect(cfrCode.codeBoundMatches).toEqual(cfrSec.expectedCodeBound.codeBoundMatches);
       expect(cfrCode.summary).toBe(cfrSec.expectedCodeBound.summary);
+    }
+
+    // Unified Content Studio Release Dossier & Offline Patch Bundle Exporter (engine #111)
+    {
+      const urdSec = FIXTURE.unifiedReleaseDossierExporter;
+      expect(computeFnv1a32Hex(urdSec.fnvTestInput)).toBe(urdSec.expectedFnvTestHex);
+
+      const urdReadyStaged: StagedWorkspaceFile[] = [
+        {
+          id: "region.vesta_ridge",
+          repoPath: "atlas/region.vesta_ridge.json",
+          baselineDoc: urdSec.cleanRegionBase,
+          currentDoc: urdSec.cleanRegionNext,
+          checked: true,
+          digest: "a".repeat(64),
+          refusals: [],
+          cascade: false,
+          latchedVersion: 2,
+          preserveHistorical: true,
+        },
+      ];
+      const urdReady = buildWorkspaceReleaseDossier(urdReadyStaged, null, {
+        title: "feat(atlas): update Vesta High Ridge biome",
+        branchSlug: "vesta-high-ridge",
+      });
+      expect(urdReady.schema).toBe(urdSec.expectedReady.schema);
+      expect(urdReady.suggestedTitle).toBe(urdSec.expectedReady.suggestedTitle);
+      expect(urdReady.suggestedBranchSlug).toBe(urdSec.expectedReady.suggestedBranchSlug);
+      expect(urdReady.overallVerdict).toBe(urdSec.expectedReady.overallVerdict);
+      expect(urdReady.releaseScore).toBe(urdSec.expectedReady.releaseScore);
+      expect(urdReady.releaseGrade).toBe(urdSec.expectedReady.releaseGrade);
+      expect(urdReady.stagedFilesCount).toBe(urdSec.expectedReady.stagedFilesCount);
+      expect(urdReady.payloadFilesCount).toBe(urdSec.expectedReady.payloadFilesCount);
+      expect(urdReady.historicalSnapshotsCount).toBe(urdSec.expectedReady.historicalSnapshotsCount);
+      expect(urdReady.totalBytes).toBe(urdSec.expectedReady.totalBytes);
+      expect(urdReady.publishOrder).toEqual(urdSec.expectedReady.publishOrder);
+      expect(urdReady.blockerReasons).toEqual(urdSec.expectedReady.blockerReasons);
+      expect(urdReady.files).toEqual(urdSec.expectedReady.files);
+      expect(urdReady.summary).toBe(urdSec.expectedReady.summary);
+      expect(JSON.parse(urdReady.auditManifestJson).schema).toBe(urdSec.expectedReady.schema);
+      expect(urdReady.offlineApplyScript).toContain("fnv1a32Hex");
+
+      const urdBlockedStaged: StagedWorkspaceFile[] = [
+        {
+          id: "region.broken_shelf",
+          repoPath: "atlas/region.broken_shelf.json",
+          baselineDoc: null,
+          currentDoc: urdSec.brokenRegion,
+          checked: false,
+          digest: "",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ];
+      const urdBlocked = buildWorkspaceReleaseDossier(urdBlockedStaged, null);
+      expect(urdBlocked.overallVerdict).toBe(urdSec.expectedBlocked.overallVerdict);
+      expect(urdBlocked.releaseScore).toBe(urdSec.expectedBlocked.releaseScore);
+      expect(urdBlocked.releaseGrade).toBe(urdSec.expectedBlocked.releaseGrade);
+      expect(urdBlocked.blockerReasons).toEqual(urdSec.expectedBlocked.blockerReasons);
+      expect(urdBlocked.summary).toBe(urdSec.expectedBlocked.summary);
     }
   });
 });

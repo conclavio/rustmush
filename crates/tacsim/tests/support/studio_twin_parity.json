@@ -8710,5 +8710,180 @@
       ],
       "summary": "Refactor 'npc.vesta_port_dockmaster' -> 'npc.vesta_port_dockmaster_v2': 1 replacement(s) in 1 file(s) · Verdict Blocked (Quality A 99% -> A 99%, Refs 100% -> 100%)."
     }
+  },
+  "unifiedReleaseDossierExporter": {
+    "fnvTestInput": "TacSim 2350 Content Studio — UTF-8 ok",
+    "expectedFnvTestHex": "135d3bcb",
+    "cleanRegionBase": {
+      "manifest": {
+        "id": "region.vesta_ridge",
+        "kind": "atlas_region",
+        "version": 2,
+        "requires": []
+      },
+      "entries": {
+        "region.vesta_ridge": {
+          "kind": "region",
+          "def": {
+            "name": "Vesta Ridge",
+            "kind": "surface",
+            "body": "vesta_ridge",
+            "extent": [
+              [
+                0,
+                0
+              ],
+              [
+                400,
+                400
+              ]
+            ],
+            "datum_m": 0,
+            "background": {
+              "surface": "regolith",
+              "mix": [],
+              "relief_cm": 0,
+              "relief_period_cm": 1000,
+              "seed": 2350
+            },
+            "ground_resolution_cm": 1000,
+            "theme": {
+              "name": "TacSim 2350",
+              "banned": [
+                "warp",
+                "hyperspace",
+                "FTL",
+                "teleport",
+                "alien",
+                "android",
+                "gravity plating",
+                "you see"
+              ],
+              "desc_length": "medium",
+              "pov_rules": "Present tense, no second person."
+            }
+          }
+        }
+      }
+    },
+    "cleanRegionNext": {
+      "manifest": {
+        "id": "region.vesta_ridge",
+        "kind": "atlas_region",
+        "version": 3,
+        "requires": []
+      },
+      "entries": {
+        "region.vesta_ridge": {
+          "kind": "region",
+          "def": {
+            "name": "Vesta High Ridge",
+            "kind": "surface",
+            "body": "vesta_ridge",
+            "extent": [
+              [
+                0,
+                0
+              ],
+              [
+                400,
+                400
+              ]
+            ],
+            "datum_m": 0,
+            "background": {
+              "surface": "regolith",
+              "mix": [],
+              "relief_cm": 0,
+              "relief_period_cm": 1000,
+              "seed": 2350
+            },
+            "ground_resolution_cm": 1000,
+            "theme": {
+              "name": "TacSim 2350",
+              "banned": [
+                "warp",
+                "hyperspace",
+                "FTL",
+                "teleport",
+                "alien",
+                "android",
+                "gravity plating",
+                "you see"
+              ],
+              "desc_length": "medium",
+              "pov_rules": "Present tense, no second person."
+            }
+          }
+        }
+      }
+    },
+    "brokenRegion": {
+      "manifest": {
+        "id": "region.broken_shelf",
+        "kind": "atlas_region",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {}
+    },
+    "expectedReady": {
+      "schema": "tacsim.content_release_dossier.v1",
+      "suggestedTitle": "feat(atlas): update Vesta High Ridge biome",
+      "suggestedBranchSlug": "vesta-high-ridge",
+      "overallVerdict": "needs_review",
+      "releaseScore": 97,
+      "releaseGrade": "A",
+      "stagedFilesCount": 1,
+      "payloadFilesCount": 2,
+      "historicalSnapshotsCount": 1,
+      "totalBytes": 2131,
+      "publishOrder": [
+        "region.vesta_ridge"
+      ],
+      "blockerReasons": [],
+      "files": [
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta_ridge-v2.json",
+          "bytes": 1063,
+          "fnv1a32": "5a4c6134",
+          "isHistoricalSnapshot": true
+        },
+        {
+          "path": "crates/tacsim/content/atlas/region.vesta_ridge.json",
+          "bytes": 1068,
+          "fnv1a32": "51f92a23",
+          "isHistoricalSnapshot": false
+        }
+      ],
+      "summary": "Release Dossier Grade A 97% (Needs Review · 2 payload file(s) · 2131 B · 0 blocker(s))"
+    },
+    "expectedBlocked": {
+      "schema": "tacsim.content_release_dossier.v1",
+      "suggestedTitle": "feat(corridor): add broken_shelf",
+      "suggestedBranchSlug": "corridor-broken-shelf-add",
+      "overallVerdict": "blocked",
+      "releaseScore": 74,
+      "releaseGrade": "C",
+      "stagedFilesCount": 1,
+      "payloadFilesCount": 1,
+      "historicalSnapshotsCount": 0,
+      "totalBytes": 139,
+      "publishOrder": [
+        "region.broken_shelf"
+      ],
+      "blockerReasons": [
+        "31-Domain Quality Gate: 1 error(s) across 1 file(s)."
+      ],
+      "files": [
+        {
+          "path": "crates/tacsim/content/atlas/region.broken_shelf.json",
+          "bytes": 139,
+          "fnv1a32": "35418908",
+          "isHistoricalSnapshot": false
+        }
+      ],
+      "summary": "Release Dossier Grade C 74% (Blocked · 1 payload file(s) · 139 B · 1 blocker(s))"
+    }
   }
 }
