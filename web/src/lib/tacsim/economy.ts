@@ -45732,3 +45732,131 @@ export function buildKeplerElementPropagationRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+export interface PolityRegionsTermsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PolityRegionsTermsRulesPlan {
+  politiesCount: number;
+  maxRegionRows: number;
+  maxPlacesPerRegion: number;
+  maxHoldsPerRegion: number;
+  holdKindsCount: number;
+  maxTermsPermille: number;
+  maxTermsMajorCredits: number;
+  rules: PolityRegionsTermsRuleRow[];
+  status: "polity_regions_terms_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildPolityRegionsTermsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PolityRegionsTermsRulesPlan {
+  const rules: PolityRegionsTermsRuleRow[] = [
+    {
+      id: "six_polities_seeded_regions_and_four_hold_kinds",
+      label: "6 Polities, World-Start Region Seeding & 4 Hold Kinds (Single De Facto Cap)",
+      valueText: "Six polities · 1–64 regions · <=32 places · <=16 holds · DeJure / DeFacto (max 1) / Covert / Economic",
+      detail: "Six polities (Freeport, Republic, Concord, Syndicate, Company, Townships) map from lane organization tags into up to 64 regions seeded once at world start—so later pack updates never overwrite flipped control—with at most one De Facto holder per region.",
+    },
+    {
+      id: "de_jure_licensing_versus_de_facto_enforcement_and_fees",
+      label: "De Jure Licenses & Claims vs De Facto Fees, Duties & Port Enforcement",
+      valueText: "De Jure governs licenses, permits, claims · De Facto governs transit/import duties, audits & fines",
+      detail: "When legal and effective control diverge in a region, De Jure authority continues issuing licenses, permits, and claims while the De Facto holder sets live fees, transit and import duties, restricted goods enforcement, and fine schedules.",
+    },
+    {
+      id: "bounded_polity_terms_lifting_papers_and_frozen_coop_enrollments",
+      label: "Bounded Terms Schedule (1,000‰ / 1M cr), Lifting Papers & Frozen Co-op Shares",
+      valueText: "Rates <= 1,000‰ · floors/fines <= 1,000,000 cr · papers lift restrictions · existing Co-op enrollments frozen",
+      detail: "Each polity terms row bounds rates at 1,000‰ and floors or fines at 1,000,000 credits, honors lifting papers (such as Freeport prospecting permits) on restricted goods, and applies new Co-op share rates strictly to new enrollments without altering existing frozen ones.",
+    },
+  ];
+  return {
+    politiesCount: 6,
+    maxRegionRows: 64,
+    maxPlacesPerRegion: 32,
+    maxHoldsPerRegion: 16,
+    holdKindsCount: 4,
+    maxTermsPermille: 1000,
+    maxTermsMajorCredits: 1000000,
+    rules,
+    status: "polity_regions_terms_rules_ready",
+    statusLabel: "6 Polities · <=64 Regions (4 Hold Kinds, 1 De Facto) · De Jure Licenses vs De Facto Duties & Co-op Terms",
+    advisoryNote:
+      "Six polities (Freeport, Republic, Concord, Syndicate, Company, Townships) govern up to 64 seeded regions (<=32 places, <=16 holds across DeJure, DeFacto, Covert, Economic; max 1 DeFacto): De Jure sets licenses, permits, and claims while De Facto governs duties, restricted goods, audits, fines, and new Co-op enrollment shares (never altering frozen enrollments).",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface MountStableRefitFamilyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MountStableRefitFamilyRulesPlan {
+  maxRemovedComponentsPerRefit: number;
+  maxInstalledComponentsPerRefit: number;
+  derivedSectionCellsCount: number;
+  discoversFamilyDynamicallyOnCopy: boolean;
+  mountStableNotIdStable: boolean;
+  rules: MountStableRefitFamilyRuleRow[];
+  status: "mount_stable_refit_family_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkYardCommand: string;
+}
+
+export function buildMountStableRefitFamilyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MountStableRefitFamilyRulesPlan {
+  const rules: MountStableRefitFamilyRuleRow[] = [
+    {
+      id: "mount_stable_single_swap_between_catalog_designs",
+      label: "Mount-Stable Registered Catalog Transitions (<= 1 Removed, <= 1 Installed)",
+      valueText: "Mount-stable (not ID-stable) · <= 1 component out & <= 1 in on same mount · zero free-form edits",
+      detail: "Refitting transitions an existing unit from one registered catalog design to another by removing at most one component and installing at most one component on the exact same mount while keeping every other mount unchanged.",
+    },
+    {
+      id: "dynamic_refit_family_discovery_on_frozen_registry_copy",
+      label: "Dynamic Refit Family Discovery on Copy — Live Unit Untouched & Fresh Part Starts",
+      valueText: "Evaluated on a copy across frozen DefinitionRegistry · live hull untouched · new parts start fresh",
+      detail: "A hull's legal refit family is discovered dynamically by testing transitions on a scratch copy against the frozen catalog definition registry—leaving the live unit untouched—and any newly fitted component instantiates at its starting cell values.",
+    },
+    {
+      id: "two_heat_derived_section_cells_only_structural_delta",
+      label: "Only 2 Heat-Derived Section Cells (Heat & Heat Sink) May Add, Drop, or Re-Bound",
+      valueText: "Two derived cells (heat, heat_sink) · permitted to add/drop/re-bound on heat weapon swaps",
+      detail: "Across a mount-stable refit transition, only TacSim's two derived thermal section cells (heat and heat_sink) are permitted to be added, dropped, or re-bounded when installing or removing heat-generating weapons.",
+    },
+  ];
+  return {
+    maxRemovedComponentsPerRefit: 1,
+    maxInstalledComponentsPerRefit: 1,
+    derivedSectionCellsCount: 2,
+    discoversFamilyDynamicallyOnCopy: true,
+    mountStableNotIdStable: true,
+    rules,
+    status: "mount_stable_refit_family_rules_ready",
+    statusLabel: "Mount-Stable Catalog Transitions (<=1 Out / <=1 In) · Dynamic Copy Discovery · 2 Heat-Derived Cells",
+    advisoryNote:
+      "Unit refits are mount-stable transitions between registered catalog designs—at most one component removed and one installed on the same mount, never a free edit—discovered dynamically on a copy against the frozen catalog with fresh parts at starting values and only TacSim's 2 heat-derived cells allowed to appear, drop, or re-bound.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkYardCommand: "+yard",
+  };
+}

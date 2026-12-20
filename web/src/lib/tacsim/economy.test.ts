@@ -389,6 +389,8 @@ import {
   buildPortSecurityProvenOffensesRulesAdvisor,
   buildEphemerisConstantSkyRulesAdvisor,
   buildKeplerElementPropagationRulesAdvisor,
+  buildPolityRegionsTermsRulesAdvisor,
+  buildMountStableRefitFamilyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9896,5 +9898,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(kep.checkChartCommand).toBe("+chart");
     expect(kep.checkShipCommand).toBe("+ship");
     expect(kep.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave UW: computes polity region hold/terms rules and mount-stable refit family rules", () => {
+    // 1. Six Polities, Region Control Holds & De Facto Polity Terms Schedule
+    const pol = buildPolityRegionsTermsRulesAdvisor({});
+    expect(pol.status).toBe("polity_regions_terms_rules_ready");
+    expect(pol.politiesCount).toBe(6);
+    expect(pol.maxRegionRows).toBe(64);
+    expect(pol.maxPlacesPerRegion).toBe(32);
+    expect(pol.maxHoldsPerRegion).toBe(16);
+    expect(pol.holdKindsCount).toBe(4);
+    expect(pol.maxTermsPermille).toBe(1000);
+    expect(pol.maxTermsMajorCredits).toBe(1000000);
+    expect(pol.rules).toHaveLength(3);
+    expect(pol.checkChartCommand).toBe("+chart");
+    expect(pol.checkMarketCommand).toBe("+market");
+    expect(pol.checkCoopCommand).toBe("+coop");
+
+    // 2. Mount-Stable Refit Families & Derived Heat-Cell Transitions
+    const rft = buildMountStableRefitFamilyRulesAdvisor({});
+    expect(rft.status).toBe("mount_stable_refit_family_rules_ready");
+    expect(rft.maxRemovedComponentsPerRefit).toBe(1);
+    expect(rft.maxInstalledComponentsPerRefit).toBe(1);
+    expect(rft.derivedSectionCellsCount).toBe(2);
+    expect(rft.discoversFamilyDynamicallyOnCopy).toBe(true);
+    expect(rft.mountStableNotIdStable).toBe(true);
+    expect(rft.rules).toHaveLength(3);
+    expect(rft.checkBayCommand).toBe("+bay ship");
+    expect(rft.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(rft.checkYardCommand).toBe("+yard");
   });
 });
