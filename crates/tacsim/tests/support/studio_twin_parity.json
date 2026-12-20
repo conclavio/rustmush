@@ -1934,5 +1934,61 @@
       "metaBalanceScore": 37,
       "metaGrade": "D"
     }
+  },
+  "miningToolBenchmarkAndPresetRanker": {
+    "drillBefore": {
+      "reachableCellCount": 9,
+      "avgTonnesPerHour": 0.3,
+      "avgShiftRevenueCr": 187,
+      "peakShiftRevenueCr": 840,
+      "bestCellLabel": "1km rich",
+      "dominantBottleneck": "hopper",
+      "presetOrder": ["drill_fast_auger", "drill_deep_bore", "drill_mk1_core"],
+      "presetAvgRevenues": [1680, 1587, 1027],
+      "bestPresetId": "drill_fast_auger",
+      "revenueDeltaVsBestPresetCr": -1493,
+      "currentRank": 4,
+      "benchmarkScore": 38,
+      "efficiencyGrade": "D"
+    },
+    "drillAfter": {
+      "appliedPresetId": "drill_fast_auger",
+      "expectedGainCr": 1493,
+      "avgTonnesPerHour": 3.0,
+      "avgShiftRevenueCr": 1680,
+      "peakShiftRevenueCr": 3360,
+      "currentRank": 1,
+      "benchmarkScore": 100,
+      "efficiencyGrade": "A"
+    },
+    "batteryBefore": {
+      "reachableCellCount": 3,
+      "avgTonnesPerHour": 0.5,
+      "avgShiftRevenueCr": 280,
+      "peakShiftRevenueCr": 1260,
+      "rangeLimitedCount": 6,
+      "batteryLimitedCount": 3,
+      "dominantBottleneck": "range",
+      "presetOrder": ["battery_rapid_bay", "battery_long_haul", "battery_mk1_pack"],
+      "presetAvgRevenues": [1213, 1027, 1027],
+      "bestPresetId": "battery_rapid_bay",
+      "revenueDeltaVsBestPresetCr": -933,
+      "currentRank": 4,
+      "benchmarkScore": 26,
+      "efficiencyGrade": "D"
+    },
+    "batteryAfter": {
+      "appliedPresetId": "battery_rapid_bay",
+      "expectedGainCr": 933,
+      "reachableCellCount": 9,
+      "avgTonnesPerHour": 2.2,
+      "avgShiftRevenueCr": 1213,
+      "peakShiftRevenueCr": 1680,
+      "bestCellLabel": "1km fair",
+      "dominantBottleneck": "hopper",
+      "currentRank": 1,
+      "benchmarkScore": 100,
+      "efficiencyGrade": "A"
+    }
   }
 }

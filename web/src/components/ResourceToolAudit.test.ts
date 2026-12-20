@@ -66,4 +66,40 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
     >;
     expect(updated.role?.scanner?.quiet_radius_cells).toBe(8);
   });
+
+  it("renders 9-cell Mining Tool Field Envelope Benchmark and upgrades to optimal preset in one click", async () => {
+    let drillDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.slow_drill",
+      label: "Worn Drill",
+      role: {
+        drill: { cycle_s: 3600, rock_factor: 2, energy_cu: 4000, yield_t: { lean: 1, fair: 1, rich: 2 } },
+      },
+    };
+    const { getByRole, getByTestId, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: drillDoc,
+        catalog: null,
+        onChange: (next: JsonValue) => {
+          drillDoc = next;
+        },
+      },
+    });
+
+    const benchBefore = getByTestId("mining-tool-benchmark");
+    expect(benchBefore.textContent).toContain("38% (Grade D · Rank #4)");
+    expect(benchBefore.textContent).toContain("Fast Regolith Auger");
+
+    await fireEvent.click(getByRole("button", { name: /Apply Optimal Preset/i }));
+    await rerender({
+      documentJson: drillDoc,
+      catalog: null,
+      onChange: (next: JsonValue) => {
+        drillDoc = next;
+      },
+    });
+
+    const benchAfter = getByTestId("mining-tool-benchmark");
+    expect(benchAfter.textContent).toContain("100% (Grade A · Rank #1)");
+  });
 });

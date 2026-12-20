@@ -3190,6 +3190,85 @@ namespace TacSim.Tests
                 Assert.AreEqual(expRr.Int("metaBalanceScore", -1), rr.MetaBalanceScore);
                 Assert.AreEqual(expRr.Str("metaGrade", ""), rr.MetaGrade);
             }
+
+            // Mining Tool 9-Cell Field Envelope Benchmark & Same-Role Preset Ranker (engine #61)
+            {
+                var mbSec = fx["miningToolBenchmarkAndPresetRanker"];
+                var mbDrillDoc = JsonNode.Parse(@"{ ""version"": 1, ""id"": ""tacsim.tool.slow_drill"", ""label"": ""Worn Drill"", ""role"": { ""drill"": { ""cycle_s"": 3600, ""rock_factor"": 2, ""energy_cu"": 4000, ""yield_t"": { ""lean"": 1, ""fair"": 1, ""rich"": 2 } } } }");
+                var mbBatDoc = JsonNode.Parse(@"{ ""version"": 1, ""id"": ""tacsim.tool.short_battery"", ""label"": ""Short Cell"", ""role"": { ""battery"": { ""capacity_cu"": 16000, ""bay_recharge_cu_per_ic_hour"": 25000, ""drive_cu_per_nominal_cell"": 20, ""reserve_permille"": 100 } } }");
+
+                var expDB = mbSec["drillBefore"];
+                var mbDrillB = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(mbDrillDoc, 8);
+                Assert.AreEqual(expDB.Int("reachableCellCount", -1), mbDrillB.ReachableCellCount);
+                Assert.AreEqual(expDB.Double("avgTonnesPerHour", -1), mbDrillB.AvgTonnesPerHour, 1e-6);
+                Assert.AreEqual(expDB.Int("avgShiftRevenueCr", -1), mbDrillB.AvgShiftRevenueCr);
+                Assert.AreEqual(expDB.Int("peakShiftRevenueCr", -1), mbDrillB.PeakShiftRevenueCr);
+                Assert.AreEqual(expDB.Str("bestCellLabel", ""), mbDrillB.BestCellLabel);
+                Assert.AreEqual(expDB.Str("dominantBottleneck", ""), mbDrillB.DominantBottleneck);
+                var expDP = expDB["presetOrder"].AsArray();
+                var expDR = expDB["presetAvgRevenues"].AsArray();
+                for (int i = 0; i < expDP.Count; i++)
+                {
+                    Assert.AreEqual(expDP[i].AsString(""), mbDrillB.PresetBenchmarks[i].PresetId);
+                    Assert.AreEqual(expDR[i].AsInt(), mbDrillB.PresetBenchmarks[i].AvgShiftRevenueCr);
+                }
+                Assert.AreEqual(expDB.Str("bestPresetId", ""), mbDrillB.BestPresetId);
+                Assert.AreEqual(expDB.Int("revenueDeltaVsBestPresetCr", 0), mbDrillB.RevenueDeltaVsBestPresetCr);
+                Assert.AreEqual(expDB.Int("currentRank", -1), mbDrillB.CurrentRank);
+                Assert.AreEqual(expDB.Int("benchmarkScore", -1), mbDrillB.BenchmarkScore);
+                Assert.AreEqual(expDB.Str("efficiencyGrade", ""), mbDrillB.EfficiencyGrade);
+
+                var expDA = mbSec["drillAfter"];
+                var mbDrillOptDoc = TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(mbDrillDoc, out string dPid, out int dGain, 8);
+                Assert.AreEqual(expDA.Str("appliedPresetId", ""), dPid);
+                Assert.AreEqual(expDA.Int("expectedGainCr", -1), dGain);
+                TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(mbDrillOptDoc, out string dPid2, out _, 8);
+                Assert.AreEqual(string.Empty, dPid2);
+                var mbDrillA = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(mbDrillOptDoc, 8);
+                Assert.AreEqual(expDA.Double("avgTonnesPerHour", -1), mbDrillA.AvgTonnesPerHour, 1e-6);
+                Assert.AreEqual(expDA.Int("avgShiftRevenueCr", -1), mbDrillA.AvgShiftRevenueCr);
+                Assert.AreEqual(expDA.Int("peakShiftRevenueCr", -1), mbDrillA.PeakShiftRevenueCr);
+                Assert.AreEqual(expDA.Int("currentRank", -1), mbDrillA.CurrentRank);
+                Assert.AreEqual(expDA.Int("benchmarkScore", -1), mbDrillA.BenchmarkScore);
+                Assert.AreEqual(expDA.Str("efficiencyGrade", ""), mbDrillA.EfficiencyGrade);
+
+                var expBB = mbSec["batteryBefore"];
+                var mbBatB = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(mbBatDoc, 8);
+                Assert.AreEqual(expBB.Int("reachableCellCount", -1), mbBatB.ReachableCellCount);
+                Assert.AreEqual(expBB.Double("avgTonnesPerHour", -1), mbBatB.AvgTonnesPerHour, 1e-6);
+                Assert.AreEqual(expBB.Int("avgShiftRevenueCr", -1), mbBatB.AvgShiftRevenueCr);
+                Assert.AreEqual(expBB.Int("peakShiftRevenueCr", -1), mbBatB.PeakShiftRevenueCr);
+                Assert.AreEqual(expBB.Int("rangeLimitedCount", -1), mbBatB.RangeLimitedCount);
+                Assert.AreEqual(expBB.Int("batteryLimitedCount", -1), mbBatB.BatteryLimitedCount);
+                Assert.AreEqual(expBB.Str("dominantBottleneck", ""), mbBatB.DominantBottleneck);
+                var expBP = expBB["presetOrder"].AsArray();
+                var expBR = expBB["presetAvgRevenues"].AsArray();
+                for (int i = 0; i < expBP.Count; i++)
+                {
+                    Assert.AreEqual(expBP[i].AsString(""), mbBatB.PresetBenchmarks[i].PresetId);
+                    Assert.AreEqual(expBR[i].AsInt(), mbBatB.PresetBenchmarks[i].AvgShiftRevenueCr);
+                }
+                Assert.AreEqual(expBB.Str("bestPresetId", ""), mbBatB.BestPresetId);
+                Assert.AreEqual(expBB.Int("revenueDeltaVsBestPresetCr", 0), mbBatB.RevenueDeltaVsBestPresetCr);
+                Assert.AreEqual(expBB.Int("currentRank", -1), mbBatB.CurrentRank);
+                Assert.AreEqual(expBB.Int("benchmarkScore", -1), mbBatB.BenchmarkScore);
+                Assert.AreEqual(expBB.Str("efficiencyGrade", ""), mbBatB.EfficiencyGrade);
+
+                var expBA = mbSec["batteryAfter"];
+                var mbBatOptDoc = TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(mbBatDoc, out string bPid, out int bGain, 8);
+                Assert.AreEqual(expBA.Str("appliedPresetId", ""), bPid);
+                Assert.AreEqual(expBA.Int("expectedGainCr", -1), bGain);
+                var mbBatA = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(mbBatOptDoc, 8);
+                Assert.AreEqual(expBA.Int("reachableCellCount", -1), mbBatA.ReachableCellCount);
+                Assert.AreEqual(expBA.Double("avgTonnesPerHour", -1), mbBatA.AvgTonnesPerHour, 1e-6);
+                Assert.AreEqual(expBA.Int("avgShiftRevenueCr", -1), mbBatA.AvgShiftRevenueCr);
+                Assert.AreEqual(expBA.Int("peakShiftRevenueCr", -1), mbBatA.PeakShiftRevenueCr);
+                Assert.AreEqual(expBA.Str("bestCellLabel", ""), mbBatA.BestCellLabel);
+                Assert.AreEqual(expBA.Str("dominantBottleneck", ""), mbBatA.DominantBottleneck);
+                Assert.AreEqual(expBA.Int("currentRank", -1), mbBatA.CurrentRank);
+                Assert.AreEqual(expBA.Int("benchmarkScore", -1), mbBatA.BenchmarkScore);
+                Assert.AreEqual(expBA.Str("efficiencyGrade", ""), mbBatA.EfficiencyGrade);
+            }
         }
     }
 }

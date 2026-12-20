@@ -92,7 +92,9 @@
     RESOURCE_ROW_PRESETS,
     analyzeToolSortie,
     applyMiningToolPreset,
+    applyOptimalMiningPreset,
     auditResourceTable,
+    benchmarkMiningToolMatrix,
     normalizeResourceCodes,
     normalizeToolSortieParams,
     simulateMiningShift,
@@ -3662,6 +3664,7 @@
       siteDistanceKm: shiftDistanceKm,
       richness: shiftRichness,
     })}
+    {@const toolBench = benchmarkMiningToolMatrix(documentJson, { shiftHours })}
     {@const rolePresets = MINING_TOOL_PRESETS.filter((p) => p.roleKind === sortie.roleKind)}
     <div class="inspector-pane">
       <div class="inspector-head">
@@ -3755,6 +3758,38 @@
           {/each}
         </div>
       </div>
+      {#if toolBench.presetBenchmarks.length > 0}
+        <div class="calc-box" data-testid="mining-tool-benchmark">
+          <div class="calc-head">
+            <strong>
+              9-Cell Field Envelope Benchmark: {toolBench.benchmarkScore}% (Grade {toolBench.efficiencyGrade} · Rank #{toolBench.currentRank})
+            </strong>
+            <span class="band-pill">
+              Avg {toolBench.avgShiftRevenueCr.toLocaleString()} cr/shift ({toolBench.avgTonnesPerHour} t/hr) · Reach {toolBench.reachableCellCount}/9 · Bottleneck: {toolBench.dominantBottleneck}
+            </span>
+            {#if toolBench.revenueDeltaVsBestPresetCr < 0 && toolBench.bestPresetId}
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = applyOptimalMiningPreset(documentJson, { shiftHours });
+                  if (res.appliedPresetId) onChange(res.doc);
+                }}
+              >
+                Apply Optimal Preset (+{Math.abs(toolBench.revenueDeltaVsBestPresetCr).toLocaleString()} cr)
+              </button>
+            {/if}
+          </div>
+          <div class="band-list">
+            {#each toolBench.presetBenchmarks as pb (pb.presetId)}
+              <span class="band-pill">
+                <strong>{pb.label}:</strong> {pb.avgShiftRevenueCr.toLocaleString()} cr avg ({pb.avgTonnesPerHour} t/hr, {pb.reachableCellCount}/9 reach)
+              </span>
+            {/each}
+          </div>
+        </div>
+      {/if}
       {#if toolSummary.highlights.length > 0}
         <div class="calc-box">
           {#each toolSummary.highlights as line, idx (idx)}
