@@ -382,6 +382,8 @@
     buildFieldPartyRelationsRulesAdvisor,
     buildRecordStandingPenaltyRulesAdvisor,
     buildArenaTempoClockRulesAdvisor,
+    buildSurfaceRaidDirectorRulesAdvisor,
+    buildBenchInputTapeRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3440,6 +3442,12 @@
   );
   const liveArenaTempoClockRules = $derived(
     buildArenaTempoClockRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceRaidDirectorRules = $derived(
+    buildSurfaceRaidDirectorRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBenchInputTapeRules = $derived(
+    buildBenchInputTapeRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17815,6 +17823,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaTempoClockRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Raid Director Triggers, Permanent Losses &amp; Withdrawal Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceRaidDirectorRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaidDirectorRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceRaidDirectorRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface raid director triggers permanent losses and withdrawal rules">
+                  <div class="order-card-head">
+                    <strong>Surface Raid Director &amp; Attrition</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceRaidDirectorRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceRaidDirectorRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Deterministic Bench Input Tape Format, Chunk Caps &amp; Engine Stamp</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBenchInputTapeRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBenchInputTapeRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBenchInputTapeRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="deterministic bench input tape format chunk caps and engine stamp">
+                  <div class="order-card-head">
+                    <strong>Deterministic Bench Input Tape</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBenchInputTapeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBenchInputTapeRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

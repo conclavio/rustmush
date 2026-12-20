@@ -40614,3 +40614,135 @@ export function buildArenaTempoClockRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave TH (PR 143): Surface Raid Director Triggers & Withdrawal + Deterministic Bench Input Tape ──
+
+export interface SurfaceRaidDirectorRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceRaidDirectorRulesPlan {
+  raidLandingConditionsCount: number;
+  raidWithdrawalTriggersCount: number;
+  raiderLossesArePermanentNoRespawn: boolean;
+  landingBroadcastHidesRaiderIdentity: boolean;
+  neverTouchesStaffLaunchedRaids: boolean;
+  rules: SurfaceRaidDirectorRuleRow[];
+  status: "surface_raid_director_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildSurfaceRaidDirectorRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceRaidDirectorRulesPlan {
+  const rules: SurfaceRaidDirectorRuleRow[] = [
+    {
+      id: "four_landing_conditions_and_anonymous_touchdown",
+      label: "4 Raid Landing Conditions (Presence, Ore kg, Cooldown, Intact Hulls) & Anonymous Landing",
+      valueText: "Needs presence_flights + ore_kg + cooldown_ic_s + surviving hulls · hides raider identity",
+      detail: "The per-site raid director launches a scheduled raid only when non-raider ground rig presence, ore aboard deployed rigs (kg), IC cooldown, and surviving hulls aboard an intact carrier all qualify. Touchdown announces only the physical ship setting down without naming faction or ownership.",
+    },
+    {
+      id: "permanent_raider_losses_and_spent_carriers",
+      label: "Permanent Raider Losses — Fallen Hulls Stay Down & Wrecked Carriers Stay Spent",
+      valueText: "Lost hulls never respawn · wrecked carrier marked spent permanently · never re-seeded",
+      detail: "Raider attrition is real: hulls lost on a field remain where they fell, so a depleted group stops raiding once empty, and a wrecked raider carrier is durably marked spent so it is never re-seeded.",
+    },
+    {
+      id: "three_withdrawal_triggers_and_staff_isolation",
+      label: "3 Automatic Withdrawal Triggers (Losses / Time / Idle) & Staff-Raid Isolation",
+      valueText: "Withdraws on raid_lost_permille, raid_field_s, or idle_demote_s · never touches staff raids",
+      detail: "Active director raids recall surviving hulls up the carrier ramp once casualties pass raid_lost_permille, field time hits raid_field_s, or no armed hostile enters reach for idle_demote_s (lifting once all survivors board or fall); staff-launched raids remain completely untouched.",
+    },
+  ];
+  return {
+    raidLandingConditionsCount: 4,
+    raidWithdrawalTriggersCount: 3,
+    raiderLossesArePermanentNoRespawn: true,
+    landingBroadcastHidesRaiderIdentity: true,
+    neverTouchesStaffLaunchedRaids: true,
+    rules,
+    status: "surface_raid_director_rules_ready",
+    statusLabel: "4 Landing Triggers · Permanent Losses · 3 Withdrawal Triggers · Anonymous Landing",
+    advisoryNote:
+      "The surface raid director lands scheduled raiders only when non-raider ground flights, hauled ore weight, cooldown, and surviving hulls on an intact carrier all qualify (announcing touchdown anonymously). Raider losses are permanent (wrecked carriers stay spent), and raids automatically withdraw on loss threshold, field duration, or idle reach timeout.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface BenchInputTapeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BenchInputTapeRulesPlan {
+  tapeFormatVersion: number;
+  replayEngineTag: string;
+  defaultMaxMiB: number;
+  maxChunks: number;
+  maxEvents: number;
+  maxWitnesses: number;
+  neverFeedsRecordedMindOutputAsInput: boolean;
+  tapeCursorExcludedFromStateHash: boolean;
+  rules: BenchInputTapeRuleRow[];
+  status: "bench_input_tape_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkSortiePlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildBenchInputTapeRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BenchInputTapeRulesPlan {
+  const rules: BenchInputTapeRuleRow[] = [
+    {
+      id: "format_two_and_engine_stamp_parity",
+      label: "Tape Format v2, Engine Stamp (tacsim-engine-cc3-v1) & Frozen Seals/Sources",
+      valueText: "Format v2 · engine tacsim-engine-cc3-v1 · freezes opening snapshot, seals & script sources",
+      detail: "Private deterministic bench tapes (format v2) freeze the opening snapshot, replay clock, ground price digest, filed mind seals, and retained script sources alongside EngineStamp (tacsim-engine-cc3-v1), refusing any replay recorded under mismatched combat or ABI rules.",
+    },
+    {
+      id: "sixty_four_mib_default_and_chunk_event_caps",
+      label: "4–128 MiB Size Bounds (64 MiB Default), 8,192 Chunks & 250,000 Events Cap",
+      valueText: "Default 64 MiB (4–128 MiB) · 8,192 chunks (64 KiB target) · 250,000 events · 4,096 witnesses",
+      detail: "Bench recordings bound storage to 4–128 MiB (64 MiB default), at most 8,192 chunks (64 KiB target, 512 KiB max event), 250,000 coalesced events, and 4,096 witnesses.",
+    },
+    {
+      id: "true_mind_reexecution_and_unhashed_cursor",
+      label: "Never Replays Mind Outputs as Inputs & Observational TapeCursor Excluded From Hash",
+      valueText: "Minds truly re-execute on replay · pool settlements form barriers · cursor excluded from state_hash",
+      detail: "No recorded mind output is ever fed back as an input during replay — minds deterministically re-execute against coalesced inputs and pool barriers — while the compact TapeCursor binding chunk digests stays strictly observational outside state_hash.",
+    },
+  ];
+  return {
+    tapeFormatVersion: 2,
+    replayEngineTag: "tacsim-engine-cc3-v1",
+    defaultMaxMiB: 64,
+    maxChunks: 8192,
+    maxEvents: 250000,
+    maxWitnesses: 4096,
+    neverFeedsRecordedMindOutputAsInput: true,
+    tapeCursorExcludedFromStateHash: true,
+    rules,
+    status: "bench_input_tape_rules_ready",
+    statusLabel: "Format v2 (cc3-v1) · 64 MiB Default · 250k Events · True Mind Re-Exec · Unhashed Cursor",
+    advisoryNote:
+      "Deterministic combat bench tapes (format v2, tacsim-engine-cc3-v1) freeze opening snapshots, seals, and sources within 64 MiB default bounds (4–128 MiB, 8,192 chunks, 250,000 events, 4,096 witnesses). Replays truly re-execute minds rather than injecting recorded mind outputs, reject mismatched engines, and keep TapeCursor outside state_hash.",
+    checkMindsCommand: "+minds",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}

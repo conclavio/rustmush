@@ -307,6 +307,8 @@ import {
   buildFieldPartyRelationsRulesAdvisor,
   buildRecordStandingPenaltyRulesAdvisor,
   buildArenaTempoClockRulesAdvisor,
+  buildSurfaceRaidDirectorRulesAdvisor,
+  buildBenchInputTapeRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8660,5 +8662,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(clk.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(clk.checkMindsCommand).toBe("+minds");
     expect(clk.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave TH: computes surface raid director triggers/attrition and deterministic bench input tape rules", () => {
+    // 1. Surface Raid Director Triggers, Permanent Losses & 3-Trigger Withdrawal
+    const raid = buildSurfaceRaidDirectorRulesAdvisor({});
+    expect(raid.status).toBe("surface_raid_director_rules_ready");
+    expect(raid.raidLandingConditionsCount).toBe(4);
+    expect(raid.raidWithdrawalTriggersCount).toBe(3);
+    expect(raid.raiderLossesArePermanentNoRespawn).toBe(true);
+    expect(raid.landingBroadcastHidesRaiderIdentity).toBe(true);
+    expect(raid.neverTouchesStaffLaunchedRaids).toBe(true);
+    expect(raid.rules).toHaveLength(3);
+    expect(raid.checkGroundChartCommand).toBe("+chart/ground");
+    expect(raid.checkTvCommand).toBe("+tv");
+    expect(raid.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Deterministic Bench Input Tape Format, Chunk Caps & Engine Stamp
+    const tape = buildBenchInputTapeRulesAdvisor({});
+    expect(tape.status).toBe("bench_input_tape_rules_ready");
+    expect(tape.tapeFormatVersion).toBe(2);
+    expect(tape.replayEngineTag).toBe("tacsim-engine-cc3-v1");
+    expect(tape.defaultMaxMiB).toBe(64);
+    expect(tape.maxChunks).toBe(8192);
+    expect(tape.maxEvents).toBe(250000);
+    expect(tape.maxWitnesses).toBe(4096);
+    expect(tape.neverFeedsRecordedMindOutputAsInput).toBe(true);
+    expect(tape.tapeCursorExcludedFromStateHash).toBe(true);
+    expect(tape.rules).toHaveLength(3);
+    expect(tape.checkMindsCommand).toBe("+minds");
+    expect(tape.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(tape.checkCoreCommand).toBe("+core");
   });
 });

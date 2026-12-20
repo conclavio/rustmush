@@ -1770,6 +1770,15 @@ namespace TacSim.UI
         private Button _arClkCoreBtn;
         public RecordStandingPenaltyRulesPlan LatestRecordStandingPenaltyRules { get; private set; }
         public ArenaTempoClockRulesPlan LatestArenaTempoClockRules { get; private set; }
+        // Wave TH (PR 143): Surface Raid Director Triggers & Withdrawal + Deterministic Bench Input Tape
+        private Button _raidDirChartBtn;
+        private Button _raidDirTvBtn;
+        private Button _raidDirPlansBtn;
+        private Button _inTapeMindsBtn;
+        private Button _inTapePlansBtn;
+        private Button _inTapeCoreBtn;
+        public SurfaceRaidDirectorRulesPlan LatestSurfaceRaidDirectorRules { get; private set; }
+        public BenchInputTapeRulesPlan LatestBenchInputTapeRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3694,6 +3703,12 @@ namespace TacSim.UI
                 "ar_clk_plans" => _arClkPlansBtn,
                 "ar_clk_minds" => _arClkMindsBtn,
                 "ar_clk_core" => _arClkCoreBtn,
+                "raid_dir_chart" => _raidDirChartBtn,
+                "raid_dir_tv" => _raidDirTvBtn,
+                "raid_dir_plans" => _raidDirPlansBtn,
+                "in_tape_minds" => _inTapeMindsBtn,
+                "in_tape_plans" => _inTapePlansBtn,
+                "in_tape_core" => _inTapeCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6005,6 +6020,14 @@ namespace TacSim.UI
             _arClkPlansBtn = null;
             _arClkMindsBtn = null;
             _arClkCoreBtn = null;
+            LatestSurfaceRaidDirectorRules = null;
+            LatestBenchInputTapeRules = null;
+            _raidDirChartBtn = null;
+            _raidDirTvBtn = null;
+            _raidDirPlansBtn = null;
+            _inTapeMindsBtn = null;
+            _inTapePlansBtn = null;
+            _inTapeCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11843,6 +11866,14 @@ namespace TacSim.UI
             _arClkPlansBtn = null;
             _arClkMindsBtn = null;
             _arClkCoreBtn = null;
+            LatestSurfaceRaidDirectorRules = null;
+            LatestBenchInputTapeRules = null;
+            _raidDirChartBtn = null;
+            _raidDirTvBtn = null;
+            _raidDirPlansBtn = null;
+            _inTapeMindsBtn = null;
+            _inTapePlansBtn = null;
+            _inTapeCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17905,6 +17936,37 @@ namespace TacSim.UI
                 SetRect(_arClkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arClkCoreBtn = CreateButton(atccTg.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(atcCoreCmdTg));
                 SetRect(_arClkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TH (PR 143): Surface Raid Director Triggers & Withdrawal + Deterministic Bench Input Tape
+                LatestSurfaceRaidDirectorRules = TacSimEconomyParsers.BuildSurfaceRaidDirectorRulesAdvisor(tradeForIndustry);
+                var srdTh = LatestSurfaceRaidDirectorRules;
+                var srdcTh = CreateCardRow(_industryOrderCardsRoot, "SurfaceRaidDirectorCard", new Color(0.24f, 0.16f, 0.16f, 0.96f), 40f);
+                var srdlTh = CreateText(srdcTh.transform, $"[RAID DIRECTOR: {srdTh.StatusLabel}] {srdTh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srdlTh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srdChartCmdTh = srdTh.CheckGroundChartCommand;
+                string srdTvCmdTh = srdTh.CheckTvCommand;
+                string srdPlansCmdTh = srdTh.CheckSortiePlansCommand;
+                _raidDirChartBtn = CreateButton(srdcTh.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srdChartCmdTh));
+                SetRect(_raidDirChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _raidDirTvBtn = CreateButton(srdcTh.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srdTvCmdTh));
+                SetRect(_raidDirTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _raidDirPlansBtn = CreateButton(srdcTh.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srdPlansCmdTh));
+                SetRect(_raidDirPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBenchInputTapeRules = TacSimEconomyParsers.BuildBenchInputTapeRulesAdvisor(tradeForIndustry);
+                var bitTh = LatestBenchInputTapeRules;
+                var bitcTh = CreateCardRow(_industryOrderCardsRoot, "BenchInputTapeCard", new Color(0.18f, 0.20f, 0.26f, 0.96f), 40f);
+                var bitlTh = CreateText(bitcTh.transform, $"[BENCH TAPE: {bitTh.StatusLabel}] {bitTh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bitlTh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bitMindsCmdTh = bitTh.CheckMindsCommand;
+                string bitPlansCmdTh = bitTh.CheckSortiePlansCommand;
+                string bitCoreCmdTh = bitTh.CheckCoreCommand;
+                _inTapeMindsBtn = CreateButton(bitcTh.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bitMindsCmdTh));
+                SetRect(_inTapeMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _inTapePlansBtn = CreateButton(bitcTh.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bitPlansCmdTh));
+                SetRect(_inTapePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _inTapeCoreBtn = CreateButton(bitcTh.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bitCoreCmdTh));
+                SetRect(_inTapeCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
