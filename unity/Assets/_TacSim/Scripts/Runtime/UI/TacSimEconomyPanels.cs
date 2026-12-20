@@ -969,6 +969,15 @@ namespace TacSim.UI
         private Button _paxBerthStoresBtn;
         public RelayServiceTariffPlan LatestRelayServiceTariff { get; private set; }
         public PassengerBerthEconomicsPlan LatestPassengerBerthEconomics { get; private set; }
+        // Wave PW: Surface Sortie Crew & Tender Support Roster + Port Release Fee, Locker Arrears & Workshop Tariff Advisor
+        private Button _sortieCrewTermsBtn;
+        private Button _sortieCrewPlansBtn;
+        private Button _sortieCrewTvBtn;
+        private Button _portSvcBayBtn;
+        private Button _portSvcLockerBtn;
+        private Button _portSvcPlanBtn;
+        public SortieCrewAndSupportPlan LatestSortieCrewSupport { get; private set; }
+        public PortServicesAndReleaseFeePlan LatestPortServicesRelease { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2359,6 +2368,12 @@ namespace TacSim.UI
                 "pax_berth_passage" => _paxBerthPassageBtn,
                 "pax_berth_ship" => _paxBerthShipBtn,
                 "pax_berth_stores" => _paxBerthStoresBtn,
+                "sortie_crew_terms" => _sortieCrewTermsBtn,
+                "sortie_crew_plans" => _sortieCrewPlansBtn,
+                "sortie_crew_tv" => _sortieCrewTvBtn,
+                "port_svc_bay" => _portSvcBayBtn,
+                "port_svc_locker" => _portSvcLockerBtn,
+                "port_svc_plan" => _portSvcPlanBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3958,6 +3973,14 @@ namespace TacSim.UI
             _paxBerthPassageBtn = null;
             _paxBerthShipBtn = null;
             _paxBerthStoresBtn = null;
+            LatestSortieCrewSupport = null;
+            LatestPortServicesRelease = null;
+            _sortieCrewTermsBtn = null;
+            _sortieCrewPlansBtn = null;
+            _sortieCrewTvBtn = null;
+            _portSvcBayBtn = null;
+            _portSvcLockerBtn = null;
+            _portSvcPlanBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9096,6 +9119,12 @@ namespace TacSim.UI
             _paxBerthPassageBtn = null;
             _paxBerthShipBtn = null;
             _paxBerthStoresBtn = null;
+            _sortieCrewTermsBtn = null;
+            _sortieCrewPlansBtn = null;
+            _sortieCrewTvBtn = null;
+            _portSvcBayBtn = null;
+            _portSvcLockerBtn = null;
+            _portSvcPlanBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12393,6 +12422,37 @@ namespace TacSim.UI
                     _paxBerthStoresBtn = CreateButton(pbec.transform, "STORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pbeBuyCmd));
                     SetRect(_paxBerthStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
                 }
+
+                // Wave PW: Surface Sortie Crew & Tender Support Roster + Port Release Fee, Locker Arrears & Workshop Tariff Advisor
+                LatestSortieCrewSupport = TacSimEconomyParsers.BuildSortieCrewAndSupportAdvisor(tradeForIndustry);
+                var scs = LatestSortieCrewSupport;
+                var scsc = CreateCardRow(_industryOrderCardsRoot, "SortieCrewSupportCard", scs.Status == "ceres_full_support_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (scs.Status == "ceres_crew_ready" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var scsl = CreateText(scsc.transform, $"[SORTIE CREW: {scs.StatusLabel}] {scs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scsCrewCmd = scs.CheckCrewCommand;
+                string scsPlansCmd = scs.CheckPlansCommand;
+                string scsTvCmd = scs.CheckTvCommand;
+                _sortieCrewTermsBtn = CreateButton(scsc.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scsCrewCmd));
+                SetRect(_sortieCrewTermsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sortieCrewPlansBtn = CreateButton(scsc.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scsPlansCmd));
+                SetRect(_sortieCrewPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sortieCrewTvBtn = CreateButton(scsc.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scsTvCmd));
+                SetRect(_sortieCrewTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortServicesRelease = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(tradeForIndustry, bay.HasReport ? bay : null);
+                var psr = LatestPortServicesRelease;
+                var psrc = CreateCardRow(_industryOrderCardsRoot, "PortServicesReleaseCard", psr.Status == "services_covered" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (psr.Status == "arrears_or_reserve_short" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f)), 40f);
+                var psrl = CreateText(psrc.transform, $"[PORT SERVICES: {psr.StatusLabel}] {psr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(psrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string psrBayCmd = psr.CheckBayCommand;
+                string psrLockerCmd = psr.CheckLockerCommand;
+                string psrPlanCmd = psr.PlanWorkshopPortCommand;
+                _portSvcBayBtn = CreateButton(psrc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psrBayCmd));
+                SetRect(_portSvcBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-218f, -4f));
+                _portSvcLockerBtn = CreateButton(psrc.transform, "LOCKER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psrLockerCmd));
+                SetRect(_portSvcLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-120f, -4f));
+                _portSvcPlanBtn = CreateButton(psrc.transform, psr.LocalPortId == "stickney" ? "CERES" : "STICKNEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(psrPlanCmd));
+                SetRect(_portSvcPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

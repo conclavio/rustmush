@@ -21083,6 +21083,348 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PW: Surface Sortie Crew & Tender Support Roster + Port Release Fee, Locker Arrears & Workshop Tariff Advisor ──
+
+        private readonly struct AuthoredCrewOfferSpec
+        {
+            public readonly string Id;
+            public readonly string Name;
+            public readonly string PortId;
+            public readonly string RoomLabel;
+            public readonly string MissionScope;
+            public readonly string[] Duties;
+            public readonly long HiringFeeMinor;
+            public readonly string Note;
+
+            public AuthoredCrewOfferSpec(
+                string id, string name, string portId, string roomLabel,
+                string missionScope, string[] duties, long hiringFeeMinor, string note)
+            {
+                Id = id;
+                Name = name;
+                PortId = portId;
+                RoomLabel = roomLabel;
+                MissionScope = missionScope;
+                Duties = duties;
+                HiringFeeMinor = hiringFeeMinor;
+                Note = note;
+            }
+        }
+
+        private static readonly AuthoredCrewOfferSpec[] WavePWCrewOffers =
+        {
+            new AuthoredCrewOfferSpec("ilya_mendes", "Ilya Mendes", "ceres", "The Slack Line", "subordinate_operator", new[] { "mining", "recovery" }, 0L, "Subordinate rig operator for leased prospectors & recovery."),
+            new AuthoredCrewOfferSpec("sana_okonkwo", "Sana Okonkwo", "ceres", "The Slack Line", "detachment_commander", new[] { "mining", "recovery" }, 0L, "Field forewoman; accepts detachment command for mining & recovery."),
+            new AuthoredCrewOfferSpec("rook_adeyemi", "Rook Adeyemi", "ceres", "The Slack Line", "subordinate_operator", new[] { "combat" }, 0L, "Armed escort driver/gunner; takes combat contracts only (no mining).")
+        };
+
+        private readonly struct SupportVehicleLeaseSpec
+        {
+            public readonly string Word;
+            public readonly string Label;
+            public readonly int Pool;
+            public readonly long FeeMinor;
+            public readonly long DepositMinor;
+            public readonly int TermIcDays;
+            public readonly int DryMassTonnes;
+            public readonly int TowRatingTonnes;
+            public readonly int StoresKg;
+            public readonly int StoresLiters;
+            public readonly bool Gated;
+
+            public SupportVehicleLeaseSpec(
+                string word, string label, int pool, long feeMinor, long depositMinor,
+                int termIcDays, int dryMassTonnes, int towRatingTonnes, int storesKg, int storesLiters, bool gated)
+            {
+                Word = word;
+                Label = label;
+                Pool = pool;
+                FeeMinor = feeMinor;
+                DepositMinor = depositMinor;
+                TermIcDays = termIcDays;
+                DryMassTonnes = dryMassTonnes;
+                TowRatingTonnes = towRatingTonnes;
+                StoresKg = storesKg;
+                StoresLiters = storesLiters;
+                Gated = gated;
+            }
+        }
+
+        private static readonly SupportVehicleLeaseSpec[] WavePWOccatorFleet =
+        {
+            new SupportVehicleLeaseSpec("prospector", "Prospector Rig", 8, 140000L, 500000L, 168, 7, 7, 0, 0, false),
+            new SupportVehicleLeaseSpec("tender", "Tender Support TV", 2, 180000L, 700000L, 168, 7, 21, 2700, 4800, false),
+            new SupportVehicleLeaseSpec("wrecker", "Wrecker Recovery TV", 2, 220000L, 900000L, 168, 12, 36, 1000, 0, false),
+            new SupportVehicleLeaseSpec("escort", "Armed Escort TV", 2, 250000L, 1500000L, 168, 8, 8, 0, 0, true)
+        };
+
+        public static SortieCrewAndSupportPlan BuildSortieCrewAndSupportAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            bool isAtCeres = string.Equals(localPortId, "ceres", StringComparison.OrdinalIgnoreCase);
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            var plan = new SortieCrewAndSupportPlan
+            {
+                IsAtCeres = isAtCeres,
+                CashMinor = cashMinor,
+                TenderServiceReachMeters = 15
+            };
+
+            int miningCrew = 0;
+            int combatCrew = 0;
+            for (int i = 0; i < WavePWCrewOffers.Length; i++)
+            {
+                var c = WavePWCrewOffers[i];
+                var row = new SortieCrewRosterRow
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    PortId = c.PortId,
+                    RoomLabel = c.RoomLabel,
+                    MissionScope = c.MissionScope,
+                    HiringFeeMinor = c.HiringFeeMinor,
+                    IsAtCurrentPort = string.Equals(localPortId, c.PortId, StringComparison.OrdinalIgnoreCase),
+                    Note = c.Note
+                };
+                bool hasMining = false;
+                bool hasCombat = false;
+                for (int d = 0; d < c.Duties.Length; d++)
+                {
+                    row.Duties.Add(c.Duties[d]);
+                    if (c.Duties[d] == "mining") hasMining = true;
+                    if (c.Duties[d] == "combat") hasCombat = true;
+                }
+                if (hasMining) miningCrew++;
+                if (hasCombat) combatCrew++;
+                plan.CrewRows.Add(row);
+            }
+
+            int affordableFleet = 0;
+            SupportVehicleLeaseRow tenderRow = null;
+            for (int i = 0; i < WavePWOccatorFleet.Length; i++)
+            {
+                var v = WavePWOccatorFleet[i];
+                long upfront = v.FeeMinor + v.DepositMinor;
+                bool affordable = cashMinor >= upfront;
+                if (affordable) affordableFleet++;
+                var row = new SupportVehicleLeaseRow
+                {
+                    Word = v.Word,
+                    Label = v.Label,
+                    Pool = v.Pool,
+                    FeeMinor = v.FeeMinor,
+                    DepositMinor = v.DepositMinor,
+                    UpfrontTotalMinor = upfront,
+                    TermIcDays = v.TermIcDays,
+                    DryMassTonnes = v.DryMassTonnes,
+                    TowRatingTonnes = v.TowRatingTonnes,
+                    StoresKg = v.StoresKg,
+                    StoresLiters = v.StoresLiters,
+                    Gated = v.Gated,
+                    AffordableNow = affordable
+                };
+                plan.FleetRows.Add(row);
+                if (v.Word == "tender") tenderRow = row;
+            }
+
+            long tenderUpfront = tenderRow != null ? tenderRow.UpfrontTotalMinor : 880000L;
+            bool canAffordTender = tenderRow != null && tenderRow.AffordableNow;
+
+            plan.MiningCrewCount = miningCrew;
+            plan.CombatCrewCount = combatCrew;
+            plan.AffordableFleetCount = affordableFleet;
+            plan.CanAffordTender = canAffordTender;
+            plan.TenderUpfrontMinor = tenderUpfront;
+
+            if (isAtCeres && canAffordTender)
+            {
+                plan.Status = "ceres_full_support_ready";
+                plan.StatusLabel = $"Ceres Ready ({affordableFleet}/4 TVs Funded)";
+                plan.AdvisoryNote = $"At Ceres Slack Line: 3 persistent crew (Ilya/Sana mining+recovery, Rook combat) hire at 0cr upfront, and cash covers {affordableFleet}/4 Occator support leases including Tender ({FormatMinorCreditsCompact(tenderUpfront)}: 2.7t/4.8kL stores, 15m reach, 21t tow).";
+            }
+            else if (isAtCeres)
+            {
+                plan.Status = "ceres_crew_ready";
+                plan.StatusLabel = "0cr Crew Ready · Build TV Deposit";
+                long gap = Math.Max(0L, tenderUpfront - cashMinor);
+                plan.AdvisoryNote = $"At Ceres Slack Line: hire Ilya/Sana (mining+recovery) or Rook (combat) at 0cr via +sortie/crew; need +{FormatMinorCreditsCompact(gap)} more for Tender lease ({FormatMinorCreditsCompact(tenderUpfront)} incl. 7,000cr refundable deposit).";
+            }
+            else
+            {
+                plan.Status = "away_from_ceres";
+                plan.StatusLabel = "Ceres Roster (3 Crew · 4 TVs)";
+                plan.AdvisoryNote = $"Ceres Slack Line hosts {miningCrew} mining/recovery crew (Ilya operator, Sana commander) + {combatCrew} combat escort (Rook) at 0cr upfront; Occator Vehicle Shed leases Tender (8,800cr: 2.7t/4.8kL field repair bin, 21t tow, 15m reach) & Wrecker (11,200cr: 36t tow).";
+            }
+
+            return plan;
+        }
+
+        private const long PortReleaseFeeMinor = 150000L;
+        private const long LockerMinorPerTDay = 100L;
+
+        private readonly struct PortServiceSpec
+        {
+            public readonly string PortId;
+            public readonly string PortName;
+            public readonly string Authority;
+            public readonly long ReleaseFeeMinor;
+            public readonly string WorkshopOperator;
+            public readonly int WorkshopBerths;
+            public readonly int WorkshopMultiplierPermille;
+            public readonly int MedicalBeds;
+
+            public PortServiceSpec(
+                string portId, string portName, string authority, long releaseFeeMinor,
+                string workshopOperator, int workshopBerths, int workshopMultiplierPermille, int medicalBeds)
+            {
+                PortId = portId;
+                PortName = portName;
+                Authority = authority;
+                ReleaseFeeMinor = releaseFeeMinor;
+                WorkshopOperator = workshopOperator;
+                WorkshopBerths = workshopBerths;
+                WorkshopMultiplierPermille = workshopMultiplierPermille;
+                MedicalBeds = medicalBeds;
+            }
+        }
+
+        private static readonly PortServiceSpec[] WavePWPortServices =
+        {
+            new PortServiceSpec("ceres", "Ceres Freeport", "Freeport Registry", PortReleaseFeeMinor, "Occator", 2, 1200, 2),
+            new PortServiceSpec("stickney", "Stickney Yards", "Stickney Yards", PortReleaseFeeMinor, "Stickney Yards", 4, 1000, 4),
+            new PortServiceSpec("luna", "Aitken Highport", "Orbital Access", PortReleaseFeeMinor, string.Empty, 0, 0, 0),
+            new PortServiceSpec("deimos", "Voltaire Anchorage", "Voltaire Bond", PortReleaseFeeMinor, string.Empty, 0, 0, 0),
+            new PortServiceSpec("isidis", "Isidis Concession", "Isidis Factor", PortReleaseFeeMinor, string.Empty, 0, 0, 0),
+            new PortServiceSpec("titan", "Ligeia Terminal", "Titan Concession", PortReleaseFeeMinor, string.Empty, 0, 0, 0)
+        };
+
+        public static PortServicesAndReleaseFeePlan BuildPortServicesAndReleaseFeeAdvisor(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bayReport = null)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            bool lockerOpen = trade != null && trade.PortLockerOpen;
+            long lockerMassKg = trade != null ? Math.Max(0L, trade.PortLockerMassKg) : 0L;
+            long startedTonnes = lockerMassKg > 0L ? (lockerMassKg + 999L) / 1000L : 0L;
+            long lockerDailyRentMinor = lockerOpen
+                ? (trade.PortLockerRateMinor > 0L ? trade.PortLockerRateMinor : startedTonnes * LockerMinorPerTDay)
+                : 0L;
+            long lockerRent7dMinor = lockerDailyRentMinor * 7L;
+            long lockerArrearsMinor = lockerOpen ? Math.Max(0L, trade.PortLockerArrearsMinor) : 0L;
+
+            long totalReserveNeeded = PortReleaseFeeMinor + lockerArrearsMinor;
+            bool cashCoversReserve = cashMinor >= totalReserveNeeded;
+
+            var plan = new PortServicesAndReleaseFeePlan
+            {
+                LocalPortId = localPortId,
+                CashMinor = cashMinor,
+                ReleaseFeeMinor = PortReleaseFeeMinor,
+                LockerOpen = lockerOpen,
+                LockerDailyRentMinor = lockerDailyRentMinor,
+                LockerRent7dMinor = lockerRent7dMinor,
+                LockerArrearsMinor = lockerArrearsMinor,
+                TotalCashReserveNeededMinor = totalReserveNeeded,
+                CashCoversReleaseAndArrears = cashCoversReserve,
+                PlanWorkshopPortCommand = string.Equals(localPortId, "stickney", StringComparison.OrdinalIgnoreCase)
+                    ? "+ship/plan ceres"
+                    : "+ship/plan stickney"
+            };
+
+            PortServiceTariffRow localSpec = null;
+            for (int i = 0; i < WavePWPortServices.Length; i++)
+            {
+                var p = WavePWPortServices[i];
+                bool isHere = string.Equals(p.PortId, localPortId, StringComparison.OrdinalIgnoreCase);
+                var row = new PortServiceTariffRow
+                {
+                    PortId = p.PortId,
+                    PortName = p.PortName,
+                    Authority = p.Authority,
+                    ReleaseFeeMinor = p.ReleaseFeeMinor,
+                    WorkshopOperator = p.WorkshopOperator,
+                    WorkshopBerths = p.WorkshopBerths,
+                    WorkshopMultiplierPermille = p.WorkshopMultiplierPermille,
+                    MedicalBeds = p.MedicalBeds,
+                    IsCurrentPort = isHere
+                };
+                plan.Rows.Add(row);
+                if (isHere) localSpec = row;
+            }
+            if (localSpec == null) localSpec = plan.Rows[0];
+
+            plan.LocalPortName = localSpec.PortName;
+            plan.LocalWorkshopBerths = localSpec.WorkshopBerths;
+            plan.LocalWorkshopMultiplierPermille = localSpec.WorkshopMultiplierPermille;
+            plan.LocalMedicalBeds = localSpec.MedicalBeds;
+
+            long liveRepairMinor = 0L;
+            if (bayReport != null && bayReport.HasReport)
+            {
+                if (!string.IsNullOrEmpty(bayReport.AllQuoteCost))
+                {
+                    liveRepairMinor = Math.Max(0L, ParseBayQuoteCreditsMinor(bayReport.AllQuoteCost));
+                }
+                if (liveRepairMinor == 0L && bayReport.QuotedJobs != null && bayReport.QuotedJobs.Count > 0)
+                {
+                    for (int i = 0; i < bayReport.QuotedJobs.Count; i++)
+                    {
+                        liveRepairMinor += Math.Max(0L, ParseBayQuoteCreditsMinor(bayReport.QuotedJobs[i].CostText));
+                    }
+                }
+            }
+
+            long stickneyEquiv = liveRepairMinor;
+            long stickneySavings = 0L;
+            if (liveRepairMinor > 0L && localSpec.WorkshopMultiplierPermille > 1000)
+            {
+                stickneyEquiv = (long)Math.Round((liveRepairMinor * 1000.0) / localSpec.WorkshopMultiplierPermille, MidpointRounding.AwayFromZero);
+                stickneySavings = Math.Max(0L, liveRepairMinor - stickneyEquiv);
+            }
+
+            plan.LiveRepairQuoteMinor = liveRepairMinor;
+            plan.StickneyEquivalentRepairMinor = stickneyEquiv;
+            plan.StickneyRepairSavingsMinor = stickneySavings;
+
+            if (lockerArrearsMinor > 0L || !cashCoversReserve)
+            {
+                plan.Status = "arrears_or_reserve_short";
+                long gap = Math.Max(0L, totalReserveNeeded - cashMinor);
+                plan.StatusLabel = lockerArrearsMinor > 0L
+                    ? $"Arrears {FormatMinorCreditsCompact(lockerArrearsMinor)}"
+                    : $"Release Reserve -{FormatMinorCreditsCompact(gap)}";
+                plan.AdvisoryNote = lockerArrearsMinor > 0L
+                    ? $"Locker holds {FormatMinorCreditsCompact(lockerArrearsMinor)} unpaid arrears (swept automatically on next credit inflow) plus 1,500cr port captive release reserve = {FormatMinorCreditsCompact(totalReserveNeeded)} needed."
+                    : $"Liquid cash {FormatMinorCreditsCompact(cashMinor)} is {FormatMinorCreditsCompact(gap)} below the 1,500cr port captive release fee reserve (uniform across all 6 major ports).";
+            }
+            else if (stickneySavings > 0L)
+            {
+                plan.Status = "divert_stickney_saves";
+                plan.StatusLabel = $"Save {FormatMinorCreditsCompact(stickneySavings)} @ Stickney";
+                plan.AdvisoryNote = $"Live Ceres workshop quote {FormatMinorCreditsCompact(liveRepairMinor)} (1.20x tariff) drops to ~{FormatMinorCreditsCompact(stickneyEquiv)} at Stickney Yards (1.00x, 4 berths) — saves {FormatMinorCreditsCompact(stickneySavings)} (16.7%).";
+            }
+            else if (localSpec.WorkshopBerths == 0)
+            {
+                plan.Status = "no_local_workshop";
+                plan.StatusLabel = "No Local Workshop (0 Berths)";
+                plan.AdvisoryNote = $"{localSpec.PortName} has no bay refit workshop or medical beds (1,500cr release fee reserve covered). Plan transit to Stickney Yards (1.00x, 4 berths) or Ceres (1.20x, 2 berths) for repairs.";
+            }
+            else
+            {
+                plan.Status = "services_covered";
+                plan.StatusLabel = string.Equals(localSpec.PortId, "stickney", StringComparison.OrdinalIgnoreCase)
+                    ? "Stickney 1.00x Best Rate"
+                    : $"Reserve OK · {localSpec.WorkshopMultiplierPermille / 1000.0:0.##}x Yard";
+                plan.AdvisoryNote = $"{localSpec.PortName}: 1,500cr release reserve covered ({FormatMinorCreditsCompact(lockerDailyRentMinor)}/d locker rent). Stickney Yards Workshop runs 1.00x (4 berths, 4 med beds) vs Ceres Occator 1.20x (2 berths, 2 med beds) — 16.7% cheaper repairs at Stickney.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -24119,5 +24461,97 @@ namespace TacSim.UI
         public string CheckPassageCommand = "+passage";
         public string CheckShipCommand = "+ship";
         public string BuyProvisionsPreviewCommand = string.Empty;
+    }
+
+    // Wave PW: Surface Sortie Crew & Tender Support Roster + Port Release Fee, Locker Arrears & Workshop Tariff Advisor DTOs
+
+    public sealed class SortieCrewRosterRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string PortId = string.Empty;
+        public string RoomLabel = string.Empty;
+        public string MissionScope = string.Empty;
+        public List<string> Duties { get; } = new List<string>();
+        public long HiringFeeMinor;
+        public bool IsAtCurrentPort;
+        public string Note = string.Empty;
+    }
+
+    public sealed class SupportVehicleLeaseRow
+    {
+        public string Word = string.Empty;
+        public string Label = string.Empty;
+        public int Pool;
+        public long FeeMinor;
+        public long DepositMinor;
+        public long UpfrontTotalMinor;
+        public int TermIcDays;
+        public int DryMassTonnes;
+        public int TowRatingTonnes;
+        public int StoresKg;
+        public int StoresLiters;
+        public bool Gated;
+        public bool AffordableNow;
+    }
+
+    public sealed class SortieCrewAndSupportPlan
+    {
+        public bool IsAtCeres;
+        public long CashMinor;
+        public List<SortieCrewRosterRow> CrewRows { get; } = new List<SortieCrewRosterRow>();
+        public List<SupportVehicleLeaseRow> FleetRows { get; } = new List<SupportVehicleLeaseRow>();
+        public int MiningCrewCount;
+        public int CombatCrewCount;
+        public int AffordableFleetCount;
+        public bool CanAffordTender;
+        public long TenderUpfrontMinor;
+        public int TenderServiceReachMeters = 15;
+        public string Status = "away_from_ceres";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class PortServiceTariffRow
+    {
+        public string PortId = string.Empty;
+        public string PortName = string.Empty;
+        public string Authority = string.Empty;
+        public long ReleaseFeeMinor;
+        public string WorkshopOperator = string.Empty;
+        public int WorkshopBerths;
+        public int WorkshopMultiplierPermille;
+        public int MedicalBeds;
+        public bool IsCurrentPort;
+    }
+
+    public sealed class PortServicesAndReleaseFeePlan
+    {
+        public string LocalPortId = "ceres";
+        public string LocalPortName = "Ceres Freeport";
+        public long CashMinor;
+        public long ReleaseFeeMinor = 150000L;
+        public bool LockerOpen;
+        public long LockerDailyRentMinor;
+        public long LockerRent7dMinor;
+        public long LockerArrearsMinor;
+        public long TotalCashReserveNeededMinor;
+        public bool CashCoversReleaseAndArrears;
+        public int LocalWorkshopBerths;
+        public int LocalWorkshopMultiplierPermille;
+        public int LocalMedicalBeds;
+        public long LiveRepairQuoteMinor;
+        public long StickneyEquivalentRepairMinor;
+        public long StickneyRepairSavingsMinor;
+        public List<PortServiceTariffRow> Rows { get; } = new List<PortServiceTariffRow>();
+        public string Status = "services_covered";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckLockerCommand = "+locker";
+        public string PlanWorkshopPortCommand = "+ship/plan stickney";
     }
 }

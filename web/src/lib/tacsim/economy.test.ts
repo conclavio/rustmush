@@ -205,8 +205,10 @@ import {
   buildOrbitalClusterMiningPlanner,
   buildPassengerBerthEconomicsAdvisor,
   buildPolityCustomsDutyAdvisor,
+  buildPortServicesAndReleaseFeeAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
   buildRelayServiceTariffAdvisor,
+  buildSortieCrewAndSupportAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
@@ -5225,5 +5227,79 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(paxReady.localTraveler?.id).toBe("nadia");
     expect(paxReady.missingProvisionsDays).toBe(0);
     expect(paxReady.buyProvisionsPreviewCommand).toBe("");
+  });
+
+  it("Wave PW: plans Ceres sortie crew & tender leases and compares port release fees, locker arrears & workshop tariffs", () => {
+    // 1. Surface Sortie Crew & Tender Support Roster (at Ceres with 10,000cr -> Prospector 6,400cr + Tender 8,800cr funded!)
+    const ceresReady = buildSortieCrewAndSupportAdvisor({
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 1_000_000,
+    });
+    expect(ceresReady.isAtCeres).toBe(true);
+    expect(ceresReady.crewRows).toHaveLength(3);
+    expect(ceresReady.miningCrewCount).toBe(2);
+    expect(ceresReady.combatCrewCount).toBe(1);
+    expect(ceresReady.fleetRows).toHaveLength(4);
+    expect(ceresReady.affordableFleetCount).toBe(2); // prospector 640k + tender 880k
+    expect(ceresReady.canAffordTender).toBe(true);
+    expect(ceresReady.tenderUpfrontMinor).toBe(880_000);
+    expect(ceresReady.tenderServiceReachMeters).toBe(15);
+    expect(ceresReady.status).toBe("ceres_full_support_ready");
+    expect(ceresReady.checkCrewCommand).toBe("+sortie/crew");
+    expect(ceresReady.checkPlansCommand).toBe("+sortie/plans");
+    expect(ceresReady.checkTvCommand).toBe("+tv");
+
+    // Low cash at Ceres -> crew still 0cr, flags deposit gap to Tender
+    const ceresLowCash = buildSortieCrewAndSupportAdvisor({
+      venueId: "ceres",
+      creditsMinor: 300_000,
+    });
+    expect(ceresLowCash.status).toBe("ceres_crew_ready");
+    expect(ceresLowCash.canAffordTender).toBe(false);
+
+    // 2. Port Release Fee, Locker Arrears & Workshop Tariff Comparison
+    // At Ceres (1.20x workshop) with a 1,200cr repair quote -> Stickney (1.00x) saves exactly 200cr!
+    const ceresBayReport = parseBayLines([
+      "Salt Moth (#12) stands in a workshop.",
+      "all  1,200.00cr  6h00",
+    ]);
+    const ceresDivert = buildPortServicesAndReleaseFeeAdvisor(
+      {
+        venueId: "ceres",
+        creditsMinor: 500_000,
+        locker: { open: true, massKg: 3_500, rateMinor: 400, arrearsMinor: 0 },
+      },
+      ceresBayReport,
+    );
+    expect(ceresDivert.releaseFeeMinor).toBe(150_000);
+    expect(ceresDivert.lockerDailyRentMinor).toBe(400);
+    expect(ceresDivert.lockerRent7dMinor).toBe(2_800);
+    expect(ceresDivert.liveRepairQuoteMinor).toBe(120_000);
+    expect(ceresDivert.stickneyEquivalentRepairMinor).toBe(100_000);
+    expect(ceresDivert.stickneyRepairSavingsMinor).toBe(20_000);
+    expect(ceresDivert.status).toBe("divert_stickney_saves");
+    expect(ceresDivert.checkBayCommand).toBe("+bay ship");
+    expect(ceresDivert.checkLockerCommand).toBe("+locker");
+    expect(ceresDivert.planWorkshopPortCommand).toBe("+ship/plan stickney");
+
+    // Unpaid locker arrears triggers arrears_or_reserve_short warning
+    const arrearsCase = buildPortServicesAndReleaseFeeAdvisor({
+      venueId: "stickney",
+      creditsMinor: 500_000,
+      locker: { open: true, massKg: 2_000, rateMinor: 200, arrearsMinor: 1_200 },
+    });
+    expect(arrearsCase.status).toBe("arrears_or_reserve_short");
+    expect(arrearsCase.totalCashReserveNeededMinor).toBe(151_200);
+    expect(arrearsCase.planWorkshopPortCommand).toBe("+ship/plan ceres");
+
+    // Outer port (Luna) with sufficient cash -> flags no_local_workshop (0 berths)
+    const lunaCase = buildPortServicesAndReleaseFeeAdvisor({
+      venueId: "luna",
+      creditsMinor: 300_000,
+    });
+    expect(lunaCase.status).toBe("no_local_workshop");
+    expect(lunaCase.localWorkshopBerths).toBe(0);
+    expect(lunaCase.planWorkshopPortCommand).toBe("+ship/plan stickney");
   });
 });
