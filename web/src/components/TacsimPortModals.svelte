@@ -273,6 +273,7 @@
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
     buildCarrierJourneyAdvisor,
+    buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
     buildCoreUpgradePlanner,
     buildCrewPayrollBurnAdvisor,
@@ -296,6 +297,7 @@
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildSupplyChainBottleneckAdvisor,
     buildTreasuryLiquidityAdvisor,
     buildTriangleTradeLoopPlan,
     buildVoyagePreflightChecklist,
@@ -1700,6 +1702,12 @@
   );
   const liveCarrierJourneyAdvisor = $derived(
     buildCarrierJourneyAdvisor(parsedJourneyWorkshop, liveVoyagePreflight),
+  );
+  const liveCommoditySpreadMatrix = $derived(
+    buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
+  );
+  const liveSupplyChainBottleneck = $derived(
+    buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
   );
   function triggerArmedHullVariantRefit(variant: string, cmd: string | null): void {
     if (!cmd) return;
@@ -11631,6 +11639,120 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCarrierJourneyAdvisor.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>System Commodity Spread Matrix &amp; Sourcing</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCommoditySpreadMatrix.refreshBulletinCommand)}>
+                      Refresh Board
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="system commodity spread matrix advisor">
+                  <div class="order-card-head">
+                    <strong>Commodity Matrix ({liveCommoditySpreadMatrix.totalGoodsScanned})</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCommoditySpreadMatrix.status === "arbitrage_ready" ? "ok" : liveCommoditySpreadMatrix.status === "sourcing_only" ? "neutral" : "warn"}
+                    >
+                      {liveCommoditySpreadMatrix.statusLabel}
+                    </span>
+                    {#if liveCommoditySpreadMatrix.cheapestOreSummary}
+                      <span class="muted">Ore: {liveCommoditySpreadMatrix.cheapestOreSummary}</span>
+                    {/if}
+                    {#if liveCommoditySpreadMatrix.cheapestRefitSummary}
+                      <span class="muted">Refit: {liveCommoditySpreadMatrix.cheapestRefitSummary}</span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCommoditySpreadMatrix.advisoryNote}</p>
+                  {#if liveCommoditySpreadMatrix.rows.length > 0}
+                    <div class="stack-list" style="margin-top: 0.35rem;">
+                      {#each liveCommoditySpreadMatrix.rows.slice(0, 6) as row (`spread-${row.goodSlug}`)}
+                        <div class="order-card-head">
+                          <span>
+                            <strong>{row.goodSlug}</strong> ({row.roleLabel}) ·
+                            {#if row.cheapestAskMinor !== null}
+                              Buy {formatMinorCreditsCompact(row.cheapestAskMinor)} @ {row.cheapestAskPortName || row.cheapestAskPortId}
+                            {:else}
+                              No ask
+                            {/if}
+                            {#if row.bestBidMinor !== null}
+                              {" "}→ Sell {formatMinorCreditsCompact(row.bestBidMinor)} @ {row.bestBidPortName || row.bestBidPortId}
+                            {/if}
+                            {#if row.unitSpreadMinor > 0}
+                              {" "}· <strong>+{formatMinorCreditsCompact(row.unitSpreadMinor)}/t</strong> (+{row.spreadPct}%, ~{formatMinorCreditsCompact(row.estExecutableProfitMinor)} for {row.executableUnits}t)
+                            {/if}
+                          </span>
+                          <div class="act-row">
+                            <button type="button" class="ghost sm" onclick={() => runQuery(row.depthCommand)}>
+                              Depth
+                            </button>
+                            {#if row.plotSourceCommand}
+                              <button type="button" class="buybtn sm" onclick={() => runQuery(row.plotSourceCommand!)}>
+                                Plan Source
+                              </button>
+                            {/if}
+                            {#if row.plotSellCommand && row.unitSpreadMinor > 0}
+                              <button type="button" class="ghost sm" onclick={() => runQuery(row.plotSellCommand!)}>
+                                Plan Sell
+                              </button>
+                            {/if}
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Industrial Supply-Chain &amp; Refit Material Audit</h4>
+                  <div class="act-row">
+                    {#if liveSupplyChainBottleneck.topActionCommand && liveSupplyChainBottleneck.topActionLabel}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveSupplyChainBottleneck.topActionCommand!)}>
+                        {liveSupplyChainBottleneck.topActionLabel}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industrial supply chain bottleneck advisor">
+                  <div class="order-card-head">
+                    <strong>BOM Coverage ({liveSupplyChainBottleneck.readinessPct}%)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSupplyChainBottleneck.status === "all_covered" ? "ok" : liveSupplyChainBottleneck.status === "no_demand" ? "neutral" : "warn"}
+                    >
+                      {liveSupplyChainBottleneck.statusLabel}
+                    </span>
+                    {#if liveSupplyChainBottleneck.totalMaterialsCount > 0}
+                      <span class="muted">
+                        Hold {liveSupplyChainBottleneck.coveredCount} · Locker {liveSupplyChainBottleneck.needsLockerStageCount} · Short {liveSupplyChainBottleneck.shortfallMaterialCount}
+                        {#if liveSupplyChainBottleneck.totalLocalProcurementMinor > 0}
+                          {" "}· Est Buy {formatMinorCreditsCompact(liveSupplyChainBottleneck.totalLocalProcurementMinor)}
+                        {/if}
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSupplyChainBottleneck.advisoryNote}</p>
+                  {#if liveSupplyChainBottleneck.materials.length > 0}
+                    <div class="stack-list" style="margin-top: 0.35rem;">
+                      {#each liveSupplyChainBottleneck.materials.slice(0, 6) as mat (`sc-${mat.goodSlug}`)}
+                        <div class="order-card-head">
+                          <span>
+                            <strong>{mat.goodSlug}</strong>: need {mat.requiredQty}t (hold {mat.holdQty}t, locker {mat.lockerQty}t) · <em>{mat.coverageLabel}</em>
+                            {#if mat.estLocalFillCostMinor !== null && mat.shortfallQty > 0}
+                              {" "}· ~{formatMinorCreditsCompact(mat.estLocalFillCostMinor)}
+                            {/if}
+                          </span>
+                          {#if mat.actionCommand && mat.actionLabel}
+                            <button type="button" class="ghost sm" onclick={() => onCmd(mat.actionCommand!)}>
+                              {mat.actionLabel}
+                            </button>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </section>
             {/if}

@@ -844,6 +844,14 @@ namespace TacSim.UI
         private Button _journeyAdvCommitBtn;
         public HullVariantRefitAdvisorPlan LatestHullVariantRefit { get; private set; }
         public CarrierJourneyAdvisorPlan LatestCarrierJourneyAdvisor { get; private set; }
+        // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer
+        private Button _spreadMatrixRefreshBtn;
+        private readonly Dictionary<string, Button> _spreadMatrixDepthBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _spreadMatrixSourceBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _supplyChainTopActionBtn;
+        private readonly Dictionary<string, Button> _supplyChainMaterialBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public CommoditySpreadMatrixPlan LatestCommoditySpreadMatrix { get; private set; }
+        public SupplyChainBottleneckPlan LatestSupplyChainBottleneck { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2154,6 +2162,11 @@ namespace TacSim.UI
                 "journey_adv_refresh" => _journeyAdvRefreshBtn,
                 "journey_adv_show" => _journeyAdvShowBtn,
                 "journey_adv_commit" => _journeyAdvCommitBtn,
+                "spread_matrix_refresh" => _spreadMatrixRefreshBtn,
+                "spread_matrix_depth" => _spreadMatrixDepthBtns.TryGetValue(k, out var smd) ? smd : null,
+                "spread_matrix_source" => _spreadMatrixSourceBtns.TryGetValue(k, out var sms) ? sms : null,
+                "supply_chain_top" => _supplyChainTopActionBtn,
+                "supply_chain_material" => _supplyChainMaterialBtns.TryGetValue(k, out var scm) ? scm : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3643,6 +3656,13 @@ namespace TacSim.UI
             _journeyAdvRefreshBtn = null;
             _journeyAdvShowBtn = null;
             _journeyAdvCommitBtn = null;
+            LatestCommoditySpreadMatrix = null;
+            LatestSupplyChainBottleneck = null;
+            _spreadMatrixRefreshBtn = null;
+            _spreadMatrixDepthBtns.Clear();
+            _spreadMatrixSourceBtns.Clear();
+            _supplyChainTopActionBtn = null;
+            _supplyChainMaterialBtns.Clear();
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8701,6 +8721,11 @@ namespace TacSim.UI
             _journeyAdvRefreshBtn = null;
             _journeyAdvShowBtn = null;
             _journeyAdvCommitBtn = null;
+            _spreadMatrixRefreshBtn = null;
+            _spreadMatrixDepthBtns.Clear();
+            _spreadMatrixSourceBtns.Clear();
+            _supplyChainTopActionBtn = null;
+            _supplyChainMaterialBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11425,6 +11450,68 @@ namespace TacSim.UI
                         () => NotifyIndustryConfirm(jComCmd),
                         () => _emitCommand?.Invoke(jComCmd));
                     SetRect(_journeyAdvCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer
+                LatestCommoditySpreadMatrix = TacSimEconomyParsers.BuildCommoditySpreadMatrixAdvisor(tradeForIndustry);
+                var csm = LatestCommoditySpreadMatrix;
+                var csmc = CreateCardRow(_industryOrderCardsRoot, "CommoditySpreadMatrixCard", csm.Status == "arbitrage_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var csml = CreateText(csmc.transform, $"[SPREAD MATRIX: {csm.StatusLabel}] {csm.TotalGoodsScanned} good(s) · {csm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(csml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
+                string csmRefCmd = csm.RefreshBulletinCommand;
+                _spreadMatrixRefreshBtn = CreateButton(csmc.transform, "REFRESH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csmRefCmd));
+                SetRect(_spreadMatrixRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                int maxSpreadRows = Math.Min(4, csm.Rows.Count);
+                for (int si = 0; si < maxSpreadRows; si++)
+                {
+                    var srow = csm.Rows[si];
+                    var sGo = CreateCardRow(_industryOrderCardsRoot, $"SpreadRow_{srow.GoodSlug}", srow.UnitSpreadMinor > 0L ? new Color(0.08f, 0.22f, 0.20f, 0.92f) : new Color(0.14f, 0.18f, 0.24f, 0.92f), 32f);
+                    string sPrice = srow.CheapestAskMinor.HasValue ? $"Buy {TacSimEconomyParsers.FormatMinorCreditsCompact(srow.CheapestAskMinor.Value)}@{srow.CheapestAskPortName}" : "No ask";
+                    string sBid = srow.BestBidMinor.HasValue ? $" -> {TacSimEconomyParsers.FormatMinorCreditsCompact(srow.BestBidMinor.Value)}@{srow.BestBidPortName}" : string.Empty;
+                    string sDelta = srow.UnitSpreadMinor > 0L ? $" (+{srow.SpreadPct}% · ~{TacSimEconomyParsers.FormatMinorCreditsCompact(srow.EstExecutableProfitMinor)})" : string.Empty;
+                    var sLbl = CreateText(sGo.transform, $"  {srow.GoodSlug} [{srow.RoleLabel}]: {sPrice}{sBid}{sDelta}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(sLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-186f, -2f));
+                    string depCmd = srow.DepthCommand;
+                    var depBtn = CreateButton(sGo.transform, "DEPTH", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(depCmd));
+                    SetRect(depBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 3f), new Vector2(-108f, -3f));
+                    _spreadMatrixDepthBtns[srow.GoodSlug] = depBtn;
+                    if (!string.IsNullOrEmpty(srow.PlotSourceCommand))
+                    {
+                        string srcCmd = srow.PlotSourceCommand;
+                        var srcBtn = CreateButton(sGo.transform, "SOURCE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srcCmd));
+                        SetRect(srcBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 3f), new Vector2(-6f, -3f));
+                        _spreadMatrixSourceBtns[srow.GoodSlug] = srcBtn;
+                    }
+                }
+
+                LatestSupplyChainBottleneck = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(
+                    tradeForIndustry, orders, latestQuote, bay.HasReport ? bay : null);
+                var scb = LatestSupplyChainBottleneck;
+                var scbc = CreateCardRow(_industryOrderCardsRoot, "SupplyChainBottleneckCard", scb.Status == "all_covered" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (scb.Status == "no_demand" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var scbl = CreateText(scbc.transform, $"[SUPPLY CHAIN: {scb.StatusLabel}] {scb.ReadinessPct}% · Hold {scb.CoveredCount} / Locker {scb.NeedsLockerStageCount} / Short {scb.ShortfallMaterialCount} · {scb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-150f, -2f));
+                if (!string.IsNullOrEmpty(scb.TopActionCommand))
+                {
+                    string scTopCmd = scb.TopActionCommand;
+                    string scTopLbl = string.IsNullOrEmpty(scb.TopActionLabel) ? "RESOLVE" : scb.TopActionLabel.ToUpperInvariant();
+                    _supplyChainTopActionBtn = CreateButton(scbc.transform, scTopLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(scTopCmd));
+                    SetRect(_supplyChainTopActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
+                }
+                int maxMatRows = Math.Min(4, scb.Materials.Count);
+                for (int mi = 0; mi < maxMatRows; mi++)
+                {
+                    var mrow = scb.Materials[mi];
+                    var mGo = CreateCardRow(_industryOrderCardsRoot, $"SupplyMatRow_{mrow.GoodSlug}", mrow.CoverageStatus == "covered_hold" ? new Color(0.08f, 0.22f, 0.20f, 0.92f) : new Color(0.24f, 0.16f, 0.14f, 0.92f), 32f);
+                    var mLbl = CreateText(mGo.transform, $"  {mrow.GoodSlug}: need {mrow.RequiredQty}t (hold {mrow.HoldQty}t, locker {mrow.LockerQty}t) · {mrow.CoverageLabel}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(mLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    if (!string.IsNullOrEmpty(mrow.ActionCommand))
+                    {
+                        string mCmd = mrow.ActionCommand;
+                        string mActLbl = string.IsNullOrEmpty(mrow.ActionLabel) ? "ACT" : mrow.ActionLabel.ToUpperInvariant();
+                        var mBtn = CreateButton(mGo.transform, mActLbl, new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mCmd));
+                        SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 3f), new Vector2(-6f, -3f));
+                        _supplyChainMaterialBtns[mrow.GoodSlug] = mBtn;
+                    }
                 }
             }
 
