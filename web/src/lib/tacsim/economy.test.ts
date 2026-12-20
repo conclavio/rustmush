@@ -206,9 +206,11 @@ import {
   buildPassengerBerthEconomicsAdvisor,
   buildCargoDensityCubeOutOptimizer,
   buildCoopDormancyAndReleaseGuard,
+  buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildPolityCustomsDutyAdvisor,
+  buildWorkshopLaborScheduleAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
   buildProcessMillFeedstockAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
@@ -5481,5 +5483,52 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(recPlan.checkSalvageCommand).toBe("+salvage");
     expect(recPlan.quoteCrawlerCommand).toBe("+yard/quote tycho_crawler");
     expect(recPlan.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave QA: bills workshop labor tariff schedule from bay damage and computes governed core integration & die quotas", () => {
+    // 1. Workshop Labor Tariff Schedule Estimator
+    const damagedBay = parseBayLines([
+      "Line Tank (#44) stands in a workshop.",
+      "  hull      damaged    100/200",
+      "  turret    destroyed  0/100",
+      "      cannon    damaged  20/40 rounds",
+      "      sensor    destroyed",
+    ]);
+    // Missing pts = 100 + 100 = 200 (20k); 1 shell rebuild (80k); 1 comp repair (20k); 1 comp replace (40k); 20 rds rearm (500)
+    // Total base = 160,500 minor; at Ceres 1.20x = 192,600 minor -> Stickney saves 32,100 minor!
+    const labor = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres" }, damagedBay);
+    expect(labor.localMultiplierPermille).toBe(1_200);
+    expect(labor.missingStructuralPoints).toBe(200);
+    expect(labor.destroyedSectionsCount).toBe(1);
+    expect(labor.damagedComponentsCount).toBe(1);
+    expect(labor.destroyedComponentsCount).toBe(1);
+    expect(labor.missingAmmoRounds).toBe(20);
+    expect(labor.estimatedBaseLaborMinor).toBe(160_500);
+    expect(labor.estimatedLocalLaborMinor).toBe(192_600);
+    expect(labor.estimatedStickneySavingsMinor).toBe(32_100);
+    expect(labor.status).toBe("active_damage_billed");
+    expect(labor.inspectBayCommand).toBe("+bay ship");
+    expect(labor.quoteBayCommand).toBe("+bay/quote ship");
+    expect(labor.planWorkshopCommand).toBe("+ship/plan stickney");
+
+    // 2. Governed Hardware Core Integration & Monthly Die Quota
+    const cores = buildGovernedCoreDieChainAdvisor({
+      venueId: "ceres",
+      creditsMinor: 3_000_000, // 30,000cr -> covers Class III turnkey (25k + 2.5k + 100cr = 27,600cr = 2.76M minor)!
+      asks: [
+        { listingId: 1, goodId: "instrument_boards", unitPriceMinor: 90_000, quantity: 10 },
+        { listingId: 2, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 10 },
+      ],
+    });
+    expect(cores.rows).toHaveLength(3);
+    expect(cores.totalMonthlySystemDies).toBe(84); // 64 + 16 + 4
+    expect(cores.highestAffordableClass).toBe("III");
+    expect(cores.status).toBe("class_iii_funded");
+    const c3 = cores.rows[2]!;
+    expect(c3.totalTurnkeyMinor).toBe(2_760_000);
+    expect(c3.dieChainBomMinor).toBe(480_000); // 4*90k + 2*60k
+    expect(cores.checkCoreCommand).toBe("+core");
+    expect(cores.quoteModuleCommand).toBe("+works/quote module_command");
+    expect(cores.checkMindsCommand).toBe("+minds");
   });
 });

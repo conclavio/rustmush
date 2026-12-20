@@ -1005,6 +1005,15 @@ namespace TacSim.UI
         private Button _heavyRecTvBtn;
         public CargoDensityCubeOutPlan LatestCargoDensityCubeOut { get; private set; }
         public HeavyRecoveryFleetPlan LatestHeavyRecoveryFleet { get; private set; }
+        // Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor
+        private Button _laborSchedBayBtn;
+        private Button _laborSchedQuoteBtn;
+        private Button _laborSchedPlanBtn;
+        private Button _govCoreShopBtn;
+        private Button _govCoreModuleBtn;
+        private Button _govCoreMindsBtn;
+        public WorkshopLaborSchedulePlan LatestWorkshopLaborSchedule { get; private set; }
+        public GovernedCoreDieChainPlan LatestGovernedCoreDieChain { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2419,6 +2428,12 @@ namespace TacSim.UI
                 "heavy_rec_salvage" => _heavyRecSalvageBtn,
                 "heavy_rec_crawler" => _heavyRecCrawlerBtn,
                 "heavy_rec_tv" => _heavyRecTvBtn,
+                "labor_sched_bay" => _laborSchedBayBtn,
+                "labor_sched_quote" => _laborSchedQuoteBtn,
+                "labor_sched_plan" => _laborSchedPlanBtn,
+                "gov_core_shop" => _govCoreShopBtn,
+                "gov_core_module" => _govCoreModuleBtn,
+                "gov_core_minds" => _govCoreMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4050,6 +4065,14 @@ namespace TacSim.UI
             _heavyRecSalvageBtn = null;
             _heavyRecCrawlerBtn = null;
             _heavyRecTvBtn = null;
+            LatestWorkshopLaborSchedule = null;
+            LatestGovernedCoreDieChain = null;
+            _laborSchedBayBtn = null;
+            _laborSchedQuoteBtn = null;
+            _laborSchedPlanBtn = null;
+            _govCoreShopBtn = null;
+            _govCoreModuleBtn = null;
+            _govCoreMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9212,6 +9235,12 @@ namespace TacSim.UI
             _heavyRecSalvageBtn = null;
             _heavyRecCrawlerBtn = null;
             _heavyRecTvBtn = null;
+            _laborSchedBayBtn = null;
+            _laborSchedQuoteBtn = null;
+            _laborSchedPlanBtn = null;
+            _govCoreShopBtn = null;
+            _govCoreModuleBtn = null;
+            _govCoreMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12639,6 +12668,37 @@ namespace TacSim.UI
                 SetRect(_heavyRecCrawlerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _heavyRecTvBtn = CreateButton(hrfc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrfTvCmd));
                 SetRect(_heavyRecTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor
+                LatestWorkshopLaborSchedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(tradeForIndustry, bay.HasReport ? bay : null);
+                var wls = LatestWorkshopLaborSchedule;
+                var wlsc = CreateCardRow(_industryOrderCardsRoot, "WorkshopLaborScheduleCard", wls.Status == "active_damage_billed" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var wlsl = CreateText(wlsc.transform, $"[LABOR SCHEDULE: {wls.StatusLabel}] {wls.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wlsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wlsBayCmd = wls.InspectBayCommand;
+                string wlsQuoteCmd = wls.QuoteBayCommand;
+                string wlsPlanCmd = wls.PlanWorkshopCommand;
+                _laborSchedBayBtn = CreateButton(wlsc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wlsBayCmd));
+                SetRect(_laborSchedBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _laborSchedQuoteBtn = CreateButton(wlsc.transform, "QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wlsQuoteCmd));
+                SetRect(_laborSchedQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _laborSchedPlanBtn = CreateButton(wlsc.transform, wls.LocalPortId == "stickney" ? "CERES" : "STICKNEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wlsPlanCmd));
+                SetRect(_laborSchedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGovernedCoreDieChain = TacSimEconomyParsers.BuildGovernedCoreDieChainAdvisor(tradeForIndustry);
+                var gcd = LatestGovernedCoreDieChain;
+                var gcdc = CreateCardRow(_industryOrderCardsRoot, "GovernedCoreDieChainCard", (gcd.Status == "class_iii_funded" || gcd.Status == "class_ii_funded") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (gcd.Status == "class_i_funded" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var gcdl = CreateText(gcdc.transform, $"[CORE QUOTAS: {gcd.StatusLabel}] {gcd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gcdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gcdCoreCmd = gcd.CheckCoreCommand;
+                string gcdModCmd = gcd.QuoteModuleCommand;
+                string gcdMindsCmd = gcd.CheckMindsCommand;
+                _govCoreShopBtn = CreateButton(gcdc.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gcdCoreCmd));
+                SetRect(_govCoreShopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _govCoreModuleBtn = CreateButton(gcdc.transform, "MODULE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gcdModCmd));
+                SetRect(_govCoreModuleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _govCoreMindsBtn = CreateButton(gcdc.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gcdMindsCmd));
+                SetRect(_govCoreMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
