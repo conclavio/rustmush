@@ -1662,6 +1662,15 @@ namespace TacSim.UI
         private Button _siteRecSalvageBtn;
         public HaulBondRulesPlan LatestHaulBondRules { get; private set; }
         public SiteRecordBoundsRulesPlan LatestSiteRecordBoundsRules { get; private set; }
+        // Wave SV (PR 131): Works House Storefront Auto-Buy Supply + Immutable Arena Runtime Card Catalog
+        private Button _worksSupWorksBtn;
+        private Button _worksSupMarketBtn;
+        private Button _worksSupVendorsBtn;
+        private Button _cardCatMindsBtn;
+        private Button _cardCatCoreBtn;
+        private Button _cardCatShipBtn;
+        public WorksHouseSupplyRulesPlan LatestWorksHouseSupplyRules { get; private set; }
+        public RuntimeCardCatalogRulesPlan LatestRuntimeCardCatalogRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3514,6 +3523,12 @@ namespace TacSim.UI
                 "site_rec_chart" => _siteRecChartBtn,
                 "site_rec_tv" => _siteRecTvBtn,
                 "site_rec_salvage" => _siteRecSalvageBtn,
+                "works_sup_works" => _worksSupWorksBtn,
+                "works_sup_market" => _worksSupMarketBtn,
+                "works_sup_vendors" => _worksSupVendorsBtn,
+                "card_cat_minds" => _cardCatMindsBtn,
+                "card_cat_core" => _cardCatCoreBtn,
+                "card_cat_ship" => _cardCatShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5729,6 +5744,14 @@ namespace TacSim.UI
             _siteRecChartBtn = null;
             _siteRecTvBtn = null;
             _siteRecSalvageBtn = null;
+            LatestWorksHouseSupplyRules = null;
+            LatestRuntimeCardCatalogRules = null;
+            _worksSupWorksBtn = null;
+            _worksSupMarketBtn = null;
+            _worksSupVendorsBtn = null;
+            _cardCatMindsBtn = null;
+            _cardCatCoreBtn = null;
+            _cardCatShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11471,6 +11494,14 @@ namespace TacSim.UI
             _siteRecChartBtn = null;
             _siteRecTvBtn = null;
             _siteRecSalvageBtn = null;
+            LatestWorksHouseSupplyRules = null;
+            LatestRuntimeCardCatalogRules = null;
+            _worksSupWorksBtn = null;
+            _worksSupMarketBtn = null;
+            _worksSupVendorsBtn = null;
+            _cardCatMindsBtn = null;
+            _cardCatCoreBtn = null;
+            _cardCatShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17161,6 +17192,37 @@ namespace TacSim.UI
                 SetRect(_siteRecTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _siteRecSalvageBtn = CreateButton(srbcSu.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srbSalvageCmdSu));
                 SetRect(_siteRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SV (PR 131): Works House Storefront Auto-Buy Supply + Immutable Arena Runtime Card Catalog
+                LatestWorksHouseSupplyRules = TacSimEconomyParsers.BuildWorksHouseSupplyRulesAdvisor(tradeForIndustry);
+                var whsSv = LatestWorksHouseSupplyRules;
+                var whscSv = CreateCardRow(_industryOrderCardsRoot, "WorksHouseSupplyCard", new Color(0.18f, 0.24f, 0.18f, 0.96f), 40f);
+                var whslSv = CreateText(whscSv.transform, $"[WORKS SUPPLY: {whsSv.StatusLabel}] {whsSv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(whslSv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string whsWorksCmdSv = whsSv.CheckWorksCommand;
+                string whsMarketCmdSv = whsSv.CheckMarketCommand;
+                string whsVendorsCmdSv = whsSv.CheckVendorsCommand;
+                _worksSupWorksBtn = CreateButton(whscSv.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(whsWorksCmdSv));
+                SetRect(_worksSupWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _worksSupMarketBtn = CreateButton(whscSv.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(whsMarketCmdSv));
+                SetRect(_worksSupMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _worksSupVendorsBtn = CreateButton(whscSv.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(whsVendorsCmdSv));
+                SetRect(_worksSupVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRuntimeCardCatalogRules = TacSimEconomyParsers.BuildRuntimeCardCatalogRulesAdvisor(tradeForIndustry);
+                var rccSv = LatestRuntimeCardCatalogRules;
+                var rcccSv = CreateCardRow(_industryOrderCardsRoot, "RuntimeCardCatalogCard", new Color(0.22f, 0.18f, 0.26f, 0.96f), 40f);
+                var rcclSv = CreateText(rcccSv.transform, $"[CARD CATALOG: {rccSv.StatusLabel}] {rccSv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rcclSv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rccMindsCmdSv = rccSv.CheckMindsCommand;
+                string rccCoreCmdSv = rccSv.CheckCoreCommand;
+                string rccShipCmdSv = rccSv.CheckShipCommand;
+                _cardCatMindsBtn = CreateButton(rcccSv.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rccMindsCmdSv));
+                SetRect(_cardCatMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cardCatCoreBtn = CreateButton(rcccSv.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rccCoreCmdSv));
+                SetRect(_cardCatCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cardCatShipBtn = CreateButton(rcccSv.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rccShipCmdSv));
+                SetRect(_cardCatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

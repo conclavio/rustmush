@@ -358,6 +358,8 @@
     buildSalvageScanCustodyRulesAdvisor,
     buildHaulBondRulesAdvisor,
     buildSiteRecordBoundsRulesAdvisor,
+    buildWorksHouseSupplyRulesAdvisor,
+    buildRuntimeCardCatalogRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3344,6 +3346,12 @@
   );
   const liveSiteRecordBoundsRules = $derived(
     buildSiteRecordBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorksHouseSupplyRules = $derived(
+    buildWorksHouseSupplyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRuntimeCardCatalogRules = $derived(
+    buildRuntimeCardCatalogRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17143,6 +17151,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteRecordBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Works House Storefront Auto-Buy &amp; Ask-First Supply Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorksHouseSupplyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksHouseSupplyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksHouseSupplyRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="works house storefront auto buy and ask first supply rules">
+                  <div class="order-card-head">
+                    <strong>Works House Supply &amp; Ask Order</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorksHouseSupplyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorksHouseSupplyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Immutable Arena Runtime Card Catalog Sharing &amp; 2 MiB Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRuntimeCardCatalogRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRuntimeCardCatalogRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRuntimeCardCatalogRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="immutable arena runtime card catalog sharing and bounds">
+                  <div class="order-card-head">
+                    <strong>Runtime Card Catalog &amp; Digest</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRuntimeCardCatalogRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRuntimeCardCatalogRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
