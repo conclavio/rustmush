@@ -72,6 +72,7 @@ namespace TacSim.UI
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public TacSimCorridorNetworkAuditModel.StudioCorridorServiceReadinessReport LastServiceReadiness { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
+        public TacSimRegionBiomeAuditModel.StudioCatalogRegionAtlasReport LastRegionAtlas { get; private set; }
         public StudioOuterExpeditionPlan LastOuterMiningCircuit { get; private set; }
 
         public TacSimCorridorView(
@@ -411,6 +412,7 @@ namespace TacSim.UI
                 LastOuterBodiesWindow = null;
                 LastOuterTransferMatrix = null;
                 LastRegionBiomeAudit = null;
+                LastRegionAtlas = null;
                 RenderRelayNetwork(relayDef);
                 return;
             }
@@ -426,6 +428,7 @@ namespace TacSim.UI
                 return;
             }
             LastRegionBiomeAudit = null;
+            LastRegionAtlas = null;
             var map = TacSimCorridorArbitrageModel.BuildCorridorMapSummary(_doc);
             if (map.Ports.Count == 0 && map.Routes.Count == 0)
             {
@@ -634,9 +637,17 @@ namespace TacSim.UI
             var summary = TacSimStationProseLinterModel.AnalyzeRegionBiome(regionDef);
             var audit = TacSimStationProseLinterModel.AuditRegionBiome(regionDef);
             LastRegionBiomeAudit = audit;
+            LastRegionAtlas = TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(new[]
+            {
+                new TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput
+                {
+                    PackId = string.IsNullOrEmpty(regionId) ? "region.active" : regionId,
+                    Doc = _doc,
+                },
+            });
             _headerText.text = $"Region Biome & Theme Studio — {summary.Name} ({regionId})";
             _telemetryText.text =
-                $"Body: {(string.IsNullOrEmpty(summary.Body) ? "unset" : summary.Body)}  |  Extent: {summary.WidthM:0}x{summary.HeightM:0}m ({audit.GridCols}x{audit.GridRows} cells)  |  Surface: {summary.Surface}  |  Relief: {summary.ReliefCm}cm / {summary.ReliefPeriodCm}cm ({audit.ReliefGradePct:0.#}%)  |  Biome Health: {audit.BiomeScore}%";
+                $"Body: {(string.IsNullOrEmpty(summary.Body) ? "unset" : summary.Body)}  |  Extent: {summary.WidthM:0}x{summary.HeightM:0}m ({audit.GridCols}x{audit.GridRows} cells)  |  Surface: {summary.Surface}  |  Relief: {summary.ReliefCm}cm / {summary.ReliefPeriodCm}cm ({audit.ReliefGradePct:0.#}%)  |  Biome Health: {audit.BiomeScore}%\n{LastRegionAtlas.Summary}";
 
             EnsureTiles(4);
             ActiveTileCount = 4;

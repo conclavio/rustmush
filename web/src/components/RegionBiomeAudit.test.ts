@@ -107,4 +107,38 @@ describe("Atlas Region Biome Packs & Theme Auditor (PR 62)", () => {
     expect(auditEl.textContent).toContain("100%");
     expect(auditEl.textContent).toContain("ceres");
   });
+
+  it("renders multi-pack Region Atlas Matrix bar across active + staged region packs and exports Markdown", async () => {
+    const ceresDoc = loadShippedRegion("region.ceres_freeport.json") as unknown as JsonValue;
+    const titanDoc = loadShippedRegion("region.ligeia_terminal.json") as unknown as JsonValue;
+    const { getByTestId } = render(CorridorStudio, {
+      props: {
+        documentJson: ceresDoc,
+        stagedFiles: [
+          {
+            id: "region.ligeia_terminal",
+            repoPath: "crates/tacsim/content/atlas/region.ligeia_terminal.json",
+            baselineDoc: null,
+            currentDoc: titanDoc,
+            checked: true,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onChange: () => {},
+      },
+    });
+
+    const atlasBar = getByTestId("region-atlas-matrix-bar");
+    expect(atlasBar.textContent).toContain("Region Atlas:");
+    expect(atlasBar.textContent).toContain("2 pack(s)");
+    expect(atlasBar.textContent).toContain("2 body(ies)");
+    expect(atlasBar.textContent).toContain("2 locality(ies)");
+
+    await fireEvent.click(getByTestId("copy-region-atlas-md-btn"));
+    expect(getByTestId("region-atlas-copy-note").textContent).toContain("Atlas Matrix (.md)");
+  });
 });

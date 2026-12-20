@@ -89,5 +89,32 @@ namespace TacSim.Tests
             Assert.AreEqual("A", preview.CrossPack.Grade);
             Assert.IsTrue(preview.ReadyToStage);
         }
+
+        [Test]
+        public void AuditCatalogRegionAtlas_ReportsEmptyAndFiltersOutCorridorLanePacks()
+        {
+            var corridorWithRegion = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.lane.test"", ""kind"": ""rules_definition"", ""version"": 1, ""requires"": [] },
+                ""entries"": {
+                    ""sol"": { ""kind"": ""region"", ""def"": { ""name"": ""Sol System"", ""kind"": ""system"" } },
+                    ""port_a"": { ""kind"": ""port"", ""def"": { ""name"": ""Port A"", ""location"": ""a"" } }
+                }
+            }");
+            Assert.IsFalse(TacSimRegionBiomeAuditModel.IsRegionBiomePackDoc(corridorWithRegion));
+
+            var empty = TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(new[]
+            {
+                new TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput
+                {
+                    PackId = "corridor/test.json",
+                    Doc = corridorWithRegion,
+                },
+            });
+            Assert.AreEqual(0, empty.TotalPacks);
+            Assert.AreEqual(0, empty.AtlasScore);
+            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(1, empty.ErrorCount);
+            Assert.AreEqual("EMPTY_REGION_ATLAS", empty.Findings[0].Code);
+        }
     }
 }

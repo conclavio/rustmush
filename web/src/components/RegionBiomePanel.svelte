@@ -1,6 +1,13 @@
 <script lang="ts">
   // Visual Region Biome, Terrain Relief, and Theme Prose Rules Studio
   // (Content Studio PR 26).
+  import type { JsonValue } from "$lib/proto";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
+  import {
+    type RegionAtlasPackInput,
+    auditCatalogRegionAtlas,
+    isRegionBiomePackDoc,
+  } from "$lib/content/region-biome-audit";
   import {
     analyzeRegionBiome,
     auditRegionBiome,
@@ -12,18 +19,81 @@
 
   let {
     def,
+    doc = null,
+    stagedFiles = [],
     onChangeDef,
   }: {
     def: Record<string, unknown>;
+    doc?: JsonValue | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChangeDef: (nextDef: Record<string, unknown>) => void;
   } = $props();
 
   let newBannedTerm = $state<string>("");
   let sampleProse = $state<string>("");
+  let atlasCopyNote = $state<string>("");
 
   const region = $derived(analyzeRegionBiome(def));
   const audit = $derived(auditRegionBiome(def));
   const sampleHits = $derived(findBannedTermsInText(sampleProse, region.bannedTerms));
+
+  function firstRegionEntryId(raw: JsonValue | null | undefined): string {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
+    const entries = (raw as Record<string, unknown>).entries;
+    if (!entries || typeof entries !== "object" || Array.isArray(entries)) return "";
+    const keys = Object.keys(entries as Record<string, unknown>)
+      .filter((k) => {
+        const e = (entries as Record<string, unknown>)[k];
+        return Boolean(e) && typeof e === "object" && !Array.isArray(e) && (e as Record<string, unknown>).kind === "region";
+      })
+      .sort();
+    return keys[0] ?? "";
+  }
+
+  const atlasReport = $derived.by(() => {
+    const packs: RegionAtlasPackInput[] = [];
+    const activeDoc: JsonValue =
+      doc && isRegionBiomePackDoc(doc)
+        ? doc
+        : ({
+            entries: {
+              "region.active": {
+                kind: "region",
+                def: def as JsonValue,
+              },
+            },
+          } as JsonValue);
+    const activeRegionId = firstRegionEntryId(activeDoc);
+    packs.push({ packId: activeRegionId || "region.active", doc: activeDoc });
+
+    let skippedActiveSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || !isRegionBiomePackDoc(sf.currentDoc)) continue;
+      const sfRegionId = firstRegionEntryId(sf.currentDoc);
+      if (!skippedActiveSelf && activeRegionId && sfRegionId === activeRegionId) {
+        skippedActiveSelf = true;
+        continue;
+      }
+      packs.push({
+        packId: sf.repoPath || sf.id || sfRegionId || "region.staged",
+        doc: sf.currentDoc,
+      });
+    }
+    return auditCatalogRegionAtlas(packs);
+  });
+
+  async function copyAtlasMatrixMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(atlasReport.markdownReport);
+        atlasCopyNote = "Copied Atlas Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    atlasCopyNote = "Generated Atlas Matrix (.md)";
+  }
 
   function handleNormalizeBounds(): void {
     const res = normalizeRegionBiomeBounds(def);
@@ -72,6 +142,26 @@
           <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
         {/each}
       </ul>
+    {/if}
+  </div>
+
+  <div class="biome-audit" class:warn={atlasReport.errorCount > 0 || atlasReport.warningCount > 0} data-testid="region-atlas-matrix-bar">
+    <div class="region-head">
+      <span>
+        Region Atlas: <strong>Grade {atlasReport.grade} ({atlasReport.atlasScore}%)</strong>
+        ({atlasReport.totalPacks} pack(s) · {atlasReport.distinctBodies.length} body(ies) · {atlasReport.distinctSurfaces.length} surface(s) · {atlasReport.totalLocalities} locality(ies) · {atlasReport.totalAreaKm2} km²)
+      </span>
+      <button
+        type="button"
+        class="fix-btn"
+        data-testid="copy-region-atlas-md-btn"
+        onclick={copyAtlasMatrixMarkdown}
+      >
+        Copy Atlas Matrix (.md)
+      </button>
+    </div>
+    {#if atlasCopyNote}
+      <div class="region-pill" data-testid="region-atlas-copy-note">{atlasCopyNote}</div>
     {/if}
   </div>
 

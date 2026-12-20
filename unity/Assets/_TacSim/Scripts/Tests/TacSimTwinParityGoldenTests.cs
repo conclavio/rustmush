@@ -11253,6 +11253,110 @@ namespace TacSim.Tests
                     asbSec["expectedDegraded"],
                     TacSimArenaRouteAuditModel.BenchmarkArenaSuite(ParseAsbPacks(asbSec["degradedNarrowPacks"])));
             }
+
+            // Multi-Pack Region Biome Atlas & Celestial Body Coverage Matrix (engine #146)
+            {
+                var craSec = fx["catalogRegionAtlasMatrix"];
+                List<TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput> ParseCraPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimRegionBiomeAuditModel.StudioRegionAtlasPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertCraStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertCraReport(JsonNode expCra, TacSimRegionBiomeAuditModel.StudioCatalogRegionAtlasReport actCra)
+                {
+                    Assert.AreEqual(expCra.Int("totalPacks", -1), actCra.TotalPacks);
+                    Assert.AreEqual(expCra.Int("readyPackCount", -1), actCra.ReadyPackCount);
+                    Assert.AreEqual(expCra.Int("blockedPackCount", -1), actCra.BlockedPackCount);
+                    Assert.AreEqual(expCra.Int("totalRegions", -1), actCra.TotalRegions);
+                    Assert.AreEqual(expCra.Int("totalLocalities", -1), actCra.TotalLocalities);
+                    Assert.AreEqual(expCra.Int("packsWithoutLocalityCount", -1), actCra.PacksWithoutLocalityCount);
+                    Assert.AreEqual(expCra.Double("totalAreaKm2", -1), actCra.TotalAreaKm2, 1e-6);
+                    Assert.AreEqual(expCra.Int("themeCompliantPackCount", -1), actCra.ThemeCompliantPackCount);
+                    Assert.AreEqual(expCra.Int("averageReadinessScore", -1), actCra.AverageReadinessScore);
+                    AssertCraStringList(expCra["distinctBodies"], actCra.DistinctBodies);
+                    AssertCraStringList(expCra["distinctSurfaces"], actCra.DistinctSurfaces);
+                    AssertCraStringList(expCra["distinctRegionKinds"], actCra.DistinctRegionKinds);
+                    Assert.AreEqual(expCra.Int("errorCount", -1), actCra.ErrorCount);
+                    Assert.AreEqual(expCra.Int("warningCount", -1), actCra.WarningCount);
+                    Assert.AreEqual(expCra.Int("atlasScore", -1), actCra.AtlasScore);
+                    Assert.AreEqual(expCra.Str("grade", ""), actCra.Grade);
+                    Assert.AreEqual(expCra.Str("summary", ""), actCra.Summary);
+                    Assert.AreEqual(expCra.Str("markdownReport", ""), actCra.MarkdownReport);
+
+                    var expBodies = expCra["bodySummaries"].AsArray();
+                    Assert.AreEqual(expBodies.Count, actCra.BodySummaries.Count);
+                    for (int bi = 0; bi < expBodies.Count; bi++)
+                    {
+                        var eb = expBodies[bi];
+                        var ab = actCra.BodySummaries[bi];
+                        Assert.AreEqual(eb.Str("body", ""), ab.Body);
+                        Assert.AreEqual(eb.Int("packCount", -1), ab.PackCount);
+                        Assert.AreEqual(eb.Int("regionCount", -1), ab.RegionCount);
+                        Assert.AreEqual(eb.Int("localityCount", -1), ab.LocalityCount);
+                        Assert.AreEqual(eb.Double("totalAreaKm2", -1), ab.TotalAreaKm2, 1e-6);
+                        AssertCraStringList(eb["surfaces"], ab.Surfaces);
+                        Assert.AreEqual(eb.Int("readyPackCount", -1), ab.ReadyPackCount);
+                    }
+
+                    var expPacks = expCra["packs"].AsArray();
+                    Assert.AreEqual(expPacks.Count, actCra.Packs.Count);
+                    for (int pi = 0; pi < expPacks.Count; pi++)
+                    {
+                        var ep = expPacks[pi];
+                        var ap = actCra.Packs[pi];
+                        Assert.AreEqual(ep.Str("packId", ""), ap.PackId);
+                        Assert.AreEqual(ep.Str("primaryRegionId", ""), ap.PrimaryRegionId);
+                        Assert.AreEqual(ep.Str("primaryName", ""), ap.PrimaryName);
+                        Assert.AreEqual(ep.Str("body", ""), ap.Body);
+                        Assert.AreEqual(ep.Str("regionKind", ""), ap.RegionKind);
+                        Assert.AreEqual(ep.Str("surface", ""), ap.Surface);
+                        Assert.AreEqual(ep.Int("groundResolutionCm", -1), ap.GroundResolutionCm);
+                        Assert.AreEqual(ep.Int("regionCount", -1), ap.RegionCount);
+                        Assert.AreEqual(ep.Int("localityCount", -1), ap.LocalityCount);
+                        Assert.AreEqual(ep.Double("totalAreaKm2", -1), ap.TotalAreaKm2, 1e-6);
+                        Assert.AreEqual(ep.Bool("has2350ThemeGuardrails", false), ap.Has2350ThemeGuardrails);
+                        Assert.AreEqual(ep.Int("readinessScore", -1), ap.ReadinessScore);
+                        Assert.AreEqual(ep.Str("grade", ""), ap.Grade);
+                        Assert.AreEqual(ep.Bool("readyForRelease", false), ap.ReadyForRelease);
+                        Assert.AreEqual(ep.Int("errorCount", -1), ap.ErrorCount);
+                        Assert.AreEqual(ep.Int("warningCount", -1), ap.WarningCount);
+                    }
+
+                    var expFinds = expCra["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actCra.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actCra.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actCra.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actCra.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actCra.Findings[fi].Message);
+                    }
+                }
+
+                AssertCraReport(
+                    craSec["expectedHealthy"],
+                    TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(ParseCraPacks(craSec["diverseHealthyPacks"])));
+                AssertCraReport(
+                    craSec["expectedDegraded"],
+                    TacSimRegionBiomeAuditModel.AuditCatalogRegionAtlas(ParseCraPacks(craSec["degradedNarrowPacks"])));
+            }
         }
     }
 }

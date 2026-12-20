@@ -271,6 +271,7 @@ import {
 } from "./release-dossier";
 import {
   analyzeRegionBiomeReadiness,
+  auditCatalogRegionAtlas,
   healRegionBiomePack,
 } from "./region-biome-audit";
 import {
@@ -11236,6 +11237,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const asbSec = FIXTURE.arenaSuiteBenchmark;
       expect(benchmarkArenaSuite(asbSec.diverseHealthyPacks)).toEqual(asbSec.expectedHealthy);
       expect(benchmarkArenaSuite(asbSec.degradedNarrowPacks)).toEqual(asbSec.expectedDegraded);
+    }
+
+    // Multi-Pack Region Biome Atlas & Celestial Body Coverage Matrix (engine #146)
+    {
+      const craSec = FIXTURE.catalogRegionAtlasMatrix;
+      expect(auditCatalogRegionAtlas(craSec.diverseHealthyPacks)).toEqual(craSec.expectedHealthy);
+      expect(auditCatalogRegionAtlas(craSec.degradedNarrowPacks)).toEqual(craSec.expectedDegraded);
     }
   });
 });

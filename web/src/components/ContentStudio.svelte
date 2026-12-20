@@ -1439,7 +1439,7 @@
       {:else if subTab === "components"}
         <CatalogStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
       {:else if subTab === "corridor"}
-        <CorridorStudio {documentJson} {catalog} onChange={applyStructuredEdit} />
+        <CorridorStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
       {/if}
       <div class="pane-head">
         <span>Canonical Pack / Table JSON (<code>{selectedPackId}</code>)</span>

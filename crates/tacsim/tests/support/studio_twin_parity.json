@@ -19931,5 +19931,767 @@
       "summary": "Arena Suite Grade F (34%) · 3 map(s) · 2/3 ready · 1/3 scales · 1/3 pacings · 1 hull(s) · 2e/5w",
       "markdownReport": "## Arena Map Suite Diversity & Balance Benchmark\n\n- **Score:** Grade F (34%) — 2 error(s), 5 warning(s)\n- **Playlist:** 3 arena(s) · 2/3 release-ready · 8 spawn(s) · avg readiness 93% · avg fairness 100% · avg route 100%\n- **Scale Coverage:** 1/3 (medium)\n- **Hold Pacing:** 1/3 (standard)\n- **Unit Hull Roster:** 1 distinct hull(s) (tacsim.unit.line_tank)\n\n### Arena Map Matrix (Weakest First)\n\n| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.arena.broken_yard` (Canyon Pass) | medium (2560x2560m) | standard (120s) | 0v0 | 0 | 100% | 100% | B (80%) |\n| `tacsim.arena.canyon_dup` (Canyon Pass) | medium (2560x2560m) | standard (120s) | 2v2 | 1 | 100% | 100% | A (100%) |\n| `tacsim.arena.canyon_dup` (Twin Mesa) | medium (2560x2560m) | standard (120s) | 2v2 | 1 | 100% | 100% | A (100%) |\n\n### Findings\n\n- **[ERROR / ARENA_NOT_READY]** Arena 'Canyon Pass' (tacsim.arena.broken_yard) is not release-ready (Grade B 80%, 1e/0w).\n- **[ERROR / DUPLICATE_ARENA_ID]** Duplicate arena entry 'tacsim.arena.canyon_dup' declared across packs: pack_dup_1, pack_dup_2.\n- **[WARNING / DUPLICATE_ARENA_LABEL]** Duplicate arena label 'Canyon Pass' shared by: tacsim.arena.broken_yard, tacsim.arena.canyon_dup.\n- **[WARNING / DUPLICATE_ARENA_REGION]** Multiple arenas reuse region 'region.canyon': tacsim.arena.broken_yard, tacsim.arena.canyon_dup.\n- **[WARNING / NARROW_SCALE_VARIETY]** Playlist maps all share the 'medium' scale tier; consider adding compact or large arenas.\n- **[WARNING / NARROW_PACING_VARIETY]** Playlist maps lack hold-pacing variety (covered: standard; missing: rapid, endurance).\n- **[WARNING / NARROW_UNIT_ROSTER]** Playlist spawns only 1 distinct unit hull(s); mix scouts, walkers, or heavy armor for combined-arms variety."
     }
+  },
+  "catalogRegionAtlasMatrix": {
+    "diverseHealthyPacks": [
+      {
+        "packId": "atlas/region.ceres_basin.json",
+        "doc": {
+          "manifest": {
+            "id": "region.ceres_basin",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.ceres_basin": {
+              "kind": "region",
+              "def": {
+                "name": "Ceres Basin",
+                "kind": "surface",
+                "body": "ceres",
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ]
+                ],
+                "datum_m": 0,
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "regolith",
+                  "mix": [],
+                  "relief_cm": 20,
+                  "relief_period_cm": 1000,
+                  "seed": 2350
+                },
+                "theme": {
+                  "name": "TacSim 2350",
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "locality.ceres_basin": {
+              "kind": "locality",
+              "def": {
+                "region": "region.ceres_basin",
+                "name": "Ceres Basin Port",
+                "kind": "port",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ],
+                  [
+                    0,
+                    400
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/region.mars_ridge.json",
+        "doc": {
+          "manifest": {
+            "id": "region.mars_ridge",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.mars_ridge": {
+              "kind": "region",
+              "def": {
+                "name": "Mars Ridge",
+                "kind": "surface",
+                "body": "mars",
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    800,
+                    800
+                  ]
+                ],
+                "datum_m": 0,
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "rock",
+                  "mix": [],
+                  "relief_cm": 20,
+                  "relief_period_cm": 1000,
+                  "seed": 2350
+                },
+                "theme": {
+                  "name": "TacSim 2350",
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "locality.mars_ridge": {
+              "kind": "locality",
+              "def": {
+                "region": "region.mars_ridge",
+                "name": "Mars Ridge Outpost",
+                "kind": "outpost",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    800,
+                    0
+                  ],
+                  [
+                    800,
+                    800
+                  ],
+                  [
+                    0,
+                    800
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/region.titan_shelf.json",
+        "doc": {
+          "manifest": {
+            "id": "region.titan_shelf",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.titan_shelf": {
+              "kind": "region",
+              "def": {
+                "name": "Titan Shelf",
+                "kind": "orbital",
+                "body": "titan",
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    600,
+                    600
+                  ]
+                ],
+                "datum_m": 0,
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "ice",
+                  "mix": [],
+                  "relief_cm": 20,
+                  "relief_period_cm": 1000,
+                  "seed": 2350
+                },
+                "theme": {
+                  "name": "TacSim 2350",
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "locality.titan_shelf": {
+              "kind": "locality",
+              "def": {
+                "region": "region.titan_shelf",
+                "name": "Titan Shelf Depot",
+                "kind": "depot",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    600,
+                    0
+                  ],
+                  [
+                    600,
+                    600
+                  ],
+                  [
+                    0,
+                    600
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "corridor/sol_lane.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.lane.sol",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": []
+          },
+          "entries": {
+            "sol": {
+              "kind": "region",
+              "def": {
+                "name": "Sol System",
+                "kind": "system"
+              }
+            },
+            "port_ceres": {
+              "kind": "port",
+              "def": {
+                "name": "Ceres Port",
+                "location": "ceres"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedHealthy": {
+      "totalPacks": 3,
+      "readyPackCount": 3,
+      "blockedPackCount": 0,
+      "totalRegions": 3,
+      "totalLocalities": 3,
+      "packsWithoutLocalityCount": 0,
+      "totalAreaKm2": 1.16,
+      "themeCompliantPackCount": 3,
+      "averageReadinessScore": 100,
+      "distinctBodies": [
+        "ceres",
+        "mars",
+        "titan"
+      ],
+      "distinctSurfaces": [
+        "ice",
+        "regolith",
+        "rock"
+      ],
+      "distinctRegionKinds": [
+        "orbital",
+        "surface"
+      ],
+      "bodySummaries": [
+        {
+          "body": "ceres",
+          "packCount": 1,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.16,
+          "surfaces": [
+            "regolith"
+          ],
+          "readyPackCount": 1
+        },
+        {
+          "body": "mars",
+          "packCount": 1,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.64,
+          "surfaces": [
+            "rock"
+          ],
+          "readyPackCount": 1
+        },
+        {
+          "body": "titan",
+          "packCount": 1,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.36,
+          "surfaces": [
+            "ice"
+          ],
+          "readyPackCount": 1
+        }
+      ],
+      "packs": [
+        {
+          "packId": "atlas/region.ceres_basin.json",
+          "primaryRegionId": "region.ceres_basin",
+          "primaryName": "Ceres Basin",
+          "body": "ceres",
+          "regionKind": "surface",
+          "surface": "regolith",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.16,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "atlas/region.mars_ridge.json",
+          "primaryRegionId": "region.mars_ridge",
+          "primaryName": "Mars Ridge",
+          "body": "mars",
+          "regionKind": "surface",
+          "surface": "rock",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.64,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "atlas/region.titan_shelf.json",
+          "primaryRegionId": "region.titan_shelf",
+          "primaryName": "Titan Shelf",
+          "body": "titan",
+          "regionKind": "orbital",
+          "surface": "ice",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.36,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "errorCount": 0,
+      "warningCount": 0,
+      "atlasScore": 100,
+      "grade": "A",
+      "findings": [],
+      "summary": "Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w",
+      "markdownReport": "## Region Biome Atlas & Celestial Body Coverage Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Atlas Footprint:** 3 pack(s) (3/3 release-ready) · 3 region(s) · 3 locality(ies) · 1.16 km² · avg readiness 100%\n- **Celestial Bodies:** 3 (ceres, mars, titan)\n- **Surface Biomes:** 3 (ice, regolith, rock)\n- **2350 Guardrails:** 3/3 compliant\n\n### Celestial Body Coverage\n\n| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |\n| :--- | :---: | :---: | :---: | :---: | :--- | :---: |\n| `ceres` | 1 | 1 | 1 | 0.16 | regolith | 1/1 |\n| `mars` | 1 | 1 | 1 | 0.64 | rock | 1/1 |\n| `titan` | 1 | 1 | 1 | 0.36 | ice | 1/1 |\n\n### Region Packs (Weakest First)\n\n| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `atlas/region.ceres_basin.json` (Ceres Basin) | ceres | surface | regolith | 1 | 0.16 | OK | A (100%) |\n| `atlas/region.mars_ridge.json` (Mars Ridge) | mars | surface | rock | 1 | 0.64 | OK | A (100%) |\n| `atlas/region.titan_shelf.json` (Titan Shelf) | titan | orbital | ice | 1 | 0.36 | OK | A (100%) |"
+    },
+    "degradedNarrowPacks": [
+      {
+        "packId": "atlas/region.broken_rim.json",
+        "doc": {
+          "manifest": {
+            "id": "region.broken_rim",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.shared_crater": {
+              "kind": "region",
+              "def": {
+                "name": "",
+                "kind": "surface",
+                "body": "",
+                "extent": [
+                  [
+                    400,
+                    400
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ],
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "regolith",
+                  "relief_cm": 10,
+                  "relief_period_cm": 1000,
+                  "seed": 7
+                },
+                "theme": {
+                  "name": "",
+                  "banned": [
+                    "warp"
+                  ],
+                  "pov_rules": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/region.dup_one.json",
+        "doc": {
+          "manifest": {
+            "id": "region.shared_crater",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.shared_crater": {
+              "kind": "region",
+              "def": {
+                "name": "Shared Crater A",
+                "kind": "surface",
+                "body": "ceres",
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ]
+                ],
+                "datum_m": 0,
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "regolith",
+                  "mix": [],
+                  "relief_cm": 20,
+                  "relief_period_cm": 1000,
+                  "seed": 2350
+                },
+                "theme": {
+                  "name": "TacSim 2350",
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "locality.shared_pad": {
+              "kind": "locality",
+              "def": {
+                "region": "region.shared_crater",
+                "name": "Shared Pad",
+                "kind": "depot",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ],
+                  [
+                    0,
+                    400
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "atlas/region.dup_two.json",
+        "doc": {
+          "manifest": {
+            "id": "region.ceres_north",
+            "version": 1,
+            "kind": "region",
+            "requires": []
+          },
+          "entries": {
+            "region.ceres_north": {
+              "kind": "region",
+              "def": {
+                "name": "Ceres North",
+                "kind": "surface",
+                "body": "ceres",
+                "extent": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ]
+                ],
+                "datum_m": 0,
+                "ground_resolution_cm": 1000,
+                "background": {
+                  "surface": "regolith",
+                  "mix": [],
+                  "relief_cm": 20,
+                  "relief_period_cm": 1000,
+                  "seed": 2350
+                },
+                "theme": {
+                  "name": "TacSim 2350",
+                  "banned": [
+                    "warp",
+                    "hyperspace",
+                    "FTL",
+                    "teleport",
+                    "alien",
+                    "android",
+                    "gravity plating",
+                    "you see"
+                  ],
+                  "desc_length": "medium",
+                  "pov_rules": "Present tense, no second person, no \"you see\"; no named NPCs in a room desc."
+                }
+              }
+            },
+            "locality.shared_pad": {
+              "kind": "locality",
+              "def": {
+                "region": "region.ceres_north",
+                "name": "Shared Pad",
+                "kind": "relay",
+                "footprint": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    400,
+                    0
+                  ],
+                  [
+                    400,
+                    400
+                  ],
+                  [
+                    0,
+                    400
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalPacks": 3,
+      "readyPackCount": 2,
+      "blockedPackCount": 1,
+      "totalRegions": 3,
+      "totalLocalities": 2,
+      "packsWithoutLocalityCount": 1,
+      "totalAreaKm2": 0.32,
+      "themeCompliantPackCount": 2,
+      "averageReadinessScore": 84,
+      "distinctBodies": [
+        "ceres"
+      ],
+      "distinctSurfaces": [
+        "regolith"
+      ],
+      "distinctRegionKinds": [
+        "surface"
+      ],
+      "bodySummaries": [
+        {
+          "body": "ceres",
+          "packCount": 2,
+          "regionCount": 2,
+          "localityCount": 2,
+          "totalAreaKm2": 0.32,
+          "surfaces": [
+            "regolith"
+          ],
+          "readyPackCount": 2
+        },
+        {
+          "body": "unset",
+          "packCount": 1,
+          "regionCount": 1,
+          "localityCount": 0,
+          "totalAreaKm2": 0,
+          "surfaces": [
+            "regolith"
+          ],
+          "readyPackCount": 0
+        }
+      ],
+      "packs": [
+        {
+          "packId": "atlas/region.broken_rim.json",
+          "primaryRegionId": "region.shared_crater",
+          "primaryName": "region.shared_crater",
+          "body": "unset",
+          "regionKind": "surface",
+          "surface": "regolith",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 0,
+          "totalAreaKm2": 0,
+          "has2350ThemeGuardrails": false,
+          "readinessScore": 52,
+          "grade": "D",
+          "readyForRelease": false,
+          "errorCount": 2,
+          "warningCount": 1
+        },
+        {
+          "packId": "atlas/region.dup_two.json",
+          "primaryRegionId": "region.ceres_north",
+          "primaryName": "Ceres North",
+          "body": "ceres",
+          "regionKind": "surface",
+          "surface": "regolith",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.16,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "atlas/region.dup_one.json",
+          "primaryRegionId": "region.shared_crater",
+          "primaryName": "Shared Crater A",
+          "body": "ceres",
+          "regionKind": "surface",
+          "surface": "regolith",
+          "groundResolutionCm": 1000,
+          "regionCount": 1,
+          "localityCount": 1,
+          "totalAreaKm2": 0.16,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "errorCount": 3,
+      "warningCount": 5,
+      "atlasScore": 16,
+      "grade": "F",
+      "findings": [
+        {
+          "severity": "error",
+          "code": "REGION_PACK_NOT_READY",
+          "targetId": "atlas/region.broken_rim.json",
+          "message": "Region pack 'atlas/region.broken_rim.json' (region.shared_crater) is not release-ready (Grade D 52%, 2e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_REGION_ID",
+          "targetId": "region.shared_crater",
+          "message": "Duplicate region entry 'region.shared_crater' declared across packs: atlas/region.broken_rim.json, atlas/region.dup_one.json."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_LOCALITY_ID",
+          "targetId": "locality.shared_pad",
+          "message": "Duplicate locality entry 'locality.shared_pad' declared across packs: atlas/region.dup_one.json, atlas/region.dup_two.json."
+        },
+        {
+          "severity": "warning",
+          "code": "THEME_GUARDRAIL_GAP",
+          "targetId": "atlas/region.broken_rim.json",
+          "message": "Region pack 'atlas/region.broken_rim.json' is missing canonical TacSim 2350 theme guardrails."
+        },
+        {
+          "severity": "warning",
+          "code": "UNSET_CELESTIAL_BODY",
+          "targetId": "atlas/region.broken_rim.json",
+          "message": "Region pack 'atlas/region.broken_rim.json' does not declare a celestial body."
+        },
+        {
+          "severity": "warning",
+          "code": "PACK_WITHOUT_LOCALITY",
+          "targetId": "atlas/region.broken_rim.json",
+          "message": "Region pack 'atlas/region.broken_rim.json' defines zero localities; add a port, depot, relay, or outpost footprint."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_SURFACE_BIOME_VARIETY",
+          "targetId": "atlas",
+          "message": "Atlas packs share only 1 surface biome (regolith); diversify with rock, ice, or sand terrains."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_BODY_COVERAGE",
+          "targetId": "atlas",
+          "message": "Atlas covers only 1 celestial body (ceres); expand across Belt, Mars, or outer bodies."
+        }
+      ],
+      "summary": "Region Atlas Grade F (16%) · 3 pack(s) · 2/3 ready · 1 body(ies) · 1 surface(s) · 2 locality(ies) · 0.32 km² · 3e/5w",
+      "markdownReport": "## Region Biome Atlas & Celestial Body Coverage Matrix\n\n- **Score:** Grade F (16%) — 3 error(s), 5 warning(s)\n- **Atlas Footprint:** 3 pack(s) (2/3 release-ready) · 3 region(s) · 2 locality(ies) · 0.32 km² · avg readiness 84%\n- **Celestial Bodies:** 1 (ceres)\n- **Surface Biomes:** 1 (regolith)\n- **2350 Guardrails:** 2/3 compliant\n\n### Celestial Body Coverage\n\n| Body | Packs | Regions | Localities | Area (km²) | Surfaces | Ready |\n| :--- | :---: | :---: | :---: | :---: | :--- | :---: |\n| `ceres` | 2 | 2 | 2 | 0.32 | regolith | 2/2 |\n| `unset` | 1 | 1 | 0 | 0 | regolith | 0/1 |\n\n### Region Packs (Weakest First)\n\n| Pack | Body | Kind | Surface | Localities | Area (km²) | 2350 | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `atlas/region.broken_rim.json` (region.shared_crater) | unset | surface | regolith | 0 | 0 | Gap | D (52%) |\n| `atlas/region.dup_two.json` (Ceres North) | ceres | surface | regolith | 1 | 0.16 | OK | A (100%) |\n| `atlas/region.dup_one.json` (Shared Crater A) | ceres | surface | regolith | 1 | 0.16 | OK | A (100%) |\n\n### Findings\n\n- **[ERROR / REGION_PACK_NOT_READY]** Region pack 'atlas/region.broken_rim.json' (region.shared_crater) is not release-ready (Grade D 52%, 2e/1w).\n- **[ERROR / DUPLICATE_REGION_ID]** Duplicate region entry 'region.shared_crater' declared across packs: atlas/region.broken_rim.json, atlas/region.dup_one.json.\n- **[ERROR / DUPLICATE_LOCALITY_ID]** Duplicate locality entry 'locality.shared_pad' declared across packs: atlas/region.dup_one.json, atlas/region.dup_two.json.\n- **[WARNING / THEME_GUARDRAIL_GAP]** Region pack 'atlas/region.broken_rim.json' is missing canonical TacSim 2350 theme guardrails.\n- **[WARNING / UNSET_CELESTIAL_BODY]** Region pack 'atlas/region.broken_rim.json' does not declare a celestial body.\n- **[WARNING / PACK_WITHOUT_LOCALITY]** Region pack 'atlas/region.broken_rim.json' defines zero localities; add a port, depot, relay, or outpost footprint.\n- **[WARNING / NARROW_SURFACE_BIOME_VARIETY]** Atlas packs share only 1 surface biome (regolith); diversify with rock, ice, or sand terrains.\n- **[WARNING / NARROW_BODY_COVERAGE]** Atlas covers only 1 celestial body (ceres); expand across Belt, Mars, or outer bodies."
+    }
   }
 }
