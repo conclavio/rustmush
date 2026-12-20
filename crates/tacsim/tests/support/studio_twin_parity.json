@@ -2803,5 +2803,82 @@
       "needsAutoPrepAfter": false,
       "secondRunPrepared": false
     }
+  },
+  "lookVisualReadinessAndHealer": {
+    "spriteBefore": {
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false,
+      "hasModel": true,
+      "modelValid": false,
+      "missingRequiredFacings": [
+        "right"
+      ],
+      "emptyFacingCount": 1,
+      "offCenterFacingCount": 1,
+      "unknownPaletteGlyphs": [
+        "Q"
+      ],
+      "autoFixableCount": 9,
+      "manualActionCount": 0
+    },
+    "spriteAfter": {
+      "changed": true,
+      "totalFixes": 10,
+      "modelRepaired": true,
+      "modelSizeSnapped": false,
+      "dollCentered": true,
+      "dollMirrored": true,
+      "unknownGlyphsRegistered": 1,
+      "emptyFacingsRepaired": 1,
+      "missingFacingsSeeded": 1,
+      "spriteFramesCentered": 3,
+      "teamLiveryBoosted": true,
+      "contrastEnhanced": false,
+      "frontMuzzleX": 4,
+      "frontMuzzleY": 1,
+      "anchorX": 3,
+      "anchorY": 5,
+      "dollRow0": "..LLLRRR..",
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    },
+    "modelOnlyBefore": {
+      "readinessScore": 80,
+      "grade": "B",
+      "readyForRelease": false,
+      "autoFixableCount": 1
+    },
+    "modelOnlyAfter": {
+      "changed": true,
+      "totalFixes": 2,
+      "modelRepaired": true,
+      "modelSizeSnapped": true,
+      "modelAfter": "mc.lt.fox_biped",
+      "sizeWidthAfter": 963,
+      "sizeHeightAfter": 1100,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "lowContrastBefore": {
+      "luminanceSpan": 0.03,
+      "readinessScore": 92,
+      "autoFixableCount": 1
+    },
+    "lowContrastAfter": {
+      "changed": true,
+      "totalFixes": 1,
+      "contrastEnhanced": true,
+      "teamLiveryBoosted": false,
+      "luminanceSpanAfter": 0.87,
+      "readinessScoreAfter": 100,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

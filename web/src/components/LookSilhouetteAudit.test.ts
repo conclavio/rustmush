@@ -44,4 +44,57 @@ describe("LookStudio Silhouette & Palette Contrast Auditor (PR 49)", () => {
     const rows = updated.doll?.rows as string[] | undefined;
     expect(rows?.[2]).toContain("FF");
   });
+
+  it("renders visual readiness scorecard and runs 1-click full look visual healer", async () => {
+    const doc: JsonValue = {
+      id: "broken_rig",
+      label: "Broken Rig",
+      short: "BRK",
+      size_cm: [500, 300],
+      units: ["tacsim.unit.line_tank"],
+      doll: {
+        view: "top",
+        legend: {
+          L: { section: "hull", facet: "left" },
+          R: { section: "hull", facet: "right" },
+        },
+        rows: ["LLL.......", "LLLLLL....", "LLLLLL....", "LLL......."],
+      },
+      sprites: {
+        size: [8, 6],
+        anchor: [1, 5],
+        palette: { s: "steel-dark", u: "rubber-light" },
+        facings: {
+          front: {
+            still: ["........", "suQ.....", "ssu.....", "suu.....", "........", "........"],
+            moving: [],
+          },
+          rear: {
+            still: ["........", "........", "........", "........", "........", "........"],
+            moving: [],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId } = render(LookStudio, {
+      props: { documentJson: doc, catalog: emptyCatalog(), onChange, onStatus },
+    });
+
+    const bar = getByTestId("look-visual-readiness-bar");
+    expect(bar.textContent).toContain("Visual Readiness Grade F");
+    expect(bar.textContent).toContain("Missing facings: right");
+
+    await fireEvent.click(getByTestId("look-heal-visual-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Grade A"));
+    const updated = (onChange.mock.calls[0]?.[0] ?? {}) as {
+      doll: { rows: string[] };
+      sprites: { palette: Record<string, string>; facings: Record<string, unknown> };
+    };
+    expect(updated.doll.rows[0]).toBe("..LLLRRR..");
+    expect(updated.sprites.palette.Q).toBe("steel");
+    expect(updated.sprites.facings.right).toBeDefined();
+  });
 });

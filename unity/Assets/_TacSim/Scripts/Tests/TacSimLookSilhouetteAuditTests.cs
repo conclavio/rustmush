@@ -153,5 +153,71 @@ namespace TacSim.Tests
             Assert.AreEqual(0, fixedCount);
             Assert.AreSame(centered, result);
         }
+
+        [Test]
+        public void LookStudioView_VisualReadinessAndFullHealer_WorksEndToEnd()
+        {
+            var rootGo = new UnityEngine.GameObject("LookViewTestRoot");
+            try
+            {
+                JsonNode mutated = null;
+                string statusMsg = null;
+                var view = new TacSimLookStudioView(rootGo.transform, null, (doc, msg) =>
+                {
+                    mutated = doc;
+                    statusMsg = msg;
+                });
+
+                var catalog = new ContentStudioCatalog();
+                catalog.Models.Add(new StudioModelCatalogEntry
+                {
+                    Id = "mc.lt.fox_biped",
+                    SizeWidthCm = 963,
+                    SizeHeightCm = 1100,
+                    AssetPack = "Mechs"
+                });
+
+                var broken = JsonNode.Parse(@"{
+                    ""id"": ""skiff_v197"", ""label"": ""Skiff"", ""short"": ""SKF"",
+                    ""model"": ""mc.missing.ghost"", ""size_cm"": [500, 300],
+                    ""units"": [""tacsim.unit.line_tank""],
+                    ""doll"": {
+                        ""view"": ""top"",
+                        ""legend"": { ""L"": { ""section"": ""hull"", ""facet"": ""left"" }, ""R"": { ""section"": ""hull"", ""facet"": ""right"" } },
+                        ""rows"": [""LLL......."", ""LLLLLL...."", ""LLLLLL...."", ""LLL.......""]
+                    },
+                    ""sprites"": {
+                        ""size"": [8, 6], ""anchor"": [1, 5],
+                        ""palette"": { ""s"": ""steel-dark"", ""u"": ""rubber-light"" },
+                        ""facings"": {
+                            ""front"": { ""still"": [""........"", ""suQ....."", ""ssu....."", ""suu....."", ""........"", ""........""], ""moving"": [], ""muzzles"": { ""cannon"": [2, 1] } },
+                            ""rear"":  { ""still"": [""........"", ""........"", ""........"", ""........"", ""........"", ""........""], ""moving"": [] }
+                        }
+                    }
+                }");
+
+                view.Refresh(broken, catalog);
+                Assert.IsNotNull(view.LastVisualReadiness);
+                Assert.AreEqual("F", view.LastVisualReadiness.Grade);
+                Assert.AreEqual(9, view.LastVisualReadiness.AutoFixableCount);
+                StringAssert.Contains("Visual Readiness: Grade F", view.SummaryText);
+
+                var res = view.TriggerHealLookVisuals();
+                Assert.IsNotNull(res);
+                Assert.IsTrue(res.Changed);
+                Assert.IsNotNull(mutated);
+                StringAssert.Contains("Grade A", statusMsg);
+                Assert.AreEqual(100, view.LastVisualReadiness.ReadinessScore);
+                Assert.AreEqual("A", view.LastVisualReadiness.Grade);
+                Assert.AreEqual(0, view.LastVisualReadiness.AutoFixableCount);
+
+                var res2 = view.TriggerHealLookVisuals();
+                Assert.IsFalse(res2.Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -4958,6 +4958,160 @@ namespace TacSim.Tests
                 var wpRes2 = TacSimPrReadinessModel.PrepareWorkspaceForPr(wpRes.Files, wpCatalog);
                 Assert.AreEqual(wpExpA.Bool("secondRunPrepared", true), wpRes2.Prepared);
             }
+
+            // Look Visual Readiness Scorecard & 1-Click Full Look Healer (engine #79)
+            {
+                var lvSec = fx["lookVisualReadinessAndHealer"];
+                void AssertLvList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+                var lvModels = new[]
+                {
+                    new StudioModelCatalogEntry { Id = "mc.lt.fox_biped", SizeWidthCm = 963, SizeHeightCm = 1100, AssetPack = "Mechs" },
+                    new StudioModelCatalogEntry { Id = "mc.tank.line", SizeWidthCm = 520, SizeHeightCm = 320, AssetPack = "Armor" }
+                };
+                var lvSpriteDoc = JsonNode.Parse(@"{
+                    ""id"": ""raider_skiff"", ""label"": ""Raider Skiff"", ""short"": ""SKF"",
+                    ""model"": ""mc.missing.ghost"", ""size_cm"": [500, 300],
+                    ""units"": [""tacsim.unit.line_tank""],
+                    ""doll"": {
+                        ""view"": ""top"",
+                        ""legend"": {
+                            ""L"": { ""section"": ""hull"", ""facet"": ""left"" },
+                            ""R"": { ""section"": ""hull"", ""facet"": ""right"" }
+                        },
+                        ""rows"": [""LLL......."", ""LLLLLL...."", ""LLLLLL...."", ""LLL.......""]
+                    },
+                    ""sprites"": {
+                        ""size"": [8, 6], ""anchor"": [1, 5],
+                        ""palette"": { ""s"": ""steel-dark"", ""u"": ""rubber-light"" },
+                        ""facings"": {
+                            ""front"": {
+                                ""still"": [""........"", ""suQ....."", ""ssu....."", ""suu....."", ""........"", ""........""],
+                                ""moving"": [],
+                                ""muzzles"": { ""cannon"": [2, 1] }
+                            },
+                            ""rear"": {
+                                ""still"": [""........"", ""........"", ""........"", ""........"", ""........"", ""........""],
+                                ""moving"": []
+                            }
+                        }
+                    }
+                }");
+
+                var lvSb = lvSec["spriteBefore"];
+                var lvSpriteBefore = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvSpriteDoc, lvModels);
+                Assert.AreEqual(lvSb.Int("readinessScore", -1), lvSpriteBefore.ReadinessScore);
+                Assert.AreEqual(lvSb.Str("grade", ""), lvSpriteBefore.Grade);
+                Assert.AreEqual(lvSb.Bool("readyForRelease", true), lvSpriteBefore.ReadyForRelease);
+                Assert.AreEqual(lvSb.Bool("hasModel", false), lvSpriteBefore.HasModel);
+                Assert.AreEqual(lvSb.Bool("modelValid", true), lvSpriteBefore.ModelValid);
+                AssertLvList(lvSb["missingRequiredFacings"], lvSpriteBefore.MissingRequiredFacings);
+                Assert.AreEqual(lvSb.Int("emptyFacingCount", -1), lvSpriteBefore.EmptyFacingCount);
+                Assert.AreEqual(lvSb.Int("offCenterFacingCount", -1), lvSpriteBefore.OffCenterFacingCount);
+                AssertLvList(lvSb["unknownPaletteGlyphs"], lvSpriteBefore.UnknownPaletteGlyphs);
+                Assert.AreEqual(lvSb.Int("autoFixableCount", -1), lvSpriteBefore.AutoFixableCount);
+                Assert.AreEqual(lvSb.Int("manualActionCount", -1), lvSpriteBefore.ManualActionCount);
+
+                var lvSa = lvSec["spriteAfter"];
+                var lvSpriteHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvSpriteDoc, lvModels);
+                Assert.AreEqual(lvSa.Bool("changed", false), lvSpriteHeal.Changed);
+                Assert.AreEqual(lvSa.Int("totalFixes", -1), lvSpriteHeal.TotalFixes);
+                Assert.AreEqual(lvSa.Bool("modelRepaired", false), lvSpriteHeal.ModelRepaired);
+                Assert.AreEqual(lvSa.Bool("modelSizeSnapped", true), lvSpriteHeal.ModelSizeSnapped);
+                Assert.AreEqual(lvSa.Bool("dollCentered", false), lvSpriteHeal.DollCentered);
+                Assert.AreEqual(lvSa.Bool("dollMirrored", false), lvSpriteHeal.DollMirrored);
+                Assert.AreEqual(lvSa.Int("unknownGlyphsRegistered", -1), lvSpriteHeal.UnknownGlyphsRegistered);
+                Assert.AreEqual(lvSa.Int("emptyFacingsRepaired", -1), lvSpriteHeal.EmptyFacingsRepaired);
+                Assert.AreEqual(lvSa.Int("missingFacingsSeeded", -1), lvSpriteHeal.MissingFacingsSeeded);
+                Assert.AreEqual(lvSa.Int("spriteFramesCentered", -1), lvSpriteHeal.SpriteFramesCentered);
+                Assert.AreEqual(lvSa.Bool("teamLiveryBoosted", false), lvSpriteHeal.TeamLiveryBoosted);
+                Assert.AreEqual(lvSa.Bool("contrastEnhanced", true), lvSpriteHeal.ContrastEnhanced);
+                Assert.AreEqual(lvSa.Int("frontMuzzleX", -1), lvSpriteHeal.Doc["sprites"]["facings"]["front"]["muzzles"]["cannon"][0].AsInt());
+                Assert.AreEqual(lvSa.Int("frontMuzzleY", -1), lvSpriteHeal.Doc["sprites"]["facings"]["front"]["muzzles"]["cannon"][1].AsInt());
+                Assert.AreEqual(lvSa.Int("anchorX", -1), lvSpriteHeal.Doc["sprites"]["anchor"][0].AsInt());
+                Assert.AreEqual(lvSa.Int("anchorY", -1), lvSpriteHeal.Doc["sprites"]["anchor"][1].AsInt());
+                Assert.AreEqual(lvSa.Str("dollRow0", ""), lvSpriteHeal.Doc["doll"]["rows"][0].AsString());
+
+                var lvSpriteAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvSpriteHeal.Doc, lvModels);
+                Assert.AreEqual(lvSa.Int("readinessScoreAfter", -1), lvSpriteAfter.ReadinessScore);
+                Assert.AreEqual(lvSa.Str("gradeAfter", ""), lvSpriteAfter.Grade);
+                Assert.AreEqual(lvSa.Bool("readyForReleaseAfter", false), lvSpriteAfter.ReadyForRelease);
+                Assert.AreEqual(lvSa.Int("autoFixableCountAfter", -1), lvSpriteAfter.AutoFixableCount);
+                Assert.AreEqual(lvSa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvSpriteHeal.Doc, lvModels).Changed);
+
+                var lvModelOnlyDoc = JsonNode.Parse(@"{
+                    ""id"": ""walker_rebind"", ""label"": ""Walker Rebind"", ""short"": ""WLK"",
+                    ""model"": ""mc.missing.walker"", ""size_cm"": [500, 1050],
+                    ""units"": [""tacsim.unit.biped_mk1""],
+                    ""doll"": {
+                        ""view"": ""upright"",
+                        ""legend"": { ""H"": { ""section"": ""hull"" } },
+                        ""rows"": [""...."", "".HH."", "".HH."", ""....""]
+                    }
+                }");
+                var lvMb = lvSec["modelOnlyBefore"];
+                var lvModelBefore = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvModelOnlyDoc, lvModels);
+                Assert.AreEqual(lvMb.Int("readinessScore", -1), lvModelBefore.ReadinessScore);
+                Assert.AreEqual(lvMb.Str("grade", ""), lvModelBefore.Grade);
+                Assert.AreEqual(lvMb.Bool("readyForRelease", true), lvModelBefore.ReadyForRelease);
+                Assert.AreEqual(lvMb.Int("autoFixableCount", -1), lvModelBefore.AutoFixableCount);
+
+                var lvMa = lvSec["modelOnlyAfter"];
+                var lvModelHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvModelOnlyDoc, lvModels);
+                Assert.AreEqual(lvMa.Bool("changed", false), lvModelHeal.Changed);
+                Assert.AreEqual(lvMa.Int("totalFixes", -1), lvModelHeal.TotalFixes);
+                Assert.AreEqual(lvMa.Bool("modelRepaired", false), lvModelHeal.ModelRepaired);
+                Assert.AreEqual(lvMa.Bool("modelSizeSnapped", false), lvModelHeal.ModelSizeSnapped);
+                Assert.AreEqual(lvMa.Str("modelAfter", ""), lvModelHeal.Doc.Str("model", ""));
+                Assert.AreEqual(lvMa.Int("sizeWidthAfter", -1), lvModelHeal.Doc["size_cm"][0].AsInt());
+                Assert.AreEqual(lvMa.Int("sizeHeightAfter", -1), lvModelHeal.Doc["size_cm"][1].AsInt());
+                var lvModelAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvModelHeal.Doc, lvModels);
+                Assert.AreEqual(lvMa.Int("readinessScoreAfter", -1), lvModelAfter.ReadinessScore);
+                Assert.AreEqual(lvMa.Str("gradeAfter", ""), lvModelAfter.Grade);
+                Assert.AreEqual(lvMa.Bool("readyForReleaseAfter", false), lvModelAfter.ReadyForRelease);
+                Assert.AreEqual(lvMa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvModelHeal.Doc, lvModels).Changed);
+
+                var lvLowContrastDoc = JsonNode.Parse(@"{
+                    ""id"": ""stealth_skiff"", ""label"": ""Stealth Skiff"", ""short"": ""STL"",
+                    ""size_cm"": [400, 200], ""units"": [""tacsim.unit.line_tank""],
+                    ""doll"": {
+                        ""view"": ""top"",
+                        ""legend"": { ""H"": { ""section"": ""hull"" } },
+                        ""rows"": [""...."", "".HH."", "".HH."", ""....""]
+                    },
+                    ""sprites"": {
+                        ""size"": [6, 4], ""anchor"": [3, 3],
+                        ""palette"": { ""d"": ""team-dark"", ""s"": ""steel-dark"" },
+                        ""facings"": {
+                            ""front"": { ""still"": [""......"", "".ddss."", "".ssdd."", ""......""], ""moving"": [] },
+                            ""rear"":  { ""still"": [""......"", "".ddss."", "".ssdd."", ""......""], ""moving"": [] },
+                            ""right"": { ""still"": [""......"", "".ddss."", "".ssdd."", ""......""], ""moving"": [] }
+                        }
+                    }
+                }");
+                var lvLb = lvSec["lowContrastBefore"];
+                var lvLcBefore = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvLowContrastDoc, lvModels);
+                Assert.AreEqual(lvLb["luminanceSpan"].AsDouble(-1), lvLcBefore.Audit.LuminanceSpan, 0.001);
+                Assert.AreEqual(lvLb.Int("readinessScore", -1), lvLcBefore.ReadinessScore);
+                Assert.AreEqual(lvLb.Int("autoFixableCount", -1), lvLcBefore.AutoFixableCount);
+
+                var lvLa = lvSec["lowContrastAfter"];
+                var lvLcHeal = TacSimLookSilhouetteAuditModel.HealVisualQuality(lvLowContrastDoc, lvModels);
+                Assert.AreEqual(lvLa.Bool("changed", false), lvLcHeal.Changed);
+                Assert.AreEqual(lvLa.Int("totalFixes", -1), lvLcHeal.TotalFixes);
+                Assert.AreEqual(lvLa.Bool("contrastEnhanced", false), lvLcHeal.ContrastEnhanced);
+                Assert.AreEqual(lvLa.Bool("teamLiveryBoosted", true), lvLcHeal.TeamLiveryBoosted);
+                var lvLcAfter = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(lvLcHeal.Doc, lvModels);
+                Assert.AreEqual(lvLa["luminanceSpanAfter"].AsDouble(-1), lvLcAfter.Audit.LuminanceSpan, 0.001);
+                Assert.AreEqual(lvLa.Int("readinessScoreAfter", -1), lvLcAfter.ReadinessScore);
+                Assert.AreEqual(lvLa.Int("autoFixableCountAfter", -1), lvLcAfter.AutoFixableCount);
+                Assert.AreEqual(lvLa.Bool("secondRunChanged", true), TacSimLookSilhouetteAuditModel.HealVisualQuality(lvLcHeal.Doc, lvModels).Changed);
+            }
         }
     }
 }

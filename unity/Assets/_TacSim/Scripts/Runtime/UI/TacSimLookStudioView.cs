@@ -47,6 +47,7 @@ namespace TacSim.UI
         public int RenderedCellCount => _cellNodes.Count;
         public string SummaryText => _summaryText != null ? _summaryText.text : string.Empty;
         public StudioLookSilhouetteAuditReport LastSilhouetteAudit { get; private set; }
+        public StudioLookVisualReadinessReport LastVisualReadiness { get; private set; }
         public StudioLookUnitBindingAuditReport LastUnitBindingAudit { get; private set; }
         public StudioSpriteMuzzleAuditReport LastSpriteMuzzleAudit { get; private set; }
         public StudioSpriteContrastReport LastSpriteContrastReport { get; private set; }
@@ -684,6 +685,20 @@ namespace TacSim.UI
             return true;
         }
 
+        public StudioLookVisualHealResult TriggerHealLookVisuals()
+        {
+            if (_activeDoc == null) return null;
+            var res = TacSimLookSilhouetteAuditModel.HealVisualQuality(_activeDoc, _catalog != null ? _catalog.Models : null);
+            if (res == null || !res.Changed) return res;
+            _activeDoc = res.Doc;
+            _look = TacSimLookStudioModel.Parse(res.Doc);
+            _sheet = TacSimSpriteSheetModel.Parse(res.Doc);
+            RebuildGrid();
+            RenderSummary();
+            _onMutateDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
         private void Commit(string message)
         {
             if (_look == null) return;
@@ -777,10 +792,11 @@ namespace TacSim.UI
 
             var sb = new StringBuilder();
             sb.AppendLine($"Validation: {(errCount == 0 ? "PASS" : errCount + " error(s)")}  |  Tool: {ActiveTool}  |  Brush: '{ActiveBrushGlyph}'  |  Mirror X: {(MirrorHorizontal ? "ON" : "OFF")}");
-            LastSilhouetteAudit = TacSimLookSilhouetteAuditModel.Audit(_activeDoc, _catalog != null ? _catalog.Models : null);
+            LastVisualReadiness = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(_activeDoc, _catalog != null ? _catalog.Models : null);
+            LastSilhouetteAudit = LastVisualReadiness.Audit;
             LastUnitBindingAudit = TacSimLookStudioModel.AuditUnitBinding(_look, _catalog != null ? _catalog.Units : null);
             LastDollCoverageReport = TacSimLookStudioModel.AnalyzeDollCoverage(_look.Doll);
-            sb.AppendLine($"Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Semantic Sym {LastDollCoverageReport.SemanticSymmetryPct}%)");
+            sb.AppendLine($"Visual Readiness: Grade {LastVisualReadiness.Grade} ({LastVisualReadiness.ReadinessScore}%) | Auto-fixable: {LastVisualReadiness.AutoFixableCount} | Readability: {LastSilhouetteAudit.ReadabilityScore}%  |  Unit Binding: {LastUnitBindingAudit.BindingScore}% ({LastUnitBindingAudit.CoveredSections.Count}/{LastUnitBindingAudit.CoveredSections.Count + LastUnitBindingAudit.MissingSections.Count} sections)  |  Doll Fill: {LastSilhouetteAudit.DollFillPct}% (Semantic Sym {LastDollCoverageReport.SemanticSymmetryPct}%)");
             sb.AppendLine($"Units ({_look.Units.Count}): {string.Join(", ", _look.Units)}");
             if (_look.Doll != null)
             {
