@@ -2964,5 +2964,59 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "hullLayupFleetReadinessAndHealer": {
+    "beforeHeal": {
+      "eligibleFleetUnitIds": [
+        "tacsim.unit.biped_mk1",
+        "tacsim.unit.dray",
+        "tacsim.unit.heavy_mk2",
+        "tacsim.unit.tv_prospector"
+      ],
+      "uncoveredUnitIds": [
+        "tacsim.unit.heavy_mk2",
+        "tacsim.unit.tv_prospector"
+      ],
+      "orphanHullEntryIds": [
+        "ghost_hull"
+      ],
+      "fleetCoveragePct": 50,
+      "errorCount": 4,
+      "warningCount": 3,
+      "bomFindingsCount": 6,
+      "autoFixableCount": 9,
+      "readinessScore": 2,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "totalFixes": 8,
+      "bomFixes": 5,
+      "prunedOrphanIds": [
+        "ghost_hull"
+      ],
+      "synthesizedEntryIds": [
+        "heavy_mk2",
+        "tv_prospector"
+      ],
+      "hullCountAfter": 4,
+      "lightHullCountAfter": 2,
+      "heavyHullCountAfter": 2,
+      "fleetCoveragePctAfter": 100,
+      "stdSlipwayUtilizationPctAfter": 100,
+      "heavySlipwayUtilizationPctAfter": 58,
+      "heavyMk2AlloysAfter": 45,
+      "heavyMk2FittingsAfter": 15,
+      "heavyMk2WorkUnitsAfter": 96,
+      "prospectorAlloysAfter": 5,
+      "prospectorFittingsAfter": 2,
+      "prospectorWorkUnitsAfter": 48,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

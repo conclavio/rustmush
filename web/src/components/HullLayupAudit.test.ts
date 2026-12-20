@@ -106,4 +106,59 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, unknown> };
     expect(updated.entries.line_tank).toBeTruthy();
   });
+
+  it("renders shipyard fleet readiness bar and heals missing/orphan hulls in one click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.dray", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 288,
+          },
+        },
+        ghost_hull: {
+          kind: "recipe",
+          def: {
+            label: "Ghost hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 20 },
+              { commodity: "industrial_parts", units: 7 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.ghost_hull", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 48,
+          },
+        },
+      },
+    };
+    const cat = emptyCatalog();
+    cat.units = [
+      { pack_id: "tacsim.pack.dray", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray", class: "hauler", is_ship: true, total_armor: 570, total_internals: 1250, section_count: 3, weapon_count: 0, interior_room_count: 7, dry_mass_t: 240 },
+      { pack_id: "tacsim.pack.heavy_mk2", repo_path: "units/heavy_mk2.json", unit_id: "tacsim.unit.heavy_mk2", label: "Heavy Mk2", class: "vehicle", is_ship: false, total_armor: 600, total_internals: 300, section_count: 4, weapon_count: 3, interior_room_count: 2, dry_mass_t: 65 },
+    ];
+    const onChange = vi.fn();
+    render(CatalogStudio, { props: { documentJson: doc, catalog: cat, onChange } });
+
+    const bar = screen.getByTestId("hull-layup-readiness-bar");
+    expect(bar.textContent).toContain("Shipyard Fleet Readiness Grade");
+    expect(bar.textContent).toContain("Fleet Coverage 50%");
+    expect(bar.textContent).toContain("1 uncovered unit(s)");
+    expect(bar.textContent).toContain("1 orphan hull(s)");
+
+    await fireEvent.click(screen.getByTestId("hull-heal-fleet-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as { entries: Record<string, unknown> };
+    expect(updated.entries.ghost_hull).toBeUndefined();
+    expect(updated.entries.heavy_mk2).toBeTruthy();
+  });
 });

@@ -235,5 +235,83 @@ namespace TacSim.Tests
             Assert.AreEqual(0, after.ErrorCount);
             Assert.AreEqual(48, after.Rows[0].WorkUnits);
         }
+
+        [Test]
+        public void ComponentStudioView_HullLayupFleetReadinessAndHealer_WorksEndToEnd()
+        {
+            var rootGo = new UnityEngine.GameObject("HullFleetViewTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                string statusMsg = null;
+                var view = new TacSimComponentStudioView(rootGo.transform, null, (doc, msg) =>
+                {
+                    committed = doc;
+                    statusMsg = msg;
+                });
+
+                var catalog = new ContentStudioCatalog();
+                catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", Label = "Dray", UnitClass = "hauler", IsShip = true, DryMassT = 240.0 });
+                catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk2", Label = "Heavy Mk2", UnitClass = "vehicle", IsShip = false, DryMassT = 65.0 });
+                catalog.Goods.Add(new StudioGoodEntry { Id = "structural_alloys", ReferenceMajor = 450.0 });
+                catalog.Goods.Add(new StudioGoodEntry { Id = "industrial_parts", ReferenceMajor = 520.0 });
+
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+                    ""entries"": {
+                        ""dray"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Dray hull"", ""output_lots"": ""each"",
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 163 },
+                                    { ""commodity"": ""industrial_parts"", ""units"": 55 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.dray"", ""units"": 1 }],
+                                ""requires"": [""tacsim.yard""],
+                                ""work_units"": 288
+                            }
+                        },
+                        ""ghost_hull"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Ghost hull"", ""output_lots"": ""each"",
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 20 },
+                                    { ""commodity"": ""industrial_parts"", ""units"": 7 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.ghost_hull"", ""units"": 1 }],
+                                ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                                ""work_units"": 48
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(doc, "dray", catalog);
+                Assert.IsNotNull(view.LastHullLayupReadiness);
+                Assert.AreEqual(50, view.LastHullLayupReadiness.FleetCoveragePct);
+                Assert.AreEqual(1, view.LastHullLayupReadiness.UncoveredUnitIds.Count);
+                Assert.AreEqual(1, view.LastHullLayupReadiness.OrphanHullEntryIds.Count);
+
+                var res = view.TriggerHealHullLayupFleetPack();
+                Assert.IsNotNull(res);
+                Assert.IsTrue(res.Changed);
+                Assert.AreEqual(1, res.PrunedOrphanIds.Count);
+                Assert.AreEqual(1, res.SynthesizedEntryIds.Count);
+                Assert.IsNotNull(committed);
+                StringAssert.Contains("Grade A", statusMsg);
+
+                view.Refresh(committed, "dray", catalog);
+                Assert.AreEqual(100, view.LastHullLayupReadiness.ReadinessScore);
+                Assert.AreEqual(100, view.LastHullLayupReadiness.FleetCoveragePct);
+                Assert.IsTrue(view.LastHullLayupReadiness.ReadyForRelease);
+                Assert.IsFalse(view.TriggerHealHullLayupFleetPack().Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

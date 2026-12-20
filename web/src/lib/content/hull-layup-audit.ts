@@ -733,3 +733,292 @@ export function scheduleShipyardQueue(
     totalFleetBillCr,
   };
 }
+
+// =========================================================================
+// Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full
+// Fleet Hull Sync & BOM Healer (Engine #81 / PR 199)
+// =========================================================================
+
+export type HullLayupReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface HullLayupReadinessReport {
+  audit: HullLayupAuditReport;
+  queue: ShipyardQueueScheduleReport;
+  eligibleFleetUnitIds: string[];
+  uncoveredUnitIds: string[];
+  orphanHullEntryIds: string[];
+  fleetCoveragePct: number;
+  stdSlipwayUtilizationPct: number;
+  heavySlipwayUtilizationPct: number;
+  bomFindingsCount: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: HullLayupReadinessGrade;
+  readyForRelease: boolean;
+  nextPriorityAction: string;
+}
+
+export interface HullLayupFleetHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  totalFixes: number;
+  bomFixes: number;
+  prunedOrphanIds: string[];
+  synthesizedEntryIds: string[];
+  beforeScore: number;
+  afterScore: number;
+  summary: string;
+}
+
+const EXEMPT_SHIPYARD_UNIT_PATTERNS = [
+  "drone",
+  "carrier",
+  "target",
+  "relay",
+  "corvette",
+  "halcyon",
+  "raider",
+  "station",
+];
+
+const EXEMPT_SHIPYARD_CLASSES = new Set(["capital", "station", "drone"]);
+
+/** Returns true when a catalog unit design should have a shipyard hull layup recipe. */
+export function isShipyardBuildableUnit(unit: UnitCatalogEntry | null | undefined): boolean {
+  if (!unit || !unit.unit_id || !unit.unit_id.startsWith("tacsim.unit.")) return false;
+  const cls = (unit.class ?? "").trim().toLowerCase();
+  if (EXEMPT_SHIPYARD_CLASSES.has(cls)) return false;
+  const low = unit.unit_id.toLowerCase();
+  for (const pat of EXEMPT_SHIPYARD_UNIT_PATTERNS) {
+    if (low.includes(pat)) return false;
+  }
+  return true;
+}
+
+function hullReadinessGrade(score: number): HullLayupReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 65) return "C";
+  if (score >= 50) return "D";
+  return "F";
+}
+
+function resolveHullUnitClass(entryId: string, rawClass: string): string {
+  const c = rawClass.trim();
+  if (entryId.startsWith("biped_") && (!c || c === "armour" || c === "armor")) {
+    return "walker";
+  }
+  return c || (entryId.startsWith("biped_") ? "walker" : "vehicle");
+}
+
+function buildSynthesizedHullRecipe(entryId: string, unit: UnitCatalogEntry): Record<string, unknown> {
+  const unitClass = resolveHullUnitClass(entryId, unit.class ?? "");
+  const dryMassT = Number.isFinite(unit.dry_mass_t) && unit.dry_mass_t > 0 ? unit.dry_mass_t : 40;
+  const expectedShare = expectedStructureSharePct(unitClass);
+  const targetTotal = Math.max(4, roundAwayFromZero(dryMassT * 0.92));
+  const alloysT = Math.max(1, roundAwayFromZero((targetTotal * expectedShare) / 100));
+  const fittingsT = Math.max(1, targetTotal - alloysT);
+  const workUnits = expectedHullBuildDays(dryMassT) * WORK_UNITS_PER_DAY;
+  const tier = expectedHullYardTier(entryId);
+  const requires =
+    tier === "standard" ? [YARD_CAPABILITY] : [YARD_CAPABILITY, YARD_HEAVY_CAPABILITY];
+  const rawLabel = (unit.label ?? "").trim();
+  const label =
+    rawLabel.length > 0
+      ? rawLabel.toLowerCase().endsWith("hull")
+        ? rawLabel
+        : `${rawLabel} hull`
+      : `${entryId} hull`;
+
+  return {
+    kind: "recipe",
+    def: {
+      label,
+      output_lots: "each",
+      inputs: [
+        { commodity: "structural_alloys", units: alloysT },
+        { commodity: "industrial_parts", units: fittingsT },
+      ],
+      outputs: [{ commodity: `${HULL_KIT_PREFIX}${entryId}`, units: 1 }],
+      requires,
+      work_units: workUnits,
+    },
+  };
+}
+
+/**
+ * Compute a Shipyard Hull Layup Fleet Coverage & Slipway Readiness scorecard across
+ * BOM invariants, fleet buildability coverage, orphan hull recipes, and slipway tier
+ * utilization balance (Engine #81).
+ */
+export function analyzeHullLayupReadiness(
+  doc: JsonValue | null,
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry> = [],
+  standardSlipways = 2,
+  heavySlipways = 1,
+): HullLayupReadinessReport {
+  const audit = auditHullLayupPack(doc, unitsCatalog, goodsCatalog);
+  const queue = scheduleShipyardQueue(
+    doc,
+    standardSlipways,
+    heavySlipways,
+    unitsCatalog,
+    goodsCatalog,
+  );
+
+  const authoredEntryIds = new Set(audit.rows.map((r) => r.entryId));
+  const eligibleFleetUnitIds = unitsCatalog
+    .filter((u) => isShipyardBuildableUnit(u))
+    .map((u) => u.unit_id)
+    .sort(compareOrdinal);
+  const uncoveredUnitIds = eligibleFleetUnitIds.filter((uid) => {
+    const entryId = uid.slice("tacsim.unit.".length);
+    return !authoredEntryIds.has(entryId);
+  });
+  const orphanHullEntryIds =
+    unitsCatalog.length > 0
+      ? audit.rows
+          .filter((r) => !r.matchedUnit)
+          .map((r) => r.entryId)
+          .sort(compareOrdinal)
+      : [];
+
+  const fleetCoveragePct =
+    eligibleFleetUnitIds.length > 0
+      ? roundAwayFromZero(
+          ((eligibleFleetUnitIds.length - uncoveredUnitIds.length) /
+            eligibleFleetUnitIds.length) *
+            100,
+        )
+      : 100;
+
+  const stdSlipwayUtilizationPct =
+    queue.fleetMakespanHours > 0
+      ? roundAwayFromZero((queue.standardMakespanHours / queue.fleetMakespanHours) * 100)
+      : 100;
+  const heavySlipwayUtilizationPct =
+    queue.fleetMakespanHours > 0
+      ? roundAwayFromZero((queue.heavyMakespanHours / queue.fleetMakespanHours) * 100)
+      : 100;
+
+  const bomFindingsCount = audit.findings.filter((f) => f.code !== "MISSING_HULL_UNIT").length;
+  const autoFixableCount =
+    bomFindingsCount + uncoveredUnitIds.length + orphanHullEntryIds.length;
+
+  const readinessScore = Math.max(
+    0,
+    Math.min(100, audit.healthScore - uncoveredUnitIds.length * 10),
+  );
+  const grade = hullReadinessGrade(readinessScore);
+  const readyForRelease =
+    audit.isHullPack &&
+    audit.errorCount === 0 &&
+    uncoveredUnitIds.length === 0 &&
+    readinessScore >= 80;
+
+  let nextPriorityAction = "Shipyard hull layup fleet checks passed";
+  if (autoFixableCount > 0) {
+    nextPriorityAction = `Heal ${autoFixableCount} shipyard hull layup issue(s) in 1 click`;
+  } else if (!audit.isHullPack) {
+    nextPriorityAction = "Stamp a shipyard hull layup recipe to initialize this pack";
+  }
+
+  return {
+    audit,
+    queue,
+    eligibleFleetUnitIds,
+    uncoveredUnitIds,
+    orphanHullEntryIds,
+    fleetCoveragePct,
+    stdSlipwayUtilizationPct,
+    heavySlipwayUtilizationPct,
+    bomFindingsCount,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-click idempotent Shipyard Hull Layup Fleet Pack Healer: repairs existing hull BOM,
+ * work-unit, output-lot, and yard-tier defects, prunes orphan hull recipes absent from the
+ * active unit catalog, and synthesizes canonical Doc 39/48 hull layup recipes for every
+ * uncovered buildable unit design (Engine #81).
+ */
+export function healHullLayupFleetPack(
+  doc: JsonValue,
+  unitsCatalog: ReadonlyArray<UnitCatalogEntry> = [],
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry> = [],
+): HullLayupFleetHealResult {
+  const before = analyzeHullLayupReadiness(doc, unitsCatalog, goodsCatalog);
+  const beforeScore = before.readinessScore;
+
+  // Stage 1: Repair existing hull BOM/tier/work_units/output invariants
+  const baseRepaired = repairHullLayupPack(doc, unitsCatalog);
+  const bomFixes = baseRepaired.fixedCount;
+
+  const workingDoc =
+    bomFixes > 0
+      ? (baseRepaired.doc as Record<string, unknown>)
+      : (JSON.parse(JSON.stringify(doc)) as Record<string, unknown>);
+  const entries = asRecord(workingDoc.entries) ?? {};
+  workingDoc.entries = entries;
+
+  // Stage 2: Prune orphan hull recipes whose unit no longer exists in catalog
+  const prunedOrphanIds: string[] = [];
+  for (const orphanId of before.orphanHullEntryIds) {
+    if (Object.prototype.hasOwnProperty.call(entries, orphanId)) {
+      delete entries[orphanId];
+      prunedOrphanIds.push(orphanId);
+    }
+  }
+
+  // Stage 3: Synthesize missing hull layup recipes for uncovered buildable fleet units
+  const unitById = new Map<string, UnitCatalogEntry>();
+  for (const u of unitsCatalog) unitById.set(u.unit_id, u);
+  const synthesizedEntryIds: string[] = [];
+  for (const uid of before.uncoveredUnitIds) {
+    const entryId = uid.slice("tacsim.unit.".length);
+    const unit = unitById.get(uid);
+    if (!entryId || !unit || Object.prototype.hasOwnProperty.call(entries, entryId)) continue;
+    entries[entryId] = buildSynthesizedHullRecipe(entryId, unit);
+    synthesizedEntryIds.push(entryId);
+  }
+
+  const totalFixes = bomFixes + prunedOrphanIds.length + synthesizedEntryIds.length;
+  if (totalFixes === 0) {
+    return {
+      doc,
+      changed: false,
+      totalFixes: 0,
+      bomFixes: 0,
+      prunedOrphanIds: [],
+      synthesizedEntryIds: [],
+      beforeScore,
+      afterScore: beforeScore,
+      summary: "Shipyard hull layup fleet pack is already clean (0 fixes needed).",
+    };
+  }
+
+  const nextDoc = workingDoc as unknown as JsonValue;
+  const after = analyzeHullLayupReadiness(nextDoc, unitsCatalog, goodsCatalog);
+  const summaryParts: string[] = [];
+  if (bomFixes > 0) summaryParts.push(`repaired ${bomFixes} BOM/tier invariant(s)`);
+  if (prunedOrphanIds.length > 0) summaryParts.push(`pruned ${prunedOrphanIds.length} orphan hull(s)`);
+  if (synthesizedEntryIds.length > 0) summaryParts.push(`synthesized ${synthesizedEntryIds.length} missing hull(s)`);
+
+  return {
+    doc: nextDoc,
+    changed: true,
+    totalFixes,
+    bomFixes,
+    prunedOrphanIds,
+    synthesizedEntryIds,
+    beforeScore,
+    afterScore: after.readinessScore,
+    summary: `Healed shipyard hull pack (${summaryParts.join(", ")}): ${beforeScore}% -> ${after.readinessScore}% (Grade ${after.grade}).`,
+  };
+}

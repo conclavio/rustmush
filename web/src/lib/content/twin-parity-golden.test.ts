@@ -97,7 +97,9 @@ import {
   simulateRelayFailover,
 } from "./hardware-relay-studio";
 import {
+  analyzeHullLayupReadiness,
   auditHullLayupPack,
+  healHullLayupFleetPack,
   scheduleShipyardQueue,
   stampHullLayupPreset,
 } from "./hull-layup-audit";
@@ -6270,6 +6272,115 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wcCabAfter.autoFixableCount).toBe(wcSec.cabAfter.autoFixableCountAfter);
       expect(healCabTemplatesFull(wcCabHeal.doc, wcUnits).changed).toBe(
         wcSec.cabAfter.secondRunChanged,
+      );
+    }
+
+    // Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full Fleet Healer (engine #81)
+    {
+      const hlSec = FIXTURE.hullLayupFleetReadinessAndHealer;
+      const hlUnits: UnitCatalogEntry[] = [
+        { pack_id: "tacsim.pack.dray", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray", class: "hauler", is_ship: true, total_armor: 570, total_internals: 1250, section_count: 3, weapon_count: 0, interior_room_count: 7, dry_mass_t: 240 },
+        { pack_id: "tacsim.pack.biped_mk1", repo_path: "units/biped_mk1.json", unit_id: "tacsim.unit.biped_mk1", label: "Biped Mk1", class: "walker", is_ship: false, total_armor: 320, total_internals: 180, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 54 },
+        { pack_id: "tacsim.pack.heavy_mk2", repo_path: "units/heavy_mk2.json", unit_id: "tacsim.unit.heavy_mk2", label: "Heavy Mk2", class: "vehicle", is_ship: false, total_armor: 600, total_internals: 300, section_count: 4, weapon_count: 3, interior_room_count: 2, dry_mass_t: 65 },
+        { pack_id: "tacsim.pack.tv_prospector", repo_path: "units/tv_prospector.json", unit_id: "tacsim.unit.tv_prospector", label: "Prospector", class: "vehicle", is_ship: false, total_armor: 120, total_internals: 80, section_count: 3, weapon_count: 0, interior_room_count: 1, dry_mass_t: 8 },
+        { pack_id: "tacsim.pack.corvette", repo_path: "units/corvette.json", unit_id: "tacsim.unit.corvette", label: "Corvette", class: "capital", is_ship: true, total_armor: 2000, total_internals: 1600, section_count: 5, weapon_count: 4, interior_room_count: 8, dry_mass_t: 600 },
+        { pack_id: "tacsim.pack.drone_mk1", repo_path: "units/drone_mk1.json", unit_id: "tacsim.unit.drone_mk1", label: "Drone", class: "drone", is_ship: false, total_armor: 40, total_internals: 20, section_count: 1, weapon_count: 1, interior_room_count: 0, dry_mass_t: 4 },
+      ];
+      const hlGoods: GoodCatalogEntry[] = [
+        { id: "structural_alloys", label: "Structural Alloys", family: "refined", class: "bulk", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 450 },
+        { id: "industrial_parts", label: "Industrial Parts", family: "manufactured", class: "bulk", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 520 },
+      ];
+      const hlDoc: JsonValue = {
+        manifest: { id: "tacsim.industry.hulls", version: 3 },
+        entries: {
+          dray: {
+            kind: "recipe",
+            def: {
+              label: "Dray hull",
+              output_lots: "pooled",
+              inputs: [
+                { commodity: "structural_alloys", units: 300 },
+                { commodity: "industrial_parts", units: 10 },
+              ],
+              outputs: [{ commodity: "tacsim.hull_kit.wrong", units: 2 }],
+              requires: ["tacsim.yard", "tacsim.yard.heavy"],
+              work_units: 48,
+            },
+          },
+          biped_mk1: {
+            kind: "recipe",
+            def: {
+              label: "Mk1 biped hull",
+              output_lots: "each",
+              inputs: [
+                { commodity: "structural_alloys", units: 34 },
+                { commodity: "industrial_parts", units: 15 },
+              ],
+              outputs: [{ commodity: "tacsim.hull_kit.biped_mk1", units: 1 }],
+              requires: ["tacsim.yard", "tacsim.yard.heavy"],
+              work_units: 72,
+            },
+          },
+          ghost_hull: {
+            kind: "recipe",
+            def: {
+              label: "Ghost hull",
+              output_lots: "each",
+              inputs: [
+                { commodity: "structural_alloys", units: 20 },
+                { commodity: "industrial_parts", units: 7 },
+              ],
+              outputs: [{ commodity: "tacsim.hull_kit.ghost_hull", units: 1 }],
+              requires: ["tacsim.yard", "tacsim.yard.heavy"],
+              work_units: 48,
+            },
+          },
+        },
+      };
+
+      const hlBefore = analyzeHullLayupReadiness(hlDoc, hlUnits, hlGoods, 2, 1);
+      expect(hlBefore.eligibleFleetUnitIds).toEqual(hlSec.beforeHeal.eligibleFleetUnitIds);
+      expect(hlBefore.uncoveredUnitIds).toEqual(hlSec.beforeHeal.uncoveredUnitIds);
+      expect(hlBefore.orphanHullEntryIds).toEqual(hlSec.beforeHeal.orphanHullEntryIds);
+      expect(hlBefore.fleetCoveragePct).toBe(hlSec.beforeHeal.fleetCoveragePct);
+      expect(hlBefore.audit.errorCount).toBe(hlSec.beforeHeal.errorCount);
+      expect(hlBefore.audit.warningCount).toBe(hlSec.beforeHeal.warningCount);
+      expect(hlBefore.bomFindingsCount).toBe(hlSec.beforeHeal.bomFindingsCount);
+      expect(hlBefore.autoFixableCount).toBe(hlSec.beforeHeal.autoFixableCount);
+      expect(hlBefore.readinessScore).toBe(hlSec.beforeHeal.readinessScore);
+      expect(hlBefore.grade).toBe(hlSec.beforeHeal.grade);
+      expect(hlBefore.readyForRelease).toBe(hlSec.beforeHeal.readyForRelease);
+
+      const hlHeal = healHullLayupFleetPack(hlDoc, hlUnits, hlGoods);
+      expect(hlHeal.changed).toBe(hlSec.afterHeal.changed);
+      expect(hlHeal.totalFixes).toBe(hlSec.afterHeal.totalFixes);
+      expect(hlHeal.bomFixes).toBe(hlSec.afterHeal.bomFixes);
+      expect(hlHeal.prunedOrphanIds).toEqual(hlSec.afterHeal.prunedOrphanIds);
+      expect(hlHeal.synthesizedEntryIds).toEqual(hlSec.afterHeal.synthesizedEntryIds);
+
+      const hlAfter = analyzeHullLayupReadiness(hlHeal.doc, hlUnits, hlGoods, 2, 1);
+      expect(hlAfter.audit.hullCount).toBe(hlSec.afterHeal.hullCountAfter);
+      expect(hlAfter.audit.lightHullCount).toBe(hlSec.afterHeal.lightHullCountAfter);
+      expect(hlAfter.audit.heavyHullCount).toBe(hlSec.afterHeal.heavyHullCountAfter);
+      expect(hlAfter.fleetCoveragePct).toBe(hlSec.afterHeal.fleetCoveragePctAfter);
+      expect(hlAfter.stdSlipwayUtilizationPct).toBe(hlSec.afterHeal.stdSlipwayUtilizationPctAfter);
+      expect(hlAfter.heavySlipwayUtilizationPct).toBe(
+        hlSec.afterHeal.heavySlipwayUtilizationPctAfter,
+      );
+      const heavyRow = hlAfter.audit.rows.find((r) => r.entryId === "heavy_mk2")!;
+      expect(heavyRow.alloysT).toBe(hlSec.afterHeal.heavyMk2AlloysAfter);
+      expect(heavyRow.fittingsT).toBe(hlSec.afterHeal.heavyMk2FittingsAfter);
+      expect(heavyRow.workUnits).toBe(hlSec.afterHeal.heavyMk2WorkUnitsAfter);
+      const prospRow = hlAfter.audit.rows.find((r) => r.entryId === "tv_prospector")!;
+      expect(prospRow.alloysT).toBe(hlSec.afterHeal.prospectorAlloysAfter);
+      expect(prospRow.fittingsT).toBe(hlSec.afterHeal.prospectorFittingsAfter);
+      expect(prospRow.workUnits).toBe(hlSec.afterHeal.prospectorWorkUnitsAfter);
+      expect(hlAfter.readinessScore).toBe(hlSec.afterHeal.readinessScoreAfter);
+      expect(hlAfter.grade).toBe(hlSec.afterHeal.gradeAfter);
+      expect(hlAfter.readyForRelease).toBe(hlSec.afterHeal.readyForReleaseAfter);
+      expect(hlAfter.autoFixableCount).toBe(hlSec.afterHeal.autoFixableCountAfter);
+      expect(healHullLayupFleetPack(hlHeal.doc, hlUnits, hlGoods).changed).toBe(
+        hlSec.afterHeal.secondRunChanged,
       );
     }
   });
