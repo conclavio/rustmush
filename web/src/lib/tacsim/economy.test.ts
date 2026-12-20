@@ -16,11 +16,16 @@ import type { WebSocketLike } from "../ws";
 import {
   auditIndustryOrder,
   buildArbitrageLoopCommands,
+  computeDeclaredHaulBondMinor,
+  ESCORT_FIELD_SITES,
   evaluateAndRankJobBoardCards,
   formatCoreOfferCommand,
   formatCoreOfferWithdrawCommand,
   formatCoreSellCommand,
+  formatEscortAcceptCommand,
+  formatEscortPostByModeCommand,
   formatEscortPostCommand,
+  formatHaulAcceptCommand,
   formatHaulPostCommand,
   formatInvCrystallizeCommand,
   formatInvDissolveCommand,
@@ -36,6 +41,8 @@ import {
   formatPersonalBidCommand,
   formatPersonalPostCommand,
   formatSailingOrderLegCommand,
+  normalizeDepartAtToken,
+  normalizeDepartUntilToken,
   formatSalvageAskConsentCommand,
   formatSalvageAuthorizeCommand,
   formatSalvageBuyCommand,
@@ -1694,5 +1701,107 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(parsed.registryBlocks[1]?.contestable).toBe(false);
     expect(parsed.registryBlocks[2]?.contestable).toBeUndefined();
+  });
+
+  it("Wave OD: formats declared-value org hauls, 3-mode escorts, and scheduled sailing departures", () => {
+    // Haul declared value + 25% bond + org posting (`as=` / `into=`)
+    expect(computeDeclaredHaulBondMinor(4000)).toBe(100_000);
+    expect(
+      formatHaulPostCommand(12, "metals", "stickney", 340, false, {
+        valueCredits: 4000,
+        asOrg: "house_kestrel",
+        intoOrg: "freeport_guild",
+      }),
+    ).toBe("+haul/post 12 metals to=stickney fee=340 value=4000 as=house_kestrel into=freeport_guild");
+    expect(
+      formatHaulPostCommand(12, "metals", "stickney", 340, true, {
+        valueCredits: 4000,
+        asOrg: "house_kestrel",
+      }),
+    ).toBe("+haul/post 12 metals to=stickney fee=340 value=4000 as=house_kestrel go");
+    // `into=` is ignored unless `as=` is set (matching `haul.rs`).
+    expect(
+      formatHaulPostCommand(10, "volatiles", "ceres", 200, true, {
+        intoOrg: "freeport_guild",
+      }),
+    ).toBe("+haul/post 10 volatiles to=ceres fee=200 go");
+    expect(formatHaulAcceptCommand("42", true, "house_kestrel")).toBe(
+      "+haul/accept #42 as=house_kestrel go",
+    );
+
+    // 3-mode escort composer (`passage`, `field`, `haul`) + org accept
+    expect(ESCORT_FIELD_SITES.map((s) => s.id)).toContain("occator");
+    expect(
+      formatEscortPostByModeCommand({
+        mode: "passage",
+        hullDbref: "#99",
+        destPort: "stickney",
+        feeCredits: 500,
+        asOrg: "house_kestrel",
+        commit: false,
+      }),
+    ).toBe("+escort/post #99 to=stickney fee=500 as=house_kestrel");
+    expect(
+      formatEscortPostByModeCommand({
+        mode: "field",
+        hullDbref: "#99",
+        fieldSite: "occator",
+        feeCredits: 450,
+        commit: true,
+      }),
+    ).toBe("+escort/post #99 field=occator fee=450 go");
+    expect(
+      formatEscortPostByModeCommand({
+        mode: "haul",
+        haulJobId: "#77",
+        feeCredits: 600,
+        asOrg: "house_kestrel",
+        commit: true,
+      }),
+    ).toBe("+escort/post haul=#77 fee=600 as=house_kestrel go");
+    expect(
+      formatEscortPostByModeCommand({
+        mode: "haul",
+        haulJobId: "bad",
+        feeCredits: 600,
+      }),
+    ).toBeNull();
+    expect(formatEscortAcceptCommand("77", "#108", true, "house_kestrel")).toBe(
+      "+escort/accept #77 with=#108 as=house_kestrel go",
+    );
+
+    // Scheduled sailing departures (`at=`, `until=`, `via=`, `throttle=250..1000`)
+    expect(normalizeDepartAtToken("now")).toBe("");
+    expect(normalizeDepartAtToken("+2h")).toBe("+2h");
+    expect(normalizeDepartAtToken("daily 08:30")).toBe("daily 08:30");
+    expect(normalizeDepartAtToken("25:00")).toBeNull();
+    expect(normalizeDepartUntilToken("+4h")).toBe("+4h");
+    expect(normalizeDepartUntilToken("+30h")).toBeNull();
+
+    expect(
+      formatSailingOrderLegCommand({
+        action: "depart",
+        destPortId: "stickney",
+        departAt: "+1h",
+        departUntil: "+4h",
+        viaKirkwood: true,
+        throttlePermille: 500,
+      }),
+    ).toBe("+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500");
+    expect(
+      formatSailingOrderLegCommand({
+        action: "depart",
+        destPortId: "ceres",
+        departAt: "daily 20:00",
+        throttlePermille: 1000,
+      }),
+    ).toBe("+ship/order depart ceres at=daily 20:00");
+    expect(
+      formatSailingOrderLegCommand({
+        action: "depart",
+        destPortId: "ceres",
+        throttlePermille: 100,
+      }),
+    ).toBeNull();
   });
 });
