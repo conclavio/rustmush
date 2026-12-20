@@ -33,7 +33,20 @@
     type GroundSiteFilter,
     type SiteReadingGradeFilter,
   } from "$lib/quarry";
-  import { parseMiningClaimsLines } from "$lib/tacsim/economy";
+  import {
+    formatClaimContestCommand,
+    formatSurfaceFieldRecoveryCommand,
+    formatSurfaceForgetCommand,
+    formatSurfaceMindLaunchCommand,
+    formatSurfacePermissionsCommand,
+    formatSurfacePlanShowCommand,
+    formatSurfacePostureCommand,
+    formatSurfaceQuietAlertsCommand,
+    formatSurfaceQuietSoundCommand,
+    formatSurfaceRoutePlanCommand,
+    formatSurfaceTargetedMineCommand,
+    parseMiningClaimsLines,
+  } from "$lib/tacsim/economy";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     compareGroundWashFamilies,
@@ -794,6 +807,34 @@
   });
   let armedReleaseKey = $state<string | null>(null);
   let renewCycleIndex = $state(0);
+  // Wave OB: Surface Mining Depth, Click-to-Queue Route Planner, Mind-Sealed Launch, Field Recovery & Claim Contestation state.
+  let queuedPlanTargets = $state<string[]>([]);
+  let surfaceMineFamilyDraft = $state<string>("auto");
+  let surfaceMineCyclesDraft = $state<string>("");
+  let surfaceMindDraft = $state<string>("");
+  let surfaceMindOrgDraft = $state<string>("");
+  let surfaceRecoveryTargetDraft = $state<string>("");
+  let armedSurfaceOp = $state<string | null>(null);
+
+  function togglePlanTarget(target: string): void {
+    const tok = target.trim().toUpperCase();
+    if (!tok) return;
+    if (queuedPlanTargets.includes(tok)) {
+      queuedPlanTargets = queuedPlanTargets.filter((t) => t !== tok);
+    } else if (queuedPlanTargets.length < 12) {
+      queuedPlanTargets = [...queuedPlanTargets, tok];
+    }
+  }
+
+  function armAndPrefillSurfaceOp(key: string, cmd: string): void {
+    if (!cmd) return;
+    if (armedSurfaceOp !== key) {
+      armedSurfaceOp = key;
+      return;
+    }
+    armedSurfaceOp = null;
+    prefill(cmd);
+  }
   const orderedClaims = $derived.by(() =>
     [...parsedClaims.claims].sort((a, b) => {
       if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
@@ -1798,6 +1839,15 @@
                 </button>
                 <button
                   type="button"
+                  class="mini-pin-btn"
+                  class:mine={queuedPlanTargets.includes(r.target.trim().toUpperCase())}
+                  title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
+                  onclick={() => togglePlanTarget(r.target)}
+                >
+                  {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
+                </button>
+                <button
+                  type="button"
                   class="mini-pin-btn mine"
                   disabled={surfaceDrillBlockedReason !== null}
                   title={surfaceDrillBlockedReason ?? `Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
@@ -1812,6 +1862,242 @@
           {/each}
         </ul>
         {/if}
+      {/if}
+      {#if block}
+        {@const activeSlot = q.selectedRig ?? 1}
+        {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
+        {@const planGoCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, true)}
+        {@const planPreviewCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, false)}
+        <section class="claims-portfolio surface-depth-panel" aria-label="surface mining depth and field recovery">
+          <div class="claims-head">
+            <h3>Rig {activeSlot} Ops &amp; Recovery</h3>
+            <div class="claims-toolbar">
+              <button
+                type="button"
+                class="mini-pin-btn"
+                title={formatSurfaceQuietSoundCommand(activeSlot, true)}
+                onclick={() => prefill(formatSurfaceQuietSoundCommand(activeSlot, true))}
+              >
+                Quiet Sound
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn"
+                title={formatSurfaceQuietAlertsCommand(true)}
+                onclick={() => prefill(formatSurfaceQuietAlertsCommand(true))}
+              >
+                Mute Thumps
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn"
+                title={formatSurfaceQuietAlertsCommand(false)}
+                onclick={() => prefill(formatSurfaceQuietAlertsCommand(false))}
+              >
+                Hear Thumps
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn"
+                title={formatSurfacePlanShowCommand(activeSlot)}
+                onclick={() => prefill(formatSurfacePlanShowCommand(activeSlot))}
+              >
+                Show Plan
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn"
+                title={formatSurfacePermissionsCommand(activeSlot, false)}
+                onclick={() => prefill(formatSurfacePermissionsCommand(activeSlot, false))}
+              >
+                Lease Perms
+              </button>
+            </div>
+          </div>
+
+          {#if queuedPlanTargets.length > 0}
+            <div class="claims-toolbar" aria-label="queued surface route plan">
+              <span class="muted">Plan ({queuedPlanTargets.length}): <strong>{queuedPlanTargets.join(", ")}</strong></span>
+              <button
+                type="button"
+                class="mini-pin-btn"
+                onclick={() => { if (planPreviewCmd) prefill(planPreviewCmd); }}
+              >
+                Preview Plan
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn mine"
+                onclick={() => { if (planGoCmd) prefill(planGoCmd); }}
+              >
+                Run Plan
+              </button>
+              <button
+                type="button"
+                class="mini-pin-btn warn"
+                onclick={() => { queuedPlanTargets = []; }}
+              >
+                Clear Queue
+              </button>
+            </div>
+          {/if}
+
+          <div class="claims-toolbar" aria-label="targeted multi-cycle mining">
+            <select class="mini-pin-btn" aria-label="mine ore family" bind:value={surfaceMineFamilyDraft}>
+              <option value="auto">Ore: Auto</option>
+              <option value="metals">metals</option>
+              <option value="volatiles">volatiles</option>
+              <option value="carbon">carbon</option>
+              <option value="strategic">strategic</option>
+            </select>
+            <select class="mini-pin-btn" aria-label="mine cycles" bind:value={surfaceMineCyclesDraft}>
+              <option value="">Cycles: Max</option>
+              <option value="1">1 cycle</option>
+              <option value="2">2 cycles</option>
+              <option value="4">4 cycles</option>
+              <option value="8">8 cycles</option>
+            </select>
+            <button
+              type="button"
+              class="mini-pin-btn mine"
+              disabled={surfaceDrillBlockedReason !== null}
+              title={surfaceDrillBlockedReason ??
+                formatSurfaceTargetedMineCommand(activeSlot, surfaceMineFamilyDraft, Number.isFinite(parsedCycles) ? parsedCycles : null, true)}
+              onclick={() => {
+                if (surfaceDrillBlockedReason) return;
+                prefill(
+                  formatSurfaceTargetedMineCommand(
+                    activeSlot,
+                    surfaceMineFamilyDraft,
+                    Number.isFinite(parsedCycles) ? parsedCycles : null,
+                    true,
+                  ),
+                );
+              }}
+            >
+              Drill Targeted
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn warn"
+              onclick={() => prefill(`+tv/${activeSlot} mine stop`)}
+            >
+              Stop Drill
+            </button>
+          </div>
+
+          <div class="claims-toolbar" aria-label="mind-sealed rig launch and posture">
+            <input
+              type="text"
+              class="mini-pin-btn"
+              aria-label="rig launch mind"
+              placeholder="mind (filed:.. / draft:..)"
+              bind:value={surfaceMindDraft}
+            />
+            <input
+              type="text"
+              class="mini-pin-btn"
+              aria-label="rig launch org"
+              placeholder="org (opt)"
+              bind:value={surfaceMindOrgDraft}
+            />
+            <button
+              type="button"
+              class="mini-pin-btn mine"
+              onclick={() =>
+                prefill(
+                  formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true),
+                )}
+            >
+              Launch Sealed
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() => prefill(formatSurfacePostureCommand(activeSlot, "return"))}
+            >
+              Posture: Return
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() => prefill(formatSurfacePostureCommand(activeSlot, "guard"))}
+            >
+              Guard
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() => prefill(formatSurfacePostureCommand(activeSlot, "hold"))}
+            >
+              Hold
+            </button>
+          </div>
+
+          <div class="claims-toolbar" aria-label="surface field recovery toolkit">
+            <input
+              type="text"
+              class="mini-pin-btn"
+              aria-label="field recovery target"
+              placeholder="#unit or obj #"
+              bind:value={surfaceRecoveryTargetDraft}
+            />
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() =>
+                prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "tow", surfaceRecoveryTargetDraft, true))}
+            >
+              Tow
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() => prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "release", "", true))}
+            >
+              Release Tow
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn mine"
+              onclick={() => prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "load", "", true))}
+            >
+              Load Bay
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn"
+              onclick={() =>
+                prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "pickup", surfaceRecoveryTargetDraft, true))}
+            >
+              Pickup
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn warn"
+              class:armed={armedSurfaceOp === `scrap:${activeSlot}`}
+              onclick={() =>
+                armAndPrefillSurfaceOp(
+                  `scrap:${activeSlot}`,
+                  formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true),
+                )}
+            >
+              {armedSurfaceOp === `scrap:${activeSlot}` ? "Confirm Scrap" : "Scrap Wreck"}
+            </button>
+            <button
+              type="button"
+              class="mini-pin-btn warn"
+              class:armed={armedSurfaceOp === `forget:${activeRegistrySiteSlug}`}
+              onclick={() =>
+                armAndPrefillSurfaceOp(
+                  `forget:${activeRegistrySiteSlug}`,
+                  formatSurfaceForgetCommand(activeRegistrySiteSlug, true),
+                )}
+            >
+              {armedSurfaceOp === `forget:${activeRegistrySiteSlug}` ? "Confirm Forget" : "Forget Site"}
+            </button>
+          </div>
+        </section>
       {/if}
       {#if block.other_rigs}<p class="muted other-rigs">{block.other_rigs}</p>{/if}
       {#if block.presence_line}<p class="muted presence">{block.presence_line}</p>{/if}
@@ -1964,9 +2250,34 @@
             {/if}
           </div>
           {#each parsedClaims.registryBlocks as rb (`${rb.block}-${rb.statusKind}`)}
+            {@const contestKey = `contest:${rb.block}`}
             <div class="reg-row">
               <strong>Block {rb.block}</strong>
               <span class="muted">{rb.holderOrIssuer} · {rb.detailText}</span>
+              {#if rb.contestable}
+                <div class="reading-quick-btns">
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    title={`Prefill ${rb.contestCommand ?? formatClaimContestCommand(rb.block, false)}`}
+                    onclick={() => prefill(rb.contestCommand ?? formatClaimContestCommand(rb.block, false))}
+                  >
+                    Preview Contest
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-pin-btn warn"
+                    class:armed={armedSurfaceOp === contestKey}
+                    onclick={() =>
+                      armAndPrefillSurfaceOp(
+                        contestKey,
+                        rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true),
+                      )}
+                  >
+                    {armedSurfaceOp === contestKey ? "Confirm Contest" : "Contest Block"}
+                  </button>
+                </div>
+              {/if}
             </div>
           {/each}
         </div>

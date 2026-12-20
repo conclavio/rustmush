@@ -2999,14 +2999,62 @@ namespace TacSim.Core
             if (string.IsNullOrWhiteSpace(cmd)) return null;
             if (cmd == "surface:scan") return $"+tv/{safeSlot} scan go";
             if (cmd == "surface:sound") return $"+tv/{safeSlot} sound go";
+            if (cmd == "surface:sound_quiet") return TacSimEconomyParsers.FormatSurfaceQuietSoundCommand(safeSlot, confirm: true);
+            if (cmd == "surface:quiet_on") return TacSimEconomyParsers.FormatSurfaceQuietAlertsCommand(mute: true);
+            if (cmd == "surface:quiet_off") return TacSimEconomyParsers.FormatSurfaceQuietAlertsCommand(mute: false);
             if (cmd == "surface:mine") return $"+tv/{safeSlot} mine go";
             if (cmd == "surface:mine_stop") return $"+tv/{safeSlot} mine stop";
+            if (cmd == "surface:plan_show") return TacSimEconomyParsers.FormatSurfacePlanShowCommand(safeSlot);
             if (cmd == "surface:plan_clear") return $"+tv/{safeSlot} plan clear";
+            if (cmd == "surface:permissions") return TacSimEconomyParsers.FormatSurfacePermissionsCommand(safeSlot, confirm: false);
             if (cmd == "surface:launch") return $"+tv/{safeSlot} launch go";
             if (cmd == "surface:dump") return $"+tv/{safeSlot} dump go";
             if (cmd == "surface:unload") return $"+tv/{safeSlot} unload go";
             if (cmd == "surface:recover") return $"+tv/{safeSlot} recover go";
+            if (cmd == "surface:release") return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "release", string.Empty, confirm: true);
+            if (cmd == "surface:load") return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "load", string.Empty, confirm: true);
             if (cmd == "surface:claim_stake") return $"+claim/stake {safeSlot} go";
+            if (cmd.StartsWith("surface:posture:", StringComparison.OrdinalIgnoreCase))
+            {
+                string mode = cmd.Substring("surface:posture:".Length).Trim();
+                return TacSimEconomyParsers.FormatSurfacePostureCommand(safeSlot, mode);
+            }
+            if (cmd.StartsWith("surface:tow", StringComparison.OrdinalIgnoreCase))
+            {
+                string target = cmd.Length > "surface:tow:".Length && cmd["surface:tow".Length] == ':'
+                    ? cmd.Substring("surface:tow:".Length).Trim()
+                    : string.Empty;
+                return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "tow", target, confirm: true);
+            }
+            if (cmd.StartsWith("surface:pickup", StringComparison.OrdinalIgnoreCase))
+            {
+                string target = cmd.Length > "surface:pickup:".Length && cmd["surface:pickup".Length] == ':'
+                    ? cmd.Substring("surface:pickup:".Length).Trim()
+                    : string.Empty;
+                return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "pickup", target, confirm: true);
+            }
+            if (cmd.StartsWith("surface:scrap", StringComparison.OrdinalIgnoreCase))
+            {
+                string target = cmd.Length > "surface:scrap:".Length && cmd["surface:scrap".Length] == ':'
+                    ? cmd.Substring("surface:scrap:".Length).Trim()
+                    : string.Empty;
+                return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "scrap", target, confirm: true);
+            }
+            if (cmd.StartsWith("surface:mine_targeted:", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] segs = cmd.Substring("surface:mine_targeted:".Length).Split(':');
+                string fam = segs.Length > 0 ? segs[0] : string.Empty;
+                int? cyc = segs.Length > 1 && int.TryParse(segs[1], out int parsedCyc) && parsedCyc > 0 ? parsedCyc : (int?)null;
+                return TacSimEconomyParsers.FormatSurfaceTargetedMineCommand(safeSlot, fam, cyc, confirm: true);
+            }
+            if (cmd.StartsWith("surface:launch_mind:", StringComparison.OrdinalIgnoreCase))
+            {
+                string payload = cmd.Substring("surface:launch_mind:".Length);
+                int pipeIdx = payload.IndexOf('|');
+                string mind = pipeIdx >= 0 ? payload.Substring(0, pipeIdx) : payload;
+                string org = pipeIdx >= 0 ? payload.Substring(pipeIdx + 1) : string.Empty;
+                return TacSimEconomyParsers.FormatSurfaceMindLaunchCommand(safeSlot, mind, org, confirm: true);
+            }
             if (cmd.StartsWith("surface:plan:", StringComparison.OrdinalIgnoreCase))
             {
                 string payload = cmd.Substring("surface:plan:".Length).Trim();

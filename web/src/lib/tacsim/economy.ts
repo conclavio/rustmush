@@ -6203,6 +6203,10 @@ export interface ParsedRegistryBlock {
   detailText: string;
   workedT: number | null;
   floorT: number | null;
+  /** Wave OB: Whether this block's claim is contestable (`+claim/contest <block> [go]`). */
+  contestable?: boolean;
+  contestCommand?: string;
+  contestGoCommand?: string;
 }
 
 export interface ParsedClaimsPortfolio {
@@ -6396,15 +6400,21 @@ export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPo
       const rc = REGISTRY_CLAIM_RE.exec(line);
       if (rc && rc[1] && rc[2] && rc[3] && rc[5] && rc[7] && rc[8] && rc[9]) {
         out.hasData = true;
+        const block = rc[1].toUpperCase();
         const workedT = Number.parseInt(rc[7], 10) || 0;
         const floorT = Math.max(1, Number.parseInt(rc[8], 10) || 1);
+        const contestRaw = rc[9].trim();
+        const contestable = !/\b(?:closed|shut|past|uncontestable)\b/i.test(contestRaw);
         regBlocks.push({
-          block: rc[1].toUpperCase(),
+          block,
           statusKind: "player",
           holderOrIssuer: rc[2].trim(),
-          detailText: `${rc[5].trim()} · to ${rc[3].trim()} · ${workedT}/${floorT}t · ${rc[9].trim()}`,
+          detailText: `${rc[5].trim()} · to ${rc[3].trim()} · ${workedT}/${floorT}t · ${contestRaw}`,
           workedT,
           floorT,
+          contestable,
+          contestCommand: `+claim/contest ${block}`,
+          contestGoCommand: `+claim/contest ${block} go`,
         });
         continue;
       }
@@ -7035,4 +7045,141 @@ export function parseSalvageDeskLines(lines: readonly string[]): ParsedSalvageDe
   desk.claims = [...claimMap.values()];
   desk.forSaleHulls = [...hullMap.values()];
   return desk;
+}
+
+// ── Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan Builder, Mind-Sealed Launch, Field Recovery & Claim Contestation ──
+
+export type SurfaceFieldRecoveryAction = "tow" | "release" | "load" | "pickup" | "scrap";
+export type SurfaceRigPosture = "" | "return" | "guard" | "hold";
+
+function normalizeRigSlot(slot: number | null | undefined): number {
+  return typeof slot === "number" && Number.isFinite(slot) && slot >= 1 ? Math.trunc(slot) : 1;
+}
+
+/** Wave OB: `+tv/<n> sound quiet[ go]` — stealth quarter-field sounding heard by nobody. */
+export function formatSurfaceQuietSoundCommand(rigSlot: number | null | undefined, confirm: boolean): string {
+  const n = normalizeRigSlot(rigSlot);
+  return confirm ? `+tv/${n} sound quiet go` : `+tv/${n} sound quiet`;
+}
+
+/** Wave OB: `+tv/quiet on|off` — mute or unmute site-wide sounding thumps from other rigs. */
+export function formatSurfaceQuietAlertsCommand(mute: boolean): string {
+  return mute ? "+tv/quiet on" : "+tv/quiet off";
+}
+
+/** Wave OB: `+tv/<n> mine [family] [cycles 1..8] [go]` — targeted multi-cycle pocket extraction. */
+export function formatSurfaceTargetedMineCommand(
+  rigSlot: number | null | undefined,
+  family: string,
+  cycles: number | null,
+  confirm: boolean,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  const parts: string[] = [`+tv/${n} mine`];
+  const fam = family.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (fam && fam !== "auto" && fam !== "all") parts.push(fam);
+  if (cycles !== null && Number.isFinite(cycles)) {
+    const clamped = Math.max(1, Math.min(8, Math.trunc(cycles)));
+    parts.push(String(clamped));
+  }
+  if (confirm) parts.push("go");
+  return parts.join(" ");
+}
+
+/** Wave OB: `+tv/<n> plan <targets> [family=<good>] [go]` — multi-pocket/block route plan. */
+export function formatSurfaceRoutePlanCommand(
+  rigSlot: number | null | undefined,
+  targets: readonly string[],
+  family: string,
+  confirm: boolean,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  const cleanTargets: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of targets) {
+    const tok = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
+    if (!tok || seen.has(tok)) continue;
+    seen.add(tok);
+    cleanTargets.push(tok);
+  }
+  if (cleanTargets.length === 0) return "";
+  const parts: string[] = [`+tv/${n} plan`, cleanTargets.join(",")];
+  const fam = family.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (fam && fam !== "auto" && fam !== "all") parts.push(`family=${fam}`);
+  if (confirm) parts.push("go");
+  return parts.join(" ");
+}
+
+/** Wave OB: `+tv/<n> plan show` — inspect the rig's active unattended mining plan. */
+export function formatSurfacePlanShowCommand(rigSlot: number | null | undefined): string {
+  return `+tv/${normalizeRigSlot(rigSlot)} plan show`;
+}
+
+/** Wave OB: `+tv/<n> launch [mind=<mind>] [org=<org>] [go]` — seal a filed/draft mind on launch. */
+export function formatSurfaceMindLaunchCommand(
+  rigSlot: number | null | undefined,
+  mindRef: string,
+  orgName: string,
+  confirm: boolean,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  const parts: string[] = [`+tv/${n} launch`];
+  const cleanMind = mindRef.trim().replace(/\s+/g, "");
+  if (cleanMind) parts.push(`mind=${cleanMind}`);
+  const cleanOrg = orgName.trim().replace(/\s+/g, "");
+  if (cleanOrg) parts.push(`org=${cleanOrg}`);
+  if (confirm) parts.push("go");
+  return parts.join(" ");
+}
+
+/** Wave OB: `+tv/<n> posture [return|guard|hold]` — unattended rig autonomy posture. */
+export function formatSurfacePostureCommand(
+  rigSlot: number | null | undefined,
+  posture: SurfaceRigPosture,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  return posture ? `+tv/${n} posture ${posture}` : `+tv/${n} posture`;
+}
+
+/** Wave OB: `+tv/<n>/permissions [go]` — inspect or request operational loan permissions for leased rig. */
+export function formatSurfacePermissionsCommand(
+  rigSlot: number | null | undefined,
+  confirm: boolean,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  return confirm ? `+tv/${n}/permissions go` : `+tv/${n}/permissions`;
+}
+
+/** Wave OB: `+tv/forget <site|body> [go]` — strike readings from a full body chart. */
+export function formatSurfaceForgetCommand(siteOrBody: string, confirm: boolean): string {
+  const clean = siteOrBody.trim();
+  if (!clean) return "";
+  return confirm ? `+tv/forget ${clean} go` : `+tv/forget ${clean}`;
+}
+
+/** Wave OB: `+tv/<n> tow|release|load|pickup|scrap [target] [go]` — surface field recovery operations. */
+export function formatSurfaceFieldRecoveryCommand(
+  rigSlot: number | null | undefined,
+  action: SurfaceFieldRecoveryAction,
+  targetRef: string,
+  confirm: boolean,
+): string {
+  const n = normalizeRigSlot(rigSlot);
+  const rawTarget = targetRef.trim();
+  const parts: string[] = [`+tv/${n} ${action}`];
+  if (action === "tow" && rawTarget) {
+    parts.push(/^\d+$/.test(rawTarget) ? `#${rawTarget}` : rawTarget);
+  } else if ((action === "pickup" || action === "scrap") && rawTarget) {
+    const objNum = rawTarget.replace(/^#/, "");
+    if (/^\d+$/.test(objNum)) parts.push(objNum);
+  }
+  if (confirm) parts.push("go");
+  return parts.join(" ");
+}
+
+/** Wave OB: `+claim/contest <block> [go]` — contest a site block claim on prior loud sounding evidence. */
+export function formatClaimContestCommand(block: string, confirm: boolean): string {
+  const clean = block.trim().toUpperCase().replace(/[^A-P]/g, "");
+  if (!clean || clean.length !== 1) return "";
+  return confirm ? `+claim/contest ${clean} go` : `+claim/contest ${clean}`;
 }
