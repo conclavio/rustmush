@@ -141,4 +141,29 @@ describe("CorridorStudio StorefrontEconomicsPanel", () => {
 
     expect(getByText(/1 healthy · 0 stockout · 0 insolvent/i)).toBeTruthy();
   });
+
+  it("renders unified Storefront Readiness bar and runs 1-click full port economy healer", async () => {
+    let doc: JsonValue = makePortPack();
+    const { getByTestId, rerender } = render(CorridorStudio, {
+      props: {
+        documentJson: doc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          doc = next;
+        },
+      },
+    });
+
+    const bar = getByTestId("storefront-readiness-bar");
+    expect(bar.textContent).toContain("Storefront Readiness:");
+    await fireEvent.click(getByTestId("storefront-heal-full-btn"));
+    await rerender({
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        doc = next;
+      },
+    });
+    expect(getByTestId("storefront-readiness-bar").textContent).toContain("Grade A (100%)");
+  });
 });

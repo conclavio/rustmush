@@ -221,5 +221,83 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void CorridorView_StorefrontReadinessAndFullHealer_RepairsMillsOrgsSpreadsAndSolvencyIdempotently()
+        {
+            var host = new GameObject("PortEconomyFullHealHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.Add(new StudioGoodEntry { Id = "metal_ore", ReferenceMajor = 70.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "metals", ReferenceMajor = 200.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "volatiles", ReferenceMajor = 100.0 });
+
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.broken_port"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""broken_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Broken Freeport"",
+                                ""area"": ""neighborhood.broken"",
+                                ""orgs"": [{ ""id"": ""thin_smelter"", ""name"": ""Thin Smelter"", ""capital_major"": 5000, ""faction"": ""freeport"" }],
+                                ""vendors"": [
+                                    {
+                                        ""org"": ""thin_smelter"",
+                                        ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }],
+                                        ""asks"": [
+                                            { ""good"": ""metals"", ""price_major"": 100 },
+                                            { ""good"": ""volatiles"", ""price_major"": 0 }
+                                        ],
+                                        ""bids"": [
+                                            { ""good"": ""metal_ore"", ""price_major"": 70, ""intake"": 1000, ""refresh"": { ""per_ic_day"": 40, ""cap"": 1000 } },
+                                            { ""good"": ""metals"", ""price_major"": 220, ""intake"": 50 }
+                                        ],
+                                        ""mill"": [
+                                            { ""kind"": ""smelt"", ""ore"": ""metal_ore"", ""into"": ""metals"", ""ratio"": { ""ore"": 5, ""product"": 2 }, ""per_ic_day_t"": 40 },
+                                            { ""kind"": ""smelt"", ""ore"": ""metals"", ""into"": ""metals"", ""ratio"": { ""ore"": 0, ""product"": 1 }, ""per_ic_day_t"": 0 }
+                                        ]
+                                    },
+                                    {
+                                        ""org"": ""orphan_chandler"",
+                                        ""stock"": [{ ""good"": ""volatiles"", ""qty"": 500 }],
+                                        ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 100 }],
+                                        ""bids"": []
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                view.SetSolvencyStressParams(30, 100);
+                view.Refresh(doc, "broken_port", cat);
+                Assert.IsNotNull(view.LastStorefrontReadiness);
+                Assert.AreEqual(6, view.LastStorefrontReadiness.TotalErrors);
+                Assert.AreEqual(4, view.LastStorefrontReadiness.TotalWarnings);
+                Assert.AreEqual("F", view.LastStorefrontReadiness.Grade);
+
+                var res = view.TriggerHealPortStorefrontFull();
+                Assert.IsTrue(res.Changed);
+                Assert.AreEqual(1, res.SynthesizedOrgsCount);
+                Assert.AreEqual(4, res.RepairedMillsCount);
+                Assert.AreEqual(2, res.RepairedQuotesAndStockCount);
+                Assert.AreEqual(100, res.AfterScore);
+                Assert.AreEqual("A", res.AfterGrade);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "broken_port", cat);
+                Assert.IsTrue(view.LastStorefrontReadiness.ReadyForRelease);
+                Assert.AreEqual(0, view.LastStorefrontReadiness.AutoFixableCount);
+                Assert.IsFalse(TacSimStorefrontEconomicsModel.HealPortStorefrontFull(committed, "broken_port", cat.Goods, 30, 100).Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

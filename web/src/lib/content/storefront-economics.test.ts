@@ -1,6 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { GoodCatalogEntry } from "./store";
 import {
   analyzePortStorefrontEconomics,
+  analyzePortStorefrontReadiness,
+  healPortStorefrontFull,
   repairPortInvertedSpreads,
   repairPortStorefrontIssues,
   simulatePortSolvencyStress,
@@ -224,5 +229,98 @@ describe("storefront-economics", () => {
     expect(res.totalCapitalInjectedCr).toBe(168000);
     expect(res.restockBidsAdded).toBe(2);
     expect(after.vendors[0]?.projectedEndingCapitalCr).toBe(28000);
+  });
+
+  it("scores broken & empty ports and runs 5-stage full port economy healer idempotently", () => {
+    const goods: Array<Pick<GoodCatalogEntry, "id" | "reference_major">> = [
+      { id: "metal_ore", reference_major: 70 },
+      { id: "metals", reference_major: 200 },
+      { id: "volatiles", reference_major: 100 },
+    ];
+    const brokenPort: Record<string, unknown> = {
+      venue: "Broken Freeport",
+      area: "neighborhood.broken",
+      orgs: [{ id: "thin_smelter", name: "Thin Smelter", capital_major: 5000, faction: "freeport" }],
+      vendors: [
+        {
+          org: "thin_smelter",
+          stock: [{ good: "metals", qty: 200 }],
+          asks: [
+            { good: "metals", price_major: 100 },
+            { good: "volatiles", price_major: 0 },
+          ],
+          bids: [
+            { good: "metal_ore", price_major: 70, intake: 1000, refresh: { per_ic_day: 40, cap: 1000 } },
+            { good: "metals", price_major: 220, intake: 50 },
+          ],
+          mill: [
+            { kind: "smelt", ore: "metal_ore", into: "metals", ratio: { ore: 5, product: 2 }, per_ic_day_t: 40 },
+            { kind: "smelt", ore: "metals", into: "metals", ratio: { ore: 0, product: 1 }, per_ic_day_t: 0 },
+          ],
+        },
+        {
+          org: "orphan_chandler",
+          stock: [{ good: "volatiles", qty: 500 }],
+          asks: [{ good: "volatiles", price_major: 100 }],
+          bids: [],
+        },
+      ],
+    };
+
+    const before = analyzePortStorefrontReadiness(brokenPort, goods, 30, 100);
+    expect(before.totalErrors).toBe(6);
+    expect(before.totalWarnings).toBe(4);
+    expect(before.autoFixableCount).toBe(10);
+    expect(before.readinessScore).toBe(0);
+    expect(before.grade).toBe("F");
+
+    const healed = healPortStorefrontFull(brokenPort, goods, "broken_port", 30, 100);
+    expect(healed.changed).toBe(true);
+    expect(healed.synthesizedOrgsCount).toBe(1);
+    expect(healed.repairedMillsCount).toBe(4);
+    expect(healed.repairedQuotesAndStockCount).toBe(2);
+    expect(healed.afterScore).toBe(100);
+    expect(healed.afterGrade).toBe("A");
+    expect(healed.afterReadiness.readyForRelease).toBe(true);
+    expect(healed.afterReadiness.autoFixableCount).toBe(0);
+    expect(healPortStorefrontFull(healed.nextDef, goods, "broken_port", 30, 100).changed).toBe(false);
+
+    // Empty port bootstrap
+    const emptyPort: Record<string, unknown> = {
+      venue: "New Outpost",
+      area: "neighborhood.outpost",
+      orgs: [],
+      vendors: [],
+    };
+    const emptyBefore = analyzePortStorefrontReadiness(emptyPort, goods, 30, 50);
+    expect(emptyBefore.totalErrors).toBe(1);
+    expect(emptyBefore.grade).toBe("B");
+    expect(emptyBefore.readyForRelease).toBe(false);
+    const emptyHeal = healPortStorefrontFull(emptyPort, goods, "new_outpost", 30, 50);
+    expect(emptyHeal.changed).toBe(true);
+    expect(emptyHeal.bootstrappedVendor).toBe(true);
+    expect(emptyHeal.afterScore).toBe(100);
+    expect(emptyHeal.afterGrade).toBe("A");
+    expect(healPortStorefrontFull(emptyHeal.nextDef, goods, "new_outpost", 30, 50).changed).toBe(false);
+  });
+
+  it("heals all major trade ports in shipped lane/ceres_phobos.json to Grade A idempotently", () => {
+    const repoRoot = path.resolve(__dirname, "../../../..");
+    const goodsRaw = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "crates/tacsim/content/market/goods.json"), "utf8"),
+    ) as { goods: GoodCatalogEntry[] };
+    const laneRaw = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "crates/tacsim/content/lane/ceres_phobos.json"), "utf8"),
+    ) as { entries: Record<string, { kind: string; def: Record<string, unknown> }> };
+
+    for (const portId of ["ceres_port", "stickney_port", "luna_port", "deimos_port", "isidis_port", "titan_port"]) {
+      const def = laneRaw.entries[portId]?.def;
+      expect(def).toBeDefined();
+      const healed = healPortStorefrontFull(def!, goodsRaw.goods, portId, 30, 50);
+      expect(healed.afterScore).toBe(100);
+      expect(healed.afterGrade).toBe("A");
+      expect(healed.afterReadiness.readyForRelease).toBe(true);
+      expect(healPortStorefrontFull(healed.nextDef, goodsRaw.goods, portId, 30, 50).changed).toBe(false);
+    }
   });
 });

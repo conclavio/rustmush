@@ -7257,6 +7257,119 @@ namespace TacSim.Tests
                 Assert.AreEqual(rcrCaExp.Bool("readyForReleaseAfter", false), rcrCH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(rcrCaExp.Bool("secondRunChanged", true), TacSimRelayConductModel.HealSuite(rcrCH.Doc, "proving_conduct", rcrCatalog).Changed);
             }
+
+            // Unified Storefront Economics & Solvency Readiness Scorecard & 5-Stage Healer (engine #98)
+            {
+                var sfrSec = fx["storefrontEconomicsReadinessAndHealer"];
+                var sfrGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "metal_ore", ReferenceMajor = 70.0 },
+                    new StudioGoodEntry { Id = "metals", ReferenceMajor = 200.0 },
+                    new StudioGoodEntry { Id = "volatiles", ReferenceMajor = 100.0 },
+                };
+                var sfrBrokenPort = JsonNode.Parse(@"{
+                    ""venue"": ""Broken Freeport"",
+                    ""area"": ""neighborhood.broken"",
+                    ""orgs"": [{ ""id"": ""thin_smelter"", ""name"": ""Thin Smelter"", ""capital_major"": 5000, ""faction"": ""freeport"" }],
+                    ""vendors"": [
+                        {
+                            ""org"": ""thin_smelter"",
+                            ""stock"": [{ ""good"": ""metals"", ""qty"": 200 }],
+                            ""asks"": [
+                                { ""good"": ""metals"", ""price_major"": 100 },
+                                { ""good"": ""volatiles"", ""price_major"": 0 }
+                            ],
+                            ""bids"": [
+                                { ""good"": ""metal_ore"", ""price_major"": 70, ""intake"": 1000, ""refresh"": { ""per_ic_day"": 40, ""cap"": 1000 } },
+                                { ""good"": ""metals"", ""price_major"": 220, ""intake"": 50 }
+                            ],
+                            ""mill"": [
+                                { ""kind"": ""smelt"", ""ore"": ""metal_ore"", ""into"": ""metals"", ""ratio"": { ""ore"": 5, ""product"": 2 }, ""per_ic_day_t"": 40 },
+                                { ""kind"": ""smelt"", ""ore"": ""metals"", ""into"": ""metals"", ""ratio"": { ""ore"": 0, ""product"": 1 }, ""per_ic_day_t"": 0 }
+                            ]
+                        },
+                        {
+                            ""org"": ""orphan_chandler"",
+                            ""stock"": [{ ""good"": ""volatiles"", ""qty"": 500 }],
+                            ""asks"": [{ ""good"": ""volatiles"", ""price_major"": 100 }],
+                            ""bids"": []
+                        }
+                    ]
+                }");
+
+                var sfrBExp = sfrSec["brokenBefore"];
+                var sfrB = TacSimStorefrontEconomicsModel.AnalyzePortReadiness(sfrBrokenPort, sfrGoods, 30, 100);
+                Assert.AreEqual(sfrBExp.Int("vendorCount", -1), sfrB.VendorCount);
+                Assert.AreEqual(sfrBExp.Int("orphanOrgCount", -1), sfrB.OrphanOrgCount);
+                Assert.AreEqual(sfrBExp.Int("arbitrageLoopCount", -1), sfrB.ArbitrageLoopCount);
+                Assert.AreEqual(sfrBExp.Int("unpricedQuoteCount", -1), sfrB.UnpricedQuoteCount);
+                Assert.AreEqual(sfrBExp.Int("unstockedAskCount", -1), sfrB.UnstockedAskCount);
+                Assert.AreEqual(sfrBExp.Int("invalidMillCount", -1), sfrB.InvalidMillCount);
+                Assert.AreEqual(sfrBExp.Int("unprofitableMillCount", -1), sfrB.UnprofitableMillCount);
+                Assert.AreEqual(sfrBExp.Int("insolventVendorCount", -1), sfrB.InsolventVendorCount);
+                Assert.AreEqual(sfrBExp.Int("stockoutVendorCount", -1), sfrB.StockoutVendorCount);
+                Assert.AreEqual(sfrBExp.Int("totalErrors", -1), sfrB.TotalErrors);
+                Assert.AreEqual(sfrBExp.Int("totalWarnings", -1), sfrB.TotalWarnings);
+                Assert.AreEqual(sfrBExp.Int("autoFixableCount", -1), sfrB.AutoFixableCount);
+                Assert.AreEqual(sfrBExp.Int("readinessScore", -1), sfrB.ReadinessScore);
+                Assert.AreEqual(sfrBExp.Str("grade", ""), sfrB.Grade);
+                Assert.AreEqual(sfrBExp.Bool("readyForRelease", true), sfrB.ReadyForRelease);
+
+                var sfrAExp = sfrSec["brokenAfter"];
+                var sfrH = TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrBrokenPort, sfrGoods, "broken_port", 30, 100);
+                Assert.AreEqual(sfrAExp.Bool("changed", false), sfrH.Changed);
+                Assert.AreEqual(sfrAExp.Bool("bootstrappedVendor", true), sfrH.BootstrappedVendor);
+                Assert.AreEqual(sfrAExp.Int("synthesizedOrgsCount", -1), sfrH.SynthesizedOrgsCount);
+                Assert.AreEqual(sfrAExp.Int("repairedMillsCount", -1), sfrH.RepairedMillsCount);
+                Assert.AreEqual(sfrAExp.Int("repairedQuotesAndStockCount", -1), sfrH.RepairedQuotesAndStockCount);
+                Assert.AreEqual(sfrAExp.Int("stabilizedVendorsCount", -1), sfrH.StabilizedVendorsCount);
+                Assert.AreEqual(sfrAExp.Int("restockBidsCount", -1), sfrH.RestockBidsCount);
+                Assert.AreEqual(sfrAExp.Int("capitalTopUpsCount", -1), sfrH.CapitalTopUpsCount);
+                Assert.AreEqual(sfrAExp.Long("totalCapitalInjectedCr", -1L), sfrH.TotalCapitalInjectedCr);
+                Assert.AreEqual(sfrAExp.Int("totalActions", -1), sfrH.TotalActions);
+                Assert.AreEqual(sfrAExp.Int("vendorCountAfter", -1), sfrH.AfterReadiness.VendorCount);
+                Assert.AreEqual(sfrAExp.Int("arbitrageLoopCountAfter", -1), sfrH.AfterReadiness.ArbitrageLoopCount);
+                Assert.AreEqual(sfrAExp.Int("unpricedQuoteCountAfter", -1), sfrH.AfterReadiness.UnpricedQuoteCount);
+                Assert.AreEqual(sfrAExp.Int("unstockedAskCountAfter", -1), sfrH.AfterReadiness.UnstockedAskCount);
+                Assert.AreEqual(sfrAExp.Int("invalidMillCountAfter", -1), sfrH.AfterReadiness.InvalidMillCount);
+                Assert.AreEqual(sfrAExp.Int("unprofitableMillCountAfter", -1), sfrH.AfterReadiness.UnprofitableMillCount);
+                Assert.AreEqual(sfrAExp.Int("insolventVendorCountAfter", -1), sfrH.AfterReadiness.InsolventVendorCount);
+                Assert.AreEqual(sfrAExp.Int("stockoutVendorCountAfter", -1), sfrH.AfterReadiness.StockoutVendorCount);
+                Assert.AreEqual(sfrAExp.Int("totalErrorsAfter", -1), sfrH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(sfrAExp.Int("totalWarningsAfter", -1), sfrH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(sfrAExp.Int("autoFixableCountAfter", -1), sfrH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(sfrAExp.Int("readinessScoreAfter", -1), sfrH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(sfrAExp.Str("gradeAfter", ""), sfrH.AfterReadiness.Grade);
+                Assert.AreEqual(sfrAExp.Bool("readyForReleaseAfter", false), sfrH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(sfrAExp.Bool("secondRunChanged", true), TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrH.NextDef, sfrGoods, "broken_port", 30, 100).Changed);
+
+                var sfrEmptyPort = JsonNode.Parse(@"{
+                    ""venue"": ""New Outpost"",
+                    ""area"": ""neighborhood.outpost"",
+                    ""orgs"": [],
+                    ""vendors"": []
+                }");
+                var sfrEbExp = sfrSec["emptyBefore"];
+                var sfrEB = TacSimStorefrontEconomicsModel.AnalyzePortReadiness(sfrEmptyPort, sfrGoods, 30, 50);
+                Assert.AreEqual(sfrEbExp.Int("vendorCount", -1), sfrEB.VendorCount);
+                Assert.AreEqual(sfrEbExp.Int("totalErrors", -1), sfrEB.TotalErrors);
+                Assert.AreEqual(sfrEbExp.Int("totalWarnings", -1), sfrEB.TotalWarnings);
+                Assert.AreEqual(sfrEbExp.Int("autoFixableCount", -1), sfrEB.AutoFixableCount);
+                Assert.AreEqual(sfrEbExp.Int("readinessScore", -1), sfrEB.ReadinessScore);
+                Assert.AreEqual(sfrEbExp.Str("grade", ""), sfrEB.Grade);
+                Assert.AreEqual(sfrEbExp.Bool("readyForRelease", true), sfrEB.ReadyForRelease);
+
+                var sfrEaExp = sfrSec["emptyAfter"];
+                var sfrEH = TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrEmptyPort, sfrGoods, "new_outpost", 30, 50);
+                Assert.AreEqual(sfrEaExp.Bool("changed", false), sfrEH.Changed);
+                Assert.AreEqual(sfrEaExp.Bool("bootstrappedVendor", false), sfrEH.BootstrappedVendor);
+                Assert.AreEqual(sfrEaExp.Int("totalActions", -1), sfrEH.TotalActions);
+                Assert.AreEqual(sfrEaExp.Int("vendorCountAfter", -1), sfrEH.AfterReadiness.VendorCount);
+                Assert.AreEqual(sfrEaExp.Int("readinessScoreAfter", -1), sfrEH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(sfrEaExp.Str("gradeAfter", ""), sfrEH.AfterReadiness.Grade);
+                Assert.AreEqual(sfrEaExp.Bool("readyForReleaseAfter", false), sfrEH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(sfrEaExp.Bool("secondRunChanged", true), TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrEH.NextDef, sfrGoods, "new_outpost", 30, 50).Changed);
+            }
         }
     }
 }

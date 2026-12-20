@@ -4023,5 +4023,70 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "storefrontEconomicsReadinessAndHealer": {
+    "brokenBefore": {
+      "vendorCount": 2,
+      "orphanOrgCount": 1,
+      "arbitrageLoopCount": 1,
+      "unpricedQuoteCount": 1,
+      "unstockedAskCount": 1,
+      "invalidMillCount": 2,
+      "unprofitableMillCount": 1,
+      "insolventVendorCount": 1,
+      "stockoutVendorCount": 1,
+      "totalErrors": 6,
+      "totalWarnings": 4,
+      "autoFixableCount": 10,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "brokenAfter": {
+      "changed": true,
+      "bootstrappedVendor": false,
+      "synthesizedOrgsCount": 1,
+      "repairedMillsCount": 4,
+      "repairedQuotesAndStockCount": 2,
+      "stabilizedVendorsCount": 2,
+      "restockBidsCount": 2,
+      "capitalTopUpsCount": 1,
+      "totalCapitalInjectedCr": 12000,
+      "totalActions": 10,
+      "vendorCountAfter": 2,
+      "arbitrageLoopCountAfter": 0,
+      "unpricedQuoteCountAfter": 0,
+      "unstockedAskCountAfter": 0,
+      "invalidMillCountAfter": 0,
+      "unprofitableMillCountAfter": 0,
+      "insolventVendorCountAfter": 0,
+      "stockoutVendorCountAfter": 0,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "emptyBefore": {
+      "vendorCount": 0,
+      "totalErrors": 1,
+      "totalWarnings": 0,
+      "autoFixableCount": 1,
+      "readinessScore": 85,
+      "grade": "B",
+      "readyForRelease": false
+    },
+    "emptyAfter": {
+      "changed": true,
+      "bootstrappedVendor": true,
+      "totalActions": 1,
+      "vendorCountAfter": 1,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }
