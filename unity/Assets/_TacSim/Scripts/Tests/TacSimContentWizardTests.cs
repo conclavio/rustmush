@@ -199,6 +199,11 @@ namespace TacSim.Tests
             Assert.AreEqual("tacsim.quests.freeport_dispatch", modal.SelectedDocumentId);
             Assert.AreEqual(9, modal.Workspace.Count);
 
+            modal.CreateNewArenaFromWizard("dust_basin", "Dust Basin", "twin_ridge_assault");
+            Assert.AreEqual(ContentStudioTab.Components, modal.ActiveTab);
+            Assert.AreEqual("tacsim.pack.dust_basin", modal.SelectedDocumentId);
+            Assert.AreEqual(10, modal.Workspace.Count);
+
             UnityEngine.Object.DestroyImmediate(go);
         }
 
@@ -308,6 +313,34 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, camp.CampaignReadinessScore);
                 Assert.AreEqual("A", camp.CampaignReadinessGrade);
                 Assert.IsFalse(camp.NeedsHealing);
+            }
+        }
+
+        [Test]
+        public void ArenaWizard_GeneratesSymmetricGradeATacticalArenasAcrossAllArchetypes()
+        {
+            string[] archetypes = { "crossroads_skirmish", "twin_ridge_assault", "proving_duel_ground" };
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewArenaDraft("map_" + arch, "Map " + arch, arch);
+                Assert.AreEqual("tacsim.pack.map_" + arch, draft.Primary.Id);
+                Assert.AreEqual("arenas/map_" + arch + ".json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Components, draft.Primary.Tab);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+
+                var ready = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(draft.Primary.Doc);
+                Assert.IsTrue(ready.ReadyForRelease);
+                Assert.AreEqual("A", ready.Grade);
+                Assert.AreEqual(100, ready.ReadinessScore);
+                Assert.AreEqual(100, ready.RouteHealthScore);
+                Assert.AreEqual(100, ready.MatchFairnessScore);
+                Assert.AreEqual(0, ready.TotalErrors);
+                Assert.AreEqual(0, ready.TotalWarnings);
             }
         }
     }

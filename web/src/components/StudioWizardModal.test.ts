@@ -292,4 +292,28 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.id).toBe("tacsim.quests.freeport_dispatch");
     expect(res.summary).toContain("3 quests");
   });
+
+  it("switches to New Tactical Arena domain, displays Grade A 100% pre-stage preview, and stages arena pack (PR 243)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Tactical Arena" }));
+    expect(screen.getByLabelText("Arena Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Arena Archetype"), {
+      target: { value: "twin_ridge_assault" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("components");
+    expect(res.primary.repoPath).toBe("arenas/dust_basin.json");
+    expect(res.primary.id).toBe("tacsim.pack.dust_basin");
+    expect(res.summary).toContain("6v6");
+  });
 });

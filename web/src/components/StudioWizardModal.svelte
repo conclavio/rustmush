@@ -4,6 +4,7 @@
   // directly into the Workspace.
   import { onMount } from "svelte";
   import {
+    buildNewArenaDraft,
     buildNewComponentDraft,
     buildNewCorridorDraft,
     buildNewLookDraft,
@@ -12,6 +13,7 @@
     buildNewUnitDraft,
     previewWizardDraftQuality,
     sanitizeSlug,
+    type ArenaArchetype,
     type ComponentArchetype,
     type CorridorArchetype,
     type QuestPackArchetype,
@@ -37,7 +39,8 @@
     | "component"
     | "storefront"
     | "corridor"
-    | "quest";
+    | "quest"
+    | "arena";
 
   interface GoodDraftRow {
     id: number;
@@ -105,6 +108,11 @@
   let questGiverNpc = $state<string>("npc.petrossian");
   let questGiverNpcPack = $state<string>("neighborhood.ceres_freeport");
   let questDestination = $state<string>("ceres");
+
+  // Tactical Arena fields
+  let arenaArchetype = $state<ArenaArchetype>("crossroads_skirmish");
+  let arenaUnitId = $state<string>("tacsim.unit.line_tank");
+  let arenaHoldSeconds = $state<number>(120);
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -223,7 +231,9 @@
                 ? "vesta_ceres_spur"
                 : domain === "quest"
                   ? "freeport_dispatch"
-                  : "custom_component",
+                  : domain === "arena"
+                    ? "dust_basin"
+                    : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -288,6 +298,15 @@
           id: `tacsim.quests.${clean}`,
           repoPath: `quests/${clean}.json`,
           exists: isExisting(`tacsim.quests.${clean}`, `quests/${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "arena") {
+      return [
+        {
+          id: `tacsim.pack.${clean}`,
+          repoPath: `arenas/${clean}.json`,
+          exists: isExisting(`tacsim.pack.${clean}`, `arenas/${clean}.json`),
         },
       ];
     }
@@ -369,6 +388,14 @@
           giverNpc: questGiverNpc,
           giverNpcPack: questGiverNpcPack,
           destination: questDestination,
+        });
+      } else if (domain === "arena") {
+        result = buildNewArenaDraft({
+          slug,
+          label: title,
+          archetype: arenaArchetype,
+          unitId: arenaUnitId,
+          holdSeconds: arenaHoldSeconds,
         });
       } else {
         result = buildNewComponentDraft({
@@ -489,6 +516,12 @@
       questGiverNpc = questGiver?.entry_id ?? "npc.petrossian";
       questGiverNpcPack = questGiver?.room_pack || questStationPackId;
       questDestination = "ceres";
+    } else if (next === "arena") {
+      slug = "dust_basin";
+      title = "Dust Basin";
+      arenaArchetype = "crossroads_skirmish";
+      arenaUnitId = "tacsim.unit.line_tank";
+      arenaHoldSeconds = 120;
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -576,6 +609,16 @@
           destination: questDestination,
         }),
       );
+    } else if (domain === "arena") {
+      onGenerate(
+        buildNewArenaDraft({
+          slug,
+          label: title,
+          archetype: arenaArchetype,
+          unitId: arenaUnitId,
+          holdSeconds: arenaHoldSeconds,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -650,6 +693,14 @@
       onclick={() => switchDomain("quest")}
     >
       New Quest Pack
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "arena"}
+      onclick={() => switchDomain("arena")}
+    >
+      New Tactical Arena
     </button>
   </div>
 
@@ -953,6 +1004,28 @@
       <label class="field-label">
         <span>Destination Tag</span>
         <input type="text" bind:value={questDestination} />
+      </label>
+    {:else if domain === "arena"}
+      <label class="field-label">
+        <span>Arena Archetype</span>
+        <select bind:value={arenaArchetype}>
+          <option value="crossroads_skirmish">Crossroads Skirmish (256x256, 4v4)</option>
+          <option value="twin_ridge_assault">Twin Ridge Assault (256x256, 6v6)</option>
+          <option value="proving_duel_ground">Proving Duel Ground (128x128, 2v2)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Spawn Unit ID</span>
+        <input type="text" list="wiz-arena-units" bind:value={arenaUnitId} />
+      </label>
+      <datalist id="wiz-arena-units">
+        {#each unitChoices as u (u.unit_id)}
+          <option value={u.unit_id}>{u.label}</option>
+        {/each}
+      </datalist>
+      <label class="field-label">
+        <span>Hold Objective Duration (s)</span>
+        <input type="number" min="10" max="3600" step="10" bind:value={arenaHoldSeconds} />
       </label>
     {:else}
       <label class="field-label">

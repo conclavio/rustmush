@@ -41,6 +41,7 @@ export type UnitArchetype =
 export type ComponentArchetype = "weapon" | "sensor_ecm" | "space_mount" | "recipe";
 export type CorridorArchetype = "belt_trade_spur" | "outer_mining_loop" | "patrol_escort_lane";
 export type QuestPackArchetype = "station_onboarding" | "trade_delivery" | "branching_choice_arc";
+export type ArenaArchetype = "crossroads_skirmish" | "twin_ridge_assault" | "proving_duel_ground";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -1725,6 +1726,230 @@ export function buildNewQuestPackDraft(opts: {
     },
     companions: [],
     summary: `Generated ${arch} quest pack ${label} (${repoPath}, ${questCount} quests).`,
+  };
+}
+
+/**
+ * Generate a mathematically symmetric, route-connected, match-fair Tactical Arena
+ * pack (`arenas/<slug>.json`) with mirrored Red/Blue entry zones and tank spawns,
+ * connected multi-lane waypoint road graph, on-road key spots, and balanced Hold
+ * objective scoring Grade A 100% across all Arena auditors and pre-stage gates.
+ */
+export function buildNewArenaDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: ArenaArchetype;
+  unitId?: string;
+  holdSeconds?: number;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "dust_basin");
+  const label = opts.label.trim() || "Dust Basin";
+  const arch: ArenaArchetype =
+    opts.archetype === "twin_ridge_assault" || opts.archetype === "proving_duel_ground"
+      ? opts.archetype
+      : "crossroads_skirmish";
+  const unitId = opts.unitId?.trim() || "tacsim.unit.line_tank";
+  const defaultHoldS =
+    arch === "twin_ridge_assault" ? 180 : arch === "proving_duel_ground" ? 90 : 120;
+  const holdSeconds =
+    opts.holdSeconds !== undefined && Number.isFinite(opts.holdSeconds)
+      ? Math.max(10, Math.min(3600, Math.round(opts.holdSeconds)))
+      : defaultHoldS;
+
+  const packId = `tacsim.pack.${slug}`;
+  const entryId = `tacsim.arena.${slug}`;
+  const repoPath = `arenas/${slug}.json`;
+  const isCompact = arch === "proving_duel_ground";
+  const cols = isCompact ? 128 : 256;
+  const rows = isCompact ? 128 : 256;
+  const mid = cols / 2;
+  const redEdgeX = 15;
+  const blueStartX = cols - 16;
+  const radiusCells = arch === "twin_ridge_assault" ? 8 : isCompact ? 5 : 6;
+
+  const nodes: Array<{ id: string; x: number; y: number }> = isCompact
+    ? [
+        { id: "muster_red", x: 8, y: 64 },
+        { id: "west_gate", x: 36, y: 64 },
+        { id: "xroads", x: 64, y: 64 },
+        { id: "east_gate", x: 92, y: 64 },
+        { id: "muster_blue", x: 120, y: 64 },
+        { id: "north_crest", x: 64, y: 28 },
+        { id: "south_crest", x: 64, y: 100 },
+      ]
+    : [
+        { id: "muster_red", x: 8, y: 128 },
+        { id: "west_ford", x: 64, y: 128 },
+        { id: "xroads", x: 128, y: 128 },
+        { id: "east_ford", x: 192, y: 128 },
+        { id: "muster_blue", x: 248, y: 128 },
+        { id: "north_overlook", x: 128, y: 64 },
+        { id: "south_overlook", x: 128, y: 192 },
+      ];
+
+  const edges: Array<[string, string]> = isCompact
+    ? [
+        ["muster_red", "west_gate"],
+        ["west_gate", "xroads"],
+        ["xroads", "east_gate"],
+        ["east_gate", "muster_blue"],
+        ["xroads", "north_crest"],
+        ["xroads", "south_crest"],
+        ["west_gate", "north_crest"],
+        ["north_crest", "east_gate"],
+        ["west_gate", "south_crest"],
+        ["south_crest", "east_gate"],
+      ]
+    : [
+        ["muster_red", "west_ford"],
+        ["west_ford", "xroads"],
+        ["xroads", "east_ford"],
+        ["east_ford", "muster_blue"],
+        ["xroads", "north_overlook"],
+        ["xroads", "south_overlook"],
+        ["west_ford", "north_overlook"],
+        ["north_overlook", "east_ford"],
+        ["west_ford", "south_overlook"],
+        ["south_overlook", "east_ford"],
+      ];
+
+  if (arch === "twin_ridge_assault") {
+    nodes.push(
+      { id: "nw_ridge", x: 64, y: 64 },
+      { id: "ne_ridge", x: 192, y: 64 },
+      { id: "sw_ridge", x: 64, y: 192 },
+      { id: "se_ridge", x: 192, y: 192 },
+    );
+    edges.push(
+      ["west_ford", "nw_ridge"],
+      ["nw_ridge", "north_overlook"],
+      ["north_overlook", "ne_ridge"],
+      ["ne_ridge", "east_ford"],
+      ["west_ford", "sw_ridge"],
+      ["sw_ridge", "south_overlook"],
+      ["south_overlook", "se_ridge"],
+      ["se_ridge", "east_ford"],
+    );
+  }
+
+  const keySpots: Array<{ name: string; x: number; y: number }> = isCompact
+    ? [
+        { name: "West Gate", x: 36, y: 64 },
+        { name: "Central Crossroads", x: 64, y: 64 },
+        { name: "East Gate", x: 92, y: 64 },
+        { name: "North Crest", x: 64, y: 28 },
+        { name: "South Crest", x: 64, y: 100 },
+      ]
+    : [
+        { name: "West Ford", x: 64, y: 128 },
+        { name: "Central Crossroads", x: 128, y: 128 },
+        { name: "East Ford", x: 192, y: 128 },
+        { name: "North Overlook", x: 128, y: 64 },
+        { name: "South Overlook", x: 128, y: 192 },
+      ];
+
+  const redOffsets: Array<[number, number]> =
+    arch === "twin_ridge_assault"
+      ? [
+          [8, mid],
+          [8, mid - 6],
+          [8, mid + 6],
+          [6, mid - 3],
+          [6, mid + 3],
+          [4, mid],
+        ]
+      : isCompact
+        ? [
+            [8, mid - 2],
+            [8, mid + 2],
+          ]
+        : [
+            [8, mid],
+            [8, mid - 4],
+            [8, mid + 4],
+            [6, mid],
+          ];
+
+  const tanks: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < redOffsets.length; i++) {
+    const [rx, ry] = redOffsets[i]!;
+    tanks.push({
+      id: `red_${i + 1}`,
+      name: `Red Tank ${i + 1}`,
+      team: "red",
+      x: rx,
+      y: ry,
+      heading_mdeg: 90000,
+      unit: unitId,
+    });
+  }
+  for (let i = 0; i < redOffsets.length; i++) {
+    const [rx, ry] = redOffsets[i]!;
+    tanks.push({
+      id: `blue_${i + 1}`,
+      name: `Blue Tank ${i + 1}`,
+      team: "blue",
+      x: cols - rx,
+      y: ry,
+      heading_mdeg: 270000,
+      unit: unitId,
+    });
+  }
+
+  const doc: JsonValue = {
+    manifest: {
+      id: packId,
+      version: 1,
+      kind: "campaign_seed",
+      digest: "0".repeat(64),
+      requires: [],
+    },
+    entries: {
+      [entryId]: {
+        kind: "arena",
+        def: {
+          label,
+          pack: `tacsim.${slug}`,
+          region: `region.${slug}`,
+          tiles: ["field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1"],
+          origin_m: [20000, 20000],
+          cols,
+          rows,
+          cell_cm: 1000,
+          entry_zones: [
+            { team: "red", x0: 0, y0: 0, x1: redEdgeX, y1: rows - 1 },
+            { team: "blue", x0: blueStartX, y0: 0, x1: cols - 1, y1: rows - 1 },
+          ],
+          key_spots: keySpots,
+          waypoints: {
+            nodes,
+            edges,
+          },
+          modes: [
+            {
+              mode: "hold",
+              spot: "Central Crossroads",
+              radius_cells: radiusCells,
+              hold_ms: holdSeconds * 1000,
+            },
+          ],
+          tanks,
+          note: `Created via Content Studio Arena Wizard (${arch}, ${cols}x${rows}, ${redOffsets.length}v${redOffsets.length}).`,
+        } as JsonValue,
+      },
+    },
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath,
+      tab: "components",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${arch} tactical arena ${label} (${repoPath}, ${cols}x${rows}, ${redOffsets.length}v${redOffsets.length}).`,
   };
 }
 
