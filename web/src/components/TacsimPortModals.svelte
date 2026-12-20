@@ -442,6 +442,8 @@
     buildUnderwritingConductQualificationRulesAdvisor,
     buildRelayCommerceReservationRulesAdvisor,
     buildRelayFoundryBlanksRulesAdvisor,
+    buildFieldCarrierAdmissionRulesAdvisor,
+    buildFieldCrewCustodyExtractionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3680,6 +3682,12 @@
   );
   const liveRelayFoundryBlanksRules = $derived(
     buildRelayFoundryBlanksRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldCarrierAdmissionRules = $derived(
+    buildFieldCarrierAdmissionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldCrewCustodyExtractionRules = $derived(
+    buildFieldCrewCustodyExtractionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19495,6 +19503,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayFoundryBlanksRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Carrier Pad Admission, Cell Unstack &amp; Live Lift Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldCarrierAdmissionRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldCarrierAdmissionRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldCarrierAdmissionRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field carrier pad admission eight cell spread four cell unstack live leave behind lift mind hold and fog safe refusal rules">
+                  <div class="order-card-head">
+                    <strong>Field Carrier Admission &amp; Lift</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldCarrierAdmissionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldCarrierAdmissionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Crew Condition, Custody Gate, Extraction &amp; Port Treatment</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldCrewCustodyExtractionRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldCrewCustodyExtractionRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldCrewCustodyExtractionRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field crew condition three control sections six locations stickney fallback non friend capture and port medical treatment reset rules">
+                  <div class="order-card-head">
+                    <strong>Crew Custody, Extraction &amp; Treatment</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldCrewCustodyExtractionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldCrewCustodyExtractionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -44364,3 +44364,127 @@ export function buildRelayFoundryBlanksRulesAdvisor(
     checkRelayFleetCommand: "+relayfleet",
   };
 }
+
+export interface FieldCarrierAdmissionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldCarrierAdmissionRulesPlan {
+  padSpreadRadiusCells: number;
+  admissionUnstackRadiusCells: number;
+  queuedDepartureBlockedRequiresLiveLeaveConfirm: boolean;
+  carrierMindAlwaysHoldsAndNeverLifts: boolean;
+  departureRefusalPreservesFogOfWar: boolean;
+  rules: FieldCarrierAdmissionRuleRow[];
+  status: "field_carrier_admission_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildFieldCarrierAdmissionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldCarrierAdmissionRulesPlan {
+  const rules: FieldCarrierAdmissionRuleRow[] = [
+    {
+      id: "carrier_pad_spread_and_ramp_unit_unstack_at_admission",
+      label: "Carrier Pad Spread (8 Cells) & Co-Located Rig Unstack (4 Cells) at Admission",
+      valueText: "PAD_SPREAD_CELLS = 8 · UNSTACK_CELLS = 4 · Chebyshev nearest ring · shootable from pulse 1",
+      detail: "Program carriers settled on a promoted site pad enter the field shootable from pulse 1 (spreading within 8 Chebyshev cells of the pad center), while rigs sharing a ramp cell part automatically onto free passable cells within 4 cells before check-out.",
+    },
+    {
+      id: "queued_departure_refused_live_leave_behind_and_fog_of_war",
+      label: "Queued Departure Blocked Mid-Field — Live Leave-Behind Naming Own Units Only",
+      valueText: "Queued sailing blocked · live lift requires leave= naming own/party rigs · zero enemy leak",
+      detail: "A queued departure never takes a carrier out of an active field; mid-field lift requires a live lift confirmation naming every unit left behind, and refusal text lists only the carrier's own or party rigs to preserve fog of war.",
+    },
+    {
+      id: "carrier_mind_always_holds_mid_field_launches_and_half_tonnage_tow",
+      label: "Carrier Mind Holds on Pad, Mid-Field Launches Join at Ramp & Half-Tonnage Tow Floor",
+      valueText: "Carrier flown on Hold (answers fire only, never lifts) · rejected ramp joins retry next tick",
+      detail: "A carrier in a field is always flown on Hold (answering only attackers and never self-lifting), mid-field bay launches join at the ramp with retry on kernel refusal, and towing a carrier requires a tug of at least half its tonnage.",
+    },
+  ];
+  return {
+    padSpreadRadiusCells: 8,
+    admissionUnstackRadiusCells: 4,
+    queuedDepartureBlockedRequiresLiveLeaveConfirm: true,
+    carrierMindAlwaysHoldsAndNeverLifts: true,
+    departureRefusalPreservesFogOfWar: true,
+    rules,
+    status: "field_carrier_admission_rules_ready",
+    statusLabel: "8-Cell Pad Spread · 4-Cell Unstack · Live Leave= Lift Only · Mind Holds · Fog-Safe Refusal",
+    advisoryNote:
+      "Carriers on promoted pads admit as shootable field units within 8 pad cells (unstacking co-located rigs within 4 cells), hold position on mind control without self-lifting, reject queued departures in favor of live leave-behind lifts, and reveal only own/party units in refusals.",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface FieldCrewCustodyExtractionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldCrewCustodyExtractionRulesPlan {
+  controlSectionsCount: number;
+  locationVariantsCount: number;
+  fallbackExtractionPort: string;
+  leavingPortResetsTreatmentClockInFull: boolean;
+  nonFriendLoadCapturesPcReturnsHiredNpcToPool: boolean;
+  rules: FieldCrewCustodyExtractionRuleRow[];
+  status: "field_crew_custody_extraction_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildFieldCrewCustodyExtractionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldCrewCustodyExtractionRulesPlan {
+  const rules: FieldCrewCustodyExtractionRuleRow[] = [
+    {
+      id: "control_section_crew_condition_and_six_location_states",
+      label: "3 Control Sections (Head/Cockpit/Bridge) & 6 Authoritative Crew Location States",
+      valueText: "Fit / Injured / Incapacitated · 6 locations (Unit, Carrier, Stranded, Port, Captured, Processing)",
+      detail: "Damaging or destroying a rig's head, cockpit, or bridge injures or immediately incapacitates an aboard pilot (handing control to the mind on the kill pulse), while check-ins keep the worse condition and remote console operators stay Fit.",
+    },
+    {
+      id: "voluntary_extraction_stickney_fallback_and_non_friend_capture",
+      label: "Voluntary Extraction to Last Port (Stickney Fallback) & Non-Friend Load Capture",
+      valueText: "No forced timeout · fallback port stickney · non-friend load captures PCs, returns NPCs to hire hall",
+      detail: "Stranded or incapacitated pilots request extraction voluntarily to their last IC port (fallback stickney, paused by W-clock freeze and deferred for Friend recovery flights), whereas non-friend casualty loading holds PCs captive aboard the salvor's carrier and returns hired NPCs directly to their hire pool room.",
+    },
+    {
+      id: "free_port_medical_treatment_and_early_departure_clock_reset",
+      label: "Free Port Treatment Accelerated by Medical Beds — Leaving Port Resets Full Clock",
+      valueText: "Zero skill/cost · faster with open port medical bed · stepping off-port resets treatment in full",
+      detail: "Injured or incapacitated characters recover at any IC port at zero cost and no skill check (accelerated when a port medical bed is available, upgrading mid-wait if a bed frees), but leaving port rooms before completion cancels progress and restarts the full clock at the next port.",
+    },
+  ];
+  return {
+    controlSectionsCount: 3,
+    locationVariantsCount: 6,
+    fallbackExtractionPort: "stickney",
+    leavingPortResetsTreatmentClockInFull: true,
+    nonFriendLoadCapturesPcReturnsHiredNpcToPool: true,
+    rules,
+    status: "field_crew_custody_extraction_rules_ready",
+    statusLabel: "3 Control Sections · 6 Locations · Fallback stickney · Non-Friend Capture · Leaving Resets Treatment",
+    advisoryNote:
+      "Field crew state tracks 3 control sections (head, cockpit, bridge) across 6 authoritative locations, lifts voluntary extractions to the last port (fallback stickney), captures PCs loaded by non-friends while returning hired NPCs to their pool, and runs free port medical treatment that resets in full if you leave port early.",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
