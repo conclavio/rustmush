@@ -347,6 +347,8 @@ import {
   buildFieldAdmissionAbsentRulesAdvisor,
   buildFieldDemotionVoidRulesAdvisor,
   buildFieldEjectionCaptureRulesAdvisor,
+  buildFixtureRaiderLifecycleRulesAdvisor,
+  buildDetachmentChatGateRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9262,5 +9264,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ejc.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(ejc.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(ejc.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave UB: computes fixture raider lifecycle rules and detachment roster chat gate rules", () => {
+    // 1. Fixture Raider Deployment, Carrier Lift & Withdrawal Fence
+    const rdr = buildFixtureRaiderLifecycleRulesAdvisor({});
+    expect(rdr.status).toBe("fixture_raider_lifecycle_rules_ready");
+    expect(rdr.launchSpreadCellsChebyshev).toBe(4);
+    expect(rdr.rampReachCellsChebyshev).toBe(4);
+    expect(rdr.noRespawnWhileAnyHullStands).toBe(true);
+    expect(rdr.doctrineNeverOpensFieldWithoutExplicitMark).toBe(true);
+    expect(rdr.carrierAutoLiftsOnceAllLaunchedUnitsAboardOrDown).toBe(true);
+    expect(rdr.rules).toHaveLength(3);
+    expect(rdr.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rdr.checkGroundChartCommand).toBe("+chart/ground");
+    expect(rdr.checkTvCommand).toBe("+tv");
+
+    // 2. Detachment Roster Chat Gate, Slot Membership & Captive Gag
+    const cht = buildDetachmentChatGateRulesAdvisor({});
+    expect(cht.status).toBe("detachment_chat_gate_rules_ready");
+    expect(cht.rosterChannelPrefix).toBe("dt:");
+    expect(cht.captiveGaggedOnDetachmentRadioWithoutLosingMembership).toBe(true);
+    expect(cht.slotHoldersOnlyOrganizerWithoutSlotRefused).toBe(true);
+    expect(cht.firstCallRequestsChannelSetupBeforeSending).toBe(true);
+    expect(cht.ordersAndWilcoRemainSeparateCommands).toBe(true);
+    expect(cht.rules).toHaveLength(3);
+    expect(cht.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(cht.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(cht.checkTvCommand).toBe("+tv");
   });
 });
