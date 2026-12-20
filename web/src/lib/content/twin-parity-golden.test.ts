@@ -33,7 +33,14 @@ import {
   seedMissingCharterCoverage,
 } from "./charter-contract-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
-import { resolveEngineHitDamage, simulateUnitDuel, sweepDuelAcrossRanges } from "./combat-duel-sim";
+import {
+  buildBenchmarkOpponentModel,
+  evaluateUnitAgainstBenchmarks,
+  resolveEngineHitDamage,
+  runFleetRoundRobinTournament,
+  simulateUnitDuel,
+  sweepDuelAcrossRanges,
+} from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
 import {
@@ -3725,5 +3732,62 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(ccAfter.charterReadinessScore).toBe(ccSec.afterSeed.charterReadinessScore);
     expect(ccAfter.readinessGrade).toBe(ccSec.afterSeed.readinessGrade);
     expect(auditCharterContracts(ccSeeded.doc).findings).toHaveLength(0);
+
+    // Unit Matchup Matrix & Fleet Round-Robin Tournament Simulator (Milestone Engine #60)
+    const umSec = FIXTURE.unitMatchupMatrixAndFleetTournament;
+    const umLt = buildBenchmarkOpponentModel("line_tank");
+    const umHv = buildBenchmarkOpponentModel("heavy_mk1");
+    const umSc = buildBenchmarkOpponentModel("scout_mk1");
+    const umBp = buildBenchmarkOpponentModel("biped_mk1");
+    const umDray = buildBenchmarkOpponentModel("dray");
+
+    const ltBench = evaluateUnitAgainstBenchmarks(umLt, { rangeM: 1000, targetFacet: "front" });
+    expect(ltBench.winCount).toBe(umSec.lineTankBenchmark.winCount);
+    expect(ltBench.drawCount).toBe(umSec.lineTankBenchmark.drawCount);
+    expect(ltBench.lossCount).toBe(umSec.lineTankBenchmark.lossCount);
+    expect(ltBench.winRatePct).toBe(umSec.lineTankBenchmark.winRatePct);
+    expect(ltBench.avgAttackerTtkS).toBe(umSec.lineTankBenchmark.avgAttackerTtkS);
+    expect(ltBench.fastestKillTargetId).toBe(umSec.lineTankBenchmark.fastestKillTargetId);
+    expect(ltBench.toughestMatchupTargetId).toBe(umSec.lineTankBenchmark.toughestMatchupTargetId);
+    expect(ltBench.metaVerdict).toBe(umSec.lineTankBenchmark.metaVerdict);
+    expect(ltBench.rows.find((r) => r.opponentId === "biped_mk1")?.outcome).toBe(umSec.lineTankBenchmark.bipedOutcome);
+    expect(ltBench.rows.find((r) => r.opponentId === "biped_mk1")?.ttkDeltaS).toBe(umSec.lineTankBenchmark.bipedDeltaS);
+    expect(ltBench.rows.find((r) => r.opponentId === "heavy_mk1")?.outcome).toBe(umSec.lineTankBenchmark.heavyOutcome);
+    expect(ltBench.rows.find((r) => r.opponentId === "heavy_mk1")?.ttkDeltaS).toBe(umSec.lineTankBenchmark.heavyDeltaS);
+    expect(ltBench.rows.find((r) => r.opponentId === "corvette")?.outcome).toBe(umSec.lineTankBenchmark.corvetteOutcome);
+    expect(ltBench.rows.find((r) => r.opponentId === "corvette")?.ttkDeltaS).toBe(umSec.lineTankBenchmark.corvetteDeltaS);
+
+    const hvBench = evaluateUnitAgainstBenchmarks(umHv, { rangeM: 1000, targetFacet: "front" });
+    expect(hvBench.winCount).toBe(umSec.heavyBenchmark.winCount);
+    expect(hvBench.drawCount).toBe(umSec.heavyBenchmark.drawCount);
+    expect(hvBench.lossCount).toBe(umSec.heavyBenchmark.lossCount);
+    expect(hvBench.winRatePct).toBe(umSec.heavyBenchmark.winRatePct);
+    expect(hvBench.avgAttackerTtkS).toBe(umSec.heavyBenchmark.avgAttackerTtkS);
+    expect(hvBench.fastestKillTargetId).toBe(umSec.heavyBenchmark.fastestKillTargetId);
+    expect(hvBench.toughestMatchupTargetId).toBe(umSec.heavyBenchmark.toughestMatchupTargetId);
+    expect(hvBench.metaVerdict).toBe(umSec.heavyBenchmark.metaVerdict);
+
+    const drayBench = evaluateUnitAgainstBenchmarks(umDray, { rangeM: 1000, targetFacet: "front" });
+    expect(drayBench.winCount).toBe(umSec.drayBenchmark.winCount);
+    expect(drayBench.drawCount).toBe(umSec.drayBenchmark.drawCount);
+    expect(drayBench.lossCount).toBe(umSec.drayBenchmark.lossCount);
+    expect(drayBench.winRatePct).toBe(umSec.drayBenchmark.winRatePct);
+    expect(drayBench.avgAttackerTtkS).toBeNull();
+    expect(drayBench.fastestKillTargetId).toBe(umSec.drayBenchmark.fastestKillTargetId);
+    expect(drayBench.toughestMatchupTargetId).toBe(umSec.drayBenchmark.toughestMatchupTargetId);
+    expect(drayBench.metaVerdict).toBe(umSec.drayBenchmark.metaVerdict);
+
+    const rr = runFleetRoundRobinTournament([umLt, umHv, umSc, umBp], { rangeM: 1000, targetFacet: "front" });
+    expect(rr.combatantCount).toBe(umSec.groundTournament.combatantCount);
+    expect(rr.matchCount).toBe(umSec.groundTournament.matchCount);
+    expect(rr.standings.map((s) => s.unitId)).toEqual(umSec.groundTournament.orderedUnitIds);
+    expect(rr.standings.map((s) => s.winRatePct)).toEqual(umSec.groundTournament.winRates);
+    expect(rr.standings.map((s) => s.avgOutgoingTtkS)).toEqual(umSec.groundTournament.avgOutgoingTtks);
+    expect(rr.standings.map((s) => s.avgTtkDeltaS)).toEqual(umSec.groundTournament.avgTtkDeltas);
+    expect(rr.overtunedIds).toEqual(umSec.groundTournament.overtunedIds);
+    expect(rr.underpoweredIds).toEqual(umSec.groundTournament.underpoweredIds);
+    expect(rr.winRateSpreadPct).toBe(umSec.groundTournament.winRateSpreadPct);
+    expect(rr.metaBalanceScore).toBe(umSec.groundTournament.metaBalanceScore);
+    expect(rr.metaGrade).toBe(umSec.groundTournament.metaGrade);
   });
 });

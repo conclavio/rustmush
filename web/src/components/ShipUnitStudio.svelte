@@ -42,6 +42,7 @@
   import {
     CATALOG_DUEL_TARGET_PREFIX,
     DUEL_TARGET_PRESETS,
+    evaluateUnitAgainstBenchmarks,
     resolveCatalogDuelTarget,
     simulateSpaceTorpedoScreen,
     simulateUnitDuel,
@@ -167,6 +168,14 @@
           targetPresetId: duelTargetId,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
+        })
+      : null,
+  );
+  const benchmarkMatrix = $derived(
+    model
+      ? evaluateUnitAgainstBenchmarks(model, {
+          rangeM: duelRangeM,
+          targetFacet: duelFacet,
         })
       : null,
   );
@@ -1136,6 +1145,30 @@
                     </span>
                     <span class="muted">
                       Incoming breach: {row.bestIncomingBreachS !== null ? `${row.bestIncomingBreachS}s` : "—"} · Margin: {row.survivabilityMarginS !== null ? `${row.survivabilityMarginS >= 0 ? "+" : ""}${row.survivabilityMarginS}s` : "—"} ({row.favorable ? "Favorable" : "Disadvantaged"})
+                    </span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if benchmarkMatrix}
+              <div data-testid="unit-benchmark-matrix">
+                <h4>
+                  6-Hull Benchmark Matchup Matrix ({benchmarkMatrix.winRatePct}% Win Rate · {benchmarkMatrix.winCount}W-{benchmarkMatrix.drawCount}D-{benchmarkMatrix.lossCount}L · {benchmarkMatrix.metaVerdict})
+                </h4>
+                {#each benchmarkMatrix.rows as row (row.opponentId)}
+                  <div class="list-row">
+                    <button
+                      type="button"
+                      onclick={() => (duelTargetId = row.opponentId)}
+                    >
+                      {row.opponentLabel}
+                    </button>
+                    <span>
+                      {row.outcome.toUpperCase()} · Out {row.attackerTtkS !== null ? `${row.attackerTtkS}s` : "—"} vs In {row.opponentTtkS !== null ? `${row.opponentTtkS}s` : "—"}
+                    </span>
+                    <span class="muted">
+                      Delta: {row.ttkDeltaS !== null ? `${row.ttkDeltaS >= 0 ? "+" : ""}${row.ttkDeltaS}s` : "n/a"}
                     </span>
                   </div>
                 {/each}

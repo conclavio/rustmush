@@ -425,6 +425,12 @@ describe("ShipUnitStudio component", () => {
     expect(sweepBox.textContent).toContain("close brawler");
     expect(sweepBox.textContent).toContain("Favorable 2/5");
     expect(sweepBox.textContent).toContain("+18.3s");
+
+    const benchBox = getByTestId("unit-benchmark-matrix");
+    expect(benchBox.textContent).toContain("6-Hull Benchmark Matchup Matrix");
+    expect(benchBox.textContent).toContain("Heavy Tank Mk1");
+    expect(benchBox.textContent).toContain("Biped Walker Mk1");
+    expect(benchBox.textContent).toContain("Dray Bulk Hauler");
   });
 
   it("audits fleet class tier budget and normalizes overtuned draft to class median in one click", async () => {

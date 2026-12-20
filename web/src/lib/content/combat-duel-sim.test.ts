@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BEAM_ARMOR_MULTIPLIER,
+  buildBenchmarkOpponentModel,
+  evaluateUnitAgainstBenchmarks,
   facetArmorForUnit,
+  runFleetRoundRobinTournament,
   simulateSpaceTorpedoScreen,
   simulateUnitDuel,
   WEAPON_PRESETS,
@@ -166,5 +169,31 @@ describe("combat-duel-sim", () => {
     expect(outOfRange.weapons[0]?.inRange).toBe(false);
     expect(outOfRange.overheatTimeS).toBeNull();
     expect(outOfRange.thermalStatus).toContain("Cold");
+  });
+
+  it("evaluates 6-hull benchmark matchup matrix and runs N-way fleet round-robin tournament", () => {
+    const lt = buildBenchmarkOpponentModel("line_tank");
+    const hv = buildBenchmarkOpponentModel("heavy_mk1");
+    const sc = buildBenchmarkOpponentModel("scout_mk1");
+    const bp = buildBenchmarkOpponentModel("biped_mk1");
+    const dray = buildBenchmarkOpponentModel("dray");
+
+    const ltBench = evaluateUnitAgainstBenchmarks(lt, { rangeM: 1000, targetFacet: "front" });
+    const hvBench = evaluateUnitAgainstBenchmarks(hv, { rangeM: 1000, targetFacet: "front" });
+    const drayBench = evaluateUnitAgainstBenchmarks(dray, { rangeM: 1000, targetFacet: "front" });
+    const tourney = runFleetRoundRobinTournament([lt, hv, sc, bp], {
+      rangeM: 1000,
+      targetFacet: "front",
+    });
+
+    expect(ltBench.rows).toHaveLength(6);
+    expect(ltBench.rows.find((r) => r.opponentId === "line_tank")?.outcome).toBe("draw");
+    expect(drayBench.metaVerdict).toBe("unarmed");
+    expect(hvBench.winRatePct).toBeGreaterThanOrEqual(ltBench.winRatePct);
+    expect(tourney.matchCount).toBe(6);
+    expect(tourney.standings).toHaveLength(4);
+    expect(tourney.standings[0]?.unitId).toBe("heavy_mk1");
+    expect(ltBench.winRatePct).toBe(58);
+    expect(hvBench.metaVerdict).toBe("overtuned");
   });
 });
