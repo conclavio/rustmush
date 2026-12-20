@@ -28809,6 +28809,50 @@ namespace TacSim.UI
             plan.Rules.Add(new CoupledFieldTowRuleRow { Id = "coupled_ramp_withdrawal_casualty_first", Label = "Coupled Ramp Withdrawal Extracts Casualty Before Its Tug", ValueText = "Disabled casualty exits whenever tug can withdraw beside ramp · casualty clears before tug", Detail = "Because a coupled casualty cannot drive home under own power, ramp withdrawal permits the casualty out whenever its tug stands beside the ramp under own power, withdrawing the casualty ahead of its tug." });
             return plan;
         }
+
+        public static WorkshopScrapBuybackRulesPlan BuildWorkshopScrapBuybackRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopScrapBuybackRulesPlan
+            {
+                UsedIntactPermille = 750,
+                UsedWornPermille = 400,
+                StructuralCeilingDivisor = 5,
+                BaleExemptFromFifthCeiling = true,
+                WholeTonneBoardBuybackOnly = true,
+                Status = "workshop_scrap_buyback_rules_ready",
+                StatusLabel = "1/5 Structure Ceiling · 750‰/400‰ Used Parts · Full Bale Return · Whole-Tonne Board Sale",
+                AdvisoryNote = "Workshop hull scrapping caps structural payout at one-fifth of scrappable value, credits intact parts at 750 permille and worn parts at 400 permille minus removal, buys opened hull bales back at full reference without the fifth cap, and settles whole tonnes and part lots strictly through escrowed private desk bids on the board.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new WorkshopScrapBuybackRuleRow { Id = "fifth_structural_ceiling_and_used_part_rates", Label = "1/5 Scrappable Structure Ceiling & 750‰ Intact / 400‰ Worn Part Credit", ValueText = "Structure <= (hull - parts_new) / 5 · intact part = 750‰ · worn = 400‰ (less removal)", Detail = "Breaking a hull up pays at most one-fifth of scrappable value (reference price minus salvageable parts new) capped by structural alloy yield, plus each salvageable part at 750 permille intact or 400 permille worn minus removal fee." });
+            plan.Rules.Add(new WorkshopScrapBuybackRuleRow { Id = "bale_full_reference_and_shop_bale_remainder", Label = "Opened Bale Full-Reference Return & Sub-Tonne Shop Bale Carry", ValueText = "Hull bale paid at full references (no 1/5 cap) · <1,000 kg remainder stays in shop bale", Detail = "Opened hull bale kilograms (alloys and fittings) are credited at full catalog references without the one-fifth ceiling, while sub-tonne fractions stay in the workshop's shop bale until combined into whole tonnes." });
+            plan.Rules.Add(new WorkshopScrapBuybackRuleRow { Id = "whole_tonne_private_desk_board_buyback", Label = "Whole-Tonne Escrow Board Buy-Back via Holder Scrap Vault", ValueText = "Whole tonnes + part lots mint to scrap vault -> private operator desk bid · zero off-board payout", Detail = "Whole tonnes and stripped part lots mint into the holder's uncapped scrap vault at the workshop and sell into an escrowed private operator bid on the market board—never paid off-board—so a scrap with zero whole tonnes pays nothing." });
+            return plan;
+        }
+
+        public static WorkshopStripHotPartRulesPlan BuildWorkshopStripHotPartRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopStripHotPartRulesPlan
+            {
+                ScrapKgPerTonne = 1000,
+                ScrapGrade = 50,
+                HullMutatesOnlyAfterMintLands = true,
+                BaitAndStripBlockedUnderSale = true,
+                VacatedClaimFlagsPartHotRefusingFit = true,
+                Status = "workshop_strip_hot_part_rules_ready",
+                StatusLabel = "1,000 kg/t Grade-50 Scrap · Mint-First Safe · No Sale Strip · Vacated Claim Flags Hot",
+                AdvisoryNote = "Workshop component stripping and scrapping (1,000 kg/t grade-50 structural alloys) double-check carrier hold room and mutate the hull only after the mint lands, block bait-and-strip on hulls listed for sale, and flag parts stripped under a vacated salvage claim hot so +bay/fit refuses them.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new WorkshopStripHotPartRuleRow { Id = "mint_before_hull_mutation_and_double_hold_capacity_check", Label = "Hull Mutates Only After Mint Lands & Double Hold-Room Verification", ValueText = "1,000 kg/t structural_alloys (grade 50) · hold checked at order + mint prepare · safe on abort", Detail = "Workshop strips and scraps (yielding grade-50 structural alloys at 1,000 kg per tonne plus stripped weapon rounds) check carrier hold capacity both when ordered and at mint prepare, mutating the hull only once the mint lands so an aborted mint destroys nothing." });
+            plan.Rules.Add(new WorkshopStripHotPartRuleRow { Id = "workshop_berth_authority_and_no_bait_and_strip_under_sale", Label = "Workshop-Only Authority & No Bait-and-Strip While Listed for Sale", ValueText = "Strip = title or maintain_refit · scrap = title only · hull under sale refuses both", Detail = "Stripping surviving parts (intact, damaged, or jammed) requires title or a maintain_refit grant in the hull's workshop, scrapping requires title, and any hull currently listed under sale refuses both strip and scrap." });
+            plan.Rules.Add(new WorkshopStripHotPartRuleRow { Id = "provenance_lots_and_hot_part_refusal_on_vacated_claim", Label = "Stripped Part Provenance Lots & Hot-Part Refusal at +bay/fit", ValueText = "tacsim.part.<id> carries hull/slot/condition/claim · vacated claim flags hot -> fit refused", Detail = "Every stripped component becomes a provenance-tagged tacsim.part.<id> lot recording its parent hull, slot, condition, and salvage claim; if that claim is vacated, the part is flagged hot and +bay/fit refuses to install it." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37652,5 +37696,53 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckSalvageCommand = "+salvage";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class WorkshopScrapBuybackRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorkshopScrapBuybackRulesPlan
+    {
+        public int UsedIntactPermille = 750;
+        public int UsedWornPermille = 400;
+        public int StructuralCeilingDivisor = 5;
+        public bool BaleExemptFromFifthCeiling = true;
+        public bool WholeTonneBoardBuybackOnly = true;
+        public List<WorkshopScrapBuybackRuleRow> Rules { get; } = new List<WorkshopScrapBuybackRuleRow>();
+        public string Status = "workshop_scrap_buyback_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class WorkshopStripHotPartRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorkshopStripHotPartRulesPlan
+    {
+        public int ScrapKgPerTonne = 1000;
+        public int ScrapGrade = 50;
+        public bool HullMutatesOnlyAfterMintLands = true;
+        public bool BaitAndStripBlockedUnderSale = true;
+        public bool VacatedClaimFlagsPartHotRefusingFit = true;
+        public List<WorkshopStripHotPartRuleRow> Rules { get; } = new List<WorkshopStripHotPartRuleRow>();
+        public string Status = "workshop_strip_hot_part_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

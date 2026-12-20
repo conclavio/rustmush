@@ -331,6 +331,8 @@ import {
   buildFieldRampWithdrawalRulesAdvisor,
   buildAbsentPlayerRoeRulesAdvisor,
   buildCoupledFieldTowRulesAdvisor,
+  buildWorkshopScrapBuybackRulesAdvisor,
+  buildWorkshopStripHotPartRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9021,5 +9023,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(tow.checkTvCommand).toBe("+tv");
     expect(tow.checkSalvageCommand).toBe("+salvage");
     expect(tow.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave TT: computes workshop scrap buy-back rules and component strip hot-part fence", () => {
+    // 1. Workshop Scrap Ceiling & Board Buy-Back
+    const scr = buildWorkshopScrapBuybackRulesAdvisor({});
+    expect(scr.status).toBe("workshop_scrap_buyback_rules_ready");
+    expect(scr.usedIntactPermille).toBe(750);
+    expect(scr.usedWornPermille).toBe(400);
+    expect(scr.structuralCeilingDivisor).toBe(5);
+    expect(scr.baleExemptFromFifthCeiling).toBe(true);
+    expect(scr.wholeTonneBoardBuybackOnly).toBe(true);
+    expect(scr.rules).toHaveLength(3);
+    expect(scr.checkBayCommand).toBe("+bay ship");
+    expect(scr.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(scr.checkMarketCommand).toBe("+market");
+
+    // 2. Workshop Component Strip & Hot-Part Fence
+    const str = buildWorkshopStripHotPartRulesAdvisor({});
+    expect(str.status).toBe("workshop_strip_hot_part_rules_ready");
+    expect(str.scrapKgPerTonne).toBe(1000);
+    expect(str.scrapGrade).toBe(50);
+    expect(str.hullMutatesOnlyAfterMintLands).toBe(true);
+    expect(str.baitAndStripBlockedUnderSale).toBe(true);
+    expect(str.vacatedClaimFlagsPartHotRefusingFit).toBe(true);
+    expect(str.rules).toHaveLength(3);
+    expect(str.checkBayCommand).toBe("+bay ship");
+    expect(str.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(str.checkSalvageCommand).toBe("+salvage");
   });
 });
