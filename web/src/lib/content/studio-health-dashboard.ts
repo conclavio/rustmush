@@ -18,6 +18,7 @@ import {
   syncWorkspaceCrossPackRefs,
   type WorkspaceCrossPackAuditReport,
 } from "./staged-catalog-overlay";
+import { auditFleetRosterCoverage, buildFleetBalanceReport } from "./fleet-balance";
 
 export type HealthPillarId =
   | "stations"
@@ -1076,5 +1077,396 @@ export function executeLiveStudioOneClickFix(
     summary: applied
       ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): Grade ${beforeReport.liveGrade} ${beforeReport.liveReadinessScore}% -> Grade ${afterReport.liveGrade} ${afterReport.liveReadinessScore}%.`
       : "No automated workspace fixes needed.",
+  };
+}
+
+export type AuthoringBacklogActionKind = "open_wizard" | "inspect_pack" | "auto_heal";
+export type AuthoringBacklogWizardDomain =
+  | ""
+  | "station"
+  | "unit"
+  | "look"
+  | "component"
+  | "storefront"
+  | "corridor"
+  | "quest"
+  | "arena"
+  | "encounter";
+export type AuthoringBacklogPriority = "critical" | "high" | "medium" | "low";
+
+export interface AuthoringBacklogItem {
+  id: string;
+  priority: AuthoringBacklogPriority;
+  impactScore: number;
+  pillarId: HealthPillarId;
+  actionKind: AuthoringBacklogActionKind;
+  wizardDomain: AuthoringBacklogWizardDomain;
+  targetPackId: string;
+  targetEntityId: string;
+  estimatedMinutes: number;
+  title: string;
+  rationale: string;
+}
+
+export interface StudioAuthoringBacklogPlan {
+  totalItems: number;
+  criticalCount: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  wizardLaunchCount: number;
+  inspectPackCount: number;
+  autoHealCount: number;
+  estimatedTotalMinutes: number;
+  coverageScore: number;
+  coverageGrade: WorkspaceQualityGrade;
+  nextRecommendedActionId: string;
+  items: AuthoringBacklogItem[];
+  summary: string;
+  markdownPlan: string;
+}
+
+function backlogPriorityRank(p: AuthoringBacklogPriority): number {
+  if (p === "critical") return 0;
+  if (p === "high") return 1;
+  if (p === "medium") return 2;
+  return 3;
+}
+
+/**
+ * Synthesize live workspace Command Center blockers, Fleet Roster Coverage gaps,
+ * unbound ground-unit Looks, unstaffed ports, and missing campaign pillar packs
+ * into a prioritized, deduplicated Studio Authoring Backlog with direct Wizard
+ * and Editor action routes (PR 246 / Engine #128).
+ */
+export function buildAuthoringBacklogPlan(
+  catalog: CatalogData | null,
+  stagedFiles: readonly StagedWorkspaceFile[] = [],
+): StudioAuthoringBacklogPlan {
+  const commandCenter = buildLiveStudioCommandCenter(catalog, stagedFiles);
+  const items: AuthoringBacklogItem[] = [];
+  const seenIds = new Set<string>();
+
+  const pushItem = (item: AuthoringBacklogItem): void => {
+    if (seenIds.has(item.id)) return;
+    seenIds.add(item.id);
+    items.push(item);
+  };
+
+  // 1. 1-Click Automated Workspace Remediation
+  if (commandCenter.oneClickFixAvailable) {
+    pushItem({
+      id: "heal:workspace",
+      priority: commandCenter.blockerCount > 0 ? "critical" : "high",
+      impactScore: Math.min(100, 70 + commandCenter.autoFixableTotal * 5),
+      pillarId: "workspace",
+      actionKind: "auto_heal",
+      wizardDomain: "",
+      targetPackId: "",
+      targetEntityId: "",
+      estimatedMinutes: 1,
+      title: "Run 1-Click Workspace Healer",
+      rationale: commandCenter.oneClickFixSummary,
+    });
+  }
+
+  // 2. Top Blocker & High-Urgency Live Hotspots (capped at 6)
+  let hotspotCount = 0;
+  for (const spot of commandCenter.liveHotspots) {
+    if (spot.severityTier !== "blocker" && spot.severityTier !== "high") continue;
+    if (hotspotCount >= 6) break;
+    hotspotCount += 1;
+    pushItem({
+      id: `pack:${spot.packId}`,
+      priority: spot.severityTier === "blocker" ? "critical" : "high",
+      impactScore: Math.min(98, 45 + spot.urgencyScore),
+      pillarId: spot.pillarId,
+      actionKind: "inspect_pack",
+      wizardDomain: "",
+      targetPackId: spot.packId,
+      targetEntityId: "",
+      estimatedMinutes: spot.severityTier === "blocker" ? 8 : 5,
+      title: `Resolve ${spot.packId}`,
+      rationale: spot.topMessage,
+    });
+  }
+
+  // 3. Catalog Pillar Scaffolds & Missing Asset Coverage (when catalog is loaded)
+  if (catalog !== null) {
+    const stations = catalog.stations ?? [];
+    const ports = catalog.ports ?? [];
+    const packs = catalog.packs ?? [];
+    const units = catalog.units ?? [];
+    const looks = catalog.looks ?? [];
+
+    if (stations.length === 0) {
+      pushItem({
+        id: "wizard:station:initial",
+        priority: "high",
+        impactScore: 80,
+        pillarId: "stations",
+        actionKind: "open_wizard",
+        wizardDomain: "station",
+        targetPackId: "",
+        targetEntityId: "orbital_hub",
+        estimatedMinutes: 10,
+        title: "Scaffold starter station hub",
+        rationale: "No stations are authored in the catalog yet.",
+      });
+    }
+
+    if (ports.length === 0) {
+      pushItem({
+        id: "wizard:corridor:initial",
+        priority: "high",
+        impactScore: 78,
+        pillarId: "corridor",
+        actionKind: "open_wizard",
+        wizardDomain: "corridor",
+        targetPackId: "",
+        targetEntityId: "belt_trade_spur",
+        estimatedMinutes: 10,
+        title: "Scaffold Solar Corridor trade lane",
+        rationale: "No orbital ports or trade lanes are authored yet.",
+      });
+    } else {
+      const sortedPorts = [...ports].sort((a, b) => cmpOrdinalHealth(a.id, b.id));
+      let unstaffedAdded = 0;
+      for (const p of sortedPorts) {
+        if ((p.vendors?.length ?? 0) > 0) continue;
+        if (unstaffedAdded >= 3) break;
+        unstaffedAdded += 1;
+        pushItem({
+          id: `wizard:storefront:${p.id}`,
+          priority: "medium",
+          impactScore: 62,
+          pillarId: "corridor",
+          actionKind: "open_wizard",
+          wizardDomain: "storefront",
+          targetPackId: "",
+          targetEntityId: p.id,
+          estimatedMinutes: 6,
+          title: `Add storefront bundle at ${p.id}`,
+          rationale: `Port '${p.id}' has 0 active trade vendors.`,
+        });
+      }
+    }
+
+    const hasQuestPack = packs.some(
+      (p) =>
+        p.family === "quests" ||
+        p.repo_path.replace(/\\/g, "/").toLowerCase().startsWith("quests/") ||
+        p.id.toLowerCase().includes("quest"),
+    );
+    if (!hasQuestPack) {
+      pushItem({
+        id: "wizard:quest:initial",
+        priority: "medium",
+        impactScore: 60,
+        pillarId: "cast",
+        actionKind: "open_wizard",
+        wizardDomain: "quest",
+        targetPackId: "",
+        targetEntityId: "station_onboarding",
+        estimatedMinutes: 8,
+        title: "Create starter Quest Pack",
+        rationale: "No quest packs exist in the catalog yet.",
+      });
+    }
+
+    const hasArenaPack = packs.some(
+      (p) =>
+        p.kind === "arena" ||
+        p.repo_path.replace(/\\/g, "/").toLowerCase().startsWith("arenas/"),
+    );
+    if (!hasArenaPack) {
+      pushItem({
+        id: "wizard:arena:initial",
+        priority: "low",
+        impactScore: 46,
+        pillarId: "units",
+        actionKind: "open_wizard",
+        wizardDomain: "arena",
+        targetPackId: "",
+        targetEntityId: "crossroads_skirmish",
+        estimatedMinutes: 8,
+        title: "Create Tactical Arena map",
+        rationale: "No tactical arena packs exist in the catalog yet.",
+      });
+    }
+
+    const hasEncounterPack = packs.some((p) => {
+      const rp = p.repo_path.replace(/\\/g, "/").toLowerCase();
+      return rp.startsWith("field/") || rp.includes("raiders");
+    });
+    if (!hasEncounterPack) {
+      pushItem({
+        id: "wizard:encounter:initial",
+        priority: "low",
+        impactScore: 44,
+        pillarId: "units",
+        actionKind: "open_wizard",
+        wizardDomain: "encounter",
+        targetPackId: "",
+        targetEntityId: "frontier_skirmish",
+        estimatedMinutes: 8,
+        title: "Create Frontier Raider encounter table",
+        rationale: "No frontier raider encounter packs exist in the catalog yet.",
+      });
+    }
+
+    // Missing canonical fleet roster roles -> Unit Wizard
+    const fleetCoverage = auditFleetRosterCoverage(buildFleetBalanceReport(units, null));
+    for (const role of fleetCoverage.roles) {
+      if (role.covered) continue;
+      pushItem({
+        id: `wizard:unit:${role.recommendedWizardArchetype}`,
+        priority: units.length === 0 ? "high" : "medium",
+        impactScore: units.length === 0 ? 74 : 58,
+        pillarId: "units",
+        actionKind: "open_wizard",
+        wizardDomain: "unit",
+        targetPackId: "",
+        targetEntityId: role.recommendedWizardArchetype,
+        estimatedMinutes: 7,
+        title: `Author ${role.label} (${role.recommendedWizardArchetype})`,
+        rationale: `Campaign fleet roster is missing the ${role.label} role.`,
+      });
+    }
+
+    // Ground units missing pixel Look bindings -> Look Wizard (capped at 4)
+    const boundUnitIds = new Set<string>();
+    for (const lk of looks) {
+      for (const uid of lk.units ?? []) boundUnitIds.add(uid);
+    }
+    const unboundGround = units
+      .filter((u) => !u.is_ship && !boundUnitIds.has(u.unit_id))
+      .sort((a, b) => cmpOrdinalHealth(a.unit_id, b.unit_id));
+    for (let i = 0; i < Math.min(4, unboundGround.length); i++) {
+      const u = unboundGround[i]!;
+      pushItem({
+        id: `wizard:look:${u.unit_id}`,
+        priority: "medium",
+        impactScore: 64,
+        pillarId: "units",
+        actionKind: "open_wizard",
+        wizardDomain: "look",
+        targetPackId: "",
+        targetEntityId: u.unit_id,
+        estimatedMinutes: 6,
+        title: `Author pixel Look for ${u.unit_id}`,
+        rationale: `Ground combat unit '${u.unit_id}' has no bound pixel Look.`,
+      });
+    }
+
+    // Stations with rooms lacking examine detail prose (capped at 3)
+    const sortedStations = [...stations].sort((a, b) => cmpOrdinalHealth(a.pack_id, b.pack_id));
+    let emptyDetailStations = 0;
+    for (const st of sortedStations) {
+      if (emptyDetailStations >= 3) break;
+      if (seenIds.has(`pack:${st.pack_id}`)) continue;
+      let emptyCount = 0;
+      for (const r of st.rooms) {
+        if (!r.details || r.details.length === 0) emptyCount += 1;
+      }
+      if (emptyCount === 0) continue;
+      emptyDetailStations += 1;
+      pushItem({
+        id: `pack:${st.pack_id}`,
+        priority: "low",
+        impactScore: 42,
+        pillarId: "stations",
+        actionKind: "inspect_pack",
+        wizardDomain: "",
+        targetPackId: st.pack_id,
+        targetEntityId: "",
+        estimatedMinutes: 4,
+        title: `Enrich room details in ${st.pack_id}`,
+        rationale: `${emptyCount} room(s) lack examine detail prose.`,
+      });
+    }
+  }
+
+  items.sort(
+    (a, b) =>
+      backlogPriorityRank(a.priority) - backlogPriorityRank(b.priority) ||
+      b.impactScore - a.impactScore ||
+      cmpOrdinalHealth(a.id, b.id),
+  );
+
+  let criticalCount = 0;
+  let highCount = 0;
+  let mediumCount = 0;
+  let lowCount = 0;
+  let wizardLaunchCount = 0;
+  let inspectPackCount = 0;
+  let autoHealCount = 0;
+  let estimatedTotalMinutes = 0;
+
+  for (const it of items) {
+    if (it.priority === "critical") criticalCount += 1;
+    else if (it.priority === "high") highCount += 1;
+    else if (it.priority === "medium") mediumCount += 1;
+    else lowCount += 1;
+
+    if (it.actionKind === "open_wizard") wizardLaunchCount += 1;
+    else if (it.actionKind === "inspect_pack") inspectPackCount += 1;
+    else autoHealCount += 1;
+
+    estimatedTotalMinutes += it.estimatedMinutes;
+  }
+
+  const coverageScore = clampScore(
+    100 - criticalCount * 20 - highCount * 10 - mediumCount * 5 - lowCount * 2,
+  );
+  const coverageGrade = qualityGradeForScore(coverageScore);
+  const nextRecommendedActionId = items[0]?.id ?? "";
+  const summary =
+    items.length === 0
+      ? "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered."
+      : `Backlog Grade ${coverageGrade} (${coverageScore}%) · ${items.length} action(s) (${criticalCount} critical, ${wizardLaunchCount} wizard, ${inspectPackCount} inspect) · ~${estimatedTotalMinutes} min`;
+
+  const mdLines: string[] = [
+    "## Studio Authoring Backlog Plan",
+    "",
+    `- **Coverage:** Grade ${coverageGrade} (${coverageScore}%)`,
+    `- **Actions:** ${items.length} total (${criticalCount} critical, ${highCount} high, ${mediumCount} medium, ${lowCount} low)`,
+    `- **Routes:** ${autoHealCount} auto-heal · ${inspectPackCount} inspect · ${wizardLaunchCount} wizard (~${estimatedTotalMinutes} min)`,
+  ];
+  if (items.length > 0) {
+    mdLines.push(
+      "",
+      "| Priority | Action | Target | Est. | Rationale |",
+      "| :---: | :--- | :--- | :---: | :--- |",
+    );
+    for (const it of items) {
+      const target =
+        it.actionKind === "open_wizard"
+          ? `wizard:${it.wizardDomain}${it.targetEntityId ? ` (${it.targetEntityId})` : ""}`
+          : it.actionKind === "inspect_pack"
+            ? `\`${it.targetPackId}\``
+            : "workspace";
+      mdLines.push(
+        `| ${it.priority} | ${it.title.replace(/\|/g, "/")} | ${target.replace(/\|/g, "/")} | ${it.estimatedMinutes}m | ${it.rationale.replace(/\|/g, "/")} |`,
+      );
+    }
+  }
+
+  return {
+    totalItems: items.length,
+    criticalCount,
+    highCount,
+    mediumCount,
+    lowCount,
+    wizardLaunchCount,
+    inspectPackCount,
+    autoHealCount,
+    estimatedTotalMinutes,
+    coverageScore,
+    coverageGrade,
+    nextRecommendedActionId,
+    items,
+    summary,
+    markdownPlan: mdLines.join("\n"),
   };
 }

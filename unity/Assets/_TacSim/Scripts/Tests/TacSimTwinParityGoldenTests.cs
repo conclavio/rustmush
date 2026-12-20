@@ -9991,6 +9991,67 @@ namespace TacSim.Tests
                     Assert.AreEqual(rewExp.Int("totalWarnings", -1), rewReady.TotalWarnings);
                 }
             }
+
+            // Executive Studio Authoring Backlog Prioritizer & Wizard Action Router (engine #128)
+            {
+                var abpSec = fx["authoringBacklogPrioritizer"];
+                void AssertAbpPlan(JsonNode expAbp, StudioAuthoringBacklogPlan actAbp)
+                {
+                    Assert.AreEqual(expAbp.Int("totalItems", -1), actAbp.TotalItems);
+                    Assert.AreEqual(expAbp.Int("criticalCount", -1), actAbp.CriticalCount);
+                    Assert.AreEqual(expAbp.Int("highCount", -1), actAbp.HighCount);
+                    Assert.AreEqual(expAbp.Int("mediumCount", -1), actAbp.MediumCount);
+                    Assert.AreEqual(expAbp.Int("lowCount", -1), actAbp.LowCount);
+                    Assert.AreEqual(expAbp.Int("wizardLaunchCount", -1), actAbp.WizardLaunchCount);
+                    Assert.AreEqual(expAbp.Int("inspectPackCount", -1), actAbp.InspectPackCount);
+                    Assert.AreEqual(expAbp.Int("autoHealCount", -1), actAbp.AutoHealCount);
+                    Assert.AreEqual(expAbp.Int("estimatedTotalMinutes", -1), actAbp.EstimatedTotalMinutes);
+                    Assert.AreEqual(expAbp.Int("coverageScore", -1), actAbp.CoverageScore);
+                    Assert.AreEqual(expAbp.Str("coverageGrade", ""), actAbp.CoverageGrade);
+                    Assert.AreEqual(expAbp.Str("nextRecommendedActionId", ""), actAbp.NextRecommendedActionId);
+                    Assert.AreEqual(expAbp.Str("summary", ""), actAbp.Summary);
+                    Assert.AreEqual(expAbp.Str("markdownPlan", ""), actAbp.MarkdownPlan);
+
+                    var expItems = expAbp["items"].AsArray();
+                    Assert.AreEqual(expItems.Count, actAbp.Items.Count);
+                    for (int ii = 0; ii < expItems.Count; ii++)
+                    {
+                        var ei = expItems[ii];
+                        var ai = actAbp.Items[ii];
+                        Assert.AreEqual(ei.Str("id", ""), ai.Id);
+                        Assert.AreEqual(ei.Str("priority", ""), ai.Priority);
+                        Assert.AreEqual(ei.Int("impactScore", -1), ai.ImpactScore);
+                        Assert.AreEqual(ei.Str("pillarId", ""), ai.PillarId);
+                        Assert.AreEqual(ei.Str("actionKind", ""), ai.ActionKind);
+                        Assert.AreEqual(ei.Str("wizardDomain", ""), ai.WizardDomain);
+                        Assert.AreEqual(ei.Str("targetPackId", ""), ai.TargetPackId);
+                        Assert.AreEqual(ei.Str("targetEntityId", ""), ai.TargetEntityId);
+                        Assert.AreEqual(ei.Int("estimatedMinutes", -1), ai.EstimatedMinutes);
+                        Assert.AreEqual(ei.Str("title", ""), ai.Title);
+                        Assert.AreEqual(ei.Str("rationale", ""), ai.Rationale);
+                    }
+                }
+
+                var abpGappedCat = ContentStudioCatalog.Parse(abpSec["gappedCatalog"]);
+                var abpStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "region.test_belt",
+                        RepoPath = "atlas/region.test_belt.json",
+                        BaselinePrettyJson = "",
+                        CurrentDoc = abpSec["gappedStagedRegionDoc"],
+                        IsChecked = true,
+                        Digest = "r1",
+                    },
+                };
+                var abpActGapped = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(abpGappedCat, abpStaged);
+                AssertAbpPlan(abpSec["expectedGapped"], abpActGapped);
+
+                var abpCompleteCat = ContentStudioCatalog.Parse(abpSec["completeCatalog"]);
+                var abpActComplete = TacSimStudioHealthDashboardModel.BuildAuthoringBacklogPlan(abpCompleteCat, new List<StagedContentFile>());
+                AssertAbpPlan(abpSec["expectedComplete"], abpActComplete);
+            }
         }
     }
 }

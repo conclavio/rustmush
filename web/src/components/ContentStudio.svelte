@@ -1330,6 +1330,10 @@
           {stagedFiles}
           onOpenPack={openPackInEditor}
           onApplyWorkspaceFixes={applyBatchWorkspaceEdits}
+          onLaunchWizard={(dom) => {
+            wizardOverrideDomain = dom;
+            showWizard = true;
+          }}
         />
         <WorkspacePrDrawer
           {stagedFiles}
