@@ -4088,5 +4088,69 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "stationReleaseGateAndFullHealer": {
+    "brokenBefore": {
+      "roomCount": 3,
+      "layoutScore": 0,
+      "walkabilityScore": 56,
+      "evacuationScore": 50,
+      "topologyScore": 53,
+      "proseScore": 52,
+      "detailScore": 55,
+      "portAccessScore": 56,
+      "layoutErrorCount": 9,
+      "errorCount": 6,
+      "warningCount": 5,
+      "autoFixableCount": 11,
+      "readinessScore": 41,
+      "grade": "D",
+      "readyForRelease": false
+    },
+    "brokenAfter": {
+      "healed": true,
+      "bootstrappedEmptyStation": false,
+      "layoutSchemaFixes": 9,
+      "portAccessFixes": 3,
+      "walkabilityFixes": 6,
+      "emergencyHatchesAdded": 0,
+      "proseFixes": 4,
+      "detailFixes": 5,
+      "totalActions": 27,
+      "roomCountAfter": 5,
+      "layoutScoreAfter": 100,
+      "walkabilityScoreAfter": 100,
+      "evacuationScoreAfter": 100,
+      "topologyScoreAfter": 100,
+      "proseScoreAfter": 100,
+      "detailScoreAfter": 100,
+      "portAccessScoreAfter": 100,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    },
+    "emptyBefore": {
+      "roomCount": 0,
+      "errorCount": 1,
+      "warningCount": 0,
+      "autoFixableCount": 1,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "emptyAfter": {
+      "healed": true,
+      "bootstrappedEmptyStation": true,
+      "totalActions": 1,
+      "roomCountAfter": 1,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    }
   }
 }

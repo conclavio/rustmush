@@ -768,4 +768,52 @@ describe("StationLayoutStudio component", () => {
     await rerender({ documentJson: nextDoc, catalog: null, rpc: null, onChange, onStatus });
     expect(getByTestId("station-resilience-pill").textContent).toContain("0 chokes");
   });
+
+  it("renders unified Station Release Gate pill, drawer, and heals multi-pillar defects in one click", async () => {
+    const doc = makeStationDoc() as {
+      entries: Record<string, { kind: string; def: Record<string, unknown> }>;
+    };
+    doc.entries["room.c01_berth"]!.def.desc = "You see warp freighters on gravity plating.";
+    doc.entries["room.c01_berth"]!.def.details = {};
+    doc.entries["room.orphan_bay"] = {
+      kind: "room",
+      def: {
+        name: "Orphan Bay",
+        short_desc: "",
+        desc: "Tiny.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 1] },
+        footprint: { rect: [[210, 100], [235, 125]] },
+        details: {},
+      },
+    };
+
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId, queryByTestId, rerender } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as unknown as JsonValue,
+        catalog: null,
+        rpc: null,
+        onChange,
+        onStatus,
+      },
+    });
+
+    const pill = getByTestId("station-release-gate-pill");
+    expect(pill.textContent).toContain("Release Gate");
+    await fireEvent.click(pill);
+    const drawer = getByTestId("station-release-gate-drawer");
+    expect(drawer.textContent).toContain("Station Release Gate:");
+    expect(drawer.textContent).toContain("Blocked");
+
+    await fireEvent.click(getByTestId("station-heal-full-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed station"));
+
+    const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: healedDoc, catalog: null, rpc: null, onChange, onStatus });
+    expect(getByTestId("station-release-gate-pill").textContent).toContain("Release Gate A (100%");
+    expect(queryByTestId("station-heal-full-btn")).toBeNull();
+  });
 });

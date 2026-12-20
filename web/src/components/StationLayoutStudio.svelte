@@ -88,6 +88,11 @@
     type StationPortAccessReadinessReport,
     type StationPortBindingReport,
   } from "$lib/content/station-port-binding-audit";
+  import {
+    analyzeStationReleaseGate,
+    healStationReleaseGateFull,
+    type StationReleaseGateReport,
+  } from "$lib/content/station-release-gate";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -175,6 +180,7 @@
   let showPortBindingAudit = $state<boolean>(false);
   let showEvacuationDrawer = $state<boolean>(false);
   let showResilienceDrawer = $state<boolean>(false);
+  let showReleaseGateDrawer = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
@@ -212,6 +218,9 @@
   );
   const resilience = $derived<StationStructuralResilienceReport>(
     analyzeStationStructuralResilience(blueprint),
+  );
+  const releaseGate = $derived<StationReleaseGateReport | null>(
+    documentJson ? analyzeStationReleaseGate(documentJson, catalog) : null,
   );
   const multiDeckStack = $derived<MultiDeckStackSummary>(
     extractMultiDeckStack(blueprint),
@@ -1149,6 +1158,34 @@
             Cross-Pack Portals: {blueprint.crossPackExits.length}
           </span>
         {/if}
+        {#if releaseGate}
+          <button
+            type="button"
+            class="prose-pill-btn"
+            class:warn={!releaseGate.readyForRelease || releaseGate.readinessScore < 90}
+            data-testid="station-release-gate-pill"
+            onclick={() => (showReleaseGateDrawer = !showReleaseGateDrawer)}
+          >
+            Release Gate {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
+          </button>
+          {#if releaseGate.autoFixableCount > 0 && documentJson}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              data-testid="station-heal-full-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = healStationReleaseGateFull(documentJson, catalog);
+                if (res.healed) {
+                  onChange(res.doc);
+                  onStatus?.(res.summary);
+                }
+              }}
+            >
+              Heal Station Full ({releaseGate.autoFixableCount})
+            </button>
+          {/if}
+        {/if}
         <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
           Walkability {walkability.walkabilityScore}% ({walkability.reachableCount}/{walkability.totalRooms} reachable)
         </span>
@@ -1294,6 +1331,56 @@
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showReleaseGateDrawer && releaseGate}
+      <div class="prose-lint-drawer" data-testid="station-release-gate-drawer" aria-label="Station unified release gate scorecard and full healer">
+        <div class="prose-drawer-head">
+          <strong>
+            Station Release Gate: Grade {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Advisory Resilience {releaseGate.resilienceGrade} ({releaseGate.resilienceScore}%)
+          </strong>
+          {#if releaseGate.autoFixableCount > 0 && documentJson}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              data-testid="station-drawer-heal-full-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = healStationReleaseGateFull(documentJson, catalog);
+                if (res.healed) {
+                  onChange(res.doc);
+                  onStatus?.(res.summary);
+                }
+              }}
+            >
+              Run 5-Stage Station Healer ({releaseGate.autoFixableCount})
+            </button>
+          {/if}
+        </div>
+        <div class="muted" data-testid="station-release-gate-next">
+          Next action: {releaseGate.nextPriorityAction}
+        </div>
+        {#if releaseGate.findings.length > 0}
+          <div class="prose-findings-list">
+            {#each releaseGate.findings as f (`${f.code}-${f.focusId}`)}
+              <button
+                type="button"
+                class="prose-finding-row"
+                onclick={() => {
+                  if (f.focusId && blueprint?.rooms.some((r) => r.id === f.focusId)) {
+                    jumpToRoom(f.focusId);
+                  }
+                }}
+              >
+                <span>
+                  <strong>[{f.severity.toUpperCase()} · {f.pillar}]</strong> {f.message}
+                </span>
+                <span class="muted">{f.autoFixable ? "Auto-fixable" : "Advisory"}</span>
+              </button>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}

@@ -7370,6 +7370,147 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfrEaExp.Bool("readyForReleaseAfter", false), sfrEH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(sfrEaExp.Bool("secondRunChanged", true), TacSimStorefrontEconomicsModel.HealPortStorefrontFullDef(sfrEH.NextDef, sfrGoods, "new_outpost", 30, 50).Changed);
             }
+
+            // Unified Station Release Gate Scorecard & 5-Stage Full Healer (engine #99)
+            {
+                var srgSec = fx["stationReleaseGateAndFullHealer"];
+                var srgCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""ports"": [{
+                        ""id"": ""broken_freeport"",
+                        ""venue"": ""Broken Freeport"",
+                        ""location"": ""broken_freeport"",
+                        ""area"": ""neighborhood.broken_freeport"",
+                        ""gallery"": ""neighborhood.broken_freeport.room.berth_gallery"",
+                        ""rooms"": {
+                            ""arrivals"": ""neighborhood.broken_freeport.room.arrivals"",
+                            ""exchange"": ""neighborhood.broken_freeport.room.exchange""
+                        }
+                    }]
+                }"));
+                var srgBrokenDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.broken_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Broken Freeport"", ""region"": ""sol"", ""setting"": ""station"" } },
+                        ""site.hub"": { ""kind"": ""site"", ""def"": { ""name"": ""Broken Hub"", ""site_kind"": ""site.transit"", ""footprint"": [[0,0],[300,300]] } },
+                        ""structure.hub"": {
+                            ""kind"": ""structure"",
+                            ""def"": {
+                                ""site"": ""site.hub"", ""name"": ""Broken Hub"",
+                                ""floors"": [
+                                    { ""index"": 0, ""name"": ""Freight Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 },
+                                    { ""index"": 1, ""name"": ""Concourse Deck"", ""z_offset_m"": 4.5, ""height_m"": 4.5 }
+                                ]
+                            }
+                        },
+                        ""room.arrivals"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Arrivals Hall"", ""short_desc"": ""Arrival hall."",
+                                ""desc"": ""You see warp travelers crossing gravity plating."",
+                                ""kind"": ""hangar_invalid"", ""access"": ""staff"",
+                                ""surface"": { ""floor"": [""structure.hub"", 1] },
+                                ""footprint"": { ""rect"": [[10, 10], [40, 35]] },
+                                ""markers"": [""port.dock"", ""port.dock"", ""invalid.flag""],
+                                ""details"": { ""   "": ""blank key"", ""plaque"": ""Too short"" }
+                            }
+                        },
+                        ""room.overlap_shop"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Overlap Market"", ""short_desc"": """", ""desc"": ""Tiny."", ""kind"": ""indoor"",
+                                ""surface"": { ""floor"": [""structure.hub"", 1] },
+                                ""footprint"": { ""rect"": [[25, 15], [55, 40]] },
+                                ""details"": {}
+                            }
+                        },
+                        ""room.orphan_bay"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Orphan Freight Bay"", ""short_desc"": ""Freight bay."",
+                                ""desc"": ""Heavy hydraulic loaders and pallet tracks line the lower freight bay floor."",
+                                ""kind"": ""indoor"", ""footprint"": { ""rect"": [[10, 60], [40, 85]] }, ""details"": {}
+                            }
+                        },
+                        ""exit.one_way"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.overlap_shop"", ""names"": [""east""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.dangling"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.ghost_chamber"", ""names"": [""north"", ""south""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.self_loop"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.arrivals"", ""to"": ""room.arrivals"", ""names"": [""spin""], ""portal"": { ""mode"": ""door"" } } },
+                        ""item.dangling_kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Customs Kiosk"", ""desc"": ""A brass-framed customs manifold."", ""room"": ""room.ghost_chamber"" } }
+                    }
+                }");
+
+                var srgBExp = srgSec["brokenBefore"];
+                var srgB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgBrokenDoc, srgCat);
+                Assert.AreEqual(srgBExp.Int("roomCount", -1), srgB.RoomCount);
+                Assert.AreEqual(srgBExp.Int("layoutScore", -1), srgB.LayoutScore);
+                Assert.AreEqual(srgBExp.Int("walkabilityScore", -1), srgB.WalkabilityScore);
+                Assert.AreEqual(srgBExp.Int("evacuationScore", -1), srgB.EvacuationScore);
+                Assert.AreEqual(srgBExp.Int("topologyScore", -1), srgB.TopologyScore);
+                Assert.AreEqual(srgBExp.Int("proseScore", -1), srgB.ProseScore);
+                Assert.AreEqual(srgBExp.Int("detailScore", -1), srgB.DetailScore);
+                Assert.AreEqual(srgBExp.Int("portAccessScore", -1), srgB.PortAccessScore);
+                Assert.AreEqual(srgBExp.Int("layoutErrorCount", -1), srgB.LayoutErrorCount);
+                Assert.AreEqual(srgBExp.Int("errorCount", -1), srgB.ErrorCount);
+                Assert.AreEqual(srgBExp.Int("warningCount", -1), srgB.WarningCount);
+                Assert.AreEqual(srgBExp.Int("autoFixableCount", -1), srgB.AutoFixableCount);
+                Assert.AreEqual(srgBExp.Int("readinessScore", -1), srgB.ReadinessScore);
+                Assert.AreEqual(srgBExp.Str("grade", ""), srgB.Grade);
+                Assert.AreEqual(srgBExp.Bool("readyForRelease", true), srgB.ReadyForRelease);
+
+                var srgAExp = srgSec["brokenAfter"];
+                var srgH = TacSimStationReleaseGateModel.HealStationFull(srgBrokenDoc, srgCat);
+                Assert.AreEqual(srgAExp.Bool("healed", false), srgH.Healed);
+                Assert.AreEqual(srgAExp.Bool("bootstrappedEmptyStation", true), srgH.BootstrappedEmptyStation);
+                Assert.AreEqual(srgAExp.Int("layoutSchemaFixes", -1), srgH.LayoutSchemaFixes);
+                Assert.AreEqual(srgAExp.Int("portAccessFixes", -1), srgH.PortAccessFixes);
+                Assert.AreEqual(srgAExp.Int("walkabilityFixes", -1), srgH.WalkabilityFixes);
+                Assert.AreEqual(srgAExp.Int("emergencyHatchesAdded", -1), srgH.EmergencyHatchesAdded);
+                Assert.AreEqual(srgAExp.Int("proseFixes", -1), srgH.ProseFixes);
+                Assert.AreEqual(srgAExp.Int("detailFixes", -1), srgH.DetailFixes);
+                Assert.AreEqual(srgAExp.Int("totalActions", -1), srgH.TotalActions);
+                Assert.AreEqual(srgAExp.Int("roomCountAfter", -1), srgH.ReportAfter.RoomCount);
+                Assert.AreEqual(srgAExp.Int("layoutScoreAfter", -1), srgH.ReportAfter.LayoutScore);
+                Assert.AreEqual(srgAExp.Int("walkabilityScoreAfter", -1), srgH.ReportAfter.WalkabilityScore);
+                Assert.AreEqual(srgAExp.Int("evacuationScoreAfter", -1), srgH.ReportAfter.EvacuationScore);
+                Assert.AreEqual(srgAExp.Int("topologyScoreAfter", -1), srgH.ReportAfter.TopologyScore);
+                Assert.AreEqual(srgAExp.Int("proseScoreAfter", -1), srgH.ReportAfter.ProseScore);
+                Assert.AreEqual(srgAExp.Int("detailScoreAfter", -1), srgH.ReportAfter.DetailScore);
+                Assert.AreEqual(srgAExp.Int("portAccessScoreAfter", -1), srgH.ReportAfter.PortAccessScore);
+                Assert.AreEqual(srgAExp.Int("errorCountAfter", -1), srgH.ReportAfter.ErrorCount);
+                Assert.AreEqual(srgAExp.Int("warningCountAfter", -1), srgH.ReportAfter.WarningCount);
+                Assert.AreEqual(srgAExp.Int("autoFixableCountAfter", -1), srgH.ReportAfter.AutoFixableCount);
+                Assert.AreEqual(srgAExp.Int("readinessScoreAfter", -1), srgH.ReportAfter.ReadinessScore);
+                Assert.AreEqual(srgAExp.Str("gradeAfter", ""), srgH.ReportAfter.Grade);
+                Assert.AreEqual(srgAExp.Bool("readyForReleaseAfter", false), srgH.ReportAfter.ReadyForRelease);
+                Assert.AreEqual(srgAExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgH.Doc, srgCat).Healed);
+
+                var srgEmptyDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.blank_outpost"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""neighborhood"": { ""kind"": ""neighborhood"", ""def"": { ""name"": ""Blank Outpost"", ""region"": ""sol"", ""setting"": ""station"" } },
+                        ""structure.outpost"": { ""kind"": ""structure"", ""def"": { ""name"": ""Outpost Core"", ""floors"": [{ ""index"": 0, ""name"": ""Deck 0"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } }
+                    }
+                }");
+                var srgEbExp = srgSec["emptyBefore"];
+                var srgEB = TacSimStationReleaseGateModel.AnalyzeReleaseGate(srgEmptyDoc, null);
+                Assert.AreEqual(srgEbExp.Int("roomCount", -1), srgEB.RoomCount);
+                Assert.AreEqual(srgEbExp.Int("errorCount", -1), srgEB.ErrorCount);
+                Assert.AreEqual(srgEbExp.Int("warningCount", -1), srgEB.WarningCount);
+                Assert.AreEqual(srgEbExp.Int("autoFixableCount", -1), srgEB.AutoFixableCount);
+                Assert.AreEqual(srgEbExp.Int("readinessScore", -1), srgEB.ReadinessScore);
+                Assert.AreEqual(srgEbExp.Str("grade", ""), srgEB.Grade);
+                Assert.AreEqual(srgEbExp.Bool("readyForRelease", true), srgEB.ReadyForRelease);
+
+                var srgEaExp = srgSec["emptyAfter"];
+                var srgEH = TacSimStationReleaseGateModel.HealStationFull(srgEmptyDoc, null);
+                Assert.AreEqual(srgEaExp.Bool("healed", false), srgEH.Healed);
+                Assert.AreEqual(srgEaExp.Bool("bootstrappedEmptyStation", false), srgEH.BootstrappedEmptyStation);
+                Assert.AreEqual(srgEaExp.Int("totalActions", -1), srgEH.TotalActions);
+                Assert.AreEqual(srgEaExp.Int("roomCountAfter", -1), srgEH.ReportAfter.RoomCount);
+                Assert.AreEqual(srgEaExp.Int("readinessScoreAfter", -1), srgEH.ReportAfter.ReadinessScore);
+                Assert.AreEqual(srgEaExp.Str("gradeAfter", ""), srgEH.ReportAfter.Grade);
+                Assert.AreEqual(srgEaExp.Bool("readyForReleaseAfter", false), srgEH.ReportAfter.ReadyForRelease);
+                Assert.AreEqual(srgEaExp.Bool("secondRunHealed", true), TacSimStationReleaseGateModel.HealStationFull(srgEH.Doc, null).Healed);
+            }
         }
     }
 }
