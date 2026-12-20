@@ -191,6 +191,10 @@ import {
   type MiningRichness,
 } from "./resource-tool-audit";
 import {
+  analyzeShipInteriorResilience,
+  healShipInteriorFull,
+} from "./ship-interior-audit";
+import {
   analyzeShipMissionEnvelope,
   auditShipLogisticsRail,
   autoSizeShipForMission,
@@ -5539,6 +5543,126 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healStationDetails(sdHeal.doc, sdBpAfter).healed).toBe(
         sdSec.afterHeal.secondRunHealed,
       );
+    }
+
+    // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)
+    {
+      const siSec = FIXTURE.shipInteriorResilienceAndFullHealer;
+      const dirtyFreighterDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.golden_freighter", version: 1, kind: "rules_definition" },
+        entries: {
+          "tacsim.unit.golden_freighter": {
+            kind: "unit",
+            def: {
+              label: "Golden Freighter",
+              class: "hauler",
+              sections: [{ id: "hull", internals: 400, facets: [] }],
+              components: [],
+              logistics: {
+                dry_mass_t: 240,
+                berths: 4,
+                occupant_allowance_kg: 100,
+                payload_ceiling_kg: 80000,
+                stowage: {
+                  cargo: { limits: { "si.mass_kg": 85000 } },
+                  provisions: { limits: { "si.mass_kg": 480 } },
+                },
+              },
+              interior: {
+                space: "airlock",
+                store: "bridge",
+                berths_slot: { id: "berths", maximum_items: 2 },
+                rooms: [
+                  { id: "airlock", name: "Airlock", kind: "walkable" },
+                  { id: "corridor", name: "Corridor", kind: "walkable" },
+                  { id: "bridge", name: "Bridge", kind: "walkable" },
+                  { id: "engine", name: "Engineering", kind: "walkable" },
+                  { id: "bay_aft", name: "Aft Bay", kind: "bay" },
+                  { id: "bay_side", name: "Side Bay", kind: "bay" },
+                ],
+                exits: [
+                  { from: "airlock", to: "corridor", names: ["Corridor;c", "Airlock;a"] },
+                  { from: "corridor", to: "bridge", names: ["Bridge;a", "Corridor;c"] },
+                ],
+                gauges: {
+                  cargo: ["corridor", "bay_aft"],
+                  ghost_fuel: ["bridge"],
+                },
+                bays: [
+                  {
+                    room: "bay_aft",
+                    slot: { id: "berths", maximum_items: 6 },
+                    egress: { x_cm: 12000, y_cm: -15000, heading_mdeg: -90000 },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      };
+
+      const siBefore = analyzeShipInteriorResilience(dirtyFreighterDoc);
+      expect(siBefore.audit.walkableRoomCount).toBe(siSec.beforeHeal.walkableRoomCount);
+      expect(siBefore.audit.reachableWalkableCount).toBe(
+        siSec.beforeHeal.reachableWalkableCount,
+      );
+      expect(siBefore.maxHopsFromAirlock).toBe(siSec.beforeHeal.maxHopsFromAirlock);
+      expect(siBefore.avgHopsFromAirlock).toBe(siSec.beforeHeal.avgHopsFromAirlock);
+      expect(siBefore.farthestRoomId).toBe(siSec.beforeHeal.farthestRoomId);
+      expect(siBefore.chokePointRoomIds).toEqual(siSec.beforeHeal.chokePointRoomIds);
+      expect(siBefore.deadEndRoomIds).toEqual(siSec.beforeHeal.deadEndRoomIds);
+      expect(siBefore.storeRoomIssueCount).toBe(siSec.beforeHeal.storeRoomIssueCount);
+      expect(siBefore.bayConfigIssueCount).toBe(siSec.beforeHeal.bayConfigIssueCount);
+      expect(siBefore.gaugeIssueCount).toBe(siSec.beforeHeal.gaugeIssueCount);
+      expect(siBefore.aliasCollisionCount).toBe(siSec.beforeHeal.aliasCollisionCount);
+      expect(siBefore.payloadOverCeiling).toBe(siSec.beforeHeal.payloadOverCeiling);
+      expect(siBefore.audit.errorCount).toBe(siSec.beforeHeal.errorCount);
+      expect(siBefore.audit.warningCount).toBe(siSec.beforeHeal.warningCount);
+      expect(siBefore.resilienceScore).toBe(siSec.beforeHeal.resilienceScore);
+      expect(siBefore.resilienceGrade).toBe(siSec.beforeHeal.resilienceGrade);
+
+      const siHeal = healShipInteriorFull(dirtyFreighterDoc);
+      expect(siHeal.healed).toBe(true);
+      expect(siHeal.baseFixes).toBe(siSec.afterHeal.baseFixes);
+      expect(siHeal.payloadCeilingRaised).toBe(siSec.afterHeal.payloadCeilingRaised);
+      expect(siHeal.storeRoomFixed).toBe(siSec.afterHeal.storeRoomFixed);
+      expect(siHeal.aliasesFixed).toBe(siSec.afterHeal.aliasesFixed);
+      expect(siHeal.baysFixed).toBe(siSec.afterHeal.baysFixed);
+      expect(siHeal.totalFixes).toBe(siSec.afterHeal.totalFixes);
+
+      const siAfter = analyzeShipInteriorResilience(siHeal.doc);
+      expect(siAfter.audit.reachableWalkableCount).toBe(
+        siSec.afterHeal.reachableWalkableCountAfter,
+      );
+      expect(siAfter.maxHopsFromAirlock).toBe(siSec.afterHeal.maxHopsFromAirlockAfter);
+      expect(siAfter.avgHopsFromAirlock).toBe(siSec.afterHeal.avgHopsFromAirlockAfter);
+      expect(siAfter.farthestRoomId).toBe(siSec.afterHeal.farthestRoomIdAfter);
+      expect(siAfter.chokePointRoomIds).toEqual(siSec.afterHeal.chokePointRoomIdsAfter);
+      expect(siAfter.deadEndRoomIds).toEqual(siSec.afterHeal.deadEndRoomIdsAfter);
+      expect(siAfter.audit.storeRoomId).toBe(siSec.afterHeal.storeRoomIdAfter);
+      expect(siAfter.audit.payloadCeilingKg).toBe(siSec.afterHeal.payloadCeilingKgAfter);
+      const healedUnitDef = (
+        siHeal.doc as {
+          entries: {
+            "tacsim.unit.golden_freighter": {
+              def: {
+                interior: {
+                  bays: Array<{ room: string; egress: { heading_mdeg: number } }>;
+                };
+              };
+            };
+          };
+        }
+      ).entries["tacsim.unit.golden_freighter"].def;
+      expect(healedUnitDef.interior.bays).toHaveLength(siSec.afterHeal.bayCountAfter);
+      expect(healedUnitDef.interior.bays[0]?.egress.heading_mdeg).toBe(
+        siSec.afterHeal.bayAftHeadingAfter,
+      );
+      expect(siAfter.audit.errorCount).toBe(siSec.afterHeal.errorCountAfter);
+      expect(siAfter.audit.warningCount).toBe(siSec.afterHeal.warningCountAfter);
+      expect(siAfter.resilienceScore).toBe(siSec.afterHeal.resilienceScoreAfter);
+      expect(siAfter.resilienceGrade).toBe(siSec.afterHeal.resilienceGradeAfter);
+      expect(healShipInteriorFull(siHeal.doc).healed).toBe(siSec.afterHeal.secondRunHealed);
     }
   });
 });

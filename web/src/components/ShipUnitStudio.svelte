@@ -56,9 +56,10 @@
     normalizeUnitToClassBudget,
   } from "$lib/content/fleet-balance";
   import {
-    analyzeShipInterior,
+    analyzeShipInteriorResilience,
     connectShipCompartments,
     healShipInterior,
+    healShipInteriorFull,
     repairShipReturnHatch,
     syncShipBerthSlotCapacity,
   } from "$lib/content/ship-interior-audit";
@@ -145,9 +146,10 @@
     buildFleetBalanceReport(catalog?.units ?? [], model, balanceAxis),
   );
   const classTierAudit = $derived(auditFleetClassTiers(fleetBalance));
-  const interiorAudit = $derived(
-    documentJson ? analyzeShipInterior(documentJson) : null,
+  const interiorResilience = $derived(
+    documentJson ? analyzeShipInteriorResilience(documentJson) : null,
   );
+  const interiorAudit = $derived(interiorResilience?.audit ?? null);
   const loadoutReadiness = $derived(
     documentJson ? analyzeUnitLoadoutReadiness(documentJson) : null,
   );
@@ -1320,6 +1322,23 @@
                     Sync Berths Slot ({interiorAudit.berths})
                   </button>
                 {/if}
+                {#if interiorResilience?.needsHealing && documentJson}
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    data-testid="ship-heal-interior-full-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = healShipInteriorFull(documentJson);
+                      if (res.healed) {
+                        onChange(res.doc);
+                        onStatus?.(res.summary);
+                      }
+                    }}
+                  >
+                    Full Heal Interior &amp; Bays
+                  </button>
+                {/if}
                 {#if interiorAudit.findings.length > 0 && documentJson}
                   <button
                     type="button"
@@ -1337,6 +1356,21 @@
                   </button>
                 {/if}
               </div>
+              {#if interiorResilience}
+                <div class="hint" data-testid="ship-interior-resilience-bar">
+                  Resilience {interiorResilience.resilienceGrade} ({interiorResilience.resilienceScore}%) ·
+                  Airlock Hops: max {interiorResilience.maxHopsFromAirlock} (avg {interiorResilience.avgHopsFromAirlock})
+                  {#if interiorResilience.farthestRoomId}
+                    · Farthest: {interiorResilience.farthestRoomId}
+                  {/if}
+                  {#if interiorResilience.chokePointRoomIds.length > 0}
+                    · Choke Bulkheads: {interiorResilience.chokePointRoomIds.join(", ")}
+                  {/if}
+                  {#if interiorResilience.deadEndRoomIds.length > 0}
+                    · Dead-Ends: {interiorResilience.deadEndRoomIds.length}
+                  {/if}
+                </div>
+              {/if}
               {#if interiorAudit.findings.length > 0}
                 <div class="diag-bar" role="status">
                   {#each interiorAudit.findings as f, fIdx (fIdx)}

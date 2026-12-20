@@ -67,4 +67,26 @@ describe("ShipUnitStudio Interior Audit & Hatch Repair", () => {
     await fireEvent.click(getByRole("button", { name: /Sync Berths Slot/i }));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("displays interior resilience bar and repairs bays/store/ceiling/hatches via Full Heal Interior & Bays", async () => {
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByRole, getByTestId } = render(ShipUnitStudio, {
+      props: {
+        documentJson: makeShipDoc(),
+        catalog: emptyCatalog(),
+        onChange,
+        onStatus,
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Ship Interior/i }));
+    const bar = getByTestId("ship-interior-resilience-bar");
+    expect(bar.textContent).toContain("Resilience");
+    expect(bar.textContent).toContain("Airlock Hops: max 1");
+
+    await fireEvent.click(getByTestId("ship-heal-interior-full-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Healed ship interior"));
+  });
 });
