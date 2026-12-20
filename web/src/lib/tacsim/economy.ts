@@ -13373,6 +13373,7 @@ export interface TradeAnalyzerSnapshotLike {
   } | null;
   locker?: {
     open?: boolean;
+    vaultId?: number | null;
     massKg?: number;
     massLimitKg?: number;
     volumeL?: number;
@@ -18849,5 +18850,216 @@ export function buildActiveContractPortfolioAdvisor(
     refreshEscortsCommand: "+escort",
     findEscortsCommand: "+market/jobs escort",
     inspectCorridorRulesCommand: corridorId ? `@corridor/rules ${corridorId}` : null,
+  };
+}
+
+// ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
+
+export type TreasuryLiquidityStatus =
+  | "delinquent_obligation"
+  | "approval_waiting"
+  | "contract_action"
+  | "liquid"
+  | "empty";
+
+export interface TreasuryLiquidityAdvisorPlan {
+  accountCount: number;
+  totalTreasuryBalanceMinor: number;
+  activeHoldCount: number;
+  totalHeldCapitalMinor: number;
+  freeLiquidCapitalMinor: number;
+  actionableApprovalCount: number;
+  delinquentObligationCount: number;
+  openContractCount: number;
+  status: TreasuryLiquidityStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  priorityActionLabel: string | null;
+  priorityActionCommand: string | null;
+  priorityRequiresConfirm: boolean;
+  refreshAccountsCommand: string;
+  refreshApprovalsCommand: string;
+  refreshObligationsCommand: string;
+}
+
+export function buildTreasuryLiquidityAdvisor(
+  treasuryDesk: ParsedTreasuryGovernanceDesk | null | undefined,
+): TreasuryLiquidityAdvisorPlan {
+  const accounts = treasuryDesk?.accounts ?? [];
+  const holds = treasuryDesk?.holds ?? [];
+  const approvals = treasuryDesk?.approvals ?? [];
+  const obligations = treasuryDesk?.obligations ?? [];
+  const contracts = treasuryDesk?.contracts ?? [];
+
+  let totalTreasuryBalanceMinor = 0;
+  for (const acc of accounts) {
+    totalTreasuryBalanceMinor += parseBayQuoteCreditsMinor(acc.balanceText);
+  }
+
+  let activeHoldCount = 0;
+  let totalHeldCapitalMinor = 0;
+  for (const h of holds) {
+    if (!h.isActive) continue;
+    activeHoldCount += 1;
+    totalHeldCapitalMinor += parseBayQuoteCreditsMinor(h.amountText);
+  }
+  const freeLiquidCapitalMinor = Math.max(0, totalTreasuryBalanceMinor - totalHeldCapitalMinor);
+
+  const actionableApprovals = approvals.filter((a) => a.canDecide);
+  const delinquentObligations = obligations.filter((o) => o.isDelinquent);
+  const openContracts = contracts.filter((c) => !c.isNotice);
+
+  let status: TreasuryLiquidityStatus = accounts.length > 0 ? "liquid" : "empty";
+  let statusLabel = accounts.length > 0 ? "Treasury Liquid" : "Load Treasury";
+  let advisoryNote =
+    accounts.length > 0
+      ? `${accounts.length} account(s) holding ${formatMinorCreditsCompact(totalTreasuryBalanceMinor)} (${formatMinorCreditsCompact(freeLiquidCapitalMinor)} unencumbered).`
+      : "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
+  let priorityActionLabel: string | null = null;
+  let priorityActionCommand: string | null = null;
+  let priorityRequiresConfirm = false;
+
+  if (delinquentObligations.length > 0 && delinquentObligations[0]?.reinstateCommand) {
+    const ob = delinquentObligations[0]!;
+    status = "delinquent_obligation";
+    statusLabel = `Delinquent Oblig. (${delinquentObligations.length})`;
+    advisoryNote = `Obligation #${ob.id} (${ob.amountText}) is delinquent — reinstate before creditor seizure.`;
+    priorityActionLabel = `Reinstate #${ob.id}`;
+    priorityActionCommand = ob.reinstateCommand;
+    priorityRequiresConfirm = true;
+  } else if (actionableApprovals.length > 0 && actionableApprovals[0]?.approveCommand) {
+    const ap = actionableApprovals[0]!;
+    status = "approval_waiting";
+    statusLabel = `Approvals Needed (${actionableApprovals.length})`;
+    advisoryNote = `Request #${ap.id} from ${ap.requester} awaits your co-signature (${ap.approvalCount} approval(s) so far).`;
+    priorityActionLabel = `Approve #${ap.id}`;
+    priorityActionCommand = ap.approveCommand;
+    priorityRequiresConfirm = true;
+  } else if (openContracts.length > 0) {
+    const ct = openContracts[0]!;
+    status = "contract_action";
+    statusLabel = `Contracts (${openContracts.length})`;
+    advisoryNote = `Contract #${ct.id} "${ct.name}" is ${ct.state} — inspect or accept terms.`;
+    if (ct.acceptCommand) {
+      priorityActionLabel = `Accept #${ct.id}`;
+      priorityActionCommand = ct.acceptCommand;
+      priorityRequiresConfirm = true;
+    } else if (ct.showCommand) {
+      priorityActionLabel = `Inspect #${ct.id}`;
+      priorityActionCommand = ct.showCommand;
+      priorityRequiresConfirm = false;
+    }
+  }
+
+  return {
+    accountCount: accounts.length,
+    totalTreasuryBalanceMinor,
+    activeHoldCount,
+    totalHeldCapitalMinor,
+    freeLiquidCapitalMinor,
+    actionableApprovalCount: actionableApprovals.length,
+    delinquentObligationCount: delinquentObligations.length,
+    openContractCount: openContracts.length,
+    status,
+    statusLabel,
+    advisoryNote,
+    priorityActionLabel,
+    priorityActionCommand,
+    priorityRequiresConfirm,
+    refreshAccountsCommand: "@account/list",
+    refreshApprovalsCommand: "@econ/approvals",
+    refreshObligationsCommand: "@obligation/list",
+  };
+}
+
+export type WreckRecoveryLogisticsStatus =
+  | "quarantined"
+  | "wrecks_available"
+  | "pools_active"
+  | "idle";
+
+export interface WreckRecoverySiteSummary {
+  wreckId: string;
+  siteId: string;
+  endpointId: string;
+  listLotsCommand: string;
+}
+
+export interface WreckRecoveryLogisticsPlan {
+  wreckSiteCount: number;
+  activePoolCount: number;
+  heldReservationCount: number;
+  quarantined: boolean;
+  quarantineReason: string | null;
+  recommendedDestEndpointId: string | null;
+  status: WreckRecoveryLogisticsStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshWrecksCommand: string;
+  refreshVaultsCommand: string;
+  inspectDestPoolCommand: string | null;
+  topWreckListLotsCommand: string | null;
+  sites: WreckRecoverySiteSummary[];
+}
+
+export function buildWreckRecoveryLogisticsAdvisor(
+  wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
+  custodyDesk?: ParsedFleetCustodyDesk | null,
+  trade?: TradeAnalyzerSnapshotLike | null,
+): WreckRecoveryLogisticsPlan {
+  const sites: WreckRecoverySiteSummary[] = (wreckDesk?.wreckSites ?? []).map((ws) => ({
+    wreckId: ws.wreckId,
+    siteId: ws.siteId,
+    endpointId: ws.endpointId,
+    listLotsCommand: ws.listLotsCommand,
+  }));
+  const activePoolCount = wreckDesk?.poolRows?.length ?? 0;
+  const heldReservationCount = wreckDesk?.reservations?.length ?? 0;
+  const quarantineReason = wreckDesk?.quarantineReason ?? null;
+  const quarantined = Boolean(quarantineReason);
+
+  let recommendedDestEndpointId: string | null = null;
+  if (trade?.locker?.open && trade.locker.vaultId) {
+    recommendedDestEndpointId = String(trade.locker.vaultId);
+  } else {
+    const activeVault = (custodyDesk?.vaults ?? []).find((v) => v.isActive) ?? custodyDesk?.vaults?.[0] ?? null;
+    if (activeVault?.id) recommendedDestEndpointId = activeVault.id;
+  }
+
+  let status: WreckRecoveryLogisticsStatus = "idle";
+  let statusLabel = "No Wrecks Tracked";
+  let advisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
+
+  if (quarantined) {
+    status = "quarantined";
+    statusLabel = "Endpoint Quarantined";
+    advisoryNote = `Inventory endpoint is quarantined (${quarantineReason}) — resolve hold before moving pooled lots.`;
+  } else if (sites.length > 0) {
+    status = "wrecks_available";
+    statusLabel = `${sites.length} Wreck Site(s)`;
+    advisoryNote = recommendedDestEndpointId
+      ? `${sites.length} wreck endpoint(s) accessible — inspect lots and recover into vault #${recommendedDestEndpointId}.`
+      : `${sites.length} wreck endpoint(s) accessible — list vaults to choose a recovery destination endpoint.`;
+  } else if (activePoolCount > 0 || heldReservationCount > 0) {
+    status = "pools_active";
+    statusLabel = `${activePoolCount} Pool(s) · ${heldReservationCount} Res`;
+    advisoryNote = `Endpoint ledger tracks ${activePoolCount} commodity pool(s) and ${heldReservationCount} reservation(s).`;
+  }
+
+  return {
+    wreckSiteCount: sites.length,
+    activePoolCount,
+    heldReservationCount,
+    quarantined,
+    quarantineReason,
+    recommendedDestEndpointId,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshWrecksCommand: "@salvage/status",
+    refreshVaultsCommand: "@vault/list",
+    inspectDestPoolCommand: recommendedDestEndpointId ? `@inv/show ${recommendedDestEndpointId}` : null,
+    topWreckListLotsCommand: sites[0]?.listLotsCommand ?? null,
+    sites,
   };
 }

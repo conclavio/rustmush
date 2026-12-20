@@ -294,8 +294,10 @@
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildTreasuryLiquidityAdvisor,
     buildTriangleTradeLoopPlan,
     buildVoyagePreflightChecklist,
+    buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
@@ -611,6 +613,7 @@
   let armedFleetReturnLoanerConfirm = $state<boolean>(false);
   let armedPersonalWithdrawId = $state<string | null>(null);
   let armedMindPriorityConfirm = $state<boolean>(false);
+  let armedTreasuryPriorityConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1666,6 +1669,21 @@
       return;
     }
     armedMindPriorityConfirm = false;
+    onCmd(cmd);
+  }
+  const liveTreasuryLiquidity = $derived(
+    buildTreasuryLiquidityAdvisor(parsedTreasuryDesk),
+  );
+  const liveWreckRecovery = $derived(
+    buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
+  );
+  function triggerArmedTreasuryPriority(cmd: string | null, requiresConfirm: boolean): void {
+    if (!cmd) return;
+    if (requiresConfirm && !armedTreasuryPriorityConfirm) {
+      armedTreasuryPriorityConfirm = true;
+      return;
+    }
+    armedTreasuryPriorityConfirm = false;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -11404,6 +11422,98 @@
                       </button>
                     {/if}
                   </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Treasury Liquidity &amp; Governance Action Desk</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshAccountsCommand)}>
+                      Accounts
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshApprovalsCommand)}>
+                      Approvals ({liveTreasuryLiquidity.actionableApprovalCount})
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshObligationsCommand)}>
+                      Obligations
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="treasury liquidity and governance advisor">
+                  <div class="order-card-head">
+                    <strong>Treasury ({liveTreasuryLiquidity.accountCount} acct)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveTreasuryLiquidity.status === "liquid" ? "ok" : liveTreasuryLiquidity.status === "empty" ? "neutral" : "warn"}
+                    >
+                      {liveTreasuryLiquidity.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Total {formatMinorCreditsCompact(liveTreasuryLiquidity.totalTreasuryBalanceMinor)} · Held {formatMinorCreditsCompact(liveTreasuryLiquidity.totalHeldCapitalMinor)} · Free {formatMinorCreditsCompact(liveTreasuryLiquidity.freeLiquidCapitalMinor)}
+                    </span>
+                    {#if liveTreasuryLiquidity.priorityActionCommand && liveTreasuryLiquidity.priorityActionLabel}
+                      <button
+                        type="button"
+                        class={liveTreasuryLiquidity.priorityRequiresConfirm && armedTreasuryPriorityConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() =>
+                          triggerArmedTreasuryPriority(
+                            liveTreasuryLiquidity.priorityActionCommand,
+                            liveTreasuryLiquidity.priorityRequiresConfirm,
+                          )}
+                      >
+                        {liveTreasuryLiquidity.priorityRequiresConfirm && armedTreasuryPriorityConfirm
+                          ? `Confirm ${liveTreasuryLiquidity.priorityActionLabel}`
+                          : liveTreasuryLiquidity.priorityActionLabel}
+                      </button>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTreasuryLiquidity.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Wreck Salvage Recovery &amp; Pool Quarantine Logistics</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.refreshWrecksCommand)}>
+                      Scan Wrecks
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.refreshVaultsCommand)}>
+                      Vaults
+                    </button>
+                    {#if liveWreckRecovery.inspectDestPoolCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.inspectDestPoolCommand!)}>
+                        Inspect Dest #{liveWreckRecovery.recommendedDestEndpointId}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="wreck salvage recovery and pool quarantine advisor">
+                  <div class="order-card-head">
+                    <strong>Wreck Logistics</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveWreckRecovery.quarantined ? "warn" : liveWreckRecovery.wreckSiteCount > 0 ? "ok" : "neutral"}
+                    >
+                      {liveWreckRecovery.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Pools {liveWreckRecovery.activePoolCount} · Reserves {liveWreckRecovery.heldReservationCount}
+                      {#if liveWreckRecovery.recommendedDestEndpointId}
+                        {" "}· Dest Vault #{liveWreckRecovery.recommendedDestEndpointId}
+                      {/if}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWreckRecovery.advisoryNote}</p>
+                  {#if liveWreckRecovery.sites.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveWreckRecovery.sites as ws (`wrksite-${ws.wreckId}-${ws.endpointId}`)}
+                        <div class="act-row muted">
+                          <strong>Wreck #{ws.wreckId}</strong> (in #{ws.siteId}) · Endpoint #{ws.endpointId}
+                          <button type="button" class="buybtn sm" onclick={() => runQuery(ws.listLotsCommand)}>
+                            List Wreck Lots
+                          </button>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </section>
             {/if}
