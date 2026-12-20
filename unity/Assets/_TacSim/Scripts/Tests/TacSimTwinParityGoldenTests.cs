@@ -9873,6 +9873,65 @@ namespace TacSim.Tests
                     Assert.AreEqual(awExp.Int("totalWarnings", -1), awReady.TotalWarnings);
                 }
             }
+
+            // Quest Giver Workload & Narrative Graph Rebalancer (engine #126)
+            {
+                var gwSec = fx["questGiverWorkloadRebalancer"];
+                var gwCat = ContentStudioCatalog.Parse(gwSec["catalog"]);
+                int gwCap = gwSec.Int("maxQuestsPerGiver", 3);
+
+                void AssertGwReport(JsonNode expGw, StudioQuestGiverWorkloadReport actGw)
+                {
+                    Assert.AreEqual(expGw.Int("questCount", -1), actGw.QuestCount);
+                    Assert.AreEqual(expGw.Int("distinctGiverCount", -1), actGw.DistinctGiverCount);
+                    Assert.AreEqual(expGw.Int("maxGiverLoad", -1), actGw.MaxGiverLoad);
+                    Assert.AreEqual(expGw.Double("avgQuestsPerGiver", -1.0), actGw.AvgQuestsPerGiver, 0.001);
+                    Assert.AreEqual(expGw.Int("overloadedGiverCount", -1), actGw.OverloadedGiverCount);
+                    Assert.AreEqual(expGw.Int("heavyQuestCount", -1), actGw.HeavyQuestCount);
+                    Assert.AreEqual(expGw.Int("duplicateTitleCount", -1), actGw.DuplicateTitleCount);
+                    Assert.AreEqual(expGw.Int("errorCount", -1), actGw.ErrorCount);
+                    Assert.AreEqual(expGw.Int("warnCount", -1), actGw.WarnCount);
+                    Assert.AreEqual(expGw.Int("workloadBalanceScore", -1), actGw.WorkloadBalanceScore);
+                    Assert.AreEqual(expGw.Str("grade", ""), actGw.Grade);
+                    Assert.AreEqual(expGw.Bool("balanced", false), actGw.Balanced);
+                    Assert.AreEqual(expGw.Int("rebalanceableCount", -1), actGw.RebalanceableCount);
+                    Assert.AreEqual(expGw.Str("summary", ""), actGw.Summary);
+
+                    var expFindings = expGw["findings"].AsArray();
+                    Assert.AreEqual(expFindings.Count, actGw.Findings.Count);
+                    for (int fi = 0; fi < expFindings.Count; fi++)
+                    {
+                        Assert.AreEqual(expFindings[fi].Str("code", ""), actGw.Findings[fi].Code);
+                        Assert.AreEqual(expFindings[fi].Str("severity", ""), actGw.Findings[fi].Severity);
+                        Assert.AreEqual(expFindings[fi].Str("targetId", ""), actGw.Findings[fi].TargetId);
+                        Assert.AreEqual(expFindings[fi].Str("message", ""), actGw.Findings[fi].Message);
+                    }
+                }
+
+                var gwBefore = TacSimQuestNpcGraphModel.AuditGiverWorkload(
+                    TacSimContentStudioModel.ExtractQuestModels(gwSec["overloadedDoc"]),
+                    gwCat,
+                    gwCap);
+                AssertGwReport(gwSec["expectedBefore"], gwBefore);
+
+                var gwReb1 = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(gwSec["overloadedDoc"], gwCat, gwCap);
+                var gwRebExp = gwSec["expectedRebalance1"];
+                Assert.AreEqual(gwRebExp.Bool("changed", false), gwReb1.Changed);
+                Assert.AreEqual(gwRebExp.Int("reassignedCount", -1), gwReb1.ReassignedCount);
+                var gwMovesExp = gwRebExp["moves"].AsArray();
+                Assert.AreEqual(gwMovesExp.Count, gwReb1.Moves.Count);
+                for (int mi = 0; mi < gwMovesExp.Count; mi++)
+                {
+                    Assert.AreEqual(gwMovesExp[mi].Str("questEntryId", ""), gwReb1.Moves[mi].QuestEntryId);
+                    Assert.AreEqual(gwMovesExp[mi].Str("fromNpcId", ""), gwReb1.Moves[mi].FromNpcId);
+                    Assert.AreEqual(gwMovesExp[mi].Str("toNpcId", ""), gwReb1.Moves[mi].ToNpcId);
+                    Assert.AreEqual(gwMovesExp[mi].Str("toNpcPack", ""), gwReb1.Moves[mi].ToNpcPack);
+                }
+                AssertGwReport(gwRebExp["afterReport"], gwReb1.AfterReport);
+
+                var gwReb2 = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(gwReb1.Doc, gwCat, gwCap);
+                Assert.AreEqual(gwSec.Bool("expectedRebalance2Changed", true), gwReb2.Changed);
+            }
         }
     }
 }

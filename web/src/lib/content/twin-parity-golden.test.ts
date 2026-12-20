@@ -181,6 +181,7 @@ import {
   simulateQuestCampaign,
 } from "./npc-dialogue-sim";
 import { createQuestFromTemplate, extractQuestModels } from "./quest-editor";
+import { auditQuestGiverWorkload, rebalanceQuestGiverWorkload } from "./quest-npc-graph";
 import {
   analyzeQuestPackCampaignReadiness,
   auditQuestPack,
@@ -10650,6 +10651,31 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           totalWarnings: readiness.totalWarnings,
         }).toEqual(tc.expected);
       }
+    }
+
+    // Quest Giver Workload & Narrative Graph Rebalancer (engine #126)
+    {
+      const gwSec = FIXTURE.questGiverWorkloadRebalancer;
+      const gwBefore = auditQuestGiverWorkload(
+        extractQuestModels(gwSec.overloadedDoc),
+        gwSec.catalog,
+        gwSec.maxQuestsPerGiver,
+      );
+      expect(gwBefore).toEqual(gwSec.expectedBefore);
+
+      const gwReb1 = rebalanceQuestGiverWorkload(
+        gwSec.overloadedDoc,
+        gwSec.catalog,
+        gwSec.maxQuestsPerGiver,
+      );
+      const gwReb2 = rebalanceQuestGiverWorkload(gwReb1.doc, gwSec.catalog, gwSec.maxQuestsPerGiver);
+      expect({
+        changed: gwReb1.changed,
+        reassignedCount: gwReb1.reassignedCount,
+        moves: gwReb1.moves,
+        afterReport: gwReb1.afterReport,
+      }).toEqual(gwSec.expectedRebalance1);
+      expect(gwReb2.changed).toBe(gwSec.expectedRebalance2Changed);
     }
   });
 });

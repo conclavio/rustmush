@@ -1,5 +1,6 @@
 // Pure DOM-free topological layout, validation, and SVG network graph builders
 // for Quest Prerequisite & Choice DAGs and NPC Station Roster & Lore-Pool Networks.
+import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
 import {
   type LorePoolEditorModel,
@@ -8,6 +9,7 @@ import {
   utf8ByteLength as npcUtf8Bytes,
 } from "./npc-editor";
 import {
+  extractQuestModels,
   QUEST_BOUNDS,
   type QuestEditorModel,
 } from "./quest-editor";
@@ -575,4 +577,383 @@ export function buildNpcNetworkGraph(
   const height = Math.max(110, padY * 2 + maxColCount * nodeH + Math.max(0, maxColCount - 1) * gapY);
 
   return { nodes, edges, warnings, width, height };
+}
+
+export type QuestWorkloadFindingCode =
+  | "GIVER_ENGINE_CAP_EXCEEDED"
+  | "MISSING_GIVER_ID"
+  | "GIVER_WORKLOAD_OVERLOADED"
+  | "SINGLE_GIVER_MONOPOLY"
+  | "DUPLICATE_QUEST_TITLE"
+  | "HEAVY_CHECKPOINT_QUEST";
+
+export interface QuestGiverWorkloadRow {
+  npcId: string;
+  questCount: number;
+  checkpointCount: number;
+  questIds: string[];
+  inCatalog: boolean;
+  hasQuestInterface: boolean;
+  overloaded: boolean;
+}
+
+export interface QuestWorkloadFinding {
+  code: QuestWorkloadFindingCode;
+  severity: "error" | "warn";
+  targetId: string;
+  message: string;
+}
+
+export interface QuestGiverWorkloadReport {
+  questCount: number;
+  distinctGiverCount: number;
+  maxGiverLoad: number;
+  avgQuestsPerGiver: number;
+  overloadedGiverCount: number;
+  heavyQuestCount: number;
+  duplicateTitleCount: number;
+  errorCount: number;
+  warnCount: number;
+  workloadBalanceScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  balanced: boolean;
+  rebalanceableCount: number;
+  giverRows: QuestGiverWorkloadRow[];
+  findings: QuestWorkloadFinding[];
+  summary: string;
+}
+
+export interface QuestGiverRebalanceMove {
+  questEntryId: string;
+  fromNpcId: string;
+  toNpcId: string;
+  toNpcPack: string;
+}
+
+export interface QuestGiverRebalanceResult {
+  doc: JsonValue;
+  changed: boolean;
+  reassignedCount: number;
+  moves: QuestGiverRebalanceMove[];
+  beforeReport: QuestGiverWorkloadReport;
+  afterReport: QuestGiverWorkloadReport;
+}
+
+function cmpOrdinalQng(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1AwayQng(v: number): number {
+  return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
+}
+
+function gradeFromQngScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+function selectEligibleCatalogGivers(
+  catalog?: CatalogData | null,
+): Array<{ entryId: string; npcPack: string }> {
+  if (!catalog || catalog.npcs.length === 0) return [];
+  const questCapable = catalog.npcs.filter((n) => n.interfaces.includes("quest"));
+  const pool = questCapable.length > 0 ? questCapable : catalog.npcs;
+  return [...pool]
+    .sort((a, b) => cmpOrdinalQng(a.entry_id, b.entry_id))
+    .map((n) => ({
+      entryId: n.entry_id,
+      npcPack: n.room_pack || n.pack_id,
+    }));
+}
+
+/**
+ * Audit a quest pack's giver workload distribution, duplicate titles, heavy
+ * checkpoint pacing (> 4 steps), and single-giver monopolies.
+ */
+export function auditQuestGiverWorkload(
+  quests: readonly QuestEditorModel[],
+  catalog?: CatalogData | null,
+  maxQuestsPerGiver = 3,
+): QuestGiverWorkloadReport {
+  const cap = Number.isFinite(maxQuestsPerGiver)
+    ? Math.max(1, Math.min(QUEST_BOUNDS.maxQuestsPerNpc, Math.trunc(maxQuestsPerGiver)))
+    : 3;
+  const sortedQuests = [...quests].sort((a, b) => cmpOrdinalQng(a.entryId, b.entryId));
+  const npcById = new Map((catalog?.npcs ?? []).map((n) => [n.entry_id, n]));
+  const eligibleCatalog = selectEligibleCatalogGivers(catalog);
+
+  const byGiver = new Map<string, { questIds: string[]; checkpoints: number }>();
+  const findings: QuestWorkloadFinding[] = [];
+  const titleMap = new Map<string, string[]>();
+  let heavyQuestCount = 0;
+  let missingGiverQuests = 0;
+
+  for (const q of sortedQuests) {
+    const npc = q.npc.trim();
+    if (!npc) {
+      missingGiverQuests += 1;
+      findings.push({
+        code: "MISSING_GIVER_ID",
+        severity: "error",
+        targetId: q.entryId,
+        message: `Quest '${q.entryId}' has no assigned giver NPC.`,
+      });
+    } else {
+      const rec = byGiver.get(npc) ?? { questIds: [], checkpoints: 0 };
+      rec.questIds.push(q.entryId);
+      rec.checkpoints += q.checkpoints.length;
+      byGiver.set(npc, rec);
+    }
+
+    const normTitle = q.title.trim().toLowerCase();
+    if (normTitle) {
+      const list = titleMap.get(normTitle) ?? [];
+      list.push(q.entryId);
+      titleMap.set(normTitle, list);
+    }
+
+    if (q.checkpoints.length > 4) {
+      heavyQuestCount += 1;
+      findings.push({
+        code: "HEAVY_CHECKPOINT_QUEST",
+        severity: "warn",
+        targetId: q.entryId,
+        message: `Quest '${q.entryId}' carries ${q.checkpoints.length} checkpoints (recommended <= 4 for crisp session pacing).`,
+      });
+    }
+  }
+
+  const giverRows: QuestGiverWorkloadRow[] = [];
+  let maxGiverLoad = 0;
+  let overloadedGiverCount = 0;
+  let excessQuestCount = 0;
+
+  for (const npcId of [...byGiver.keys()].sort(cmpOrdinalQng)) {
+    const rec = byGiver.get(npcId)!;
+    const count = rec.questIds.length;
+    if (count > maxGiverLoad) maxGiverLoad = count;
+    const cat = npcById.get(npcId);
+    const overloaded = count > cap;
+    if (overloaded) {
+      overloadedGiverCount += 1;
+      excessQuestCount += count - cap;
+    }
+    giverRows.push({
+      npcId,
+      questCount: count,
+      checkpointCount: rec.checkpoints,
+      questIds: [...rec.questIds].sort(cmpOrdinalQng),
+      inCatalog: Boolean(cat),
+      hasQuestInterface: cat ? cat.interfaces.includes("quest") : false,
+      overloaded,
+    });
+    if (count > QUEST_BOUNDS.maxQuestsPerNpc) {
+      findings.push({
+        code: "GIVER_ENGINE_CAP_EXCEEDED",
+        severity: "error",
+        targetId: npcId,
+        message: `Giver '${npcId}' carries ${count} quests (exceeds engine cap ${QUEST_BOUNDS.maxQuestsPerNpc}).`,
+      });
+    } else if (overloaded) {
+      findings.push({
+        code: "GIVER_WORKLOAD_OVERLOADED",
+        severity: "warn",
+        targetId: npcId,
+        message: `Giver '${npcId}' carries ${count} quests (target <= ${cap} per giver).`,
+      });
+    }
+  }
+
+  let duplicateTitleCount = 0;
+  for (const [, qIds] of [...titleMap.entries()].sort(([a], [b]) => cmpOrdinalQng(a, b))) {
+    if (qIds.length > 1) {
+      duplicateTitleCount += 1;
+      findings.push({
+        code: "DUPLICATE_QUEST_TITLE",
+        severity: "warn",
+        targetId: qIds[0]!,
+        message: `Quests ${qIds.join(", ")} share an identical display title.`,
+      });
+    }
+  }
+
+  if (sortedQuests.length >= 4 && giverRows.length === 1 && eligibleCatalog.length >= 2) {
+    findings.push({
+      code: "SINGLE_GIVER_MONOPOLY",
+      severity: "warn",
+      targetId: giverRows[0]!.npcId,
+      message: `All ${sortedQuests.length} quests concentrate on '${giverRows[0]!.npcId}' despite ${eligibleCatalog.length} quest-capable cast members.`,
+    });
+  }
+
+  // Sort findings deterministically: error before warn, then code, then targetId
+  findings.sort(
+    (a, b) =>
+      (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1) ||
+      cmpOrdinalQng(a.code, b.code) ||
+      cmpOrdinalQng(a.targetId, b.targetId),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warnCount = findings.filter((f) => f.severity === "warn").length;
+  const workloadBalanceScore = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 8));
+  const grade = gradeFromQngScore(workloadBalanceScore);
+  const balanced = errorCount === 0 && overloadedGiverCount === 0;
+  const avgQuestsPerGiver =
+    giverRows.length > 0 ? round1AwayQng(sortedQuests.length / giverRows.length) : 0;
+
+  // Compute how many quests can actually be reassigned given available catalog capacity
+  let spareSlots = 0;
+  if (eligibleCatalog.length > 0) {
+    for (const cand of eligibleCatalog) {
+      const curLoad = byGiver.get(cand.entryId)?.questIds.length ?? 0;
+      if (curLoad < cap) spareSlots += cap - curLoad;
+    }
+  }
+  const rebalanceableCount = Math.min(missingGiverQuests + excessQuestCount, spareSlots);
+  const summary = `Giver Workload ${grade} (${workloadBalanceScore}%) · ${sortedQuests.length} quests / ${giverRows.length} givers · max ${maxGiverLoad} (cap ${cap}) · ${errorCount}e/${warnCount}w`;
+
+  return {
+    questCount: sortedQuests.length,
+    distinctGiverCount: giverRows.length,
+    maxGiverLoad,
+    avgQuestsPerGiver,
+    overloadedGiverCount,
+    heavyQuestCount,
+    duplicateTitleCount,
+    errorCount,
+    warnCount,
+    workloadBalanceScore,
+    grade,
+    balanced,
+    rebalanceableCount,
+    giverRows,
+    findings,
+    summary,
+  };
+}
+
+/**
+ * Strictly idempotent 1-click Quest Giver Workload Rebalancer: redistributes quests
+ * with missing givers or excess load (> `maxQuestsPerGiver`) onto the least-loaded
+ * quest-capable catalog NPCs with available capacity.
+ */
+export function rebalanceQuestGiverWorkload(
+  doc: JsonValue,
+  catalog?: CatalogData | null,
+  maxQuestsPerGiver = 3,
+): QuestGiverRebalanceResult {
+  const cap = Number.isFinite(maxQuestsPerGiver)
+    ? Math.max(1, Math.min(QUEST_BOUNDS.maxQuestsPerNpc, Math.trunc(maxQuestsPerGiver)))
+    : 3;
+  const beforeQuests = extractQuestModels(doc);
+  const beforeReport = auditQuestGiverWorkload(beforeQuests, catalog, cap);
+
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return {
+      doc,
+      changed: false,
+      reassignedCount: 0,
+      moves: [],
+      beforeReport,
+      afterReport: beforeReport,
+    };
+  }
+  const eligible = selectEligibleCatalogGivers(catalog);
+  if (eligible.length === 0 || beforeReport.rebalanceableCount === 0) {
+    return {
+      doc,
+      changed: false,
+      reassignedCount: 0,
+      moves: [],
+      beforeReport,
+      afterReport: beforeReport,
+    };
+  }
+
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries =
+    clone.entries && typeof clone.entries === "object" && !Array.isArray(clone.entries)
+      ? (clone.entries as Record<string, unknown>)
+      : null;
+  if (!entries) {
+    return {
+      doc,
+      changed: false,
+      reassignedCount: 0,
+      moves: [],
+      beforeReport,
+      afterReport: beforeReport,
+    };
+  }
+
+  const loadByNpc = new Map<string, number>();
+  for (const row of beforeReport.giverRows) {
+    loadByNpc.set(row.npcId, row.questCount);
+  }
+  for (const c of eligible) {
+    if (!loadByNpc.has(c.entryId)) loadByNpc.set(c.entryId, 0);
+  }
+
+  const toMove: Array<{ questId: string; fromNpc: string }> = [];
+  const sortedQuests = [...beforeQuests].sort((a, b) => cmpOrdinalQng(a.entryId, b.entryId));
+  for (const q of sortedQuests) {
+    if (!q.npc.trim()) {
+      toMove.push({ questId: q.entryId, fromNpc: "" });
+    }
+  }
+  for (const row of beforeReport.giverRows) {
+    if (row.questCount > cap) {
+      for (let i = cap; i < row.questIds.length; i++) {
+        toMove.push({ questId: row.questIds[i]!, fromNpc: row.npcId });
+      }
+    }
+  }
+
+  const moves: QuestGiverRebalanceMove[] = [];
+  for (const item of toMove) {
+    let best: { entryId: string; npcPack: string } | null = null;
+    let bestLoad = Number.MAX_SAFE_INTEGER;
+    for (const cand of eligible) {
+      const ld = loadByNpc.get(cand.entryId) ?? 0;
+      if (ld >= cap) continue;
+      if (ld < bestLoad || (ld === bestLoad && best && cmpOrdinalQng(cand.entryId, best.entryId) < 0)) {
+        best = cand;
+        bestLoad = ld;
+      }
+    }
+    if (!best) break;
+    const rawEntry = entries[item.questId];
+    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) continue;
+    const def = (rawEntry as Record<string, unknown>).def;
+    if (!def || typeof def !== "object" || Array.isArray(def)) continue;
+    const defRec = def as Record<string, unknown>;
+    defRec.npc = best.entryId;
+    if (best.npcPack) defRec.npc_pack = best.npcPack;
+
+    if (item.fromNpc) {
+      loadByNpc.set(item.fromNpc, Math.max(0, (loadByNpc.get(item.fromNpc) ?? 1) - 1));
+    }
+    loadByNpc.set(best.entryId, bestLoad + 1);
+    moves.push({
+      questEntryId: item.questId,
+      fromNpcId: item.fromNpc,
+      toNpcId: best.entryId,
+      toNpcPack: best.npcPack,
+    });
+  }
+
+  const nextDoc = moves.length > 0 ? (clone as JsonValue) : doc;
+  const afterReport = auditQuestGiverWorkload(extractQuestModels(nextDoc), catalog, cap);
+  return {
+    doc: nextDoc,
+    changed: moves.length > 0,
+    reassignedCount: moves.length,
+    moves,
+    beforeReport,
+    afterReport,
+  };
 }
