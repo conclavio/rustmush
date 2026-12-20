@@ -2,6 +2,7 @@
 // TacSimContentStudioModal's Units tab (Content Studio PR 5).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using TacSim.Core;
 using UnityEngine;
@@ -53,6 +54,8 @@ namespace TacSim.UI
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
+        public string MissionProfileId { get; private set; } = "inner_corridor";
+        public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
         public bool IsDriveBoostEnabled => _driveBoostBtn != null && _driveBoostBtn.interactable;
         public bool IsAddShipRoomEnabled => _addShipRoomBtn != null && _addShipRoomBtn.interactable;
@@ -310,6 +313,26 @@ namespace TacSim.UI
             var next = TacSimShipLogisticsRailAuditModel.Repair(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} ship logistics rail / drive bound(s).");
             return fixedCount;
+        }
+
+        public void SetMissionProfile(string profileId)
+        {
+            MissionProfileId = string.IsNullOrWhiteSpace(profileId) ? "inner_corridor" : profileId.Trim();
+            if (_model != null) RenderTelemetry();
+        }
+
+        public TacSimShipLogisticsRailAuditModel.StudioShipMissionResizeResult TriggerAutoSizeForMission(string targetId = "")
+        {
+            string resolved = string.IsNullOrWhiteSpace(targetId) ? MissionProfileId : targetId.Trim();
+            if (_doc == null) return new TacSimShipLogisticsRailAuditModel.StudioShipMissionResizeResult { TargetId = resolved };
+            var next = TacSimShipLogisticsRailAuditModel.AutoSizeForMission(_doc, out var res, resolved);
+            if (res.Resized)
+            {
+                _onCommitDoc?.Invoke(
+                    next,
+                    $"Auto-sized ship for {resolved}: propellant {res.PreviousPropellantT:0.#}t -> {res.NextPropellantT:0.#}t, provisions {res.PreviousProvisionsKg} -> {res.NextProvisionsKg} kg.");
+            }
+            return res;
         }
 
         public void MountWeaponOnSelected(string weaponId)
@@ -586,9 +609,14 @@ namespace TacSim.UI
             LastHardpointAudit = TacSimUnitHardpointAuditModel.Analyze(_doc);
             sb.AppendLine($"Hardpoints: Readiness {LastHardpointAudit.ReadinessScore}%  |  Heat {LastHardpointAudit.TotalHeatPerS:0.#}/{LastHardpointAudit.HeatDissipationPerS:0.#}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
             LastLogisticsRailAudit = TacSimShipLogisticsRailAuditModel.Analyze(_doc);
+            LastMissionEnvelope = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(_doc, MissionProfileId);
             if (LastLogisticsRailAudit.HasLogistics)
             {
                 sb.AppendLine($"Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");
+            }
+            if (LastMissionEnvelope != null && LastMissionEnvelope.HasMissionProfile)
+            {
+                sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): Grade {LastMissionEnvelope.EnduranceGrade} ({LastMissionEnvelope.EnduranceScore}%)  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
             }
             if (!string.IsNullOrEmpty(CompareTargetId))
             {

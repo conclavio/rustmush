@@ -497,4 +497,51 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("fleet-class-tier-budget").textContent).toContain("within_band");
     expect(getByTestId("fleet-class-tier-budget").textContent).toContain("+0%");
   });
+
+  it("renders ship mission delta-V envelope and auto-sizes propellant tank, provisions, and payload ceiling in one click", async () => {
+    const shipDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.courier", version: 1 },
+      entries: {
+        "tacsim.unit.courier": {
+          kind: "unit",
+          def: {
+            label: "Belt Courier",
+            class: "hauler",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 40 }], internals: 80 }],
+            components: [],
+            logistics: {
+              dry_mass_t: 240,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 100000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 30000, "si.volume_l": 30000 } },
+                provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 60, "si.volume_l": 150 } },
+              },
+              berths: 4,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 132000,
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 500, exhaust_kms: 15000, landing_accel_mg: 50 } } },
+            },
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByRole, getByTestId, queryByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: shipDoc, onChange, onStatus },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
+    const envBox = getByTestId("ship-mission-envelope");
+    expect(envBox.textContent).toContain("Grade D (55%)");
+    expect(envBox.textContent).toContain("1268.4 km/s");
+
+    await fireEvent.click(getByTestId("ship-autosize-mission-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-sized ship"));
+    const resizedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: resizedDoc, onChange, onStatus });
+    expect(getByTestId("ship-mission-envelope").textContent).toContain("Grade A (100%)");
+    expect(queryByTestId("ship-autosize-mission-btn")).toBeNull();
+  });
 });
