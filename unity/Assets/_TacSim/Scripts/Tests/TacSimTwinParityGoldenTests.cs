@@ -8574,6 +8574,102 @@ namespace TacSim.Tests
                 Assert.AreEqual(bsgSExp.Int("scoreDelta", -999), bsgGS.ScoreDelta);
                 Assert.AreEqual(bsgSExp.Int("regressedCount", -1), bsgGS.RegressedFileIds.Count);
             }
+
+            // Region Biome & Locality Readiness Gate + 31-Domain Rollup + Wizard Preview (engine #107)
+            {
+                var rbgSec = fx["regionBiomeReadinessAnd31DomainRollup"];
+                var rbgBrokenExp = rbgSec["expectedBrokenBefore"];
+                var rbgBrokenBefore = TacSimRegionBiomeAuditModel.AnalyzeReadiness(rbgSec["brokenRegionDoc"]);
+                Assert.AreEqual(rbgBrokenExp.Int("regionCount", -1), rbgBrokenBefore.RegionCount);
+                Assert.AreEqual(rbgBrokenExp.Int("localityCount", -1), rbgBrokenBefore.LocalityCount);
+                Assert.AreEqual(rbgBrokenExp.Double("totalAreaKm2", -1), rbgBrokenBefore.TotalAreaKm2, 0.001);
+                Assert.AreEqual(rbgBrokenExp.Int("bannedTermCount", -1), rbgBrokenBefore.BannedTermCount);
+                Assert.AreEqual(rbgBrokenExp.Bool("has2350ThemeGuardrails", true), rbgBrokenBefore.Has2350ThemeGuardrails);
+                Assert.AreEqual(rbgBrokenExp.Int("errorCount", -1), rbgBrokenBefore.ErrorCount);
+                Assert.AreEqual(rbgBrokenExp.Int("warningCount", -1), rbgBrokenBefore.WarningCount);
+                Assert.AreEqual(rbgBrokenExp.Int("autoFixableCount", -1), rbgBrokenBefore.AutoFixableCount);
+                Assert.AreEqual(rbgBrokenExp.Int("readinessScore", -1), rbgBrokenBefore.ReadinessScore);
+                Assert.AreEqual(rbgBrokenExp.Str("grade", ""), rbgBrokenBefore.Grade);
+                Assert.AreEqual(rbgBrokenExp.Bool("readyForRelease", true), rbgBrokenBefore.ReadyForRelease);
+                Assert.AreEqual(rbgBrokenExp.Str("nextPriorityAction", ""), rbgBrokenBefore.NextPriorityAction);
+                var rbgBrokenExpFindings = rbgBrokenExp["findings"].AsArray();
+                Assert.AreEqual(rbgBrokenExpFindings.Count, rbgBrokenBefore.Findings.Count);
+                for (int rbgFi = 0; rbgFi < rbgBrokenExpFindings.Count; rbgFi++)
+                {
+                    Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("code", ""), rbgBrokenBefore.Findings[rbgFi].Code);
+                    Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("severity", ""), rbgBrokenBefore.Findings[rbgFi].Severity);
+                    Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("entryId", ""), rbgBrokenBefore.Findings[rbgFi].EntryId);
+                    Assert.AreEqual(rbgBrokenExpFindings[rbgFi].Str("message", ""), rbgBrokenBefore.Findings[rbgFi].Message);
+                }
+
+                var rbgBrokenHealExp = rbgSec["expectedBrokenHeal"];
+                var rbgBrokenHeal = TacSimRegionBiomeAuditModel.HealPack(rbgSec["brokenRegionDoc"]);
+                var rbgBrokenHeal2 = TacSimRegionBiomeAuditModel.HealPack(rbgBrokenHeal.Doc);
+                Assert.AreEqual(rbgBrokenHealExp.Bool("changed", false), rbgBrokenHeal.Changed);
+                Assert.AreEqual(rbgBrokenHealExp.Int("synthesizedRegions", -1), rbgBrokenHeal.SynthesizedRegions);
+                Assert.AreEqual(rbgBrokenHealExp.Int("repairedRegions", -1), rbgBrokenHeal.RepairedRegions);
+                Assert.AreEqual(rbgBrokenHealExp.Int("repairedThemes", -1), rbgBrokenHeal.RepairedThemes);
+                Assert.AreEqual(rbgBrokenHealExp.Int("repairedLocalities", -1), rbgBrokenHeal.RepairedLocalities);
+                Assert.AreEqual(rbgBrokenHealExp.Int("totalActions", -1), rbgBrokenHeal.TotalActions);
+                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Int("readinessScore", -1), rbgBrokenHeal.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Str("grade", ""), rbgBrokenHeal.AfterReadiness.Grade);
+                Assert.AreEqual(rbgBrokenHealExp["afterReadiness"].Int("bannedTermCount", -1), rbgBrokenHeal.AfterReadiness.BannedTermCount);
+                Assert.AreEqual(rbgBrokenHealExp.Str("summary", ""), rbgBrokenHeal.Summary);
+                Assert.AreEqual(rbgBrokenHealExp.Bool("idempotentSecondChanged", true), rbgBrokenHeal2.Changed);
+
+                var rbgEmptyHealExp = rbgSec["expectedEmptyHeal"];
+                var rbgEmptyHeal = TacSimRegionBiomeAuditModel.HealPack(rbgSec["emptyRegionDoc"]);
+                var rbgEmptyHeal2 = TacSimRegionBiomeAuditModel.HealPack(rbgEmptyHeal.Doc);
+                Assert.AreEqual(rbgEmptyHealExp.Bool("changed", false), rbgEmptyHeal.Changed);
+                Assert.AreEqual(rbgEmptyHealExp.Int("synthesizedRegions", -1), rbgEmptyHeal.SynthesizedRegions);
+                Assert.AreEqual(rbgEmptyHealExp.Int("totalActions", -1), rbgEmptyHeal.TotalActions);
+                Assert.AreEqual(rbgEmptyHealExp["afterReadiness"].Int("readinessScore", -1), rbgEmptyHeal.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(rbgEmptyHealExp["afterReadiness"].Str("grade", ""), rbgEmptyHeal.AfterReadiness.Grade);
+                Assert.AreEqual(rbgEmptyHealExp.Str("summary", ""), rbgEmptyHeal.Summary);
+                Assert.AreEqual(rbgEmptyHealExp.Bool("idempotentSecondChanged", true), rbgEmptyHeal2.Changed);
+
+                var rbgWizExp = rbgSec["expectedWizardPreview"];
+                var rbgWizDraft = TacSimContentWizardModel.BuildNewStationDraft("vesta_outpost", "Vesta Outpost", "orbital_hub", 2, true, true);
+                var rbgWizPrev = TacSimContentWizardModel.PreviewDraftQuality(rbgWizDraft, null);
+                Assert.AreEqual(rbgWizExp.Int("fileCount", -1), rbgWizPrev.FileCount);
+                Assert.AreEqual(rbgWizExp.Int("auditedCount", -1), rbgWizPrev.AuditedCount);
+                Assert.AreEqual(rbgWizExp.Str("overallGrade", ""), rbgWizPrev.Rollup.OverallGrade);
+                Assert.AreEqual(rbgWizExp.Int("overallScore", -1), rbgWizPrev.Rollup.OverallScore);
+                Assert.AreEqual(rbgWizExp.Int("totalErrors", -1), rbgWizPrev.Rollup.TotalErrors);
+                Assert.AreEqual(rbgWizExp.Int("totalWarnings", -1), rbgWizPrev.Rollup.TotalWarnings);
+                var rbgWizDomArr = rbgWizExp["domains"].AsArray();
+                Assert.AreEqual(rbgWizDomArr.Count, rbgWizPrev.Rollup.Rows.Count);
+                for (int rbgDi = 0; rbgDi < rbgWizDomArr.Count; rbgDi++)
+                    Assert.AreEqual(rbgWizDomArr[rbgDi].AsString(""), rbgWizPrev.Rollup.Rows[rbgDi].Domain);
+                Assert.AreEqual(rbgWizExp.Str("crossPackGrade", ""), rbgWizPrev.CrossPack.Grade);
+                Assert.AreEqual(rbgWizExp.Int("crossPackScore", -1), rbgWizPrev.CrossPack.ConsistencyScore);
+                Assert.AreEqual(rbgWizExp.Bool("readyToStage", false), rbgWizPrev.ReadyToStage);
+                Assert.AreEqual(rbgWizExp.Str("summary", ""), rbgWizPrev.Summary);
+
+                var rbgMbExp = rbgSec["expectedMultiBatch"];
+                var rbgBatch = new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "region.broken_frontier", RepoPath = "atlas/region.broken_frontier.json", CurrentDoc = rbgSec["brokenRegionDoc"] },
+                    new StagedContentFile { Id = "tacsim.lane.test_lane", RepoPath = "lane/test_lane.json", CurrentDoc = rbgSec["corridorWithRegionDoc"] },
+                };
+                var rbgRollBefore = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(rbgBatch, null);
+                var rbgRollHeal = TacSimWorkspaceQualityRollupModel.HealStagedPacks(rbgBatch, null);
+                var rbgMbDomArr = rbgMbExp["domains"].AsArray();
+                Assert.AreEqual(rbgMbDomArr.Count, rbgRollBefore.Rows.Count);
+                for (int rbgMi = 0; rbgMi < rbgMbDomArr.Count; rbgMi++)
+                {
+                    Assert.AreEqual(rbgMbDomArr[rbgMi].Str("id", ""), rbgRollBefore.Rows[rbgMi].Id);
+                    Assert.AreEqual(rbgMbDomArr[rbgMi].Str("domain", ""), rbgRollBefore.Rows[rbgMi].Domain);
+                    Assert.AreEqual(rbgMbDomArr[rbgMi].Str("grade", ""), rbgRollBefore.Rows[rbgMi].Grade);
+                    Assert.AreEqual(rbgMbDomArr[rbgMi].Int("score", -1), rbgRollBefore.Rows[rbgMi].ReadinessScore);
+                }
+                Assert.AreEqual(rbgMbExp.Str("overallGradeBefore", ""), rbgRollBefore.OverallGrade);
+                Assert.AreEqual(rbgMbExp.Int("overallScoreBefore", -1), rbgRollBefore.OverallScore);
+                Assert.AreEqual(rbgMbExp.Int("healedFilesCount", -1), rbgRollHeal.HealedFilesCount);
+                Assert.AreEqual(rbgMbExp.Int("totalActions", -1), rbgRollHeal.TotalActions);
+                Assert.AreEqual(rbgMbExp.Str("overallGradeAfter", ""), rbgRollHeal.ReportAfter.OverallGrade);
+                Assert.AreEqual(rbgMbExp.Int("overallScoreAfter", -1), rbgRollHeal.ReportAfter.OverallScore);
+            }
         }
     }
 }

@@ -236,6 +236,14 @@ import {
   healRelayConductSuite,
 } from "./relay-conduct-studio";
 import {
+  analyzeRegionBiomeReadiness,
+  healRegionBiomePack,
+} from "./region-biome-audit";
+import {
+  buildNewStationDraft,
+  previewWizardDraftQuality,
+} from "./studio-wizards";
+import {
   analyzeRelayCoverageReadiness,
   healRelayNetworkCoverage,
 } from "./relay-coverage-audit";
@@ -9768,6 +9776,71 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bsgGS.scoreAfter).toBe(bsgSec.safeScenario.scoreAfter);
       expect(bsgGS.scoreDelta).toBe(bsgSec.safeScenario.scoreDelta);
       expect(bsgGS.regressedFileIds.length).toBe(bsgSec.safeScenario.regressedCount);
+    }
+
+    // Region Biome & Locality Readiness Gate + 31-Domain Rollup + Wizard Preview (engine #107)
+    {
+      const rbgSec = FIXTURE.regionBiomeReadinessAnd31DomainRollup;
+      const rbgBrokenBefore = analyzeRegionBiomeReadiness(rbgSec.brokenRegionDoc);
+      expect(rbgBrokenBefore).toEqual(rbgSec.expectedBrokenBefore);
+
+      const rbgBrokenHeal = healRegionBiomePack(rbgSec.brokenRegionDoc);
+      const rbgBrokenHeal2 = healRegionBiomePack(rbgBrokenHeal.doc);
+      expect(rbgBrokenHeal.changed).toBe(rbgSec.expectedBrokenHeal.changed);
+      expect(rbgBrokenHeal.synthesizedRegions).toBe(rbgSec.expectedBrokenHeal.synthesizedRegions);
+      expect(rbgBrokenHeal.repairedRegions).toBe(rbgSec.expectedBrokenHeal.repairedRegions);
+      expect(rbgBrokenHeal.repairedThemes).toBe(rbgSec.expectedBrokenHeal.repairedThemes);
+      expect(rbgBrokenHeal.repairedLocalities).toBe(rbgSec.expectedBrokenHeal.repairedLocalities);
+      expect(rbgBrokenHeal.totalActions).toBe(rbgSec.expectedBrokenHeal.totalActions);
+      expect(rbgBrokenHeal.afterReadiness).toEqual(rbgSec.expectedBrokenHeal.afterReadiness);
+      expect(rbgBrokenHeal.summary).toBe(rbgSec.expectedBrokenHeal.summary);
+      expect(rbgBrokenHeal2.changed).toBe(rbgSec.expectedBrokenHeal.idempotentSecondChanged);
+
+      const rbgEmptyBefore = analyzeRegionBiomeReadiness(rbgSec.emptyRegionDoc);
+      expect(rbgEmptyBefore).toEqual(rbgSec.expectedEmptyBefore);
+      const rbgEmptyHeal = healRegionBiomePack(rbgSec.emptyRegionDoc);
+      const rbgEmptyHeal2 = healRegionBiomePack(rbgEmptyHeal.doc);
+      expect(rbgEmptyHeal.changed).toBe(rbgSec.expectedEmptyHeal.changed);
+      expect(rbgEmptyHeal.synthesizedRegions).toBe(rbgSec.expectedEmptyHeal.synthesizedRegions);
+      expect(rbgEmptyHeal.totalActions).toBe(rbgSec.expectedEmptyHeal.totalActions);
+      expect(rbgEmptyHeal.afterReadiness).toEqual(rbgSec.expectedEmptyHeal.afterReadiness);
+      expect(rbgEmptyHeal.summary).toBe(rbgSec.expectedEmptyHeal.summary);
+      expect(rbgEmptyHeal2.changed).toBe(rbgSec.expectedEmptyHeal.idempotentSecondChanged);
+
+      const rbgWiz = buildNewStationDraft({
+        slug: "vesta_outpost",
+        name: "Vesta Outpost",
+        archetype: "orbital_hub",
+        decks: 2,
+        includeStarterCast: true,
+        includeRegionPack: true,
+      });
+      const rbgWizPrev = previewWizardDraftQuality(rbgWiz, null);
+      expect(rbgWizPrev.fileCount).toBe(rbgSec.expectedWizardPreview.fileCount);
+      expect(rbgWizPrev.auditedCount).toBe(rbgSec.expectedWizardPreview.auditedCount);
+      expect(rbgWizPrev.rollup.overallGrade).toBe(rbgSec.expectedWizardPreview.overallGrade);
+      expect(rbgWizPrev.rollup.overallScore).toBe(rbgSec.expectedWizardPreview.overallScore);
+      expect(rbgWizPrev.rollup.totalErrors).toBe(rbgSec.expectedWizardPreview.totalErrors);
+      expect(rbgWizPrev.rollup.totalWarnings).toBe(rbgSec.expectedWizardPreview.totalWarnings);
+      expect(rbgWizPrev.rollup.rows.map((r) => r.domain)).toEqual(rbgSec.expectedWizardPreview.domains);
+      expect(rbgWizPrev.crossPack.grade).toBe(rbgSec.expectedWizardPreview.crossPackGrade);
+      expect(rbgWizPrev.crossPack.consistencyScore).toBe(rbgSec.expectedWizardPreview.crossPackScore);
+      expect(rbgWizPrev.readyToStage).toBe(rbgSec.expectedWizardPreview.readyToStage);
+      expect(rbgWizPrev.summary).toBe(rbgSec.expectedWizardPreview.summary);
+
+      const rbgBatch = [
+        { id: "region.broken_frontier", repoPath: "atlas/region.broken_frontier.json", baselineDoc: null, currentDoc: rbgSec.brokenRegionDoc },
+        { id: "tacsim.lane.test_lane", repoPath: "lane/test_lane.json", baselineDoc: null, currentDoc: rbgSec.corridorWithRegionDoc },
+      ];
+      const rbgRollBefore = analyzeWorkspaceQualityRollup(rbgBatch, null);
+      const rbgRollHeal = healWorkspaceStagedPacks(rbgBatch, null);
+      expect(rbgRollBefore.rows.map((r) => ({ id: r.id, domain: r.domain, grade: r.grade, score: r.readinessScore }))).toEqual(rbgSec.expectedMultiBatch.domains);
+      expect(rbgRollBefore.overallGrade).toBe(rbgSec.expectedMultiBatch.overallGradeBefore);
+      expect(rbgRollBefore.overallScore).toBe(rbgSec.expectedMultiBatch.overallScoreBefore);
+      expect(rbgRollHeal.healedFilesCount).toBe(rbgSec.expectedMultiBatch.healedFilesCount);
+      expect(rbgRollHeal.totalActions).toBe(rbgSec.expectedMultiBatch.totalActions);
+      expect(rbgRollHeal.reportAfter.overallGrade).toBe(rbgSec.expectedMultiBatch.overallGradeAfter);
+      expect(rbgRollHeal.reportAfter.overallScore).toBe(rbgSec.expectedMultiBatch.overallScoreAfter);
     }
   });
 });

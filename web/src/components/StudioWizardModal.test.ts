@@ -115,11 +115,18 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.companions).toHaveLength(1);
   });
 
-  it("stages companion Region Biome pack when Region checkbox is checked", async () => {
+  it("stages companion Region Biome pack when Region checkbox is checked and updates live pre-stage quality preview", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, { onGenerate, onClose: vi.fn() });
 
+    const preview = screen.getByTestId("wizard-quality-preview");
+    expect(preview.textContent).toContain("Grade A");
+    expect(preview.textContent).toContain("2/2 audited");
+    expect(preview.textContent).toContain("Refs A");
+
     await fireEvent.click(screen.getByLabelText(/Region Biome pack/i));
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("3/3 audited");
+
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
     const res = onGenerate.mock.calls[0]![0];

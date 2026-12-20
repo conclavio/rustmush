@@ -8,6 +8,7 @@
     buildNewLookDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
+    previewWizardDraftQuality,
     sanitizeSlug,
     type ComponentArchetype,
     type StationArchetype,
@@ -236,6 +237,57 @@
   const hasNonStorefrontCollision = $derived(
     domain !== "storefront" && targetFiles.some((f) => f.exists),
   );
+
+  const wizardQualityPreview = $derived.by(() => {
+    if (domain === "storefront") return null;
+    try {
+      let result: WizardResult;
+      if (domain === "station") {
+        result = buildNewStationDraft({
+          slug,
+          name: title,
+          archetype: stationArchetype,
+          decks,
+          includeStarterCast,
+          includeRegionPack,
+        });
+      } else if (domain === "unit") {
+        result = buildNewUnitDraft({
+          slug,
+          label: title,
+          archetype: unitArchetype,
+        });
+      } else if (domain === "look") {
+        const secs = lookSectionsText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const weps = lookWeaponsText
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        result = buildNewLookDraft({
+          slug,
+          label: title,
+          shortCode: lookShortCode,
+          unitId: lookUnitId,
+          spriteKind: lookSpriteKind,
+          sections: secs.length > 0 ? secs : ["hull"],
+          weaponSlots: weps,
+          includeStarterSprites: lookIncludeSprites,
+        });
+      } else {
+        result = buildNewComponentDraft({
+          slug,
+          label: title,
+          archetype: componentArchetype,
+        });
+      }
+      return previewWizardDraftQuality(result, catalog ?? null);
+    } catch {
+      return null;
+    }
+  });
 
   function addStorefrontGood(): void {
     const used = new Set(sfGoods.map((g) => g.good.trim().toLowerCase()));
@@ -712,6 +764,11 @@
       <strong class="bundle-err">
         Target pack or path already exists in catalog or workspace — choose a unique slug.
       </strong>
+    {/if}
+    {#if wizardQualityPreview}
+      <span class="file-chip" data-testid="wizard-quality-preview">
+        Pre-Stage Gate: Grade {wizardQualityPreview.rollup.overallGrade} ({wizardQualityPreview.rollup.overallScore}% · {wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.grade})
+      </span>
     {/if}
   </div>
 
