@@ -1698,6 +1698,15 @@ namespace TacSim.UI
         private Button _depWhenMarketBtn;
         public SpaceMindViewRulesPlan LatestSpaceMindViewRules { get; private set; }
         public QueuedDepartureTimingRulesPlan LatestQueuedDepartureTimingRules { get; private set; }
+        // Wave SZ (PR 135): Two-Action Surface Act Protocol + Physical Rig Boarding & Console Release Gate
+        private Button _surfActTvBtn;
+        private Button _surfActChartBtn;
+        private Button _surfActSurveyBtn;
+        private Button _rigBrdTvBtn;
+        private Button _rigBrdBayBtn;
+        private Button _rigBrdCrewBtn;
+        public SurfaceActProtocolRulesPlan LatestSurfaceActProtocolRules { get; private set; }
+        public RigBoardingConsoleRulesPlan LatestRigBoardingConsoleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3574,6 +3583,12 @@ namespace TacSim.UI
                 "dep_when_ship" => _depWhenShipBtn,
                 "dep_when_chart" => _depWhenChartBtn,
                 "dep_when_market" => _depWhenMarketBtn,
+                "surf_act_tv" => _surfActTvBtn,
+                "surf_act_chart" => _surfActChartBtn,
+                "surf_act_survey" => _surfActSurveyBtn,
+                "rig_brd_tv" => _rigBrdTvBtn,
+                "rig_brd_bay" => _rigBrdBayBtn,
+                "rig_brd_crew" => _rigBrdCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5821,6 +5836,14 @@ namespace TacSim.UI
             _depWhenShipBtn = null;
             _depWhenChartBtn = null;
             _depWhenMarketBtn = null;
+            LatestSurfaceActProtocolRules = null;
+            LatestRigBoardingConsoleRules = null;
+            _surfActTvBtn = null;
+            _surfActChartBtn = null;
+            _surfActSurveyBtn = null;
+            _rigBrdTvBtn = null;
+            _rigBrdBayBtn = null;
+            _rigBrdCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11595,6 +11618,14 @@ namespace TacSim.UI
             _depWhenShipBtn = null;
             _depWhenChartBtn = null;
             _depWhenMarketBtn = null;
+            LatestSurfaceActProtocolRules = null;
+            LatestRigBoardingConsoleRules = null;
+            _surfActTvBtn = null;
+            _surfActChartBtn = null;
+            _surfActSurveyBtn = null;
+            _rigBrdTvBtn = null;
+            _rigBrdBayBtn = null;
+            _rigBrdCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17409,6 +17440,37 @@ namespace TacSim.UI
                 SetRect(_depWhenChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _depWhenMarketBtn = CreateButton(qdtcSy.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qdtMarketCmdSy));
                 SetRect(_depWhenMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SZ (PR 135): Two-Action Surface Act Protocol + Physical Rig Boarding & Console Release Gate
+                LatestSurfaceActProtocolRules = TacSimEconomyParsers.BuildSurfaceActProtocolRulesAdvisor(tradeForIndustry);
+                var sapSz = LatestSurfaceActProtocolRules;
+                var sapcSz = CreateCardRow(_industryOrderCardsRoot, "SurfaceActProtocolCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var saplSz = CreateText(sapcSz.transform, $"[SURFACE ACT: {sapSz.StatusLabel}] {sapSz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(saplSz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sapTvCmdSz = sapSz.CheckTvCommand;
+                string sapChartCmdSz = sapSz.CheckGroundChartCommand;
+                string sapSurveyCmdSz = sapSz.CheckSurveyCommand;
+                _surfActTvBtn = CreateButton(sapcSz.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sapTvCmdSz));
+                SetRect(_surfActTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _surfActChartBtn = CreateButton(sapcSz.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sapChartCmdSz));
+                SetRect(_surfActChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _surfActSurveyBtn = CreateButton(sapcSz.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sapSurveyCmdSz));
+                SetRect(_surfActSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRigBoardingConsoleRules = TacSimEconomyParsers.BuildRigBoardingConsoleRulesAdvisor(tradeForIndustry);
+                var rbcSz = LatestRigBoardingConsoleRules;
+                var rbccSz = CreateCardRow(_industryOrderCardsRoot, "RigBoardingConsoleCard", new Color(0.24f, 0.20f, 0.18f, 0.96f), 40f);
+                var rbclSz = CreateText(rbccSz.transform, $"[RIG BOARDING: {rbcSz.StatusLabel}] {rbcSz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rbclSz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rbcTvCmdSz = rbcSz.CheckTvCommand;
+                string rbcBayCmdSz = rbcSz.CheckBayCommand;
+                string rbcCrewCmdSz = rbcSz.CheckSortieCrewCommand;
+                _rigBrdTvBtn = CreateButton(rbccSz.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rbcTvCmdSz));
+                SetRect(_rigBrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigBrdBayBtn = CreateButton(rbccSz.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbcBayCmdSz));
+                SetRect(_rigBrdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigBrdCrewBtn = CreateButton(rbccSz.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbcCrewCmdSz));
+                SetRect(_rigBrdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

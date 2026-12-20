@@ -27907,6 +27907,51 @@ namespace TacSim.UI
             plan.Rules.Add(new QueuedDepartureTimingRuleRow { Id = "reach_time_daily_resolution_never_missed", Label = "Reach-Time Daily Resolution — Leaves Immediately in Window, Never Missed", ValueText = "Resolves daily HH:MM when step becomes runnable · inside window leaves now, past waits tomorrow", Detail = "A daily HH:MM departure resolves at the real second the order arm first reaches it: if reached inside its window it departs immediately, and if reached past the window it schedules cleanly for the next UTC day's hour without ever being dropped as missed." });
             return plan;
         }
+
+        public static SurfaceActProtocolRulesPlan BuildSurfaceActProtocolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceActProtocolRulesPlan
+            {
+                SurfaceActionPairCount = 2,
+                BatteryReserveFloorPercent = 5,
+                ScanOrSoundFromBayPrependsLaunch = true,
+                OnlyMiningReadsLicenseAndTenure = true,
+                LivePlanBlocksHandStart = true,
+                UnloadReadsNoLicenseTenureOrBattery = true,
+                Status = "surface_act_protocol_rules_ready",
+                StatusLabel = "2-Action Protocol · Implied Bay Launch · 5% Reserve · Rights on Mining Only · Auto-Unload",
+                AdvisoryNote = "All surface rig operations run through two actions (tacsim_surface_act / tacsim_surface_done): bay scans and soundings prepend launch automatically, starts enforce the 5% reserve plus return-home cost (recovery uses direct leg affordability), only mining gates on license and claim tenure, drilling permits concurrent scan/sound, and recovering with ore auto-queues a battery-free bay unload.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfaceActProtocolRuleRow { Id = "two_action_protocol_and_implied_bay_launch", Label = "2-Action Protocol (Start + Done) & Implied Bay Launch for Scan/Sound", ValueText = "2 actions (tacsim_surface_act / done) · bay scan/sound prepends launch automatically", Detail = "Every surface launch, scan, sounding, drive, mining cycle, dump, recover, unload, and fill-plan step flows through exactly two actions (tacsim_surface_act and tacsim_surface_done). Starting a scan or sounding from the bay prepends launch duration and opens the excursion in one step." });
+            plan.Rules.Add(new SurfaceActProtocolRuleRow { Id = "five_percent_reserve_vs_real_trip_home", Label = "5% Battery Reserve Rule vs Real-Trip-Home Recovery & Rights Scope", ValueText = "5% reserve + return-home trip on start · recover checks leg_affordable · only mining checks license/tenure", Detail = "Starts reserve charge under the 5% reserve rule plus real return-home leg cost, while recovery checks direct leg affordability without the 5% floor. Only mining checks prospecting license and claim tenure; scans, soundings, drives, and unloads read neither license nor tenure." });
+            plan.Rules.Add(new SurfaceActProtocolRuleRow { Id = "live_plan_lock_drilling_overlap_and_auto_unload", Label = "Live Plan Lock, Scan/Sound While Drilling & Zero-Battery Auto-Unload", ValueText = "Live plan blocks hand starts · scan/sound allowed while drilling · recover auto-queues unload", Detail = "A live fill plan holds its rig against manual starts, while an active drill run still allows concurrent scans or soundings. Recovering with ore in the hopper automatically queues a bay unload that reads no license, tenure, lease, or battery and moves all goods in one marked batch transfer." });
+            return plan;
+        }
+
+        public static RigBoardingConsoleRulesPlan BuildRigBoardingConsoleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigBoardingConsoleRulesPlan
+            {
+                RequiredAuthoredHelmConsoles = 1,
+                ArmedRigConsoleAddsSensorsAndFire = true,
+                MustBeInSelectedCarrierBay = true,
+                RefusesIfAnotherOccupiesHelm = true,
+                LeavingBlocksOnOpenFlightOrHeldControl = true,
+                Status = "rig_boarding_console_rules_ready",
+                StatusLabel = "Carrier Bay Verified · 1 Moving Helm Console · Billet Guard · Open-Flight Leave Lock",
+                AdvisoryNote = "Physical rig boarding requires the unit to sit unquarantined in the selected carrier's vehicle bay with no held assignment and exactly 1 moving physical helm console (armed rigs share sensors and fire on the same console) unoccupied by another pilot. Leaving blocks on any open flight and releases crew control before vacating.",
+                CheckTvCommand = "+tv",
+                CheckBayCommand = "+bay ship",
+                CheckSortieCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new RigBoardingConsoleRuleRow { Id = "carrier_bay_placement_and_unquarantined", Label = "Physical Carrier Vehicle Bay Placement & Quarantine/Assignment Gate", ValueText = "Must sit in carrier bay slot · not quarantined · no held assignment", Detail = "Boarding verifies that the target rig sits physically inside the selected carrier's actual vehicle bay compartment, is not quarantined, and carries no conflicting held spatial assignment." });
+            plan.Rules.Add(new RigBoardingConsoleRuleRow { Id = "single_authored_helm_console_and_billet_check", Label = "Exactly 1 Moving Helm Console (Armed Adds Sensors + Fire) & Billet Guard", ValueText = "1 moving helm console required · armed rig adds sensors + fire · refuses occupied billet", Detail = "Each boardable rig must have exactly one authored physical helm console anchored to its moving interior (armed rigs expose sensors and fire on that same console); boarding refuses cleanly if another operator still occupies the helm billet." });
+            plan.Rules.Add(new RigBoardingConsoleRuleRow { Id = "open_flight_and_crew_control_release_on_leave", Label = "Open-Flight Departure Block & Mandatory Crew Control Release on Leave", ValueText = "Cannot leave with open flight · auto-requests crew control release first", Detail = "Leaving a boarded rig refuses while the unit has an open flight (waiting for return confirmation or canceled departure) and requests formal Sim crew-control release before vacating the seat." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35775,5 +35820,54 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SurfaceActProtocolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceActProtocolRulesPlan
+    {
+        public int SurfaceActionPairCount = 2;
+        public int BatteryReserveFloorPercent = 5;
+        public bool ScanOrSoundFromBayPrependsLaunch = true;
+        public bool OnlyMiningReadsLicenseAndTenure = true;
+        public bool LivePlanBlocksHandStart = true;
+        public bool UnloadReadsNoLicenseTenureOrBattery = true;
+        public List<SurfaceActProtocolRuleRow> Rules { get; } = new List<SurfaceActProtocolRuleRow>();
+        public string Status = "surface_act_protocol_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class RigBoardingConsoleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigBoardingConsoleRulesPlan
+    {
+        public int RequiredAuthoredHelmConsoles = 1;
+        public bool ArmedRigConsoleAddsSensorsAndFire = true;
+        public bool MustBeInSelectedCarrierBay = true;
+        public bool RefusesIfAnotherOccupiesHelm = true;
+        public bool LeavingBlocksOnOpenFlightOrHeldControl = true;
+        public List<RigBoardingConsoleRuleRow> Rules { get; } = new List<RigBoardingConsoleRuleRow>();
+        public string Status = "rig_boarding_console_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckSortieCrewCommand = "+sortie/crew";
     }
 }

@@ -39578,3 +39578,131 @@ export function buildQueuedDepartureTimingRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave SZ (PR 135): Two-Action Surface Act Protocol + Physical Rig Boarding & Console Release Gate ──
+
+export interface SurfaceActProtocolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceActProtocolRulesPlan {
+  surfaceActionPairCount: number;
+  batteryReserveFloorPercent: number;
+  scanOrSoundFromBayPrependsLaunch: boolean;
+  onlyMiningReadsLicenseAndTenure: boolean;
+  livePlanBlocksHandStart: boolean;
+  unloadReadsNoLicenseTenureOrBattery: boolean;
+  rules: SurfaceActProtocolRuleRow[];
+  status: "surface_act_protocol_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfaceActProtocolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceActProtocolRulesPlan {
+  const rules: SurfaceActProtocolRuleRow[] = [
+    {
+      id: "two_action_protocol_and_implied_bay_launch",
+      label: "2-Action Protocol (Start + Done) & Implied Bay Launch for Scan/Sound",
+      valueText: "2 actions (tacsim_surface_act / done) · bay scan/sound prepends launch automatically",
+      detail: "Every surface launch, scan, sounding, drive, mining cycle, dump, recover, unload, and fill-plan step flows through exactly two actions (tacsim_surface_act and tacsim_surface_done). Starting a scan or sounding from the bay prepends launch duration and opens the excursion in one step.",
+    },
+    {
+      id: "five_percent_reserve_vs_real_trip_home",
+      label: "5% Battery Reserve Rule vs Real-Trip-Home Recovery & Rights Scope",
+      valueText: "5% reserve + return-home trip on start · recover checks leg_affordable · only mining checks license/tenure",
+      detail: "Starts reserve charge under the 5% reserve rule plus real return-home leg cost, while recovery checks direct leg affordability without the 5% floor. Only mining checks prospecting license and claim tenure; scans, soundings, drives, and unloads read neither license nor tenure.",
+    },
+    {
+      id: "live_plan_lock_drilling_overlap_and_auto_unload",
+      label: "Live Plan Lock, Scan/Sound While Drilling & Zero-Battery Auto-Unload",
+      valueText: "Live plan blocks hand starts · scan/sound allowed while drilling · recover auto-queues unload",
+      detail: "A live fill plan holds its rig against manual starts, while an active drill run still allows concurrent scans or soundings. Recovering with ore in the hopper automatically queues a bay unload that reads no license, tenure, lease, or battery and moves all goods in one marked batch transfer.",
+    },
+  ];
+  return {
+    surfaceActionPairCount: 2,
+    batteryReserveFloorPercent: 5,
+    scanOrSoundFromBayPrependsLaunch: true,
+    onlyMiningReadsLicenseAndTenure: true,
+    livePlanBlocksHandStart: true,
+    unloadReadsNoLicenseTenureOrBattery: true,
+    rules,
+    status: "surface_act_protocol_rules_ready",
+    statusLabel: "2-Action Protocol · Implied Bay Launch · 5% Reserve · Rights on Mining Only · Auto-Unload",
+    advisoryNote:
+      "All surface rig operations run through two actions (tacsim_surface_act / tacsim_surface_done): bay scans and soundings prepend launch automatically, starts enforce the 5% reserve plus return-home cost (recovery uses direct leg affordability), only mining gates on license and claim tenure, drilling permits concurrent scan/sound, and recovering with ore auto-queues a battery-free bay unload.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface RigBoardingConsoleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigBoardingConsoleRulesPlan {
+  requiredAuthoredHelmConsoles: number;
+  armedRigConsoleAddsSensorsAndFire: boolean;
+  mustBeInSelectedCarrierBay: boolean;
+  refusesIfAnotherOccupiesHelm: boolean;
+  leavingBlocksOnOpenFlightOrHeldControl: boolean;
+  rules: RigBoardingConsoleRuleRow[];
+  status: "rig_boarding_console_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkBayCommand: string;
+  checkSortieCrewCommand: string;
+}
+
+export function buildRigBoardingConsoleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigBoardingConsoleRulesPlan {
+  const rules: RigBoardingConsoleRuleRow[] = [
+    {
+      id: "carrier_bay_placement_and_unquarantined",
+      label: "Physical Carrier Vehicle Bay Placement & Quarantine/Assignment Gate",
+      valueText: "Must sit in carrier bay slot · not quarantined · no held assignment",
+      detail: "Boarding verifies that the target rig sits physically inside the selected carrier's actual vehicle bay compartment, is not quarantined, and carries no conflicting held spatial assignment.",
+    },
+    {
+      id: "single_authored_helm_console_and_billet_check",
+      label: "Exactly 1 Moving Helm Console (Armed Adds Sensors + Fire) & Billet Guard",
+      valueText: "1 moving helm console required · armed rig adds sensors + fire · refuses occupied billet",
+      detail: "Each boardable rig must have exactly one authored physical helm console anchored to its moving interior (armed rigs expose sensors and fire on that same console); boarding refuses cleanly if another operator still occupies the helm billet.",
+    },
+    {
+      id: "open_flight_and_crew_control_release_on_leave",
+      label: "Open-Flight Departure Block & Mandatory Crew Control Release on Leave",
+      valueText: "Cannot leave with open flight · auto-requests crew control release first",
+      detail: "Leaving a boarded rig refuses while the unit has an open flight (waiting for return confirmation or canceled departure) and requests formal Sim crew-control release before vacating the seat.",
+    },
+  ];
+  return {
+    requiredAuthoredHelmConsoles: 1,
+    armedRigConsoleAddsSensorsAndFire: true,
+    mustBeInSelectedCarrierBay: true,
+    refusesIfAnotherOccupiesHelm: true,
+    leavingBlocksOnOpenFlightOrHeldControl: true,
+    rules,
+    status: "rig_boarding_console_rules_ready",
+    statusLabel: "Carrier Bay Verified · 1 Moving Helm Console · Billet Guard · Open-Flight Leave Lock",
+    advisoryNote:
+      "Physical rig boarding requires the unit to sit unquarantined in the selected carrier's vehicle bay with no held assignment and exactly 1 moving physical helm console (armed rigs share sensors and fire on the same console) unoccupied by another pilot. Leaving blocks on any open flight and releases crew control before vacating.",
+    checkTvCommand: "+tv",
+    checkBayCommand: "+bay ship",
+    checkSortieCrewCommand: "+sortie/crew",
+  };
+}
