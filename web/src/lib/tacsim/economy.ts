@@ -38414,3 +38414,129 @@ export function buildBayPartProvenanceRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface SensorEcmMeshRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SensorEcmMeshRulesPlan {
+  sensorPassStepsCount: number;
+  fullSignaturePermille: number;
+  lightWoodsAttenuation: number;
+  heavyWoodsAttenuation: number;
+  opticsWorkWithoutPower: boolean;
+  eccmInverseNeverBeatsUnjammed: boolean;
+  rules: SensorEcmMeshRuleRow[];
+  status: "sensor_mesh_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSensorEcmMeshRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SensorEcmMeshRulesPlan {
+  const rules: SensorEcmMeshRuleRow[] = [
+    {
+      id: "five_step_directional_pass",
+      label: "5-Step Directional Sensor Pass & Woods Attenuation Pricing",
+      valueText: "Candidates -> range -> LOS (25 light / 60 heavy woods) -> classify -> share",
+      detail: "Each staggered pass tests cheap integer signature range before walking line of sight (light woods 25, heavy woods 60), earns close-look condition readings inside condition reach, and runs directionally with zero cross-observer caching.",
+    },
+    {
+      id: "cold_optics_and_looker_ecm",
+      label: "Unpowered Optics vs Powered ECM Bubble & Passive Inverse ECCM",
+      valueText: "Cold hull sees · powered ECM degrades lookers in radius (incl. self) · ECCM <= clear",
+      detail: "Visual sights operate without reactor startup (only wrecks go blind); active ECM pods shrink attenuation budget and signature reach for observers standing inside the bubble (silenced by Emcon off), while unpowered ECCM filters recover only up to unjammed baseline.",
+    },
+    {
+      id: "continuous_single_hop_datalink",
+      label: "Continuous Single-Hop Datalink Mesh & Stale-Reading Preservation",
+      valueText: "Refreshes teammates in share range every pass · no second hop · keeps older scan",
+      detail: "Every sensor pass pushes classified contacts and close-look condition readings to line-of-sight teammates inside share range (refreshing before expiry with zero second-hop rebroadcast) while carrying forward older scan readings instead of erasing them.",
+    },
+  ];
+  return {
+    sensorPassStepsCount: 5,
+    fullSignaturePermille: 1000,
+    lightWoodsAttenuation: 25,
+    heavyWoodsAttenuation: 60,
+    opticsWorkWithoutPower: true,
+    eccmInverseNeverBeatsUnjammed: true,
+    rules,
+    status: "sensor_mesh_rules_ready",
+    statusLabel: "5-Step Pass · 25/60 Woods Attenuation · Cold Optics · ECM Affects Looker · Single-Hop Mesh",
+    advisoryNote:
+      "Ground sensors run a 5-step directional pass (no cross-observer cache; light woods 25 / heavy woods 60 attenuation; 1,000‰ unhidden signature cap) where optics work unpowered while ECM pods require power and blind observers inside the bubble—including the carrier. Passive ECCM filters recover up to unjammed reach only, and classified contacts push via a single-hop continuous mesh.",
+    checkBayCommand: "+bay ship",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface ArenaControlIntentRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaControlIntentRulesPlan {
+  controlStatesCount: number;
+  continuousOrdersLatestWins: boolean;
+  epochRaisePurgesStaleIntents: boolean;
+  linkdeadKeepsContinuousBlocksDiscrete: boolean;
+  ordersOnlyApplyToMachines: boolean;
+  rules: ArenaControlIntentRuleRow[];
+  status: "arena_intent_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkBayCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildArenaControlIntentRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaControlIntentRulesPlan {
+  const rules: ArenaControlIntentRuleRow[] = [
+    {
+      id: "epoch_purge_and_co_pilot_roster",
+      label: "Monotonic Control Epochs, Exit Purge & Co-Pilot Roster Safety",
+      valueText: "Live / Linkdead / Released · epoch raises purge stale intents · per-pilot release",
+      detail: "Raising a channel epoch purges every queued intent from earlier epochs so firing immediately before exiting never lands; releasing one pilot's seat preserves any co-pilot seated in the same hull.",
+    },
+    {
+      id: "continuous_vs_discrete_split",
+      label: "Latest-Wins Continuous Helm vs Arrival-Ordered Discrete Queue",
+      valueText: "Heading/Speed/Drive latest-wins · Lock -> Fire/Condition ordered in phase 4",
+      detail: "Continuous helm inputs overwrite in place (negative speed drives reverse; heading wraps 360,000 mdeg), whereas discrete startup, lock, fire, condition-slot arming, and emcon commands queue per unit and resolve in exact arrival order at phase 4.",
+    },
+    {
+      id: "linkdead_motion_and_machine_orders",
+      label: "Linkdead Rolling Motion, Power-Independent Emcon & Machine-Only Orders",
+      valueText: "Linkdead keeps rolling & blocks fire · Emcon flips cold · Orders refuse piloted hulls",
+      detail: "A disconnected tank keeps its last heading and speed while refusing all discrete fire/lock intents; emcon flips regardless of reactor power, squad orders refuse piloted hulls as NotMachine, and every refusal reports a named reason.",
+    },
+  ];
+  return {
+    controlStatesCount: 3,
+    continuousOrdersLatestWins: true,
+    epochRaisePurgesStaleIntents: true,
+    linkdeadKeepsContinuousBlocksDiscrete: true,
+    ordersOnlyApplyToMachines: true,
+    rules,
+    status: "arena_intent_rules_ready",
+    statusLabel: "3 Seat States · Epoch Purge on Exit · Latest-Wins Continuous · Linkdead Blocks Discrete",
+    advisoryNote:
+      "Arena seat control tracks 3 states (Live, Linkdead, Released) with monotonic per-(unit, channel) epochs that purge older queued intents on exit. Heading, speed, drive, and squad orders are latest-wins while discrete actions (startup, lock, fire, arming, emcon) queue in arrival order; linkdead tanks keep rolling but cannot fire, and squad orders apply strictly to machine-flown hulls.",
+    checkMindsCommand: "+minds",
+    checkBayCommand: "+bay ship",
+    checkCoreCommand: "+core",
+  };
+}

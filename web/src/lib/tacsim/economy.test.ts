@@ -273,6 +273,8 @@ import {
   buildProfileSealCertificateRulesAdvisor,
   buildHouseHullPoolRulesAdvisor,
   buildBayPartProvenanceRulesAdvisor,
+  buildSensorEcmMeshRulesAdvisor,
+  buildArenaControlIntentRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8117,5 +8119,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(prov.checkBayCommand).toBe("+bay ship");
     expect(prov.checkSalvageCommand).toBe("+salvage");
     expect(prov.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave SQ: computes arena 5-step sensor/ECM mesh rules and control epoch/intent split rules", () => {
+    // 1. Ground Arena 5-Step Sensor Pass, ECM/ECCM Inverse Bubble & Continuous Mesh
+    const sensor = buildSensorEcmMeshRulesAdvisor({});
+    expect(sensor.status).toBe("sensor_mesh_rules_ready");
+    expect(sensor.sensorPassStepsCount).toBe(5);
+    expect(sensor.fullSignaturePermille).toBe(1000);
+    expect(sensor.lightWoodsAttenuation).toBe(25);
+    expect(sensor.heavyWoodsAttenuation).toBe(60);
+    expect(sensor.opticsWorkWithoutPower).toBe(true);
+    expect(sensor.eccmInverseNeverBeatsUnjammed).toBe(true);
+    expect(sensor.rules).toHaveLength(3);
+    expect(sensor.checkBayCommand).toBe("+bay ship");
+    expect(sensor.checkMindsCommand).toBe("+minds");
+    expect(sensor.checkTvCommand).toBe("+tv");
+
+    // 2. Ground Arena Control Epochs & Continuous-vs-Discrete Intent Rules
+    const intent = buildArenaControlIntentRulesAdvisor({});
+    expect(intent.status).toBe("arena_intent_rules_ready");
+    expect(intent.controlStatesCount).toBe(3);
+    expect(intent.continuousOrdersLatestWins).toBe(true);
+    expect(intent.epochRaisePurgesStaleIntents).toBe(true);
+    expect(intent.linkdeadKeepsContinuousBlocksDiscrete).toBe(true);
+    expect(intent.ordersOnlyApplyToMachines).toBe(true);
+    expect(intent.rules).toHaveLength(3);
+    expect(intent.checkMindsCommand).toBe("+minds");
+    expect(intent.checkBayCommand).toBe("+bay ship");
+    expect(intent.checkCoreCommand).toBe("+core");
   });
 });

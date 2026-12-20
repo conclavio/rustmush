@@ -1617,6 +1617,15 @@ namespace TacSim.UI
         private Button _bayLedgerMarketBtn;
         public HouseHullPoolRulesPlan LatestHouseHullPoolRules { get; private set; }
         public BayPartProvenanceRulesPlan LatestBayPartProvenanceRules { get; private set; }
+        // Wave SQ (PR 126): Arena 5-Step Sensor/ECM Mesh + Control Epochs & Continuous-vs-Discrete Intents
+        private Button _sensorMeshBayBtn;
+        private Button _sensorMeshMindsBtn;
+        private Button _sensorMeshTvBtn;
+        private Button _arenaIntentMindsBtn;
+        private Button _arenaIntentBayBtn;
+        private Button _arenaIntentCoreBtn;
+        public SensorEcmMeshRulesPlan LatestSensorEcmMeshRules { get; private set; }
+        public ArenaControlIntentRulesPlan LatestArenaControlIntentRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3439,6 +3448,12 @@ namespace TacSim.UI
                 "bay_ledger_bay" => _bayLedgerBayBtn,
                 "bay_ledger_salvage" => _bayLedgerSalvageBtn,
                 "bay_ledger_market" => _bayLedgerMarketBtn,
+                "sensor_mesh_bay" => _sensorMeshBayBtn,
+                "sensor_mesh_minds" => _sensorMeshMindsBtn,
+                "sensor_mesh_tv" => _sensorMeshTvBtn,
+                "arena_intent_minds" => _arenaIntentMindsBtn,
+                "arena_intent_bay" => _arenaIntentBayBtn,
+                "arena_intent_core" => _arenaIntentCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5614,6 +5629,14 @@ namespace TacSim.UI
             _bayLedgerBayBtn = null;
             _bayLedgerSalvageBtn = null;
             _bayLedgerMarketBtn = null;
+            LatestSensorEcmMeshRules = null;
+            LatestArenaControlIntentRules = null;
+            _sensorMeshBayBtn = null;
+            _sensorMeshMindsBtn = null;
+            _sensorMeshTvBtn = null;
+            _arenaIntentMindsBtn = null;
+            _arenaIntentBayBtn = null;
+            _arenaIntentCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11316,6 +11339,14 @@ namespace TacSim.UI
             _bayLedgerBayBtn = null;
             _bayLedgerSalvageBtn = null;
             _bayLedgerMarketBtn = null;
+            LatestSensorEcmMeshRules = null;
+            LatestArenaControlIntentRules = null;
+            _sensorMeshBayBtn = null;
+            _sensorMeshMindsBtn = null;
+            _sensorMeshTvBtn = null;
+            _arenaIntentMindsBtn = null;
+            _arenaIntentBayBtn = null;
+            _arenaIntentCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16851,6 +16882,37 @@ namespace TacSim.UI
                 SetRect(_bayLedgerSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bayLedgerMarketBtn = CreateButton(bppcSp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bppMarketCmdSp));
                 SetRect(_bayLedgerMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SQ (PR 126): Arena 5-Step Sensor/ECM Mesh + Control Epochs & Continuous-vs-Discrete Intents
+                LatestSensorEcmMeshRules = TacSimEconomyParsers.BuildSensorEcmMeshRulesAdvisor(tradeForIndustry);
+                var semSq = LatestSensorEcmMeshRules;
+                var semcSq = CreateCardRow(_industryOrderCardsRoot, "SensorEcmMeshCard", new Color(0.16f, 0.24f, 0.26f, 0.96f), 40f);
+                var semlSq = CreateText(semcSq.transform, $"[SENSOR MESH: {semSq.StatusLabel}] {semSq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(semlSq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string semBayCmdSq = semSq.CheckBayCommand;
+                string semMindsCmdSq = semSq.CheckMindsCommand;
+                string semTvCmdSq = semSq.CheckTvCommand;
+                _sensorMeshBayBtn = CreateButton(semcSq.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(semBayCmdSq));
+                SetRect(_sensorMeshBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sensorMeshMindsBtn = CreateButton(semcSq.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(semMindsCmdSq));
+                SetRect(_sensorMeshMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sensorMeshTvBtn = CreateButton(semcSq.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(semTvCmdSq));
+                SetRect(_sensorMeshTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaControlIntentRules = TacSimEconomyParsers.BuildArenaControlIntentRulesAdvisor(tradeForIndustry);
+                var aciSq = LatestArenaControlIntentRules;
+                var acicSq = CreateCardRow(_industryOrderCardsRoot, "ArenaControlIntentCard", new Color(0.22f, 0.18f, 0.26f, 0.96f), 40f);
+                var acilSq = CreateText(acicSq.transform, $"[CONTROL EPOCHS: {aciSq.StatusLabel}] {aciSq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(acilSq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string aciMindsCmdSq = aciSq.CheckMindsCommand;
+                string aciBayCmdSq = aciSq.CheckBayCommand;
+                string aciCoreCmdSq = aciSq.CheckCoreCommand;
+                _arenaIntentMindsBtn = CreateButton(acicSq.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(aciMindsCmdSq));
+                SetRect(_arenaIntentMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arenaIntentBayBtn = CreateButton(acicSq.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aciBayCmdSq));
+                SetRect(_arenaIntentBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arenaIntentCoreBtn = CreateButton(acicSq.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aciCoreCmdSq));
+                SetRect(_arenaIntentCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

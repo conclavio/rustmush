@@ -348,6 +348,8 @@
     buildProfileSealCertificateRulesAdvisor,
     buildHouseHullPoolRulesAdvisor,
     buildBayPartProvenanceRulesAdvisor,
+    buildSensorEcmMeshRulesAdvisor,
+    buildArenaControlIntentRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3304,6 +3306,12 @@
   );
   const liveBayPartProvenanceRules = $derived(
     buildBayPartProvenanceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSensorEcmMeshRules = $derived(
+    buildSensorEcmMeshRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaControlIntentRules = $derived(
+    buildArenaControlIntentRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16863,6 +16871,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBayPartProvenanceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Arena 5-Step Sensor Pass, ECM/ECCM &amp; Single-Hop Mesh</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEcmMeshRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEcmMeshRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEcmMeshRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground arena five step sensor pass ecm eccm and single hop mesh">
+                  <div class="order-card-head">
+                    <strong>Sensors, ECM/ECCM &amp; Mesh</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSensorEcmMeshRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEcmMeshRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Arena Control Epochs &amp; Continuous vs Discrete Intents</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaControlIntentRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaControlIntentRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaControlIntentRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground arena control epochs and continuous versus discrete intents">
+                  <div class="order-card-head">
+                    <strong>Control Epochs &amp; Intent Queue</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaControlIntentRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaControlIntentRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
