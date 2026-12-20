@@ -69,4 +69,31 @@ describe("CorridorStudio Freighter Voyage Simulator", () => {
     await fireEvent.change(hullSelect, { target: { value: "dray_p" } });
     expect(getAllByText(/86 u/i)).toHaveLength(3);
   });
+
+  it("displays Multi-Hop Trade Loops deadhead balance and seeds return backhaul in one click", async () => {
+    const onChange = vi.fn();
+    const { getByRole, getByTestId } = render(CorridorStudio, {
+      props: {
+        documentJson: makeTradeCorridorDoc(),
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Trade Arbitrage/i }));
+    const loopsBar = getByTestId("corridor-trade-loops");
+    expect(loopsBar.textContent).toContain("2-Way Balance: 0%");
+    expect(loopsBar.textContent).toContain("1 Deadhead");
+
+    await fireEvent.click(getByRole("button", { name: "Seed Return Backhaul" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: {
+        stickney_port: { def: { vendors: Array<{ asks: Array<{ good: string; price_major: number }> }> } };
+        ceres_port: { def: { vendors: Array<{ bids: Array<{ good: string; price_major: number }> }> } };
+      };
+    };
+    expect(updated.entries.stickney_port.def.vendors[0]?.asks.some((a) => a.price_major === 180)).toBe(true);
+    expect(updated.entries.ceres_port.def.vendors[0]?.bids.some((b) => b.price_major === 243)).toBe(true);
+  });
 });

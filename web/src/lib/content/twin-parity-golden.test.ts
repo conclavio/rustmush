@@ -28,6 +28,8 @@ import { resolveEngineHitDamage, simulateUnitDuel, sweepDuelAcrossRanges } from 
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
 import { auditCorridorNetwork } from "./corridor-network-audit";
 import {
+  planCorridorTradeLoops,
+  seedBackhaulReturnLeg,
   simulateCorridorVoyages,
   upsertCorridorTradeLeg,
 } from "./corridor-voyage-sim";
@@ -2456,5 +2458,126 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(campAfter.campaignHealthScore).toBe(qcSec.afterQualify.campaignHealthScore);
     expect(campAfter.criticalPathMinutes).toBe(qcSec.afterQualify.criticalPathMinutes);
     expect(campAfter.effectiveCampaignMinutes).toBe(qcSec.afterQualify.effectiveCampaignMinutes);
+
+    // Corridor Multi-Hop Round-Trip & Triangular Trade Loop Optimizer + Backhaul Seeder (engine #48)
+    const clSec = FIXTURE.corridorMultiHopTradeLoops;
+    const loopGoods: Array<Pick<GoodCatalogEntry, "id" | "label" | "measures"> & { stowage: string }> = [
+      { id: "metals", label: "Metals", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "electronics", label: "Electronics", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "fuel_cells", label: "Fuel Cells", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "machinery", label: "Machinery", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "polymers", label: "Polymers", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+      { id: "industrial_parts", label: "Industrial Parts", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+    ];
+    const loopCorridorDoc: JsonValue = {
+      manifest: { id: "tacsim.lane.loop_test", version: 1 },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            venue: "Ceres Freeport",
+            location: "ceres",
+            vendors: [
+              {
+                asks: [
+                  { good: "metals", price_major: 200 },
+                  { good: "fuel_cells", price_major: 100 },
+                  { good: "polymers", price_major: 120 },
+                ],
+                stock: [
+                  { good: "metals", qty: 200 },
+                  { good: "fuel_cells", qty: 200 },
+                  { good: "polymers", qty: 200 },
+                ],
+                bids: [{ good: "electronics", price_major: 400, intake: 200 }],
+              },
+            ],
+          },
+        },
+        mars_port: {
+          kind: "port",
+          def: {
+            venue: "Mars Orbital",
+            location: "mars",
+            vendors: [
+              {
+                asks: [{ good: "electronics", price_major: 300 }],
+                stock: [{ good: "electronics", qty: 200 }],
+                bids: [
+                  { good: "metals", price_major: 280, intake: 200 },
+                  { good: "machinery", price_major: 310, intake: 200 },
+                ],
+              },
+            ],
+          },
+        },
+        stickney_port: {
+          kind: "port",
+          def: {
+            venue: "Stickney Yards",
+            location: "stickney",
+            vendors: [
+              {
+                asks: [{ good: "machinery", price_major: 220 }],
+                stock: [{ good: "machinery", qty: 200 }],
+                bids: [{ good: "fuel_cells", price_major: 170, intake: 200 }],
+              },
+            ],
+          },
+        },
+        vesta_port: {
+          kind: "port",
+          def: {
+            venue: "Vesta Depot",
+            location: "vesta",
+            vendors: [
+              {
+                asks: [],
+                stock: [],
+                bids: [{ good: "polymers", price_major: 200, intake: 200 }],
+              },
+            ],
+          },
+        },
+        "route.cm": { kind: "route", def: { from: "ceres", to: "mars", duration_days: 4, hazard: 2 } },
+        "route.mc": { kind: "route", def: { from: "mars", to: "ceres", duration_days: 4, hazard: 2 } },
+        "route.cs": { kind: "route", def: { from: "ceres", to: "stickney", duration_days: 4, hazard: 2 } },
+        "route.sc": { kind: "route", def: { from: "stickney", to: "ceres", duration_days: 4, hazard: 2 } },
+        "route.sm": { kind: "route", def: { from: "stickney", to: "mars", duration_days: 4, hazard: 2 } },
+        "route.ms": { kind: "route", def: { from: "mars", to: "stickney", duration_days: 4, hazard: 2 } },
+        "route.cv": { kind: "route", def: { from: "ceres", to: "vesta", duration_days: 4, hazard: 2 } },
+        "route.vc": { kind: "route", def: { from: "vesta", to: "ceres", duration_days: 4, hazard: 2 } },
+      },
+    };
+    const vBefore = simulateCorridorVoyages(loopCorridorDoc, loopGoods, "dray");
+    const lBefore = planCorridorTradeLoops(vBefore);
+    expect(lBefore.roundTripCount).toBe(clSec.beforeSeed.roundTripCount);
+    expect(lBefore.triangularLoopCount).toBe(clSec.beforeSeed.triangularLoopCount);
+    expect(lBefore.deadheadRoutes).toHaveLength(clSec.beforeSeed.deadheadCount);
+    expect(lBefore.twoWayBalanceScore).toBe(clSec.beforeSeed.twoWayBalanceScore);
+    expect(lBefore.bestLoop?.kind).toBe(clSec.beforeSeed.bestLoopKind);
+    expect(lBefore.bestLoop?.portIds).toEqual(clSec.beforeSeed.bestLoopPorts);
+    expect(lBefore.bestLoop?.totalDays).toBe(clSec.beforeSeed.bestLoopTotalDays);
+    expect(lBefore.bestLoop?.totalNetProfitCr).toBe(clSec.beforeSeed.bestLoopTotalNetCr);
+    expect(lBefore.bestLoop?.loopNetPerDayCr).toBe(clSec.beforeSeed.bestLoopNetPerDayCr);
+    expect(lBefore.bestLoop?.riskAdjustedPerDayCr).toBe(clSec.beforeSeed.bestLoopRiskAdjPerDayCr);
+    expect(lBefore.bestLoop?.peakCapitalRequiredCr).toBe(clSec.beforeSeed.bestLoopPeakCapitalCr);
+    const tri = lBefore.loops.find((l) => l.kind === "triangular");
+    expect(tri?.totalDays).toBe(clSec.beforeSeed.triangularTotalDays);
+    expect(tri?.totalNetProfitCr).toBe(clSec.beforeSeed.triangularTotalNetCr);
+    expect(tri?.loopNetPerDayCr).toBe(clSec.beforeSeed.triangularNetPerDayCr);
+    expect(tri?.riskAdjustedPerDayCr).toBe(clSec.beforeSeed.triangularRiskAdjPerDayCr);
+    expect(lBefore.deadheadRoutes[0]?.leg.buyPortId).toBe(clSec.beforeSeed.deadheadBuyPort);
+    expect(lBefore.deadheadRoutes[0]?.leg.sellPortId).toBe(clSec.beforeSeed.deadheadSellPort);
+    expect(lBefore.deadheadRoutes[0]?.deadheadRoundTripNetCr).toBe(clSec.beforeSeed.deadheadRoundTripNetCr);
+    expect(lBefore.deadheadRoutes[0]?.deadheadNetPerDayCr).toBe(clSec.beforeSeed.deadheadNetPerDayCr);
+
+    const seeded = seedBackhaulReturnLeg(loopCorridorDoc, lBefore.deadheadRoutes[0]!, "industrial_parts", 180, 35);
+    expect(seeded.applied).toBe(true);
+    const lAfter = planCorridorTradeLoops(simulateCorridorVoyages(seeded.doc, loopGoods, "dray"));
+    expect(lAfter.roundTripCount).toBe(clSec.afterSeed.roundTripCount);
+    expect(lAfter.triangularLoopCount).toBe(clSec.afterSeed.triangularLoopCount);
+    expect(lAfter.deadheadRoutes).toHaveLength(clSec.afterSeed.deadheadCount);
+    expect(lAfter.twoWayBalanceScore).toBe(clSec.afterSeed.twoWayBalanceScore);
   });
 });

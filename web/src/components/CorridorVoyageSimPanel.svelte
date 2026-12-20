@@ -5,6 +5,8 @@
   import type { GoodCatalogEntry } from "../lib/content/store";
   import {
     FREIGHTER_HULL_PRESETS,
+    planCorridorTradeLoops,
+    seedBackhaulReturnLeg,
     simulateCorridorVoyages,
     upsertCorridorTradeLeg,
   } from "../lib/content/corridor-voyage-sim";
@@ -62,6 +64,16 @@
       fuelCostMultiplier,
     }),
   );
+  const loopReport = $derived(planCorridorTradeLoops(report));
+
+  function handleSeedTopBackhaul(): void {
+    if (!documentJson || !onApplyDoc || loopReport.deadheadRoutes.length === 0) return;
+    const top = loopReport.deadheadRoutes[0]!;
+    const res = seedBackhaulReturnLeg(documentJson, top, resolvedGoodId, 180, 35);
+    if (!res.applied) return;
+    legStatus = `Seeded return backhaul ${resolvedGoodId}: ${top.leg.sellVenue} (${res.askCr} cr) → ${top.leg.buyVenue} (${res.bidCr} cr).`;
+    onApplyDoc(res.doc);
+  }
 
   function handleApplyTradeLeg(): void {
     if (!documentJson || !onApplyDoc) return;
@@ -196,6 +208,33 @@
         {/each}
       </div>
     {/if}
+
+    <div class="loop-strip" data-testid="corridor-trade-loops">
+      <div class="voyage-controls">
+        <strong>Multi-Hop Trade Loops</strong>
+        <span class="chip" class:ok={loopReport.twoWayBalanceScore >= 80} class:warn={loopReport.twoWayBalanceScore < 80}>
+          2-Way Balance: {loopReport.twoWayBalanceScore}%
+        </span>
+        <span class="chip">{loopReport.roundTripCount} Round-Trip</span>
+        <span class="chip">{loopReport.triangularLoopCount} Triangular</span>
+        {#if loopReport.deadheadRoutes.length > 0}
+          <span class="chip warn">{loopReport.deadheadRoutes.length} Deadhead</span>
+        {/if}
+        {#if onApplyDoc && loopReport.deadheadRoutes.length > 0}
+          <button type="button" class="apply-leg-btn" onclick={handleSeedTopBackhaul}>
+            Seed Return Backhaul
+          </button>
+        {/if}
+      </div>
+      {#if loopReport.bestLoop}
+        <div class="muted">
+          Best Loop ({loopReport.bestLoop.kind === "triangular" ? "3-hop" : "2-hop"}):
+          {[...loopReport.bestLoop.portVenues, loopReport.bestLoop.portVenues[0]].join(" → ")}
+          · {loopReport.bestLoop.totalDays}d · +{loopReport.bestLoop.totalNetProfitCr.toLocaleString()} cr
+          ({loopReport.bestLoop.loopNetPerDayCr.toLocaleString()} cr/d · risk-adj {loopReport.bestLoop.riskAdjustedPerDayCr.toLocaleString()} cr/d)
+        </div>
+      {/if}
+    </div>
 
     <div class="voyage-table-wrap">
       <table class="voyage-table">

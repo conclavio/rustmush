@@ -658,3 +658,231 @@ export function upsertCorridorTradeLeg(
 
   return { doc: clone as JsonValue, applied: true };
 }
+
+export type CorridorTradeLoopKind = "round_trip" | "triangular";
+
+export interface CorridorTradeLoop {
+  kind: CorridorTradeLoopKind;
+  portIds: string[];
+  portVenues: string[];
+  legs: VoyageLegSummary[];
+  totalDays: number;
+  totalNetProfitCr: number;
+  loopNetPerDayCr: number;
+  peakCapitalRequiredCr: number;
+  totalHazard: number;
+  riskAdjustedPerDayCr: number;
+  loadedLegsCount: number;
+}
+
+export interface DeadheadLegCandidate {
+  leg: VoyageLegSummary;
+  deadheadRoundTripNetCr: number;
+  deadheadNetPerDayCr: number;
+}
+
+export interface CorridorTradeLoopReport {
+  roundTripCount: number;
+  triangularLoopCount: number;
+  loops: CorridorTradeLoop[];
+  bestLoop: CorridorTradeLoop | null;
+  deadheadRoutes: DeadheadLegCandidate[];
+  twoWayBalanceScore: number;
+  warnings: string[];
+}
+
+function round1AwayVoyage(val: number): number {
+  const scaled = val * 10;
+  return (scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5)) / 10;
+}
+
+function roundIntAwayVoyage(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Discover optimal 100%-loaded 2-hop round-trip (`A -> B -> A`) and 3-hop
+ * triangular (`A -> B -> C -> A`) corridor trade loops, plus one-way deadhead risks.
+ */
+export function planCorridorTradeLoops(
+  voyageReport: CorridorVoyageSimReport,
+): CorridorTradeLoopReport {
+  // Select the best profitable compatible cross-port leg for each ordered port pair (A -> B)
+  const bestPairLeg = new Map<string, VoyageLegSummary>();
+  const portSet = new Set<string>();
+
+  for (const leg of voyageReport.legs) {
+    if (
+      leg.isSamePortLoop ||
+      leg.stowageIncompatible ||
+      leg.unreachableRoute ||
+      leg.netProfitCr <= 0
+    ) {
+      continue;
+    }
+    portSet.add(leg.buyPortId);
+    portSet.add(leg.sellPortId);
+    const key = `${leg.buyPortId}|${leg.sellPortId}`;
+    const existing = bestPairLeg.get(key);
+    if (
+      !existing ||
+      leg.netProfitPerDayCr > existing.netProfitPerDayCr ||
+      (leg.netProfitPerDayCr === existing.netProfitPerDayCr && leg.netProfitCr > existing.netProfitCr) ||
+      (leg.netProfitPerDayCr === existing.netProfitPerDayCr &&
+        leg.netProfitCr === existing.netProfitCr &&
+        leg.goodId < existing.goodId)
+    ) {
+      bestPairLeg.set(key, leg);
+    }
+  }
+
+  const ports = [...portSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const loops: CorridorTradeLoop[] = [];
+  const coveredPairKeys = new Set<string>();
+
+  const buildLoop = (kind: CorridorTradeLoopKind, cycleLegs: VoyageLegSummary[]): CorridorTradeLoop => {
+    const portIds = cycleLegs.map((l) => l.buyPortId);
+    const portVenues = cycleLegs.map((l) => l.buyVenue);
+    let totalDaysRaw = 0;
+    let totalNetProfitCr = 0;
+    let peakCapitalRequiredCr = 0;
+    let totalHazardRaw = 0;
+    for (const l of cycleLegs) {
+      totalDaysRaw += l.effectiveDays;
+      totalNetProfitCr += l.netProfitCr;
+      if (l.capitalRequiredCr > peakCapitalRequiredCr) peakCapitalRequiredCr = l.capitalRequiredCr;
+      totalHazardRaw += l.cumulativeHazard;
+    }
+    const totalDays = round1AwayVoyage(totalDaysRaw);
+    const totalHazard = round1AwayVoyage(totalHazardRaw);
+    const loopNetPerDayCr = roundIntAwayVoyage(totalNetProfitCr / Math.max(0.25, totalDays));
+    const riskAdjustedPerDayCr = roundIntAwayVoyage(loopNetPerDayCr / (1 + totalHazard * 0.04));
+    return {
+      kind,
+      portIds,
+      portVenues,
+      legs: cycleLegs,
+      totalDays,
+      totalNetProfitCr,
+      loopNetPerDayCr,
+      peakCapitalRequiredCr,
+      totalHazard,
+      riskAdjustedPerDayCr,
+      loadedLegsCount: cycleLegs.length,
+    };
+  };
+
+  let roundTripCount = 0;
+  let triangularLoopCount = 0;
+
+  // Canonical 2-hop round trips (A < B)
+  for (let i = 0; i < ports.length; i++) {
+    const a = ports[i]!;
+    for (let j = i + 1; j < ports.length; j++) {
+      const b = ports[j]!;
+      const ab = bestPairLeg.get(`${a}|${b}`);
+      const ba = bestPairLeg.get(`${b}|${a}`);
+      if (ab && ba) {
+        loops.push(buildLoop("round_trip", [ab, ba]));
+        roundTripCount++;
+        coveredPairKeys.add(`${a}|${b}`);
+        coveredPairKeys.add(`${b}|${a}`);
+      }
+    }
+  }
+
+  // Canonical 3-hop triangular loops (A < B, A < C, B != C)
+  for (let i = 0; i < ports.length; i++) {
+    const a = ports[i]!;
+    for (let j = i + 1; j < ports.length; j++) {
+      const b = ports[j]!;
+      const ab = bestPairLeg.get(`${a}|${b}`);
+      if (!ab) continue;
+      for (let k = i + 1; k < ports.length; k++) {
+        if (k === j) continue;
+        const c = ports[k]!;
+        const bc = bestPairLeg.get(`${b}|${c}`);
+        const ca = bestPairLeg.get(`${c}|${a}`);
+        if (bc && ca) {
+          loops.push(buildLoop("triangular", [ab, bc, ca]));
+          triangularLoopCount++;
+          coveredPairKeys.add(`${a}|${b}`);
+          coveredPairKeys.add(`${b}|${c}`);
+          coveredPairKeys.add(`${c}|${a}`);
+        }
+      }
+    }
+  }
+
+  loops.sort((x, y) => {
+    if (y.loopNetPerDayCr !== x.loopNetPerDayCr) return y.loopNetPerDayCr - x.loopNetPerDayCr;
+    if (y.totalNetProfitCr !== x.totalNetProfitCr) return y.totalNetProfitCr - x.totalNetProfitCr;
+    const kx = x.portIds.join(">");
+    const ky = y.portIds.join(">");
+    return kx < ky ? -1 : kx > ky ? 1 : 0;
+  });
+
+  const deadheadRoutes: DeadheadLegCandidate[] = [];
+  for (const [key, leg] of bestPairLeg.entries()) {
+    if (coveredPairKeys.has(key)) continue;
+    const deadheadRoundTripNetCr = leg.netProfitCr - leg.operatingCostCr;
+    const deadheadNetPerDayCr = roundIntAwayVoyage(
+      deadheadRoundTripNetCr / Math.max(0.25, leg.effectiveDays * 2),
+    );
+    deadheadRoutes.push({ leg, deadheadRoundTripNetCr, deadheadNetPerDayCr });
+  }
+  deadheadRoutes.sort((x, y) => {
+    if (y.leg.netProfitPerDayCr !== x.leg.netProfitPerDayCr) {
+      return y.leg.netProfitPerDayCr - x.leg.netProfitPerDayCr;
+    }
+    if (x.leg.buyPortId !== y.leg.buyPortId) return x.leg.buyPortId < y.leg.buyPortId ? -1 : 1;
+    return x.leg.sellPortId < y.leg.sellPortId ? -1 : x.leg.sellPortId > y.leg.sellPortId ? 1 : 0;
+  });
+
+  const validPairs = bestPairLeg.size;
+  const twoWayBalanceScore =
+    validPairs > 0 ? roundIntAwayVoyage((coveredPairKeys.size / validPairs) * 100) : 0;
+
+  const warnings: string[] = [];
+  if (deadheadRoutes.length > 0) {
+    warnings.push(
+      `${deadheadRoutes.length} profitable corridor(s) lack a loaded return or triangular backhaul (deadhead risk).`,
+    );
+  }
+
+  return {
+    roundTripCount,
+    triangularLoopCount,
+    loops,
+    bestLoop: loops[0] ?? null,
+    deadheadRoutes,
+    twoWayBalanceScore,
+    warnings,
+  };
+}
+
+/**
+ * 1-click backhaul seeder: turns a 1-way deadhead route (`buyPort -> sellPort`)
+ * into a 100%-loaded round-trip loop by seeding a profitable reverse leg (`sellPort -> buyPort`).
+ */
+export function seedBackhaulReturnLeg(
+  corridorDoc: JsonValue,
+  deadhead: DeadheadLegCandidate,
+  goodId = "industrial_parts",
+  baseAskCr = 180,
+  targetMarginPct = 35,
+): { doc: JsonValue; applied: boolean; askCr: number; bidCr: number } {
+  const safeAsk = Math.max(1, round1AwayVoyage(baseAskCr));
+  const safeMargin = Math.max(5, Math.min(200, targetMarginPct));
+  const bidCr = Math.max(safeAsk + 1, roundIntAwayVoyage(safeAsk * (1 + safeMargin / 100)));
+  const res = upsertCorridorTradeLeg(corridorDoc, {
+    buyPortId: deadhead.leg.sellPortId,
+    sellPortId: deadhead.leg.buyPortId,
+    goodId,
+    askCr: safeAsk,
+    bidCr,
+    stockQty: 120,
+    bidIntake: 100,
+  });
+  return { doc: res.doc, applied: res.applied, askCr: safeAsk, bidCr };
+}
