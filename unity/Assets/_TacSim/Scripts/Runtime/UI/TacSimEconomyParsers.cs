@@ -29030,6 +29030,50 @@ namespace TacSim.UI
             plan.Rules.Add(new GovernedCoreResaleRuleRow { Id = "same_room_stored_core_delivery_and_state_change_invalidation", Label = "Same-Room Stored-Core Delivery & Auto-Invalidation on State or Part Change", ValueText = "Stored core requires buyer & seller in same room · title/part change voids offer · clean cored ship required", Detail = "Accepting a stored core requires buyer and seller standing in the same room (cored ships require clean hold, no bay work, and no leased rigs), and any change to title revision or installed parts invalidates the standing offer." });
             return plan;
         }
+
+        public static SquadSignalContactsRulesPlan BuildSquadSignalContactsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SquadSignalContactsRulesPlan
+            {
+                MaxSignalContacts = 12,
+                SignalReasonsCount = 3,
+                DeliberationFloorEnforcedInArenaTime = true,
+                NeverBlocksPulseOnProviderFailure = true,
+                MemberOrdinalsHideRawObjectIdsAndObjectiveClock = true,
+                Status = "squad_signal_contacts_rules_ready",
+                StatusLabel = "12 Nearest Contacts · 3 Signal Reasons · Arena-Time Floor · Non-Blocking · Observer-Safe",
+                AdvisoryNote = "Squad deliberation signals bound contact lists to 12 nearest opaque rows across 3 event triggers (no_order, contacts_changed, order_expired), enforce deliberate_min_ms in tempo-invariant arena time without blocking pulses, and relay squadmate ordinals without leaking raw IDs or objective clocks.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new SquadSignalContactsRuleRow { Id = "twelve_nearest_opaque_contacts_and_three_signal_reasons", Label = "12 Nearest Opaque Contacts & 3 Event-Driven Signal Reasons", ValueText = "MAX_SIGNAL_CONTACTS = 12 · 3 reasons: no_order, contacts_changed (class/count only), order_expired", Detail = "Each squad deliberation signal carries at most 12 nearest opaque contacts (class, relation, bearing, and band-quantized range) and fires on 3 triggers—no_order, contacts_changed on class or count digest shifts (never minor bearing wobble), or order_expired." });
+            plan.Rules.Add(new SquadSignalContactsRuleRow { Id = "arena_time_deliberation_floor_and_non_blocking_pulses", Label = "Arena-Time Deliberation Floor & Non-Blocking Pulse Execution", ValueText = "deliberate_min_ms in arena time (tempo-invariant) · LLM retries/breaker/fallback never block pulse", Detail = "Enforcing deliberate_min_ms in arena time ensures scripted matches emit the exact same request count across 5,000, 1,000, and 500 ms tempos, while provider retries, circuit breakers, and fallbacks never stall an arena pulse." });
+            plan.Rules.Add(new SquadSignalContactsRuleRow { Id = "observer_safe_member_ordinals_and_hidden_objective_clock", Label = "Observer-Safe Squad Member Ordinals & Zero Hold-Clock / Raw-ID Leak", ValueText = "Relays squadmates' own state/health/range by ordinal · hides raw object IDs, unheld poses & hold clock", Detail = "Signals include squadmates' own self-known reflex state, permille health, and radio range/bearing indexed by roster ordinal, strictly masking raw object IDs, unheld enemy poses, and objective hold clocks." });
+            return plan;
+        }
+
+        public static GroundReplayTapeBoundsRulesPlan BuildGroundReplayTapeBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new GroundReplayTapeBoundsRulesPlan
+            {
+                MaxCells = 1048576,
+                MaxNodes = 4096,
+                MaxHomes = 26,
+                MaxWordBytes = 128,
+                ZeroLiveContentLookupOnReplay = true,
+                Status = "ground_replay_tape_bounds_rules_ready",
+                StatusLabel = "1M Cells · 4,096 Nodes · 26 Party Homes · 128 B Labels · Zero Live-Content Lookup",
+                AdvisoryNote = "Self-contained ground replay tapes embed full terrain, locomotion prices, waypoints, Hold rules, and up to 26 IC party homes bounded to 1,048,576 cells, 4,096 symmetric waypoint nodes, and 128-byte labels with zero live-content lookups on playback.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new GroundReplayTapeBoundsRuleRow { Id = "one_million_cell_and_four_thousand_node_capture_bounds", Label = "1,048,576-Cell Grid, 4,096 Waypoint Nodes & 128-Byte Label Bounds", ValueText = "MAX_CELLS = 1,048,576 (1024x1024) · MAX_NODES = 4,096 · MAX_WORD = 128 B · <=16 entry zones · <=1 Hold mode", Detail = "Private ground replay tapes bound captured terrain to 1,048,576 cells (width * height exact), 4,096 waypoint nodes, 16 entry zones, 1 Hold mode, and 128-byte control-char-free identifiers." });
+            plan.Rules.Add(new GroundReplayTapeBoundsRuleRow { Id = "twenty_six_party_homes_and_symmetric_waypoint_validation", Label = "26 IC Field Party Homes & Strict Sorted Symmetric Graph Validation", ValueText = "MAX_HOMES = 26 (1 per party) · strict ascending sorted symmetric neighbor edges verified on restore", Detail = "Replays capture up to 26 IC field party homes (absent on authored arena tapes) and validate strictly ascending, deduplicated, symmetric waypoint neighbor edges and in-bounds zones on every capture and restore." });
+            plan.Rules.Add(new GroundReplayTapeBoundsRuleRow { Id = "zero_live_content_lookup_full_locomotion_price_snapshot", Label = "Zero Live-Content Lookup — Embedded Locomotion Prices & Mode Rules", ValueText = "Self-contained terrain + locomotion prices + Hold rules + homes · immune to later content edits", Detail = "Every ReplayGround embeds complete terrain cells, locomotion cost tables, key spots, Hold rules, and homes inside the tape so playback never queries today's live content packs and remains deterministic across releases." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38114,5 +38158,53 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SquadSignalContactsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SquadSignalContactsRulesPlan
+    {
+        public int MaxSignalContacts = 12;
+        public int SignalReasonsCount = 3;
+        public bool DeliberationFloorEnforcedInArenaTime = true;
+        public bool NeverBlocksPulseOnProviderFailure = true;
+        public bool MemberOrdinalsHideRawObjectIdsAndObjectiveClock = true;
+        public List<SquadSignalContactsRuleRow> Rules { get; } = new List<SquadSignalContactsRuleRow>();
+        public string Status = "squad_signal_contacts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class GroundReplayTapeBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class GroundReplayTapeBoundsRulesPlan
+    {
+        public int MaxCells = 1048576;
+        public int MaxNodes = 4096;
+        public int MaxHomes = 26;
+        public int MaxWordBytes = 128;
+        public bool ZeroLiveContentLookupOnReplay = true;
+        public List<GroundReplayTapeBoundsRuleRow> Rules { get; } = new List<GroundReplayTapeBoundsRuleRow>();
+        public string Status = "ground_replay_tape_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
     }
 }

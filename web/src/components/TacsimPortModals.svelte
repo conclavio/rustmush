@@ -416,6 +416,8 @@
     buildOwnedHullProvenanceRulesAdvisor,
     buildCarrierDamageConsequenceRulesAdvisor,
     buildGovernedCoreResaleRulesAdvisor,
+    buildSquadSignalContactsRulesAdvisor,
+    buildGroundReplayTapeBoundsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3576,6 +3578,12 @@
   );
   const liveGovernedCoreResaleRules = $derived(
     buildGovernedCoreResaleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSquadSignalContactsRules = $derived(
+    buildSquadSignalContactsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveGroundReplayTapeBoundsRules = $derived(
+    buildGroundReplayTapeBoundsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18767,6 +18775,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoreResaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Squad Signal Contacts &amp; Arena-Time Deliberation Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSquadSignalContactsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadSignalContactsRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadSignalContactsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="squad signal twelve contacts three reasons arena time deliberation floor and observer safe ordinals rules">
+                  <div class="order-card-head">
+                    <strong>Squad Signal &amp; Deliberation Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSquadSignalContactsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSquadSignalContactsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Self-Contained Ground Replay Tape Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundReplayTapeBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundReplayTapeBoundsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundReplayTapeBoundsRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground replay tape one million cells four thousand nodes twenty six party homes and zero live lookup rules">
+                  <div class="order-card-head">
+                    <strong>Ground Replay Tape Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGroundReplayTapeBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundReplayTapeBoundsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

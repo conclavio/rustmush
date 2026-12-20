@@ -42748,3 +42748,127 @@ export function buildGovernedCoreResaleRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface SquadSignalContactsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SquadSignalContactsRulesPlan {
+  maxSignalContacts: number;
+  signalReasonsCount: number;
+  deliberationFloorEnforcedInArenaTime: boolean;
+  neverBlocksPulseOnProviderFailure: boolean;
+  memberOrdinalsHideRawObjectIdsAndObjectiveClock: boolean;
+  rules: SquadSignalContactsRuleRow[];
+  status: "squad_signal_contacts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildSquadSignalContactsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SquadSignalContactsRulesPlan {
+  const rules: SquadSignalContactsRuleRow[] = [
+    {
+      id: "twelve_nearest_opaque_contacts_and_three_signal_reasons",
+      label: "12 Nearest Opaque Contacts & 3 Event-Driven Signal Reasons",
+      valueText: "MAX_SIGNAL_CONTACTS = 12 · 3 reasons: no_order, contacts_changed (class/count only), order_expired",
+      detail: "Each squad deliberation signal carries at most 12 nearest opaque contacts (class, relation, bearing, and band-quantized range) and fires on 3 triggers—no_order, contacts_changed on class or count digest shifts (never minor bearing wobble), or order_expired.",
+    },
+    {
+      id: "arena_time_deliberation_floor_and_non_blocking_pulses",
+      label: "Arena-Time Deliberation Floor & Non-Blocking Pulse Execution",
+      valueText: "deliberate_min_ms in arena time (tempo-invariant) · LLM retries/breaker/fallback never block pulse",
+      detail: "Enforcing deliberate_min_ms in arena time ensures scripted matches emit the exact same request count across 5,000, 1,000, and 500 ms tempos, while provider retries, circuit breakers, and fallbacks never stall an arena pulse.",
+    },
+    {
+      id: "observer_safe_member_ordinals_and_hidden_objective_clock",
+      label: "Observer-Safe Squad Member Ordinals & Zero Hold-Clock / Raw-ID Leak",
+      valueText: "Relays squadmates' own state/health/range by ordinal · hides raw object IDs, unheld poses & hold clock",
+      detail: "Signals include squadmates' own self-known reflex state, permille health, and radio range/bearing indexed by roster ordinal, strictly masking raw object IDs, unheld enemy poses, and objective hold clocks.",
+    },
+  ];
+  return {
+    maxSignalContacts: 12,
+    signalReasonsCount: 3,
+    deliberationFloorEnforcedInArenaTime: true,
+    neverBlocksPulseOnProviderFailure: true,
+    memberOrdinalsHideRawObjectIdsAndObjectiveClock: true,
+    rules,
+    status: "squad_signal_contacts_rules_ready",
+    statusLabel: "12 Nearest Contacts · 3 Signal Reasons · Arena-Time Floor · Non-Blocking · Observer-Safe",
+    advisoryNote:
+      "Squad deliberation signals bound contact lists to 12 nearest opaque rows across 3 event triggers (no_order, contacts_changed, order_expired), enforce deliberate_min_ms in tempo-invariant arena time without blocking pulses, and relay squadmate ordinals without leaking raw IDs or objective clocks.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface GroundReplayTapeBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface GroundReplayTapeBoundsRulesPlan {
+  maxCells: number;
+  maxNodes: number;
+  maxHomes: number;
+  maxWordBytes: number;
+  zeroLiveContentLookupOnReplay: boolean;
+  rules: GroundReplayTapeBoundsRuleRow[];
+  status: "ground_replay_tape_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildGroundReplayTapeBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): GroundReplayTapeBoundsRulesPlan {
+  const rules: GroundReplayTapeBoundsRuleRow[] = [
+    {
+      id: "one_million_cell_and_four_thousand_node_capture_bounds",
+      label: "1,048,576-Cell Grid, 4,096 Waypoint Nodes & 128-Byte Label Bounds",
+      valueText: "MAX_CELLS = 1,048,576 (1024x1024) · MAX_NODES = 4,096 · MAX_WORD = 128 B · <=16 entry zones · <=1 Hold mode",
+      detail: "Private ground replay tapes bound captured terrain to 1,048,576 cells (width * height exact), 4,096 waypoint nodes, 16 entry zones, 1 Hold mode, and 128-byte control-char-free identifiers.",
+    },
+    {
+      id: "twenty_six_party_homes_and_symmetric_waypoint_validation",
+      label: "26 IC Field Party Homes & Strict Sorted Symmetric Graph Validation",
+      valueText: "MAX_HOMES = 26 (1 per party) · strict ascending sorted symmetric neighbor edges verified on restore",
+      detail: "Replays capture up to 26 IC field party homes (absent on authored arena tapes) and validate strictly ascending, deduplicated, symmetric waypoint neighbor edges and in-bounds zones on every capture and restore.",
+    },
+    {
+      id: "zero_live_content_lookup_full_locomotion_price_snapshot",
+      label: "Zero Live-Content Lookup — Embedded Locomotion Prices & Mode Rules",
+      valueText: "Self-contained terrain + locomotion prices + Hold rules + homes · immune to later content edits",
+      detail: "Every ReplayGround embeds complete terrain cells, locomotion cost tables, key spots, Hold rules, and homes inside the tape so playback never queries today's live content packs and remains deterministic across releases.",
+    },
+  ];
+  return {
+    maxCells: 1048576,
+    maxNodes: 4096,
+    maxHomes: 26,
+    maxWordBytes: 128,
+    zeroLiveContentLookupOnReplay: true,
+    rules,
+    status: "ground_replay_tape_bounds_rules_ready",
+    statusLabel: "1M Cells · 4,096 Nodes · 26 Party Homes · 128 B Labels · Zero Live-Content Lookup",
+    advisoryNote:
+      "Self-contained ground replay tapes embed full terrain, locomotion prices, waypoints, Hold rules, and up to 26 IC party homes bounded to 1,048,576 cells, 4,096 symmetric waypoint nodes, and 128-byte labels with zero live-content lookups on playback.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+  };
+}

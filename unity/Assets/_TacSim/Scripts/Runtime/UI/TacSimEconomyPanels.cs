@@ -1923,6 +1923,15 @@ namespace TacSim.UI
         private Button _corRslMarketBtn;
         public CarrierDamageConsequenceRulesPlan LatestCarrierDamageConsequenceRules { get; private set; }
         public GovernedCoreResaleRulesPlan LatestGovernedCoreResaleRules { get; private set; }
+        // Wave TY (PR 160 MILESTONE): Squad Signal Contacts & Arena-Time Deliberation + Ground Replay Tape Bounds
+        private Button _sigCmdPlansBtn;
+        private Button _sigCmdCrewBtn;
+        private Button _sigCmdMindsBtn;
+        private Button _rplGndPlansBtn;
+        private Button _rplGndChartBtn;
+        private Button _rplGndTvBtn;
+        public SquadSignalContactsRulesPlan LatestSquadSignalContactsRules { get; private set; }
+        public GroundReplayTapeBoundsRulesPlan LatestGroundReplayTapeBoundsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3949,6 +3958,12 @@ namespace TacSim.UI
                 "cor_rsl_core" => _corRslCoreBtn,
                 "cor_rsl_ship" => _corRslShipBtn,
                 "cor_rsl_market" => _corRslMarketBtn,
+                "sig_cmd_plans" => _sigCmdPlansBtn,
+                "sig_cmd_crew" => _sigCmdCrewBtn,
+                "sig_cmd_minds" => _sigCmdMindsBtn,
+                "rpl_gnd_plans" => _rplGndPlansBtn,
+                "rpl_gnd_chart" => _rplGndChartBtn,
+                "rpl_gnd_tv" => _rplGndTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6396,6 +6411,14 @@ namespace TacSim.UI
             _corRslCoreBtn = null;
             _corRslShipBtn = null;
             _corRslMarketBtn = null;
+            LatestSquadSignalContactsRules = null;
+            LatestGroundReplayTapeBoundsRules = null;
+            _sigCmdPlansBtn = null;
+            _sigCmdCrewBtn = null;
+            _sigCmdMindsBtn = null;
+            _rplGndPlansBtn = null;
+            _rplGndChartBtn = null;
+            _rplGndTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12370,6 +12393,14 @@ namespace TacSim.UI
             _corRslCoreBtn = null;
             _corRslShipBtn = null;
             _corRslMarketBtn = null;
+            LatestSquadSignalContactsRules = null;
+            LatestGroundReplayTapeBoundsRules = null;
+            _sigCmdPlansBtn = null;
+            _sigCmdCrewBtn = null;
+            _sigCmdMindsBtn = null;
+            _rplGndPlansBtn = null;
+            _rplGndChartBtn = null;
+            _rplGndTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18953,6 +18984,36 @@ namespace TacSim.UI
                 SetRect(_corRslShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _corRslMarketBtn = CreateButton(rslcTx.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslMarketCmdTx));
                 SetRect(_corRslMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSquadSignalContactsRules = TacSimEconomyParsers.BuildSquadSignalContactsRulesAdvisor(tradeForIndustry);
+                var sigTy = LatestSquadSignalContactsRules;
+                var sigcTy = CreateCardRow(_industryOrderCardsRoot, "SquadSignalContactsCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var siglTy = CreateText(sigcTy.transform, $"[SQUAD SIGNAL: {sigTy.StatusLabel}] {sigTy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(siglTy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sigPlansCmdTy = sigTy.CheckSortiePlansCommand;
+                string sigCrewCmdTy = sigTy.CheckSortieCrewCommand;
+                string sigMindsCmdTy = sigTy.CheckMindsCommand;
+                _sigCmdPlansBtn = CreateButton(sigcTy.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sigPlansCmdTy));
+                SetRect(_sigCmdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sigCmdCrewBtn = CreateButton(sigcTy.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sigCrewCmdTy));
+                SetRect(_sigCmdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sigCmdMindsBtn = CreateButton(sigcTy.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sigMindsCmdTy));
+                SetRect(_sigCmdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGroundReplayTapeBoundsRules = TacSimEconomyParsers.BuildGroundReplayTapeBoundsRulesAdvisor(tradeForIndustry);
+                var rplTy = LatestGroundReplayTapeBoundsRules;
+                var rplcTy = CreateCardRow(_industryOrderCardsRoot, "GroundReplayTapeBoundsCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var rpllTy = CreateText(rplcTy.transform, $"[REPLAY TAPE: {rplTy.StatusLabel}] {rplTy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rpllTy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rplPlansCmdTy = rplTy.CheckSortiePlansCommand;
+                string rplChartCmdTy = rplTy.CheckGroundChartCommand;
+                string rplTvCmdTy = rplTy.CheckTvCommand;
+                _rplGndPlansBtn = CreateButton(rplcTy.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rplPlansCmdTy));
+                SetRect(_rplGndPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rplGndChartBtn = CreateButton(rplcTy.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rplChartCmdTy));
+                SetRect(_rplGndChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rplGndTvBtn = CreateButton(rplcTy.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rplTvCmdTy));
+                SetRect(_rplGndTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
