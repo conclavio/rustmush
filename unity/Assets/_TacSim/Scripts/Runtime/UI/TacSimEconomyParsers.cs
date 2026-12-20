@@ -3658,7 +3658,7 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxCoreBuyPreview = new Regex(
-            @"^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*([^,]+),\s*made\s+in\s+([^\s]+)\s+IC\s+hours",
+            @"^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*(.+?),\s*made\s+in\s+([^\s]+)\s+IC\s+hours",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxCoreBuyQueued = new Regex(
@@ -3698,7 +3698,7 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxEndUserUnlisted = new Regex(
-            @"^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser/apply\s+registers\s+you:\s*([^,]+),",
+            @"^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser/apply\s+registers\s+you:\s*(.+?),\s+",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxEndUserRequired = new Regex(
@@ -3706,7 +3706,7 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxEndUserPreview = new Regex(
-            @"^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+([^,]+),\s*once\.",
+            @"^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+(.+?),\s*once\.",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxEndUserListed = new Regex(
@@ -15331,6 +15331,276 @@ namespace TacSim.UI
             plan.RefreshHistoryCommand = $"+market/history tacsim:{goodId}";
             return plan;
         }
+
+        // ── Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner ──
+
+        private static long ParseDailyCrewWageMinor(string wageSummary)
+        {
+            string s = (wageSummary ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(s) || Regex.IsMatch(s, @"no\s+wage", RegexOptions.IgnoreCase))
+                return 0L;
+            long raw = ParseBayQuoteCreditsMinor(s);
+            if (raw <= 0L) return 0L;
+            if (Regex.IsMatch(s, @"(?:/\s*w(?:ee)?k|per\s+(?:ic\s+)?week)", RegexOptions.IgnoreCase))
+                return (long)Math.Round(raw / 7.0, MidpointRounding.AwayFromZero);
+            if (Regex.IsMatch(s, @"(?:/\s*h(?:ou)?r|per\s+(?:ic\s+)?hour)", RegexOptions.IgnoreCase))
+                return raw * 24L;
+            return raw;
+        }
+
+        public static CrewPayrollBurnPlan BuildCrewPayrollBurnAdvisor(
+            IReadOnlyList<ParsedActiveCrewCard> crew,
+            IReadOnlyList<ParsedPassageCard> passengers,
+            TacSimTradeAndShipState trade,
+            IReadOnlyList<RoundTripCircuitRow> circuits = null)
+        {
+            var plan = new CrewPayrollBurnPlan();
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            long dailyCrewWage = 0L;
+            int crewCount = crew != null ? crew.Count : 0;
+            if (crew != null)
+            {
+                for (int i = 0; i < crew.Count; i++)
+                {
+                    if (crew[i] != null) dailyCrewWage += ParseDailyCrewWageMinor(crew[i].WageSummary);
+                }
+            }
+
+            int activePax = 0;
+            int readyPax = 0;
+            long pendingFares = 0L;
+            string boardCmd = string.Empty;
+            if (passengers != null)
+            {
+                for (int i = 0; i < passengers.Count; i++)
+                {
+                    var p = passengers[i];
+                    if (p == null || p.Phase == "delivered" || p.Phase == "canceled") continue;
+                    activePax++;
+                    pendingFares += ParseBayQuoteCreditsMinor(p.FareText);
+                    if (p.CanBoard && !string.IsNullOrEmpty(p.BoardCommand))
+                    {
+                        readyPax++;
+                        if (string.IsNullOrEmpty(boardCmd)) boardCmd = p.BoardCommand;
+                    }
+                }
+            }
+
+            int totalSouls = 1 + crewCount + activePax;
+            long provAskUnit = LowestLocalAskForGood(trade, "provisions") ?? DefaultProvisionsUnitMinor;
+            long dailyProvCost = totalSouls * provAskUnit;
+            long dailyBurn = dailyCrewWage + dailyProvCost;
+
+            int haveProvDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+            int provRunway = haveProvDays / Math.Max(1, totalSouls);
+            int missingProvDays = Math.Max(0, 14 * totalSouls - haveProvDays);
+
+            string topUpCmd = string.Empty;
+            if (missingProvDays > 0 && trade?.Listings != null)
+            {
+                ulong? bestProvId = null;
+                long bestProvPrice = long.MaxValue;
+                int bestProvQty = 0;
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != "provisions") continue;
+                    if (row.UnitPriceMinor < bestProvPrice)
+                    {
+                        bestProvPrice = row.UnitPriceMinor;
+                        bestProvId = row.ListingId > 0UL ? (ulong?)row.ListingId : null;
+                        bestProvQty = row.Quantity;
+                    }
+                }
+                if (bestProvId.HasValue && bestProvQty > 0)
+                {
+                    int q = Math.Min(missingProvDays, bestProvQty);
+                    if (q > 0) topUpCmd = $"+market/quote {bestProvId.Value}={q}";
+                }
+            }
+
+            int? cashRunway = dailyBurn > 0L ? (int?)Math.Min(int.MaxValue, creditsMinor / dailyBurn) : null;
+
+            long? bestCircuitDaily = null;
+            if (circuits != null)
+            {
+                for (int i = 0; i < circuits.Count; i++)
+                {
+                    var c = circuits[i];
+                    if (c != null && c.NetMinorPerIcDay > 0L && (!bestCircuitDaily.HasValue || c.NetMinorPerIcDay > bestCircuitDaily.Value))
+                        bestCircuitDaily = c.NetMinorPerIcDay;
+                }
+            }
+
+            long dailyNetCashflow = bestCircuitDaily.HasValue
+                ? bestCircuitDaily.Value - dailyCrewWage
+                : -dailyBurn;
+
+            string status = "solo";
+            string statusLabel = "Solo Ops";
+            string note = $"Solo command burning {FormatMinorCreditsCompact(dailyProvCost)}/d in provisions ({provRunway}d galley runway).";
+
+            if (crewCount > 0 || activePax > 0)
+            {
+                if (bestCircuitDaily.HasValue && dailyNetCashflow > 0L)
+                {
+                    status = "profitable";
+                    statusLabel = "Payroll Covered";
+                    note = $"Top trade loop covers {FormatMinorCreditsCompact(dailyCrewWage)}/d wages with +{FormatMinorCreditsCompact(dailyNetCashflow)}/d net surplus.";
+                }
+                else if (bestCircuitDaily.HasValue && dailyNetCashflow <= 0L)
+                {
+                    status = "bleeding";
+                    statusLabel = "Payroll Deficit";
+                    note = $"Wages ({FormatMinorCreditsCompact(dailyCrewWage)}/d) exceed current circuit net — pick a higher-yield route or trim crew.";
+                }
+                else
+                {
+                    status = "active";
+                    statusLabel = "Roster Active";
+                    note = $"{totalSouls} aboard burning {FormatMinorCreditsCompact(dailyBurn)}/d total ({cashRunway ?? 0}d cash runway).";
+                }
+            }
+
+            plan.CrewCount = crewCount;
+            plan.ActivePassengerCount = activePax;
+            plan.ReadyToBoardPassengerCount = readyPax;
+            plan.TotalSoulsAboard = totalSouls;
+            plan.DailyCrewWageMinor = dailyCrewWage;
+            plan.DailyProvisionsCostMinor = dailyProvCost;
+            plan.DailyOperatingBurnMinor = dailyBurn;
+            plan.PendingPassengerFareMinor = pendingFares;
+            plan.HaveProvisionsDays = haveProvDays;
+            plan.ProvisionsRunwayDays = provRunway;
+            plan.CashRunwayDays = cashRunway;
+            plan.BestCircuitDailyNetMinor = bestCircuitDaily;
+            plan.DailyNetCashflowMinor = dailyNetCashflow;
+            plan.Status = status;
+            plan.StatusLabel = statusLabel;
+            plan.AdvisoryNote = note;
+            plan.BoardNextPassengerCommand = boardCmd;
+            plan.TopUpProvisionsCommand = topUpCmd;
+            plan.MissingProvisionsDays = missingProvDays;
+            return plan;
+        }
+
+        private static readonly (string CoreClass, string Title, string RoleSummary, bool RequiresEndUser)[] CoreCatalogueTiers =
+        {
+            ("I", "Class I · Doctrine Core", "Certified utility & hauler governor core", false),
+            ("II", "Class II · Line Core", "Upgraded line-rated tactical & convoy core", false),
+            ("III", "Class III · Command Core", "Command-grade governed core (requires end-user registration)", true)
+        };
+
+        public static CoreUpgradePlannerPlan BuildCoreUpgradePlanner(
+            ParsedCoreDesk coreDesk,
+            TacSimTradeAndShipState trade,
+            string fallbackHullRef = "ship")
+        {
+            var plan = new CoreUpgradePlannerPlan();
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            string hullRef = !string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship";
+            var inHand = coreDesk?.CoresInHand;
+            var firstHand = (inHand != null && inHand.Count > 0) ? inHand[0] : null;
+
+            var eu = coreDesk?.EndUserStatus;
+            var euState = eu != null ? eu.State : EndUserStandingState.Unknown;
+            bool euReg = euState == EndUserStandingState.Registered;
+
+            string euLabel = "Check Registry";
+            string applyCmd = string.Empty;
+            bool applyConfirm = false;
+            if (euState == EndUserStandingState.Registered)
+            {
+                euLabel = !string.IsNullOrEmpty(eu.AccountId)
+                    ? $"Class III Registered (#{eu.AccountId})"
+                    : "Class III Registered";
+            }
+            else if (euState == EndUserStandingState.Suspended)
+            {
+                euLabel = "End-User Suspended";
+            }
+            else if (euState == EndUserStandingState.Preview)
+            {
+                euLabel = !string.IsNullOrEmpty(eu.FeeText) ? $"Fee Quoted ({eu.FeeText})" : "Registration Quoted";
+                applyCmd = "+enduser/apply go";
+                applyConfirm = true;
+            }
+            else if (euState == EndUserStandingState.Unlisted)
+            {
+                euLabel = "Unlisted (Apply for Class III)";
+                applyCmd = "+enduser/apply";
+                applyConfirm = false;
+            }
+
+            var sellQuote = coreDesk?.SellQuote;
+            long buyBackMinor = sellQuote != null ? ParseBayQuoteCreditsMinor(sellQuote.PriceText) : 0L;
+            string buyBackConfirm = sellQuote != null ? sellQuote.ConfirmCommand : string.Empty;
+            string quoteTradeIn = (sellQuote == null && firstHand != null) ? $"+core/sell {firstHand.CoreRef}" : string.Empty;
+            string previewFit = firstHand != null ? $"+core/fit {firstHand.CoreRef}={hullRef}" : string.Empty;
+
+            string previewCls = coreDesk != null ? (coreDesk.BuyPreviewClass ?? string.Empty).Trim().ToUpperInvariant() : string.Empty;
+            string previewPrice = coreDesk != null ? (coreDesk.BuyPreviewPrice ?? string.Empty) : string.Empty;
+            string previewHours = coreDesk != null ? (coreDesk.BuyPreviewHours ?? string.Empty) : string.Empty;
+
+            for (int i = 0; i < CoreCatalogueTiers.Length; i++)
+            {
+                var t = CoreCatalogueTiers[i];
+                bool held = false;
+                if (inHand != null)
+                {
+                    for (int h = 0; h < inHand.Count; h++)
+                    {
+                        if (string.Equals(inHand[h].CoreClass, t.CoreClass, StringComparison.OrdinalIgnoreCase))
+                        {
+                            held = true;
+                            break;
+                        }
+                    }
+                }
+                bool blocked = t.RequiresEndUser && !euReg;
+                bool isQuoted = !string.IsNullOrEmpty(previewCls) && previewCls == t.CoreClass && !string.IsNullOrEmpty(previewPrice);
+                long? quotedMinor = isQuoted ? (long?)ParseBayQuoteCreditsMinor(previewPrice) : null;
+                long? netOutlay = quotedMinor.HasValue ? (long?)Math.Max(0L, quotedMinor.Value - buyBackMinor) : null;
+                long shortfall = netOutlay.HasValue ? Math.Max(0L, netOutlay.Value - creditsMinor) : 0L;
+                bool affordable = netOutlay.HasValue && !blocked && shortfall == 0L;
+
+                plan.Tiers.Add(new CoreUpgradeTierRow
+                {
+                    CoreClass = t.CoreClass,
+                    Title = t.Title,
+                    RoleSummary = t.RoleSummary,
+                    RequiresEndUser = t.RequiresEndUser,
+                    BlockedByEndUser = blocked,
+                    HeldInHand = held,
+                    QuotedPriceMinor = quotedMinor,
+                    QuotedHoursText = isQuoted ? previewHours : string.Empty,
+                    NetOutlayAfterBuyBackMinor = netOutlay,
+                    AffordableNow = affordable,
+                    ShortfallMinor = shortfall,
+                    PreviewBuyCommand = $"+core/buy {t.CoreClass}",
+                    BuyConfirmCommand = (isQuoted && !blocked) ? $"+core/buy {t.CoreClass} go" : string.Empty
+                });
+            }
+
+            plan.ShopLocation = coreDesk != null ? coreDesk.ShopLocation : string.Empty;
+            plan.CoresInHandCount = inHand != null ? inHand.Count : 0;
+            plan.FirstCoreInHandRef = firstHand != null ? firstHand.CoreRef : string.Empty;
+            plan.FirstCoreInHandClass = firstHand != null ? firstHand.CoreClass : string.Empty;
+            plan.EndUserState = euState;
+            plan.EndUserRegistered = euReg;
+            plan.EndUserLabel = euLabel;
+            plan.BuyBackQuoteCoreId = sellQuote != null ? sellQuote.CoreId : string.Empty;
+            plan.BuyBackQuoteMinor = buyBackMinor;
+            plan.BuyBackConfirmCommand = buyBackConfirm;
+            plan.QuoteTradeInCommand = quoteTradeIn;
+            plan.PreviewFitCommand = previewFit;
+            plan.StandingOffersCount = coreDesk != null ? coreDesk.Offers.Count : 0;
+            plan.ApplyEndUserCommand = applyCmd;
+            plan.ApplyEndUserRequiresConfirm = applyConfirm;
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -16759,6 +17029,71 @@ namespace TacSim.UI
         public string DepthCommand = string.Empty;
         public string RefreshHistoryCommand = string.Empty;
         public List<HistoryQuickScanGood> QuickScanGoods { get; } = new List<HistoryQuickScanGood>();
+    }
+
+    public sealed class CrewPayrollBurnPlan
+    {
+        public int CrewCount;
+        public int ActivePassengerCount;
+        public int ReadyToBoardPassengerCount;
+        public int TotalSoulsAboard = 1;
+        public long DailyCrewWageMinor;
+        public long DailyProvisionsCostMinor;
+        public long DailyOperatingBurnMinor;
+        public long PendingPassengerFareMinor;
+        public int HaveProvisionsDays;
+        public int ProvisionsRunwayDays;
+        public int? CashRunwayDays;
+        public long? BestCircuitDailyNetMinor;
+        public long DailyNetCashflowMinor;
+        public string Status = "solo";
+        public string StatusLabel = "Solo Ops";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshCrewCommand = "+sortie/contract";
+        public string RefreshPassagesCommand = "+passage";
+        public string BoardNextPassengerCommand = string.Empty;
+        public string TopUpProvisionsCommand = string.Empty;
+        public int MissingProvisionsDays;
+    }
+
+    public sealed class CoreUpgradeTierRow
+    {
+        public string CoreClass = string.Empty;
+        public string Title = string.Empty;
+        public string RoleSummary = string.Empty;
+        public bool RequiresEndUser;
+        public bool BlockedByEndUser;
+        public bool HeldInHand;
+        public long? QuotedPriceMinor;
+        public string QuotedHoursText = string.Empty;
+        public long? NetOutlayAfterBuyBackMinor;
+        public bool AffordableNow;
+        public long ShortfallMinor;
+        public string PreviewBuyCommand = string.Empty;
+        public string BuyConfirmCommand = string.Empty;
+    }
+
+    public sealed class CoreUpgradePlannerPlan
+    {
+        public string ShopLocation = string.Empty;
+        public int CoresInHandCount;
+        public string FirstCoreInHandRef = string.Empty;
+        public string FirstCoreInHandClass = string.Empty;
+        public EndUserStandingState EndUserState = EndUserStandingState.Unknown;
+        public bool EndUserRegistered;
+        public string EndUserLabel = "Check Registry";
+        public string BuyBackQuoteCoreId = string.Empty;
+        public long BuyBackQuoteMinor;
+        public string BuyBackConfirmCommand = string.Empty;
+        public string QuoteTradeInCommand = string.Empty;
+        public string PreviewFitCommand = string.Empty;
+        public int StandingOffersCount;
+        public string RefreshCoreShopCommand = "+core";
+        public string RefreshCoreOffersCommand = "+core/offers";
+        public string CheckEndUserCommand = "+enduser/show";
+        public string ApplyEndUserCommand = string.Empty;
+        public bool ApplyEndUserRequiresConfirm;
+        public List<CoreUpgradeTierRow> Tiers { get; } = new List<CoreUpgradeTierRow>();
     }
 
     public sealed class ParsedOreDepositRow

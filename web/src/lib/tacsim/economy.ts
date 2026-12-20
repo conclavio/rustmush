@@ -5165,7 +5165,7 @@ const CORE_IN_HAND_RE = /^In\s+your\s+hands:\s*(.+?),\s+a\s+governed\s+Class\s+(
 const CORE_DELIVERED_RE = /^The\s+shop\s+delivers\s+(.+?)\s+into\s+your\s+hands:\s+a\s+governed\s+Class\s+(I{1,3})\s+core/i;
 const CORE_WORKING_RE = /^The\s+counter\s+is\s+(.+?):\s*(.+?)\.?$/i;
 const CORE_NOTHING_RE = /^You\s+hold\s+no\s+governed\s+core\s+and\s+the\s+counter\s+is\s+doing\s+nothing\s+for\s+you\.?$/i;
-const CORE_BUY_PREVIEW_RE = /^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*([^,]+),\s*made\s+in\s+([^\s]+)\s+IC\s+hours/i;
+const CORE_BUY_PREVIEW_RE = /^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*(.+?),\s*made\s+in\s+([^\s]+)\s+IC\s+hours/i;
 const CORE_BUY_QUEUED_RE = /^The\s+counter\s+takes\s+your\s+order\s+for\s+a\s+Class\s+(I{1,3})\s+core,\s*(.+?)\.(?:\s|$)/i;
 const CORE_FIT_PREVIEW_RE = /^Fitting\s+(.+?)\s+to\s+the\s+(.+?):\s*([^,]+),\s*([^\s]+)\s+IC\s+hours/i;
 const CORE_FIT_QUEUED_RE = /^The\s+counter\s+takes\s+the\s+(.+?)\s+in\s+hand\s+to\s+fit\s+(.+?),\s*(.+?)\.(?:\s|$)/i;
@@ -5179,11 +5179,11 @@ const CORE_OFFER_POSTED_RE =
   /^You\s+offer\s+(?:the\s+.+?\s+with\s+her\s+)?core\s+#(\d+)\s+to\s+(.+?)\s+for\s+([^;]+);/i;
 const CORE_OFFER_WITHDRAWN_RE = /^Your\s+offer\s+of\s+core\s+#(\d+)\s+is\s+withdrawn\.?$/i;
 const END_USER_UNLISTED_RE =
-  /^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser\/apply\s+registers\s+you:\s*([^,]+),/i;
+  /^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser\/apply\s+registers\s+you:\s*(.+?),\s+/i;
 const END_USER_REQUIRED_RE =
   /^A\s+Class\s+III\s+core\s+is\s+built\s+only\s+for\s+a\s+registered\s+end\s+user;\s*\+enduser\/apply\s+registers\s+you\.?$/i;
 const END_USER_PREVIEW_RE =
-  /^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+([^,]+),\s*once\./i;
+  /^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+(.+?),\s*once\./i;
 const END_USER_LISTED_RE =
   /^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user,\s*account\s+#(\d+)\./i;
 const END_USER_DONE_RE =
@@ -17853,5 +17853,295 @@ export function buildHistoryPriceSignalAdvisor(
     depthCommand: `+market/depth tacsim:${goodId}`,
     refreshHistoryCommand: `+market/history tacsim:${goodId}`,
     quickScanGoods,
+  };
+}
+
+// ── Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner ──
+
+export type PayrollSustainabilityStatus = "solo" | "profitable" | "bleeding" | "active";
+
+export interface CrewPayrollBurnPlan {
+  crewCount: number;
+  activePassengerCount: number;
+  readyToBoardPassengerCount: number;
+  totalSoulsAboard: number;
+  dailyCrewWageMinor: number;
+  dailyProvisionsCostMinor: number;
+  dailyOperatingBurnMinor: number;
+  pendingPassengerFareMinor: number;
+  haveProvisionsDays: number;
+  provisionsRunwayDays: number;
+  cashRunwayDays: number | null;
+  bestCircuitDailyNetMinor: number | null;
+  dailyNetCashflowMinor: number;
+  status: PayrollSustainabilityStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshCrewCommand: string;
+  refreshPassagesCommand: string;
+  boardNextPassengerCommand: string | null;
+  topUpProvisionsCommand: string | null;
+  missingProvisionsDays: number;
+}
+
+function parseDailyCrewWageMinor(wageSummary: string | null | undefined): number {
+  const s = (wageSummary ?? "").trim();
+  if (!s || /no\s+wage/i.test(s)) return 0;
+  const raw = parseBayQuoteCreditsMinor(s);
+  if (raw <= 0) return 0;
+  if (/(?:\/\s*w(?:ee)?k|per\s+(?:ic\s+)?week)/i.test(s)) return Math.round(raw / 7);
+  if (/(?:\/\s*h(?:ou)?r|per\s+(?:ic\s+)?hour)/i.test(s)) return raw * 24;
+  return raw;
+}
+
+export function buildCrewPayrollBurnAdvisor(
+  roster: ParsedActiveRoster | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  circuits?: readonly RoundTripCircuitRow[] | null,
+): CrewPayrollBurnPlan {
+  const crew = roster?.crew ?? [];
+  const passengers = roster?.passengers ?? [];
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  let dailyCrewWageMinor = 0;
+  for (const c of crew) {
+    dailyCrewWageMinor += parseDailyCrewWageMinor(c.wageSummary);
+  }
+
+  let activePassengerCount = 0;
+  let readyToBoardPassengerCount = 0;
+  let pendingPassengerFareMinor = 0;
+  let boardNextPassengerCommand: string | null = null;
+  for (const p of passengers) {
+    if (p.phase === "delivered" || p.phase === "canceled") continue;
+    activePassengerCount += 1;
+    pendingPassengerFareMinor += parseBayQuoteCreditsMinor(p.fareText);
+    if (p.canBoard && p.boardCommand) {
+      readyToBoardPassengerCount += 1;
+      if (!boardNextPassengerCommand) boardNextPassengerCommand = p.boardCommand;
+    }
+  }
+
+  const totalSoulsAboard = 1 + crew.length + activePassengerCount;
+  const provAskUnit = lowestLocalAskForGood(trade, "provisions") ?? DEFAULT_PROVISIONS_UNIT_MINOR;
+  const dailyProvisionsCostMinor = totalSoulsAboard * provAskUnit;
+  const dailyOperatingBurnMinor = dailyCrewWageMinor + dailyProvisionsCostMinor;
+
+  const haveProvisionsDays = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
+  const provisionsRunwayDays = Math.floor(haveProvisionsDays / Math.max(1, totalSoulsAboard));
+  const targetProvisionsDays = 14 * totalSoulsAboard;
+  const missingProvisionsDays = Math.max(0, targetProvisionsDays - haveProvisionsDays);
+
+  let topUpProvisionsCommand: string | null = null;
+  if (missingProvisionsDays > 0 && trade?.asks?.length) {
+    let bestProvId: number | null = null;
+    let bestProvPrice = Number.MAX_SAFE_INTEGER;
+    let bestProvQty = 0;
+    for (const row of trade.asks) {
+      if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
+      if (normalizeGoodSlug(row.goodId || row.itemName) !== "provisions") continue;
+      if (row.unitPriceMinor < bestProvPrice) {
+        bestProvPrice = row.unitPriceMinor;
+        bestProvId = typeof row.listingId === "number" && row.listingId > 0 ? Math.trunc(row.listingId) : null;
+        bestProvQty = Math.trunc(row.quantity);
+      }
+    }
+    if (bestProvId !== null && bestProvQty > 0) {
+      const q = Math.min(missingProvisionsDays, bestProvQty);
+      if (q > 0) topUpProvisionsCommand = `+market/quote ${bestProvId}=${q}`;
+    }
+  }
+
+  const cashRunwayDays =
+    dailyOperatingBurnMinor > 0 ? Math.floor(creditsMinor / dailyOperatingBurnMinor) : null;
+
+  let bestCircuitDailyNetMinor: number | null = null;
+  if (circuits && circuits.length > 0) {
+    for (const cir of circuits) {
+      if (cir.netMinorPerIcDay > 0 && (bestCircuitDailyNetMinor === null || cir.netMinorPerIcDay > bestCircuitDailyNetMinor)) {
+        bestCircuitDailyNetMinor = cir.netMinorPerIcDay;
+      }
+    }
+  }
+
+  const dailyNetCashflowMinor =
+    bestCircuitDailyNetMinor !== null
+      ? bestCircuitDailyNetMinor - dailyCrewWageMinor
+      : -dailyOperatingBurnMinor;
+
+  let status: PayrollSustainabilityStatus = "solo";
+  let statusLabel = "Solo Ops";
+  let advisoryNote = `Solo command burning ${formatMinorCreditsCompact(dailyProvisionsCostMinor)}/d in provisions (${provisionsRunwayDays}d galley runway).`;
+
+  if (crew.length > 0 || activePassengerCount > 0) {
+    if (bestCircuitDailyNetMinor !== null && dailyNetCashflowMinor > 0) {
+      status = "profitable";
+      statusLabel = "Payroll Covered";
+      advisoryNote = `Top trade loop covers ${formatMinorCreditsCompact(dailyCrewWageMinor)}/d wages with +${formatMinorCreditsCompact(dailyNetCashflowMinor)}/d net surplus.`;
+    } else if (bestCircuitDailyNetMinor !== null && dailyNetCashflowMinor <= 0) {
+      status = "bleeding";
+      statusLabel = "Payroll Deficit";
+      advisoryNote = `Wages (${formatMinorCreditsCompact(dailyCrewWageMinor)}/d) exceed current circuit net — pick a higher-yield route or trim crew.`;
+    } else {
+      status = "active";
+      statusLabel = "Roster Active";
+      advisoryNote = `${totalSoulsAboard} aboard burning ${formatMinorCreditsCompact(dailyOperatingBurnMinor)}/d total (${cashRunwayDays ?? 0}d cash runway).`;
+    }
+  }
+
+  return {
+    crewCount: crew.length,
+    activePassengerCount,
+    readyToBoardPassengerCount,
+    totalSoulsAboard,
+    dailyCrewWageMinor,
+    dailyProvisionsCostMinor,
+    dailyOperatingBurnMinor,
+    pendingPassengerFareMinor,
+    haveProvisionsDays,
+    provisionsRunwayDays,
+    cashRunwayDays,
+    bestCircuitDailyNetMinor,
+    dailyNetCashflowMinor,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshCrewCommand: "+sortie/contract",
+    refreshPassagesCommand: "+passage",
+    boardNextPassengerCommand,
+    topUpProvisionsCommand,
+    missingProvisionsDays,
+  };
+}
+
+export interface CoreUpgradeTierRow {
+  coreClass: "I" | "II" | "III";
+  title: string;
+  roleSummary: string;
+  requiresEndUser: boolean;
+  blockedByEndUser: boolean;
+  heldInHand: boolean;
+  quotedPriceMinor: number | null;
+  quotedHoursText: string | null;
+  netOutlayAfterBuyBackMinor: number | null;
+  affordableNow: boolean;
+  shortfallMinor: number;
+  previewBuyCommand: string;
+  buyConfirmCommand: string | null;
+}
+
+export interface CoreUpgradePlannerPlan {
+  shopLocation: string | null;
+  coresInHandCount: number;
+  firstCoreInHandRef: string | null;
+  firstCoreInHandClass: string | null;
+  endUserState: EndUserStandingState | "unknown";
+  endUserRegistered: boolean;
+  endUserLabel: string;
+  buyBackQuoteCoreId: string | null;
+  buyBackQuoteMinor: number;
+  buyBackConfirmCommand: string | null;
+  quoteTradeInCommand: string | null;
+  previewFitCommand: string | null;
+  standingOffersCount: number;
+  refreshCoreShopCommand: string;
+  refreshCoreOffersCommand: string;
+  checkEndUserCommand: string;
+  applyEndUserCommand: string | null;
+  applyEndUserRequiresConfirm: boolean;
+  tiers: CoreUpgradeTierRow[];
+}
+
+export function buildCoreUpgradePlanner(
+  coreDesk: ParsedCoreDesk | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  fallbackHullRef = "ship",
+): CoreUpgradePlannerPlan {
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const hullRef = (fallbackHullRef ?? "").trim() || "ship";
+  const coresInHand = coreDesk?.coresInHand ?? [];
+  const firstHand = coresInHand[0] ?? null;
+
+  const eu = coreDesk?.endUserStatus ?? null;
+  const endUserState: EndUserStandingState | "unknown" = eu?.state ?? "unknown";
+  const endUserRegistered = endUserState === "registered";
+
+  let endUserLabel = "Check Registry";
+  let applyEndUserCommand: string | null = null;
+  let applyEndUserRequiresConfirm = false;
+  if (endUserState === "registered") {
+    endUserLabel = eu?.accountId ? `Class III Registered (#${eu.accountId})` : "Class III Registered";
+  } else if (endUserState === "suspended") {
+    endUserLabel = "End-User Suspended";
+  } else if (endUserState === "preview") {
+    endUserLabel = eu?.feeText ? `Fee Quoted (${eu.feeText})` : "Registration Quoted";
+    applyEndUserCommand = "+enduser/apply go";
+    applyEndUserRequiresConfirm = true;
+  } else if (endUserState === "unlisted") {
+    endUserLabel = "Unlisted (Apply for Class III)";
+    applyEndUserCommand = "+enduser/apply";
+    applyEndUserRequiresConfirm = false;
+  }
+
+  const sellQuote = coreDesk?.sellQuote ?? null;
+  const buyBackQuoteMinor = sellQuote ? parseBayQuoteCreditsMinor(sellQuote.priceText) : 0;
+  const buyBackConfirmCommand = sellQuote?.confirmCommand ?? null;
+  const quoteTradeInCommand =
+    !sellQuote && firstHand ? `+core/sell ${firstHand.coreRef}` : null;
+  const previewFitCommand = firstHand ? `+core/fit ${firstHand.coreRef}=${hullRef}` : null;
+
+  const buyPreview = coreDesk?.buyPreview ?? null;
+  const tiers: CoreUpgradeTierRow[] = CORE_CATALOGUE_TIERS.map((tier) => {
+    const heldInHand = coresInHand.some(
+      (c) => c.coreClass.toUpperCase() === tier.coreClass,
+    );
+    const blockedByEndUser = tier.requiresEndUser && !endUserRegistered;
+    const isQuoted =
+      buyPreview !== null && buyPreview.coreClass.toUpperCase() === tier.coreClass;
+    const quotedPriceMinor = isQuoted ? parseBayQuoteCreditsMinor(buyPreview!.priceText) : null;
+    const netOutlayAfterBuyBackMinor =
+      quotedPriceMinor !== null ? Math.max(0, quotedPriceMinor - buyBackQuoteMinor) : null;
+    const shortfallMinor =
+      netOutlayAfterBuyBackMinor !== null ? Math.max(0, netOutlayAfterBuyBackMinor - creditsMinor) : 0;
+    const affordableNow =
+      netOutlayAfterBuyBackMinor !== null && !blockedByEndUser && shortfallMinor === 0;
+
+    return {
+      coreClass: tier.coreClass,
+      title: tier.title,
+      roleSummary: tier.roleSummary,
+      requiresEndUser: tier.requiresEndUser,
+      blockedByEndUser,
+      heldInHand,
+      quotedPriceMinor,
+      quotedHoursText: isQuoted ? buyPreview!.hoursText : null,
+      netOutlayAfterBuyBackMinor,
+      affordableNow,
+      shortfallMinor,
+      previewBuyCommand: `+core/buy ${tier.coreClass}`,
+      buyConfirmCommand: isQuoted && !blockedByEndUser ? `+core/buy ${tier.coreClass} go` : null,
+    };
+  });
+
+  return {
+    shopLocation: coreDesk?.shopLocation ?? null,
+    coresInHandCount: coresInHand.length,
+    firstCoreInHandRef: firstHand?.coreRef ?? null,
+    firstCoreInHandClass: firstHand?.coreClass ?? null,
+    endUserState,
+    endUserRegistered,
+    endUserLabel,
+    buyBackQuoteCoreId: sellQuote?.coreId ?? null,
+    buyBackQuoteMinor,
+    buyBackConfirmCommand,
+    quoteTradeInCommand,
+    previewFitCommand,
+    standingOffersCount: coreDesk?.offers?.length ?? 0,
+    refreshCoreShopCommand: "+core",
+    refreshCoreOffersCommand: "+core/offers",
+    checkEndUserCommand: "+enduser/show",
+    applyEndUserCommand,
+    applyEndUserRequiresConfirm,
+    tiers,
   };
 }

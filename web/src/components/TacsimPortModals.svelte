@@ -272,6 +272,8 @@
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
     buildCoopBuyoutForecast,
+    buildCoreUpgradePlanner,
+    buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildFacilityWorkOrderRouter,
     buildHistoryPriceSignalAdvisor,
@@ -595,6 +597,9 @@
   let armedFacilityWoPriority = $state<boolean>(false);
   let armedRestoredHullBuyRef = $state<string | null>(null);
   let armedHistorySellPeak = $state<boolean>(false);
+  let armedCoreTierBuyClass = $state<string | null>(null);
+  let armedCoreTradeInConfirm = $state<boolean>(false);
+  let armedEndUserApplyConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1548,6 +1553,39 @@
       return;
     }
     armedHistorySellPeak = false;
+    onCmd(cmd);
+  }
+  const liveCrewPayrollBurn = $derived(
+    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade, liveRoundTripCircuits),
+  );
+  const liveCoreUpgradePlanner = $derived(
+    buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
+  );
+  function triggerArmedCoreTierBuy(cls: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedCoreTierBuyClass !== cls) {
+      armedCoreTierBuyClass = cls;
+      return;
+    }
+    armedCoreTierBuyClass = null;
+    onCmd(cmd);
+  }
+  function triggerArmedCoreTradeIn(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedCoreTradeInConfirm) {
+      armedCoreTradeInConfirm = true;
+      return;
+    }
+    armedCoreTradeInConfirm = false;
+    onCmd(cmd);
+  }
+  function triggerArmedEndUserApply(cmd: string | null, requiresConfirm: boolean): void {
+    if (!cmd) return;
+    if (requiresConfirm && !armedEndUserApplyConfirm) {
+      armedEndUserApplyConfirm = true;
+      return;
+    }
+    armedEndUserApplyConfirm = false;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -10824,6 +10862,152 @@
                           : `Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`}
                       </button>
                     {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Crew Payroll &amp; Passage Burn Advisor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshCrewCommand)}>
+                      Refresh Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshPassagesCommand)}>
+                      Refresh Passages
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="crew payroll and passage burn economics">
+                  <div class="order-card-head">
+                    <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCrewPayrollBurn.status === "profitable" || liveCrewPayrollBurn.status === "solo" ? "ok" : liveCrewPayrollBurn.status === "bleeding" ? "warn" : "neutral"}
+                    >
+                      {liveCrewPayrollBurn.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Burn {formatMinorCreditsCompact(liveCrewPayrollBurn.dailyOperatingBurnMinor)}/d (Wages {formatMinorCreditsCompact(liveCrewPayrollBurn.dailyCrewWageMinor)} + Stores {formatMinorCreditsCompact(liveCrewPayrollBurn.dailyProvisionsCostMinor)}) · Galley {liveCrewPayrollBurn.provisionsRunwayDays}d
+                      {#if liveCrewPayrollBurn.pendingPassengerFareMinor > 0}
+                        {" "}· Fares +{formatMinorCreditsCompact(liveCrewPayrollBurn.pendingPassengerFareMinor)}
+                      {/if}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewPayrollBurn.advisoryNote}</p>
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveCrewPayrollBurn.boardNextPassengerCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewPayrollBurn.boardNextPassengerCommand!)}>
+                        Board Passenger ({liveCrewPayrollBurn.readyToBoardPassengerCount})
+                      </button>
+                    {/if}
+                    {#if liveCrewPayrollBurn.topUpProvisionsCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.topUpProvisionsCommand!)}>
+                        Quote Provisions (+{liveCrewPayrollBurn.missingProvisionsDays}d)
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Governed Core Upgrade &amp; End-User Registry Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.refreshCoreShopCommand)}>
+                      Core Counter
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.refreshCoreOffersCommand)}>
+                      Offers ({liveCoreUpgradePlanner.standingOffersCount})
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.checkEndUserCommand)}>
+                      Registry
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="governed core shop upgrade and end user planner">
+                  <div class="order-card-head">
+                    <strong>Core Desk{liveCoreUpgradePlanner.shopLocation ? ` · ${liveCoreUpgradePlanner.shopLocation}` : ""}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCoreUpgradePlanner.endUserRegistered ? "ok" : liveCoreUpgradePlanner.endUserState === "suspended" ? "warn" : "neutral"}
+                    >
+                      {liveCoreUpgradePlanner.endUserLabel}
+                    </span>
+                    <span class="muted">
+                      In Hand: {liveCoreUpgradePlanner.coresInHandCount}
+                      {#if liveCoreUpgradePlanner.buyBackQuoteMinor > 0}
+                        {" "}· Trade-In Credit {formatMinorCreditsCompact(liveCoreUpgradePlanner.buyBackQuoteMinor)}
+                      {/if}
+                    </span>
+                    {#if liveCoreUpgradePlanner.applyEndUserCommand}
+                      <button
+                        type="button"
+                        class={liveCoreUpgradePlanner.applyEndUserRequiresConfirm && armedEndUserApplyConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() =>
+                          triggerArmedEndUserApply(
+                            liveCoreUpgradePlanner.applyEndUserCommand,
+                            liveCoreUpgradePlanner.applyEndUserRequiresConfirm,
+                          )}
+                      >
+                        {liveCoreUpgradePlanner.applyEndUserRequiresConfirm && armedEndUserApplyConfirm
+                          ? "Confirm Register Class III"
+                          : liveCoreUpgradePlanner.applyEndUserRequiresConfirm
+                            ? "Register Class III"
+                            : "Quote Class III Reg"}
+                      </button>
+                    {/if}
+                    {#if liveCoreUpgradePlanner.quoteTradeInCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.quoteTradeInCommand!)}>
+                        Quote Buy-Back ({liveCoreUpgradePlanner.firstCoreInHandRef})
+                      </button>
+                    {/if}
+                    {#if liveCoreUpgradePlanner.buyBackConfirmCommand}
+                      <button
+                        type="button"
+                        class={armedCoreTradeInConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedCoreTradeIn(liveCoreUpgradePlanner.buyBackConfirmCommand)}
+                      >
+                        {armedCoreTradeInConfirm ? `Confirm Sell #${liveCoreUpgradePlanner.buyBackQuoteCoreId}` : `Trade-In #${liveCoreUpgradePlanner.buyBackQuoteCoreId}`}
+                      </button>
+                    {/if}
+                    {#if liveCoreUpgradePlanner.previewFitCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.previewFitCommand!)}>
+                        Preview Fit
+                      </button>
+                    {/if}
+                  </div>
+                  <div class="order-cards" style="margin-top: 0.35rem;">
+                    {#each liveCoreUpgradePlanner.tiers as tier (`coretier-${tier.coreClass}`)}
+                      <div class="act-row muted">
+                        <strong>{tier.title}</strong>
+                        {#if tier.heldInHand}
+                          <span class="badge" data-tone="ok">In Hand</span>
+                        {/if}
+                        {#if tier.blockedByEndUser}
+                          <span class="badge" data-tone="warn">End-User Required</span>
+                        {/if}
+                        {#if tier.quotedPriceMinor !== null}
+                          <span>
+                            Quote {formatMinorCreditsCompact(tier.quotedPriceMinor)}
+                            {#if liveCoreUpgradePlanner.buyBackQuoteMinor > 0 && tier.netOutlayAfterBuyBackMinor !== null}
+                              {" "}(Net {formatMinorCreditsCompact(tier.netOutlayAfterBuyBackMinor)})
+                            {/if}
+                            {#if !tier.affordableNow && tier.shortfallMinor > 0}
+                              {" "}· Short {formatMinorCreditsCompact(tier.shortfallMinor)}
+                            {/if}
+                          </span>
+                        {/if}
+                        <button type="button" class="ghost sm" onclick={() => runQuery(tier.previewBuyCommand)}>
+                          Quote Class {tier.coreClass}
+                        </button>
+                        {#if tier.buyConfirmCommand}
+                          <button
+                            type="button"
+                            class={armedCoreTierBuyClass === tier.coreClass ? "sellbtn sm" : "buybtn sm"}
+                            onclick={() => triggerArmedCoreTierBuy(tier.coreClass, tier.buyConfirmCommand)}
+                          >
+                            {armedCoreTierBuyClass === tier.coreClass ? `Confirm Order ${tier.coreClass}` : `Order ${tier.coreClass}`}
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
                   </div>
                 </div>
               </section>
