@@ -15230,3 +15230,379 @@ export function buildBayStripVsRepairPlan(
     parts,
   };
 }
+
+// ── Wave OU: Mining Haul & Deposit Yield Advisor + Bay Ordnance & Munitions Restock Planner ──
+
+export interface ShippedMiningOreDef {
+  oreGood: string;
+  label: string;
+  volumeLPerTonne: number;
+  referenceMinor: number;
+  refineRecipeId: string | null;
+  refineInQty: number;
+  refineOutGood: string | null;
+  refineOutQty: number;
+}
+
+/** All 4 run-of-mine ores from `crates/tacsim/content/market/goods.json`. */
+export const SHIPPED_MINING_ORES: readonly ShippedMiningOreDef[] = [
+  { oreGood: "metal_ore", label: "Metal Ore", volumeLPerTonne: 500, referenceMinor: 7_000, refineRecipeId: "metals", refineInQty: 10, refineOutGood: "metals", refineOutQty: 4 },
+  { oreGood: "ice_ore", label: "Ice Ore", volumeLPerTonne: 1000, referenceMinor: 3_500, refineRecipeId: "volatiles", refineInQty: 20, refineOutGood: "volatiles", refineOutQty: 8 },
+  { oreGood: "carbon_ore", label: "Carbon Ore", volumeLPerTonne: 1200, referenceMinor: 5_000, refineRecipeId: "carbon_feedstock", refineInQty: 5, refineOutGood: "carbon_feedstock", refineOutQty: 4 },
+  { oreGood: "strategic_ore", label: "Strategic Ore", volumeLPerTonne: 600, referenceMinor: 60_000, refineRecipeId: null, refineInQty: 0, refineOutGood: null, refineOutQty: 0 },
+];
+
+export interface MiningOreYieldRow {
+  oreGood: string;
+  label: string;
+  volumeLPerTonne: number;
+  liveBidUnitMinor: number;
+  isLiveQuote: boolean;
+  bestBuyerPort: string;
+  maxFullHoldTonnes: number;
+  fullHoldRawValueMinor: number;
+  fullHoldRefinedValueMinor: number | null;
+  bestFullHoldValueMinor: number;
+  recommendRefine: boolean;
+  stowedTonnes: number;
+  stowedRawValueMinor: number;
+  matchingDepositCount: number;
+  topDepositId: string | null;
+  topDepositGradeBand: string | null;
+  surveyCommand: string | null;
+  cycleCommand: string | null;
+  worksQuoteCommand: string | null;
+}
+
+export interface MiningClaimUrgencySummary {
+  totalClaims: number;
+  renewalReadyCount: number;
+  workFloorRemainingTonnes: number;
+  topClaimSite: string | null;
+  topClaimBlock: string | null;
+  topClaimWorkedPct: number;
+  topClaimPlotCommand: string | null;
+  topClaimRenewCommand: string | null;
+}
+
+export interface MiningYieldAdvisorPlan {
+  ores: MiningOreYieldRow[];
+  claimsUrgency: MiningClaimUrgencySummary;
+  bestOreGood: string | null;
+  bestOreLabel: string | null;
+  bestFullHoldRevenueMinor: number;
+  totalStowedOreValueMinor: number;
+  refreshClaimsCommand: string;
+}
+
+export function buildMiningYieldAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  extractionDesk?: ParsedExtractionDesk | null,
+  miningClaims?: ParsedClaimsPortfolio | null,
+): MiningYieldAdvisorPlan {
+  const stowed = collectStowedQuantities(trade);
+  const fullMassT = Math.max(1, Math.floor((trade?.stowage?.cargoMaxKg ?? 100_000) / 1_000));
+  const fullVolL = Math.max(1_000, Math.trunc(trade?.stowage?.cargoMaxL ?? 120_000));
+
+  const ores: MiningOreYieldRow[] = [];
+  let totalStowedOreValueMinor = 0;
+
+  for (const def of SHIPPED_MINING_ORES) {
+    const liveBid = bestBidQuoteForGood(trade, def.oreGood);
+    const liveBidUnitMinor = liveBid ? liveBid.unitMinor : def.referenceMinor;
+    const isLiveQuote = liveBid !== null;
+    const bestBuyerPort = liveBid?.portName ?? "Reference";
+
+    const byVolT = Math.max(1, Math.floor(fullVolL / Math.max(1, def.volumeLPerTonne)));
+    const maxFullHoldTonnes = Math.max(1, Math.min(fullMassT, byVolT));
+    const fullHoldRawValueMinor = liveBidUnitMinor * maxFullHoldTonnes;
+
+    let fullHoldRefinedValueMinor: number | null = null;
+    let worksQuoteCommand: string | null = null;
+    const stowedTonnes = stowed.get(def.oreGood) ?? 0;
+    const stowedRawValueMinor = stowedTonnes * liveBidUnitMinor;
+    totalStowedOreValueMinor += stowedRawValueMinor;
+
+    if (def.refineRecipeId && def.refineOutGood && def.refineInQty > 0) {
+      const outBid = bestBidQuoteForGood(trade, def.refineOutGood);
+      if (outBid) {
+        const batches = Math.floor(maxFullHoldTonnes / def.refineInQty);
+        const rem = maxFullHoldTonnes - batches * def.refineInQty;
+        fullHoldRefinedValueMinor =
+          batches * def.refineOutQty * outBid.unitMinor + rem * liveBidUnitMinor;
+      }
+      const qBatches = Math.max(1, Math.floor(stowedTonnes / def.refineInQty));
+      worksQuoteCommand = `+works/quote ${def.refineRecipeId} ${qBatches}`;
+    }
+
+    const recommendRefine =
+      fullHoldRefinedValueMinor !== null && fullHoldRefinedValueMinor > fullHoldRawValueMinor;
+    const bestFullHoldValueMinor = recommendRefine
+      ? fullHoldRefinedValueMinor!
+      : fullHoldRawValueMinor;
+
+    const matchingDeposits = (extractionDesk?.deposits ?? []).filter((d) => {
+      const c = normalizeGoodSlug(d.commodity);
+      return c === def.oreGood || c.includes(def.oreGood.replace("_ore", ""));
+    });
+    const topDep = matchingDeposits[0] ?? null;
+
+    ores.push({
+      oreGood: def.oreGood,
+      label: def.label,
+      volumeLPerTonne: def.volumeLPerTonne,
+      liveBidUnitMinor,
+      isLiveQuote,
+      bestBuyerPort,
+      maxFullHoldTonnes,
+      fullHoldRawValueMinor,
+      fullHoldRefinedValueMinor,
+      bestFullHoldValueMinor,
+      recommendRefine,
+      stowedTonnes,
+      stowedRawValueMinor,
+      matchingDepositCount: matchingDeposits.length,
+      topDepositId: topDep?.id ?? null,
+      topDepositGradeBand: topDep?.gradeBand ?? null,
+      surveyCommand: topDep?.surveyCommand ?? null,
+      cycleCommand: topDep?.cycleCommand ?? null,
+      worksQuoteCommand,
+    });
+  }
+
+  ores.sort((a, b) => b.bestFullHoldValueMinor - a.bestFullHoldValueMinor);
+
+  const claimList = miningClaims?.claims ?? [];
+  let renewalReadyCount = 0;
+  let workFloorRemainingTonnes = 0;
+  let topClaim: ParsedMiningClaim | null = null;
+  for (const cl of claimList) {
+    if (cl.canRenew) renewalReadyCount += 1;
+    const remT = Math.max(0, cl.floorT - cl.workedT);
+    workFloorRemainingTonnes += remT;
+    if (!topClaim) topClaim = cl;
+    else if (cl.canRenew && !topClaim.canRenew) topClaim = cl;
+    else if (cl.canRenew === topClaim.canRenew && cl.workedPct < topClaim.workedPct) topClaim = cl;
+  }
+
+  const bestOre = ores[0] ?? null;
+  return {
+    ores,
+    claimsUrgency: {
+      totalClaims: claimList.length,
+      renewalReadyCount,
+      workFloorRemainingTonnes,
+      topClaimSite: topClaim?.site ?? null,
+      topClaimBlock: topClaim?.block ?? null,
+      topClaimWorkedPct: topClaim?.workedPct ?? 0,
+      topClaimPlotCommand: topClaim?.plotCommand ?? null,
+      topClaimRenewCommand: topClaim?.canRenew ? topClaim.renewCommand : null,
+    },
+    bestOreGood: bestOre?.oreGood ?? null,
+    bestOreLabel: bestOre?.label ?? null,
+    bestFullHoldRevenueMinor: bestOre?.bestFullHoldValueMinor ?? 0,
+    totalStowedOreValueMinor,
+    refreshClaimsCommand: "+claim/list",
+  };
+}
+
+export interface ShippedMunitionDef {
+  goodId: string;
+  label: string;
+  ledgerUnit: string;
+  roundsPerUnit: number;
+  massKg: number;
+  volumeL: number;
+  referenceMinor: number;
+  worksRecipeId: string;
+  worksOutputUnits: number;
+  matchKeywords: readonly string[];
+}
+
+/** All 7 shipped munitions goods from `crates/tacsim/content/market/goods.json` & `recipes-v2.json`. */
+export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = [
+  { goodId: "ammo_ap_30", label: "30 mm AP rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 1, volumeL: 1, referenceMinor: 1_200, worksRecipeId: "ap_30", worksOutputUnits: 500, matchKeywords: ["30", "autocannon", "ap_30"] },
+  { goodId: "ammo_ball_762", label: "7.62 mm ball, boxed", ledgerUnit: "box", roundsPerUnit: 100, massKg: 3, volumeL: 3, referenceMinor: 2_500, worksRecipeId: "ball_762", worksOutputUnits: 240, matchKeywords: ["coax", "mg", "762", "machine"] },
+  { goodId: "ammo_he_105", label: "105 mm HE rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 21, volumeL: 30, referenceMinor: 15_000, worksRecipeId: "he_105", worksOutputUnits: 40, matchKeywords: ["105", "cannon", "main_gun", "he_105"] },
+  { goodId: "ammo_missile", label: "Anti-armor missiles", ledgerUnit: "round", roundsPerUnit: 1, massKg: 50, volumeL: 100, referenceMinor: 150_000, worksRecipeId: "missile", worksOutputUnits: 4, matchKeywords: ["missile", "rack", "launcher", "atgm"] },
+  { goodId: "pd_box", label: "Point-defense rounds, boxed", ledgerUnit: "box", roundsPerUnit: 500, massKg: 40, volumeL: 40, referenceMinor: 25_000, worksRecipeId: "pd_box", worksOutputUnits: 24, matchKeywords: ["pdc", "pd_", "point_defense", "rotary"] },
+  { goodId: "spinal_round", label: "Spinal gun rounds", ledgerUnit: "round", roundsPerUnit: 1, massKg: 200, volumeL: 250, referenceMinor: 60_000, worksRecipeId: "spinal_round", worksOutputUnits: 10, matchKeywords: ["spinal", "rail"] },
+  { goodId: "torpedo", label: "Space torpedoes", ledgerUnit: "round", roundsPerUnit: 1, massKg: 1000, volumeL: 1500, referenceMinor: 400_000, worksRecipeId: "torpedo", worksOutputUnits: 2, matchKeywords: ["torp", "torpedo"] },
+];
+
+export interface MunitionsRestockRow {
+  goodId: string;
+  label: string;
+  ledgerUnit: string;
+  roundsPerUnit: number;
+  missingRoundsInBay: number;
+  unitsNeededForBay: number;
+  stowedUnits: number;
+  shortfallUnits: number;
+  localAskListingId: number | null;
+  localAskUnitMinor: number | null;
+  localAskQty: number;
+  buyShortfallCostMinor: number | null;
+  worksRecipeId: string;
+  worksBatchesNeeded: number;
+  worksOutputUnitsTotal: number;
+  worksWorkUnits: number;
+  worksBomReadinessPct: number;
+  worksEstimatedCostMinor: number | null;
+  verdict: RefitPartSourcingVerdict;
+  verdictLabel: string;
+  marketQuoteCommand: string | null;
+  worksQuoteCommand: string;
+}
+
+export interface MunitionsRestockPlan {
+  hullRef: string | null;
+  hasAnyBayAmmoShortage: boolean;
+  totalShortfallUnits: number;
+  totalEstimatedBuyCostMinor: number;
+  bayRearmCommand: string | null;
+  rows: MunitionsRestockRow[];
+}
+
+function matchMunitionDef(rawComponentName: string | null | undefined): ShippedMunitionDef | null {
+  const s = (rawComponentName ?? "").trim().toLowerCase();
+  if (!s) return null;
+  for (const m of SHIPPED_MUNITIONS) {
+    if (m.goodId === s || m.worksRecipeId === s) return m;
+  }
+  for (const m of SHIPPED_MUNITIONS) {
+    if (m.matchKeywords.some((kw) => s.includes(kw))) return m;
+  }
+  return null;
+}
+
+export function buildMunitionsRestockPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  bay?: ParsedBayReport | null,
+  fallbackHullRef?: string | null,
+): MunitionsRestockPlan {
+  const stowed = collectStowedQuantities(trade);
+  const hullRef = bay?.hullRef || fallbackHullRef || null;
+
+  const missingRoundsByGood = new Map<string, number>();
+  let hasAnyBayAmmoShortage = Boolean(bay?.hasShortAmmo);
+  if (bay?.hasReport) {
+    for (const comp of bay.components ?? []) {
+      if (comp.ammoCurrent === null || comp.ammoMax === null || comp.ammoMax <= comp.ammoCurrent) continue;
+      hasAnyBayAmmoShortage = true;
+      const matched = matchMunitionDef(comp.name);
+      if (matched) {
+        const missing = comp.ammoMax - comp.ammoCurrent;
+        missingRoundsByGood.set(matched.goodId, (missingRoundsByGood.get(matched.goodId) ?? 0) + missing);
+      }
+    }
+  }
+
+  const rows: MunitionsRestockRow[] = [];
+  let totalShortfallUnits = 0;
+  let totalEstimatedBuyCostMinor = 0;
+
+  for (const def of SHIPPED_MUNITIONS) {
+    const missingRounds = missingRoundsByGood.get(def.goodId) ?? 0;
+    const unitsNeededForBay =
+      missingRounds > 0 ? Math.ceil(missingRounds / Math.max(1, def.roundsPerUnit)) : 0;
+    const stowedUnits = stowed.get(def.goodId) ?? 0;
+    const shortfallUnits = Math.max(0, unitsNeededForBay - stowedUnits);
+    totalShortfallUnits += shortfallUnits;
+
+    const matchingAsks = (trade?.asks ?? [])
+      .filter((a) => normalizeGoodSlug(a.goodId) === def.goodId && a.quantity > 0 && a.unitPriceMinor > 0)
+      .slice()
+      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
+    const bestAsk = matchingAsks[0] ?? null;
+    const localAskListingId = bestAsk?.listingId && bestAsk.listingId > 0 ? bestAsk.listingId : null;
+    const localAskUnitMinor = bestAsk ? bestAsk.unitPriceMinor : null;
+    const localAskQty = matchingAsks.reduce((acc, a) => acc + Math.max(0, Math.trunc(a.quantity)), 0);
+
+    const targetQtyForQuote = shortfallUnits > 0 ? shortfallUnits : 1;
+    const buyShortfallCostMinor =
+      localAskUnitMinor !== null ? localAskUnitMinor * (shortfallUnits > 0 ? shortfallUnits : def.worksOutputUnits) : null;
+    if (shortfallUnits > 0 && localAskUnitMinor !== null) {
+      totalEstimatedBuyCostMinor += localAskUnitMinor * shortfallUnits;
+    }
+
+    const worksBatchesNeeded =
+      shortfallUnits > 0 ? Math.max(1, Math.ceil(shortfallUnits / Math.max(1, def.worksOutputUnits))) : 1;
+    const bom = buildRecipeProcurementPlan(trade, def.worksRecipeId, worksBatchesNeeded);
+    const worksWorkUnits = bom?.totalWorkUnits ?? 122 * worksBatchesNeeded;
+    const worksBomReadinessPct = bom?.readinessPct ?? 0;
+    const worksEstimatedCostMinor = bom?.estimatedShortfallCostMinor ?? null;
+
+    let verdict: RefitPartSourcingVerdict = "unquoted";
+    if (unitsNeededForBay > 0 && shortfallUnits === 0) verdict = "stowed";
+    else if (localAskUnitMinor !== null && worksEstimatedCostMinor !== null) {
+      const buyBatchEquiv = localAskUnitMinor * (worksBatchesNeeded * def.worksOutputUnits);
+      verdict = worksEstimatedCostMinor < buyBatchEquiv ? "craft_cheaper" : "buy_local";
+    } else if (localAskUnitMinor !== null) {
+      verdict = "buy_local";
+    } else if (worksEstimatedCostMinor !== null || worksBomReadinessPct === 100) {
+      verdict = "craft_only";
+    }
+
+    const verdictLabel =
+      verdict === "stowed"
+        ? "Stowed Ready"
+        : verdict === "craft_cheaper"
+          ? "Craft Cheaper"
+          : verdict === "buy_local"
+            ? "Buy Local"
+            : verdict === "craft_only"
+              ? "Craft at Works"
+              : "Check Works";
+
+    const quoteQty = bestAsk ? Math.max(1, Math.min(targetQtyForQuote, Math.trunc(bestAsk.quantity))) : 0;
+    const marketQuoteCommand =
+      localAskListingId !== null && quoteQty > 0 ? `+market/quote ${localAskListingId}=${quoteQty}` : null;
+    const worksQuoteCommand =
+      worksBatchesNeeded > 1 ? `+works/quote ${def.worksRecipeId} ${worksBatchesNeeded}` : `+works/quote ${def.worksRecipeId}`;
+
+    rows.push({
+      goodId: def.goodId,
+      label: def.label,
+      ledgerUnit: def.ledgerUnit,
+      roundsPerUnit: def.roundsPerUnit,
+      missingRoundsInBay: missingRounds,
+      unitsNeededForBay,
+      stowedUnits,
+      shortfallUnits,
+      localAskListingId,
+      localAskUnitMinor,
+      localAskQty,
+      buyShortfallCostMinor,
+      worksRecipeId: def.worksRecipeId,
+      worksBatchesNeeded,
+      worksOutputUnitsTotal: worksBatchesNeeded * def.worksOutputUnits,
+      worksWorkUnits,
+      worksBomReadinessPct,
+      worksEstimatedCostMinor,
+      verdict,
+      verdictLabel,
+      marketQuoteCommand,
+      worksQuoteCommand,
+    });
+  }
+
+  rows.sort((a, b) => {
+    const aNeed = a.unitsNeededForBay > 0 ? 1 : 0;
+    const bNeed = b.unitsNeededForBay > 0 ? 1 : 0;
+    if (aNeed !== bNeed) return bNeed - aNeed;
+    if (a.shortfallUnits !== b.shortfallUnits) return b.shortfallUnits - a.shortfallUnits;
+    const aLoc = a.localAskUnitMinor !== null ? 1 : 0;
+    const bLoc = b.localAskUnitMinor !== null ? 1 : 0;
+    return bLoc - aLoc;
+  });
+
+  return {
+    hullRef,
+    hasAnyBayAmmoShortage,
+    totalShortfallUnits,
+    totalEstimatedBuyCostMinor,
+    bayRearmCommand: hasAnyBayAmmoShortage && hullRef ? `+bay/order ${hullRef}=rearm` : null,
+    rows,
+  };
+}

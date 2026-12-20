@@ -13073,6 +13073,322 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave OU: Mining Haul & Deposit Yield Advisor + Bay Ordnance & Munitions Restock Planner ──
+
+        public static readonly ShippedMiningOreDef[] ShippedMiningOres =
+        {
+            new ShippedMiningOreDef("metal_ore", "Metal Ore", 500, 7000L, "metals", 10, "metals", 4),
+            new ShippedMiningOreDef("ice_ore", "Ice Ore", 1000, 3500L, "volatiles", 20, "volatiles", 8),
+            new ShippedMiningOreDef("carbon_ore", "Carbon Ore", 1200, 5000L, "carbon_feedstock", 5, "carbon_feedstock", 4),
+            new ShippedMiningOreDef("strategic_ore", "Strategic Ore", 600, 60000L, string.Empty, 0, string.Empty, 0)
+        };
+
+        public static MiningYieldAdvisorPlan BuildMiningYieldAdvisor(
+            TacSimTradeAndShipState trade,
+            ParsedExtractionDesk extractionDesk = null,
+            ParsedClaimsPortfolio miningClaims = null)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            long maxKg = trade != null && trade.HoldMassLimitKg > 0L
+                ? trade.HoldMassLimitKg
+                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            int fullMassT = Math.Max(1, (int)(maxKg / 1000L));
+            long fullVolL = trade != null && trade.HoldVolumeLimitL > 0L
+                ? trade.HoldVolumeLimitL
+                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+
+            var plan = new MiningYieldAdvisorPlan();
+            long totalStowedVal = 0L;
+
+            for (int i = 0; i < ShippedMiningOres.Length; i++)
+            {
+                var def = ShippedMiningOres[i];
+                bool hasLiveBid = TryBestBidQuoteForGood(trade, def.OreGood, out long bidUnit, out string buyerPort);
+                long effectiveBid = hasLiveBid ? bidUnit : def.ReferenceMinor;
+                if (!hasLiveBid) buyerPort = "Reference";
+
+                int byVolT = Math.Max(1, (int)(fullVolL / Math.Max(1, def.VolumeLPerTonne)));
+                int maxFullT = Math.Max(1, Math.Min(fullMassT, byVolT));
+                long rawHoldVal = effectiveBid * maxFullT;
+
+                stowed.TryGetValue(def.OreGood, out int stowedT);
+                long stowedVal = stowedT * effectiveBid;
+                totalStowedVal += stowedVal;
+
+                long? refHoldVal = null;
+                string worksCmd = string.Empty;
+                if (!string.IsNullOrEmpty(def.RefineRecipeId) && !string.IsNullOrEmpty(def.RefineOutGood) && def.RefineInQty > 0)
+                {
+                    if (TryBestBidQuoteForGood(trade, def.RefineOutGood, out long outBid, out _))
+                    {
+                        int batches = maxFullT / def.RefineInQty;
+                        int rem = maxFullT - batches * def.RefineInQty;
+                        refHoldVal = batches * def.RefineOutQty * outBid + rem * effectiveBid;
+                    }
+                    int qBatches = Math.Max(1, stowedT / def.RefineInQty);
+                    worksCmd = $"+works/quote {def.RefineRecipeId} {qBatches}";
+                }
+
+                bool recRefine = refHoldVal.HasValue && refHoldVal.Value > rawHoldVal;
+                long bestVal = recRefine ? refHoldVal.Value : rawHoldVal;
+
+                string oreBase = def.OreGood.Replace("_ore", string.Empty);
+                int depCount = 0;
+                ParsedOreDepositRow topDep = null;
+                if (extractionDesk?.Deposits != null)
+                {
+                    for (int d = 0; d < extractionDesk.Deposits.Count; d++)
+                    {
+                        var dep = extractionDesk.Deposits[d];
+                        string c = NormalizeGoodSlug(dep.Commodity);
+                        if (c == def.OreGood || c.Contains(oreBase))
+                        {
+                            depCount++;
+                            if (topDep == null) topDep = dep;
+                        }
+                    }
+                }
+
+                plan.Ores.Add(new MiningOreYieldRow
+                {
+                    OreGood = def.OreGood,
+                    Label = def.Label,
+                    VolumeLPerTonne = def.VolumeLPerTonne,
+                    LiveBidUnitMinor = effectiveBid,
+                    IsLiveQuote = hasLiveBid,
+                    BestBuyerPort = buyerPort,
+                    MaxFullHoldTonnes = maxFullT,
+                    FullHoldRawValueMinor = rawHoldVal,
+                    FullHoldRefinedValueMinor = refHoldVal,
+                    BestFullHoldValueMinor = bestVal,
+                    RecommendRefine = recRefine,
+                    StowedTonnes = stowedT,
+                    StowedRawValueMinor = stowedVal,
+                    MatchingDepositCount = depCount,
+                    TopDepositId = topDep != null ? topDep.Id : string.Empty,
+                    TopDepositGradeBand = topDep != null ? topDep.GradeBand : string.Empty,
+                    SurveyCommand = topDep != null ? topDep.SurveyCommand : string.Empty,
+                    CycleCommand = topDep != null ? topDep.CycleCommand : string.Empty,
+                    WorksQuoteCommand = worksCmd
+                });
+            }
+
+            plan.Ores.Sort((a, b) => b.BestFullHoldValueMinor.CompareTo(a.BestFullHoldValueMinor));
+
+            if (miningClaims?.Claims != null && miningClaims.Claims.Count > 0)
+            {
+                int renewCount = 0;
+                int floorRem = 0;
+                ParsedMiningClaim topClaim = null;
+                for (int c = 0; c < miningClaims.Claims.Count; c++)
+                {
+                    var cl = miningClaims.Claims[c];
+                    if (cl.CanRenew) renewCount++;
+                    floorRem += Math.Max(0, cl.FloorT - cl.WorkedT);
+                    if (topClaim == null) topClaim = cl;
+                    else if (cl.CanRenew && !topClaim.CanRenew) topClaim = cl;
+                    else if (cl.CanRenew == topClaim.CanRenew && cl.WorkedPct < topClaim.WorkedPct) topClaim = cl;
+                }
+                plan.ClaimsUrgency.TotalClaims = miningClaims.Claims.Count;
+                plan.ClaimsUrgency.RenewalReadyCount = renewCount;
+                plan.ClaimsUrgency.WorkFloorRemainingTonnes = floorRem;
+                if (topClaim != null)
+                {
+                    plan.ClaimsUrgency.TopClaimSite = topClaim.Site;
+                    plan.ClaimsUrgency.TopClaimBlock = topClaim.Block;
+                    plan.ClaimsUrgency.TopClaimWorkedPct = topClaim.WorkedPct;
+                    plan.ClaimsUrgency.TopClaimPlotCommand = topClaim.PlotCommand;
+                    plan.ClaimsUrgency.TopClaimRenewCommand = topClaim.CanRenew ? topClaim.RenewCommand : string.Empty;
+                }
+            }
+
+            if (plan.Ores.Count > 0)
+            {
+                plan.BestOreGood = plan.Ores[0].OreGood;
+                plan.BestOreLabel = plan.Ores[0].Label;
+                plan.BestFullHoldRevenueMinor = plan.Ores[0].BestFullHoldValueMinor;
+            }
+            plan.TotalStowedOreValueMinor = totalStowedVal;
+            plan.RefreshClaimsCommand = "+claim/list";
+            return plan;
+        }
+
+        public static readonly ShippedMunitionDef[] ShippedMunitions =
+        {
+            new ShippedMunitionDef("ammo_ap_30", "30 mm AP rounds", "round", 1, 1, 1, 1200L, "ap_30", 500, new[] { "30", "autocannon", "ap_30" }),
+            new ShippedMunitionDef("ammo_ball_762", "7.62 mm ball, boxed", "box", 100, 3, 3, 2500L, "ball_762", 240, new[] { "coax", "mg", "762", "machine" }),
+            new ShippedMunitionDef("ammo_he_105", "105 mm HE rounds", "round", 1, 21, 30, 15000L, "he_105", 40, new[] { "105", "cannon", "main_gun", "he_105" }),
+            new ShippedMunitionDef("ammo_missile", "Anti-armor missiles", "round", 1, 50, 100, 150000L, "missile", 4, new[] { "missile", "rack", "launcher", "atgm" }),
+            new ShippedMunitionDef("pd_box", "Point-defense rounds, boxed", "box", 500, 40, 40, 25000L, "pd_box", 24, new[] { "pdc", "pd_", "point_defense", "rotary" }),
+            new ShippedMunitionDef("spinal_round", "Spinal gun rounds", "round", 1, 200, 250, 60000L, "spinal_round", 10, new[] { "spinal", "rail" }),
+            new ShippedMunitionDef("torpedo", "Space torpedoes", "round", 1, 1000, 1500, 400000L, "torpedo", 2, new[] { "torp", "torpedo" })
+        };
+
+        private static ShippedMunitionDef MatchMunitionDef(string rawComponentName)
+        {
+            string s = (rawComponentName ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(s)) return null;
+            for (int i = 0; i < ShippedMunitions.Length; i++)
+            {
+                if (ShippedMunitions[i].GoodId == s || ShippedMunitions[i].WorksRecipeId == s) return ShippedMunitions[i];
+            }
+            for (int i = 0; i < ShippedMunitions.Length; i++)
+            {
+                var m = ShippedMunitions[i];
+                for (int k = 0; k < m.MatchKeywords.Length; k++)
+                    if (s.IndexOf(m.MatchKeywords[k], StringComparison.Ordinal) >= 0) return m;
+            }
+            return null;
+        }
+
+        public static MunitionsRestockPlan BuildMunitionsRestockPlan(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bay = null,
+            string fallbackHullRef = null)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
+
+            var missingRoundsByGood = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            bool hasShortAmmo = bay != null && bay.HasShortAmmo;
+            if (bay != null && bay.HasReport)
+            {
+                for (int i = 0; i < bay.Components.Count; i++)
+                {
+                    var comp = bay.Components[i];
+                    if (!comp.HasAmmo || comp.AmmoMax <= comp.AmmoCurrent) continue;
+                    hasShortAmmo = true;
+                    var matched = MatchMunitionDef(comp.Name);
+                    if (matched != null)
+                    {
+                        int missing = comp.AmmoMax - comp.AmmoCurrent;
+                        missingRoundsByGood.TryGetValue(matched.GoodId, out int prev);
+                        missingRoundsByGood[matched.GoodId] = prev + missing;
+                    }
+                }
+            }
+
+            var plan = new MunitionsRestockPlan
+            {
+                HullRef = hullRef,
+                HasAnyBayAmmoShortage = hasShortAmmo,
+                BayRearmCommand = (hasShortAmmo && !string.IsNullOrEmpty(hullRef)) ? $"+bay/order {hullRef}=rearm" : string.Empty
+            };
+
+            int totalShortUnits = 0;
+            long totalBuyCost = 0L;
+
+            for (int i = 0; i < ShippedMunitions.Length; i++)
+            {
+                var def = ShippedMunitions[i];
+                missingRoundsByGood.TryGetValue(def.GoodId, out int missingRounds);
+                int unitsNeeded = missingRounds > 0
+                    ? (missingRounds + Math.Max(1, def.RoundsPerUnit) - 1) / Math.Max(1, def.RoundsPerUnit)
+                    : 0;
+                stowed.TryGetValue(def.GoodId, out int stowedUnits);
+                int shortfall = Math.Max(0, unitsNeeded - stowedUnits);
+                totalShortUnits += shortfall;
+
+                var matchingAsks = new List<MarketListingRow>();
+                if (trade?.Listings != null)
+                {
+                    for (int li = 0; li < trade.Listings.Count; li++)
+                    {
+                        var row = trade.Listings[li];
+                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == def.GoodId)
+                            matchingAsks.Add(row);
+                    }
+                }
+                matchingAsks.Sort((a, b) => a.UnitPriceMinor.CompareTo(b.UnitPriceMinor));
+                MarketListingRow bestAsk = matchingAsks.Count > 0 ? matchingAsks[0] : null;
+                ulong? askListingId = (bestAsk != null && bestAsk.ListingId > 0UL) ? (ulong?)bestAsk.ListingId : null;
+                long? askUnit = bestAsk != null ? (long?)bestAsk.UnitPriceMinor : null;
+                int askQty = 0;
+                for (int ai = 0; ai < matchingAsks.Count; ai++) askQty += matchingAsks[ai].Quantity;
+
+                int targetQuoteQty = shortfall > 0 ? shortfall : 1;
+                long? buyShortCost = askUnit.HasValue
+                    ? (long?)(askUnit.Value * (shortfall > 0 ? shortfall : def.WorksOutputUnits))
+                    : null;
+                if (shortfall > 0 && askUnit.HasValue) totalBuyCost += askUnit.Value * shortfall;
+
+                int batches = shortfall > 0
+                    ? Math.Max(1, (shortfall + Math.Max(1, def.WorksOutputUnits) - 1) / Math.Max(1, def.WorksOutputUnits))
+                    : 1;
+                var bom = BuildRecipeProcurementPlan(trade, def.WorksRecipeId, batches);
+                int worksWu = bom != null ? bom.TotalWorkUnits : 122 * batches;
+                int worksReadyPct = bom != null ? bom.ReadinessPct : 0;
+                long? worksEstCost = bom?.EstimatedShortfallCostMinor;
+
+                string verdict = "unquoted";
+                if (unitsNeeded > 0 && shortfall == 0) verdict = "stowed";
+                else if (askUnit.HasValue && worksEstCost.HasValue)
+                {
+                    long buyBatchEquiv = askUnit.Value * (batches * def.WorksOutputUnits);
+                    verdict = worksEstCost.Value < buyBatchEquiv ? "craft_cheaper" : "buy_local";
+                }
+                else if (askUnit.HasValue) verdict = "buy_local";
+                else if (worksEstCost.HasValue || worksReadyPct == 100) verdict = "craft_only";
+
+                string verdictLabel = verdict == "stowed"
+                    ? "Stowed Ready"
+                    : verdict == "craft_cheaper"
+                        ? "Craft Cheaper"
+                        : verdict == "buy_local"
+                            ? "Buy Local"
+                            : verdict == "craft_only"
+                                ? "Craft at Works"
+                                : "Check Works";
+
+                int quoteQty = bestAsk != null ? Math.Max(1, Math.Min(targetQuoteQty, bestAsk.Quantity)) : 0;
+                string mktQuoteCmd = (askListingId.HasValue && quoteQty > 0) ? $"+market/quote {askListingId.Value}={quoteQty}" : string.Empty;
+                string worksQuoteCmd = batches > 1 ? $"+works/quote {def.WorksRecipeId} {batches}" : $"+works/quote {def.WorksRecipeId}";
+
+                plan.Rows.Add(new MunitionsRestockRow
+                {
+                    GoodId = def.GoodId,
+                    Label = def.Label,
+                    LedgerUnit = def.LedgerUnit,
+                    RoundsPerUnit = def.RoundsPerUnit,
+                    MissingRoundsInBay = missingRounds,
+                    UnitsNeededForBay = unitsNeeded,
+                    StowedUnits = stowedUnits,
+                    ShortfallUnits = shortfall,
+                    LocalAskListingId = askListingId,
+                    LocalAskUnitMinor = askUnit,
+                    LocalAskQty = askQty,
+                    BuyShortfallCostMinor = buyShortCost,
+                    WorksRecipeId = def.WorksRecipeId,
+                    WorksBatchesNeeded = batches,
+                    WorksOutputUnitsTotal = batches * def.WorksOutputUnits,
+                    WorksWorkUnits = worksWu,
+                    WorksBomReadinessPct = worksReadyPct,
+                    WorksEstimatedCostMinor = worksEstCost,
+                    Verdict = verdict,
+                    VerdictLabel = verdictLabel,
+                    MarketQuoteCommand = mktQuoteCmd,
+                    WorksQuoteCommand = worksQuoteCmd
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int aNeed = a.UnitsNeededForBay > 0 ? 1 : 0;
+                int bNeed = b.UnitsNeededForBay > 0 ? 1 : 0;
+                if (aNeed != bNeed) return bNeed.CompareTo(aNeed);
+                int sCmp = b.ShortfallUnits.CompareTo(a.ShortfallUnits);
+                if (sCmp != 0) return sCmp;
+                int aLoc = a.LocalAskUnitMinor.HasValue ? 1 : 0;
+                int bLoc = b.LocalAskUnitMinor.HasValue ? 1 : 0;
+                return bLoc.CompareTo(aLoc);
+            });
+
+            plan.TotalShortfallUnits = totalShortUnits;
+            plan.TotalEstimatedBuyCostMinor = totalBuyCost;
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -13937,6 +14253,158 @@ namespace TacSim.UI
         public string VerdictLabel = "No Damage";
         public string VerdictNote = string.Empty;
         public List<BayStrippablePartRow> Parts { get; } = new List<BayStrippablePartRow>();
+    }
+
+    public sealed class ShippedMiningOreDef
+    {
+        public readonly string OreGood;
+        public readonly string Label;
+        public readonly int VolumeLPerTonne;
+        public readonly long ReferenceMinor;
+        public readonly string RefineRecipeId;
+        public readonly int RefineInQty;
+        public readonly string RefineOutGood;
+        public readonly int RefineOutQty;
+
+        public ShippedMiningOreDef(
+            string oreGood,
+            string label,
+            int volumeLPerTonne,
+            long referenceMinor,
+            string refineRecipeId,
+            int refineInQty,
+            string refineOutGood,
+            int refineOutQty)
+        {
+            OreGood = oreGood;
+            Label = label;
+            VolumeLPerTonne = volumeLPerTonne;
+            ReferenceMinor = referenceMinor;
+            RefineRecipeId = refineRecipeId;
+            RefineInQty = refineInQty;
+            RefineOutGood = refineOutGood;
+            RefineOutQty = refineOutQty;
+        }
+    }
+
+    public sealed class MiningOreYieldRow
+    {
+        public string OreGood = string.Empty;
+        public string Label = string.Empty;
+        public int VolumeLPerTonne;
+        public long LiveBidUnitMinor;
+        public bool IsLiveQuote;
+        public string BestBuyerPort = string.Empty;
+        public int MaxFullHoldTonnes;
+        public long FullHoldRawValueMinor;
+        public long? FullHoldRefinedValueMinor;
+        public long BestFullHoldValueMinor;
+        public bool RecommendRefine;
+        public int StowedTonnes;
+        public long StowedRawValueMinor;
+        public int MatchingDepositCount;
+        public string TopDepositId = string.Empty;
+        public string TopDepositGradeBand = string.Empty;
+        public string SurveyCommand = string.Empty;
+        public string CycleCommand = string.Empty;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class MiningClaimUrgencySummary
+    {
+        public int TotalClaims;
+        public int RenewalReadyCount;
+        public int WorkFloorRemainingTonnes;
+        public string TopClaimSite = string.Empty;
+        public string TopClaimBlock = string.Empty;
+        public int TopClaimWorkedPct;
+        public string TopClaimPlotCommand = string.Empty;
+        public string TopClaimRenewCommand = string.Empty;
+    }
+
+    public sealed class MiningYieldAdvisorPlan
+    {
+        public string BestOreGood = string.Empty;
+        public string BestOreLabel = string.Empty;
+        public long BestFullHoldRevenueMinor;
+        public long TotalStowedOreValueMinor;
+        public string RefreshClaimsCommand = "+claim/list";
+        public MiningClaimUrgencySummary ClaimsUrgency { get; } = new MiningClaimUrgencySummary();
+        public List<MiningOreYieldRow> Ores { get; } = new List<MiningOreYieldRow>();
+    }
+
+    public sealed class ShippedMunitionDef
+    {
+        public readonly string GoodId;
+        public readonly string Label;
+        public readonly string LedgerUnit;
+        public readonly int RoundsPerUnit;
+        public readonly int MassKg;
+        public readonly int VolumeL;
+        public readonly long ReferenceMinor;
+        public readonly string WorksRecipeId;
+        public readonly int WorksOutputUnits;
+        public readonly string[] MatchKeywords;
+
+        public ShippedMunitionDef(
+            string goodId,
+            string label,
+            string ledgerUnit,
+            int roundsPerUnit,
+            int massKg,
+            int volumeL,
+            long referenceMinor,
+            string worksRecipeId,
+            int worksOutputUnits,
+            string[] matchKeywords)
+        {
+            GoodId = goodId;
+            Label = label;
+            LedgerUnit = ledgerUnit;
+            RoundsPerUnit = roundsPerUnit;
+            MassKg = massKg;
+            VolumeL = volumeL;
+            ReferenceMinor = referenceMinor;
+            WorksRecipeId = worksRecipeId;
+            WorksOutputUnits = worksOutputUnits;
+            MatchKeywords = matchKeywords;
+        }
+    }
+
+    public sealed class MunitionsRestockRow
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public string LedgerUnit = string.Empty;
+        public int RoundsPerUnit;
+        public int MissingRoundsInBay;
+        public int UnitsNeededForBay;
+        public int StowedUnits;
+        public int ShortfallUnits;
+        public ulong? LocalAskListingId;
+        public long? LocalAskUnitMinor;
+        public int LocalAskQty;
+        public long? BuyShortfallCostMinor;
+        public string WorksRecipeId = string.Empty;
+        public int WorksBatchesNeeded;
+        public int WorksOutputUnitsTotal;
+        public int WorksWorkUnits;
+        public int WorksBomReadinessPct;
+        public long? WorksEstimatedCostMinor;
+        public string Verdict = "unquoted";
+        public string VerdictLabel = "Check Works";
+        public string MarketQuoteCommand = string.Empty;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class MunitionsRestockPlan
+    {
+        public string HullRef = string.Empty;
+        public bool HasAnyBayAmmoShortage;
+        public int TotalShortfallUnits;
+        public long TotalEstimatedBuyCostMinor;
+        public string BayRearmCommand = string.Empty;
+        public List<MunitionsRestockRow> Rows { get; } = new List<MunitionsRestockRow>();
     }
 
     public sealed class ParsedOreDepositRow

@@ -271,10 +271,13 @@
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
     buildCoopBuyoutForecast,
+    buildMiningYieldAdvisor,
+    buildMunitionsRestockPlan,
     buildOreHaulPipelinePlan,
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
     formatMinorCreditsCompact,
+    parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
     parseActiveContractsLines,
@@ -1430,6 +1433,19 @@
     armedStripAdvisorKey = null;
     onCmd(cmd);
   }
+  const parsedMiningClaims = $derived(
+    parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
+  );
+  const liveMiningYieldAdvisor = $derived(
+    buildMiningYieldAdvisor(app.tacsim.trade, parsedExtractionDesk, parsedMiningClaims),
+  );
+  const liveMunitionsRestock = $derived(
+    buildMunitionsRestockPlan(
+      app.tacsim.trade,
+      parsedBayReport,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -9925,6 +9941,122 @@
                         {/if}
                         <button type="button" class="ghost sm" onclick={() => runQuery(rp.worksQuoteCommand)}>
                           Quote Craft
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mining Haul &amp; Deposit Yield Advisor</h4>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningYieldAdvisor.refreshClaimsCommand)}>
+                    Refresh Claims
+                  </button>
+                </div>
+                {#if liveMiningYieldAdvisor.claimsUrgency.totalClaims > 0}
+                  <div class="bay-alert muted" aria-label="mining claims urgency summary">
+                    <strong>Active Claims ({liveMiningYieldAdvisor.claimsUrgency.totalClaims}):</strong>
+                    {" "}{liveMiningYieldAdvisor.claimsUrgency.workFloorRemainingTonnes}t work floor remaining
+                    {#if liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount > 0}
+                      {" "}· <strong>{liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount} ready to renew</strong>
+                    {/if}
+                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        style="margin-left: 0.4rem;"
+                        onclick={() => runQuery(liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand!)}
+                      >
+                        Plot {liveMiningYieldAdvisor.claimsUrgency.topClaimSite}
+                      </button>
+                    {/if}
+                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        style="margin-left: 0.3rem;"
+                        onclick={() => onCmd(liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand!)}
+                      >
+                        Renew {liveMiningYieldAdvisor.claimsUrgency.topClaimBlock}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+                <div class="order-cards" aria-label="mining ore full-hold valuation">
+                  {#each liveMiningYieldAdvisor.ores as ore (`mineore-${ore.oreGood}`)}
+                    <div class="order-card">
+                      <div class="order-card-head">
+                        <strong>{ore.label}</strong>
+                        <span class="badge" data-tone={ore.recommendRefine ? "ok" : "neutral"}>
+                          {ore.recommendRefine ? "Refine Hold" : "Sell Raw"} · {formatMinorCreditsCompact(ore.bestFullHoldValueMinor)}/hold
+                        </span>
+                        <span class="muted">
+                          {formatMinorCreditsCompact(ore.liveBidUnitMinor)}/t ({ore.bestBuyerPort}) · Max {ore.maxFullHoldTonnes}t ({ore.volumeLPerTonne} L/t)
+                          {#if ore.stowedTonnes > 0}
+                            {" "}· <strong>{ore.stowedTonnes}t stowed ({formatMinorCreditsCompact(ore.stowedRawValueMinor)})</strong>
+                          {/if}
+                          {#if ore.matchingDepositCount > 0}
+                            {" "}· {ore.matchingDepositCount} deposit(s){#if ore.topDepositGradeBand} ({ore.topDepositGradeBand}){/if}
+                          {/if}
+                        </span>
+                        {#if ore.surveyCommand}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(ore.surveyCommand!)}>
+                            Survey
+                          </button>
+                        {/if}
+                        {#if ore.cycleCommand}
+                          <button type="button" class="buybtn sm" onclick={() => onCmd(ore.cycleCommand!)}>
+                            Extract Cycle
+                          </button>
+                        {/if}
+                        {#if ore.worksQuoteCommand}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(ore.worksQuoteCommand!)}>
+                            Quote Smelt
+                          </button>
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ordnance &amp; Munitions Restock Planner</h4>
+                  {#if liveMunitionsRestock.bayRearmCommand}
+                    <button type="button" class="buybtn sm" onclick={() => onCmd(liveMunitionsRestock.bayRearmCommand!)}>
+                      Order Bay Rearm
+                    </button>
+                  {/if}
+                </div>
+                <div class="order-cards" aria-label="munitions restock planner">
+                  {#each liveMunitionsRestock.rows as mun (`munrestock-${mun.goodId}`)}
+                    <div class="order-card">
+                      <div class="order-card-head">
+                        <strong>{mun.label}</strong>
+                        <span
+                          class="badge"
+                          data-tone={mun.verdict === "stowed" || mun.verdict === "craft_cheaper" ? "ok" : mun.shortfallUnits > 0 ? "warn" : "neutral"}
+                        >
+                          {mun.verdictLabel}
+                        </span>
+                        {#if mun.unitsNeededForBay > 0}
+                          <span class="badge" data-tone={mun.shortfallUnits > 0 ? "warn" : "ok"}>
+                            Bay Needs {mun.unitsNeededForBay} {mun.ledgerUnit}(s) ({mun.missingRoundsInBay} rds)
+                          </span>
+                        {/if}
+                        <span class="muted">
+                          Stowed {mun.stowedUnits}
+                          {#if mun.localAskUnitMinor !== null}
+                            {" "}· Ask {formatMinorCreditsCompact(mun.localAskUnitMinor)}/{mun.ledgerUnit} ({mun.localAskQty} avail)
+                          {/if}
+                          {" "}· Works {mun.worksOutputUnitsTotal} {mun.ledgerUnit}(s) ({mun.worksWorkUnits} WU, {mun.worksBomReadinessPct}% BOM)
+                        </span>
+                        {#if mun.marketQuoteCommand}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(mun.marketQuoteCommand!)}>
+                            Quote Buy
+                          </button>
+                        {/if}
+                        <button type="button" class="ghost sm" onclick={() => runQuery(mun.worksQuoteCommand)}>
+                          Quote Craft ×{mun.worksBatchesNeeded}
                         </button>
                       </div>
                     </div>
