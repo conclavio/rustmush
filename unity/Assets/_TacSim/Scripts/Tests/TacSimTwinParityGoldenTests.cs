@@ -7134,6 +7134,129 @@ namespace TacSim.Tests
                 Assert.AreEqual(ccrEaExp.Bool("readyForReleaseAfter", false), ccrEA.ReadyForRelease);
                 Assert.AreEqual(ccrEaExp.Bool("secondRunChanged", true), TacSimCharterContractAuditModel.HealPackFull(ccrEH.Doc, ccrPorts).Changed);
             }
+
+            // Unified Relay Service & Proving Conduct Readiness Scorecard & 2-Format Healer (engine #97)
+            {
+                var rcrSec = fx["relayConductSuiteReadinessAndHealer"];
+                var rcrCatalog = ContentStudioCatalog.Empty();
+                rcrCatalog.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres", Location = "ceres" });
+                rcrCatalog.Ports.Add(new StudioPortEntry { Id = "luna_port", Venue = "luna", Location = "luna" });
+                rcrCatalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", IsShip = false });
+                rcrCatalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier", IsShip = false });
+                var rcrMetals = new StudioGoodEntry { Id = "metals", Label = "Metals", Stowage = "stow.bulk", ReferenceMajor = 200.0 };
+                rcrMetals.Measures["si.mass_kg"] = 1000.0;
+                rcrMetals.Measures["si.volume_l"] = 400.0;
+                rcrCatalog.Goods.Add(rcrMetals);
+
+                var rcrRelayDoc = JsonNode.Parse(@"{
+                    ""policy"": {
+                        ""bytes_per_unit"": 64,
+                        ""short_message_bytes"": 512,
+                        ""burst_units"": 4,
+                        ""standard_delay_s"": 300,
+                        ""deferred_min_s"": 120,
+                        ""window_period_s"": 86400,
+                        ""window_start_s"": 85000,
+                        ""window_duration_s"": 3600
+                    },
+                    ""scandal_title"": """",
+                    ""scandal_summary"": """",
+                    ""retail"": { ""standard_minor"": 500, ""priority_minor"": 100 },
+                    ""billing"": {
+                        ""tariff"": { ""standard_minor"": 10000, ""priority_minor"": 5000, ""sovereign_minor"": 2000 },
+                        ""governments"": [
+                            { ""port"": ""ghost_port"", ""institution"": ""bogus"", ""government"": ""Ghost"" },
+                            { ""port"": ""ghost_port"", ""institution"": ""dup"", ""government"": ""Ghost"" }
+                        ]
+                    }
+                }");
+
+                var rcrRbExp = rcrSec["relayBefore"];
+                var rcrRB = TacSimRelayConductModel.AnalyzeSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
+                Assert.AreEqual(rcrRbExp.Str("suiteKind", ""), rcrRB.SuiteKind);
+                Assert.AreEqual(rcrRbExp.Int("itemCount", -1), rcrRB.ItemCount);
+                Assert.AreEqual(rcrRbExp.Bool("baselineCongested", false), rcrRB.BaselineCongested);
+                Assert.AreEqual(rcrRbExp.Int("totalErrors", -1), rcrRB.TotalErrors);
+                Assert.AreEqual(rcrRbExp.Int("totalWarnings", -1), rcrRB.TotalWarnings);
+                Assert.AreEqual(rcrRbExp.Int("autoFixableCount", -1), rcrRB.AutoFixableCount);
+                Assert.AreEqual(rcrRbExp.Int("readinessScore", -1), rcrRB.ReadinessScore);
+                Assert.AreEqual(rcrRbExp.Str("grade", ""), rcrRB.Grade);
+                Assert.AreEqual(rcrRbExp.Bool("readyForRelease", true), rcrRB.ReadyForRelease);
+
+                var rcrRaExp = rcrSec["relayAfter"];
+                var rcrRH = TacSimRelayConductModel.HealSuite(rcrRelayDoc, "relay_service", rcrCatalog);
+                Assert.AreEqual(rcrRaExp.Bool("changed", false), rcrRH.Changed);
+                Assert.AreEqual(rcrRaExp.Int("repairedPolicyAndSchemaCount", -1), rcrRH.RepairedPolicyAndSchemaCount);
+                Assert.AreEqual(rcrRaExp.Int("reboundCatalogRefsCount", -1), rcrRH.ReboundCatalogRefsCount);
+                Assert.AreEqual(rcrRaExp.Int("capacityAndRoleFixesCount", -1), rcrRH.CapacityAndRoleFixesCount);
+                Assert.AreEqual(rcrRaExp.Int("metadataAndConcessionFixesCount", -1), rcrRH.MetadataAndConcessionFixesCount);
+                Assert.AreEqual(rcrRaExp.Int("totalActions", -1), rcrRH.TotalActions);
+                Assert.AreEqual(rcrRaExp.Int("itemCountAfter", -1), rcrRH.AfterReadiness.ItemCount);
+                Assert.AreEqual(rcrRaExp.Int("burstUnitsAfter", -1), rcrRH.Doc["policy"].Int("burst_units", -1));
+                Assert.AreEqual(rcrRaExp.Double("baselineUtilizationPctAfter", -1.0), rcrRH.AfterReadiness.BaselineUtilizationPct, 0.05);
+                Assert.AreEqual(rcrRaExp.Bool("baselineCongestedAfter", true), rcrRH.AfterReadiness.BaselineCongested);
+                Assert.AreEqual(rcrRaExp.Int("totalErrorsAfter", -1), rcrRH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(rcrRaExp.Int("totalWarningsAfter", -1), rcrRH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(rcrRaExp.Int("autoFixableCountAfter", -1), rcrRH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(rcrRaExp.Int("readinessScoreAfter", -1), rcrRH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(rcrRaExp.Str("gradeAfter", ""), rcrRH.AfterReadiness.Grade);
+                Assert.AreEqual(rcrRaExp.Bool("readyForReleaseAfter", false), rcrRH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(rcrRaExp.Bool("secondRunChanged", true), TacSimRelayConductModel.HealSuite(rcrRH.Doc, "relay_service", rcrCatalog).Changed);
+
+                var rcrConductDoc = JsonNode.Parse(@"{
+                    ""format"": 1,
+                    ""name"": """",
+                    ""escort"": ""tacsim.unit.ghost_escort"",
+                    ""carrier"": ""tacsim.unit.ghost_carrier"",
+                    ""core"": """",
+                    ""ground"": """",
+                    ""cargo"": {
+                        ""compartment"": ""cargo"",
+                        ""accepts"": [""stow.liquid""],
+                        ""limits"": { ""si.mass_kg"": 500, ""si.volume_l"": 100 },
+                        ""commodity"": ""unobtainium"",
+                        ""quantity"": 0,
+                        ""grade"": 150
+                    },
+                    ""seeds"": [-5, 2350, 2350],
+                    ""maximum_ms"": 5000,
+                    ""cases"": [],
+                    ""escort_cases"": [""ghost_case""],
+                    ""transit_cases"": []
+                }");
+
+                var rcrCbExp = rcrSec["conductBefore"];
+                var rcrCB = TacSimRelayConductModel.AnalyzeSuiteReadiness(rcrConductDoc, "proving_conduct", rcrCatalog);
+                Assert.AreEqual(rcrCbExp.Str("suiteKind", ""), rcrCB.SuiteKind);
+                Assert.AreEqual(rcrCbExp.Int("itemCount", -1), rcrCB.ItemCount);
+                Assert.AreEqual(rcrCbExp.Int("escortCaseCount", -1), rcrCB.EscortCaseCount);
+                Assert.AreEqual(rcrCbExp.Int("transitCaseCount", -1), rcrCB.TransitCaseCount);
+                Assert.AreEqual(rcrCbExp.Int("totalErrors", -1), rcrCB.TotalErrors);
+                Assert.AreEqual(rcrCbExp.Int("totalWarnings", -1), rcrCB.TotalWarnings);
+                Assert.AreEqual(rcrCbExp.Int("autoFixableCount", -1), rcrCB.AutoFixableCount);
+                Assert.AreEqual(rcrCbExp.Int("readinessScore", -1), rcrCB.ReadinessScore);
+                Assert.AreEqual(rcrCbExp.Str("grade", ""), rcrCB.Grade);
+                Assert.AreEqual(rcrCbExp.Bool("readyForRelease", true), rcrCB.ReadyForRelease);
+
+                var rcrCaExp = rcrSec["conductAfter"];
+                var rcrCH = TacSimRelayConductModel.HealSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
+                Assert.AreEqual(rcrCaExp.Bool("changed", false), rcrCH.Changed);
+                Assert.AreEqual(rcrCaExp.Int("repairedPolicyAndSchemaCount", -1), rcrCH.RepairedPolicyAndSchemaCount);
+                Assert.AreEqual(rcrCaExp.Int("reboundCatalogRefsCount", -1), rcrCH.ReboundCatalogRefsCount);
+                Assert.AreEqual(rcrCaExp.Int("capacityAndRoleFixesCount", -1), rcrCH.CapacityAndRoleFixesCount);
+                Assert.AreEqual(rcrCaExp.Int("metadataAndConcessionFixesCount", -1), rcrCH.MetadataAndConcessionFixesCount);
+                Assert.AreEqual(rcrCaExp.Int("totalActions", -1), rcrCH.TotalActions);
+                Assert.AreEqual(rcrCaExp.Int("itemCountAfter", -1), rcrCH.AfterReadiness.ItemCount);
+                Assert.AreEqual(rcrCaExp.Int("escortCaseCountAfter", -1), rcrCH.AfterReadiness.EscortCaseCount);
+                Assert.AreEqual(rcrCaExp.Int("transitCaseCountAfter", -1), rcrCH.AfterReadiness.TransitCaseCount);
+                Assert.AreEqual(rcrCaExp.Int("totalErrorsAfter", -1), rcrCH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(rcrCaExp.Int("totalWarningsAfter", -1), rcrCH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(rcrCaExp.Int("autoFixableCountAfter", -1), rcrCH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(rcrCaExp.Int("readinessScoreAfter", -1), rcrCH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(rcrCaExp.Str("gradeAfter", ""), rcrCH.AfterReadiness.Grade);
+                Assert.AreEqual(rcrCaExp.Bool("readyForReleaseAfter", false), rcrCH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(rcrCaExp.Bool("secondRunChanged", true), TacSimRelayConductModel.HealSuite(rcrCH.Doc, "proving_conduct", rcrCatalog).Changed);
+            }
         }
     }
 }

@@ -209,5 +209,85 @@ namespace TacSim.Tests
             Assert.AreEqual(1, withoutCase["cases"].Count);
             Assert.AreEqual(1, withoutCase["transit_cases"].Count);
         }
+
+        [Test]
+        public void ComponentStudioView_RelayConductSuiteReadinessAndFullHealer_RepairsBothModesIdempotently()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            catalog.Ports.Add(new StudioPortEntry { Id = "ceres_port" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank" });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.conduct_carrier" });
+            var metals = new StudioGoodEntry { Id = "metals", Stowage = "stow.bulk" };
+            metals.Measures["si.mass_kg"] = 1000.0;
+            metals.Measures["si.volume_l"] = 400.0;
+            catalog.Goods.Add(metals);
+
+            var host = new GameObject("HostRelayConductSuiteHeal");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d);
+
+                // 1) Relay Service full heal
+                var brokenRelay = JsonNode.Parse(@"{
+                  ""policy"": { ""bytes_per_unit"": 128, ""short_message_bytes"": 1024, ""burst_units"": 8, ""standard_delay_s"": 300, ""deferred_min_s"": 7200, ""window_period_s"": 86400, ""window_start_s"": 0, ""window_duration_s"": 600 },
+                  ""scandal_title"": """",
+                  ""scandal_summary"": """",
+                  ""retail"": { ""standard_minor"": 100, ""priority_minor"": 500 },
+                  ""billing"": { ""tariff"": { ""standard_minor"": 2500, ""priority_minor"": 10000, ""sovereign_minor"": 50000 }, ""governments"": [{ ""port"": ""ghost_port"", ""institution"": ""x"", ""government"": ""Y"" }] }
+                }");
+                view.Refresh(brokenRelay, string.Empty, catalog);
+                Assert.IsNotNull(view.LastRelayConductReadiness);
+                Assert.AreEqual("relay_service", view.LastRelayConductReadiness.SuiteKind);
+                Assert.IsTrue(view.LastRelayConductReadiness.BaselineCongested);
+
+                var rHeal = view.TriggerHealRelayConductSuite();
+                Assert.IsNotNull(rHeal);
+                Assert.IsTrue(rHeal.Changed);
+                Assert.AreEqual(100, rHeal.AfterScore);
+                Assert.AreEqual("A", rHeal.AfterGrade);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, string.Empty, catalog);
+                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
+                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "relay_service", catalog).Changed);
+
+                // 2) Proving Conduct full heal
+                var brokenConduct = JsonNode.Parse(@"{
+                  ""format"": 1,
+                  ""name"": """",
+                  ""escort"": ""tacsim.unit.ghost"",
+                  ""carrier"": ""tacsim.unit.ghost2"",
+                  ""core"": """",
+                  ""ground"": """",
+                  ""cargo"": { ""compartment"": ""cargo"", ""accepts"": [""stow.liquid""], ""limits"": { ""si.mass_kg"": 100, ""si.volume_l"": 50 }, ""commodity"": ""bogus_ore"", ""quantity"": 0, ""grade"": 200 },
+                  ""seeds"": [],
+                  ""maximum_ms"": 1000,
+                  ""cases"": [],
+                  ""escort_cases"": [],
+                  ""transit_cases"": []
+                }");
+                committed = null;
+                view.Refresh(brokenConduct, string.Empty, catalog);
+                Assert.IsNotNull(view.LastRelayConductReadiness);
+                Assert.AreEqual("proving_conduct", view.LastRelayConductReadiness.SuiteKind);
+                Assert.IsFalse(view.LastRelayConductReadiness.ReadyForRelease);
+
+                var cHeal = view.TriggerHealRelayConductSuite();
+                Assert.IsNotNull(cHeal);
+                Assert.IsTrue(cHeal.Changed);
+                Assert.AreEqual(100, cHeal.AfterScore);
+                Assert.AreEqual("A", cHeal.AfterGrade);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, string.Empty, catalog);
+                Assert.IsTrue(view.LastRelayConductReadiness.ReadyForRelease);
+                Assert.IsFalse(TacSimRelayConductModel.HealSuite(committed, "proving_conduct", catalog).Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

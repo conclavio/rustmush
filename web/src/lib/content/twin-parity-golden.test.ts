@@ -200,11 +200,13 @@ import {
 } from "./npc-editor";
 import {
   analyzeProvingConduct,
+  analyzeRelayConductSuiteReadiness,
   applyProvingConductPreset,
   applyRelayServicePreset,
   auditProvingConduct,
   auditRelayServiceSla,
   estimateRelayDailyThroughput,
+  healRelayConductSuite,
 } from "./relay-conduct-studio";
 import {
   analyzeRelayCoverageReadiness,
@@ -8260,6 +8262,166 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ccrEA.grade).toBe(ccrSec.emptyAfter.gradeAfter);
       expect(ccrEA.readyForRelease).toBe(ccrSec.emptyAfter.readyForReleaseAfter);
       expect(healCharterPackFull(ccrEH.doc, ccrPorts).changed).toBe(ccrSec.emptyAfter.secondRunChanged);
+    }
+
+    // Unified Relay Service & Proving Conduct Readiness Scorecard & 2-Format Healer (engine #97)
+    {
+      const rcrSec = FIXTURE.relayConductSuiteReadinessAndHealer;
+      const rcrCatalog: CatalogData = {
+        ...emptyCatalog(),
+        ports: [
+          { id: "ceres_port", venue: "ceres", location: "ceres", area: "belt", rooms: {}, orgs: [], vendors: [] },
+          { id: "luna_port", venue: "luna", location: "luna", area: "earth", rooms: {}, orgs: [], vendors: [] },
+        ],
+        units: [
+          {
+            pack_id: "tacsim.unit.line_tank",
+            repo_path: "units/line_tank.json",
+            unit_id: "tacsim.unit.line_tank",
+            label: "Line Tank",
+            class: "vehicle",
+            is_ship: false,
+            total_armor: 1000,
+            total_internals: 200,
+            section_count: 4,
+            weapon_count: 2,
+            interior_room_count: 0,
+            dry_mass_t: 40,
+          },
+          {
+            pack_id: "tacsim.unit.conduct_carrier",
+            repo_path: "units/conduct_carrier.json",
+            unit_id: "tacsim.unit.conduct_carrier",
+            label: "Conduct Carrier",
+            class: "vehicle",
+            is_ship: false,
+            total_armor: 400,
+            total_internals: 200,
+            section_count: 4,
+            weapon_count: 0,
+            interior_room_count: 1,
+            dry_mass_t: 30,
+          },
+        ],
+        goods: [
+          {
+            id: "metals",
+            label: "Metals",
+            family: "metals",
+            class: "trade",
+            ledger_unit: "t",
+            quote_unit: "t",
+            stowage: "stow.bulk",
+            measures: { "si.mass_kg": 1000, "si.volume_l": 400 },
+            reference_major: 200,
+          },
+        ],
+      };
+
+      const rcrRelayDoc: JsonValue = {
+        policy: {
+          bytes_per_unit: 64,
+          short_message_bytes: 512,
+          burst_units: 4,
+          standard_delay_s: 300,
+          deferred_min_s: 120,
+          window_period_s: 86400,
+          window_start_s: 85000,
+          window_duration_s: 3600,
+        },
+        scandal_title: "",
+        scandal_summary: "",
+        retail: { standard_minor: 500, priority_minor: 100 },
+        billing: {
+          tariff: { standard_minor: 10000, priority_minor: 5000, sovereign_minor: 2000 },
+          governments: [
+            { port: "ghost_port", institution: "bogus", government: "Ghost" },
+            { port: "ghost_port", institution: "dup", government: "Ghost" },
+          ],
+        },
+      };
+
+      const rcrRB = analyzeRelayConductSuiteReadiness(rcrRelayDoc, "relay_service", rcrCatalog);
+      expect(rcrRB.suiteKind).toBe(rcrSec.relayBefore.suiteKind);
+      expect(rcrRB.itemCount).toBe(rcrSec.relayBefore.itemCount);
+      expect(rcrRB.baselineCongested).toBe(rcrSec.relayBefore.baselineCongested);
+      expect(rcrRB.totalErrors).toBe(rcrSec.relayBefore.totalErrors);
+      expect(rcrRB.totalWarnings).toBe(rcrSec.relayBefore.totalWarnings);
+      expect(rcrRB.autoFixableCount).toBe(rcrSec.relayBefore.autoFixableCount);
+      expect(rcrRB.readinessScore).toBe(rcrSec.relayBefore.readinessScore);
+      expect(rcrRB.grade).toBe(rcrSec.relayBefore.grade);
+      expect(rcrRB.readyForRelease).toBe(rcrSec.relayBefore.readyForRelease);
+
+      const rcrRH = healRelayConductSuite(rcrRelayDoc, "relay_service", rcrCatalog);
+      expect(rcrRH.changed).toBe(rcrSec.relayAfter.changed);
+      expect(rcrRH.repairedPolicyAndSchemaCount).toBe(rcrSec.relayAfter.repairedPolicyAndSchemaCount);
+      expect(rcrRH.reboundCatalogRefsCount).toBe(rcrSec.relayAfter.reboundCatalogRefsCount);
+      expect(rcrRH.capacityAndRoleFixesCount).toBe(rcrSec.relayAfter.capacityAndRoleFixesCount);
+      expect(rcrRH.metadataAndConcessionFixesCount).toBe(rcrSec.relayAfter.metadataAndConcessionFixesCount);
+      expect(rcrRH.totalActions).toBe(rcrSec.relayAfter.totalActions);
+      expect(rcrRH.afterReadiness.itemCount).toBe(rcrSec.relayAfter.itemCountAfter);
+      expect((rcrRH.doc as { policy: { burst_units: number } }).policy.burst_units).toBe(rcrSec.relayAfter.burstUnitsAfter);
+      expect(rcrRH.afterReadiness.baselineUtilizationPct).toBe(rcrSec.relayAfter.baselineUtilizationPctAfter);
+      expect(rcrRH.afterReadiness.baselineCongested).toBe(rcrSec.relayAfter.baselineCongestedAfter);
+      expect(rcrRH.afterReadiness.totalErrors).toBe(rcrSec.relayAfter.totalErrorsAfter);
+      expect(rcrRH.afterReadiness.totalWarnings).toBe(rcrSec.relayAfter.totalWarningsAfter);
+      expect(rcrRH.afterReadiness.autoFixableCount).toBe(rcrSec.relayAfter.autoFixableCountAfter);
+      expect(rcrRH.afterReadiness.readinessScore).toBe(rcrSec.relayAfter.readinessScoreAfter);
+      expect(rcrRH.afterReadiness.grade).toBe(rcrSec.relayAfter.gradeAfter);
+      expect(rcrRH.afterReadiness.readyForRelease).toBe(rcrSec.relayAfter.readyForReleaseAfter);
+      expect(healRelayConductSuite(rcrRH.doc, "relay_service", rcrCatalog).changed).toBe(rcrSec.relayAfter.secondRunChanged);
+
+      const rcrConductDoc: JsonValue = {
+        format: 1,
+        name: "",
+        escort: "tacsim.unit.ghost_escort",
+        carrier: "tacsim.unit.ghost_carrier",
+        core: "",
+        ground: "",
+        cargo: {
+          compartment: "cargo",
+          accepts: ["stow.liquid"],
+          limits: { "si.mass_kg": 500, "si.volume_l": 100 },
+          commodity: "unobtainium",
+          quantity: 0,
+          grade: 150,
+        },
+        seeds: [-5, 2350, 2350],
+        maximum_ms: 5000,
+        cases: [],
+        escort_cases: ["ghost_case"],
+        transit_cases: [],
+      };
+
+      const rcrCB = analyzeRelayConductSuiteReadiness(rcrConductDoc, "proving_conduct", rcrCatalog);
+      expect(rcrCB.suiteKind).toBe(rcrSec.conductBefore.suiteKind);
+      expect(rcrCB.itemCount).toBe(rcrSec.conductBefore.itemCount);
+      expect(rcrCB.escortCaseCount).toBe(rcrSec.conductBefore.escortCaseCount);
+      expect(rcrCB.transitCaseCount).toBe(rcrSec.conductBefore.transitCaseCount);
+      expect(rcrCB.totalErrors).toBe(rcrSec.conductBefore.totalErrors);
+      expect(rcrCB.totalWarnings).toBe(rcrSec.conductBefore.totalWarnings);
+      expect(rcrCB.autoFixableCount).toBe(rcrSec.conductBefore.autoFixableCount);
+      expect(rcrCB.readinessScore).toBe(rcrSec.conductBefore.readinessScore);
+      expect(rcrCB.grade).toBe(rcrSec.conductBefore.grade);
+      expect(rcrCB.readyForRelease).toBe(rcrSec.conductBefore.readyForRelease);
+
+      const rcrCH = healRelayConductSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
+      expect(rcrCH.changed).toBe(rcrSec.conductAfter.changed);
+      expect(rcrCH.repairedPolicyAndSchemaCount).toBe(rcrSec.conductAfter.repairedPolicyAndSchemaCount);
+      expect(rcrCH.reboundCatalogRefsCount).toBe(rcrSec.conductAfter.reboundCatalogRefsCount);
+      expect(rcrCH.capacityAndRoleFixesCount).toBe(rcrSec.conductAfter.capacityAndRoleFixesCount);
+      expect(rcrCH.metadataAndConcessionFixesCount).toBe(rcrSec.conductAfter.metadataAndConcessionFixesCount);
+      expect(rcrCH.totalActions).toBe(rcrSec.conductAfter.totalActions);
+      expect(rcrCH.afterReadiness.itemCount).toBe(rcrSec.conductAfter.itemCountAfter);
+      expect(rcrCH.afterReadiness.escortCaseCount).toBe(rcrSec.conductAfter.escortCaseCountAfter);
+      expect(rcrCH.afterReadiness.transitCaseCount).toBe(rcrSec.conductAfter.transitCaseCountAfter);
+      expect(rcrCH.afterReadiness.totalErrors).toBe(rcrSec.conductAfter.totalErrorsAfter);
+      expect(rcrCH.afterReadiness.totalWarnings).toBe(rcrSec.conductAfter.totalWarningsAfter);
+      expect(rcrCH.afterReadiness.autoFixableCount).toBe(rcrSec.conductAfter.autoFixableCountAfter);
+      expect(rcrCH.afterReadiness.readinessScore).toBe(rcrSec.conductAfter.readinessScoreAfter);
+      expect(rcrCH.afterReadiness.grade).toBe(rcrSec.conductAfter.gradeAfter);
+      expect(rcrCH.afterReadiness.readyForRelease).toBe(rcrSec.conductAfter.readyForReleaseAfter);
+      expect(healRelayConductSuite(rcrCH.doc, "proving_conduct", rcrCatalog).changed).toBe(rcrSec.conductAfter.secondRunChanged);
     }
   });
 });

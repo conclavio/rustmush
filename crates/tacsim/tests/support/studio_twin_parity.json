@@ -3961,5 +3961,67 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "relayConductSuiteReadinessAndHealer": {
+    "relayBefore": {
+      "suiteKind": "relay_service",
+      "itemCount": 2,
+      "baselineCongested": true,
+      "totalErrors": 6,
+      "totalWarnings": 5,
+      "autoFixableCount": 11,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "relayAfter": {
+      "changed": true,
+      "repairedPolicyAndSchemaCount": 9,
+      "reboundCatalogRefsCount": 1,
+      "capacityAndRoleFixesCount": 1,
+      "metadataAndConcessionFixesCount": 3,
+      "totalActions": 14,
+      "itemCountAfter": 1,
+      "burstUnitsAfter": 100,
+      "baselineUtilizationPctAfter": 100,
+      "baselineCongestedAfter": false,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "conductBefore": {
+      "suiteKind": "proving_conduct",
+      "itemCount": 0,
+      "escortCaseCount": 0,
+      "transitCaseCount": 0,
+      "totalErrors": 8,
+      "totalWarnings": 2,
+      "autoFixableCount": 10,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "conductAfter": {
+      "changed": true,
+      "repairedPolicyAndSchemaCount": 7,
+      "reboundCatalogRefsCount": 3,
+      "capacityAndRoleFixesCount": 1,
+      "metadataAndConcessionFixesCount": 3,
+      "totalActions": 14,
+      "itemCountAfter": 8,
+      "escortCaseCountAfter": 6,
+      "transitCaseCountAfter": 6,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }

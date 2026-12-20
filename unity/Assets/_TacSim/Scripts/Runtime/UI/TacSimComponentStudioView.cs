@@ -126,6 +126,7 @@ namespace TacSim.UI
         public int RelaySimPriorityPct { get; private set; } = 25;
         public StudioProvingConductReport LastProvingConductReport { get; private set; }
         public StudioProvingConductAuditReport LastProvingConductAudit { get; private set; }
+        public TacSimRelayConductModel.StudioRelayConductSuiteReadinessReport LastRelayConductReadiness { get; private set; }
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public TacSimMindEnvelopeModel.StudioMindSuiteReadinessReport LastMindSuiteReadiness { get; private set; }
@@ -1051,13 +1052,15 @@ namespace TacSim.UI
         private void RenderRelayService(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeRelayService(_doc);
-            var audit = TacSimRelayConductModel.AuditRelayServiceSla(_doc, _catalog);
+            var readiness = TacSimRelayConductModel.AnalyzeSuiteReadiness(_doc, "relay_service", _catalog);
+            var audit = readiness.RelayAudit;
             var throughput = TacSimRelayConductModel.EstimateRelayDailyThroughput(
                 _doc, RelaySimDailyMessages, RelaySimAvgBytes, RelaySimPriorityPct);
             LastRelayServiceReport = rep;
             LastRelayServiceAudit = audit;
+            LastRelayConductReadiness = readiness;
             LastRelayThroughput = throughput;
-            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}%)";
+            _headerText.text = $"Relay Service Tariff & Congestion Policy ({rep.GovernmentCount} govs · SLA {audit.SlaScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
             string queueState = throughput.Congested ? $"Congested (+{throughput.BacklogUnits}u)" : "Clear";
             _telemetryText.text =
                 $"Unit: {rep.BytesPerUnit} B  |  Burst: {rep.BurstUnits} u ({audit.BurstBytesCap} B)  |  Duty: {rep.WindowDutyCyclePct:0.##}%  |  Retail: {rep.RetailStandardCr:0.##} / {rep.RetailPriorityCr:0.##} cr\n" +
@@ -1103,10 +1106,12 @@ namespace TacSim.UI
         private void RenderProvingConduct(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimRelayConductModel.AnalyzeProvingConduct(_doc);
-            var audit = TacSimRelayConductModel.AuditProvingConduct(_doc, _catalog);
+            var readiness = TacSimRelayConductModel.AnalyzeSuiteReadiness(_doc, "proving_conduct", _catalog);
+            var audit = readiness.ConductAudit;
             LastProvingConductReport = rep;
             LastProvingConductAudit = audit;
-            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}%)";
+            LastRelayConductReadiness = readiness;
+            _headerText.text = $"Safe-Conduct Proving Matrix ({rep.Name} · Health {audit.ConductScore}% · Readiness {readiness.Grade} {readiness.ReadinessScore}%)";
             _telemetryText.text = $"Escort: {rep.EscortUnit}  |  Carrier: {rep.CarrierUnit}  |  Seeds: {rep.SeedCount} ({rep.MaximumS}s cap)  |  Lot: {audit.CargoLotMassKg:0.#}/{audit.CargoLimitMassKg:0.#} kg";
             _chartTitleText.text = "ROLE COVERAGE ACROSS PROVING CASES";
             float denom = Math.Max(1, rep.TotalCases);
@@ -1160,6 +1165,25 @@ namespace TacSim.UI
             var next = TacSimRelayConductModel.RepairProvingConduct(_doc, _catalog, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Repaired {fixedCount} safe-conduct matrix / cargo field(s).");
             return fixedCount;
+        }
+
+        public TacSimRelayConductModel.StudioRelayConductSuiteHealResult TriggerHealRelayConductSuite()
+        {
+            if (_doc == null) return null;
+            string mode = _shape == ComponentDocShape.RelayService
+                ? "relay_service"
+                : _shape == ComponentDocShape.ProvingConduct
+                    ? "proving_conduct"
+                    : string.Empty;
+            if (string.IsNullOrEmpty(mode)) return null;
+            var res = TacSimRelayConductModel.HealSuite(_doc, mode, _catalog);
+            if (res.Changed)
+            {
+                _onCommitDoc?.Invoke(
+                    res.Doc,
+                    $"Healed {mode} suite ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+            }
+            return res;
         }
 
         public void TriggerAddRelayGovernment(string port, string government, string institution)
