@@ -9932,6 +9932,65 @@ namespace TacSim.Tests
                 var gwReb2 = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(gwReb1.Doc, gwCat, gwCap);
                 Assert.AreEqual(gwSec.Bool("expectedRebalance2Changed", true), gwReb2.Changed);
             }
+
+            // Visual Frontier Raider Encounter Pack Creation Wizard (engine #127)
+            {
+                var rewSec = fx["frontierRaiderEncounterWizard"];
+                var rewCases = rewSec["cases"].AsArray();
+                for (int rewIdx = 0; rewIdx < rewCases.Count; rewIdx++)
+                {
+                    var rewCase = rewCases[rewIdx];
+                    var rewOpts = rewCase["opts"];
+                    var rewExp = rewCase["expected"];
+                    var rewDraft = TacSimContentWizardModel.BuildNewEncounterDraft(
+                        rewOpts.Str("slug", ""),
+                        rewOpts.Str("label", ""),
+                        rewOpts.Str("archetype", "frontier_skirmish"),
+                        rewOpts.Str("sitePortId", null),
+                        rewOpts.Str("carrierUnit", null),
+                        rewOpts.Str("primaryHullUnit", null),
+                        rewOpts.Str("heavyHullUnit", null));
+                    var rewPrev = TacSimContentWizardModel.PreviewDraftQuality(rewDraft, null);
+                    var rewParsed = TacSimEncounterStudioModel.AnalyzeRaiders(rewDraft.Primary.Doc);
+                    var rewAudit = TacSimEncounterStudioModel.AuditRaiders(rewDraft.Primary.Doc, null);
+                    var rewCurve = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(rewDraft.Primary.Doc, null);
+                    var rewReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(rewDraft.Primary.Doc, "raiders_table", null);
+
+                    int rewTotalHulls = 0;
+                    bool rewAllRamps = true;
+                    for (int p = 0; p < rewParsed.Parties.Count; p++)
+                    {
+                        rewTotalHulls += rewParsed.Parties[p].UnitCount;
+                        if (!rewParsed.Parties[p].RampValid) rewAllRamps = false;
+                    }
+
+                    Assert.AreEqual(rewExp.Str("id", ""), rewDraft.Primary.Id);
+                    Assert.AreEqual(rewExp.Str("repoPath", ""), rewDraft.Primary.RepoPath);
+                    Assert.AreEqual(rewExp.Str("summary", ""), rewDraft.Summary);
+                    Assert.AreEqual(rewExp.Bool("previewReadyToStage", false), rewPrev.ReadyToStage);
+                    Assert.AreEqual(rewExp.Int("previewOverallScore", -1), rewPrev.Rollup.OverallScore);
+                    Assert.AreEqual(rewExp.Str("previewOverallGrade", ""), rewPrev.Rollup.OverallGrade);
+                    Assert.AreEqual(rewExp.Str("previewSummary", ""), rewPrev.Summary);
+                    Assert.AreEqual(rewExp.Int("schema", -1), rewParsed.Schema);
+                    Assert.AreEqual(rewExp.Int("partyCount", -1), rewParsed.Parties.Count);
+                    Assert.AreEqual(rewExp.Int("totalHulls", -1), rewTotalHulls);
+                    Assert.AreEqual(rewExp.Bool("allRampsValid", false), rewAllRamps);
+                    Assert.AreEqual(rewExp.Int("auditScore", -1), rewAudit.EncounterScore);
+                    Assert.AreEqual(rewExp.Int("auditErrorCount", -1), rewAudit.ErrorCount);
+                    Assert.AreEqual(rewExp.Int("auditWarningCount", -1), rewAudit.WarningCount);
+                    Assert.AreEqual(rewExp.Int("waveCount", -1), rewCurve.WaveCount);
+                    Assert.AreEqual(rewExp.Int("minBudgetScore", -1), rewCurve.MinBudgetScore);
+                    Assert.AreEqual(rewExp.Int("maxBudgetScore", -1), rewCurve.MaxBudgetScore);
+                    Assert.AreEqual(rewExp.Double("maxStepRatio", -1.0), rewCurve.MaxStepRatio, 0.001);
+                    Assert.AreEqual(rewExp.Int("campaignCurveScore", -1), rewCurve.CampaignCurveScore);
+                    Assert.AreEqual(rewExp.Str("curveGrade", ""), rewCurve.CurveGrade);
+                    Assert.AreEqual(rewExp.Int("readinessScore", -1), rewReady.ReadinessScore);
+                    Assert.AreEqual(rewExp.Str("readinessGrade", ""), rewReady.Grade);
+                    Assert.AreEqual(rewExp.Bool("readyForRelease", false), rewReady.ReadyForRelease);
+                    Assert.AreEqual(rewExp.Int("totalErrors", -1), rewReady.TotalErrors);
+                    Assert.AreEqual(rewExp.Int("totalWarnings", -1), rewReady.TotalWarnings);
+                }
+            }
         }
     }
 }

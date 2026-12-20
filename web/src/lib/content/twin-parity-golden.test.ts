@@ -262,11 +262,13 @@ import {
 import {
   buildNewArenaDraft,
   buildNewCorridorDraft,
+  buildNewEncounterDraft,
   buildNewQuestPackDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
   type ArenaArchetype,
   type CorridorArchetype,
+  type EncounterArchetype,
   type QuestPackArchetype,
 } from "./studio-wizards";
 import { resolveInworldEditContext } from "./inworld-shortcuts";
@@ -10676,6 +10678,58 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         afterReport: gwReb1.afterReport,
       }).toEqual(gwSec.expectedRebalance1);
       expect(gwReb2.changed).toBe(gwSec.expectedRebalance2Changed);
+    }
+
+    // Visual Frontier Raider Encounter Pack Creation Wizard (engine #127)
+    {
+      const ewSec = FIXTURE.frontierRaiderEncounterWizard;
+      for (const tc of ewSec.cases as Array<{
+        name: string;
+        opts: {
+          slug: string;
+          label: string;
+          archetype: EncounterArchetype;
+          sitePortId?: string;
+          carrierUnit?: string;
+          primaryHullUnit?: string;
+          heavyHullUnit?: string;
+        };
+        expected: Record<string, unknown>;
+      }>) {
+        const draft = buildNewEncounterDraft(tc.opts);
+        const preview = previewWizardDraftQuality(draft, null);
+        const parsed = analyzeRaidersDoc(draft.primary.doc);
+        const audit = auditRaidersEncounter(draft.primary.doc, null);
+        const curve = analyzeRaiderCampaignCurve(draft.primary.doc, null);
+        const readiness = analyzeEncounterSuiteReadiness(draft.primary.doc, "raiders_table", null);
+        expect({
+          id: draft.primary.id,
+          repoPath: draft.primary.repoPath,
+          summary: draft.summary,
+          previewReadyToStage: preview.readyToStage,
+          previewOverallScore: preview.rollup.overallScore,
+          previewOverallGrade: preview.rollup.overallGrade,
+          previewSummary: preview.summary,
+          schema: parsed.schema,
+          partyCount: parsed.parties.length,
+          totalHulls: parsed.parties.reduce((acc, p) => acc + p.units.length, 0),
+          allRampsValid: parsed.parties.every((p) => p.rampValid),
+          auditScore: audit.encounterScore,
+          auditErrorCount: audit.errorCount,
+          auditWarningCount: audit.warningCount,
+          waveCount: curve.waveCount,
+          minBudgetScore: curve.minBudgetScore,
+          maxBudgetScore: curve.maxBudgetScore,
+          maxStepRatio: curve.maxStepRatio,
+          campaignCurveScore: curve.campaignCurveScore,
+          curveGrade: curve.curveGrade,
+          readinessScore: readiness.readinessScore,
+          readinessGrade: readiness.grade,
+          readyForRelease: readiness.readyForRelease,
+          totalErrors: readiness.totalErrors,
+          totalWarnings: readiness.totalWarnings,
+        }).toEqual(tc.expected);
+      }
     }
   });
 });

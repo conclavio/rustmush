@@ -7,6 +7,7 @@
     buildNewArenaDraft,
     buildNewComponentDraft,
     buildNewCorridorDraft,
+    buildNewEncounterDraft,
     buildNewLookDraft,
     buildNewQuestPackDraft,
     buildNewStationDraft,
@@ -16,6 +17,7 @@
     type ArenaArchetype,
     type ComponentArchetype,
     type CorridorArchetype,
+    type EncounterArchetype,
     type QuestPackArchetype,
     type StationArchetype,
     type UnitArchetype,
@@ -40,7 +42,8 @@
     | "storefront"
     | "corridor"
     | "quest"
-    | "arena";
+    | "arena"
+    | "encounter";
 
   interface GoodDraftRow {
     id: number;
@@ -113,6 +116,13 @@
   let arenaArchetype = $state<ArenaArchetype>("crossroads_skirmish");
   let arenaUnitId = $state<string>("tacsim.unit.line_tank");
   let arenaHoldSeconds = $state<number>(120);
+
+  // Frontier Raider Encounter fields
+  let encounterArchetype = $state<EncounterArchetype>("frontier_skirmish");
+  let encounterSitePortId = $state<string>("ahuna_port");
+  let encounterCarrierUnit = $state<string>("tacsim.unit.dray");
+  let encounterPrimaryHullUnit = $state<string>("tacsim.unit.line_tank");
+  let encounterHeavyHullUnit = $state<string>("tacsim.unit.heavy_mk1");
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -233,7 +243,9 @@
                   ? "freeport_dispatch"
                   : domain === "arena"
                     ? "dust_basin"
-                    : "custom_component",
+                    : domain === "encounter"
+                      ? "belt_raiders"
+                      : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -307,6 +319,15 @@
           id: `tacsim.pack.${clean}`,
           repoPath: `arenas/${clean}.json`,
           exists: isExisting(`tacsim.pack.${clean}`, `arenas/${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "encounter") {
+      return [
+        {
+          id: `tacsim.field.${clean}`,
+          repoPath: `field/${clean}.json`,
+          exists: isExisting(`tacsim.field.${clean}`, `field/${clean}.json`),
         },
       ];
     }
@@ -396,6 +417,16 @@
           archetype: arenaArchetype,
           unitId: arenaUnitId,
           holdSeconds: arenaHoldSeconds,
+        });
+      } else if (domain === "encounter") {
+        result = buildNewEncounterDraft({
+          slug,
+          label: title,
+          archetype: encounterArchetype,
+          sitePortId: encounterSitePortId,
+          carrierUnit: encounterCarrierUnit,
+          primaryHullUnit: encounterPrimaryHullUnit,
+          heavyHullUnit: encounterHeavyHullUnit,
         });
       } else {
         result = buildNewComponentDraft({
@@ -522,6 +553,22 @@
       arenaArchetype = "crossroads_skirmish";
       arenaUnitId = "tacsim.unit.line_tank";
       arenaHoldSeconds = 120;
+    } else if (next === "encounter") {
+      slug = "belt_raiders";
+      title = "Belt Raiders";
+      encounterArchetype = "frontier_skirmish";
+      encounterSitePortId = portChoices[0]?.id ?? "ahuna_port";
+      const firstShip = unitChoices.find((u) => u.is_ship);
+      encounterCarrierUnit = firstShip?.unit_id ?? unitChoices[0]?.unit_id ?? "tacsim.unit.dray";
+      const firstGround = unitChoices.find((u) => !u.is_ship);
+      encounterPrimaryHullUnit =
+        firstGround?.unit_id ?? unitChoices[0]?.unit_id ?? "tacsim.unit.line_tank";
+      const firstHeavy = unitChoices.find(
+        (u) => !u.is_ship && (u.unit_id.includes("heavy") || u.total_armor >= 1200),
+      );
+      encounterHeavyHullUnit =
+        firstHeavy?.unit_id ??
+        (unitChoices.length > 0 ? encounterPrimaryHullUnit : "tacsim.unit.heavy_mk1");
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -619,6 +666,18 @@
           holdSeconds: arenaHoldSeconds,
         }),
       );
+    } else if (domain === "encounter") {
+      onGenerate(
+        buildNewEncounterDraft({
+          slug,
+          label: title,
+          archetype: encounterArchetype,
+          sitePortId: encounterSitePortId,
+          carrierUnit: encounterCarrierUnit,
+          primaryHullUnit: encounterPrimaryHullUnit,
+          heavyHullUnit: encounterHeavyHullUnit,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -701,6 +760,14 @@
       onclick={() => switchDomain("arena")}
     >
       New Tactical Arena
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "encounter"}
+      onclick={() => switchDomain("encounter")}
+    >
+      New Raider Encounters
     </button>
   </div>
 
@@ -1027,6 +1094,41 @@
         <span>Hold Objective Duration (s)</span>
         <input type="number" min="10" max="3600" step="10" bind:value={arenaHoldSeconds} />
       </label>
+    {:else if domain === "encounter"}
+      <label class="field-label">
+        <span>Encounter Archetype</span>
+        <select bind:value={encounterArchetype}>
+          <option value="frontier_skirmish">Frontier Skirmish (2 waves, 5 hulls)</option>
+          <option value="convoy_interdiction">Convoy Interdiction (3 waves, 9 hulls)</option>
+          <option value="heavy_raider_gauntlet">Heavy Raider Gauntlet (3 waves, 13 hulls)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Target Frontier Port ID</span>
+        <input type="text" list="wiz-encounter-ports" bind:value={encounterSitePortId} />
+      </label>
+      <datalist id="wiz-encounter-ports">
+        {#each portChoices as p (p.id)}
+          <option value={p.id}>{p.location || p.venue}</option>
+        {/each}
+      </datalist>
+      <label class="field-label">
+        <span>Carrier Hull Unit ID</span>
+        <input type="text" list="wiz-encounter-units" bind:value={encounterCarrierUnit} />
+      </label>
+      <label class="field-label">
+        <span>Primary Raider Hull Unit ID</span>
+        <input type="text" list="wiz-encounter-units" bind:value={encounterPrimaryHullUnit} />
+      </label>
+      <label class="field-label">
+        <span>Heavy Raider Hull Unit ID</span>
+        <input type="text" list="wiz-encounter-units" bind:value={encounterHeavyHullUnit} />
+      </label>
+      <datalist id="wiz-encounter-units">
+        {#each unitChoices as u (u.unit_id)}
+          <option value={u.unit_id}>{u.label}</option>
+        {/each}
+      </datalist>
     {:else}
       <label class="field-label">
         <span>Component Kind</span>
