@@ -2005,5 +2005,54 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void ContentStudioModal_BatchRebalanceBundle_PreviewsGuardrailsAndAppliesMultiPackPass()
+        {
+            var go = new GameObject("StudioBatchBundleHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                modal.Workspace.StageEdit("tacsim.unit.line_tank", "units/line_tank.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.unit.line_tank"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.unit.line_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Line Tank"", ""class"": ""armour"",
+                                ""sections"": [{ ""id"": ""hull"", ""internals"": 200, ""facets"": [{ ""id"": ""front"", ""armor"": 400 }] }]
+                            }
+                        }
+                    }
+                }"));
+                modal.Workspace.StageEdit("tacsim.weapon.cannon_105", "weapons/cannon_105.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.weapon.cannon_105"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.weapon.cannon_105"": {
+                            ""kind"": ""weapon"",
+                            ""def"": { ""label"": ""105mm Cannon"", ""cycle_ms"": 15000, ""heat_per_shot"": 20 }
+                        }
+                    }
+                }"));
+
+                var preview = modal.PreviewBatchRebalanceBundle("durable_brawler_pass");
+                Assert.IsNotNull(preview);
+                Assert.AreSame(preview, modal.LastBatchBundlePreview);
+                Assert.AreEqual("safe", preview.SafetyGrade);
+                Assert.AreEqual(2, preview.AffectedFiles.Count);
+                Assert.AreEqual(4, preview.TotalFieldsChanged);
+
+                int applied = modal.ApplyBatchRebalanceBundle("durable_brawler_pass", "", out var appliedPreview);
+                Assert.AreEqual(2, applied);
+                Assert.AreEqual("safe", appliedPreview.SafetyGrade);
+                Assert.AreEqual(480L, modal.Workspace.Get("tacsim.unit.line_tank").CurrentDoc["entries"]["tacsim.unit.line_tank"]["def"]["sections"].AsArray()[0]["facets"].AsArray()[0].Long("armor", -1));
+                Assert.AreEqual(16500L, modal.Workspace.Get("tacsim.weapon.cannon_105").CurrentDoc["entries"]["tacsim.weapon.cannon_105"]["def"].Long("cycle_ms", -1));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }

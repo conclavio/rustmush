@@ -38,10 +38,13 @@
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
   import {
+    BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
+    type BatchBundlePresetId,
     type BatchMacroKind,
     formatBatchPreviewSummary,
+    previewBatchBundle,
     previewBatchMacro,
   } from "$lib/content/batch-rebalance";
   import type { PackSummary } from "$lib/content/store";
@@ -97,6 +100,7 @@
   let batchMacroKind = $state<BatchMacroKind>("scale_goods_prices");
   let batchDeltaPct = $state<number>(10);
   let batchFilterText = $state<string>("");
+  let selectedBundleId = $state<BatchBundlePresetId | null>(null);
 
   const activeMacroOption = $derived(
     BATCH_MACRO_OPTIONS.find((o) => o.kind === batchMacroKind) ?? BATCH_MACRO_OPTIONS[0]!,
@@ -110,6 +114,20 @@
         })
       : null,
   );
+  const bundlePreview = $derived(
+    showBatchTools && selectedBundleId
+      ? previewBatchBundle(stagedFiles, selectedBundleId, batchFilterText)
+      : null,
+  );
+
+  function applyBatchBundle(): void {
+    if (!bundlePreview || bundlePreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
+    onApplyBatchEdits(
+      bundlePreview.affectedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
+      bundlePreview.summary,
+    );
+    localNotice = `Applied balance bundle: ${bundlePreview.summary}`;
+  }
 
   function applyBatchPreview(): void {
     if (!batchPreview || batchPreview.affectedFiles.length === 0 || !onApplyBatchEdits) return;
@@ -677,6 +695,48 @@
               {#each batchPreview.affectedFiles as af (af.id)}
                 <li class="sem-row changed">
                   <strong>{af.repoPath}</strong> ({af.changesCount} change{af.changesCount === 1 ? "" : "s"}): {af.sampleChanges.slice(0, 3).join("; ")}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+      <div class="batch-presets" data-testid="batch-bundle-presets">
+        <span class="batch-desc">Coordinated Multi-Macro Bundles:</span>
+        <div class="stage-filter-pills">
+          {#each BATCH_BUNDLE_PRESETS as bp (bp.id)}
+            <button
+              type="button"
+              class="mini-auto-btn"
+              class:active-pill={selectedBundleId === bp.id}
+              title={bp.description}
+              onclick={() => (selectedBundleId = selectedBundleId === bp.id ? null : bp.id)}
+            >
+              {bp.label}
+            </button>
+          {/each}
+        </div>
+      </div>
+      {#if bundlePreview}
+        <div class="batch-preview" data-testid="batch-bundle-preview">
+          <div class="batch-controls">
+            <div class="batch-summary">
+              {bundlePreview.summary}
+            </div>
+            <button
+              type="button"
+              class="primary-btn"
+              disabled={bundlePreview.affectedFiles.length === 0}
+              onclick={applyBatchBundle}
+            >
+              Apply Bundle to Workspace
+            </button>
+          </div>
+          {#if bundlePreview.guardrails.length > 0}
+            <ul class="semantic-list">
+              {#each bundlePreview.guardrails as g (g.code)}
+                <li class="sem-row changed">
+                  <strong>{g.code}:</strong> {g.message}
                 </li>
               {/each}
             </ul>

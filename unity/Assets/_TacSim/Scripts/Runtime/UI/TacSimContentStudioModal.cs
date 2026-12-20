@@ -1080,6 +1080,32 @@ namespace TacSim.UI
             return count;
         }
 
+        public StudioBatchBundlePreview LastBatchBundlePreview { get; private set; }
+
+        public StudioBatchBundlePreview PreviewBatchRebalanceBundle(string bundleId, string filterText = "")
+        {
+            LastBatchBundlePreview = TacSimBatchRebalanceModel.PreviewBatchBundle(Workspace.GetAllFiles(), bundleId, filterText);
+            return LastBatchBundlePreview;
+        }
+
+        public int ApplyBatchRebalanceBundle(string bundleId, string filterText, out StudioBatchBundlePreview preview)
+        {
+            int count = TacSimBatchRebalanceModel.ApplyBatchBundleToWorkspace(Workspace, bundleId, filterText, out preview);
+            LastBatchBundlePreview = preview;
+            if (count > 0 && !string.IsNullOrEmpty(SelectedDocumentId))
+            {
+                var updated = Workspace.Get(SelectedDocumentId);
+                if (updated != null && updated.CurrentDoc != null)
+                    ActiveDocument = updated.CurrentDoc.Clone();
+            }
+            if (count > 0)
+            {
+                StatusMessage = preview != null ? "Balance bundle staged: " + preview.Summary : $"Balance bundle staged across {count} file(s).";
+                RefreshAllViews();
+            }
+            return count;
+        }
+
         public int ApplyBatchRebalanceMacro(StudioBatchMacroSpec spec, out StudioBatchMacroPreview preview)
         {
             int count = TacSimBatchRebalanceModel.ApplyBatchToWorkspace(Workspace, spec, out preview);

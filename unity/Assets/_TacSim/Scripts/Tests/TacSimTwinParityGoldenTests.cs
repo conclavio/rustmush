@@ -2474,6 +2474,129 @@ namespace TacSim.Tests
                 Assert.AreEqual(expOaCln.Long("totalModelBytesWasted", -1), oaClean.TotalModelBytesWasted);
                 Assert.AreEqual(expOaCln.Int("cleanlinessScore", -1), oaClean.CleanlinessScore);
             }
+
+            // Multi-Macro Rebalance Bundle Presets & Guardrail Validator (engine #52)
+            {
+                var bbSec = fx["batchRebalanceBundlePresets"];
+                var bbWs = new ContentWorkspaceChangeSet();
+                bbWs.StageEdit("market.goods", "market/goods.json", null, JsonNode.Parse(@"{
+                    ""goods"": [
+                        { ""id"": ""iron_ore"", ""label"": ""Iron Ore"", ""class"": ""raw"", ""stowage"": ""stow.bulk"", ""reference_major"": 100 },
+                        { ""id"": ""alloys"", ""label"": ""Alloys"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""reference_major"": 400 }
+                    ]
+                }"));
+                bbWs.StageEdit("tacsim.lane.ceres_phobos", "lane/ceres_phobos.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.ceres_phobos"", ""version"": 1 },
+                    ""entries"": {
+                        ""ceres_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Ceres Freeport"",
+                                ""orgs"": [{ ""id"": ""org.ceres"", ""name"": ""Ceres Port"", ""faction"": ""ceres"", ""capital_major"": 50000 }],
+                                ""vendors"": [{
+                                    ""org"": ""org.ceres"",
+                                    ""asks"": [{ ""good"": ""iron_ore"", ""price_major"": 100 }],
+                                    ""bids"": [{ ""good"": ""alloys"", ""price_major"": 360 }],
+                                    ""mill"": [{ ""ore"": ""iron_ore"", ""into"": ""alloys"", ""per_ic_day_t"": 100, ""batch_t"": 20 }]
+                                }]
+                            }
+                        }
+                    }
+                }"));
+                bbWs.StageEdit("tacsim.crew.passengers", "crew/passengers.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.crew.passengers"", ""version"": 1 },
+                    ""entries"": {
+                        ""p1"": {
+                            ""kind"": ""passenger"",
+                            ""def"": { ""npc"": ""npc.a"", ""origin"": ""ceres"", ""destination"": ""mars"", ""opening_fare_minor"": 1000, ""max_fare_minor"": 2000, ""funding_minor"": 3000 }
+                        }
+                    }
+                }"));
+
+                var bbEconFull = TacSimBatchRebalanceModel.PreviewBatchBundle(bbWs.GetAllFiles(), "economic_boom_pass");
+                var expEF = bbSec["economicBoomFull"];
+                Assert.AreEqual(expEF.Int("affectedFileCount", -1), bbEconFull.AffectedFiles.Count);
+                Assert.AreEqual(expEF.Int("totalFieldsChanged", -1), bbEconFull.TotalFieldsChanged);
+                Assert.AreEqual(expEF.Int("activeStepCount", -1), bbEconFull.ActiveStepCount);
+                Assert.AreEqual(expEF.Int("maxFileChanges", -1), bbEconFull.MaxFileChanges);
+                Assert.AreEqual(expEF["guardrailCodes"].AsArray().Count, bbEconFull.Guardrails.Count);
+                Assert.AreEqual(expEF.Str("safetyGrade", ""), bbEconFull.SafetyGrade);
+                var afGoods = bbEconFull.AffectedFiles.Find(a => a.Id == "market.goods");
+                var afLane = bbEconFull.AffectedFiles.Find(a => a.Id == "tacsim.lane.ceres_phobos");
+                var afPass = bbEconFull.AffectedFiles.Find(a => a.Id == "tacsim.crew.passengers");
+                Assert.IsNotNull(afGoods);
+                Assert.IsNotNull(afLane);
+                Assert.IsNotNull(afPass);
+                Assert.AreEqual(expEF.Long("ironOreAfter", -1), afGoods.NextDoc["goods"].AsArray()[0].Long("reference_major", -1));
+                Assert.AreEqual(expEF.Long("alloysAfter", -1), afGoods.NextDoc["goods"].AsArray()[1].Long("reference_major", -1));
+                Assert.AreEqual(expEF.Long("orgCapitalAfter", -1), afLane.NextDoc["entries"]["ceres_port"]["def"]["orgs"].AsArray()[0].Long("capital_major", -1));
+                Assert.AreEqual(expEF.Long("openingFareAfter", -1), afPass.NextDoc["entries"]["p1"]["def"].Long("opening_fare_minor", -1));
+
+                var bbPartialWs = new ContentWorkspaceChangeSet();
+                bbPartialWs.StageEdit("market.goods", "market/goods.json", null, JsonNode.Parse(@"{
+                    ""goods"": [
+                        { ""id"": ""iron_ore"", ""label"": ""Iron Ore"", ""class"": ""raw"", ""stowage"": ""stow.bulk"", ""reference_major"": 100 },
+                        { ""id"": ""alloys"", ""label"": ""Alloys"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""reference_major"": 400 }
+                    ]
+                }"));
+                var bbEconPart = TacSimBatchRebalanceModel.PreviewBatchBundle(bbPartialWs.GetAllFiles(), "economic_boom_pass");
+                var expEP = bbSec["economicBoomGoodsOnly"];
+                Assert.AreEqual(expEP.Int("affectedFileCount", -1), bbEconPart.AffectedFiles.Count);
+                Assert.AreEqual(expEP.Int("totalFieldsChanged", -1), bbEconPart.TotalFieldsChanged);
+                Assert.AreEqual(expEP.Int("activeStepCount", -1), bbEconPart.ActiveStepCount);
+                Assert.AreEqual(expEP.Int("maxFileChanges", -1), bbEconPart.MaxFileChanges);
+                var expEpCodes = expEP["guardrailCodes"].AsArray();
+                Assert.AreEqual(expEpCodes.Count, bbEconPart.Guardrails.Count);
+                for (int gi = 0; gi < expEpCodes.Count; gi++)
+                    Assert.AreEqual(expEpCodes[gi].AsString(""), bbEconPart.Guardrails[gi].Code);
+                Assert.AreEqual(expEP.Str("safetyGrade", ""), bbEconPart.SafetyGrade);
+
+                var bbCombatWs = new ContentWorkspaceChangeSet();
+                bbCombatWs.StageEdit("tacsim.unit.line_tank", "units/line_tank.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.unit.line_tank"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.unit.line_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Line Tank"", ""class"": ""armour"",
+                                ""sections"": [{ ""id"": ""hull"", ""internals"": 200, ""facets"": [{ ""id"": ""front"", ""armor"": 400 }, { ""id"": ""left"", ""armor"": 200 }] }]
+                            }
+                        }
+                    }
+                }"));
+                bbCombatWs.StageEdit("tacsim.weapon.cannon_105", "weapons/cannon_105.json", null, JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.weapon.cannon_105"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.weapon.cannon_105"": {
+                            ""kind"": ""weapon"",
+                            ""def"": { ""label"": ""105mm Cannon"", ""cycle_ms"": 15000, ""heat_per_shot"": 20 }
+                        }
+                    }
+                }"));
+                var bbBrawler = TacSimBatchRebalanceModel.PreviewBatchBundle(bbCombatWs.GetAllFiles(), "durable_brawler_pass");
+                var expDB = bbSec["durableBrawlerFull"];
+                Assert.AreEqual(expDB.Int("affectedFileCount", -1), bbBrawler.AffectedFiles.Count);
+                Assert.AreEqual(expDB.Int("totalFieldsChanged", -1), bbBrawler.TotalFieldsChanged);
+                Assert.AreEqual(expDB.Int("activeStepCount", -1), bbBrawler.ActiveStepCount);
+                Assert.AreEqual(expDB.Int("maxFileChanges", -1), bbBrawler.MaxFileChanges);
+                Assert.AreEqual(expDB["guardrailCodes"].AsArray().Count, bbBrawler.Guardrails.Count);
+                Assert.AreEqual(expDB.Str("safetyGrade", ""), bbBrawler.SafetyGrade);
+                var afUnit = bbBrawler.AffectedFiles.Find(a => a.Id == "tacsim.unit.line_tank");
+                var afWeap = bbBrawler.AffectedFiles.Find(a => a.Id == "tacsim.weapon.cannon_105");
+                Assert.IsNotNull(afUnit);
+                Assert.IsNotNull(afWeap);
+                Assert.AreEqual(expDB.Long("frontArmorAfter", -1), afUnit.NextDoc["entries"]["tacsim.unit.line_tank"]["def"]["sections"].AsArray()[0]["facets"].AsArray()[0].Long("armor", -1));
+                Assert.AreEqual(expDB.Long("cycleMsAfter", -1), afWeap.NextDoc["entries"]["tacsim.weapon.cannon_105"]["def"].Long("cycle_ms", -1));
+                Assert.AreEqual(expDB.Long("heatAfter", -1), afWeap.NextDoc["entries"]["tacsim.weapon.cannon_105"]["def"].Long("heat_per_shot", -1));
+
+                var bbEmpty = TacSimBatchRebalanceModel.PreviewBatchBundle(new List<StagedContentFile>(), "high_lethality_pass");
+                var expEmp = bbSec["emptyWorkspace"];
+                Assert.AreEqual(expEmp.Int("affectedFileCount", -1), bbEmpty.AffectedFiles.Count);
+                Assert.AreEqual(expEmp.Int("totalFieldsChanged", -1), bbEmpty.TotalFieldsChanged);
+                Assert.AreEqual(expEmp.Int("activeStepCount", -1), bbEmpty.ActiveStepCount);
+                Assert.AreEqual(expEmp["guardrailCodes"].AsArray()[0].AsString(""), bbEmpty.Guardrails[0].Code);
+                Assert.AreEqual(expEmp.Str("safetyGrade", ""), bbEmpty.SafetyGrade);
+            }
         }
     }
 }

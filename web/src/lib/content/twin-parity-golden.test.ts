@@ -26,7 +26,7 @@ import {
   type ComputeCorePresetId,
   type PowerPlantPresetId,
 } from "./ballistics-power-studio";
-import { previewBatchMacro } from "./batch-rebalance";
+import { previewBatchBundle, previewBatchMacro } from "./batch-rebalance";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
 import { resolveEngineHitDamage, simulateUnitDuel, sweepDuelAcrossRanges } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
@@ -2993,5 +2993,147 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(oaClean.warningCount).toBe(oaSec.cleanScenario.warningCount);
     expect(oaClean.totalModelBytesWasted).toBe(oaSec.cleanScenario.totalModelBytesWasted);
     expect(oaClean.cleanlinessScore).toBe(oaSec.cleanScenario.cleanlinessScore);
+
+    // Multi-Macro Rebalance Bundle Presets & Guardrail Validator (engine #52)
+    const bbSec = FIXTURE.batchRebalanceBundlePresets;
+    const bbGoodsFile = {
+      id: "market.goods",
+      repoPath: "market/goods.json",
+      currentDoc: {
+        goods: [
+          { id: "iron_ore", label: "Iron Ore", class: "raw", stowage: "stow.bulk", reference_major: 100 },
+          { id: "alloys", label: "Alloys", class: "trade", stowage: "stow.bulk", reference_major: 400 },
+        ],
+      } as JsonValue,
+    };
+    const bbLaneFile = {
+      id: "tacsim.lane.ceres_phobos",
+      repoPath: "lane/ceres_phobos.json",
+      currentDoc: {
+        manifest: { id: "tacsim.lane.ceres_phobos", version: 1 },
+        entries: {
+          ceres_port: {
+            kind: "port",
+            def: {
+              venue: "Ceres Freeport",
+              orgs: [{ id: "org.ceres", name: "Ceres Port", faction: "ceres", capital_major: 50000 }],
+              vendors: [
+                {
+                  org: "org.ceres",
+                  asks: [{ good: "iron_ore", price_major: 100 }],
+                  bids: [{ good: "alloys", price_major: 360 }],
+                  mill: [{ ore: "iron_ore", into: "alloys", per_ic_day_t: 100, batch_t: 20 }],
+                },
+              ],
+            },
+          },
+        },
+      } as JsonValue,
+    };
+    const bbPassFile = {
+      id: "tacsim.crew.passengers",
+      repoPath: "crew/passengers.json",
+      currentDoc: {
+        manifest: { id: "tacsim.crew.passengers", version: 1 },
+        entries: {
+          p1: {
+            kind: "passenger",
+            def: {
+              npc: "npc.a",
+              origin: "ceres",
+              destination: "mars",
+              opening_fare_minor: 1000,
+              max_fare_minor: 2000,
+              funding_minor: 3000,
+            },
+          },
+        },
+      } as JsonValue,
+    };
+
+    const econFull = previewBatchBundle([bbGoodsFile, bbLaneFile, bbPassFile], "economic_boom_pass");
+    expect(econFull.affectedFiles).toHaveLength(bbSec.economicBoomFull.affectedFileCount);
+    expect(econFull.totalFieldsChanged).toBe(bbSec.economicBoomFull.totalFieldsChanged);
+    expect(econFull.activeStepCount).toBe(bbSec.economicBoomFull.activeStepCount);
+    expect(econFull.maxFileChanges).toBe(bbSec.economicBoomFull.maxFileChanges);
+    expect(econFull.guardrails.map((g) => g.code)).toEqual(bbSec.economicBoomFull.guardrailCodes);
+    expect(econFull.safetyGrade).toBe(bbSec.economicBoomFull.safetyGrade);
+    const outGoods = (econFull.affectedFiles[0]!.nextDoc as { goods: Array<{ reference_major: number }> }).goods;
+    expect(outGoods[0]!.reference_major).toBe(bbSec.economicBoomFull.ironOreAfter);
+    expect(outGoods[1]!.reference_major).toBe(bbSec.economicBoomFull.alloysAfter);
+    const outLane = econFull.affectedFiles[1]!.nextDoc as {
+      entries: { ceres_port: { def: { orgs: Array<{ capital_major: number }> } } };
+    };
+    expect(outLane.entries.ceres_port.def.orgs[0]!.capital_major).toBe(bbSec.economicBoomFull.orgCapitalAfter);
+    const outPass = econFull.affectedFiles[2]!.nextDoc as {
+      entries: { p1: { def: { opening_fare_minor: number } } };
+    };
+    expect(outPass.entries.p1.def.opening_fare_minor).toBe(bbSec.economicBoomFull.openingFareAfter);
+
+    const econPart = previewBatchBundle([bbGoodsFile], "economic_boom_pass");
+    expect(econPart.affectedFiles).toHaveLength(bbSec.economicBoomGoodsOnly.affectedFileCount);
+    expect(econPart.totalFieldsChanged).toBe(bbSec.economicBoomGoodsOnly.totalFieldsChanged);
+    expect(econPart.activeStepCount).toBe(bbSec.economicBoomGoodsOnly.activeStepCount);
+    expect(econPart.maxFileChanges).toBe(bbSec.economicBoomGoodsOnly.maxFileChanges);
+    expect(econPart.guardrails.map((g) => g.code)).toEqual(bbSec.economicBoomGoodsOnly.guardrailCodes);
+    expect(econPart.safetyGrade).toBe(bbSec.economicBoomGoodsOnly.safetyGrade);
+
+    const bbUnitFile = {
+      id: "tacsim.unit.line_tank",
+      repoPath: "units/line_tank.json",
+      currentDoc: {
+        manifest: { id: "tacsim.unit.line_tank", version: 1 },
+        entries: {
+          "tacsim.unit.line_tank": {
+            kind: "unit",
+            def: {
+              label: "Line Tank",
+              class: "armour",
+              sections: [
+                { id: "hull", internals: 200, facets: [{ id: "front", armor: 400 }, { id: "left", armor: 200 }] },
+              ],
+            },
+          },
+        },
+      } as JsonValue,
+    };
+    const bbWeapFile = {
+      id: "tacsim.weapon.cannon_105",
+      repoPath: "weapons/cannon_105.json",
+      currentDoc: {
+        manifest: { id: "tacsim.weapon.cannon_105", version: 1 },
+        entries: {
+          "tacsim.weapon.cannon_105": {
+            kind: "weapon",
+            def: { label: "105mm Cannon", cycle_ms: 15000, heat_per_shot: 20 },
+          },
+        },
+      } as JsonValue,
+    };
+    const brawlerFull = previewBatchBundle([bbUnitFile, bbWeapFile], "durable_brawler_pass");
+    expect(brawlerFull.affectedFiles).toHaveLength(bbSec.durableBrawlerFull.affectedFileCount);
+    expect(brawlerFull.totalFieldsChanged).toBe(bbSec.durableBrawlerFull.totalFieldsChanged);
+    expect(brawlerFull.activeStepCount).toBe(bbSec.durableBrawlerFull.activeStepCount);
+    expect(brawlerFull.maxFileChanges).toBe(bbSec.durableBrawlerFull.maxFileChanges);
+    expect(brawlerFull.guardrails.map((g) => g.code)).toEqual(bbSec.durableBrawlerFull.guardrailCodes);
+    expect(brawlerFull.safetyGrade).toBe(bbSec.durableBrawlerFull.safetyGrade);
+    const outUnit = brawlerFull.affectedFiles[0]!.nextDoc as {
+      entries: { "tacsim.unit.line_tank": { def: { sections: Array<{ facets: Array<{ armor: number }> }> } } };
+    };
+    expect(outUnit.entries["tacsim.unit.line_tank"].def.sections[0]!.facets[0]!.armor).toBe(
+      bbSec.durableBrawlerFull.frontArmorAfter,
+    );
+    const outWeap = brawlerFull.affectedFiles[1]!.nextDoc as {
+      entries: { "tacsim.weapon.cannon_105": { def: { cycle_ms: number; heat_per_shot: number } } };
+    };
+    expect(outWeap.entries["tacsim.weapon.cannon_105"].def.cycle_ms).toBe(bbSec.durableBrawlerFull.cycleMsAfter);
+    expect(outWeap.entries["tacsim.weapon.cannon_105"].def.heat_per_shot).toBe(bbSec.durableBrawlerFull.heatAfter);
+
+    const bbEmpty = previewBatchBundle([], "high_lethality_pass");
+    expect(bbEmpty.affectedFiles).toHaveLength(bbSec.emptyWorkspace.affectedFileCount);
+    expect(bbEmpty.totalFieldsChanged).toBe(bbSec.emptyWorkspace.totalFieldsChanged);
+    expect(bbEmpty.activeStepCount).toBe(bbSec.emptyWorkspace.activeStepCount);
+    expect(bbEmpty.guardrails.map((g) => g.code)).toEqual(bbSec.emptyWorkspace.guardrailCodes);
+    expect(bbEmpty.safetyGrade).toBe(bbSec.emptyWorkspace.safetyGrade);
   });
 });

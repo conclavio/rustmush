@@ -729,3 +729,237 @@ export function formatBatchPreviewSummary(preview: BatchMacroPreview): string {
   }
   return `${lines.join("\n")}\n`;
 }
+
+export type BatchBundlePresetId =
+  | "high_lethality_pass"
+  | "durable_brawler_pass"
+  | "economic_boom_pass"
+  | "industrial_austerity_pass";
+
+export interface BatchBundleStepSpec {
+  kind: BatchMacroKind;
+  deltaPct: number;
+}
+
+export interface BatchBundlePreset {
+  id: BatchBundlePresetId;
+  label: string;
+  description: string;
+  steps: readonly BatchBundleStepSpec[];
+}
+
+export const BATCH_BUNDLE_PRESETS: readonly BatchBundlePreset[] = [
+  {
+    id: "high_lethality_pass",
+    label: "High-Lethality Combat Pass",
+    description: "Armor -15%, ammo damage +15%, space mounts +10%.",
+    steps: [
+      { kind: "scale_unit_armor", deltaPct: -15 },
+      { kind: "scale_ammo_damage_load", deltaPct: 15 },
+      { kind: "scale_space_mount_damage_range", deltaPct: 10 },
+    ],
+  },
+  {
+    id: "durable_brawler_pass",
+    label: "Durable Brawler Pass",
+    description: "Armor +20%, weapon cycle & heat +10%.",
+    steps: [
+      { kind: "scale_unit_armor", deltaPct: 20 },
+      { kind: "scale_weapon_cycle_heat", deltaPct: 10 },
+    ],
+  },
+  {
+    id: "economic_boom_pass",
+    label: "Economic Boom Pass",
+    description: "Goods +15%, vendor spreads +15%, port capital +20%, fares +10%.",
+    steps: [
+      { kind: "scale_goods_prices", deltaPct: 15 },
+      { kind: "scale_vendor_spreads", deltaPct: 15 },
+      { kind: "scale_port_org_capital", deltaPct: 20 },
+      { kind: "scale_passenger_fares", deltaPct: 10 },
+    ],
+  },
+  {
+    id: "industrial_austerity_pass",
+    label: "Industrial Austerity Pass",
+    description: "Goods -10%, recipe work units +15%, mill throughput -10%.",
+    steps: [
+      { kind: "scale_goods_prices", deltaPct: -10 },
+      { kind: "scale_recipe_work_units", deltaPct: 15 },
+      { kind: "scale_port_mill_throughput", deltaPct: -10 },
+    ],
+  },
+];
+
+export interface BatchBundleStepReport {
+  stepIndex: number;
+  kind: BatchMacroKind;
+  deltaPct: number;
+  affectedFileCount: number;
+  fieldsChanged: number;
+}
+
+export interface BatchBundleGuardrail {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+}
+
+export type BatchBundleSafetyGrade = "safe" | "caution" | "noop" | "blocked";
+
+export interface BatchBundlePreview {
+  bundleId: string;
+  label: string;
+  filterText: string;
+  steps: BatchBundleStepReport[];
+  affectedFiles: BatchAffectedFile[];
+  totalFieldsChanged: number;
+  activeStepCount: number;
+  maxFileChanges: number;
+  guardrails: BatchBundleGuardrail[];
+  safetyGrade: BatchBundleSafetyGrade;
+  summary: string;
+}
+
+/**
+ * Chain a curated multi-macro rebalance bundle across staged workspace files
+ * without mutating input documents, and evaluate safety guardrails.
+ */
+export function previewBatchBundle(
+  stagedFiles: readonly Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">[],
+  bundleId: BatchBundlePresetId | string,
+  filterText = "",
+): BatchBundlePreview {
+  const preset =
+    BATCH_BUNDLE_PRESETS.find((b) => b.id === bundleId) ?? BATCH_BUNDLE_PRESETS[0]!;
+  return previewBatchStepSequence(stagedFiles, preset.id, preset.label, preset.steps, filterText);
+}
+
+export function previewBatchStepSequence(
+  stagedFiles: readonly Pick<StagedWorkspaceFile, "id" | "repoPath" | "currentDoc">[],
+  bundleId: string,
+  label: string,
+  steps: readonly BatchBundleStepSpec[],
+  filterText = "",
+): BatchBundlePreview {
+  const working = stagedFiles.map((f) => ({
+    id: f.id,
+    repoPath: f.repoPath,
+    currentDoc: f.currentDoc,
+    changesCount: 0,
+    sampleChanges: [] as string[],
+  }));
+  const byId = new Map(working.map((w) => [w.id, w]));
+
+  const stepReports: BatchBundleStepReport[] = [];
+  let activeStepCount = 0;
+
+  for (let si = 0; si < steps.length; si++) {
+    const step = steps[si]!;
+    const sub = previewBatchMacro(working, {
+      kind: step.kind,
+      deltaPct: step.deltaPct,
+      filterText,
+    });
+    if (sub.totalFieldsChanged > 0) activeStepCount++;
+    stepReports.push({
+      stepIndex: si,
+      kind: step.kind,
+      deltaPct: step.deltaPct,
+      affectedFileCount: sub.affectedFiles.length,
+      fieldsChanged: sub.totalFieldsChanged,
+    });
+    for (const af of sub.affectedFiles) {
+      const target = byId.get(af.id);
+      if (!target) continue;
+      target.currentDoc = af.nextDoc;
+      target.changesCount += af.changesCount;
+      for (const s of af.sampleChanges) {
+        if (target.sampleChanges.length < 8) target.sampleChanges.push(s);
+      }
+    }
+  }
+
+  const affectedFiles: BatchAffectedFile[] = [];
+  let totalFieldsChanged = 0;
+  let maxFileChanges = 0;
+  let maxFilePath = "";
+  for (const w of working) {
+    if (w.changesCount > 0) {
+      totalFieldsChanged += w.changesCount;
+      if (w.changesCount > maxFileChanges) {
+        maxFileChanges = w.changesCount;
+        maxFilePath = w.repoPath;
+      }
+      affectedFiles.push({
+        id: w.id,
+        repoPath: w.repoPath,
+        changesCount: w.changesCount,
+        sampleChanges: w.sampleChanges,
+        nextDoc: w.currentDoc,
+      });
+    }
+  }
+
+  const guardrails: BatchBundleGuardrail[] = [];
+  if (affectedFiles.length === 0) {
+    guardrails.push({
+      severity: "warning",
+      code: "EMPTY_BUNDLE_NOOP",
+      message: "Bundle matched 0 staged files; stage target packs before applying.",
+    });
+  } else {
+    if (activeStepCount < steps.length) {
+      guardrails.push({
+        severity: "warning",
+        code: "PARTIAL_BUNDLE_COVERAGE",
+        message: `Only ${activeStepCount}/${steps.length} bundle steps matched staged packs; companion packs may drift out of sync.`,
+      });
+    }
+    if (maxFileChanges > 20) {
+      guardrails.push({
+        severity: "warning",
+        code: "HIGH_SINGLE_FILE_CHURN",
+        message: `File '${maxFilePath}' has ${maxFileChanges} field mutations in one pass; review diff carefully.`,
+      });
+    }
+    const goodsStep = stepReports.find((s) => s.kind === "scale_goods_prices");
+    const vendorStep = stepReports.find((s) => s.kind === "scale_vendor_spreads");
+    if (
+      goodsStep &&
+      vendorStep &&
+      (goodsStep.fieldsChanged > 0) !== (vendorStep.fieldsChanged > 0)
+    ) {
+      guardrails.push({
+        severity: "warning",
+        code: "ASYMMETRIC_ECONOMY_SHIFT",
+        message:
+          "Commodity reference prices and port vendor spreads moved asymmetrically; stage both market/goods.json and lane/*.json together.",
+      });
+    }
+  }
+
+  const safetyGrade: BatchBundleSafetyGrade = guardrails.some((g) => g.severity === "error")
+    ? "blocked"
+    : affectedFiles.length === 0
+      ? "noop"
+      : guardrails.length > 0
+        ? "caution"
+        : "safe";
+
+  const summary = `${label}: ${totalFieldsChanged} field(s) across ${affectedFiles.length} file(s) (${activeStepCount}/${steps.length} steps active, ${safetyGrade}).`;
+
+  return {
+    bundleId,
+    label,
+    filterText,
+    steps: stepReports,
+    affectedFiles,
+    totalFieldsChanged,
+    activeStepCount,
+    maxFileChanges,
+    guardrails,
+    safetyGrade,
+    summary,
+  };
+}
