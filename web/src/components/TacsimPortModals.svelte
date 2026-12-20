@@ -267,6 +267,8 @@
     parseCampaignForcesAndOpsLines,
     type OperationTermField,
     analyzeRefiningMargins,
+    buildBayRefitPartsPlan,
+    buildBayStripVsRepairPlan,
     buildBayTriagePlan,
     buildCoopBuyoutForecast,
     buildOreHaulPipelinePlan,
@@ -564,6 +566,8 @@
   let armedBomOrderKey = $state<string | null>(null);
   // Wave OS: Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
   let armedBuyoutForecast = $state<boolean>(false);
+  // Wave OT: Bay Refit Parts Sourcing & Strip-vs-Repair Advisor
+  let armedStripAdvisorKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1400,6 +1404,30 @@
       return;
     }
     armedBuyoutForecast = false;
+    onCmd(cmd);
+  }
+  const liveBayRefitParts = $derived(
+    buildBayRefitPartsPlan(
+      app.tacsim.trade,
+      parsedBayReport,
+      app.tacsim.trade.hullId || "ship",
+      8,
+    ),
+  );
+  const liveBayStripVsRepair = $derived(
+    buildBayStripVsRepairPlan(
+      parsedBayReport,
+      app.tacsim.trade,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  function triggerArmedStripAdvisor(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedStripAdvisorKey !== key) {
+      armedStripAdvisorKey = key;
+      return;
+    }
+    armedStripAdvisorKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -9857,6 +9885,51 @@
                     </div>
                   {/if}
                 </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)</h4>
+                </div>
+                <div class="order-cards" aria-label="refit hardware sourcing matrix">
+                  {#each liveBayRefitParts as rp (`refitpart-${rp.partId}`)}
+                    <div class="order-card">
+                      <div class="order-card-head">
+                        <strong>{rp.label}</strong>
+                        <span
+                          class="badge"
+                          data-tone={rp.verdict === "stowed" || rp.verdict === "craft_cheaper" ? "ok" : rp.neededByCurrentBay ? "warn" : "neutral"}
+                        >
+                          {rp.verdictLabel}
+                        </span>
+                        {#if rp.neededByCurrentBay}
+                          <span class="badge" data-tone="warn">Needed in Bay</span>
+                        {/if}
+                        <span class="muted">
+                          {rp.massKg.toLocaleString("en-US")} kg · Stowed {rp.stowedQty}
+                          {#if rp.localAskUnitMinor !== null}
+                            {" "}· Local {formatMinorCreditsCompact(rp.localAskUnitMinor)} ({rp.localAskQty} avail)
+                          {/if}
+                          {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in{/if})
+                          {#if rp.buyVsCraftSavingsMinor !== null && rp.buyVsCraftSavingsMinor > 0}
+                            {" "}· <strong>Save {formatMinorCreditsCompact(rp.buyVsCraftSavingsMinor)} crafting</strong>
+                          {/if}
+                        </span>
+                        {#if rp.fitCommand}
+                          <button type="button" class="buybtn sm" onclick={() => onCmd(rp.fitCommand!)}>
+                            Fit to {rp.matchingBaySlot}
+                          </button>
+                        {/if}
+                        {#if rp.marketQuoteCommand}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(rp.marketQuoteCommand!)}>
+                            Quote Buy
+                          </button>
+                        {/if}
+                        <button type="button" class="ghost sm" onclick={() => runQuery(rp.worksQuoteCommand)}>
+                          Quote Craft
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
               </section>
             {/if}
 
@@ -10557,6 +10630,46 @@
                     </div>
                   {/if}
                 </div>
+
+                {#if liveBayStripVsRepair.parts.length > 0 || liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
+                  <div class="order-card" style="margin-top: 0.45rem;" aria-label="bay strip versus repair hardware appraisal">
+                    <div class="order-card-head">
+                      <strong>Strip vs Repair Hardware Appraisal</strong>
+                      <span
+                        class="badge"
+                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : "ok"}
+                      >
+                        {liveBayStripVsRepair.verdictLabel}
+                      </span>
+                      <span class="muted">
+                        Repair Est. {formatMinorCreditsCompact(liveBayStripVsRepair.totalRepairCostMinor)} · Intact Parts ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalIntactPartsValueMinor)}
+                        {#if liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
+                          {" "}· Bale Metal ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalBaleMetalsValueMinor)}
+                        {/if}
+                      </span>
+                    </div>
+                    <p class="muted" style="margin: 0.2rem 0 0.35rem;">{liveBayStripVsRepair.verdictNote}</p>
+                    <div class="order-cards">
+                      {#each liveBayStripVsRepair.parts as sp (`baystrip-${sp.componentName}`)}
+                        <div class="act-row muted">
+                          <strong>{sp.componentName}</strong> ({sp.condition})
+                          {#if sp.estimatedValueMinor > 0}
+                            <span>· Est. ~{formatMinorCreditsCompact(sp.estimatedValueMinor)} ({sp.massKg.toLocaleString("en-US")} kg)</span>
+                          {/if}
+                          {#if sp.stripCommand}
+                            <button
+                              type="button"
+                              class={armedStripAdvisorKey === sp.componentName ? "sellbtn sm" : "ghost sm"}
+                              onclick={() => triggerArmedStripAdvisor(sp.componentName, sp.stripCommand)}
+                            >
+                              {armedStripAdvisorKey === sp.componentName ? `Confirm Strip ${sp.componentName}` : `Strip ${sp.componentName}`}
+                            </button>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
 
                 <div class="bay-footer-row">
                   <span class="muted">

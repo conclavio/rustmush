@@ -685,6 +685,14 @@ namespace TacSim.UI
         private Button _buyoutSignBtn;
         public List<RoundTripCircuitRow> LatestRoundTripCircuits { get; private set; } = new List<RoundTripCircuitRow>();
         public CoopBuyoutForecast LatestCoopBuyoutForecast { get; private set; }
+        // Wave OT: Bay Refit Parts Sourcing Matrix & Strip-vs-Repair Advisor
+        private readonly Dictionary<string, Button> _bayStripAdvisorBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _refitPartFitBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _refitPartBuyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _refitPartCraftBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public BayStripVsRepairPlan LatestBayStripVsRepairPlan { get; private set; }
+        public List<BayRefitPartRow> LatestBayRefitParts { get; private set; } = new List<BayRefitPartRow>();
+        private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1821,7 +1829,7 @@ namespace TacSim.UI
         public void SetProfitAdvisorOpen(bool open)
         {
             _profitAdvisorOpen = open;
-            RebuildIndustryOrderCards(Array.Empty<string>());
+            RebuildIndustryOrderCards(_lastIndustryEchoLines);
         }
 
         public bool TriggerBayTriagePresetForTests(string preset)
@@ -1844,13 +1852,13 @@ namespace TacSim.UI
         {
             if (!string.IsNullOrWhiteSpace(recipeId)) _bomRecipeId = recipeId.Trim();
             _bomBatches = Math.Max(1, Math.Min(99, batches));
-            RebuildIndustryOrderCards(Array.Empty<string>());
+            RebuildIndustryOrderCards(_lastIndustryEchoLines);
         }
 
         public void SetCircuitCrewCountForTests(int crewCount)
         {
             _circuitCrewCount = Math.Max(1, Math.Min(16, crewCount));
-            RebuildIndustryOrderCards(Array.Empty<string>());
+            RebuildIndustryOrderCards(_lastIndustryEchoLines);
         }
 
         public bool TriggerProfitAdvisorActionForTests(string action, string key)
@@ -1874,6 +1882,10 @@ namespace TacSim.UI
                 "circuit_plot" => _circuitPlotBtns.TryGetValue(k, out var cpb) ? cpb : null,
                 "buyout_refresh" => _buyoutRefreshBtn,
                 "buyout_sign" => _buyoutSignBtn,
+                "bay_strip_part" => _bayStripAdvisorBtns.TryGetValue(k, out var bsp) ? bsp : null,
+                "refit_fit" => _refitPartFitBtns.TryGetValue(k, out var rff) ? rff : null,
+                "refit_buy" => _refitPartBuyBtns.TryGetValue(k, out var rfb) ? rfb : null,
+                "refit_craft" => _refitPartCraftBtns.TryGetValue(k, out var rfc) ? rfc : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3219,6 +3231,13 @@ namespace TacSim.UI
             _circuitPlotBtns.Clear();
             _buyoutRefreshBtn = null;
             _buyoutSignBtn = null;
+            LatestBayStripVsRepairPlan = null;
+            LatestBayRefitParts.Clear();
+            _bayStripAdvisorBtns.Clear();
+            _refitPartFitBtns.Clear();
+            _refitPartBuyBtns.Clear();
+            _refitPartCraftBtns.Clear();
+            _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
             if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
@@ -4305,6 +4324,11 @@ namespace TacSim.UI
             }
             else if (tab == TradeTerminalTab.Industry)
             {
+                _lastIndustryEchoLines.Clear();
+                if (echoLines != null && echoLines.Count > 0)
+                {
+                    for (int ei = 0; ei < echoLines.Count; ei++) _lastIndustryEchoLines.Add(echoLines[ei]);
+                }
                 RebuildIndustryOrderCards(echoLines);
                 if (_industryOutputText != null) _industryOutputText.text = joined;
             }
@@ -8153,6 +8177,11 @@ namespace TacSim.UI
             _circuitPlotBtns.Clear();
             _buyoutRefreshBtn = null;
             _buyoutSignBtn = null;
+            LatestBayStripVsRepairPlan = null;
+            _bayStripAdvisorBtns.Clear();
+            _refitPartFitBtns.Clear();
+            _refitPartBuyBtns.Clear();
+            _refitPartCraftBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -8524,6 +8553,36 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(fCmd)) _emitCommand?.Invoke(fCmd);
                     });
                 }
+                // Wave OT: Strip-vs-Repair Hardware Appraisal card
+                LatestBayStripVsRepairPlan = TacSimEconomyParsers.BuildBayStripVsRepairPlan(bay, tradeForIndustry, bayTarget);
+                if (LatestBayStripVsRepairPlan.Parts.Count > 0 || LatestBayStripVsRepairPlan.TotalBaleMetalsValueMinor > 0L)
+                {
+                    var sp = LatestBayStripVsRepairPlan;
+                    string baleTxt = sp.TotalBaleMetalsValueMinor > 0L
+                        ? $" · Bale ~{TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalBaleMetalsValueMinor)}"
+                        : string.Empty;
+                    var spCard = CreateCardRow(_industryOrderCardsRoot, "BayStripVsRepairCard", sp.Verdict == "strip_first" ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.08f, 0.24f, 0.22f, 0.96f), 38f);
+                    var spLbl = CreateText(spCard.transform, $"[{sp.VerdictLabel.ToUpperInvariant()}] Repair {TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalRepairCostMinor)} vs Intact Parts ~{TacSimEconomyParsers.FormatMinorCreditsCompact(sp.TotalIntactPartsValueMinor)}{baleTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(spLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                    baySb.Add($"Appraisal: {sp.VerdictLabel}");
+
+                    for (int pi = 0; pi < sp.Parts.Count; pi++)
+                    {
+                        var part = sp.Parts[pi];
+                        if (string.IsNullOrEmpty(part.StripCommand)) continue;
+                        string cKey = part.ComponentName;
+                        string sCmd = part.StripCommand;
+                        var pRow = CreateCardRow(_industryOrderCardsRoot, $"BayStripAppraisal_{cKey}", new Color(0.16f, 0.18f, 0.24f, 0.94f), 30f);
+                        var pLbl = CreateText(pRow.transform, $"  {part.ComponentName} ({part.Condition}) · ~{TacSimEconomyParsers.FormatMinorCreditsCompact(part.EstimatedValueMinor)} ({part.MassKg} kg)", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                        SetRect(pLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-124f, -2f));
+                        var stBtn = CreateConfirmButton(pRow.transform, $"strip_adv_{cKey}", "STRIP", "CONFIRM", new Color(0.42f, 0.26f, 0.16f),
+                            () => NotifyIndustryConfirm(sCmd),
+                            () => _emitCommand?.Invoke(sCmd));
+                        SetRect(stBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 3f), new Vector2(-6f, -3f));
+                        _bayStripAdvisorBtns[cKey] = stBtn;
+                    }
+                }
+
                 BayWorkbenchSummarySnapshot = string.Join(" | ", baySb);
                 if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
                     RebuildIndustryCatalogCards(tradeForIndustry);
@@ -9853,6 +9912,41 @@ namespace TacSim.UI
                         () => NotifyIndustryConfirm(boCmd),
                         () => _emitCommand?.Invoke(boCmd));
                     SetRect(_buyoutSignBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave OT: Refit Hardware Sourcing Matrix (Stowed vs Buy Local vs Craft at Works)
+                string refitHull = !string.IsNullOrEmpty(bay.HullRef) ? bay.HullRef : (!string.IsNullOrEmpty(tradeForIndustry.ShipHullId) ? tradeForIndustry.ShipHullId : "ship");
+                LatestBayRefitParts = TacSimEconomyParsers.BuildBayRefitPartsPlan(tradeForIndustry, bay, refitHull, 8);
+                for (int rpi = 0; rpi < LatestBayRefitParts.Count; rpi++)
+                {
+                    var rp = LatestBayRefitParts[rpi];
+                    string pid = rp.PartId;
+                    string needTag = rp.NeededByCurrentBay ? " [NEEDED]" : string.Empty;
+                    string saveTxt = (rp.BuyVsCraftSavingsMinor.HasValue && rp.BuyVsCraftSavingsMinor.Value > 0L)
+                        ? $" · Save {TacSimEconomyParsers.FormatMinorCreditsCompact(rp.BuyVsCraftSavingsMinor.Value)} craft"
+                        : string.Empty;
+                    var rpc = CreateCardRow(_industryOrderCardsRoot, $"RefitPartCard_{rpi}", rp.NeededByCurrentBay ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.10f, 0.20f, 0.28f, 0.96f), 38f);
+                    var rpl = CreateText(rpc.transform, $"[{rp.VerdictLabel}]{needTag} {rp.Label} ({rp.MassKg} kg) · Stowed {rp.StowedQty} · Works {rp.WorksBomReadinessPct}% ({rp.WorksWorkUnits}WU){saveTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rpl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-280f, -2f));
+
+                    if (!string.IsNullOrEmpty(rp.FitCommand))
+                    {
+                        string fCmd = rp.FitCommand;
+                        var fBtn = CreateButton(rpc.transform, "FIT", new Color(0.14f, 0.50f, 0.36f), () => _emitCommand?.Invoke(fCmd));
+                        SetRect(fBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-274f, 4f), new Vector2(-194f, -4f));
+                        _refitPartFitBtns[pid] = fBtn;
+                    }
+                    if (!string.IsNullOrEmpty(rp.MarketQuoteCommand))
+                    {
+                        string mqCmd = rp.MarketQuoteCommand;
+                        var bBtn = CreateButton(rpc.transform, "BUY Q", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(mqCmd));
+                        SetRect(bBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-104f, -4f));
+                        _refitPartBuyBtns[pid] = bBtn;
+                    }
+                    string wqCmd = rp.WorksQuoteCommand;
+                    var cBtn = CreateButton(rpc.transform, "CRAFT Q", new Color(0.26f, 0.34f, 0.52f), () => _emitCommand?.Invoke(wqCmd));
+                    SetRect(cBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                    _refitPartCraftBtns[pid] = cBtn;
                 }
             }
 
