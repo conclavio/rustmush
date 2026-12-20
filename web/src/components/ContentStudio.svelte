@@ -1091,6 +1091,8 @@
   {#if showGlobalSearch}
     <GlobalSearchModal
       {catalog}
+      {stagedFiles}
+      onApplyRefactor={applyBatchWorkspaceEdits}
       onJump={(tab, packId, label) => {
         subTab = tab;
         void loadPack(packId);

@@ -159,4 +159,66 @@ describe("GlobalSearchModal", () => {
     expect(onJump).toHaveBeenCalledWith("stations", "neighborhood.ceres_freeport", "Empty Dock (neighborhood.ceres_freeport)");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("opens Cross-Pack Find & Replace workbench, previews Safety Guard verdict, and applies refactor across staged files (PR 228)", async () => {
+    const cat = emptyCatalog();
+    const staged = [
+      {
+        id: "region.vesta_test",
+        repoPath: "atlas/region.vesta_test.json",
+        baselineDoc: null,
+        currentDoc: {
+          manifest: { id: "region.vesta_test", kind: "atlas_region", version: 1, requires: [] },
+          entries: {
+            "region.vesta_test": {
+              kind: "region",
+              def: {
+                name: "Vesta Sector",
+                kind: "surface",
+                extent: [[0, 0], [400, 400]],
+                ground_resolution_cm: 1000,
+                background: { surface: "regolith", mix: [], relief_cm: 0, relief_period_cm: 1000, seed: 2350 },
+                theme: {
+                  name: "TacSim 2350",
+                  banned: ["warp", "hyperspace", "FTL", "teleport", "alien", "android", "gravity plating", "you see"],
+                  pov_rules: "Present tense.",
+                },
+              },
+            },
+          },
+        },
+        checked: true,
+        digest: "d1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+    const onApplyRefactor = vi.fn();
+    const { getByTestId, getByLabelText } = render(GlobalSearchModal, {
+      catalog: cat,
+      stagedFiles: staged,
+      onJump: vi.fn(),
+      onApplyRefactor,
+      onClose: vi.fn(),
+    });
+
+    await fireEvent.click(getByTestId("toggle-refactor-mode-btn"));
+    expect(getByTestId("cross-pack-refactor-panel")).toBeTruthy();
+
+    await fireEvent.input(getByLabelText("Refactor find text"), { target: { value: "Vesta Sector" } });
+    await fireEvent.input(getByLabelText("Refactor replace text"), { target: { value: "Pallas Basin" } });
+
+    const banner = getByTestId("refactor-safety-banner");
+    expect(banner.textContent).toContain("1 replacement(s) in 1 file(s)");
+    expect(banner.textContent).toContain("Verdict Safe");
+
+    await fireEvent.click(getByTestId("apply-refactor-btn"));
+    expect(onApplyRefactor).toHaveBeenCalledTimes(1);
+    const [updates, summary] = onApplyRefactor.mock.calls[0]!;
+    expect(updates).toHaveLength(1);
+    expect(updates[0].id).toBe("region.vesta_test");
+    expect(summary).toContain("Verdict Safe");
+  });
 });

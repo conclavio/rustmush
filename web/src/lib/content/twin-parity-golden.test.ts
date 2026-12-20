@@ -102,7 +102,10 @@ import {
   planMixedHoldCargo,
   stampGoodPreset,
 } from "./goods-catalog-audit";
-import { auditCatalogOrphans } from "./global-search";
+import {
+  auditCatalogOrphans,
+  previewWorkspaceFindReplace,
+} from "./global-search";
 import {
   analyzeGroundWeaponPackReadiness,
   healGroundWeaponPack,
@@ -10016,6 +10019,113 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(pcvColVer.grade).toBe(pcvSec.expectedCollision.grade);
       expect(pcvColVer.integrityScore).toBe(pcvSec.expectedCollision.integrityScore);
       expect(pcvColVer.summary).toBe(pcvSec.expectedCollision.summary);
+    }
+
+    // Global Cross-Pack Find-and-Replace Refactoring Workbench + Safety Guard (engine #110)
+    {
+      const cfrSec = FIXTURE.crossPackFindReplaceRefactor;
+      const cfrStaged: StagedWorkspaceFile[] = [
+        {
+          id: cfrSec.stationId,
+          repoPath: cfrSec.stationRepoPath,
+          baselineDoc: cfrSec.stationDoc,
+          currentDoc: cfrSec.stationDoc,
+          checked: true,
+          digest: "s",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+        {
+          id: cfrSec.castId,
+          repoPath: cfrSec.castRepoPath,
+          baselineDoc: cfrSec.castDoc,
+          currentDoc: cfrSec.castDoc,
+          checked: true,
+          digest: "c",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ];
+
+      const cfrSafe = previewWorkspaceFindReplace(
+        cfrStaged,
+        {
+          findText: cfrSec.targetRoomKey,
+          replaceText: cfrSec.renamedRoomKey,
+          includeKeys: true,
+          exactStringOnly: false,
+          matchCase: true,
+          fileFilter: "",
+        },
+        null,
+      );
+      expect(cfrSafe.safetyVerdict).toBe(cfrSec.expectedSafe.safetyVerdict);
+      expect(cfrSafe.affectedFilesCount).toBe(cfrSec.expectedSafe.affectedFilesCount);
+      expect(cfrSafe.totalReplacements).toBe(cfrSec.expectedSafe.totalReplacements);
+      expect(cfrSafe.totalKeyRenames).toBe(cfrSec.expectedSafe.totalKeyRenames);
+      expect(cfrSafe.totalValueReplacements).toBe(cfrSec.expectedSafe.totalValueReplacements);
+      expect(cfrSafe.crossPackScoreBefore).toBe(cfrSec.expectedSafe.crossPackScoreBefore);
+      expect(cfrSafe.crossPackScoreAfter).toBe(cfrSec.expectedSafe.crossPackScoreAfter);
+      expect(cfrSafe.summary).toBe(cfrSec.expectedSafe.summary);
+
+      const cfrBroken = previewWorkspaceFindReplace(
+        cfrStaged,
+        {
+          findText: cfrSec.targetRoomKey,
+          replaceText: cfrSec.renamedRoomKey,
+          includeKeys: true,
+          exactStringOnly: false,
+          matchCase: true,
+          fileFilter: "neighborhood",
+        },
+        null,
+      );
+      expect(cfrBroken.safetyVerdict).toBe(cfrSec.expectedBrokenRef.safetyVerdict);
+      expect(cfrBroken.crossPackBrokenDelta).toBe(cfrSec.expectedBrokenRef.crossPackBrokenDelta);
+      expect(cfrBroken.crossPackScoreAfter).toBe(cfrSec.expectedBrokenRef.crossPackScoreAfter);
+      expect(cfrBroken.summary).toBe(cfrSec.expectedBrokenRef.summary);
+
+      const cfrCat: CatalogData = {
+        ...emptyCatalog(),
+        npcs: [
+          {
+            pack_id: cfrSec.castId,
+            entry_id: cfrSec.npcKey,
+            name: "Vesta Dockmaster",
+            tier: "standard",
+            role: "station",
+            room_pack: cfrSec.stationId,
+            room: cfrSec.targetRoomKey,
+            quest_count: 0,
+            code_bound: true,
+            interfaces: [],
+            command_refs: [],
+            tags: [],
+            code_bindings: [],
+            latched: false,
+          },
+        ],
+      };
+      const cfrCode = previewWorkspaceFindReplace(
+        cfrStaged,
+        {
+          findText: cfrSec.npcKey,
+          replaceText: `${cfrSec.npcKey}_v2`,
+          includeKeys: true,
+          exactStringOnly: true,
+          matchCase: true,
+          fileFilter: "",
+        },
+        cfrCat,
+      );
+      expect(cfrCode.safetyVerdict).toBe(cfrSec.expectedCodeBound.safetyVerdict);
+      expect(cfrCode.codeBoundBlocked).toBe(cfrSec.expectedCodeBound.codeBoundBlocked);
+      expect(cfrCode.codeBoundMatches).toEqual(cfrSec.expectedCodeBound.codeBoundMatches);
+      expect(cfrCode.summary).toBe(cfrSec.expectedCodeBound.summary);
     }
   });
 });

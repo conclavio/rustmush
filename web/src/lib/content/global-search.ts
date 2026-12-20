@@ -1,7 +1,13 @@
-// Global Cross-Pack Omnibox Search and Reverse-Reference Impact Analyzer
-// across Stations, Rooms, NPCs, Units, Looks, Baked Models, Ports, Goods, and
-// Packs (Content Studio PR 16).
+// Global Cross-Pack Omnibox Search, Reverse-Reference Impact Analyzer, and
+// Safe Cross-Pack Find-and-Replace Refactoring Workbench (Content Studio PR 16 & PR 228).
+import type { JsonValue } from "../proto";
 import type { CatalogData, StudioSubTab } from "./store";
+import type { StagedWorkspaceFile } from "./workspace-pr";
+import {
+  analyzeWorkspaceQualityRollup,
+  type WorkspaceQualityGrade,
+} from "./workspace-quality-rollup";
+import { auditWorkspaceCrossPackRefs } from "./staged-catalog-overlay";
 
 export type SearchEntityKind =
   | "all"
@@ -858,5 +864,368 @@ export function auditCatalogOrphans(catalog: CatalogData | null): CatalogOrphanR
     warningCount,
     totalModelBytesWasted,
     cleanlinessScore,
+  };
+}
+
+export interface WorkspaceRefactorSpec {
+  findText: string;
+  replaceText: string;
+  includeKeys?: boolean;
+  exactStringOnly?: boolean;
+  matchCase?: boolean;
+  fileFilter?: string;
+}
+
+export interface WorkspaceRefactorFilePreview {
+  id: string;
+  repoPath: string;
+  matchCount: number;
+  keyRenamesCount: number;
+  valueReplacementsCount: number;
+  samplePaths: string[];
+  nextDoc: JsonValue;
+}
+
+export type WorkspaceRefactorSafetyVerdict = "safe" | "caution" | "blocked";
+
+export interface WorkspaceRefactorPreview {
+  findText: string;
+  replaceText: string;
+  scannedFilesCount: number;
+  affectedFilesCount: number;
+  totalReplacements: number;
+  totalKeyRenames: number;
+  totalValueReplacements: number;
+  codeBoundBlocked: boolean;
+  codeBoundMatches: string[];
+  qualityScoreBefore: number;
+  qualityScoreAfter: number;
+  qualityGradeBefore: WorkspaceQualityGrade;
+  qualityGradeAfter: WorkspaceQualityGrade;
+  qualityErrorsDelta: number;
+  qualityWarningsDelta: number;
+  crossPackScoreBefore: number;
+  crossPackScoreAfter: number;
+  crossPackBrokenBefore: number;
+  crossPackBrokenAfter: number;
+  crossPackBrokenDelta: number;
+  safetyVerdict: WorkspaceRefactorSafetyVerdict;
+  affectedFiles: WorkspaceRefactorFilePreview[];
+  updatedDocs: Array<{ id: string; nextDoc: JsonValue }>;
+  summary: string;
+}
+
+const PROTECTED_REFACTOR_VALUE_KEYS = new Set(["digest", "sha256"]);
+const PROTECTED_REFACTOR_STRUCTURAL_KEYS = new Set([
+  "manifest",
+  "entries",
+  "kind",
+  "def",
+  "version",
+  "id",
+  "digest",
+  "sha256",
+  "requires",
+  "goods",
+  "measures",
+]);
+const MAX_REFACTOR_SAMPLE_PATHS = 8;
+
+function cmpOrdinalSearch(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function replaceStringBySpec(
+  input: string,
+  findText: string,
+  replaceText: string,
+  exactStringOnly: boolean,
+  matchCase: boolean,
+): { next: string; count: number } {
+  if (!findText || findText === replaceText) return { next: input, count: 0 };
+  if (exactStringOnly) {
+    const matched = matchCase
+      ? input === findText
+      : input.toLowerCase() === findText.toLowerCase();
+    return matched ? { next: replaceText, count: 1 } : { next: input, count: 0 };
+  }
+  if (matchCase) {
+    if (!input.includes(findText)) return { next: input, count: 0 };
+    const parts = input.split(findText);
+    return { next: parts.join(replaceText), count: parts.length - 1 };
+  }
+  const haystack = input.toLowerCase();
+  const needle = findText.toLowerCase();
+  let pos = 0;
+  let count = 0;
+  let out = "";
+  while (pos <= input.length) {
+    const idx = haystack.indexOf(needle, pos);
+    if (idx < 0) {
+      out += input.slice(pos);
+      break;
+    }
+    out += input.slice(pos, idx) + replaceText;
+    pos = idx + findText.length;
+    count += 1;
+  }
+  return count > 0 ? { next: out, count } : { next: input, count: 0 };
+}
+
+function refactorJsonValue(
+  node: unknown,
+  path: string,
+  parentKey: string,
+  spec: {
+    findText: string;
+    replaceText: string;
+    includeKeys: boolean;
+    exactStringOnly: boolean;
+    matchCase: boolean;
+  },
+  counters: { keyRenames: number; valueReplacements: number; samplePaths: string[] },
+): unknown {
+  if (typeof node === "string") {
+    if (PROTECTED_REFACTOR_VALUE_KEYS.has(parentKey)) return node;
+    const res = replaceStringBySpec(
+      node,
+      spec.findText,
+      spec.replaceText,
+      spec.exactStringOnly,
+      spec.matchCase,
+    );
+    if (res.count > 0) {
+      counters.valueReplacements += res.count;
+      if (counters.samplePaths.length < MAX_REFACTOR_SAMPLE_PATHS) {
+        counters.samplePaths.push(path);
+      }
+    }
+    return res.next;
+  }
+  if (Array.isArray(node)) {
+    return node.map((item, idx) =>
+      refactorJsonValue(item, `${path}[${idx}]`, parentKey, spec, counters),
+    );
+  }
+  if (node && typeof node === "object") {
+    const rec = node as Record<string, unknown>;
+    const sortedKeys = Object.keys(rec).sort(cmpOrdinalSearch);
+    const existingSet = new Set(sortedKeys);
+    const keyMap = new Map<string, string>();
+    const usedNewKeys = new Set<string>();
+    const canRenameKeysHere =
+      spec.includeKeys && (path === "$.entries" || path.startsWith("$.entries."));
+
+    for (const k of sortedKeys) {
+      if (canRenameKeysHere && !PROTECTED_REFACTOR_STRUCTURAL_KEYS.has(k)) {
+        const kr = replaceStringBySpec(
+          k,
+          spec.findText,
+          spec.replaceText,
+          spec.exactStringOnly,
+          spec.matchCase,
+        );
+        if (
+          kr.count > 0 &&
+          kr.next !== k &&
+          !existingSet.has(kr.next) &&
+          !usedNewKeys.has(kr.next)
+        ) {
+          keyMap.set(k, kr.next);
+          usedNewKeys.add(kr.next);
+          counters.keyRenames += kr.count;
+          if (counters.samplePaths.length < MAX_REFACTOR_SAMPLE_PATHS) {
+            counters.samplePaths.push(`${path}.${k} -> ${kr.next}`);
+          }
+          continue;
+        }
+      }
+      keyMap.set(k, k);
+      usedNewKeys.add(k);
+    }
+
+    const out: Record<string, unknown> = {};
+    for (const k of sortedKeys) {
+      const nextKey = keyMap.get(k) ?? k;
+      out[nextKey] = refactorJsonValue(rec[k], `${path}.${nextKey}`, nextKey, spec, counters);
+    }
+    return out;
+  }
+  return node;
+}
+
+function refactorVerdictLabel(verdict: WorkspaceRefactorSafetyVerdict): string {
+  switch (verdict) {
+    case "safe":
+      return "Safe";
+    case "caution":
+      return "Caution";
+    case "blocked":
+      return "Blocked";
+  }
+}
+
+/**
+ * Preview a cross-pack find-and-replace refactor across staged Workspace packs,
+ * running Code-Bound protection, the 31-Domain Quality Rollup, and the Cross-Pack
+ * Staged Reference Auditor before any mutation is committed (Engine #110).
+ */
+export function previewWorkspaceFindReplace(
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "baselineDoc" | "currentDoc">>,
+  spec: WorkspaceRefactorSpec,
+  catalog: CatalogData | null = null,
+): WorkspaceRefactorPreview {
+  const findText = spec.findText ?? "";
+  const replaceText = spec.replaceText ?? "";
+  const includeKeys = spec.includeKeys !== false;
+  const exactStringOnly = spec.exactStringOnly === true;
+  const matchCase = spec.matchCase !== false;
+  const filterLow = (spec.fileFilter ?? "").trim().toLowerCase();
+
+  const sortedFiles = [...stagedFiles].sort((a, b) => cmpOrdinalSearch(a.id, b.id));
+  const rollupBefore = analyzeWorkspaceQualityRollup(sortedFiles, catalog);
+  const crossBefore = auditWorkspaceCrossPackRefs(sortedFiles, catalog);
+
+  if (!findText || findText === replaceText) {
+    return {
+      findText,
+      replaceText,
+      scannedFilesCount: sortedFiles.length,
+      affectedFilesCount: 0,
+      totalReplacements: 0,
+      totalKeyRenames: 0,
+      totalValueReplacements: 0,
+      codeBoundBlocked: false,
+      codeBoundMatches: [],
+      qualityScoreBefore: rollupBefore.overallScore,
+      qualityScoreAfter: rollupBefore.overallScore,
+      qualityGradeBefore: rollupBefore.overallGrade,
+      qualityGradeAfter: rollupBefore.overallGrade,
+      qualityErrorsDelta: 0,
+      qualityWarningsDelta: 0,
+      crossPackScoreBefore: crossBefore.consistencyScore,
+      crossPackScoreAfter: crossBefore.consistencyScore,
+      crossPackBrokenBefore: crossBefore.brokenLinksCount,
+      crossPackBrokenAfter: crossBefore.brokenLinksCount,
+      crossPackBrokenDelta: 0,
+      safetyVerdict: "safe",
+      affectedFiles: [],
+      updatedDocs: [],
+      summary: `No matches for '${findText}' across ${sortedFiles.length} staged file(s).`,
+    };
+  }
+
+  const codeBoundMatches: string[] = [];
+  if (catalog?.npcs) {
+    for (const npc of catalog.npcs) {
+      if (!npc.code_bound) continue;
+      const check = replaceStringBySpec(
+        npc.entry_id,
+        findText,
+        replaceText,
+        exactStringOnly,
+        matchCase,
+      );
+      if (check.count > 0) codeBoundMatches.push(npc.entry_id);
+    }
+    codeBoundMatches.sort(cmpOrdinalSearch);
+  }
+
+  let scannedFilesCount = 0;
+  let totalKeyRenames = 0;
+  let totalValueReplacements = 0;
+  const affectedFiles: WorkspaceRefactorFilePreview[] = [];
+  const nextDocById = new Map<string, JsonValue>();
+
+  for (const f of sortedFiles) {
+    if (
+      filterLow &&
+      !f.id.toLowerCase().includes(filterLow) &&
+      !f.repoPath.toLowerCase().includes(filterLow)
+    ) {
+      continue;
+    }
+    scannedFilesCount += 1;
+    const counters = { keyRenames: 0, valueReplacements: 0, samplePaths: [] as string[] };
+    const nextDoc = refactorJsonValue(
+      f.currentDoc,
+      "$",
+      "",
+      { findText, replaceText, includeKeys, exactStringOnly, matchCase },
+      counters,
+    ) as JsonValue;
+    const matchCount = counters.keyRenames + counters.valueReplacements;
+    if (matchCount > 0) {
+      totalKeyRenames += counters.keyRenames;
+      totalValueReplacements += counters.valueReplacements;
+      affectedFiles.push({
+        id: f.id,
+        repoPath: f.repoPath,
+        matchCount,
+        keyRenamesCount: counters.keyRenames,
+        valueReplacementsCount: counters.valueReplacements,
+        samplePaths: counters.samplePaths,
+        nextDoc,
+      });
+      nextDocById.set(f.id, nextDoc);
+    }
+  }
+
+  const totalReplacements = totalKeyRenames + totalValueReplacements;
+  const simulatedStaged = sortedFiles.map((f) => {
+    const nd = nextDocById.get(f.id);
+    return nd !== undefined ? { ...f, currentDoc: nd } : f;
+  });
+
+  const rollupAfter =
+    totalReplacements > 0 ? analyzeWorkspaceQualityRollup(simulatedStaged, catalog) : rollupBefore;
+  const crossAfter =
+    totalReplacements > 0 ? auditWorkspaceCrossPackRefs(simulatedStaged, catalog) : crossBefore;
+
+  const qualityErrorsDelta = rollupAfter.totalErrors - rollupBefore.totalErrors;
+  const qualityWarningsDelta = rollupAfter.totalWarnings - rollupBefore.totalWarnings;
+  const crossPackBrokenDelta = crossAfter.brokenLinksCount - crossBefore.brokenLinksCount;
+  const codeBoundBlocked = codeBoundMatches.length > 0 && totalReplacements > 0;
+
+  const safetyVerdict: WorkspaceRefactorSafetyVerdict =
+    codeBoundBlocked || qualityErrorsDelta > 0 || crossPackBrokenDelta > 0
+      ? "blocked"
+      : rollupAfter.overallScore < rollupBefore.overallScore ||
+          qualityWarningsDelta > 0 ||
+          crossAfter.consistencyScore < crossBefore.consistencyScore
+        ? "caution"
+        : "safe";
+
+  const updatedDocs = affectedFiles.map((af) => ({ id: af.id, nextDoc: af.nextDoc }));
+  const summary =
+    totalReplacements === 0
+      ? `No matches for '${findText}' across ${scannedFilesCount} staged file(s).`
+      : `Refactor '${findText}' -> '${replaceText}': ${totalReplacements} replacement(s) in ${affectedFiles.length} file(s) · Verdict ${refactorVerdictLabel(safetyVerdict)} (Quality ${rollupBefore.overallGrade} ${rollupBefore.overallScore}% -> ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Refs ${crossBefore.consistencyScore}% -> ${crossAfter.consistencyScore}%).`;
+
+  return {
+    findText,
+    replaceText,
+    scannedFilesCount,
+    affectedFilesCount: affectedFiles.length,
+    totalReplacements,
+    totalKeyRenames,
+    totalValueReplacements,
+    codeBoundBlocked,
+    codeBoundMatches,
+    qualityScoreBefore: rollupBefore.overallScore,
+    qualityScoreAfter: rollupAfter.overallScore,
+    qualityGradeBefore: rollupBefore.overallGrade,
+    qualityGradeAfter: rollupAfter.overallGrade,
+    qualityErrorsDelta,
+    qualityWarningsDelta,
+    crossPackScoreBefore: crossBefore.consistencyScore,
+    crossPackScoreAfter: crossAfter.consistencyScore,
+    crossPackBrokenBefore: crossBefore.brokenLinksCount,
+    crossPackBrokenAfter: crossAfter.brokenLinksCount,
+    crossPackBrokenDelta,
+    safetyVerdict,
+    affectedFiles,
+    updatedDocs,
+    summary,
   };
 }

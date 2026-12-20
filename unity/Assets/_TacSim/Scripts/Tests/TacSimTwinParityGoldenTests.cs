@@ -8851,6 +8851,102 @@ namespace TacSim.Tests
                 Assert.AreEqual(pcvColExp.Int("integrityScore", -1), pcvColVer.IntegrityScore);
                 Assert.AreEqual(pcvColExp.Str("summary", ""), pcvColVer.Summary);
             }
+
+            // Global Cross-Pack Find-and-Replace Refactoring Workbench + Safety Guard (engine #110)
+            {
+                var cfrSec = fx["crossPackFindReplaceRefactor"];
+                var cfrStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = cfrSec.Str("stationId", ""),
+                        RepoPath = cfrSec.Str("stationRepoPath", ""),
+                        BaselinePrettyJson = cfrSec["stationDoc"].ToJson(),
+                        CurrentDoc = cfrSec["stationDoc"],
+                        IsChecked = true,
+                        Digest = "s",
+                    },
+                    new StagedContentFile
+                    {
+                        Id = cfrSec.Str("castId", ""),
+                        RepoPath = cfrSec.Str("castRepoPath", ""),
+                        BaselinePrettyJson = cfrSec["castDoc"].ToJson(),
+                        CurrentDoc = cfrSec["castDoc"],
+                        IsChecked = true,
+                        Digest = "c",
+                    },
+                };
+
+                var cfrSafeExp = cfrSec["expectedSafe"];
+                var cfrSafe = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(
+                    cfrStaged,
+                    new StudioWorkspaceRefactorSpec
+                    {
+                        FindText = cfrSec.Str("targetRoomKey", ""),
+                        ReplaceText = cfrSec.Str("renamedRoomKey", ""),
+                        IncludeKeys = true,
+                        ExactStringOnly = false,
+                        MatchCase = true,
+                        FileFilter = "",
+                    },
+                    null);
+                Assert.AreEqual(cfrSafeExp.Str("safetyVerdict", ""), cfrSafe.SafetyVerdict);
+                Assert.AreEqual(cfrSafeExp.Int("affectedFilesCount", -1), cfrSafe.AffectedFilesCount);
+                Assert.AreEqual(cfrSafeExp.Int("totalReplacements", -1), cfrSafe.TotalReplacements);
+                Assert.AreEqual(cfrSafeExp.Int("totalKeyRenames", -1), cfrSafe.TotalKeyRenames);
+                Assert.AreEqual(cfrSafeExp.Int("totalValueReplacements", -1), cfrSafe.TotalValueReplacements);
+                Assert.AreEqual(cfrSafeExp.Int("crossPackScoreBefore", -1), cfrSafe.CrossPackScoreBefore);
+                Assert.AreEqual(cfrSafeExp.Int("crossPackScoreAfter", -1), cfrSafe.CrossPackScoreAfter);
+                Assert.AreEqual(cfrSafeExp.Str("summary", ""), cfrSafe.Summary);
+
+                var cfrBrkExp = cfrSec["expectedBrokenRef"];
+                var cfrBrk = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(
+                    cfrStaged,
+                    new StudioWorkspaceRefactorSpec
+                    {
+                        FindText = cfrSec.Str("targetRoomKey", ""),
+                        ReplaceText = cfrSec.Str("renamedRoomKey", ""),
+                        IncludeKeys = true,
+                        ExactStringOnly = false,
+                        MatchCase = true,
+                        FileFilter = "neighborhood",
+                    },
+                    null);
+                Assert.AreEqual(cfrBrkExp.Str("safetyVerdict", ""), cfrBrk.SafetyVerdict);
+                Assert.AreEqual(cfrBrkExp.Int("crossPackBrokenDelta", -1), cfrBrk.CrossPackBrokenDelta);
+                Assert.AreEqual(cfrBrkExp.Int("crossPackScoreAfter", -1), cfrBrk.CrossPackScoreAfter);
+                Assert.AreEqual(cfrBrkExp.Str("summary", ""), cfrBrk.Summary);
+
+                var cfrCat = ContentStudioCatalog.Empty();
+                cfrCat.Npcs.Add(new StudioNpcCatalogEntry
+                {
+                    PackId = cfrSec.Str("castId", ""),
+                    EntryId = cfrSec.Str("npcKey", ""),
+                    Name = "Vesta Dockmaster",
+                    Role = "clerk",
+                    RoomPack = cfrSec.Str("stationId", ""),
+                    Room = cfrSec.Str("targetRoomKey", ""),
+                    CodeBound = true,
+                });
+                var cfrCodeExp = cfrSec["expectedCodeBound"];
+                var cfrCode = TacSimGlobalSearchModel.PreviewWorkspaceFindReplace(
+                    cfrStaged,
+                    new StudioWorkspaceRefactorSpec
+                    {
+                        FindText = cfrSec.Str("npcKey", ""),
+                        ReplaceText = cfrSec.Str("npcKey", "") + "_v2",
+                        IncludeKeys = true,
+                        ExactStringOnly = true,
+                        MatchCase = true,
+                        FileFilter = "",
+                    },
+                    cfrCat);
+                Assert.AreEqual(cfrCodeExp.Str("safetyVerdict", ""), cfrCode.SafetyVerdict);
+                Assert.AreEqual(cfrCodeExp.Bool("codeBoundBlocked", false), cfrCode.CodeBoundBlocked);
+                Assert.AreEqual(cfrCodeExp["codeBoundMatches"].AsArray().Count, cfrCode.CodeBoundMatches.Count);
+                Assert.AreEqual(cfrCodeExp["codeBoundMatches"].AsArray()[0].AsString(""), cfrCode.CodeBoundMatches[0]);
+                Assert.AreEqual(cfrCodeExp.Str("summary", ""), cfrCode.Summary);
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -965,6 +967,376 @@ namespace TacSim.UI
             report.CleanlinessScore = Math.Max(0, Math.Min(100, 100 - report.ErrorCount * 15 - report.WarningCount * 4));
             return report;
         }
+
+        private static readonly HashSet<string> ProtectedRefactorValueKeys =
+            new HashSet<string>(StringComparer.Ordinal) { "digest", "sha256" };
+
+        private static readonly HashSet<string> ProtectedRefactorStructuralKeys =
+            new HashSet<string>(StringComparer.Ordinal)
+            {
+                "manifest", "entries", "kind", "def", "version", "id",
+                "digest", "sha256", "requires", "goods", "measures",
+            };
+
+        private const int MaxRefactorSamplePaths = 8;
+
+        private static string ReplaceStringBySpec(
+            string input,
+            string findText,
+            string replaceText,
+            bool exactStringOnly,
+            bool matchCase,
+            out int count)
+        {
+            count = 0;
+            if (input == null || string.IsNullOrEmpty(findText) || string.Equals(findText, replaceText, StringComparison.Ordinal))
+                return input ?? string.Empty;
+
+            if (exactStringOnly)
+            {
+                bool matched = matchCase
+                    ? string.Equals(input, findText, StringComparison.Ordinal)
+                    : string.Equals(input.ToLowerInvariant(), findText.ToLowerInvariant(), StringComparison.Ordinal);
+                if (matched)
+                {
+                    count = 1;
+                    return replaceText ?? string.Empty;
+                }
+                return input;
+            }
+
+            if (matchCase)
+            {
+                int pos = 0;
+                int idx = input.IndexOf(findText, pos, StringComparison.Ordinal);
+                if (idx < 0) return input;
+                var sb = new StringBuilder(input.Length);
+                while (idx >= 0)
+                {
+                    sb.Append(input, pos, idx - pos);
+                    sb.Append(replaceText ?? string.Empty);
+                    pos = idx + findText.Length;
+                    count++;
+                    idx = input.IndexOf(findText, pos, StringComparison.Ordinal);
+                }
+                sb.Append(input, pos, input.Length - pos);
+                return sb.ToString();
+            }
+
+            string haystack = input.ToLowerInvariant();
+            string needle = findText.ToLowerInvariant();
+            int cpos = 0;
+            int cidx = haystack.IndexOf(needle, cpos, StringComparison.Ordinal);
+            if (cidx < 0) return input;
+            var csb = new StringBuilder(input.Length);
+            while (cidx >= 0)
+            {
+                csb.Append(input, cpos, cidx - cpos);
+                csb.Append(replaceText ?? string.Empty);
+                cpos = cidx + findText.Length;
+                count++;
+                cidx = haystack.IndexOf(needle, cpos, StringComparison.Ordinal);
+            }
+            csb.Append(input, cpos, input.Length - cpos);
+            return csb.ToString();
+        }
+
+        private sealed class RefactorCounters
+        {
+            public int KeyRenames;
+            public int ValueReplacements;
+            public readonly List<string> SamplePaths = new List<string>();
+        }
+
+        private static JsonNode RefactorJsonNode(
+            JsonNode node,
+            string path,
+            string parentKey,
+            string findText,
+            string replaceText,
+            bool includeKeys,
+            bool exactStringOnly,
+            bool matchCase,
+            RefactorCounters counters)
+        {
+            if (node == null) return JsonNode.Null;
+            if (node.Kind == JsonKind.String)
+            {
+                if (ProtectedRefactorValueKeys.Contains(parentKey)) return node.Clone();
+                string raw = node.AsString(string.Empty);
+                string next = ReplaceStringBySpec(raw, findText, replaceText, exactStringOnly, matchCase, out int cnt);
+                if (cnt > 0)
+                {
+                    counters.ValueReplacements += cnt;
+                    if (counters.SamplePaths.Count < MaxRefactorSamplePaths)
+                        counters.SamplePaths.Add(path);
+                }
+                return JsonNode.FromString(next);
+            }
+            if (node.IsArray)
+            {
+                var outArr = JsonNode.NewArray();
+                var arr = node.AsArray();
+                for (int i = 0; i < arr.Count; i++)
+                {
+                    outArr.Add(RefactorJsonNode(
+                        arr[i], $"{path}[{i}]", parentKey, findText, replaceText,
+                        includeKeys, exactStringOnly, matchCase, counters));
+                }
+                return outArr;
+            }
+            if (node.IsObject)
+            {
+                var dict = node.AsObject();
+                var sortedKeys = new List<string>(dict.Keys);
+                sortedKeys.Sort(StringComparer.Ordinal);
+                var existingSet = new HashSet<string>(sortedKeys, StringComparer.Ordinal);
+                var keyMap = new Dictionary<string, string>(StringComparer.Ordinal);
+                var usedNewKeys = new HashSet<string>(StringComparer.Ordinal);
+                bool canRenameKeysHere = includeKeys &&
+                    (string.Equals(path, "$.entries", StringComparison.Ordinal) ||
+                     path.StartsWith("$.entries.", StringComparison.Ordinal));
+
+                for (int i = 0; i < sortedKeys.Count; i++)
+                {
+                    string k = sortedKeys[i];
+                    if (canRenameKeysHere && !ProtectedRefactorStructuralKeys.Contains(k))
+                    {
+                        string nextKey = ReplaceStringBySpec(k, findText, replaceText, exactStringOnly, matchCase, out int kcnt);
+                        if (kcnt > 0 &&
+                            !string.Equals(nextKey, k, StringComparison.Ordinal) &&
+                            !existingSet.Contains(nextKey) &&
+                            !usedNewKeys.Contains(nextKey))
+                        {
+                            keyMap[k] = nextKey;
+                            usedNewKeys.Add(nextKey);
+                            counters.KeyRenames += kcnt;
+                            if (counters.SamplePaths.Count < MaxRefactorSamplePaths)
+                                counters.SamplePaths.Add($"{path}.{k} -> {nextKey}");
+                            continue;
+                        }
+                    }
+                    keyMap[k] = k;
+                    usedNewKeys.Add(k);
+                }
+
+                var outObj = JsonNode.NewObject();
+                for (int i = 0; i < sortedKeys.Count; i++)
+                {
+                    string k = sortedKeys[i];
+                    string nk = keyMap[k];
+                    outObj[nk] = RefactorJsonNode(
+                        dict[k], $"{path}.{nk}", nk, findText, replaceText,
+                        includeKeys, exactStringOnly, matchCase, counters);
+                }
+                return outObj;
+            }
+            return node.Clone();
+        }
+
+        private static string RefactorVerdictLabel(string verdict)
+        {
+            switch (verdict)
+            {
+                case "safe": return "Safe";
+                case "caution": return "Caution";
+                default: return "Blocked";
+            }
+        }
+
+        public static StudioWorkspaceRefactorPreview PreviewWorkspaceFindReplace(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            StudioWorkspaceRefactorSpec spec,
+            ContentStudioCatalog catalog = null)
+        {
+            string findText = spec != null ? (spec.FindText ?? string.Empty) : string.Empty;
+            string replaceText = spec != null ? (spec.ReplaceText ?? string.Empty) : string.Empty;
+            bool includeKeys = spec == null || spec.IncludeKeys;
+            bool exactStringOnly = spec != null && spec.ExactStringOnly;
+            bool matchCase = spec == null || spec.MatchCase;
+            string filterLow = spec != null ? (spec.FileFilter ?? string.Empty).Trim().ToLowerInvariant() : string.Empty;
+
+            var sortedFiles = new List<StagedContentFile>();
+            if (stagedFiles != null) sortedFiles.AddRange(stagedFiles);
+            sortedFiles.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+
+            var rollupBefore = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(sortedFiles, catalog);
+            var crossBefore = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(sortedFiles, catalog);
+
+            var preview = new StudioWorkspaceRefactorPreview
+            {
+                FindText = findText,
+                ReplaceText = replaceText,
+                QualityScoreBefore = rollupBefore.OverallScore,
+                QualityScoreAfter = rollupBefore.OverallScore,
+                QualityGradeBefore = rollupBefore.OverallGrade,
+                QualityGradeAfter = rollupBefore.OverallGrade,
+                CrossPackScoreBefore = crossBefore.ConsistencyScore,
+                CrossPackScoreAfter = crossBefore.ConsistencyScore,
+                CrossPackBrokenBefore = crossBefore.BrokenLinksCount,
+                CrossPackBrokenAfter = crossBefore.BrokenLinksCount,
+                SafetyVerdict = "safe",
+            };
+
+            if (string.IsNullOrEmpty(findText) || string.Equals(findText, replaceText, StringComparison.Ordinal))
+            {
+                preview.ScannedFilesCount = sortedFiles.Count;
+                preview.Summary = $"No matches for '{findText}' across {sortedFiles.Count} staged file(s).";
+                return preview;
+            }
+
+            if (catalog != null && catalog.Npcs != null)
+            {
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    var npc = catalog.Npcs[i];
+                    if (!npc.CodeBound) continue;
+                    ReplaceStringBySpec(npc.EntryId, findText, replaceText, exactStringOnly, matchCase, out int cnt);
+                    if (cnt > 0) preview.CodeBoundMatches.Add(npc.EntryId);
+                }
+                preview.CodeBoundMatches.Sort(StringComparer.Ordinal);
+            }
+
+            var nextDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            for (int i = 0; i < sortedFiles.Count; i++)
+            {
+                var f = sortedFiles[i];
+                if (!string.IsNullOrEmpty(filterLow) &&
+                    !(f.Id ?? string.Empty).ToLowerInvariant().Contains(filterLow) &&
+                    !(f.RepoPath ?? string.Empty).ToLowerInvariant().Contains(filterLow))
+                {
+                    continue;
+                }
+                preview.ScannedFilesCount++;
+                var counters = new RefactorCounters();
+                var nextDoc = RefactorJsonNode(
+                    f.CurrentDoc, "$", string.Empty, findText, replaceText,
+                    includeKeys, exactStringOnly, matchCase, counters);
+                int matchCount = counters.KeyRenames + counters.ValueReplacements;
+                if (matchCount > 0)
+                {
+                    preview.TotalKeyRenames += counters.KeyRenames;
+                    preview.TotalValueReplacements += counters.ValueReplacements;
+                    var fp = new StudioWorkspaceRefactorFilePreview
+                    {
+                        Id = f.Id,
+                        RepoPath = f.RepoPath,
+                        MatchCount = matchCount,
+                        KeyRenamesCount = counters.KeyRenames,
+                        ValueReplacementsCount = counters.ValueReplacements,
+                        NextDoc = nextDoc,
+                    };
+                    fp.SamplePaths.AddRange(counters.SamplePaths);
+                    preview.AffectedFiles.Add(fp);
+                    preview.UpdatedDocs.Add(new TacSimPrReadinessModel.StudioWorkspaceDocUpdate
+                    {
+                        Id = f.Id,
+                        NextDoc = nextDoc,
+                    });
+                    nextDocById[f.Id] = nextDoc;
+                }
+            }
+
+            preview.AffectedFilesCount = preview.AffectedFiles.Count;
+            preview.TotalReplacements = preview.TotalKeyRenames + preview.TotalValueReplacements;
+
+            var simulated = new List<StagedContentFile>(sortedFiles.Count);
+            for (int i = 0; i < sortedFiles.Count; i++)
+            {
+                var f = sortedFiles[i];
+                var nd = nextDocById.TryGetValue(f.Id, out var upd) ? upd : f.CurrentDoc;
+                simulated.Add(new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    BaselinePrettyJson = f.BaselinePrettyJson,
+                    CurrentDoc = nd,
+                    IsChecked = f.IsChecked,
+                    Digest = f.Digest,
+                    IsCascade = f.IsCascade,
+                    LatchedVersion = f.LatchedVersion,
+                    PreserveHistorical = f.PreserveHistorical,
+                });
+            }
+
+            var rollupAfter = preview.TotalReplacements > 0
+                ? TacSimWorkspaceQualityRollupModel.AnalyzeRollup(simulated, catalog)
+                : rollupBefore;
+            var crossAfter = preview.TotalReplacements > 0
+                ? TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(simulated, catalog)
+                : crossBefore;
+
+            preview.QualityScoreAfter = rollupAfter.OverallScore;
+            preview.QualityGradeAfter = rollupAfter.OverallGrade;
+            preview.QualityErrorsDelta = rollupAfter.TotalErrors - rollupBefore.TotalErrors;
+            preview.QualityWarningsDelta = rollupAfter.TotalWarnings - rollupBefore.TotalWarnings;
+            preview.CrossPackScoreAfter = crossAfter.ConsistencyScore;
+            preview.CrossPackBrokenAfter = crossAfter.BrokenLinksCount;
+            preview.CrossPackBrokenDelta = crossAfter.BrokenLinksCount - crossBefore.BrokenLinksCount;
+            preview.CodeBoundBlocked = preview.CodeBoundMatches.Count > 0 && preview.TotalReplacements > 0;
+
+            preview.SafetyVerdict = (preview.CodeBoundBlocked || preview.QualityErrorsDelta > 0 || preview.CrossPackBrokenDelta > 0)
+                ? "blocked"
+                : (rollupAfter.OverallScore < rollupBefore.OverallScore || preview.QualityWarningsDelta > 0 || crossAfter.ConsistencyScore < crossBefore.ConsistencyScore
+                    ? "caution"
+                    : "safe");
+
+            preview.Summary = preview.TotalReplacements == 0
+                ? $"No matches for '{findText}' across {preview.ScannedFilesCount} staged file(s)."
+                : $"Refactor '{findText}' -> '{replaceText}': {preview.TotalReplacements} replacement(s) in {preview.AffectedFilesCount} file(s) · Verdict {RefactorVerdictLabel(preview.SafetyVerdict)} (Quality {rollupBefore.OverallGrade} {rollupBefore.OverallScore}% -> {rollupAfter.OverallGrade} {rollupAfter.OverallScore}%, Refs {crossBefore.ConsistencyScore}% -> {crossAfter.ConsistencyScore}%).";
+            return preview;
+        }
+    }
+
+    public sealed class StudioWorkspaceRefactorSpec
+    {
+        public string FindText = string.Empty;
+        public string ReplaceText = string.Empty;
+        public bool IncludeKeys = true;
+        public bool ExactStringOnly;
+        public bool MatchCase = true;
+        public string FileFilter = string.Empty;
+    }
+
+    public sealed class StudioWorkspaceRefactorFilePreview
+    {
+        public string Id = string.Empty;
+        public string RepoPath = string.Empty;
+        public int MatchCount;
+        public int KeyRenamesCount;
+        public int ValueReplacementsCount;
+        public readonly List<string> SamplePaths = new List<string>();
+        public JsonNode NextDoc;
+    }
+
+    public sealed class StudioWorkspaceRefactorPreview
+    {
+        public string FindText = string.Empty;
+        public string ReplaceText = string.Empty;
+        public int ScannedFilesCount;
+        public int AffectedFilesCount;
+        public int TotalReplacements;
+        public int TotalKeyRenames;
+        public int TotalValueReplacements;
+        public bool CodeBoundBlocked;
+        public readonly List<string> CodeBoundMatches = new List<string>();
+        public int QualityScoreBefore = 100;
+        public int QualityScoreAfter = 100;
+        public string QualityGradeBefore = "A";
+        public string QualityGradeAfter = "A";
+        public int QualityErrorsDelta;
+        public int QualityWarningsDelta;
+        public int CrossPackScoreBefore = 100;
+        public int CrossPackScoreAfter = 100;
+        public int CrossPackBrokenBefore;
+        public int CrossPackBrokenAfter;
+        public int CrossPackBrokenDelta;
+        public string SafetyVerdict = "safe";
+        public readonly List<StudioWorkspaceRefactorFilePreview> AffectedFiles =
+            new List<StudioWorkspaceRefactorFilePreview>();
+        public readonly List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> UpdatedDocs =
+            new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
+        public string Summary = string.Empty;
     }
 
     public sealed class StudioCatalogOrphanItem
