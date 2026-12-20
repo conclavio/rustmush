@@ -205,6 +205,7 @@ import {
   buildHistoryPriceSignalAdvisor,
   buildHullVariantRefitAdvisor,
   buildLoopAutopilotSequencer,
+  buildMarketDepthSlippageAdvisor,
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildNetWorthAllocationAdvisor,
@@ -213,6 +214,7 @@ import {
   buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
+  buildWorkshopTariffAuditor,
   buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
@@ -308,6 +310,7 @@ import {
   parseIndustryOrderLines,
   parseInventoryLotsLines,
   parseJobBoardLines,
+  parseMarketDepthLines,
   parseMarketDirectoryLines,
   parseMarketHistoryLines,
   parseMiningClaimsLines,
@@ -4494,5 +4497,52 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seq.status).toBe("partial_funded");
     expect(seq.firstLiquidityBreakJob).toContain("autocannon");
     expect(seq.maxAffordableOrderCommand).toBe("+bay/order #77=drive,hull");
+  });
+
+  it("Wave PK: benchmarks bay quotes against workshop_tariff.json 0.5x-2.0x schedule and computes order-book VWAP slippage", () => {
+    // 40 missing hull points (40*100 = 4,000 minor) + 1 damaged component (20,000 minor) = 24,000 minor (240.00cr) 1.0x baseline
+    // Workshop quotes 420.00cr (42,000 minor) => 1.75x (1750 permille) High Markup!
+    const highMarkupBay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  60/100",
+      "      thruster  damaged",
+      "mend hull  120.00cr  1h00",
+      "mend thruster  300.00cr  2h00",
+    ]);
+    const audit = buildWorkshopTariffAuditor(highMarkupBay, "ceres", "#77");
+    expect(audit.structuralPointsMissing).toBe(40);
+    expect(audit.damagedComponentsCount).toBe(1);
+    expect(audit.baselineTariffMinor).toBe(24_000);
+    expect(audit.minBandMinor).toBe(12_000);
+    expect(audit.maxBandMinor).toBe(48_000);
+    expect(audit.actualQuotedLaborMinor).toBe(42_000);
+    expect(audit.impliedMultiplierPermille).toBe(1750);
+    expect(audit.verdict).toBe("markup");
+    expect(audit.altWorkshopPlanCommand).toBe("+ship/plan stickney");
+
+    // Order-book VWAP slippage: 60t hold for metals (400 L/t -> 60t mass cap)
+    // Levels: 10t @ 180cr, 15t @ 183cr (+1.67% <= +2%), 40t @ 215cr (+19.4% wall!)
+    // Filling 60t: 10*18000 + 15*18300 + 35*21500 = 180,000 + 274,500 + 752,500 = 1,207,000 => VWAP = 20,117 minor (+11.76% = 1176 bps!)
+    const depthBook = parseMarketDepthLines([
+      "tacsim:metals in ceres",
+      "last trade: 180.00cr  band: 170.00cr..215.00cr  volume (7d): 12,400.00cr",
+      "depth: 180.00cr×10 183.00cr×15 215.00cr×40",
+    ]);
+    const slip = buildMarketDepthSlippageAdvisor(depthBook, {
+      venueId: "ceres",
+      stowage: { cargoMaxKg: 60_000, cargoMaxL: 80_000 },
+    });
+    expect(slip.hasDepth).toBe(true);
+    expect(slip.targetHoldQty).toBe(60);
+    expect(slip.filledQty).toBe(60);
+    expect(slip.bookExhausted).toBe(false);
+    expect(slip.topPriceMinor).toBe(18_000);
+    expect(slip.vwapMinor).toBe(20_117);
+    expect(slip.slippageBps).toBe(1176);
+    expect(slip.lowSlippageQty).toBe(25); // 10t @ 180 + 15t @ 183 <= 183.60cr
+    expect(slip.liquidityGrade).toBe("thin_slippage");
+    expect(slip.refreshDepthCommand).toBe("+market/depth tacsim:metals");
+    expect(slip.safeBuyQuoteCommand).toBe("+market/buy metals 25");
   });
 });
