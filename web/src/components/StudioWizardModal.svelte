@@ -16,6 +16,8 @@
     type WizardResult,
   } from "$lib/content/studio-wizards";
   import {
+    analyzeStorefrontBundleEconomics,
+    autoTuneStorefrontBundleSpec,
     buildStorefrontBundleDraft,
     validateStorefrontBundle,
     type StorefrontBundleSpec,
@@ -145,6 +147,27 @@
   const storefrontValidation = $derived(
     domain === "storefront" ? validateStorefrontBundle(buildStorefrontSpec()) : null,
   );
+  const storefrontEconomics = $derived(
+    domain === "storefront"
+      ? analyzeStorefrontBundleEconomics(buildStorefrontSpec(), catalog ?? null)
+      : null,
+  );
+
+  function applyStorefrontAutoTune(): void {
+    const res = autoTuneStorefrontBundleSpec(buildStorefrontSpec(), catalog ?? null);
+    if (!res.changed) return;
+    sfPortId = res.tunedSpec.portId;
+    sfRoomId = res.tunedSpec.roomId;
+    sfCapitalMajor = res.tunedSpec.capitalMajor;
+    sfGoods = res.tunedSpec.goods.map((g, idx) => ({
+      id: sfGoods[idx]?.id ?? nextGoodRowId++,
+      good: g.good,
+      askPriceMajor: g.askPriceMajor,
+      stockQty: g.stockQty,
+      bidPriceMajor: g.bidPriceMajor ?? 0,
+      intakeQty: g.intakeQty ?? 120,
+    }));
+  }
 
   const targetFiles = $derived.by(() => {
     const existingIds = new Set<string>([
@@ -769,6 +792,21 @@
       <span class="file-chip" data-testid="wizard-quality-preview">
         Pre-Stage Gate: Grade {wizardQualityPreview.rollup.overallGrade} ({wizardQualityPreview.rollup.overallScore}% · {wizardQualityPreview.rollup.auditedFiles}/{wizardQualityPreview.rollup.totalFiles} audited · {wizardQualityPreview.rollup.totalErrors}e/{wizardQualityPreview.rollup.totalWarnings}w · Refs {wizardQualityPreview.crossPack.grade})
       </span>
+    {/if}
+    {#if storefrontEconomics}
+      <span class="file-chip" data-testid="storefront-bundle-economics-preview">
+        {storefrontEconomics.summary}
+      </span>
+      {#if storefrontEconomics.autoFixableCount > 0}
+        <button
+          type="button"
+          class="mini-btn"
+          data-testid="storefront-autotune-btn"
+          onclick={applyStorefrontAutoTune}
+        >
+          Auto-Tune Prices &amp; Capital ({storefrontEconomics.autoFixableCount})
+        </button>
+      {/if}
     {/if}
   </div>
 

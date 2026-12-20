@@ -320,6 +320,10 @@ import {
   type SpriteStarterKind,
 } from "./sprite-sheet-editor";
 import {
+  analyzeStorefrontBundleEconomics,
+  autoTuneStorefrontBundleSpec,
+} from "./storefront-bundle";
+import {
   analyzePortStorefrontEconomics,
   analyzePortStorefrontReadiness,
   healPortStorefrontFull,
@@ -10192,6 +10196,60 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urdBlocked.releaseGrade).toBe(urdSec.expectedBlocked.releaseGrade);
       expect(urdBlocked.blockerReasons).toEqual(urdSec.expectedBlocked.blockerReasons);
       expect(urdBlocked.summary).toBe(urdSec.expectedBlocked.summary);
+    }
+
+    // Storefront 3-File Bundle Economics & 1-Click Auto-Tuner (engine #112)
+    {
+      const sbeSec = FIXTURE.storefrontBundleEconomicsAndAutoTune;
+      const sbeCat: CatalogData = {
+        ...emptyCatalog(),
+        stations: [
+          {
+            pack_id: "neighborhood.ceres_freeport",
+            name: "Ceres Freeport",
+            version: 4,
+            latched_version: 4,
+            rooms: [
+              { id: "room.c01_dock", name: "Dock", zone: "docks", tags: [], details: [] },
+              { id: "room.c10_exchange", name: "Main Exchange", zone: "public", tags: [], details: [] },
+            ],
+          },
+        ],
+        ports: [
+          {
+            id: "ceres_port",
+            venue: "ceres_freeport",
+            location: "ceres_freeport",
+            area: "neighborhood.ceres_freeport",
+            rooms: {},
+            orgs: [],
+            vendors: [],
+          },
+        ],
+        goods: [
+          { id: "structural_alloys", label: "Structural Alloys", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 720 },
+          { id: "water", label: "Water Ice", family: "volatiles", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 140 },
+        ],
+      };
+
+      const sbeBefore = analyzeStorefrontBundleEconomics(sbeSec.riskySpec, sbeCat);
+      expect(sbeBefore).toEqual(sbeSec.expectedBefore);
+
+      const sbeTune1 = autoTuneStorefrontBundleSpec(sbeSec.riskySpec, sbeCat);
+      expect(sbeTune1.changed).toBe(sbeSec.expectedTune1.changed);
+      expect(sbeTune1.tunedCapital).toBe(sbeSec.expectedTune1.tunedCapital);
+      expect(sbeTune1.tunedPricesCount).toBe(sbeSec.expectedTune1.tunedPricesCount);
+      expect(sbeTune1.fixedRoomOrPortCount).toBe(sbeSec.expectedTune1.fixedRoomOrPortCount);
+      expect(sbeTune1.totalActions).toBe(sbeSec.expectedTune1.totalActions);
+      expect(sbeTune1.tunedSpec.roomId).toBe(sbeSec.expectedTune1.tunedRoomId);
+      expect(sbeTune1.tunedSpec.portId).toBe(sbeSec.expectedTune1.tunedPortId);
+      expect(sbeTune1.tunedSpec.capitalMajor).toBe(sbeSec.expectedTune1.tunedCapitalMajor);
+      expect(sbeTune1.tunedSpec.goods).toEqual(sbeSec.expectedTune1.tunedGoods);
+      expect(sbeTune1.afterReport).toEqual(sbeSec.expectedTune1.afterReport);
+      expect(sbeTune1.summary).toBe(sbeSec.expectedTune1.summary);
+
+      const sbeTune2 = autoTuneStorefrontBundleSpec(sbeTune1.tunedSpec, sbeCat);
+      expect(sbeTune2.changed).toBe(sbeSec.expectedTune2Changed);
     }
   });
 });

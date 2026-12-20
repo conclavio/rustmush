@@ -9022,6 +9022,78 @@ namespace TacSim.Tests
                 Assert.AreEqual(urdBExp["blockerReasons"].AsArray()[0].AsString(""), urdBlocked.BlockerReasons[0]);
                 Assert.AreEqual(urdBExp.Str("summary", ""), urdBlocked.Summary);
             }
+
+            // Storefront 3-File Bundle Economics & 1-Click Auto-Tuner (engine #112)
+            {
+                var sbeSec = fx["storefrontBundleEconomicsAndAutoTune"];
+                var sbeCat = ContentStudioCatalog.Empty();
+                var sbeSt = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport", Version = 4 };
+                sbeSt.Rooms.Add(new StudioRoomEntry { Id = "room.c01_dock", Name = "Dock", Zone = "docks" });
+                sbeSt.Rooms.Add(new StudioRoomEntry { Id = "room.c10_exchange", Name = "Main Exchange", Zone = "public" });
+                sbeCat.Stations.Add(sbeSt);
+                sbeCat.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres_freeport", Location = "ceres_freeport", Area = "neighborhood.ceres_freeport" });
+                sbeCat.Goods.Add(new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", ReferenceMajor = 720.0 });
+                sbeCat.Goods.Add(new StudioGoodEntry { Id = "water", Label = "Water Ice", ReferenceMajor = 140.0 });
+
+                var sbeRaw = sbeSec["riskySpec"];
+                var sbeSpec = new StudioStorefrontBundleSpec
+                {
+                    StationSlug = sbeRaw.Str("stationSlug", ""),
+                    PortId = sbeRaw.Str("portId", ""),
+                    RoomId = sbeRaw.Str("roomId", ""),
+                    VendorSlug = sbeRaw.Str("vendorSlug", ""),
+                    OrgName = sbeRaw.Str("orgName", ""),
+                    ClerkName = sbeRaw.Str("clerkName", ""),
+                    CapitalMajor = sbeRaw.Int("capitalMajor", 0),
+                    Faction = sbeRaw.Str("faction", ""),
+                };
+                var sbeGoodsArr = sbeRaw["goods"].AsArray();
+                for (int sbeGi = 0; sbeGi < sbeGoodsArr.Count; sbeGi++)
+                {
+                    var gNode = sbeGoodsArr[sbeGi];
+                    sbeSpec.Goods.Add(new StorefrontGoodSpec
+                    {
+                        Good = gNode.Str("good", ""),
+                        AskPriceMajor = gNode.Int("askPriceMajor", 0),
+                        StockQty = gNode.Int("stockQty", 0),
+                        BidPriceMajor = gNode.Int("bidPriceMajor", 0),
+                        IntakeQty = gNode.Int("intakeQty", 0),
+                    });
+                }
+
+                var sbeBExp = sbeSec["expectedBefore"];
+                var sbeBefore = TacSimStorefrontBundleModel.AnalyzeBundleEconomics(sbeSpec, sbeCat);
+                Assert.AreEqual(sbeBExp.Int("inventoryValueMajor", -1), sbeBefore.InventoryValueMajor);
+                Assert.AreEqual(sbeBExp.Int("totalBidExposureMajor", -1), sbeBefore.TotalBidExposureMajor);
+                Assert.AreEqual(sbeBExp.Int("recommendedCapitalMajor", -1), sbeBefore.RecommendedCapitalMajor);
+                Assert.AreEqual(sbeBExp.Int("bidCoveragePct", -1), sbeBefore.BidCoveragePct);
+                Assert.AreEqual(sbeBExp.Double("averageSpreadPct", -1), sbeBefore.AverageSpreadPct, 0.05);
+                Assert.AreEqual(sbeBExp.Int("errorCount", -1), sbeBefore.ErrorCount);
+                Assert.AreEqual(sbeBExp.Int("warningCount", -1), sbeBefore.WarningCount);
+                Assert.AreEqual(sbeBExp.Int("autoFixableCount", -1), sbeBefore.AutoFixableCount);
+                Assert.AreEqual(sbeBExp.Int("readinessScore", -1), sbeBefore.ReadinessScore);
+                Assert.AreEqual(sbeBExp.Str("grade", ""), sbeBefore.Grade);
+                Assert.AreEqual(sbeBExp.Bool("readyToStage", true), sbeBefore.ReadyToStage);
+                Assert.AreEqual(sbeBExp.Str("summary", ""), sbeBefore.Summary);
+
+                var sbeTExp = sbeSec["expectedTune1"];
+                var sbeTune1 = TacSimStorefrontBundleModel.AutoTuneBundleSpec(sbeSpec, sbeCat);
+                var sbeTune2 = TacSimStorefrontBundleModel.AutoTuneBundleSpec(sbeTune1.TunedSpec, sbeCat);
+                Assert.AreEqual(sbeTExp.Bool("changed", false), sbeTune1.Changed);
+                Assert.AreEqual(sbeTExp.Bool("tunedCapital", false), sbeTune1.TunedCapital);
+                Assert.AreEqual(sbeTExp.Int("tunedPricesCount", -1), sbeTune1.TunedPricesCount);
+                Assert.AreEqual(sbeTExp.Int("fixedRoomOrPortCount", -1), sbeTune1.FixedRoomOrPortCount);
+                Assert.AreEqual(sbeTExp.Int("totalActions", -1), sbeTune1.TotalActions);
+                Assert.AreEqual(sbeTExp.Str("tunedRoomId", ""), sbeTune1.TunedSpec.RoomId);
+                Assert.AreEqual(sbeTExp.Str("tunedPortId", ""), sbeTune1.TunedSpec.PortId);
+                Assert.AreEqual(sbeTExp.Int("tunedCapitalMajor", -1), sbeTune1.TunedSpec.CapitalMajor);
+                Assert.AreEqual(sbeTExp["afterReport"].Str("grade", ""), sbeTune1.AfterReport.Grade);
+                Assert.AreEqual(sbeTExp["afterReport"].Int("readinessScore", -1), sbeTune1.AfterReport.ReadinessScore);
+                Assert.AreEqual(sbeTExp["afterReport"].Int("bidCoveragePct", -1), sbeTune1.AfterReport.BidCoveragePct);
+                Assert.AreEqual(sbeTExp["afterReport"].Double("averageSpreadPct", -1), sbeTune1.AfterReport.AverageSpreadPct, 0.05);
+                Assert.AreEqual(sbeTExp.Str("summary", ""), sbeTune1.Summary);
+                Assert.AreEqual(sbeSec.Bool("expectedTune2Changed", true), sbeTune2.Changed);
+            }
         }
     }
 }
