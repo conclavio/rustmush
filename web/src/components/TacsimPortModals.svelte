@@ -482,6 +482,8 @@
     buildCrewDailyWagesRulesAdvisor,
     buildMindInputTapeStoreRulesAdvisor,
     buildFreeportProspectingLicenseRulesAdvisor,
+    buildHouseProcurementTickRulesAdvisor,
+    buildSquadDeliberationBoundaryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3840,6 +3842,12 @@
   );
   const liveFreeportProspectingLicenseRules = $derived(
     buildFreeportProspectingLicenseRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHouseProcurementTickRules = $derived(
+    buildHouseProcurementTickRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSquadDeliberationBoundaryRules = $derived(
+    buildSquadDeliberationBoundaryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20615,6 +20623,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFreeportProspectingLicenseRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Mind Procurement Tick Budgets &amp; Rotating Cross-Month Scan</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHouseProcurementTickRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseProcurementTickRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseProcurementTickRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house mind procurement tick 4 listing pages 8 tally reads 16 holdings 256 ledger rows 6 quote waits and rotating scan cursor rules">
+                  <div class="order-card-head">
+                    <strong>House Procurement Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHouseProcurementTickRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseProcurementTickRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Squad Deliberation Tool Boundary (issue_order) &amp; Reflex Fallback</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSquadDeliberationBoundaryRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadDeliberationBoundaryRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSquadDeliberationBoundaryRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="squad deliberation tool boundary issue order six objectives observer safe ordinals and zero idle reflex doctrine fallback rules">
+                  <div class="order-card-head">
+                    <strong>Squad Deliberation Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSquadDeliberationBoundaryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSquadDeliberationBoundaryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

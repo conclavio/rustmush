@@ -30501,6 +30501,52 @@ namespace TacSim.UI
             plan.Rules.Add(new FreeportProspectingLicenseRuleRow { Id = "frozen_until_activated_no_unpaid_active_entitlement_invariant", Label = "Zero Unpaid Active Entitlements — Opened Frozen, Activated Only Past Fee Contract", ValueText = "Entitlement opened Frozen -> set Active only after contract activates · refused residue safely reused", Detail = "An entitlement account opens Frozen and switches Active only after the fee contract activates, ensuring failed buys leave harmless Frozen residue reusable on retry while a Frozen account with an existing record reads as a staff suspension." });
             return plan;
         }
+
+        public static HouseProcurementTickRulesPlan BuildHouseProcurementTickRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HouseProcurementTickRulesPlan
+            {
+                MaxListingPagesPerFire = 4,
+                MaxTallyReadsPerFire = 8,
+                MaxHoldingsReads = 16,
+                MaxLedgerRows = 256,
+                MaxQuoteWaits = 6,
+                MaxHullAssets = 4096,
+                Status = "house_procurement_tick_rules_ready",
+                StatusLabel = "4 Listing Pages / 8 Tallies / Fire · 16 Holdings · 256 Ledger Rows · 6 Quote Waits · Rotating Cursor",
+                AdvisoryNote = "House mind procurement ticks pace one step per policy per fire under the House agent: bounded at 4 listing pages and 8 rating tally reads per fire, 16 holdings reads, 256 ledger rows, 6 unseen quote waits before skipping for the month, and 4,096 titled hulls—with rotating cross-month cursors and restart-safe re-derivation from durable ledgers.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new HouseProcurementTickRuleRow { Id = "bounded_per_fire_listing_tally_holdings_and_ledger_budgets", Label = "Bounded Per-Fire Budgets (4 Listing Pages, 8 Tallies, 16 Holdings, 256 Ledger Rows)", ValueText = "4 listing pages/fire · 8 tally reads/fire · 16 holdings reads · 256 ledger rows · 4,096 hull assets", Detail = "Each procurement fire runs one bounded step per House policy—reading at most 4 listing pages, 8 rating tallies, 16 holdings pages, 256 organization ledger rows, and 4,096 titled hulls—so tick latency stays strictly flat regardless of catalog growth." });
+            plan.Rules.Add(new HouseProcurementTickRuleRow { Id = "six_fire_quote_wait_skip_and_rotating_cross_month_scan_cursor", Label = "6-Fire Quote-Wait Skip & Rotating Cross-Month Scan Cursor", ValueText = "Six unseen quote waits before month skip · rotating scan_cursors wrap across IC months · 256 page keys", Detail = "If a submitted Quote remains unseen for 6 fires the listing skips cleanly for the month, and when score caches truncate a scan, rotating scan_cursors resume from the stopped token next month so every listing gets fair exposure." });
+            plan.Rules.Add(new HouseProcurementTickRuleRow { Id = "ram_pacing_only_and_durable_ledger_restart_recovery", Label = "Ephemeral Pacing Only — Zero Durable Loss on Restart & One-Row Offer Pin", ValueText = "Restart empties RAM slot cleanly · re-derives from ledger/market/Roll · 1 pinned row/agent offer", Detail = "ProcurementState keeps only ephemeral pacing and monthly score caches in RAM (never stored on the Roll); after any restart the next fire re-derives exact progress from durable ledger rows, market state, and Roll holdings while pinning a single ledger row per agent offer." });
+            return plan;
+        }
+
+        public static SquadDeliberationBoundaryRulesPlan BuildSquadDeliberationBoundaryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SquadDeliberationBoundaryRulesPlan
+            {
+                ForcedToolName = "issue_order",
+                MaxTokensPlaceholder = 512,
+                OrderObjectivesCount = 6,
+                MinOrderTtlMs = 1000,
+                MaxOrderTtlMs = 600000,
+                FallsBackToReflexDoctrineNeverIdle = true,
+                Status = "squad_deliberation_boundary_rules_ready",
+                StatusLabel = "Forced issue_order Tool (6 Objectives, 1–600 s TTL) · Observer-Safe Ordinals · Reflex Fallback",
+                AdvisoryNote = "Squad tactical deliberation runs one structured call with forced tool issue_order (512-token default; 6 objectives: hold, advance, engage, withdraw, screen, support; 1,000–600,000 ms TTL): the order vocabulary is the security boundary (zero raw object IDs, only commander-visible contacts and squad ordinals), and any LLM failure falls back immediately to reflex doctrine—never idle.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new SquadDeliberationBoundaryRuleRow { Id = "order_vocabulary_as_security_boundary_six_objectives_and_ttl_bounds", Label = "Order Vocabulary Security Boundary — Forced issue_order, 6 Objectives & 1–600 s TTL", ValueText = "Tool issue_order (512 tokens) · hold/advance/engage/withdraw/screen/support · TTL 1,000–600,000 ms", Detail = "Even a compromised model can emit strictly one of 6 validated squad objectives (with in-window advance coords, 0–359 screen bearing, member ordinal support, or listed contact hint) and a 1,000–600,000 ms TTL—with zero free text or arbitrary commands." });
+            plan.Rules.Add(new SquadDeliberationBoundaryRuleRow { Id = "strict_observer_rule_opaque_contacts_and_ordinal_only_squad_members", Label = "Strict Observer Rule — Opaque Contacts & Ordinal-Only Squad Members", ValueText = "Zero raw ObjId printed · members by ordinal (1..N) · relative stances (unknown/friendly/hostile)", Detail = "SquadBrief omits raw commander, leader, and member object IDs from prompts, identifying squadmates strictly by roster ordinal and enemies solely by opaque contact IDs held by the commander with squad-relative stances and range bands." });
+            plan.Rules.Add(new SquadDeliberationBoundaryRuleRow { Id = "zero_idle_reflex_doctrine_fallback_on_any_provider_failure", Label = "Zero-Idle Reflex Doctrine Fallback on Disabled LLM, Budget, Breaker, or Malformed Reply", ValueText = "Single repair turn · any refusal/timeout/breaker -> no order -> reflex doctrine keeps fighting", Detail = "Deliberation reuses the single structured protocol with one schema repair turn; disabled LLM config, missing routes, budget trips, open circuit breakers, or twice-malformed replies emit no order so the squad fights on through reflex doctrine rather than idling." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41188,5 +41234,55 @@ namespace TacSim.UI
         public string CheckSurveyCommand = "+survey";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class HouseProcurementTickRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HouseProcurementTickRulesPlan
+    {
+        public int MaxListingPagesPerFire = 4;
+        public int MaxTallyReadsPerFire = 8;
+        public int MaxHoldingsReads = 16;
+        public int MaxLedgerRows = 256;
+        public int MaxQuoteWaits = 6;
+        public int MaxHullAssets = 4096;
+        public List<HouseProcurementTickRuleRow> Rules { get; } = new List<HouseProcurementTickRuleRow>();
+        public string Status = "house_procurement_tick_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class SquadDeliberationBoundaryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SquadDeliberationBoundaryRulesPlan
+    {
+        public string ForcedToolName = "issue_order";
+        public int MaxTokensPlaceholder = 512;
+        public int OrderObjectivesCount = 6;
+        public int MinOrderTtlMs = 1000;
+        public int MaxOrderTtlMs = 600000;
+        public bool FallsBackToReflexDoctrineNeverIdle = true;
+        public List<SquadDeliberationBoundaryRuleRow> Rules { get; } = new List<SquadDeliberationBoundaryRuleRow>();
+        public string Status = "squad_deliberation_boundary_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
     }
 }

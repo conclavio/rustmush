@@ -407,6 +407,8 @@ import {
   buildCrewDailyWagesRulesAdvisor,
   buildMindInputTapeStoreRulesAdvisor,
   buildFreeportProspectingLicenseRulesAdvisor,
+  buildHouseProcurementTickRulesAdvisor,
+  buildSquadDeliberationBoundaryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10181,5 +10183,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lic.checkSurveyCommand).toBe("+survey");
     expect(lic.checkGroundChartCommand).toBe("+chart/ground");
     expect(lic.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave VF: computes house procurement tick rules and squad deliberation boundary rules", () => {
+    // 1. House Mind Procurement Tick Budgets & Rotating Scan
+    const prc = buildHouseProcurementTickRulesAdvisor({});
+    expect(prc.status).toBe("house_procurement_tick_rules_ready");
+    expect(prc.maxListingPagesPerFire).toBe(4);
+    expect(prc.maxTallyReadsPerFire).toBe(8);
+    expect(prc.maxHoldingsReads).toBe(16);
+    expect(prc.maxLedgerRows).toBe(256);
+    expect(prc.maxQuoteWaits).toBe(6);
+    expect(prc.maxHullAssets).toBe(4096);
+    expect(prc.rules).toHaveLength(3);
+    expect(prc.checkMindsCommand).toBe("+minds");
+    expect(prc.checkMarketCommand).toBe("+market");
+    expect(prc.checkCoopCommand).toBe("+coop");
+
+    // 2. Squad Deliberation Tool Boundary & Reflex Doctrine Fallback
+    const dlb = buildSquadDeliberationBoundaryRulesAdvisor({});
+    expect(dlb.status).toBe("squad_deliberation_boundary_rules_ready");
+    expect(dlb.forcedToolName).toBe("issue_order");
+    expect(dlb.maxTokensPlaceholder).toBe(512);
+    expect(dlb.orderObjectivesCount).toBe(6);
+    expect(dlb.minOrderTtlMs).toBe(1000);
+    expect(dlb.maxOrderTtlMs).toBe(600000);
+    expect(dlb.fallsBackToReflexDoctrineNeverIdle).toBe(true);
+    expect(dlb.rules).toHaveLength(3);
+    expect(dlb.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(dlb.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(dlb.checkMindsCommand).toBe("+minds");
   });
 });
