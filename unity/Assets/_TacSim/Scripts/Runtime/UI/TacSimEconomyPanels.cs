@@ -1365,6 +1365,15 @@ namespace TacSim.UI
         private Button _passagePlanCeresBtn;
         public YardCommissionPipelinePlan LatestYardCommissionPipeline { get; private set; }
         public PassagePlannerPhysicsPlan LatestPassagePlannerPhysics { get; private set; }
+        // Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms
+        private Button _fieldWithdrawChartBtn;
+        private Button _fieldWithdrawCrewBtn;
+        private Button _fieldWithdrawTvBtn;
+        private Button _underwriteCovShipBtn;
+        private Button _underwriteCovMindsBtn;
+        private Button _underwriteCovCoopBtn;
+        public FieldRampWithdrawalPlan LatestFieldRampWithdrawal { get; private set; }
+        public TychoUnderwritingTermsPlan LatestTychoUnderwritingTerms { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3019,6 +3028,12 @@ namespace TacSim.UI
                 "passage_plan_ship" => _passagePlanShipBtn,
                 "passage_plan_chart" => _passagePlanChartBtn,
                 "passage_plan_ceres" => _passagePlanCeresBtn,
+                "field_withdraw_chart" => _fieldWithdrawChartBtn,
+                "field_withdraw_crew" => _fieldWithdrawCrewBtn,
+                "field_withdraw_tv" => _fieldWithdrawTvBtn,
+                "underwrite_cov_ship" => _underwriteCovShipBtn,
+                "underwrite_cov_minds" => _underwriteCovMindsBtn,
+                "underwrite_cov_coop" => _underwriteCovCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4970,6 +4985,14 @@ namespace TacSim.UI
             _passagePlanShipBtn = null;
             _passagePlanChartBtn = null;
             _passagePlanCeresBtn = null;
+            LatestFieldRampWithdrawal = null;
+            LatestTychoUnderwritingTerms = null;
+            _fieldWithdrawChartBtn = null;
+            _fieldWithdrawCrewBtn = null;
+            _fieldWithdrawTvBtn = null;
+            _underwriteCovShipBtn = null;
+            _underwriteCovMindsBtn = null;
+            _underwriteCovCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10448,6 +10471,14 @@ namespace TacSim.UI
             _passagePlanShipBtn = null;
             _passagePlanChartBtn = null;
             _passagePlanCeresBtn = null;
+            LatestFieldRampWithdrawal = null;
+            LatestTychoUnderwritingTerms = null;
+            _fieldWithdrawChartBtn = null;
+            _fieldWithdrawCrewBtn = null;
+            _fieldWithdrawTvBtn = null;
+            _underwriteCovShipBtn = null;
+            _underwriteCovMindsBtn = null;
+            _underwriteCovCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15115,6 +15146,37 @@ namespace TacSim.UI
                 SetRect(_passagePlanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _passagePlanCeresBtn = CreateButton(pppcRn.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pppPlanCmdRn));
                 SetRect(_passagePlanCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms
+                LatestFieldRampWithdrawal = TacSimEconomyParsers.BuildFieldRampWithdrawalAdvisor(tradeForIndustry);
+                var frwRo = LatestFieldRampWithdrawal;
+                var frwcRo = CreateCardRow(_industryOrderCardsRoot, "FieldRampWithdrawalCard", new Color(0.16f, 0.24f, 0.16f, 0.96f), 40f);
+                var frwlRo = CreateText(frwcRo.transform, $"[RAMP WITHDRAW: {frwRo.StatusLabel}] {frwRo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(frwlRo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string frwChartCmdRo = frwRo.CheckGroundChartCommand;
+                string frwCrewCmdRo = frwRo.CheckCrewCommand;
+                string frwTvCmdRo = frwRo.CheckTvCommand;
+                _fieldWithdrawChartBtn = CreateButton(frwcRo.transform, "GROUND CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(frwChartCmdRo));
+                SetRect(_fieldWithdrawChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fieldWithdrawCrewBtn = CreateButton(frwcRo.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frwCrewCmdRo));
+                SetRect(_fieldWithdrawCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fieldWithdrawTvBtn = CreateButton(frwcRo.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(frwTvCmdRo));
+                SetRect(_fieldWithdrawTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTychoUnderwritingTerms = TacSimEconomyParsers.BuildTychoUnderwritingTermsAdvisor(tradeForIndustry);
+                var tucRo = LatestTychoUnderwritingTerms;
+                var tuccRo = CreateCardRow(_industryOrderCardsRoot, "TychoUnderwritingTermsCard", new Color(0.20f, 0.16f, 0.28f, 0.96f), 40f);
+                var tuclRo = CreateText(tuccRo.transform, $"[UNDERWRITING: {tucRo.StatusLabel}] {tucRo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(tuclRo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tucShipCmdRo = tucRo.CheckShipCommand;
+                string tucMindsCmdRo = tucRo.CheckMindsCommand;
+                string tucCoopCmdRo = tucRo.CheckCoopCommand;
+                _underwriteCovShipBtn = CreateButton(tuccRo.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tucShipCmdRo));
+                SetRect(_underwriteCovShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _underwriteCovMindsBtn = CreateButton(tuccRo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tucMindsCmdRo));
+                SetRect(_underwriteCovMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _underwriteCovCoopBtn = CreateButton(tuccRo.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tucCoopCmdRo));
+                SetRect(_underwriteCovCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
