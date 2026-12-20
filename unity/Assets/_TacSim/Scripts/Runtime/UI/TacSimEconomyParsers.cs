@@ -19785,6 +19785,280 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PR: Orbital Asteroid Cluster Mining & Bloom-Heat Yield Planner + Refit Power-Plant & Mind Core Budget Matrix ──
+
+        private const int OrbitalDrayPHoldTonnes = 86;
+        private const int OrbitalLaserCycleSecs = 60;
+        private const int OrbitalLaserYieldTonnes = 4;
+        private const int OrbitalLaserBaseHeat = 6;
+        private const int OrbitalFrontierBloomHeat = 18;
+        private const int OrbitalMaxCollectorDrones = 4;
+
+        private readonly struct OrbitalClusterSpec
+        {
+            public readonly string Id;
+            public readonly string Label;
+            public readonly string Zone;
+            public readonly string AnchorBody;
+            public readonly int RockCount;
+            public readonly string SpectralSummary;
+            public readonly string BestOreSlug;
+            public readonly bool HasMTypeStrategic;
+            public readonly bool HasOpenStrategicRock;
+            public readonly int SyndicateClaimedRocks;
+
+            public OrbitalClusterSpec(
+                string id, string label, string zone, string anchorBody, int rockCount,
+                string spectralSummary, string bestOreSlug, bool hasMTypeStrategic,
+                bool hasOpenStrategicRock, int syndicateClaimedRocks)
+            {
+                Id = id;
+                Label = label;
+                Zone = zone;
+                AnchorBody = anchorBody;
+                RockCount = rockCount;
+                SpectralSummary = spectralSummary;
+                BestOreSlug = bestOreSlug;
+                HasMTypeStrategic = hasMTypeStrategic;
+                HasOpenStrategicRock = hasOpenStrategicRock;
+                SyndicateClaimedRocks = syndicateClaimedRocks;
+            }
+        }
+
+        private static readonly OrbitalClusterSpec[] WavePROrbitalClusters =
+        {
+            new OrbitalClusterSpec("ceres_halo", "Ceres Halo", "Core", "ceres", 3, "A:C B:S C:C (commons)", "metal_ore", false, false, 0),
+            new OrbitalClusterSpec("kirkwood_gap_3_1", "Kirkwood 3:1 Gap", "Frontier", "ceres", 3, "A:S B:M C:C (all open)", "strategic_ore", true, true, 0),
+            new OrbitalClusterSpec("pallas_inclined_belt", "Pallas Inclined Belt", "Frontier", "pallas", 3, "A:S(Syn) B:M(Syn) C:S(open)", "strategic_ore", true, false, 2),
+            new OrbitalClusterSpec("saturn_b_ring_edge", "Saturn B-Ring Edge", "Frontier", "titan", 3, "A:C B:C C:S (all open)", "metal_ore", false, false, 0)
+        };
+
+        public static OrbitalClusterMiningPlan BuildOrbitalClusterMiningPlanner(
+            TacSimTradeAndShipState trade,
+            string hullClassOverride = null)
+        {
+            string cls = (!string.IsNullOrWhiteSpace(hullClassOverride) ? hullClassOverride : (trade?.ShipHullClass ?? string.Empty))
+                .Trim()
+                .ToLowerInvariant();
+            bool isProspector = cls.Contains("dray_p") || cls.Contains("dray-p") || cls.Contains("prospector");
+
+            int laserCycles = (int)Math.Ceiling(OrbitalDrayPHoldTonnes / (double)OrbitalLaserYieldTonnes);
+            int laserMins = (int)Math.Ceiling((laserCycles * OrbitalLaserCycleSecs) / 60.0);
+
+            var plan = new OrbitalClusterMiningPlan
+            {
+                IsProspectorHull = isProspector,
+                MaxCollectorDrones = OrbitalMaxCollectorDrones
+            };
+
+            for (int i = 0; i < WavePROrbitalClusters.Length; i++)
+            {
+                var spec = WavePROrbitalClusters[i];
+                long bidMinor = ResolveGoodBestBidMinorWithRef(trade, spec.BestOreSlug).BidMinor;
+                long fullHoldGross = OrbitalDrayPHoldTonnes * bidMinor;
+                long crPerIcHr = (fullHoldGross * 60L) / Math.Max(1, laserMins);
+                int heatClaimed = OrbitalLaserBaseHeat;
+                int heatUnclaimed = spec.Zone == "Frontier" ? OrbitalLaserBaseHeat + OrbitalFrontierBloomHeat : OrbitalLaserBaseHeat;
+
+                plan.Rows.Add(new OrbitalClusterMiningRow
+                {
+                    ClusterId = spec.Id,
+                    Label = spec.Label,
+                    Zone = spec.Zone,
+                    AnchorBody = spec.AnchorBody,
+                    RockCount = spec.RockCount,
+                    SpectralSummary = spec.SpectralSummary,
+                    BestOreSlug = spec.BestOreSlug,
+                    BestOreBidMinor = bidMinor,
+                    HasMTypeStrategic = spec.HasMTypeStrategic,
+                    HasOpenStrategicRock = spec.HasOpenStrategicRock,
+                    SyndicateClaimedRocks = spec.SyndicateClaimedRocks,
+                    HeatPerCycleClaimed = heatClaimed,
+                    HeatPerCycleUnclaimed = heatUnclaimed,
+                    HoldCapacityTonnes = OrbitalDrayPHoldTonnes,
+                    LaserCyclesToFill = laserCycles,
+                    LaserIcMinutesToFill = laserMins,
+                    FullHoldGrossMinor = fullHoldGross,
+                    CreditsPerIcHourMinor = crPerIcHr,
+                    AutopilotCommand = $"+helm/autopilot {spec.Id}"
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                if (a.HasOpenStrategicRock != b.HasOpenStrategicRock) return a.HasOpenStrategicRock ? -1 : 1;
+                int cmp = b.FullHoldGrossMinor.CompareTo(a.FullHoldGrossMinor);
+                if (cmp != 0) return cmp;
+                cmp = a.SyndicateClaimedRocks.CompareTo(b.SyndicateClaimedRocks);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.ClusterId, b.ClusterId);
+            });
+
+            OrbitalClusterMiningRow bestStrat = null;
+            OrbitalClusterMiningRow safestCore = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                if (bestStrat == null && plan.Rows[i].HasOpenStrategicRock) bestStrat = plan.Rows[i];
+                if (safestCore == null && plan.Rows[i].Zone == "Core") safestCore = plan.Rows[i];
+            }
+            if (bestStrat == null && plan.Rows.Count > 0) bestStrat = plan.Rows[0];
+
+            plan.BestStrategicCluster = bestStrat;
+            plan.SafestCoreCluster = safestCore;
+            var topTarget = bestStrat ?? safestCore;
+            plan.TopAutopilotCommand = topTarget != null ? topTarget.AutopilotCommand : "+helm/autopilot ceres_halo";
+
+            if (isProspector)
+            {
+                plan.Status = "prospector_ready";
+                plan.StatusLabel = $"Dray-P Ready ({OrbitalDrayPHoldTonnes}t · {OrbitalMaxCollectorDrones} Drones)";
+                plan.AdvisoryNote = $"Best open M-TYPE target: {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} Rock B ({FormatMinorCreditsCompact(topTarget?.FullHoldGrossMinor ?? 0L)} / 86t hold in {laserCycles} laser cycles; stake before mining to avoid +{OrbitalFrontierBloomHeat} frontier bloom heat). Safe Core option: Ceres Halo (+6 heat, commons).";
+            }
+            else
+            {
+                plan.Status = "need_dray_p_refit";
+                plan.StatusLabel = "Refit to Dray-P for Ore";
+                plan.AdvisoryNote = $"Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine {(topTarget?.Label ?? "Kirkwood 3:1 Gap")} M-TYPE strategic ore ({FormatMinorCreditsCompact(topTarget?.BestOreBidMinor ?? 60000L)}/t) or Ceres Halo commons.";
+            }
+
+            return plan;
+        }
+
+        private readonly struct RefitPlantSpec
+        {
+            public readonly string RecipeId;
+            public readonly string PartId;
+            public readonly string Label;
+            public readonly int MassKg;
+            public readonly long RetailMinor;
+            public readonly string FitsHulls;
+            public readonly int AlloysQty;
+            public readonly int PartsQty;
+            public readonly int CarbonOreQty;
+            public readonly int OutputUnits;
+            public readonly int WorkUnits;
+
+            public RefitPlantSpec(
+                string recipeId, string partId, string label, int massKg, long retailMinor,
+                string fitsHulls, int alloysQty, int partsQty, int carbonOreQty, int outputUnits, int workUnits)
+            {
+                RecipeId = recipeId;
+                PartId = partId;
+                Label = label;
+                MassKg = massKg;
+                RetailMinor = retailMinor;
+                FitsHulls = fitsHulls;
+                AlloysQty = alloysQty;
+                PartsQty = partsQty;
+                CarbonOreQty = carbonOreQty;
+                OutputUnits = outputUnits;
+                WorkUnits = workUnits;
+            }
+        }
+
+        private static readonly RefitPlantSpec[] WavePRPlantSpecs =
+        {
+            new RefitPlantSpec("plant_light", "tacsim.part.plant.light_mk1", "Light Plant (300 kg)", 300, 500000L, "Prospector, Scout, Drone", 0, 1, 1, 5, 60),
+            new RefitPlantSpec("plant_vehicle", "tacsim.part.plant.vehicle_mk1", "Vehicle Plant (1.8 t)", 1800, 2200000L, "Line Tank, Escort, Heavy, Carrier", 2, 1, 1, 1, 96),
+            new RefitPlantSpec("plant_walker", "tacsim.part.plant.walker_mk1", "Walker Plant (2.5 t)", 2500, 2600000L, "Biped Mk1, Biped Mk2", 3, 1, 1, 1, 120),
+            new RefitPlantSpec("plant_hauler", "tacsim.part.plant.hauler_mk1", "Hauler Plant (30 t)", 30000, 3000000L, "Dray, Dray-P", 25, 8, 2, 1, 480)
+        };
+
+        public static RefitPlantAndCoreBudgetPlan BuildRefitPlantAndCoreBudgetAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RefitPlantAndCoreBudgetPlan();
+            plan.CoreTiers.Add(new MindCoreTierSpec { CoreClass = "I", Label = "Doctrine Core (Class I)", ThinkCadenceMs = 1000, OpsPerThink = 1500, ContactRows = 12, OddsRows = 2, ConditionSlots = 2, MemoryKeys = 32, FitsHulls = "Scout, Drone" });
+            plan.CoreTiers.Add(new MindCoreTierSpec { CoreClass = "II", Label = "Line Core (Class II)", ThinkCadenceMs = 500, OpsPerThink = 3000, ContactRows = 16, OddsRows = 4, ConditionSlots = 4, MemoryKeys = 64, FitsHulls = "Line Tanks, Bipeds" });
+            plan.CoreTiers.Add(new MindCoreTierSpec { CoreClass = "III", Label = "Command Core (Class III)", ThinkCadenceMs = 250, OpsPerThink = 4500, ContactRows = 24, OddsRows = 8, ConditionSlots = 6, MemoryKeys = 128, FitsHulls = "Heavy Tank" });
+
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+
+            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long partsAsk = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
+            long carbonAsk = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+            int haveAlloys = stowed.TryGetValue("structural_alloys", out int ha) ? ha : 0;
+            int haveParts = stowed.TryGetValue("industrial_parts", out int hp) ? hp : 0;
+            int haveCarbon = stowed.TryGetValue("carbon_ore", out int hc) ? hc : 0;
+
+            int craftableNow = 0;
+            for (int i = 0; i < WavePRPlantSpecs.Length; i++)
+            {
+                var spec = WavePRPlantSpecs[i];
+                long batchInput = spec.AlloysQty * alloysAsk + spec.PartsQty * partsAsk + spec.CarbonOreQty * carbonAsk;
+                long unitCraft = batchInput / spec.OutputUnits;
+                long unitSav = Math.Max(0L, spec.RetailMinor - unitCraft);
+                long batchSav = Math.Max(0L, spec.RetailMinor * spec.OutputUnits - batchInput);
+                long savPerWu = batchSav / Math.Max(1, spec.WorkUnits);
+                bool canCraft = haveAlloys >= spec.AlloysQty && haveParts >= spec.PartsQty && haveCarbon >= spec.CarbonOreQty;
+                if (canCraft) craftableNow++;
+
+                plan.PlantRows.Add(new RefitPlantBudgetRow
+                {
+                    RecipeId = spec.RecipeId,
+                    PartId = spec.PartId,
+                    Label = spec.Label,
+                    MassKg = spec.MassKg,
+                    FitsHulls = spec.FitsHulls,
+                    OutputUnits = spec.OutputUnits,
+                    WorkUnits = spec.WorkUnits,
+                    BatchInputCostMinor = batchInput,
+                    UnitCraftInputMinor = unitCraft,
+                    UnitRetailMinor = spec.RetailMinor,
+                    UnitCraftSavingsMinor = unitSav,
+                    BatchSavingsMinor = batchSav,
+                    SavingsPerWuMinor = savPerWu,
+                    CanCraftFromStowed = canCraft,
+                    WorksQuoteCommand = $"+works/quote {spec.RecipeId}"
+                });
+            }
+
+            plan.PlantRows.Sort((a, b) =>
+            {
+                int cmp = b.SavingsPerWuMinor.CompareTo(a.SavingsPerWuMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.RecipeId, b.RecipeId);
+            });
+
+            var top = plan.PlantRows.Count > 0 ? plan.PlantRows[0] : null;
+            plan.TopPlantCraftRow = top;
+            plan.CraftableNowCount = craftableNow;
+            plan.TopPlantQuoteCommand = top != null ? top.WorksQuoteCommand : "+works/quote plant_light";
+            plan.Status = craftableNow > 0 ? "craft_ready_now" : "craft_beats_retail";
+            plan.StatusLabel = craftableNow > 0
+                ? $"{craftableNow}/4 Plants Ready Now"
+                : $"Top Save {FormatMinorCreditsCompact(top?.SavingsPerWuMinor ?? 0L)}/WU";
+            plan.AdvisoryNote = top != null
+                ? $"Best plant craft ROI: {top.Label} ({FormatMinorCreditsCompact(top.BatchInputCostMinor)} inputs -> {top.OutputUnits}x {FormatMinorCreditsCompact(top.UnitRetailMinor)} retail, +{FormatMinorCreditsCompact(top.SavingsPerWuMinor)}/WU). Cores: Class I 1.5k ops / Class II 3k ops / Class III 4.5k ops (mind license caps effective tier)."
+                : "Compare buildable power plants against retail spares and match mind license rating to Class I-III compute cores.";
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -22467,5 +22741,91 @@ namespace TacSim.UI
         public string InspectBayCommand = "+bay ship";
         public string TopBuyPreviewCommand = string.Empty;
         public string TopCraftQuoteCommand = "+works/quote pd_box";
+    }
+
+    // Wave PR: Orbital Asteroid Cluster Mining & Bloom-Heat Yield Planner + Refit Power-Plant & Mind Core Budget Matrix DTOs
+
+    public sealed class OrbitalClusterMiningRow
+    {
+        public string ClusterId = string.Empty;
+        public string Label = string.Empty;
+        public string Zone = "Core";
+        public string AnchorBody = string.Empty;
+        public int RockCount = 3;
+        public string SpectralSummary = string.Empty;
+        public string BestOreSlug = string.Empty;
+        public long BestOreBidMinor;
+        public bool HasMTypeStrategic;
+        public bool HasOpenStrategicRock;
+        public int SyndicateClaimedRocks;
+        public int HeatPerCycleClaimed = 6;
+        public int HeatPerCycleUnclaimed = 6;
+        public int HoldCapacityTonnes = 86;
+        public int LaserCyclesToFill = 22;
+        public int LaserIcMinutesToFill = 22;
+        public long FullHoldGrossMinor;
+        public long CreditsPerIcHourMinor;
+        public string AutopilotCommand = string.Empty;
+    }
+
+    public sealed class OrbitalClusterMiningPlan
+    {
+        public List<OrbitalClusterMiningRow> Rows { get; } = new List<OrbitalClusterMiningRow>();
+        public bool IsProspectorHull;
+        public int MaxCollectorDrones = 4;
+        public OrbitalClusterMiningRow BestStrategicCluster;
+        public OrbitalClusterMiningRow SafestCoreCluster;
+        public string Status = "need_dray_p_refit";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string MineStatusCommand = "+mine";
+        public string MinePingCommand = "+mine/ping";
+        public string TopAutopilotCommand = "+helm/autopilot ceres_halo";
+    }
+
+    public sealed class MindCoreTierSpec
+    {
+        public string CoreClass = "I";
+        public string Label = string.Empty;
+        public int ThinkCadenceMs;
+        public int OpsPerThink;
+        public int ContactRows;
+        public int OddsRows;
+        public int ConditionSlots;
+        public int MemoryKeys;
+        public string FitsHulls = string.Empty;
+    }
+
+    public sealed class RefitPlantBudgetRow
+    {
+        public string RecipeId = string.Empty;
+        public string PartId = string.Empty;
+        public string Label = string.Empty;
+        public int MassKg;
+        public string FitsHulls = string.Empty;
+        public int OutputUnits = 1;
+        public int WorkUnits;
+        public long BatchInputCostMinor;
+        public long UnitCraftInputMinor;
+        public long UnitRetailMinor;
+        public long UnitCraftSavingsMinor;
+        public long BatchSavingsMinor;
+        public long SavingsPerWuMinor;
+        public bool CanCraftFromStowed;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class RefitPlantAndCoreBudgetPlan
+    {
+        public List<RefitPlantBudgetRow> PlantRows { get; } = new List<RefitPlantBudgetRow>();
+        public List<MindCoreTierSpec> CoreTiers { get; } = new List<MindCoreTierSpec>();
+        public RefitPlantBudgetRow TopPlantCraftRow;
+        public int CraftableNowCount;
+        public string Status = "craft_beats_retail";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CoreShopCommand = "+core";
+        public string InspectBayCommand = "+bay ship";
+        public string TopPlantQuoteCommand = "+works/quote plant_light";
     }
 }

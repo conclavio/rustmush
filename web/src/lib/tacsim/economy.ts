@@ -23045,3 +23045,422 @@ export function buildSpaceOrdnanceReadinessAdvisor(
     topCraftQuoteCommand: topCraftLine ? topCraftLine.worksQuoteCommand : "+works/quote pd_box",
   };
 }
+
+// ── Wave PR: Orbital Asteroid Cluster Mining & Bloom-Heat Yield Planner + Refit Power-Plant & Mind Core Budget Matrix ──
+
+const ORBITAL_DRAY_P_HOLD_TONNES = 86;
+const ORBITAL_LASER_CYCLE_SECS = 60;
+const ORBITAL_LASER_YIELD_TONNES = 4;
+const ORBITAL_LASER_BASE_HEAT = 6;
+const ORBITAL_FRONTIER_BLOOM_HEAT = 18;
+const ORBITAL_MAX_COLLECTOR_DRONES = 4;
+
+interface OrbitalClusterSpec {
+  id: string;
+  label: string;
+  zone: "Core" | "Frontier";
+  anchorBody: string;
+  rockCount: number;
+  spectralSummary: string;
+  bestOreSlug: string;
+  hasMTypeStrategic: boolean;
+  hasOpenStrategicRock: boolean;
+  syndicateClaimedRocks: number;
+}
+
+/** All 4 authored orbital clusters verbatim from `crates/tacsim/content/lane/ceres_phobos.json:2137-2279`. */
+const WAVE_PR_ORBITAL_CLUSTERS: readonly OrbitalClusterSpec[] = [
+  {
+    id: "ceres_halo",
+    label: "Ceres Halo",
+    zone: "Core",
+    anchorBody: "ceres",
+    rockCount: 3,
+    spectralSummary: "A:C B:S C:C (commons)",
+    bestOreSlug: "metal_ore",
+    hasMTypeStrategic: false,
+    hasOpenStrategicRock: false,
+    syndicateClaimedRocks: 0,
+  },
+  {
+    id: "kirkwood_gap_3_1",
+    label: "Kirkwood 3:1 Gap",
+    zone: "Frontier",
+    anchorBody: "ceres",
+    rockCount: 3,
+    spectralSummary: "A:S B:M C:C (all open)",
+    bestOreSlug: "strategic_ore",
+    hasMTypeStrategic: true,
+    hasOpenStrategicRock: true,
+    syndicateClaimedRocks: 0,
+  },
+  {
+    id: "pallas_inclined_belt",
+    label: "Pallas Inclined Belt",
+    zone: "Frontier",
+    anchorBody: "pallas",
+    rockCount: 3,
+    spectralSummary: "A:S(Syn) B:M(Syn) C:S(open)",
+    bestOreSlug: "strategic_ore",
+    hasMTypeStrategic: true,
+    hasOpenStrategicRock: false,
+    syndicateClaimedRocks: 2,
+  },
+  {
+    id: "saturn_b_ring_edge",
+    label: "Saturn B-Ring Edge",
+    zone: "Frontier",
+    anchorBody: "titan",
+    rockCount: 3,
+    spectralSummary: "A:C B:C C:S (all open)",
+    bestOreSlug: "metal_ore",
+    hasMTypeStrategic: false,
+    hasOpenStrategicRock: false,
+    syndicateClaimedRocks: 0,
+  },
+];
+
+export interface OrbitalClusterMiningRow {
+  clusterId: string;
+  label: string;
+  zone: "Core" | "Frontier";
+  anchorBody: string;
+  rockCount: number;
+  spectralSummary: string;
+  bestOreSlug: string;
+  bestOreBidMinor: number;
+  hasMTypeStrategic: boolean;
+  hasOpenStrategicRock: boolean;
+  syndicateClaimedRocks: number;
+  heatPerCycleClaimed: number;
+  heatPerCycleUnclaimed: number;
+  holdCapacityTonnes: number;
+  laserCyclesToFill: number;
+  laserIcMinutesToFill: number;
+  fullHoldGrossMinor: number;
+  creditsPerIcHourMinor: number;
+  autopilotCommand: string;
+}
+
+export interface OrbitalClusterMiningPlan {
+  rows: OrbitalClusterMiningRow[];
+  isProspectorHull: boolean;
+  maxCollectorDrones: number;
+  bestStrategicCluster: OrbitalClusterMiningRow | null;
+  safestCoreCluster: OrbitalClusterMiningRow | null;
+  status: "prospector_ready" | "need_dray_p_refit";
+  statusLabel: string;
+  advisoryNote: string;
+  mineStatusCommand: string;
+  minePingCommand: string;
+  topAutopilotCommand: string;
+}
+
+export function buildOrbitalClusterMiningPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  hullClassOverride?: string | null,
+): OrbitalClusterMiningPlan {
+  const cls = (hullClassOverride ?? trade?.hullClass ?? "").trim().toLowerCase();
+  const isProspectorHull = cls.includes("dray_p") || cls.includes("dray-p") || cls.includes("prospector");
+
+  const laserCyclesToFill = Math.ceil(ORBITAL_DRAY_P_HOLD_TONNES / ORBITAL_LASER_YIELD_TONNES); // 22 cycles
+  const laserIcMinutesToFill = Math.ceil((laserCyclesToFill * ORBITAL_LASER_CYCLE_SECS) / 60); // 22 min
+
+  const rows: OrbitalClusterMiningRow[] = WAVE_PR_ORBITAL_CLUSTERS.map((spec) => {
+    const bidMinor = resolveGoodBestBidMinorWithRef(trade, spec.bestOreSlug).bidMinor;
+    const fullHoldGrossMinor = ORBITAL_DRAY_P_HOLD_TONNES * bidMinor;
+    const creditsPerIcHourMinor = Math.floor((fullHoldGrossMinor * 60) / Math.max(1, laserIcMinutesToFill));
+    const heatClaimed = ORBITAL_LASER_BASE_HEAT;
+    const heatUnclaimed =
+      spec.zone === "Frontier" ? ORBITAL_LASER_BASE_HEAT + ORBITAL_FRONTIER_BLOOM_HEAT : ORBITAL_LASER_BASE_HEAT;
+
+    return {
+      clusterId: spec.id,
+      label: spec.label,
+      zone: spec.zone,
+      anchorBody: spec.anchorBody,
+      rockCount: spec.rockCount,
+      spectralSummary: spec.spectralSummary,
+      bestOreSlug: spec.bestOreSlug,
+      bestOreBidMinor: bidMinor,
+      hasMTypeStrategic: spec.hasMTypeStrategic,
+      hasOpenStrategicRock: spec.hasOpenStrategicRock,
+      syndicateClaimedRocks: spec.syndicateClaimedRocks,
+      heatPerCycleClaimed: heatClaimed,
+      heatPerCycleUnclaimed: heatUnclaimed,
+      holdCapacityTonnes: ORBITAL_DRAY_P_HOLD_TONNES,
+      laserCyclesToFill,
+      laserIcMinutesToFill,
+      fullHoldGrossMinor,
+      creditsPerIcHourMinor,
+      autopilotCommand: `+helm/autopilot ${spec.id}`,
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (a.hasOpenStrategicRock !== b.hasOpenStrategicRock) return a.hasOpenStrategicRock ? -1 : 1;
+    if (b.fullHoldGrossMinor !== a.fullHoldGrossMinor) return b.fullHoldGrossMinor - a.fullHoldGrossMinor;
+    if (a.syndicateClaimedRocks !== b.syndicateClaimedRocks) return a.syndicateClaimedRocks - b.syndicateClaimedRocks;
+    return a.clusterId.localeCompare(b.clusterId);
+  });
+
+  const bestStrategicCluster = rows.find((r) => r.hasOpenStrategicRock) ?? rows[0] ?? null;
+  const safestCoreCluster = rows.find((r) => r.zone === "Core") ?? null;
+
+  const status: OrbitalClusterMiningPlan["status"] = isProspectorHull ? "prospector_ready" : "need_dray_p_refit";
+  const statusLabel = isProspectorHull
+    ? `Dray-P Ready (${ORBITAL_DRAY_P_HOLD_TONNES}t · ${ORBITAL_MAX_COLLECTOR_DRONES} Drones)`
+    : "Refit to Dray-P for Ore";
+  const topTarget = bestStrategicCluster ?? safestCoreCluster;
+  const advisoryNote = isProspectorHull
+    ? `Best open M-TYPE target: ${topTarget?.label ?? "Kirkwood 3:1 Gap"} Rock B (${formatMinorCreditsCompact(topTarget?.fullHoldGrossMinor ?? 0)} / 86t hold in ${laserCyclesToFill} laser cycles; stake before mining to avoid +${ORBITAL_FRONTIER_BLOOM_HEAT} frontier bloom heat). Safe Core option: Ceres Halo (+6 heat, commons).`
+    : `Standard Dray holds reject raw stow.ore — refit to Dray-P (86t ore hold, 4 collector drones) to mine ${topTarget?.label ?? "Kirkwood 3:1 Gap"} M-TYPE strategic ore (${formatMinorCreditsCompact(topTarget?.bestOreBidMinor ?? 60_000)}/t) or Ceres Halo commons.`;
+
+  return {
+    rows,
+    isProspectorHull,
+    maxCollectorDrones: ORBITAL_MAX_COLLECTOR_DRONES,
+    bestStrategicCluster,
+    safestCoreCluster,
+    status,
+    statusLabel,
+    advisoryNote,
+    mineStatusCommand: "+mine",
+    minePingCommand: "+mine/ping",
+    topAutopilotCommand: topTarget ? topTarget.autopilotCommand : "+helm/autopilot ceres_halo",
+  };
+}
+
+interface RefitPlantSpec {
+  recipeId: string;
+  partId: string;
+  label: string;
+  massKg: number;
+  retailMinor: number;
+  fitsHulls: string;
+  alloysQty: number;
+  partsQty: number;
+  carbonOreQty: number;
+  outputUnits: number;
+  workUnits: number;
+}
+
+/** All 4 buildable power plants verbatim from `plants/plants.json`, `goods.json`, and `recipes-v2.json:420-539`. */
+const WAVE_PR_PLANT_SPECS: readonly RefitPlantSpec[] = [
+  {
+    recipeId: "plant_light",
+    partId: "tacsim.part.plant.light_mk1",
+    label: "Light Plant (300 kg)",
+    massKg: 300,
+    retailMinor: 500_000,
+    fitsHulls: "Prospector, Scout, Drone",
+    alloysQty: 0,
+    partsQty: 1,
+    carbonOreQty: 1,
+    outputUnits: 5,
+    workUnits: 60,
+  },
+  {
+    recipeId: "plant_vehicle",
+    partId: "tacsim.part.plant.vehicle_mk1",
+    label: "Vehicle Plant (1.8 t)",
+    massKg: 1_800,
+    retailMinor: 2_200_000,
+    fitsHulls: "Line Tank, Escort, Heavy, Carrier",
+    alloysQty: 2,
+    partsQty: 1,
+    carbonOreQty: 1,
+    outputUnits: 1,
+    workUnits: 96,
+  },
+  {
+    recipeId: "plant_walker",
+    partId: "tacsim.part.plant.walker_mk1",
+    label: "Walker Plant (2.5 t)",
+    massKg: 2_500,
+    retailMinor: 2_600_000,
+    fitsHulls: "Biped Mk1, Biped Mk2",
+    alloysQty: 3,
+    partsQty: 1,
+    carbonOreQty: 1,
+    outputUnits: 1,
+    workUnits: 120,
+  },
+  {
+    recipeId: "plant_hauler",
+    partId: "tacsim.part.plant.hauler_mk1",
+    label: "Hauler Plant (30 t)",
+    massKg: 30_000,
+    retailMinor: 3_000_000,
+    fitsHulls: "Dray, Dray-P",
+    alloysQty: 25,
+    partsQty: 8,
+    carbonOreQty: 2,
+    outputUnits: 1,
+    workUnits: 480,
+  },
+];
+
+export interface MindCoreTierSpec {
+  coreClass: "I" | "II" | "III";
+  label: string;
+  thinkCadenceMs: number;
+  opsPerThink: number;
+  contactRows: number;
+  oddsRows: number;
+  conditionSlots: number;
+  memoryKeys: number;
+  fitsHulls: string;
+}
+
+/** Shipped compute classes verbatim from `crates/tacsim/content/cores/cores.json`. */
+export const WAVE_PR_MIND_CORE_TIERS: readonly MindCoreTierSpec[] = [
+  {
+    coreClass: "I",
+    label: "Doctrine Core (Class I)",
+    thinkCadenceMs: 1000,
+    opsPerThink: 1500,
+    contactRows: 12,
+    oddsRows: 2,
+    conditionSlots: 2,
+    memoryKeys: 32,
+    fitsHulls: "Scout, Drone",
+  },
+  {
+    coreClass: "II",
+    label: "Line Core (Class II)",
+    thinkCadenceMs: 500,
+    opsPerThink: 3000,
+    contactRows: 16,
+    oddsRows: 4,
+    conditionSlots: 4,
+    memoryKeys: 64,
+    fitsHulls: "Line Tanks, Bipeds",
+  },
+  {
+    coreClass: "III",
+    label: "Command Core (Class III)",
+    thinkCadenceMs: 250,
+    opsPerThink: 4500,
+    contactRows: 24,
+    oddsRows: 8,
+    conditionSlots: 6,
+    memoryKeys: 128,
+    fitsHulls: "Heavy Tank",
+  },
+];
+
+export interface RefitPlantBudgetRow {
+  recipeId: string;
+  partId: string;
+  label: string;
+  massKg: number;
+  fitsHulls: string;
+  outputUnits: number;
+  workUnits: number;
+  batchInputCostMinor: number;
+  unitCraftInputMinor: number;
+  unitRetailMinor: number;
+  unitCraftSavingsMinor: number;
+  batchSavingsMinor: number;
+  savingsPerWuMinor: number;
+  canCraftFromStowed: boolean;
+  worksQuoteCommand: string;
+}
+
+export interface RefitPlantAndCoreBudgetPlan {
+  plantRows: RefitPlantBudgetRow[];
+  coreTiers: readonly MindCoreTierSpec[];
+  topPlantCraftRow: RefitPlantBudgetRow | null;
+  craftableNowCount: number;
+  status: "craft_ready_now" | "craft_beats_retail";
+  statusLabel: string;
+  advisoryNote: string;
+  coreShopCommand: string;
+  inspectBayCommand: string;
+  topPlantQuoteCommand: string;
+}
+
+export function buildRefitPlantAndCoreBudgetAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RefitPlantAndCoreBudgetPlan {
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  const alloysAsk = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const partsAsk = resolveGoodAskMinorWithRef(trade, "industrial_parts");
+  const carbonAsk = resolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+  const haveAlloys = stowed.get("structural_alloys") ?? 0;
+  const haveParts = stowed.get("industrial_parts") ?? 0;
+  const haveCarbon = stowed.get("carbon_ore") ?? 0;
+
+  let craftableNowCount = 0;
+  const plantRows: RefitPlantBudgetRow[] = WAVE_PR_PLANT_SPECS.map((spec) => {
+    const batchInputCostMinor =
+      spec.alloysQty * alloysAsk + spec.partsQty * partsAsk + spec.carbonOreQty * carbonAsk;
+    const unitCraftInputMinor = Math.floor(batchInputCostMinor / spec.outputUnits);
+    const unitCraftSavingsMinor = Math.max(0, spec.retailMinor - unitCraftInputMinor);
+    const batchSavingsMinor = Math.max(0, spec.retailMinor * spec.outputUnits - batchInputCostMinor);
+    const savingsPerWuMinor = Math.floor(batchSavingsMinor / Math.max(1, spec.workUnits));
+    const canCraftFromStowed =
+      haveAlloys >= spec.alloysQty && haveParts >= spec.partsQty && haveCarbon >= spec.carbonOreQty;
+    if (canCraftFromStowed) craftableNowCount += 1;
+
+    return {
+      recipeId: spec.recipeId,
+      partId: spec.partId,
+      label: spec.label,
+      massKg: spec.massKg,
+      fitsHulls: spec.fitsHulls,
+      outputUnits: spec.outputUnits,
+      workUnits: spec.workUnits,
+      batchInputCostMinor,
+      unitCraftInputMinor,
+      unitRetailMinor: spec.retailMinor,
+      unitCraftSavingsMinor,
+      batchSavingsMinor,
+      savingsPerWuMinor,
+      canCraftFromStowed,
+      worksQuoteCommand: `+works/quote ${spec.recipeId}`,
+    };
+  });
+
+  plantRows.sort((a, b) => {
+    if (b.savingsPerWuMinor !== a.savingsPerWuMinor) return b.savingsPerWuMinor - a.savingsPerWuMinor;
+    return a.recipeId.localeCompare(b.recipeId);
+  });
+
+  const topPlantCraftRow = plantRows[0] ?? null;
+  const status: RefitPlantAndCoreBudgetPlan["status"] =
+    craftableNowCount > 0 ? "craft_ready_now" : "craft_beats_retail";
+  const statusLabel =
+    craftableNowCount > 0
+      ? `${craftableNowCount}/4 Plants Ready Now`
+      : `Top Save ${formatMinorCreditsCompact(topPlantCraftRow?.savingsPerWuMinor ?? 0)}/WU`;
+  const advisoryNote = topPlantCraftRow
+    ? `Best plant craft ROI: ${topPlantCraftRow.label} (${formatMinorCreditsCompact(topPlantCraftRow.batchInputCostMinor)} inputs -> ${topPlantCraftRow.outputUnits}x ${formatMinorCreditsCompact(topPlantCraftRow.unitRetailMinor)} retail, +${formatMinorCreditsCompact(topPlantCraftRow.savingsPerWuMinor)}/WU). Cores: Class I 1.5k ops / Class II 3k ops / Class III 4.5k ops (mind license caps effective tier).`
+    : "Compare buildable power plants against retail spares and match mind license rating to Class I–III compute cores.";
+
+  return {
+    plantRows,
+    coreTiers: WAVE_PR_MIND_CORE_TIERS,
+    topPlantCraftRow,
+    craftableNowCount,
+    status,
+    statusLabel,
+    advisoryNote,
+    coreShopCommand: "+core",
+    inspectBayCommand: "+bay ship",
+    topPlantQuoteCommand: topPlantCraftRow ? topPlantCraftRow.worksQuoteCommand : "+works/quote plant_light",
+  };
+}
