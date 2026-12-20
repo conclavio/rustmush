@@ -25284,3 +25284,391 @@ export function buildPortServicesAndReleaseFeeAdvisor(
     planWorkshopPortCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
   };
 }
+
+// ── Wave PX: Ground Combat Vehicle Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard ──
+
+interface GroundAmmoGoodSpec {
+  goodSlug: "ammo_ap_30" | "ammo_ball_762" | "ammo_he_105" | "ammo_missile";
+  label: string;
+  worksRecipeId: "ap_30" | "ball_762" | "he_105" | "missile";
+  batchOutputUnits: number;
+  refMinor: number;
+  unitMassKg: number;
+  unitVolumeL: number;
+}
+
+/** Shipped ground munitions verbatim from `crates/tacsim/content/market/goods.json:165-219` & `recipes-v2.json:3-199`. */
+const WAVE_PX_GROUND_AMMO_SPECS: readonly GroundAmmoGoodSpec[] = [
+  {
+    goodSlug: "ammo_ap_30",
+    label: "30 mm AP rounds",
+    worksRecipeId: "ap_30",
+    batchOutputUnits: 500,
+    refMinor: 1_200,
+    unitMassKg: 1,
+    unitVolumeL: 1,
+  },
+  {
+    goodSlug: "ammo_ball_762",
+    label: "7.62 mm ball, boxed",
+    worksRecipeId: "ball_762",
+    batchOutputUnits: 240,
+    refMinor: 2_500,
+    unitMassKg: 3,
+    unitVolumeL: 3,
+  },
+  {
+    goodSlug: "ammo_he_105",
+    label: "105 mm HE rounds",
+    worksRecipeId: "he_105",
+    batchOutputUnits: 40,
+    refMinor: 15_000,
+    unitMassKg: 21,
+    unitVolumeL: 30,
+  },
+  {
+    goodSlug: "ammo_missile",
+    label: "Anti-armor missiles",
+    worksRecipeId: "missile",
+    batchOutputUnits: 4,
+    refMinor: 150_000,
+    unitMassKg: 50,
+    unitVolumeL: 100,
+  },
+];
+
+interface GroundChassisAmmoLoadSpec {
+  chassisId: "scout_mk1" | "line_tank" | "heavy_mk1" | "line_tank_laser";
+  label: string;
+  ap30Qty: number;
+  ball762Boxes: number;
+  he105Qty: number;
+  missileQty: number;
+}
+
+const WAVE_PX_GROUND_CHASSIS_LOADS: readonly GroundChassisAmmoLoadSpec[] = [
+  { chassisId: "scout_mk1", label: "Mk1 Scout Car", ap30Qty: 240, ball762Boxes: 20, he105Qty: 0, missileQty: 0 },
+  { chassisId: "line_tank", label: "Line Tank / Escort / Biped", ap30Qty: 0, ball762Boxes: 20, he105Qty: 40, missileQty: 0 },
+  { chassisId: "heavy_mk1", label: "Mk1 Heavy Tank", ap30Qty: 0, ball762Boxes: 20, he105Qty: 40, missileQty: 6 },
+  { chassisId: "line_tank_laser", label: "Laser Tank / Biped Mk2", ap30Qty: 0, ball762Boxes: 20, he105Qty: 0, missileQty: 0 },
+];
+
+export interface GroundAmmoCraftRow {
+  goodSlug: "ammo_ap_30" | "ammo_ball_762" | "ammo_he_105" | "ammo_missile";
+  label: string;
+  worksRecipeId: "ap_30" | "ball_762" | "he_105" | "missile";
+  batchOutputUnits: number;
+  marketUnitAskMinor: number;
+  marketBatchValueMinor: number;
+  worksBatchBomMinor: number;
+  worksUnitBomMinor: number;
+  batchSavingsMinor: number;
+  stowedUnits: number;
+}
+
+export interface GroundChassisMunitionsRow {
+  chassisId: "scout_mk1" | "line_tank" | "heavy_mk1" | "line_tank_laser";
+  label: string;
+  fullLoadMarketMinor: number;
+  fullLoadWorksBomMinor: number;
+  fullLoadSavingsMinor: number;
+  loadMassKg: number;
+  loadVolumeL: number;
+  stowedCoversFullLoad: boolean;
+}
+
+export interface GroundMunitionsRefitPlan {
+  worksBatchBomMinor: number;
+  ammoRows: GroundAmmoCraftRow[];
+  chassisRows: GroundChassisMunitionsRow[];
+  bestCraftAmmo: GroundAmmoCraftRow;
+  heavyTankFullLoadMarketMinor: number;
+  lineTankFullLoadMarketMinor: number;
+  scoutFullLoadMarketMinor: number;
+  totalStowedGroundAmmoUnits: number;
+  status: "works_craft_saves" | "stowed_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteWorksCommand: string;
+  checkMarketCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildGroundMunitionsRefitAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): GroundMunitionsRefitPlan {
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  const resolveAskWithFallback = (goodSlug: string, fallbackMinor: number): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === goodSlug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    return best ?? fallbackMinor;
+  };
+
+  // Every ground ammo Works recipe uses 1 structural_alloys + 1 carbon_ore + 1 volatiles (122 WU)
+  const alloysAsk = resolveAskWithFallback("structural_alloys", 40_000);
+  const carbonOreAsk = resolveAskWithFallback("carbon_ore", 5_000);
+  const volatilesAsk = resolveAskWithFallback("volatiles", 10_000);
+  const worksBatchBomMinor = alloysAsk + carbonOreAsk + volatilesAsk;
+
+  const ammoBySlug = new Map<string, GroundAmmoCraftRow>();
+  let totalStowedGroundAmmoUnits = 0;
+
+  const ammoRows: GroundAmmoCraftRow[] = WAVE_PX_GROUND_AMMO_SPECS.map((spec) => {
+    const marketUnitAskMinor = resolveAskWithFallback(spec.goodSlug, spec.refMinor);
+    const marketBatchValueMinor = marketUnitAskMinor * spec.batchOutputUnits;
+    const worksUnitBomMinor = Math.ceil(worksBatchBomMinor / spec.batchOutputUnits);
+    const batchSavingsMinor = marketBatchValueMinor - worksBatchBomMinor;
+    const stowedUnits = stowed.get(spec.goodSlug) ?? 0;
+    totalStowedGroundAmmoUnits += stowedUnits;
+    const row: GroundAmmoCraftRow = {
+      goodSlug: spec.goodSlug,
+      label: spec.label,
+      worksRecipeId: spec.worksRecipeId,
+      batchOutputUnits: spec.batchOutputUnits,
+      marketUnitAskMinor,
+      marketBatchValueMinor,
+      worksBatchBomMinor,
+      worksUnitBomMinor,
+      batchSavingsMinor,
+      stowedUnits,
+    };
+    ammoBySlug.set(spec.goodSlug, row);
+    return row;
+  });
+
+  const bestCraftAmmo =
+    [...ammoRows].sort((a, b) => {
+      if (b.batchSavingsMinor !== a.batchSavingsMinor) return b.batchSavingsMinor - a.batchSavingsMinor;
+      return a.goodSlug.localeCompare(b.goodSlug);
+    })[0] ?? ammoRows[0]!;
+
+  const ap30Row = ammoBySlug.get("ammo_ap_30")!;
+  const ballRow = ammoBySlug.get("ammo_ball_762")!;
+  const he105Row = ammoBySlug.get("ammo_he_105")!;
+  const missileRow = ammoBySlug.get("ammo_missile")!;
+
+  const chassisRows: GroundChassisMunitionsRow[] = WAVE_PX_GROUND_CHASSIS_LOADS.map((ch) => {
+    const fullLoadMarketMinor =
+      ch.ap30Qty * ap30Row.marketUnitAskMinor +
+      ch.ball762Boxes * ballRow.marketUnitAskMinor +
+      ch.he105Qty * he105Row.marketUnitAskMinor +
+      ch.missileQty * missileRow.marketUnitAskMinor;
+    const fullLoadWorksBomMinor =
+      ch.ap30Qty * ap30Row.worksUnitBomMinor +
+      ch.ball762Boxes * ballRow.worksUnitBomMinor +
+      ch.he105Qty * he105Row.worksUnitBomMinor +
+      ch.missileQty * missileRow.worksUnitBomMinor;
+    const fullLoadSavingsMinor = Math.max(0, fullLoadMarketMinor - fullLoadWorksBomMinor);
+    const loadMassKg = ch.ap30Qty * 1 + ch.ball762Boxes * 3 + ch.he105Qty * 21 + ch.missileQty * 50;
+    const loadVolumeL = ch.ap30Qty * 1 + ch.ball762Boxes * 3 + ch.he105Qty * 30 + ch.missileQty * 100;
+    const stowedCoversFullLoad =
+      ap30Row.stowedUnits >= ch.ap30Qty &&
+      ballRow.stowedUnits >= ch.ball762Boxes &&
+      he105Row.stowedUnits >= ch.he105Qty &&
+      missileRow.stowedUnits >= ch.missileQty;
+    return {
+      chassisId: ch.chassisId,
+      label: ch.label,
+      fullLoadMarketMinor,
+      fullLoadWorksBomMinor,
+      fullLoadSavingsMinor,
+      loadMassKg,
+      loadVolumeL,
+      stowedCoversFullLoad,
+    };
+  });
+
+  const scoutRow = chassisRows.find((r) => r.chassisId === "scout_mk1")!;
+  const lineRow = chassisRows.find((r) => r.chassisId === "line_tank")!;
+  const heavyRow = chassisRows.find((r) => r.chassisId === "heavy_mk1")!;
+
+  const lineCovered = lineRow.stowedCoversFullLoad;
+  const status: GroundMunitionsRefitPlan["status"] = lineCovered ? "stowed_ready" : "works_craft_saves";
+  const statusLabel = lineCovered
+    ? `Stowed Ready (${totalStowedGroundAmmoUnits}u)`
+    : `Works Saves ${formatMinorCreditsCompact(Math.max(0, bestCraftAmmo.batchSavingsMinor))}/Batch`;
+  const advisoryNote = `Full ammo loads at market: Scout ${formatMinorCreditsCompact(scoutRow.fullLoadMarketMinor)}, Line Tank ${formatMinorCreditsCompact(lineRow.fullLoadMarketMinor)}, Heavy Tank ${formatMinorCreditsCompact(heavyRow.fullLoadMarketMinor)} (Laser Tank 500cr coax only). Crafting ${bestCraftAmmo.worksRecipeId} at Works costs ~${formatMinorCreditsCompact(worksBatchBomMinor)} BOM vs ${formatMinorCreditsCompact(bestCraftAmmo.marketBatchValueMinor)} market (${formatMinorCreditsCompact(Math.max(0, bestCraftAmmo.batchSavingsMinor))} savings/batch).`;
+
+  return {
+    worksBatchBomMinor,
+    ammoRows,
+    chassisRows,
+    bestCraftAmmo,
+    heavyTankFullLoadMarketMinor: heavyRow.fullLoadMarketMinor,
+    lineTankFullLoadMarketMinor: lineRow.fullLoadMarketMinor,
+    scoutFullLoadMarketMinor: scoutRow.fullLoadMarketMinor,
+    totalStowedGroundAmmoUnits,
+    status,
+    statusLabel,
+    advisoryNote,
+    quoteWorksCommand: `+works/quote ${bestCraftAmmo.worksRecipeId}`,
+    checkMarketCommand: "+market",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+/** Shipped Co-op dormancy clock verbatim from `crates/tacsim/src/port/recall.rs:61-137`. */
+const COOP_DORMANCY_REAL_DAYS = 7;
+const COOP_DORMANCY_IC_DAYS = 168;
+const COOP_FORFEIT_WARN_MINOR = 50_000; // 500.00cr
+
+export interface CoopReleaseGateRow {
+  gateId: "docked_ceres" | "hold_empty" | "bay_clear";
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface CoopDormancyAndReleaseGuardPlan {
+  dormancyRealDays: number;
+  dormancyIcDays: number;
+  charterStatus: string;
+  isAtCeres: boolean;
+  nonConsumableCargoUnits: number;
+  hasOpenBayOrder: boolean;
+  propellantTonnesAboard: number;
+  provisionsDaysAboard: number;
+  forfeitValueMinor: number;
+  gates: CoopReleaseGateRow[];
+  blockerCount: number;
+  status:
+    | "graduated_or_owned"
+    | "no_active_charter"
+    | "release_blocked"
+    | "high_forfeit_exposure"
+    | "release_ready_low_forfeit";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkOrdersCommand: string;
+  planCeresCommand: string;
+}
+
+export function buildCoopDormancyAndReleaseGuard(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  coop?: ParsedCoopStatement | null,
+  bayReport?: ParsedBayReport | null,
+): CoopDormancyAndReleaseGuardPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const isAtCeres = localPortId === "ceres";
+  const charterStatus = coop?.hasStatement ? coop.charterStatus : "unknown";
+
+  let nonConsumableCargoUnits = 0;
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (q > 0 && s !== "propellant" && s !== "provisions") {
+      nonConsumableCargoUnits += q;
+    }
+  }
+
+  const hasOpenBayOrder = Boolean(bayReport?.hasReport && bayReport.activeOrderStatus === "open");
+
+  const propellantTonnesAboard = Math.floor(Math.max(0, Math.trunc(trade?.stowage?.propellantKg ?? 0)) / 1_000);
+  let provisionsDaysAboard = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
+  if (provisionsDaysAboard === 0) {
+    for (const sLine of trade?.stowage?.supplyLines ?? []) {
+      const s = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === "provisions") provisionsDaysAboard += Math.max(0, Math.trunc(sLine.qty || 0));
+    }
+  }
+
+  let propAsk: number | null = null;
+  let provAsk: number | null = null;
+  for (const a of trade?.asks ?? []) {
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s === "propellant" && (propAsk === null || a.unitPriceMinor < propAsk)) propAsk = a.unitPriceMinor;
+    if (s === "provisions" && (provAsk === null || a.unitPriceMinor < provAsk)) provAsk = a.unitPriceMinor;
+  }
+  const propUnitMinor = propAsk ?? 4_000;
+  const provUnitMinor = provAsk ?? 1_000;
+  const forfeitValueMinor = propellantTonnesAboard * propUnitMinor + provisionsDaysAboard * provUnitMinor;
+
+  const gates: CoopReleaseGateRow[] = [
+    {
+      gateId: "docked_ceres",
+      label: "Docked at Ceres Freeport",
+      passed: isAtCeres,
+      detail: isAtCeres
+        ? "Docked at Ceres (Co-op registry desk)"
+        : "Must return and dock at Ceres to hand back or release charter",
+    },
+    {
+      gateId: "hold_empty",
+      label: "Empty Cargo Hold",
+      passed: nonConsumableCargoUnits === 0,
+      detail:
+        nonConsumableCargoUnits === 0
+          ? "Cargo hold empty"
+          : `${nonConsumableCargoUnits}u cargo still stowed (must unload before release)`,
+    },
+    {
+      gateId: "bay_clear",
+      label: "No Open Bay Work",
+      passed: !hasOpenBayOrder,
+      detail: hasOpenBayOrder
+        ? "Open bay work order must finish or be canceled first"
+        : "No open bay work order (return any leased bay rigs before +coop/release)",
+    },
+  ];
+  const blockerCount = gates.filter((g) => !g.passed).length;
+
+  let status: CoopDormancyAndReleaseGuardPlan["status"] = "release_ready_low_forfeit";
+  let statusLabel = "Release Ready · Low Forfeit";
+  let advisoryNote = `Co-op charter recalls after ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without a departure (your stake stays yours, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores = ${formatMinorCreditsCompact(forfeitValueMinor)} stay aboard). All Ceres return gates are clear.`;
+
+  if (charterStatus === "bought_out") {
+    status = "graduated_or_owned";
+    statusLabel = "Graduated · Dormancy Immune";
+    advisoryNote = "Charter bought out — hull title is yours and exempt from the 7 real-day (168 IC-day) Co-op dormancy recall clock.";
+  } else if (coop?.noCharter || charterStatus === "ended") {
+    status = "no_active_charter";
+    statusLabel = "No Active Charter";
+    advisoryNote = `No live First Captain charter detected. Co-op charters recall after ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without departure; stake stays yours while fuel & stores stay with the hull.`;
+  } else if (blockerCount > 0) {
+    status = "release_blocked";
+    statusLabel = `${blockerCount} Release Gate(s) Open`;
+    const blockedLabels = gates.filter((g) => !g.passed).map((g) => g.label).join(", ");
+    advisoryNote = `Charter recall/release clock is ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without departure; ${blockerCount} return gate(s) open (${blockedLabels}). Onboard fuel (${propellantTonnesAboard}t) + stores (${provisionsDaysAboard}d) worth ${formatMinorCreditsCompact(forfeitValueMinor)} would stay with the hull.`;
+  } else if (forfeitValueMinor >= COOP_FORFEIT_WARN_MINOR) {
+    status = "high_forfeit_exposure";
+    statusLabel = `Forfeit Risk ${formatMinorCreditsCompact(forfeitValueMinor)}`;
+    advisoryNote = `Docked at Ceres with empty hold, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores (${formatMinorCreditsCompact(forfeitValueMinor)}) are forfeit inside the hull on +coop/release or ${COOP_DORMANCY_REAL_DAYS}d (${COOP_DORMANCY_IC_DAYS} IC-day) dormancy recall — burn down or depart first!`;
+  }
+
+  return {
+    dormancyRealDays: COOP_DORMANCY_REAL_DAYS,
+    dormancyIcDays: COOP_DORMANCY_IC_DAYS,
+    charterStatus,
+    isAtCeres,
+    nonConsumableCargoUnits,
+    hasOpenBayOrder,
+    propellantTonnesAboard,
+    provisionsDaysAboard,
+    forfeitValueMinor,
+    gates,
+    blockerCount,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkCoopCommand: "+coop",
+    checkOrdersCommand: "+ship/orders",
+    planCeresCommand: !isAtCeres ? "+ship/plan ceres" : "",
+  };
+}

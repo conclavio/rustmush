@@ -978,6 +978,15 @@ namespace TacSim.UI
         private Button _portSvcPlanBtn;
         public SortieCrewAndSupportPlan LatestSortieCrewSupport { get; private set; }
         public PortServicesAndReleaseFeePlan LatestPortServicesRelease { get; private set; }
+        // Wave PX: Ground Combat Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard
+        private Button _groundMunitionsQuoteBtn;
+        private Button _groundMunitionsMarketBtn;
+        private Button _groundMunitionsBayBtn;
+        private Button _coopDormancyDeskBtn;
+        private Button _coopDormancyOrdersBtn;
+        private Button _coopDormancyPlanCeresBtn;
+        public GroundMunitionsRefitPlan LatestGroundMunitionsRefit { get; private set; }
+        public CoopDormancyAndReleaseGuardPlan LatestCoopDormancyGuard { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2374,6 +2383,12 @@ namespace TacSim.UI
                 "port_svc_bay" => _portSvcBayBtn,
                 "port_svc_locker" => _portSvcLockerBtn,
                 "port_svc_plan" => _portSvcPlanBtn,
+                "ground_ammo_quote" => _groundMunitionsQuoteBtn,
+                "ground_ammo_market" => _groundMunitionsMarketBtn,
+                "ground_ammo_bay" => _groundMunitionsBayBtn,
+                "coop_dorm_desk" => _coopDormancyDeskBtn,
+                "coop_dorm_orders" => _coopDormancyOrdersBtn,
+                "coop_dorm_plan" => _coopDormancyPlanCeresBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3981,6 +3996,14 @@ namespace TacSim.UI
             _portSvcBayBtn = null;
             _portSvcLockerBtn = null;
             _portSvcPlanBtn = null;
+            LatestGroundMunitionsRefit = null;
+            LatestCoopDormancyGuard = null;
+            _groundMunitionsQuoteBtn = null;
+            _groundMunitionsMarketBtn = null;
+            _groundMunitionsBayBtn = null;
+            _coopDormancyDeskBtn = null;
+            _coopDormancyOrdersBtn = null;
+            _coopDormancyPlanCeresBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9125,6 +9148,12 @@ namespace TacSim.UI
             _portSvcBayBtn = null;
             _portSvcLockerBtn = null;
             _portSvcPlanBtn = null;
+            _groundMunitionsQuoteBtn = null;
+            _groundMunitionsMarketBtn = null;
+            _groundMunitionsBayBtn = null;
+            _coopDormancyDeskBtn = null;
+            _coopDormancyOrdersBtn = null;
+            _coopDormancyPlanCeresBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12453,6 +12482,40 @@ namespace TacSim.UI
                 SetRect(_portSvcLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-120f, -4f));
                 _portSvcPlanBtn = CreateButton(psrc.transform, psr.LocalPortId == "stickney" ? "CERES" : "STICKNEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(psrPlanCmd));
                 SetRect(_portSvcPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PX: Ground Combat Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard
+                LatestGroundMunitionsRefit = TacSimEconomyParsers.BuildGroundMunitionsRefitAdvisor(tradeForIndustry);
+                var gmr = LatestGroundMunitionsRefit;
+                var gmrc = CreateCardRow(_industryOrderCardsRoot, "GroundMunitionsRefitCard", gmr.Status == "stowed_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var gmrl = CreateText(gmrc.transform, $"[GROUND AMMO: {gmr.StatusLabel}] {gmr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gmrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gmrQuoteCmd = gmr.QuoteWorksCommand;
+                string gmrMktCmd = gmr.CheckMarketCommand;
+                string gmrBayCmd = gmr.CheckBayCommand;
+                _groundMunitionsQuoteBtn = CreateButton(gmrc.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gmrQuoteCmd));
+                SetRect(_groundMunitionsQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _groundMunitionsMarketBtn = CreateButton(gmrc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gmrMktCmd));
+                SetRect(_groundMunitionsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _groundMunitionsBayBtn = CreateButton(gmrc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gmrBayCmd));
+                SetRect(_groundMunitionsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoopDormancyGuard = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(tradeForIndustry, parsedCoop, bay.HasReport ? bay : null);
+                var cdg = LatestCoopDormancyGuard;
+                var cdgc = CreateCardRow(_industryOrderCardsRoot, "CoopDormancyGuardCard", (cdg.Status == "graduated_or_owned" || cdg.Status == "release_ready_low_forfeit") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (cdg.Status == "no_active_charter" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f)), 40f);
+                var cdgl = CreateText(cdgc.transform, $"[RECALL GUARD: {cdg.StatusLabel}] {cdg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdgl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdgCoopCmd = cdg.CheckCoopCommand;
+                string cdgOrdersCmd = cdg.CheckOrdersCommand;
+                _coopDormancyDeskBtn = CreateButton(cdgc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdgCoopCmd));
+                SetRect(_coopDormancyDeskBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _coopDormancyOrdersBtn = CreateButton(cdgc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdgOrdersCmd));
+                SetRect(_coopDormancyOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                if (!string.IsNullOrEmpty(cdg.PlanCeresCommand))
+                {
+                    string cdgPlanCmd = cdg.PlanCeresCommand;
+                    _coopDormancyPlanCeresBtn = CreateButton(cdgc.transform, "CERES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdgPlanCmd));
+                    SetRect(_coopDormancyPlanCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                }
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
