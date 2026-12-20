@@ -283,6 +283,7 @@
     buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
+    buildEmergencyReachPremiumAdvisor,
     buildFuelBunkeringAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullSelfSmeltAdvisor,
@@ -302,6 +303,7 @@
     buildOptimalCargoMixPlan,
     buildOreHaulPipelinePlan,
     buildPersonalOrderBookAdvisor,
+    buildPolityCustomsDutyAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
     buildRelayManufacturingAdvisor,
@@ -2665,6 +2667,16 @@
   );
   const liveBidVsAskProceeds = $derived(
     buildBidVsAskNetProceedsAdvisor(app.tacsim.trade, parsedCoopStatement),
+  );
+  const livePolityCustomsDuty = $derived(
+    buildPolityCustomsDutyAdvisor(
+      app.tacsim.trade,
+      parsedAccountStanding.license?.state ?? parsedExtractionDesk.licenseStatus ?? null,
+      parsedMiningClaims,
+    ),
+  );
+  const liveEmergencyReachPremium = $derived(
+    buildEmergencyReachPremiumAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12319,6 +12331,71 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBidVsAskProceeds.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Polity Customs, Transit &amp; Import Duty Auditor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityCustomsDuty.checkTerritoryCommand)}>
+                      Territory
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePolityCustomsDuty.checkLawCommand)}>
+                      Law Receipts
+                    </button>
+                    {#if livePolityCustomsDuty.strategicOreQty > 0}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(livePolityCustomsDuty.checkLicenseCommand)}>
+                        License
+                      </button>
+                      <button type="button" class="ghost sm" onclick={() => runQuery(livePolityCustomsDuty.checkClaimsCommand)}>
+                        Claims
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="polity customs transit and import duty auditor">
+                  <div class="order-card-head">
+                    <strong>Customs Exposure</strong>
+                    <span
+                      class="badge"
+                      data-tone={livePolityCustomsDuty.status === "restricted_risk" ? "danger" : livePolityCustomsDuty.status === "duty_exposure" ? "warn" : "ok"}
+                    >
+                      {livePolityCustomsDuty.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePolityCustomsDuty.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Emergency Stockout &amp; Orbital Reach Premium Scanner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEmergencyReachPremium.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEmergencyReachPremium.refreshBulletinCommand)}>
+                      Bulletins
+                    </button>
+                    {#if liveEmergencyReachPremium.topOpportunity?.planRouteCommand}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => runQuery(liveEmergencyReachPremium.topOpportunity!.planRouteCommand)}
+                      >
+                        Plan ({liveEmergencyReachPremium.topOpportunity.portId})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="emergency stockout and orbital reach premium scanner">
+                  <div class="order-card-head">
+                    <strong>Reach Spikes</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveEmergencyReachPremium.status === "emergency_spike" ? "ok" : liveEmergencyReachPremium.status === "elevated_reach" ? "warn" : "neutral"}
+                    >
+                      {liveEmergencyReachPremium.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEmergencyReachPremium.advisoryNote}</p>
                 </div>
               </section>
             {/if}

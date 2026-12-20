@@ -196,6 +196,8 @@ import {
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
   buildBidVsAskNetProceedsAdvisor,
+  buildEmergencyReachPremiumAdvisor,
+  buildPolityCustomsDutyAdvisor,
   buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
@@ -4752,5 +4754,108 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const volRow = bva.rows.find((r) => r.goodSlug === "volatiles")!;
     expect(volRow.decision).toBe("hit_bid_now");
     expect(volRow.breakEvenAskUnitMinor).toBeGreaterThan(10_400);
+  });
+
+  it("Wave PP: audits Kirkwood/Isidis customs duties + restricted strategic_ore papers and scans emergency reach premium spikes", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 500_000,
+      stowage: {
+        cargoLines: [
+          { good: "metals", qty: 10 }, // 10 * 20,000 = 200,000 non-store
+          { good: "strategic_ore", qty: 2 }, // 2 * 60,000 = 120,000 non-store + restricted + Isidis Belt export
+        ],
+        supplyLines: [
+          { good: "propellant", qty: 20 }, // consumable: excluded from Kirkwood hold duty, included in Isidis 5% Belt export
+          { good: "provisions", qty: 30 }, // consumable: excluded from both
+        ],
+      },
+      locker: {
+        items: [
+          { good: "volatiles", qty: 10 }, // not in hold (excluded from Kirkwood transit), included in Isidis 5% Belt export
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "provisions", unitPriceMinor: 1_000, quantity: 200 },
+        { listingId: 2, goodId: "volatiles", unitPriceMinor: 10_000, quantity: 200 },
+      ],
+      bids: [],
+      marketBulletins: {
+        byGood: {
+          volatiles: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres Freeport", bestBidMinor: null, bidQty: 0, bestAskMinor: 10_000, askQty: 200, isCurrentPort: true },
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 15_000, bidQty: 100, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          metals: [
+            { venue: "luna", portId: "luna", portName: "Luna Port", bestBidMinor: 25_000, bidQty: 50, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          propellant: [
+            // Titan emergency list is provisions-only, so +45% on propellant at Titan is elevated_premium (not emergency_cap)
+            { venue: "titan", portId: "titan", portName: "Titan Port", bestBidMinor: 5_800, bidQty: 80, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    // 1. Customs & restricted papers audit without license
+    const blocked = buildPolityCustomsDutyAdvisor(trade, "none", []);
+    // Hold dutiable catalog = 200,000 (metals) + 120,000 (strategic_ore) = 320,000 (propellant & provisions excluded!)
+    // Kirkwood 2% = 6,400 (> 5,000 floor)
+    expect(blocked.holdDutiableUnits).toBe(12);
+    expect(blocked.holdDutiableCatalogMinor).toBe(320_000);
+    expect(blocked.kirkwoodTransitDutyMinor).toBe(6_400);
+    // Isidis 5% Belt exports: strategic_ore 2*60k*5%=6,000 + propellant 20*4k*5%=4,000 + volatiles 10*10k*5%=5,000 = 15,000
+    expect(blocked.isidisDutiableUnits).toBe(32);
+    expect(blocked.isidisImportDutyMinor).toBe(15_000);
+    expect(blocked.restrictedStatus).toBe("blocked");
+    expect(blocked.status).toBe("restricted_risk");
+    expect(blocked.checkTerritoryCommand).toBe("+territory");
+    expect(blocked.checkLawCommand).toBe("+law");
+    expect(blocked.checkLicenseCommand).toBe("+license");
+
+    // With active license + registered claim -> papers_ready, duty_exposure status
+    const cleared = buildPolityCustomsDutyAdvisor(trade, "active", [
+      {
+        site: "ahuna_mons",
+        block: "A",
+        untilText: "140 IC days",
+        workedT: 100,
+        floorT: 100,
+        workedPct: 100,
+        canRenew: true,
+        plotCommand: "+claim/plot ahuna_mons A",
+        renewCommand: "+claim/renew ahuna_mons A",
+        releaseCommand: "+claim/release ahuna_mons A",
+      },
+    ]);
+    expect(cleared.restrictedStatus).toBe("papers_ready");
+    expect(cleared.status).toBe("duty_exposure");
+
+    // Small hold hits 50.00cr (5,000 minor) Kirkwood floor
+    const smallHold = buildPolityCustomsDutyAdvisor({ stowage: { cargoLines: [{ good: "metals", qty: 1 }] } });
+    expect(smallHold.kirkwoodTransitDutyMinor).toBe(5_000);
+
+    // 2. Emergency Stockout & Reach Premium Scanner
+    const spikes = buildEmergencyReachPremiumAdvisor(trade);
+    expect(spikes.status).toBe("emergency_spike");
+    expect(spikes.emergencyCount).toBe(1);
+    expect(spikes.elevatedCount).toBe(2);
+    expect(spikes.topOpportunity?.portId).toBe("stickney");
+    expect(spikes.topOpportunity?.goodSlug).toBe("volatiles");
+    expect(spikes.topOpportunity?.tier).toBe("emergency_cap");
+    expect(spikes.topOpportunity?.premiumPermille).toBe(500);
+    expect(spikes.topOpportunity?.unitSpreadMinor).toBe(5_000);
+    expect(spikes.topOpportunity?.estimatedProfitMinor).toBe(500_000);
+    expect(spikes.topOpportunity?.planRouteCommand).toBe("+ship/plan stickney");
+    const titanProp = spikes.rows.find((r) => r.portId === "titan" && r.goodSlug === "propellant")!;
+    expect(titanProp.isEmergencyLifeSupport).toBe(false);
+    expect(titanProp.tier).toBe("elevated_premium");
+
+    // Calm sky fallback
+    const calm = buildEmergencyReachPremiumAdvisor({ venueId: "ceres", asks: [], bids: [] });
+    expect(calm.status).toBe("calm_sky");
+    expect(calm.checkChartCommand).toBe("+chart");
+    expect(calm.refreshBulletinCommand).toBe("+market");
   });
 });

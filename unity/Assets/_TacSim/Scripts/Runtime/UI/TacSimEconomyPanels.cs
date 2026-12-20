@@ -905,6 +905,16 @@ namespace TacSim.UI
         private Button _bidVsAskDepthBtn;
         public RigLeaseVsBuildPlan LatestRigLeaseVsBuild { get; private set; }
         public BidVsAskNetProceedsPlan LatestBidVsAskProceeds { get; private set; }
+        // Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner
+        private Button _customsTerritoryBtn;
+        private Button _customsLawBtn;
+        private Button _customsLicenseBtn;
+        private Button _customsClaimsBtn;
+        private Button _reachSpikeChartBtn;
+        private Button _reachSpikeBulletinBtn;
+        private Button _reachSpikePlanBtn;
+        public PolityCustomsDutyPlan LatestPolityCustomsDuty { get; private set; }
+        public EmergencyReachPremiumPlan LatestEmergencyReachPremium { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2252,6 +2262,13 @@ namespace TacSim.UI
                 "rig_build_quote" => _rigBuildQuoteBtn,
                 "bid_vs_ask_mine" => _bidVsAskMineBtn,
                 "bid_vs_ask_depth" => _bidVsAskDepthBtn,
+                "customs_territory" => _customsTerritoryBtn,
+                "customs_law" => _customsLawBtn,
+                "customs_license" => _customsLicenseBtn,
+                "customs_claims" => _customsClaimsBtn,
+                "reach_spike_chart" => _reachSpikeChartBtn,
+                "reach_spike_bulletin" => _reachSpikeBulletinBtn,
+                "reach_spike_plan" => _reachSpikePlanBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3794,6 +3811,15 @@ namespace TacSim.UI
             _rigBuildQuoteBtn = null;
             _bidVsAskMineBtn = null;
             _bidVsAskDepthBtn = null;
+            LatestPolityCustomsDuty = null;
+            LatestEmergencyReachPremium = null;
+            _customsTerritoryBtn = null;
+            _customsLawBtn = null;
+            _customsLicenseBtn = null;
+            _customsClaimsBtn = null;
+            _reachSpikeChartBtn = null;
+            _reachSpikeBulletinBtn = null;
+            _reachSpikePlanBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8889,6 +8915,13 @@ namespace TacSim.UI
             _rigBuildQuoteBtn = null;
             _bidVsAskMineBtn = null;
             _bidVsAskDepthBtn = null;
+            _customsTerritoryBtn = null;
+            _customsLawBtn = null;
+            _customsLicenseBtn = null;
+            _customsClaimsBtn = null;
+            _reachSpikeChartBtn = null;
+            _reachSpikeBulletinBtn = null;
+            _reachSpikePlanBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11938,6 +11971,46 @@ namespace TacSim.UI
                     string bvaDepCmd = bva.TopPostAskRow.DepthCommand;
                     _bidVsAskDepthBtn = CreateButton(bvac.transform, "DEPTH", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bvaDepCmd));
                     SetRect(_bidVsAskDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner
+                LatestPolityCustomsDuty = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(tradeForIndustry, extDesk?.LicenseStatus, parsedClaims);
+                var pcd = LatestPolityCustomsDuty;
+                var pcdc = CreateCardRow(_industryOrderCardsRoot, "PolityCustomsDutyCard", pcd.Status == "restricted_risk" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : (pcd.Status == "duty_exposure" ? new Color(0.28f, 0.22f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f)), 40f);
+                var pcdl = CreateText(pcdc.transform, $"[CUSTOMS: {pcd.StatusLabel}] {pcd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pcdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(pcd.StrategicOreQty > 0 ? -360f : -210f, -2f));
+                string pcdTerrCmd = pcd.CheckTerritoryCommand;
+                string pcdLawCmd = pcd.CheckLawCommand;
+                _customsTerritoryBtn = CreateButton(pcdc.transform, "TERRITORY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcdTerrCmd));
+                SetRect(_customsTerritoryBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(pcd.StrategicOreQty > 0 ? -354f : -204f, 4f), new Vector2(pcd.StrategicOreQty > 0 ? -266f : -108f, -4f));
+                _customsLawBtn = CreateButton(pcdc.transform, "LAW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcdLawCmd));
+                SetRect(_customsLawBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(pcd.StrategicOreQty > 0 ? -260f : -102f, 4f), new Vector2(pcd.StrategicOreQty > 0 ? -188f : -6f, -4f));
+                if (pcd.StrategicOreQty > 0)
+                {
+                    string pcdLicCmd = pcd.CheckLicenseCommand;
+                    string pcdClmCmd = pcd.CheckClaimsCommand;
+                    _customsLicenseBtn = CreateButton(pcdc.transform, "LICENSE", new Color(0.50f, 0.30f, 0.12f), () => _emitCommand?.Invoke(pcdLicCmd));
+                    SetRect(_customsLicenseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 4f), new Vector2(-96f, -4f));
+                    _customsClaimsBtn = CreateButton(pcdc.transform, "CLAIMS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcdClmCmd));
+                    SetRect(_customsClaimsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestEmergencyReachPremium = TacSimEconomyParsers.BuildEmergencyReachPremiumAdvisor(tradeForIndustry);
+                var erp = LatestEmergencyReachPremium;
+                var erpc = CreateCardRow(_industryOrderCardsRoot, "EmergencyReachPremiumCard", erp.Status == "emergency_spike" ? new Color(0.08f, 0.28f, 0.24f, 0.96f) : (erp.Status == "elevated_reach" ? new Color(0.26f, 0.22f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var erpl = CreateText(erpc.transform, $"[REACH SPIKES: {erp.StatusLabel}] {erp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(erpl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-304f, -2f));
+                string erpChartCmd = erp.CheckChartCommand;
+                string erpBullCmd = erp.RefreshBulletinCommand;
+                _reachSpikeChartBtn = CreateButton(erpc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(erpChartCmd));
+                SetRect(_reachSpikeChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-298f, 4f), new Vector2(-214f, -4f));
+                _reachSpikeBulletinBtn = CreateButton(erpc.transform, "BULLETIN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(erpBullCmd));
+                SetRect(_reachSpikeBulletinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-114f, -4f));
+                if (erp.TopOpportunity != null && !string.IsNullOrEmpty(erp.TopOpportunity.PlanRouteCommand))
+                {
+                    string erpPlanCmd = erp.TopOpportunity.PlanRouteCommand;
+                    _reachSpikePlanBtn = CreateButton(erpc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(erpPlanCmd));
+                    SetRect(_reachSpikePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

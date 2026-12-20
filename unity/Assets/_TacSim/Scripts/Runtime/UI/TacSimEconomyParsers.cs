@@ -18932,6 +18932,433 @@ namespace TacSim.UI
             }
             return plan;
         }
+
+        // ── Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner ──
+
+        private static readonly Dictionary<string, long> WavePPCatalogRefMinor =
+            new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "provisions", 1000L },
+                { "propellant", 4000L },
+                { "volatiles", 10000L },
+                { "metals", 20000L },
+                { "carbon_feedstock", 25000L },
+                { "structural_alloys", 40000L },
+                { "industrial_parts", 40000L },
+                { "instrument_boards", 90000L },
+                { "metal_ore", 7000L },
+                { "ice_ore", 3500L },
+                { "carbon_ore", 5000L },
+                { "strategic_ore", 60000L },
+                { "ammo_ap_30", 1200L },
+                { "ammo_ball_762", 2500L },
+                { "ammo_he_105", 15000L },
+                { "ammo_missile", 150000L }
+            };
+
+        private static readonly HashSet<string> IsidisImportDutiableGoods =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "metal_ore",
+                "ice_ore",
+                "carbon_ore",
+                "strategic_ore",
+                "volatiles",
+                "propellant"
+            };
+
+        private const int KirkwoodTransitDutyPermille = 20;
+        private const long KirkwoodTransitFloorMinor = 5000L;
+        private const int KirkwoodRepublicCoopSharePermille = 300;
+        private const int IsidisImportDutyPermille = 50;
+        private const int ReachPremiumKPermille = 300;
+        private const int ReachPremiumCapPermille = 500;
+        private const int EmergencyReachRatioPermille = 1500;
+        private const int EmergencyBidIntakeUnits = 100;
+
+        private static (bool? Valid, string Label) ParseWavePpLicenseState(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(s)) return (null, "Unverified");
+            if (s == "active" || s.Contains("in force")) return (true, "Active");
+            if (s == "grace" || s.Contains("grace")) return (true, "In Grace");
+            if (s == "suspended" || s.Contains("suspend")) return (false, "Suspended");
+            if (s == "lapsed" || s.Contains("lapsed") || s.Contains("expired")) return (false, "Lapsed");
+            if (s == "none" || s.Contains("no prospecting license") || s.Contains("unlicensed") || s.Contains("no license"))
+                return (false, "None");
+            return (null, "Unverified");
+        }
+
+        public static PolityCustomsDutyPlan BuildPolityCustomsDutyAdvisor(
+            TacSimTradeAndShipState trade,
+            string licenseState = null,
+            ParsedClaimsPortfolio claimsPortfolio = null)
+        {
+            var plan = new PolityCustomsDutyPlan
+            {
+                KirkwoodRepublicCoopSharePermille = KirkwoodRepublicCoopSharePermille
+            };
+
+            var holdMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var lockerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var allSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int qty = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && qty > 0)
+                    {
+                        holdMap[s] = holdMap.TryGetValue(s, out int p) ? p + qty : qty;
+                        allSlugs.Add(s);
+                    }
+                }
+            }
+            if (trade != null && trade.TankTonnes > 0 && !holdMap.ContainsKey("propellant"))
+            {
+                holdMap["propellant"] = trade.TankTonnes;
+                allSlugs.Add("propellant");
+            }
+            if (trade != null && trade.StoresCrewDays > 0 && !holdMap.ContainsKey("provisions"))
+            {
+                holdMap["provisions"] = trade.StoresCrewDays;
+                allSlugs.Add("provisions");
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int qty = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && qty > 0)
+                    {
+                        lockerMap[s] = lockerMap.TryGetValue(s, out int p) ? p + qty : qty;
+                        allSlugs.Add(s);
+                    }
+                }
+            }
+
+            int holdDutiableUnits = 0;
+            long holdDutiableCatalog = 0L;
+            int isidisDutiableUnits = 0;
+            long isidisImportDuty = 0L;
+            int strategicQty = 0;
+
+            foreach (string slug in allSlugs)
+            {
+                int holdQty = holdMap.TryGetValue(slug, out int hq) ? hq : 0;
+                int lockerQty = lockerMap.TryGetValue(slug, out int lq) ? lq : 0;
+                int totalQty = holdQty + lockerQty;
+                if (totalQty <= 0) continue;
+
+                long refMinor = WavePPCatalogRefMinor.TryGetValue(slug, out long rv)
+                    ? rv
+                    : (WavePLGoodRefMinor.TryGetValue(slug, out long rv2) ? rv2 : 10000L);
+                bool isConsumable = slug == "propellant" || slug == "provisions";
+                long holdCatalogVal = isConsumable ? 0L : holdQty * refMinor;
+                if (!isConsumable && holdQty > 0)
+                {
+                    holdDutiableUnits += holdQty;
+                    holdDutiableCatalog += holdCatalogVal;
+                }
+
+                bool isIsidisExport = IsidisImportDutiableGoods.Contains(slug);
+                long importDuty = isIsidisExport ? (refMinor * totalQty * IsidisImportDutyPermille) / 1000L : 0L;
+                if (isIsidisExport)
+                {
+                    isidisDutiableUnits += totalQty;
+                    isidisImportDuty += importDuty;
+                }
+
+                bool isRestricted = slug == "strategic_ore";
+                if (isRestricted) strategicQty += totalQty;
+
+                plan.Rows.Add(new CustomsDutyLotRow
+                {
+                    GoodSlug = slug,
+                    HoldQty = holdQty,
+                    LockerQty = lockerQty,
+                    TotalQty = totalQty,
+                    CatalogRefUnitMinor = refMinor,
+                    HoldCatalogValueMinor = holdCatalogVal,
+                    IsShipStoreConsumable = isConsumable,
+                    IsIsidisBeltExport = isIsidisExport,
+                    IsidisImportDutyMinor = importDuty,
+                    IsCeresRestricted = isRestricted
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                if (a.IsCeresRestricted != b.IsCeresRestricted) return a.IsCeresRestricted ? -1 : 1;
+                int cmp = b.IsidisImportDutyMinor.CompareTo(a.IsidisImportDutyMinor);
+                if (cmp != 0) return cmp;
+                cmp = b.HoldCatalogValueMinor.CompareTo(a.HoldCatalogValueMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            long kirkwoodDuty = holdDutiableUnits > 0
+                ? Math.Max(KirkwoodTransitFloorMinor, (holdDutiableCatalog * KirkwoodTransitDutyPermille) / 1000L)
+                : 0L;
+
+            var lic = ParseWavePpLicenseState(licenseState);
+            int activeClaims = (claimsPortfolio != null && claimsPortfolio.Claims != null) ? claimsPortfolio.Claims.Count : 0;
+
+            string rStatus = "clear";
+            string rLabel = "No Restricted Cargo";
+            if (strategicQty > 0)
+            {
+                if (lic.Valid == false)
+                {
+                    rStatus = "blocked";
+                    rLabel = $"Blocked ({lic.Label} License)";
+                }
+                else if (lic.Valid == true && activeClaims > 0)
+                {
+                    rStatus = "papers_ready";
+                    rLabel = $"Papers Active ({activeClaims} Claim)";
+                }
+                else
+                {
+                    rStatus = "verify_papers";
+                    rLabel = lic.Valid == null ? "Verify License + Claim" : "Need Strategic Claim";
+                }
+            }
+
+            plan.HoldDutiableUnits = holdDutiableUnits;
+            plan.HoldDutiableCatalogMinor = holdDutiableCatalog;
+            plan.KirkwoodTransitDutyMinor = kirkwoodDuty;
+            plan.IsidisDutiableUnits = isidisDutiableUnits;
+            plan.IsidisImportDutyMinor = isidisImportDuty;
+            plan.StrategicOreQty = strategicQty;
+            plan.LicenseValid = lic.Valid;
+            plan.LicenseLabel = lic.Label;
+            plan.ActiveClaimsCount = activeClaims;
+            plan.RestrictedStatus = rStatus;
+            plan.RestrictedLabel = rLabel;
+
+            if (rStatus == "blocked" || rStatus == "verify_papers")
+            {
+                plan.Status = "restricted_risk";
+                plan.StatusLabel = rLabel;
+                plan.AdvisoryNote = $"{strategicQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Kirkwood transit exposure {FormatMinorCreditsCompact(kirkwoodDuty)}; Isidis Republic import exposure {FormatMinorCreditsCompact(isidisImportDuty)}.";
+            }
+            else if (kirkwoodDuty > 0L || isidisImportDuty > 0L)
+            {
+                plan.Status = "duty_exposure";
+                plan.StatusLabel = $"Kirkwood {FormatMinorCreditsCompact(kirkwoodDuty)} · Isidis {FormatMinorCreditsCompact(isidisImportDuty)}";
+                plan.AdvisoryNote = $"Under Republic control: Kirkwood picket levies {FormatMinorCreditsCompact(kirkwoodDuty)} (2% of {FormatMinorCreditsCompact(holdDutiableCatalog)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies {FormatMinorCreditsCompact(isidisImportDuty)} (5% on {isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).";
+            }
+            else
+            {
+                plan.Status = "clear";
+                plan.StatusLabel = "Duty Clear";
+                plan.AdvisoryNote = "No dutiable cargo loaded. Kirkwood transit duty (2%, 50cr floor under Republic hold) and Isidis 5% Belt import duty are currently 0.00cr.";
+            }
+
+            return plan;
+        }
+
+        private static bool IsEmergencyGoodAtPort(string portId, string goodSlug)
+        {
+            if (goodSlug == "provisions") return true;
+            if (portId == "titan") return false;
+            return goodSlug == "volatiles" || goodSlug == "propellant";
+        }
+
+        public static EmergencyReachPremiumPlan BuildEmergencyReachPremiumAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EmergencyReachPremiumPlan();
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            string localPortName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue)
+                ? trade.ActiveVenue.Trim()
+                : (!string.IsNullOrEmpty(localPortId) ? localPortId : "Local");
+
+            var asksByGood = new Dictionary<string, List<(string PortId, string PortName, long AskMinor, int AskQty)>>(StringComparer.OrdinalIgnoreCase);
+            var bidsMap = new Dictionary<string, (string PortId, string PortName, string GoodSlug, long BidMinor, int BidQty)>(StringComparer.OrdinalIgnoreCase);
+
+            void AddAsk(string slug, string pid, string pname, long askMinor, int askQty)
+            {
+                if (string.IsNullOrEmpty(slug) || askMinor <= 0L) return;
+                if (!asksByGood.TryGetValue(slug, out var list))
+                {
+                    list = new List<(string, string, long, int)>();
+                    asksByGood[slug] = list;
+                }
+                list.Add((pid, pname, askMinor, Math.Max(0, askQty)));
+            }
+
+            void AddBid(string slug, string pid, string pname, long bidMinor, int bidQty)
+            {
+                if (string.IsNullOrEmpty(slug) || string.IsNullOrEmpty(pid) || bidMinor <= 0L) return;
+                string key = $"{pid}::{slug}";
+                if (!bidsMap.TryGetValue(key, out var existing) || bidMinor > existing.BidMinor)
+                    bidsMap[key] = (pid, pname, slug, bidMinor, Math.Max(0, bidQty));
+            }
+
+            if (trade?.Listings != null)
+            {
+                string lpid = string.IsNullOrEmpty(localPortId) ? "local" : localPortId;
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.UnitPriceMinor <= 0L) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (l.IsWantedBid && l.IsFunded)
+                        AddBid(s, lpid, localPortName, l.UnitPriceMinor, l.Quantity);
+                    else if (!l.IsWantedBid && l.Quantity > 0)
+                        AddAsk(s, lpid, localPortName, l.UnitPriceMinor, l.Quantity);
+                }
+            }
+
+            if (trade?.BulletinByGood != null)
+            {
+                foreach (var kv in trade.BulletinByGood)
+                {
+                    string slug = (kv.Key ?? string.Empty).Trim().ToLowerInvariant();
+                    if (slug.StartsWith("tacsim:", StringComparison.Ordinal)) slug = slug.Substring(7);
+                    var quotes = kv.Value;
+                    if (string.IsNullOrEmpty(slug) || quotes == null) continue;
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        string pname = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : pid);
+                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L)
+                            AddAsk(slug, pid, pname, q.BestAskMinor.Value, q.AskQuantity);
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
+                            AddBid(slug, pid, pname, q.BestBidMinor.Value, q.BidQuantity);
+                    }
+                }
+            }
+
+            int emergencyCount = 0;
+            int elevatedCount = 0;
+
+            foreach (var bid in bidsMap.Values)
+            {
+                if (!WavePPCatalogRefMinor.TryGetValue(bid.GoodSlug, out long refMinor) || refMinor <= 0L || bid.BidMinor <= refMinor)
+                    continue;
+                int premPermille = (int)(((bid.BidMinor - refMinor) * 1000L) / refMinor);
+                if (premPermille < 100) continue;
+
+                bool isEmerg = IsEmergencyGoodAtPort(bid.PortId, bid.GoodSlug);
+                bool isCap = (isEmerg && premPermille >= 450) || premPermille >= ReachPremiumCapPermille;
+                string tier = isCap ? "emergency_cap" : "elevated_premium";
+                if (isCap) emergencyCount++;
+                else elevatedCount++;
+
+                int cappedPrem = Math.Min(premPermille, ReachPremiumCapPermille);
+                int invReach = 1000 + (int)Math.Ceiling((cappedPrem * 1000.0) / ReachPremiumKPermille);
+                int impliedReach = (isEmerg && isCap) ? Math.Max(EmergencyReachRatioPermille, invReach) : invReach;
+
+                string bestSrcPortId = string.Empty;
+                string bestSrcPortName = string.Empty;
+                long? bestSrcAsk = null;
+                int bestSrcQty = 0;
+                if (asksByGood.TryGetValue(bid.GoodSlug, out var candAsks))
+                {
+                    for (int i = 0; i < candAsks.Count; i++)
+                    {
+                        var c = candAsks[i];
+                        if (string.Equals(c.PortId, bid.PortId, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!bestSrcAsk.HasValue || c.AskMinor < bestSrcAsk.Value)
+                        {
+                            bestSrcAsk = c.AskMinor;
+                            bestSrcPortId = c.PortId;
+                            bestSrcPortName = c.PortName;
+                            bestSrcQty = c.AskQty;
+                        }
+                    }
+                }
+
+                long unitSpread = bestSrcAsk.HasValue ? bid.BidMinor - bestSrcAsk.Value : bid.BidMinor - refMinor;
+                int bidCap = bid.BidQty > 0 ? bid.BidQty : EmergencyBidIntakeUnits;
+                int askCap = (bestSrcAsk.HasValue && bestSrcQty > 0) ? bestSrcQty : EmergencyBidIntakeUnits;
+                int actQty = Math.Min(bidCap, Math.Min(askCap, EmergencyBidIntakeUnits));
+                long estProfit = unitSpread > 0L ? unitSpread * actQty : 0L;
+
+                bool canPlan = !string.IsNullOrEmpty(bid.PortId) &&
+                               !string.Equals(bid.PortId, localPortId, StringComparison.OrdinalIgnoreCase) &&
+                               CorridorVenueWordSet.Contains(bid.PortId);
+                string planCmd = canPlan ? $"+ship/plan {bid.PortId}" : string.Empty;
+
+                int pct = TacSimTradeAndShipState.RoundHalfUpInt(premPermille / 10.0);
+                string tierLabel = isCap ? $"Emergency Cap (+{pct}%)" : $"Reach Premium (+{pct}%)";
+
+                plan.Rows.Add(new EmergencyReachPremiumRow
+                {
+                    PortId = bid.PortId,
+                    PortName = bid.PortName,
+                    GoodSlug = bid.GoodSlug,
+                    CatalogRefUnitMinor = refMinor,
+                    BidUnitMinor = bid.BidMinor,
+                    BidQty = bid.BidQty,
+                    PremiumPermille = premPermille,
+                    ImpliedReachRatioPermille = impliedReach,
+                    IsEmergencyLifeSupport = isEmerg,
+                    Tier = tier,
+                    TierLabel = tierLabel,
+                    BestSourcePortId = bestSrcPortId,
+                    BestSourcePortName = bestSrcPortName,
+                    SourceAskUnitMinor = bestSrcAsk,
+                    UnitSpreadMinor = unitSpread,
+                    ActionableQty = actQty,
+                    EstimatedProfitMinor = estProfit,
+                    PlanRouteCommand = planCmd
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                if (a.Tier != b.Tier) return a.Tier == "emergency_cap" ? -1 : 1;
+                int cmp = b.PremiumPermille.CompareTo(a.PremiumPermille);
+                if (cmp != 0) return cmp;
+                cmp = b.EstimatedProfitMinor.CompareTo(a.EstimatedProfitMinor);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(a.PortId, b.PortId);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            plan.EmergencyCount = emergencyCount;
+            plan.ElevatedCount = elevatedCount;
+            plan.TopOpportunity = plan.Rows.Count > 0 ? plan.Rows[0] : null;
+
+            if (plan.TopOpportunity != null)
+            {
+                var top = plan.TopOpportunity;
+                string srcTxt = !string.IsNullOrEmpty(top.BestSourcePortName) ? $" from {top.BestSourcePortName}" : string.Empty;
+                if (emergencyCount > 0)
+                {
+                    plan.Status = "emergency_spike";
+                    plan.StatusLabel = $"{emergencyCount} Emergency Spike(s)";
+                    plan.AdvisoryNote = $"{top.PortName} paying {FormatMinorCreditsCompact(top.BidUnitMinor)} for {top.GoodSlug} ({top.TierLabel}, ~{(top.ImpliedReachRatioPermille / 1000.0).ToString("F1", CultureInfo.InvariantCulture)}x reach) — haul {top.ActionableQty}u{srcTxt} for ~{FormatMinorCreditsCompact(top.EstimatedProfitMinor)}.";
+                }
+                else
+                {
+                    plan.Status = "elevated_reach";
+                    plan.StatusLabel = $"{elevatedCount} Elevated Premium(s)";
+                    plan.AdvisoryNote = $"{top.PortName} bidding {FormatMinorCreditsCompact(top.BidUnitMinor)} for {top.GoodSlug} ({top.TierLabel}) — {top.ActionableQty}u{srcTxt} nets ~{FormatMinorCreditsCompact(top.EstimatedProfitMinor)}.";
+                }
+            }
+            else
+            {
+                plan.Status = "calm_sky";
+                plan.StatusLabel = "Calm Sky (No Spikes)";
+                plan.AdvisoryNote = "No ports currently pay >= +10% orbital reach premiums. At >= 1.5x median transit, emergency 100u bids activate at +50% cap (Provisions 15cr, Propellant 60cr, Volatiles 150cr).";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -21458,5 +21885,80 @@ namespace TacSim.UI
         public string StatusLabel = "No Trade Cargo";
         public string AdvisoryNote = string.Empty;
         public string CheckMineCommand = "+market/mine";
+    }
+
+    // Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner DTOs
+
+    public sealed class CustomsDutyLotRow
+    {
+        public string GoodSlug = string.Empty;
+        public int HoldQty;
+        public int LockerQty;
+        public int TotalQty;
+        public long CatalogRefUnitMinor;
+        public long HoldCatalogValueMinor;
+        public bool IsShipStoreConsumable;
+        public bool IsIsidisBeltExport;
+        public long IsidisImportDutyMinor;
+        public bool IsCeresRestricted;
+    }
+
+    public sealed class PolityCustomsDutyPlan
+    {
+        public List<CustomsDutyLotRow> Rows { get; } = new List<CustomsDutyLotRow>();
+        public int HoldDutiableUnits;
+        public long HoldDutiableCatalogMinor;
+        public long KirkwoodTransitDutyMinor;
+        public int KirkwoodRepublicCoopSharePermille = 300;
+        public int IsidisDutiableUnits;
+        public long IsidisImportDutyMinor;
+        public int StrategicOreQty;
+        public bool? LicenseValid;
+        public string LicenseLabel = "Unverified";
+        public int ActiveClaimsCount;
+        public string RestrictedStatus = "clear";
+        public string RestrictedLabel = "No Restricted Cargo";
+        public string Status = "clear";
+        public string StatusLabel = "Duty Clear";
+        public string AdvisoryNote = string.Empty;
+        public string CheckTerritoryCommand = "+territory";
+        public string CheckLawCommand = "+law";
+        public string CheckLicenseCommand = "+license";
+        public string CheckClaimsCommand = "+claim";
+    }
+
+    public sealed class EmergencyReachPremiumRow
+    {
+        public string PortId = string.Empty;
+        public string PortName = string.Empty;
+        public string GoodSlug = string.Empty;
+        public long CatalogRefUnitMinor;
+        public long BidUnitMinor;
+        public int BidQty;
+        public int PremiumPermille;
+        public int ImpliedReachRatioPermille;
+        public bool IsEmergencyLifeSupport;
+        public string Tier = "elevated_premium";
+        public string TierLabel = string.Empty;
+        public string BestSourcePortId = string.Empty;
+        public string BestSourcePortName = string.Empty;
+        public long? SourceAskUnitMinor;
+        public long UnitSpreadMinor;
+        public int ActionableQty;
+        public long EstimatedProfitMinor;
+        public string PlanRouteCommand = string.Empty;
+    }
+
+    public sealed class EmergencyReachPremiumPlan
+    {
+        public List<EmergencyReachPremiumRow> Rows { get; } = new List<EmergencyReachPremiumRow>();
+        public int EmergencyCount;
+        public int ElevatedCount;
+        public EmergencyReachPremiumRow TopOpportunity;
+        public string Status = "calm_sky";
+        public string StatusLabel = "Calm Sky (No Spikes)";
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string RefreshBulletinCommand = "+market";
     }
 }
