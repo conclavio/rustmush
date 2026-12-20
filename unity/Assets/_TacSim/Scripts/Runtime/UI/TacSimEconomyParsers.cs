@@ -31021,6 +31021,60 @@ namespace TacSim.UI
             plan.Rules.Add(new CopratesVenueAdmissionRuleRow { Id = "port_gate_forwarding_for_indivisible_worn_parts_and_lockers", Label = "Full Port-Gate Forwarding for Indivisible Parts, Worn-Part Refusal & Lockers", ValueText = "Forwards indivisible · house_takes refuses worn parts · preserves intact parts, bulk & locker receives", Detail = "The launch venue gate forwards indivisible checks, house_takes (refusing worn parts while admitting intact parts and worn bulk), locker/scrap/escrow receives_at, governed endpoints, port sellers, and signatories directly to the native port gate." });
             return plan;
         }
+
+        public static GroundWeaponCycleBoundsRulesPlan BuildGroundWeaponCycleBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new GroundWeaponCycleBoundsRulesPlan
+            {
+                CycleFloorMs = 5000,
+                AutomaticDefenseFloorMs = 1000,
+                MaxCycleMs = 3600000,
+                MaxRangeCm = 10000000,
+                MaxRangeBands = 8,
+                MaxDispersionMrad = 10000,
+                MaxBurstRounds = 1000,
+                MaxMuzzleSpeedCms = 3000000000L,
+                MaxHeatPerShot = 100000,
+                DeliveryModesCount = 2,
+                AutomaticDefenseGroundMountsRefusedAtLoad = true,
+                Status = "ground_weapon_cycle_bounds_rules_ready",
+                StatusLabel = "5 s Fire Floor · 100 km Cap · 8 Bands · 1,000 Burst · Direct vs Instant Beam · Auto-Def Refused",
+                AdvisoryNote = "Authored ground weapons enforce a 5,000 ms (5 s) firing cycle floor (refusing 1,000 ms automatic-defense ground mounts at load), cap range at 100 km across up to 8 bands (10,000 mrad dispersion, 1,000 burst, 100,000 heat, 3e9 cm/s muzzle speed), and support 2 closed deliveries: Direct projectile flight or instant zero-speed Beam.",
+                CheckWorksCommand = "+works",
+                CheckBayShipCommand = "+bay ship",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new GroundWeaponCycleBoundsRuleRow { Id = "five_second_ground_cycle_floor_and_auto_defense_load_refusal", Label = "5 s Ground Fire Cycle Floor & Automatic-Defense Load Guard", ValueText = "5,000 ms (5 s) fire floor · 1,000 ms reserved auto-defense floor (refused on ground) · 1 hr max", Detail = "Every player- or mind-fired ground weapon must cycle at 5,000 ms (5 s) or slower (up to 3,600,000 ms) so every shot is deliberate against the 250 ms lattice; the 1,000 ms automatic-defense flag is currently refused at load for ground weapons since no automated ground intercept path exists." });
+            plan.Rules.Add(new GroundWeaponCycleBoundsRuleRow { Id = "hundred_km_range_eight_bands_and_ballistic_ceilings", Label = "100 km Max Range, 8 Range Bands & Integer Ballistic Ceilings", ValueText = "Max 10,000,000 cm (100 km) · 8 bands · 10,000 mrad dispersion · 1,000 burst · 100,000 heat/shot", Detail = "Ground weapon definitions use strictly integer units capped at 10,000,000 cm (100 km) across up to 8 nearest-first range bands, 10,000 mrad dispersion, 1,000 burst rounds, 100,000 heat per shot, and 3,000,000,000 cm/s (10% light speed) muzzle velocity." });
+            plan.Rules.Add(new GroundWeaponCycleBoundsRuleRow { Id = "two_delivery_modes_direct_flight_vs_instant_beam", Label = "2 Closed Delivery Modes (Direct Projectile Flight vs Instant Beam)", ValueText = "Direct (impact = now + range_cm*1000/muzzle_speed_cms) · Beam (instant impact, muzzle_speed_cms = 0)", Detail = "Delivery selects strictly between Direct projectile flight (computed deterministically in integer milliseconds from range and non-zero muzzle speed) and instant Beam hits (requiring muzzle_speed_cms equal to 0)." });
+            return plan;
+        }
+
+        public static SensorEwSignatureBoundsRulesPlan BuildSensorEwSignatureBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SensorEwSignatureBoundsRulesPlan
+            {
+                MaxRangeCells = 1024,
+                MaxClassifyAfterMs = 600000,
+                MaxShareRangeCells = 256,
+                MaxSignaturePermille = 1000,
+                MaxJamRadiusCells = 256,
+                MaxAttenuationCost = 100,
+                ShippedJamPodAttenuationCost = 25,
+                ThermalSignatureStatesCount = 3,
+                JammingAndEmissionHooksRequiredPresentAtDecode = true,
+                Status = "sensor_ew_signature_bounds_rules_ready",
+                StatusLabel = "1,024-Cell Reach · 256-Cell Share/Jam · 3-State Thermal Sig · 100 Opacity Cap (Pod 25) · Strict EW Hooks",
+                AdvisoryNote = "Authored ground sensors cap candidate radius at 1,024 cells, classify at 600 s, comms and jam bubbles at 256 cells, signatures at 1,000 permille (multiplying 3-state thermal plumes with terrain posture), and require explicit jamming/emission EW hooks (attenuation cap 100; shipped pod 25).",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new SensorEwSignatureBoundsRuleRow { Id = "sensor_reach_classify_comms_and_signature_ceilings", Label = "Sensor Reach (1,024 Cells), 10-Min Classify & 256-Cell Comms Share Caps", ValueText = "Max 1,024-cell radius (4 arenas) · 600,000 ms classify · 256-cell comms · max 1,000 permille sig", Detail = "Ground sensor rows cap candidate radius at 1,024 cells, classification delay at 600,000 ms (10 minutes), comms share radius at 256 cells (one arena side), and terrain signature factors at 1,000 permille so authored tables can attenuate but never lengthen sensor range." });
+            plan.Rules.Add(new SensorEwSignatureBoundsRuleRow { Id = "three_state_thermal_signature_multiplied_with_terrain", Label = "3-State Thermal Signature (Moving Plume, Warm Idle, Cold Offline)", ValueText = "Moving + online = 1,000 · stopped + online = powered_permille · offline = cold_permille", Detail = "Thermal sights multiply a 3-state target power/motion factor (1,000 permille when moving online, powered_permille when stopped online, cold_permille when shut down) directly into the terrain SignatureRow moving/stopped factor." });
+            plan.Rules.Add(new SensorEwSignatureBoundsRuleRow { Id = "mandatory_jamming_and_emission_hooks_with_attenuation_budget", Label = "Mandatory Jamming & ECCM Emission Hooks (256-Cell Bubble, 100 Attenuation Cap)", ValueText = "jamming & emission must be present (null if unused) · max 256-cell bubble · max 100 opacity (shipped pod 25)", Detail = "Both jamming (JammingDef pod, up to 256-cell bubble and 100 attenuation cost; shipped pod costs 25) and emission (EccmDef filter buying back jammer attenuation) must be explicitly present in every sensor document—even when null—so omitted fields fail decode cleanly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42272,5 +42326,63 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class GroundWeaponCycleBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class GroundWeaponCycleBoundsRulesPlan
+    {
+        public int CycleFloorMs = 5000;
+        public int AutomaticDefenseFloorMs = 1000;
+        public int MaxCycleMs = 3600000;
+        public int MaxRangeCm = 10000000;
+        public int MaxRangeBands = 8;
+        public int MaxDispersionMrad = 10000;
+        public int MaxBurstRounds = 1000;
+        public long MaxMuzzleSpeedCms = 3000000000L;
+        public int MaxHeatPerShot = 100000;
+        public int DeliveryModesCount = 2;
+        public bool AutomaticDefenseGroundMountsRefusedAtLoad = true;
+        public List<GroundWeaponCycleBoundsRuleRow> Rules { get; } = new List<GroundWeaponCycleBoundsRuleRow>();
+        public string Status = "ground_weapon_cycle_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SensorEwSignatureBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SensorEwSignatureBoundsRulesPlan
+    {
+        public int MaxRangeCells = 1024;
+        public int MaxClassifyAfterMs = 600000;
+        public int MaxShareRangeCells = 256;
+        public int MaxSignaturePermille = 1000;
+        public int MaxJamRadiusCells = 256;
+        public int MaxAttenuationCost = 100;
+        public int ShippedJamPodAttenuationCost = 25;
+        public int ThermalSignatureStatesCount = 3;
+        public bool JammingAndEmissionHooksRequiredPresentAtDecode = true;
+        public List<SensorEwSignatureBoundsRuleRow> Rules { get; } = new List<SensorEwSignatureBoundsRuleRow>();
+        public string Status = "sensor_ew_signature_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckWorksCommand = "+works";
     }
 }

@@ -429,6 +429,8 @@ import {
   buildUnderwritingProductDeclarationsRulesAdvisor,
   buildTypedMindWorkshopTransportRulesAdvisor,
   buildCopratesVenueAdmissionRulesAdvisor,
+  buildGroundWeaponCycleBoundsRulesAdvisor,
+  buildSensorEwSignatureBoundsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10547,5 +10549,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(adm.checkMindsCommand).toBe("+minds");
     expect(adm.checkMarketCommand).toBe("+market");
     expect(adm.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave VQ: exposes ground weapon cycle/ballistic bounds (5 s floor, 100 km, 8 bands) and sensor/EW/thermal signature bounds rules", () => {
+    // 1. Ground Weapon Cycle & Ballistic Bounds
+    const wpn = buildGroundWeaponCycleBoundsRulesAdvisor({});
+    expect(wpn.status).toBe("ground_weapon_cycle_bounds_rules_ready");
+    expect(wpn.cycleFloorMs).toBe(5000);
+    expect(wpn.automaticDefenseFloorMs).toBe(1000);
+    expect(wpn.maxCycleMs).toBe(3600000);
+    expect(wpn.maxRangeCm).toBe(10000000);
+    expect(wpn.maxRangeBands).toBe(8);
+    expect(wpn.maxDispersionMrad).toBe(10000);
+    expect(wpn.maxBurstRounds).toBe(1000);
+    expect(wpn.maxMuzzleSpeedCms).toBe(3000000000);
+    expect(wpn.maxHeatPerShot).toBe(100000);
+    expect(wpn.deliveryModesCount).toBe(2);
+    expect(wpn.automaticDefenseGroundMountsRefusedAtLoad).toBe(true);
+    expect(wpn.rules).toHaveLength(3);
+    expect(wpn.checkWorksCommand).toBe("+works");
+    expect(wpn.checkBayShipCommand).toBe("+bay ship");
+    expect(wpn.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Sensor Sight, Thermal Signature & EW Hook Bounds
+    const sns = buildSensorEwSignatureBoundsRulesAdvisor({});
+    expect(sns.status).toBe("sensor_ew_signature_bounds_rules_ready");
+    expect(sns.maxRangeCells).toBe(1024);
+    expect(sns.maxClassifyAfterMs).toBe(600000);
+    expect(sns.maxShareRangeCells).toBe(256);
+    expect(sns.maxSignaturePermille).toBe(1000);
+    expect(sns.maxJamRadiusCells).toBe(256);
+    expect(sns.maxAttenuationCost).toBe(100);
+    expect(sns.shippedJamPodAttenuationCost).toBe(25);
+    expect(sns.thermalSignatureStatesCount).toBe(3);
+    expect(sns.jammingAndEmissionHooksRequiredPresentAtDecode).toBe(true);
+    expect(sns.rules).toHaveLength(3);
+    expect(sns.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(sns.checkMindsCommand).toBe("+minds");
+    expect(sns.checkWorksCommand).toBe("+works");
   });
 });
