@@ -4945,6 +4945,13 @@ export interface OrbitalOreHoldReturnSummary {
   planCommand: string;
   splitBonusMinor: number;
   splitPortSummary: string | null;
+  /** Wave OC: Est. value if full batches of held refineable ore are milled at Works vs sold raw. */
+  refinedEstGrossMinor: number;
+  refinedUpliftMinor: number;
+  recommendedWorksRecipeId: string | null;
+  recommendedWorksBatches: number;
+  recommendedWorksSummary: string | null;
+  recommendedWorksCommand: string | null;
 }
 
 const CANONICAL_ORE_SLUGS = new Set(["strategic_ore", "metal_ore", "carbon_ore", "ice_ore"]);
@@ -5132,6 +5139,82 @@ export function evaluateOrbitalOreHoldReturn(
     }
   }
 
+  // Wave OC: Compare live raw-ore sale value against milling full batches at Works
+  // (`10 metal_ore -> 4 metals`, `20 ice_ore -> 8 volatiles`, `5 carbon_ore -> 4 carbon_feedstock`).
+  const MILLING_RULES: Readonly<
+    Record<string, { batchOreT: number; recipeId: string; outputSlug: string; yieldT: number; refMinor: number }>
+  > = {
+    metal_ore: { batchOreT: 10, recipeId: "metals", outputSlug: "metals", yieldT: 4, refMinor: 22_000 },
+    ice_ore: { batchOreT: 20, recipeId: "volatiles", outputSlug: "volatiles", yieldT: 8, refMinor: 12_000 },
+    carbon_ore: { batchOreT: 5, recipeId: "carbon_feedstock", outputSlug: "carbon_feedstock", yieldT: 4, refMinor: 11_000 },
+  };
+  let refinedTotalMinor = 0;
+  let hasCraftableMillBatch = false;
+  let topRecipeId: string | null = null;
+  let topRecipeBatches = 0;
+  let topRecipeUpliftMinor = 0;
+
+  const lookupBestBidForGood = (slug: string, fallbackRefMinor: number): number => {
+    const quotes =
+      trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
+    let best = 0;
+    for (const q of quotes ?? []) {
+      if (q.bestBidMinor !== null && q.bestBidMinor > best && q.bidQty > 0) {
+        best = q.bestBidMinor;
+      }
+    }
+    if (best > 0) return best;
+    return !trade?.marketBulletins?.byGood ? fallbackRefMinor : 0;
+  };
+
+  for (const [slug, qty] of oreQty.entries()) {
+    const rawInfo = ORE_DISPLAY_NAMES[slug] ?? { label: titleCaseGoodSlug(slug), refMinor: 5_000 };
+    const rawBid = lookupBestBidForGood(slug, rawInfo.refMinor);
+    const rawAllValue = rawBid * qty;
+    const rule = MILLING_RULES[slug];
+    if (!rule) {
+      refinedTotalMinor += rawAllValue;
+      continue;
+    }
+    const batches = Math.min(99, Math.floor(qty / rule.batchOreT));
+    if (batches < 1) {
+      refinedTotalMinor += rawAllValue;
+      continue;
+    }
+    hasCraftableMillBatch = true;
+    const milledBid = lookupBestBidForGood(rule.outputSlug, rule.refMinor);
+    const milledBatchOre = batches * rule.batchOreT;
+    const remainderOre = qty - milledBatchOre;
+    const milledValue =
+      Math.round(batches * rule.yieldT * milledBid) + remainderOre * rawBid;
+    const uplift = milledValue - rawAllValue;
+    if (uplift > 0) {
+      refinedTotalMinor += milledValue;
+      if (uplift > topRecipeUpliftMinor) {
+        topRecipeUpliftMinor = uplift;
+        topRecipeId = rule.recipeId;
+        topRecipeBatches = batches;
+      }
+    } else {
+      refinedTotalMinor += rawAllValue;
+    }
+  }
+
+  const refinedEstGrossMinor = Math.max(bestGross, refinedTotalMinor);
+  const refinedUpliftMinor = Math.max(0, refinedEstGrossMinor - bestGross);
+  const recommendedWorksRecipeId = refinedUpliftMinor > 0 ? topRecipeId : null;
+  const recommendedWorksBatches = refinedUpliftMinor > 0 ? topRecipeBatches : 0;
+  const recommendedWorksSummary =
+    refinedUpliftMinor > 0 && recommendedWorksRecipeId
+      ? `Mill +${Math.round(refinedUpliftMinor / 100)}cr @ Works (${recommendedWorksBatches}x ${recommendedWorksRecipeId})`
+      : hasCraftableMillBatch
+        ? "Sell Raw (Beats Works)"
+        : null;
+  const recommendedWorksCommand =
+    recommendedWorksRecipeId && recommendedWorksBatches > 0
+      ? `+works/order ${recommendedWorksRecipeId} ${recommendedWorksBatches}`
+      : null;
+
   return {
     oreTonnes: totalOreT,
     holdUsedTonnes,
@@ -5147,6 +5230,12 @@ export function evaluateOrbitalOreHoldReturn(
     planCommand: `+ship/plan ${bestPortId}`,
     splitBonusMinor,
     splitPortSummary,
+    refinedEstGrossMinor,
+    refinedUpliftMinor,
+    recommendedWorksRecipeId,
+    recommendedWorksBatches,
+    recommendedWorksSummary,
+    recommendedWorksCommand,
   };
 }
 

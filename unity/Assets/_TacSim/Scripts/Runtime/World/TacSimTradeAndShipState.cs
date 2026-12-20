@@ -3617,6 +3617,12 @@ namespace TacSim.World
             public string PlanCommand;
             public long SplitBonusMinor;
             public string SplitPortSummary;
+            public long RefinedEstGrossMinor;
+            public long RefinedUpliftMinor;
+            public string RecommendedWorksRecipeId;
+            public int RecommendedWorksBatches;
+            public string RecommendedWorksSummary;
+            public string RecommendedWorksCommand;
         }
 
         private static readonly string[] CanonicalOreSlugs =
@@ -3798,6 +3804,104 @@ namespace TacSim.World
                 }
             }
 
+            // Wave OC: Compare live raw-ore sale value against milling full batches at Works
+            // (`10 metal_ore -> 4 metals`, `20 ice_ore -> 8 volatiles`, `5 carbon_ore -> 4 carbon_feedstock`).
+            long refinedTotalMinor = 0L;
+            bool hasCraftableMillBatch = false;
+            string topRecipeId = string.Empty;
+            int topRecipeBatches = 0;
+            long topRecipeUpliftMinor = 0L;
+
+            long LookupBestBidForGood(string goodSlug, long fallbackRefMinor)
+            {
+                var quotes = GetBulletinQuotesForGood(goodSlug);
+                long best = 0L;
+                if (quotes != null)
+                {
+                    for (int qi = 0; qi < quotes.Count; qi++)
+                    {
+                        var bq = quotes[qi];
+                        if (bq != null && bq.BestBidMinor.HasValue && bq.BestBidMinor.Value > best && bq.BidQuantity > 0)
+                            best = bq.BestBidMinor.Value;
+                    }
+                }
+                if (best > 0L) return best;
+                return !HasMarketBulletin ? fallbackRefMinor : 0L;
+            }
+
+            foreach (var kv in oreQty)
+            {
+                long rawFallback = kv.Key == "strategic_ore" ? 70000L
+                    : kv.Key == "metal_ore" ? 7000L
+                    : kv.Key == "carbon_ore" ? 6000L
+                    : 3500L;
+                long rawBid = LookupBestBidForGood(kv.Key, rawFallback);
+                long rawAllValue = rawBid * kv.Value;
+
+                int batchOreT = 0;
+                string recipeId = null;
+                string outSlug = null;
+                int yieldT = 0;
+                long outFallback = 0L;
+                if (kv.Key == "metal_ore")
+                {
+                    batchOreT = 10; recipeId = "metals"; outSlug = "metals"; yieldT = 4; outFallback = 22000L;
+                }
+                else if (kv.Key == "ice_ore")
+                {
+                    batchOreT = 20; recipeId = "volatiles"; outSlug = "volatiles"; yieldT = 8; outFallback = 12000L;
+                }
+                else if (kv.Key == "carbon_ore")
+                {
+                    batchOreT = 5; recipeId = "carbon_feedstock"; outSlug = "carbon_feedstock"; yieldT = 4; outFallback = 11000L;
+                }
+
+                if (batchOreT <= 0 || kv.Value < batchOreT)
+                {
+                    refinedTotalMinor += rawAllValue;
+                    continue;
+                }
+
+                hasCraftableMillBatch = true;
+                int batches = Math.Min(99, kv.Value / batchOreT);
+                long milledBid = LookupBestBidForGood(outSlug, outFallback);
+                int remainderOre = kv.Value - (batches * batchOreT);
+                long milledValue = (batches * (long)yieldT * milledBid) + (remainderOre * rawBid);
+                long uplift = milledValue - rawAllValue;
+                if (uplift > 0L)
+                {
+                    refinedTotalMinor += milledValue;
+                    if (uplift > topRecipeUpliftMinor)
+                    {
+                        topRecipeUpliftMinor = uplift;
+                        topRecipeId = recipeId;
+                        topRecipeBatches = batches;
+                    }
+                }
+                else
+                {
+                    refinedTotalMinor += rawAllValue;
+                }
+            }
+
+            long refinedEstGrossMinor = Math.Max(bestGross, refinedTotalMinor);
+            long refinedUpliftMinor = Math.Max(0L, refinedEstGrossMinor - bestGross);
+            string recRecipeId = refinedUpliftMinor > 0L ? topRecipeId : string.Empty;
+            int recBatches = refinedUpliftMinor > 0L ? topRecipeBatches : 0;
+            string recSummary = string.Empty;
+            if (refinedUpliftMinor > 0L && !string.IsNullOrEmpty(recRecipeId))
+            {
+                long upliftCr = RoundHalfUp(refinedUpliftMinor / 100.0);
+                recSummary = $"Mill +{upliftCr}cr @ Works ({recBatches}x {recRecipeId})";
+            }
+            else if (hasCraftableMillBatch)
+            {
+                recSummary = "Sell Raw (Beats Works)";
+            }
+            string recCmd = !string.IsNullOrEmpty(recRecipeId) && recBatches > 0
+                ? $"+works/order {recRecipeId} {recBatches}"
+                : string.Empty;
+
             summary = new OrbitalOreHoldReturnSummary
             {
                 OreTonnes = totalOreT,
@@ -3813,7 +3917,13 @@ namespace TacSim.World
                 IsLiveBulletin = bestIsLive,
                 PlanCommand = planCmd,
                 SplitBonusMinor = splitBonusMinor,
-                SplitPortSummary = splitSummary
+                SplitPortSummary = splitSummary,
+                RefinedEstGrossMinor = refinedEstGrossMinor,
+                RefinedUpliftMinor = refinedUpliftMinor,
+                RecommendedWorksRecipeId = recRecipeId,
+                RecommendedWorksBatches = recBatches,
+                RecommendedWorksSummary = recSummary,
+                RecommendedWorksCommand = recCmd
             };
             return true;
         }

@@ -102,6 +102,7 @@
     pickNextOrbitalRock,
     pickNextOrbitalTarget,
     rankOrbitalClusterAssays,
+    resolveCollectorDroneLaunchCount,
     resolveSpaceBridgeHotkey,
     sortOrbitalContacts,
     spaceSeatHasChannel,
@@ -1984,6 +1985,7 @@
       : null,
   );
   let selectedMineFamily = $state<string>("");
+  let selectedDroneCount = $state<number>(1);
   // Review B-85: Require 2-click confirmation before spending 2,500cr on `+license/buy go`.
   let armedOrbitalLicenseBuy = $state<boolean>(false);
   $effect(() => {
@@ -2023,7 +2025,15 @@
   const orbitalDroneBayGuard = $derived(
     evaluateOrbitalDroneBayGuard(
       orbitalCollar,
-      orbitalAssay?.status?.maxDrones ?? 4,
+      app.tacsim.spaceFire.mining?.maxDrones ?? orbitalAssay?.status?.maxDrones ?? 4,
+      app.tacsim.spaceFire.mining?.isProspector ?? null,
+    ),
+  );
+  const resolvedCollectorDroneCount = $derived(
+    resolveCollectorDroneLaunchCount(
+      selectedDroneCount,
+      orbitalDroneBayGuard.freeSlots,
+      orbitalDroneBayGuard.maxDrones,
     ),
   );
   const orbitalExtractionTel = $derived(
@@ -2034,7 +2044,17 @@
         : null;
     }),
   );
-  const orbitalBloomHeat = $derived(orbitalAssay?.status?.frontierBloomHeat ?? 0);
+  const orbitalBloomHeat = $derived(
+    Math.max(
+      orbitalAssay?.status?.frontierBloomHeat ?? 0,
+      app.tacsim.spaceFire.mining?.frontierBloomHeat ?? 0,
+    ),
+  );
+  const effectiveOrbitalZone = $derived(
+    orbitalAssay?.zone && orbitalAssay.zone !== "unknown"
+      ? orbitalAssay.zone
+      : (app.tacsim.spaceFire.mining?.zone ?? "unknown"),
+  );
   const orbitalLicenseReadiness = $derived.by(() => {
     const standing = parseAccountStandingLines(app.tacsim.accountStandingLines ?? []);
     const lic = standing.license;
@@ -2134,11 +2154,26 @@
         orbitalCollar?.activeLaserRock,
     ),
   );
+  const effectiveCollarTenureKind = $derived(
+    activeCollarAssay?.assay.tenureKind ?? orbitalCollar?.tenureKind ?? undefined,
+  );
+  const effectiveCollarTenureLabel = $derived.by((): string | null => {
+    if (activeCollarAssay?.assay.tenureLabel) return activeCollarAssay.assay.tenureLabel;
+    const tk = orbitalCollar?.tenureKind;
+    if (!tk) return null;
+    if (tk === "commons") return "Commons";
+    if (tk === "open") return "Open";
+    if (tk === "yours") return "Your Claim";
+    if (tk === "held") {
+      return orbitalCollar?.tenureHolder ? `Held by ${orbitalCollar.tenureHolder}` : "Held";
+    }
+    return null;
+  });
   const activeCollarRockBloomRisk = $derived(
     Boolean(
-      activeCollarAssay &&
-        !activeCollarRockDepleted &&
-        isOrbitalRockBloomRisk(orbitalAssay?.zone, activeCollarAssay.assay.tenureKind),
+      !activeCollarRockDepleted &&
+        effectiveCollarTenureKind &&
+        isOrbitalRockBloomRisk(effectiveOrbitalZone, effectiveCollarTenureKind),
     ),
   );
   const orbitalAssayRanking = $derived(
@@ -2158,17 +2193,20 @@
     };
   });
   const collarStakeBlockReason = $derived.by((): string | null => {
-    const kind = activeCollarAssay?.assay.tenureKind;
+    const kind = effectiveCollarTenureKind;
     if (kind === "commons") return "Block is Core commons — cannot stake a claim";
     if (kind === "yours") return "You already hold the claim on this block";
-    if (kind === "held") return `Block is ${activeCollarAssay?.assay.tenureLabel} — use Contest Claim`;
+    if (kind === "held") return `Block is ${effectiveCollarTenureLabel ?? "held"} — use Contest Claim`;
     return null;
   });
   const collarContestBlockReason = $derived.by((): string | null => {
-    const kind = activeCollarAssay?.assay.tenureKind;
+    const kind = effectiveCollarTenureKind;
     if (kind === "commons") return "Block is Core commons — cannot contest";
     if (kind === "open") return "Block is open — use Stake Claim instead";
     if (kind === "yours") return "You already hold the claim on this block";
+    if (kind === "held" && orbitalCollar?.contestable === false && !activeCollarAssay) {
+      return "Claim is not within the 30-day Registry contest window";
+    }
     return null;
   });
   const orbitalAssayRockRows = $derived.by(() => {
@@ -2829,6 +2867,15 @@
                 <span class="oc-pill assay" data-tenure={activeCollarAssay.assay.tenureKind}>
                   Assay: {activeCollarAssay.reservesShort}{#if activeCollarAssay.estValueCr > 0}{" "}(~{activeCollarAssay.estValueCr}cr){/if}{#if activeCollarAssay.assay.tenureLabel}{" "}· {activeCollarAssay.assay.tenureLabel}{/if}
                 </span>
+              {:else if effectiveCollarTenureLabel}
+                <span class="oc-pill assay" data-tenure={effectiveCollarTenureKind}>
+                  Tenure: {effectiveCollarTenureLabel}{#if orbitalCollar?.contestable}{" "}· Contestable{/if}{#if orbitalCollar?.pinged}{" "}· Pinged{/if}
+                </span>
+              {/if}
+              {#if orbitalDroneBayGuard.prospectorRequired}
+                <span class="oc-pill standoff" role="status">
+                  Standard Hull (Refit Dray-P for Drones)
+                </span>
               {/if}
               {#if activeCollarRockDepleted}
                 <span class="oc-pill depleted" role="alert">
@@ -2836,7 +2883,7 @@
                 </span>
               {:else if activeCollarRockBloomRisk}
                 <span class="oc-pill bloom-risk">
-                  {activeCollarAssay?.assay.tenureKind === "held" ? "+18 Bloom Heat Risk (Held)" : "+18 Bloom Heat Risk (Frontier)"}
+                  {effectiveCollarTenureKind === "held" ? "+18 Bloom Heat Risk (Held)" : "+18 Bloom Heat Risk (Frontier)"}
                 </span>
               {/if}
               {#if orbitalBloomHeat > 0}
@@ -2925,6 +2972,29 @@
                       ? orbitalDroneBayGuard.bulkLabel
                       : orbitalCollarResolvedPrimaryLabel}
               </button>
+              {#if orbitalCollar.matched && !orbitalDroneBayGuard.prospectorRequired && orbitalDroneBayGuard.freeSlots >= 2}
+                <div class="oc-drone-qty-group" role="group" aria-label="collector drone launch count">
+                  {#each [1, 2, 3, 4] as n (n)}
+                    <button
+                      type="button"
+                      class="oc-fam-chip"
+                      class:active={resolvedCollectorDroneCount === n}
+                      aria-pressed={resolvedCollectorDroneCount === n}
+                      disabled={spaceHullWrecked || dockingActive || n > orbitalDroneBayGuard.freeSlots}
+                      title={n > orbitalDroneBayGuard.freeSlots
+                        ? `Only ${orbitalDroneBayGuard.freeSlots} bay slot(s) free`
+                        : `Select ${n} collector drone${n === 1 ? "" : "s"}`}
+                      onclick={() => {
+                        if (!spaceHullWrecked && !dockingActive && n <= orbitalDroneBayGuard.freeSlots) {
+                          selectedDroneCount = n;
+                        }
+                      }}
+                    >
+                      {n}x
+                    </button>
+                  {/each}
+                </div>
+              {/if}
               {#if orbitalCollar.matched && !orbitalCollar.laserActive}
                 <button
                   type="button"
@@ -2938,14 +3008,14 @@
                         ? "Asteroid reserves depleted (0t)"
                         : orbitalHoldTelemetry?.isFull
                           ? "Cargo hold is full — return to port before launching collector drones"
-                          : orbitalDroneBayGuard.blockReason ?? buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken)}
+                          : orbitalDroneBayGuard.blockReason ?? buildMineDronesCommand(orbitalCollar.rockId, resolvedCollectorDroneCount, activeMineFamilyOption?.familyToken)}
                   onclick={() => {
                     if (!spaceHullWrecked && !dockingActive && !orbitalHoldTelemetry?.isFull && !activeCollarRockDepleted && orbitalDroneBayGuard.canLaunchOne) {
-                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, 1, activeMineFamilyOption?.familyToken));
+                      sendTacCmd(buildMineDronesCommand(orbitalCollar.rockId, resolvedCollectorDroneCount, activeMineFamilyOption?.familyToken));
                     }
                   }}
                 >
-                  Launch Drones
+                  {resolvedCollectorDroneCount > 1 ? `Launch ${resolvedCollectorDroneCount}x Drones` : "Launch Drones"}
                 </button>
               {/if}
               {#if orbitalCollar.matched}
@@ -3182,6 +3252,18 @@
                 {/if}
                 {#if rk.assay}
                   <span class="cr-assay">{rk.assay.totalReserveTonnes}t · {rk.assay.tenureLabel}</span>
+                {:else if rk.tenureKind}
+                  <span class="cr-assay">
+                    {rk.tenureKind === "commons"
+                      ? "Commons"
+                      : rk.tenureKind === "open"
+                        ? "Open"
+                        : rk.tenureKind === "yours"
+                          ? "Your Claim"
+                          : rk.tenureHolder
+                            ? `Held (${rk.tenureHolder})`
+                            : "Held"}{#if rk.contestable}{" "}· Contestable{/if}
+                  </span>
                 {/if}
                 {#if topValueClusterRock && rk.rockId === topValueClusterRock.rockId}
                   <span class="cr-top-tag">Top Ore</span>
@@ -3260,6 +3342,17 @@
             {#if orbitalOreReturn.splitPortSummary}
               <span class="or-split-bonus">
                 {orbitalOreReturn.splitPortSummary}
+              </span>
+            {/if}
+            {#if orbitalOreReturn.recommendedWorksSummary}
+              <span
+                class="or-works-bonus"
+                class:uplift={orbitalOreReturn.refinedUpliftMinor > 0}
+                title={orbitalOreReturn.recommendedWorksCommand
+                  ? `Post-dock Works milling command: ${orbitalOreReturn.recommendedWorksCommand}`
+                  : "Live raw ore vs Works milling comparison"}
+              >
+                {orbitalOreReturn.recommendedWorksSummary}
               </span>
             {/if}
             <button
@@ -7896,6 +7989,28 @@
     border: 1px solid rgb(251 191 36 / 62%);
     color: #fef08a;
     font-weight: 700;
+  }
+
+  .or-works-bonus {
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    background: rgb(30 41 59 / 84%);
+    border: 1px solid rgb(148 163 184 / 48%);
+    color: #cbd5e1;
+    font-weight: 600;
+  }
+
+  .or-works-bonus.uplift {
+    background: rgb(6 78 59 / 82%);
+    border-color: rgb(52 211 153 / 68%);
+    color: #a7f3d0;
+    font-weight: 700;
+  }
+
+  .oc-drone-qty-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
   }
 
   .cluster-assay-strip {

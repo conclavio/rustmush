@@ -51,9 +51,16 @@
     "active_drones": 0,
     "approaching_rock": null,
     "cluster": "pallas_inclined_belt",
+    "cluster_label": "Pallas Inclined Belt",
     "drones": [],
+    "free_drone_slots": 4,
+    "frontier_bloom_heat": 0,
+    "hold_capacity_t": 86,
+    "is_prospector": true,
     "laser": null,
-    "matched_rock": null
+    "matched_rock": null,
+    "max_drones": 4,
+    "zone": "frontier"
   },
   "pdc_mode": "AUTO",
   "pitch_deg": -13,

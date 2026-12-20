@@ -806,6 +806,16 @@ pub(crate) fn space_panel_pair_for_hull(
     w: &World,
     hull: ObjId,
 ) -> Option<(serde_json::Value, serde_json::Value)> {
+    space_panel_pair_for_hull_with_context(w, hull, None, None)
+}
+
+#[must_use]
+fn space_panel_pair_for_hull_with_context(
+    w: &World,
+    hull: ObjId,
+    viewer: Option<ObjId>,
+    ctx: Option<&Ctx<'_>>,
+) -> Option<(serde_json::Value, serde_json::Value)> {
     let book = w.module_state::<SpaceBubbleBook>();
     book.and_then(|b| b.active_for_hull(hull))
         .map(|active| {
@@ -827,7 +837,7 @@ pub(crate) fn space_panel_pair_for_hull(
             }
             (active.bubble.holotank_feed(own_ship_id), cockpit)
         })
-        .or_else(|| build_tier1_space_panel_payloads(w, hull))
+        .or_else(|| build_tier1_space_panel_payloads_with_context(w, hull, viewer, ctx))
 }
 
 /// Pulled query handler for `space.holotank` so clients entering a ship bridge hydrate
@@ -842,7 +852,7 @@ impl mush_core::QueryHandler for SpaceHolotankQuery {
         _params: &serde_json::Value,
     ) -> Result<OutputEvent, mush_proto::RichText> {
         let data = hull_aboard_for_actor(w, actor)
-            .and_then(|hull| space_panel_pair_for_hull(w, hull))
+            .and_then(|hull| space_panel_pair_for_hull_with_context(w, hull, Some(actor), None))
             .map_or_else(|| serde_json::json!({ "active": false }), |(holo, _)| holo);
         Ok(OutputEvent::Panel {
             feed: HOLOTANK_FEED.into(),
@@ -864,7 +874,7 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
         _params: &serde_json::Value,
     ) -> Result<OutputEvent, mush_proto::RichText> {
         let data = hull_aboard_for_actor(w, actor)
-            .and_then(|hull| space_panel_pair_for_hull(w, hull))
+            .and_then(|hull| space_panel_pair_for_hull_with_context(w, hull, Some(actor), None))
             .map_or_else(
                 || serde_json::json!({ "active": false }),
                 |(_, cockpit)| cockpit,
@@ -880,21 +890,66 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
 /// Emit viewer-filtered `space.holotank`, `space.cockpit`, and `space.docking` panel frames to
 /// every crew member aboard `hull` (`SF.R13`, `SF.R16`, `D-35-10`, `D-35-14`, `D-35-15`).
 pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
-    let (bubble_payloads, docking_payload) = {
-        let bubble_pair = space_panel_pair_for_hull(ctx.w, hull);
-        let dock_json = ctx
-            .w
-            .module_state::<SpaceBubbleBook>()
-            .and_then(|b| b.docking_sessions.get(&hull))
-            .map(build_docking_panel_payload);
-        (bubble_pair, dock_json)
-    };
-    if bubble_payloads.is_none() && docking_payload.is_none() {
-        return;
-    }
     let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
     if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
         recipients.push(ctx.actor);
+    }
+    let is_tier1_cluster = ctx.w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
+        b.active_for_hull(hull).is_none() && b.cluster_sessions.contains_key(&hull)
+    });
+    let docking_payload = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|b| b.docking_sessions.get(&hull))
+        .map(build_docking_panel_payload);
+
+    if is_tier1_cluster {
+        let per_actor: Vec<(ObjId, Option<(serde_json::Value, serde_json::Value)>)> = recipients
+            .iter()
+            .copied()
+            .map(|actor| {
+                (
+                    actor,
+                    space_panel_pair_for_hull_with_context(ctx.w, hull, Some(actor), Some(ctx)),
+                )
+            })
+            .collect();
+        for (actor, pair) in per_actor {
+            if let Some((holotank_payload, cockpit_payload)) = pair {
+                ctx.out.push(
+                    Audience::Actor(actor),
+                    OutputEvent::Panel {
+                        feed: HOLOTANK_FEED.into(),
+                        kind: PanelFrameKind::Keyframe,
+                        data: holotank_payload,
+                    },
+                );
+                ctx.out.push(
+                    Audience::Actor(actor),
+                    OutputEvent::Panel {
+                        feed: SPACE_COCKPIT_FEED.into(),
+                        kind: PanelFrameKind::Keyframe,
+                        data: cockpit_payload,
+                    },
+                );
+            }
+            if let Some(ref dock_data) = docking_payload {
+                ctx.out.push(
+                    Audience::Actor(actor),
+                    OutputEvent::Panel {
+                        feed: SPACE_DOCKING_FEED.into(),
+                        kind: PanelFrameKind::Keyframe,
+                        data: dock_data.clone(),
+                    },
+                );
+            }
+        }
+        return;
+    }
+
+    let bubble_payloads = space_panel_pair_for_hull(ctx.w, hull);
+    if bubble_payloads.is_none() && docking_payload.is_none() {
+        return;
     }
     for actor in recipients {
         if let Some((ref holotank_payload, ref cockpit_payload)) = bubble_payloads {
@@ -1006,9 +1061,19 @@ fn resolve_sky_body_pos_km(w: &World, slug: &str, now_ic: i64) -> Option<[i64; 3
     Some([p.x, p.y, p.z])
 }
 
+#[cfg(test)]
 pub(crate) fn build_tier1_space_panel_payloads(
     w: &World,
     hull: ObjId,
+) -> Option<(serde_json::Value, serde_json::Value)> {
+    build_tier1_space_panel_payloads_with_context(w, hull, None, None)
+}
+
+fn build_tier1_space_panel_payloads_with_context(
+    w: &World,
+    hull: ObjId,
+    viewer: Option<ObjId>,
+    ctx: Option<&Ctx<'_>>,
 ) -> Option<(serde_json::Value, serde_json::Value)> {
     let book = w.module_state::<SpaceBubbleBook>();
     let now_ic = w.world_ic_now().at;
@@ -1103,7 +1168,16 @@ pub(crate) fn build_tier1_space_panel_payloads(
             "ay_mps2": 0,
             "az_mps2": 0,
         }));
+        let mut cluster_label: Option<String> = None;
+        let mut cluster_zone: Option<&'static str> = None;
+        let cluster_site = book.and_then(|b| b.cluster_sites.get(&cs.cluster));
+        let port_handles = w.module_state::<crate::port::families::PortHandles>();
         if let Some(cluster) = super::mining::cluster_by_id(w, &cs.cluster) {
+            cluster_label = Some(cluster.display_name().to_owned());
+            cluster_zone = Some(match cluster.zone() {
+                super::mining::ClusterZone::Core => "core",
+                super::mining::ClusterZone::Frontier => "frontier",
+            });
             for spec in cluster.rocks() {
                 let [rx, ry, rz] = spec.pos_m;
                 let [rvx, rvy, rvz] = spec.vel_mmps;
@@ -1112,12 +1186,84 @@ pub(crate) fn build_tier1_space_panel_payloads(
                     .matched_rock
                     .or(cs.approaching_rock)
                     .is_some_and(|ch| ch == spec.letter);
+                let pinged = cs.matched_rock == Some(spec.letter)
+                    || match viewer {
+                        Some(v) => cs.pings.contains_key(&(v, spec.letter)),
+                        None => cs.pings.keys().any(|&(_, ch)| ch == spec.letter),
+                    };
+                let families: Vec<&'static str> =
+                    spec.spectral.families().iter().map(|f| f.id()).collect();
+
+                let (tenure_kind, tenure_holder, tenure_expires_ic, contestable) = if spec.tenure
+                    == crate::port::def::Tenure::Commons
+                {
+                    ("commons", None, None, false)
+                } else if let (Some(c), Some(handles)) = (ctx, port_handles) {
+                    let key = crate::surface::claims::BlockKey {
+                        site: cluster.id.clone(),
+                        letter: spec.letter,
+                    };
+                    if let Ok(Some(record)) = c.action_state(&handles.families.claims, &key)
+                        && let Some(claim) = record.claim.as_ref()
+                        && claim.live(now_ic)
+                    {
+                        let yours = viewer
+                            .is_some_and(|v| super::mining::claim_covers(w, claim, v, now_ic));
+                        let kind = if yours { "yours" } else { "held" };
+                        let holder = Some(crate::port::claims::holder_name(w, &claim.holder));
+                        let expires = Some(claim.term_end_ic);
+                        let can_contest = !yours
+                            && claim.player_held()
+                            && crate::surface::tenure::contest_open(claim.registered_ic, now_ic);
+                        (kind, holder, expires, can_contest)
+                    } else if spec.tenure == crate::port::def::Tenure::Held
+                        && let Some(org) = spec.holder_org.as_ref()
+                    {
+                        ("held", Some(org.as_str().to_owned()), None, false)
+                    } else {
+                        ("open", None, None, false)
+                    }
+                } else if spec.tenure == crate::port::def::Tenure::Held
+                    && let Some(org) = spec.holder_org.as_ref()
+                {
+                    ("held", Some(org.as_str().to_owned()), None, false)
+                } else {
+                    ("open", None, None, false)
+                };
+
+                // Never leak unpinged ore deposit reserves before the viewer pings or matches.
+                let reserves_t = if pinged
+                    && let Some(c) = ctx
+                    && let Some(site) = cluster_site
+                    && let Some(&rock_vault) = site.vaults.get(&spec.letter)
+                {
+                    let mut map = serde_json::Map::new();
+                    for &fam in spec.spectral.families() {
+                        let avail_t =
+                            super::mining::rock_uncommitted_pool_tonnes(c, rock_vault, fam);
+                        map.insert(
+                            crate::surface::opening::ore_good(fam).to_owned(),
+                            serde_json::json!(avail_t),
+                        );
+                    }
+                    serde_json::Value::Object(map)
+                } else {
+                    serde_json::Value::Null
+                };
+
                 holotank_contacts.push(serde_json::json!({
                     "id": id_str,
                     "alias": spec.alias,
                     "label": format!("ROCK {} ({})", spec.letter, spec.spectral.code()),
                     "kind": "rock",
                     "spectral": spec.spectral.code(),
+                    "families": families,
+                    "pinged": pinged,
+                    "tenure_kind": tenure_kind,
+                    "tenure_holder": tenure_holder,
+                    "tenure_expires_ic": tenure_expires_ic,
+                    "contestable": contestable,
+                    "reserves_t": reserves_t,
                     "relation": "neutral",
                     "you": false,
                     "locked": locked,
@@ -1153,8 +1299,20 @@ pub(crate) fn build_tier1_space_panel_payloads(
                 "yield_t": l.yield_t,
             })
         });
+        let is_prospector =
+            crate::port::ship::hull_view(w, hull).is_some_and(|v| v.is_prospector());
+        let max_drones = crate::surface::excursion::MAX_EXCURSIONS_PER_OPERATOR as usize;
+        let free_drone_slots = cs.free_drone_slots().len();
+        let hold_capacity_t = super::mining::hull_hold_capacity_tonnes(w, hull);
         mining_json = serde_json::json!({
             "cluster": cs.cluster.as_str(),
+            "cluster_label": cluster_label,
+            "zone": cluster_zone,
+            "is_prospector": is_prospector,
+            "max_drones": max_drones,
+            "free_drone_slots": free_drone_slots,
+            "frontier_bloom_heat": cs.frontier_bloom_heat,
+            "hold_capacity_t": hold_capacity_t,
             "matched_rock": cs.matched_rock.map(|c| c.to_string()),
             "approaching_rock": cs.approaching_rock.map(|c| c.to_string()),
             "active_drones": cs.active_drones.len(),
@@ -7487,6 +7645,7 @@ fn mine_ping(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     for line in lines {
         ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
     }
+    push_space_panels(ctx, hull);
     Ok(())
 }
 
@@ -8660,6 +8819,56 @@ mod space_engineering_tests {
         let out2 = tw.exec_ok(ew, "+tac/decoy");
         check!(sys_contains(&out2, "0 remaining"));
         check!(has_cmd_error(&tw.run(ew, "+tac/decoy")));
+        Ok(())
+    }
+
+    #[test]
+    fn wave_oc_tier1_cluster_mining_payload_emits_prospector_bay_and_bloom_telemetry() -> TestResult
+    {
+        let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(
+            crate::TacsimRuleset::with_config(crate::TacsimConfig {
+                enabled: true,
+                ..crate::TacsimConfig::default()
+            }),
+        )]);
+        let hull = tw
+            .world_mut()
+            .create(mush_core::ObjKind::Thing, "Dray-7", ObjId(1), None)?;
+        if let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() {
+            book.cluster_sessions.insert(
+                hull,
+                super::super::mining::ActiveClusterMiningSession {
+                    hull,
+                    cluster: mush_core::CanonicalId::new("pallas_inclined_belt")?,
+                    ship_pos_m: [0, 0, 0],
+                    ship_vel_mmps: [0, 0, 0],
+                    approaching_rock: None,
+                    matched_rock: Some('A'),
+                    pings: std::collections::BTreeMap::new(),
+                    active_laser: None,
+                    active_drones: Vec::new(),
+                    drone_things: std::collections::BTreeMap::new(),
+                    frontier_bloom_heat: 18,
+                    claim_jump_flagged: true,
+                    last_ic_s: 0,
+                    last_activity_ic_s: 0,
+                    drone_steps: 0,
+                    drones_stepped_wall_s: 0,
+                    drone_thinks_owed: None,
+                },
+            );
+        }
+        let Some((_holo, cockpit)) = build_tier1_space_panel_payloads(tw.world(), hull) else {
+            return crate::test_checks::failed("expected tier1 cluster cockpit payload");
+        };
+        let mining = &cockpit["mining"];
+        check_eq!(mining["cluster"], serde_json::json!("pallas_inclined_belt"));
+        check_eq!(mining["is_prospector"], serde_json::json!(false));
+        check_eq!(mining["max_drones"], serde_json::json!(4));
+        check_eq!(mining["free_drone_slots"], serde_json::json!(4));
+        check_eq!(mining["frontier_bloom_heat"], serde_json::json!(18));
+        check_eq!(mining["matched_rock"], serde_json::json!("A"));
+        check!(mining["hold_capacity_t"].as_u64().unwrap_or(0) > 0);
         Ok(())
     }
 }

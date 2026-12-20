@@ -26,6 +26,7 @@ import {
   decodeSpaceFireFeed,
   emptySpaceFireSnapshot,
   evaluateDockingTelemetry,
+  evaluateOrbitalDroneBayGuard,
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
   evaluateSpaceBurnEndurance,
@@ -36,6 +37,7 @@ import {
   evaluateSpaceEngineeringState,
   evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
+  extractOrbitalClusterRocks,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
   formatAltitudeDeltaBadge,
@@ -64,6 +66,7 @@ import {
   pickNearestHostileOrbitalContact,
   pickNextOrbitalTarget,
   spaceSeatHasChannel,
+  resolveCollectorDroneLaunchCount,
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
@@ -77,6 +80,7 @@ import {
   summarizeTorpedoInventory,
   type SpaceMountRow,
 } from "./space-fire";
+import { evaluateOrbitalOreHoldReturn } from "./trade";
 
 describe("space-fire combat tactics", () => {
   it("builds torpedo salvo, per-mount fire, and per-laser mode switch commands", () => {
@@ -2953,5 +2957,121 @@ describe("space-fire combat tactics", () => {
     expect(dockedCmd.canRepair).toBe(false);
     expect(dockedCmd.canCoolant).toBe(false);
     expect(dockedCmd.canDecoy).toBe(false);
+  });
+
+  it("Wave OC: parses cluster mining telemetry, rock tenure, Dray-P drone guard, 1..4 count clamping, and Works refining uplift", () => {
+    const cockpitSnap = decodeSpaceFireFeed({
+      mining: {
+        cluster: "pallas_inclined_belt",
+        cluster_label: "Pallas Inclined Belt",
+        zone: "frontier",
+        is_prospector: false,
+        max_drones: 4,
+        free_drone_slots: 3,
+        frontier_bloom_heat: 18,
+        hold_capacity_t: 86,
+        matched_rock: "B",
+        approaching_rock: null,
+        active_drones: 1,
+      },
+    });
+    expect(cockpitSnap.mining?.clusterLabel).toBe("Pallas Inclined Belt");
+    expect(cockpitSnap.mining?.zone).toBe("frontier");
+    expect(cockpitSnap.mining?.isProspector).toBe(false);
+    expect(cockpitSnap.mining?.maxDrones).toBe(4);
+    expect(cockpitSnap.mining?.freeDroneSlots).toBe(3);
+    expect(cockpitSnap.mining?.frontierBloomHeat).toBe(18);
+    expect(cockpitSnap.mining?.holdCapacityTonnes).toBe(86);
+
+    const holotank = {
+      contacts: [
+        { id: "ship.1", kind: "ship", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        {
+          id: "B",
+          kind: "rock",
+          spectral: "M-TYPE",
+          label: "ROCK B (M-TYPE)",
+          pinged: true,
+          tenure_kind: "held",
+          tenure_holder: "Rival Pilot",
+          tenure_expires_ic: 999999,
+          contestable: true,
+          reserves_t: { metal_ore: 90, strategic_ore: 45 },
+          x_km: 0.6,
+          y_km: 0,
+          z_km: 0,
+          vx_kms: 0,
+          vy_kms: 0,
+          vz_kms: 0,
+        },
+        {
+          id: "C",
+          kind: "rock",
+          spectral: "S-TYPE",
+          label: "ROCK C (S-TYPE)",
+          pinged: false,
+          tenure_kind: "open",
+          tenure_holder: null,
+          contestable: false,
+          reserves_t: null,
+          x_km: 2.4,
+          y_km: 0,
+          z_km: 0,
+          vx_kms: 0,
+          vy_kms: 0,
+          vz_kms: 0,
+        },
+      ],
+    };
+
+    const collar = computeOrbitalMiningCollarState(cockpitSnap, holotank);
+    expect(collar?.pinged).toBe(true);
+    expect(collar?.tenureKind).toBe("held");
+    expect(collar?.tenureHolder).toBe("Rival Pilot");
+    expect(collar?.contestable).toBe(true);
+    expect(collar?.reservesTonnes).toEqual({ metal_ore: 90, strategic_ore: 45 });
+
+    const rocks = extractOrbitalClusterRocks(cockpitSnap, holotank);
+    expect(rocks).toHaveLength(2);
+    expect(rocks[0]?.rockId).toBe("B");
+    expect(rocks[0]?.contestable).toBe(true);
+    expect(rocks[1]?.rockId).toBe("C");
+    expect(rocks[1]?.tenureKind).toBe("open");
+    expect(rocks[1]?.reservesTonnes).toBeUndefined();
+
+    // Standard hull (`isProspector === false`) blocks collector drones cleanly.
+    const stdGuard = evaluateOrbitalDroneBayGuard(collar, 4, false);
+    expect(stdGuard.prospectorRequired).toBe(true);
+    expect(stdGuard.canLaunchOne).toBe(false);
+    expect(stdGuard.canLaunchBulk).toBe(false);
+    expect(stdGuard.bulkLabel).toBe("Dray-P Required");
+    expect(stdGuard.blockReason).toContain("+coop/refit prospector");
+
+    // Prospector hull allows launching clamped 1..4 count against free bay slots.
+    const proGuard = evaluateOrbitalDroneBayGuard(collar, 4, true);
+    expect(proGuard.prospectorRequired).toBe(false);
+    expect(proGuard.canLaunchOne).toBe(true);
+    expect(proGuard.freeSlots).toBe(3);
+    expect(resolveCollectorDroneLaunchCount(4, proGuard.freeSlots, 4)).toBe(3);
+    expect(resolveCollectorDroneLaunchCount(2, proGuard.freeSlots, 4)).toBe(2);
+    expect(resolveCollectorDroneLaunchCount(0, proGuard.freeSlots, 4)).toBe(1);
+
+    // Live Ore Hold Return compares raw ore liquidation against Works milling uplift.
+    const ret = evaluateOrbitalOreHoldReturn(
+      {
+        cargoKg: 20_000,
+        cargoMaxKg: 86_000,
+        cargoLines: [{ good: "metal_ore", label: "Metal Ore", qty: 20 }],
+      } as never,
+      null,
+    );
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr uplift).
+    expect(ret?.estGrossMinor).toBe(140_000);
+    expect(ret?.refinedEstGrossMinor).toBe(176_000);
+    expect(ret?.refinedUpliftMinor).toBe(36_000);
+    expect(ret?.recommendedWorksRecipeId).toBe("metals");
+    expect(ret?.recommendedWorksBatches).toBe(2);
+    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr @ Works (2x metals)");
+    expect(ret?.recommendedWorksCommand).toBe("+works/order metals 2");
   });
 });
