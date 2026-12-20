@@ -110,6 +110,12 @@ namespace TacSim.UI
                 case "@obligation/show":
                 case "@contract/list":
                 case "@contract/show":
+                case "@asset/list":
+                case "@asset/show":
+                case "@vault/list":
+                case "@vault/show":
+                case "@unitgrant/list":
+                case "@unitgrant/check":
                     return true;
                 case "+haul":
                 case "+escort":

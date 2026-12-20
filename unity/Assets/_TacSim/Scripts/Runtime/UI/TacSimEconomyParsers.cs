@@ -6746,6 +6746,645 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ──
+
+        public static readonly (string id, string label)[] UnitGrantCapabilities =
+        {
+            ("operate_crew", "Operate Crew"),
+            ("deploy", "Deploy Unit"),
+            ("command_assigned_ai", "Command AI"),
+            ("recover_load", "Recover/Load"),
+            ("maintain_refit", "Maintain/Refit"),
+            ("transfer_abandon_title", "Transfer Title")
+        };
+
+        private static readonly Regex RxSafePrincipalToken = new Regex(
+            @"^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetVaultRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetShowHead = new Regex(
+            @"^asset\s+#(\d+)\s+[—-]\s+title\s+(.+?)\s+\[([^\]]+)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetAssigned = new Regex(
+            @"^assigned\s+to\s+(.+?)\s+\(([^)]*)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetEnc = new Regex(
+            @"^encumbrances:\s*(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetStolen = new Regex(
+            @"^REPORTED\s+STOLEN\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetAssetMore = new Regex(
+            @"^\(more\s+[—-]\s+@asset/list\s+after=#(\d+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetVaultShowHead = new Regex(
+            @"^vault\s+#(\d+)\s+""([^""]+)""\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetVaultBacking = new Regex(
+            @"^backing\s+#(\d+)\s+\((.+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetVaultHolds = new Regex(
+            @"^holds\s+#(\d+)\s+\((.+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetGrantMore = new Regex(
+            @"^More:\s+@unitgrant/list\s+(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFleetCustodyNotice = new Regex(
+            @"^(?:No assets\.|No vaults\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Deposited\b|Withdrawn\b|Vault #\d+|Asset #\d+|Created vault #\d+|unassigned|empty|\(\d+\s+more\)|contents unavailable)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string NormalizePrincipalToken(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            return RxSafePrincipalToken.IsMatch(s) ? s : string.Empty;
+        }
+
+        private static string NormalizeUnitCapability(string raw)
+        {
+            string clean = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            if (clean.StartsWith("unit.", StringComparison.Ordinal))
+                clean = clean.Substring("unit.".Length);
+            for (int i = 0; i < UnitGrantCapabilities.Length; i++)
+            {
+                if (UnitGrantCapabilities[i].id == clean)
+                    return clean;
+            }
+            return string.Empty;
+        }
+
+        public static string FormatAssetListCommand(string owner = null, string scope = null, string afterId = null)
+        {
+            var parts = new List<string>(4) { "@asset/list" };
+            string o = NormalizePrincipalToken(owner);
+            if (!string.IsNullOrEmpty(o)) parts.Add($"owner={o}");
+            string sc = NormalizePositiveNumericId(scope);
+            if (!string.IsNullOrEmpty(sc)) parts.Add($"scope={sc}");
+            string af = NormalizePositiveNumericId(afterId);
+            if (!string.IsNullOrEmpty(af)) parts.Add($"after=#{af}");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatAssetShowCommand(string objId)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@asset/show #{id}";
+        }
+
+        public static string FormatAssetTransferCommand(string objId, string principal, string scopeId = null)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            string to = NormalizePrincipalToken(principal);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(to)) return string.Empty;
+            string sc = NormalizePositiveNumericId(scopeId);
+            return string.IsNullOrEmpty(sc) ? $"@asset/transfer #{id}={to}" : $"@asset/transfer #{id}={to} scope={sc}";
+        }
+
+        public static string FormatAssetAssignCommand(string objId, string principal, string purpose = null, long untilUnix = 0L)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            string to = NormalizePrincipalToken(principal);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(to)) return string.Empty;
+            string cmd = $"@asset/assign #{id}={to}";
+            string cleanPurpose = Regex.Replace(purpose ?? string.Empty, @"[\r\n]+", " ").Trim();
+            if (cleanPurpose.Length > 64) cleanPurpose = cleanPurpose.Substring(0, 64);
+            if (!string.IsNullOrEmpty(cleanPurpose)) cmd += $" {cleanPurpose}";
+            if (untilUnix > 0L) cmd += $" until={untilUnix.ToString(CultureInfo.InvariantCulture)}";
+            return cmd;
+        }
+
+        public static string FormatAssetUnassignCommand(string objId)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@asset/unassign #{id}";
+        }
+
+        public static string FormatAssetMaintenanceCommand(string objId, string accountIdOrNone)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            string raw = (accountIdOrNone ?? string.Empty).Trim();
+            if (string.Equals(raw, "none", StringComparison.OrdinalIgnoreCase))
+                return $"@asset/maintenance #{id}=none";
+            string acct = NormalizePositiveNumericId(raw);
+            return string.IsNullOrEmpty(acct) ? string.Empty : $"@asset/maintenance #{id}=#{acct}";
+        }
+
+        public static string FormatAssetStolenCommand(string objId, string visibility, string reason = null)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            string vis = (visibility ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id) || (vis != "public" && vis != "restricted" && vis != "covert"))
+                return string.Empty;
+            string cleanReason = Regex.Replace(reason ?? string.Empty, @"[\r\n]+", " ").Trim();
+            if (cleanReason.Length > 80) cleanReason = cleanReason.Substring(0, 80);
+            return string.IsNullOrEmpty(cleanReason)
+                ? $"@asset/stolen #{id}={vis}"
+                : $"@asset/stolen #{id}={vis} {cleanReason}";
+        }
+
+        public static string FormatAssetReleaseCommand(string objId, int encumbranceIndex)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            if (string.IsNullOrEmpty(id) || encumbranceIndex <= 0) return string.Empty;
+            return $"@asset/release #{id}={encumbranceIndex.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        public static string FormatAssetWriteoffCommand(string objId, string reason)
+        {
+            string id = NormalizePositiveNumericId(objId);
+            string cleanReason = Regex.Replace(reason ?? string.Empty, @"[\r\n]+", " ").Trim();
+            if (cleanReason.Length > 80) cleanReason = cleanReason.Substring(0, 80);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(cleanReason)) return string.Empty;
+            return $"@asset/writeoff #{id}={cleanReason}";
+        }
+
+        public static string FormatVaultListCommand() => "@vault/list";
+
+        public static string FormatVaultShowCommand(string vaultId)
+        {
+            string id = NormalizePositiveNumericId(vaultId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@vault/show #{id}";
+        }
+
+        public static string FormatVaultDepositCommand(string objId, string vaultId)
+        {
+            string obj = NormalizePositiveNumericId(objId);
+            string v = NormalizePositiveNumericId(vaultId);
+            if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(v)) return string.Empty;
+            return $"@vault/deposit #{obj}=#{v}";
+        }
+
+        public static string FormatVaultWithdrawCommand(string objId, string vaultId, bool toHere = false)
+        {
+            string obj = NormalizePositiveNumericId(objId);
+            string v = NormalizePositiveNumericId(vaultId);
+            if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(v)) return string.Empty;
+            return toHere ? $"@vault/withdraw #{obj}=#{v} to=here" : $"@vault/withdraw #{obj}=#{v}";
+        }
+
+        public static string FormatVaultCloseCommand(string vaultId)
+        {
+            string v = NormalizePositiveNumericId(vaultId);
+            return string.IsNullOrEmpty(v) ? string.Empty : $"@vault/close #{v}";
+        }
+
+        public static string FormatUnitGrantListCommand(string afterId = null)
+        {
+            string after = NormalizePositiveNumericId(afterId);
+            return string.IsNullOrEmpty(after) ? "@unitgrant/list" : $"@unitgrant/list {after}";
+        }
+
+        public static string FormatUnitGrantCheckCommand(string unitId, string capability, bool delegateFlag = false)
+        {
+            string unit = NormalizePositiveNumericId(unitId);
+            string cap = NormalizeUnitCapability(capability);
+            if (string.IsNullOrEmpty(unit) || string.IsNullOrEmpty(cap)) return string.Empty;
+            return delegateFlag ? $"@unitgrant/check #{unit}={cap} delegate" : $"@unitgrant/check #{unit}={cap}";
+        }
+
+        public static string FormatUnitGrantIssueCommand(
+            string unitId,
+            string granteeCharId,
+            string capability,
+            bool delegateFlag = false,
+            long untilUnix = 0L,
+            string parentGrantId = null,
+            bool returnOnly = false)
+        {
+            string unit = NormalizePositiveNumericId(unitId);
+            string grantee = NormalizePositiveNumericId(granteeCharId);
+            string cap = NormalizeUnitCapability(capability);
+            if (string.IsNullOrEmpty(unit) || string.IsNullOrEmpty(grantee) || string.IsNullOrEmpty(cap))
+                return string.Empty;
+            var parts = new List<string>(6) { $"@unitgrant/issue #{unit}=#{grantee}", cap };
+            if (delegateFlag) parts.Add("delegate");
+            if (untilUnix > 0L) parts.Add($"until={untilUnix.ToString(CultureInfo.InvariantCulture)}");
+            string parent = NormalizePositiveNumericId(parentGrantId);
+            if (!string.IsNullOrEmpty(parent)) parts.Add($"parent={parent}");
+            if (returnOnly) parts.Add("return-only");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatUnitGrantRevokeCommand(string grantId)
+        {
+            string id = NormalizePositiveNumericId(grantId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@unitgrant/revoke {id}";
+        }
+
+        private static bool IsUnitGrantJsonLine(string s)
+        {
+            return s.Length > 12 &&
+                   s[0] == '{' &&
+                   s[s.Length - 1] == '}' &&
+                   s.IndexOf("\"capability\"", StringComparison.Ordinal) >= 0 &&
+                   s.IndexOf("\"grantor\"", StringComparison.Ordinal) >= 0 &&
+                   s.IndexOf("\"grantee\"", StringComparison.Ordinal) >= 0;
+        }
+
+        private static ParsedUnitGrantRow TryParseUnitGrantJson(string s)
+        {
+            if (!IsUnitGrantJsonLine(s)) return null;
+            try
+            {
+                var node = TacSim.Core.JsonNode.Parse(s);
+                if (node == null) return null;
+                long idVal = node["id"]?.AsLong(0L) ?? 0L;
+                string cap = node["capability"]?.AsString(string.Empty) ?? string.Empty;
+                if (idVal <= 0L || string.IsNullOrEmpty(cap)) return null;
+                string id = idVal.ToString(CultureInfo.InvariantCulture);
+                long grantorId = node["grantor"]?.AsLong(0L) ?? 0L;
+                string grantor = grantorId > 0L ? $"#{grantorId.ToString(CultureInfo.InvariantCulture)}" : "?";
+
+                string granteeLabel = "Unknown";
+                var gNode = node["grantee"];
+                if (gNode != null)
+                {
+                    if (gNode["Character"] != null)
+                    {
+                        granteeLabel = $"#{gNode["Character"].AsLong(0L).ToString(CultureInfo.InvariantCulture)}";
+                    }
+                    else if (gNode["Organization"] != null)
+                    {
+                        var orgN = gNode["Organization"];
+                        granteeLabel = $"org:{orgN["organization"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"} (scope {orgN["scope"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"})";
+                    }
+                    else if (gNode["CurrentLeader"] != null)
+                    {
+                        granteeLabel = $"Mission #{gNode["CurrentLeader"]["mission"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"} Leader";
+                    }
+                }
+
+                string scopeLabel = "Scope";
+                var scNode = node["scope"];
+                if (scNode != null)
+                {
+                    var unitsArr = scNode["Units"]?["units"]?.AsArray();
+                    if (unitsArr != null && unitsArr.Count > 0)
+                    {
+                        var unitIds = new List<string>(unitsArr.Count);
+                        for (int i = 0; i < unitsArr.Count; i++)
+                            unitIds.Add($"#{unitsArr[i].AsLong(0L).ToString(CultureInfo.InvariantCulture)}");
+                        scopeLabel = string.Join(", ", unitIds);
+                    }
+                    else if (scNode["OrganizationControlled"] != null)
+                    {
+                        scopeLabel = $"org-controlled:{scNode["OrganizationControlled"]["organization"]?.AsLong(0L).ToString(CultureInfo.InvariantCulture) ?? "?"}";
+                    }
+                }
+
+                string status = (node["status"]?.AsString("active") ?? "active").ToLowerInvariant();
+                bool delegable = node["delegable"]?.AsBool(false) ?? false;
+                bool returnOnly = string.Equals(node["recovery"]?.AsString(string.Empty), "return_only", StringComparison.OrdinalIgnoreCase);
+                long validUntil = node["valid_until"]?.AsLong(0L) ?? 0L;
+                return new ParsedUnitGrantRow
+                {
+                    Id = id,
+                    Grantor = grantor,
+                    GranteeLabel = granteeLabel,
+                    Capability = cap,
+                    ScopeLabel = scopeLabel,
+                    Delegable = delegable,
+                    ReturnOnly = returnOnly,
+                    ValidUntil = validUntil > 0L ? validUntil : (long?)null,
+                    Status = status,
+                    IsActive = status == "active",
+                    RevokeCommand = $"@unitgrant/revoke {id}"
+                };
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static bool IsFleetCustodyLine(string rawLine)
+        {
+            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+            return IsUnitGrantJsonLine(s) ||
+                   RxFleetVaultRow.IsMatch(s) ||
+                   RxFleetAssetRow.IsMatch(s) ||
+                   RxFleetAssetShowHead.IsMatch(s) ||
+                   RxFleetAssetAssigned.IsMatch(s) ||
+                   RxFleetAssetEnc.IsMatch(s) ||
+                   RxFleetAssetStolen.IsMatch(s) ||
+                   RxFleetAssetMore.IsMatch(s) ||
+                   RxFleetVaultShowHead.IsMatch(s) ||
+                   RxFleetVaultBacking.IsMatch(s) ||
+                   RxFleetVaultHolds.IsMatch(s) ||
+                   RxFleetGrantMore.IsMatch(s) ||
+                   RxFleetCustodyNotice.IsMatch(s);
+        }
+
+        public static ParsedFleetCustodyDesk ParseFleetCustodyLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedFleetCustodyDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+
+            var assetMap = new Dictionary<string, ParsedFleetAssetRow>(StringComparer.Ordinal);
+            var assetOrder = new List<string>();
+            var vaultMap = new Dictionary<string, ParsedFleetVaultRow>(StringComparer.Ordinal);
+            var vaultOrder = new List<string>();
+            var grantMap = new Dictionary<string, ParsedUnitGrantRow>(StringComparer.Ordinal);
+            var grantOrder = new List<string>();
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(block)) continue;
+                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = parts[p].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "No assets.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        assetMap.Clear();
+                        assetOrder.Clear();
+                        desk.AssetsNextAfter = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "No vaults.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        vaultMap.Clear();
+                        vaultOrder.Clear();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "No visible unit grants.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        grantMap.Clear();
+                        grantOrder.Clear();
+                        desk.GrantsNextAfter = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "Unit permission is currently allowed.", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(s, "Unit permission is unavailable.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.PermissionCheckNotice = s;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var grant = TryParseUnitGrantJson(s);
+                    if (grant != null)
+                    {
+                        if (!grantMap.ContainsKey(grant.Id)) grantOrder.Add(grant.Id);
+                        grantMap[grant.Id] = grant;
+                        continue;
+                    }
+
+                    var mGrantMore = RxFleetGrantMore.Match(s);
+                    if (mGrantMore.Success)
+                    {
+                        desk.GrantsNextAfter = mGrantMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mAssetMore = RxFleetAssetMore.Match(s);
+                    if (mAssetMore.Success)
+                    {
+                        desk.AssetsNextAfter = mAssetMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mVaultHead = RxFleetVaultShowHead.Match(s);
+                    if (mVaultHead.Success)
+                    {
+                        desk.VaultDetail = new ParsedFleetVaultDetail
+                        {
+                            Id = mVaultHead.Groups[1].Value,
+                            Name = mVaultHead.Groups[2].Value.Trim(),
+                            Owner = mVaultHead.Groups[3].Value.Trim(),
+                            Status = mVaultHead.Groups[4].Value.Trim()
+                        };
+                        continue;
+                    }
+                    if (desk.VaultDetail != null)
+                    {
+                        var mBack = RxFleetVaultBacking.Match(s);
+                        if (mBack.Success)
+                        {
+                            desk.VaultDetail.BackingText = $"#{mBack.Groups[1].Value} ({mBack.Groups[2].Value.Trim()})";
+                            continue;
+                        }
+                        var mHolds = RxFleetVaultHolds.Match(s);
+                        if (mHolds.Success)
+                        {
+                            string oid = mHolds.Groups[1].Value;
+                            desk.VaultDetail.HeldObjects.Add(new ParsedFleetVaultHeldObject
+                            {
+                                Id = oid,
+                                Name = mHolds.Groups[2].Value.Trim(),
+                                WithdrawCommand = $"@vault/withdraw #{oid}=#{desk.VaultDetail.Id}",
+                                WithdrawHereCommand = $"@vault/withdraw #{oid}=#{desk.VaultDetail.Id} to=here"
+                            });
+                            continue;
+                        }
+                        if (string.Equals(s, "empty", StringComparison.OrdinalIgnoreCase))
+                        {
+                            desk.VaultDetail.IsEmpty = true;
+                            continue;
+                        }
+                    }
+
+                    var mAssetHead = RxFleetAssetShowHead.Match(s);
+                    if (mAssetHead.Success)
+                    {
+                        desk.AssetDetail = new ParsedFleetAssetDetail
+                        {
+                            Id = mAssetHead.Groups[1].Value,
+                            TitleOwner = mAssetHead.Groups[2].Value.Trim(),
+                            Lifecycle = mAssetHead.Groups[3].Value.Trim(),
+                            AssignmentText = "Unassigned"
+                        };
+                        continue;
+                    }
+                    if (desk.AssetDetail != null)
+                    {
+                        var mAssign = RxFleetAssetAssigned.Match(s);
+                        if (mAssign.Success)
+                        {
+                            string purpose = mAssign.Groups[2].Value.Trim();
+                            desk.AssetDetail.AssignmentText = string.IsNullOrEmpty(purpose)
+                                ? mAssign.Groups[1].Value.Trim()
+                                : $"{mAssign.Groups[1].Value.Trim()} ({purpose})";
+                            continue;
+                        }
+                        if (string.Equals(s, "unassigned", StringComparison.OrdinalIgnoreCase))
+                        {
+                            desk.AssetDetail.AssignmentText = "Unassigned";
+                            continue;
+                        }
+                        var mEnc = RxFleetAssetEnc.Match(s);
+                        if (mEnc.Success && int.TryParse(mEnc.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int encCount))
+                        {
+                            desk.AssetDetail.EncumbranceCount = encCount;
+                            continue;
+                        }
+                        var mStolen = RxFleetAssetStolen.Match(s);
+                        if (mStolen.Success)
+                        {
+                            desk.AssetDetail.StolenText = mStolen.Groups[1].Value.Trim();
+                            continue;
+                        }
+                    }
+
+                    var mVaultRow = RxFleetVaultRow.Match(s);
+                    if (mVaultRow.Success)
+                    {
+                        string id = mVaultRow.Groups[1].Value;
+                        string status = mVaultRow.Groups[4].Value.Trim();
+                        if (!vaultMap.ContainsKey(id)) vaultOrder.Add(id);
+                        vaultMap[id] = new ParsedFleetVaultRow
+                        {
+                            Id = id,
+                            Name = mVaultRow.Groups[2].Value.Trim(),
+                            Owner = mVaultRow.Groups[3].Value.Trim(),
+                            Status = status,
+                            IsActive = status.IndexOf("active", StringComparison.OrdinalIgnoreCase) >= 0,
+                            ShowCommand = $"@vault/show #{id}",
+                            CloseCommand = $"@vault/close #{id}"
+                        };
+                        continue;
+                    }
+
+                    var mAssetRow = RxFleetAssetRow.Match(s);
+                    if (mAssetRow.Success)
+                    {
+                        string id = mAssetRow.Groups[1].Value;
+                        if (!assetMap.ContainsKey(id)) assetOrder.Add(id);
+                        assetMap[id] = new ParsedFleetAssetRow
+                        {
+                            Id = id,
+                            Name = mAssetRow.Groups[2].Value.Trim(),
+                            Owner = mAssetRow.Groups[3].Value.Trim(),
+                            Lifecycle = mAssetRow.Groups[4].Value.Trim(),
+                            Frozen = mAssetRow.Groups[5].Success,
+                            ShowCommand = $"@asset/show #{id}",
+                            UnassignCommand = $"@asset/unassign #{id}"
+                        };
+                        continue;
+                    }
+
+                    if (RxFleetCustodyNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < assetOrder.Count; i++) desk.Assets.Add(assetMap[assetOrder[i]]);
+            for (int i = 0; i < vaultOrder.Count; i++) desk.Vaults.Add(vaultMap[vaultOrder[i]]);
+            for (int i = 0; i < grantOrder.Count; i++) desk.UnitGrants.Add(grantMap[grantOrder[i]]);
+            desk.HasData = desk.Assets.Count > 0 ||
+                           desk.Vaults.Count > 0 ||
+                           desk.UnitGrants.Count > 0 ||
+                           desk.AssetDetail != null ||
+                           desk.VaultDetail != null ||
+                           !string.IsNullOrEmpty(desk.PermissionCheckNotice) ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
+    }
+
+    public sealed class ParsedFleetAssetRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Owner = string.Empty;
+        public string Lifecycle = string.Empty;
+        public bool Frozen;
+        public string ShowCommand = string.Empty;
+        public string UnassignCommand = string.Empty;
+    }
+
+    public sealed class ParsedFleetAssetDetail
+    {
+        public string Id = string.Empty;
+        public string TitleOwner = string.Empty;
+        public string Lifecycle = string.Empty;
+        public string AssignmentText = "Unassigned";
+        public int EncumbranceCount;
+        public string StolenText = string.Empty;
+    }
+
+    public sealed class ParsedFleetVaultRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Owner = string.Empty;
+        public string Status = string.Empty;
+        public bool IsActive;
+        public string ShowCommand = string.Empty;
+        public string CloseCommand = string.Empty;
+    }
+
+    public sealed class ParsedFleetVaultHeldObject
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string WithdrawCommand = string.Empty;
+        public string WithdrawHereCommand = string.Empty;
+    }
+
+    public sealed class ParsedFleetVaultDetail
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Owner = string.Empty;
+        public string Status = string.Empty;
+        public string BackingText = string.Empty;
+        public bool IsEmpty;
+        public List<ParsedFleetVaultHeldObject> HeldObjects { get; } = new List<ParsedFleetVaultHeldObject>();
+    }
+
+    public sealed class ParsedUnitGrantRow
+    {
+        public string Id = string.Empty;
+        public string Grantor = string.Empty;
+        public string GranteeLabel = string.Empty;
+        public string Capability = string.Empty;
+        public string ScopeLabel = string.Empty;
+        public bool Delegable;
+        public bool ReturnOnly;
+        public long? ValidUntil;
+        public string Status = string.Empty;
+        public bool IsActive;
+        public string RevokeCommand = string.Empty;
+    }
+
+    public sealed class ParsedFleetCustodyDesk
+    {
+        public bool HasData;
+        public string AssetsNextAfter = string.Empty;
+        public string GrantsNextAfter = string.Empty;
+        public string PermissionCheckNotice = string.Empty;
+        public string LatestNotice = string.Empty;
+        public ParsedFleetAssetDetail AssetDetail;
+        public ParsedFleetVaultDetail VaultDetail;
+        public List<ParsedFleetAssetRow> Assets { get; } = new List<ParsedFleetAssetRow>();
+        public List<ParsedFleetVaultRow> Vaults { get; } = new List<ParsedFleetVaultRow>();
+        public List<ParsedUnitGrantRow> UnitGrants { get; } = new List<ParsedUnitGrantRow>();
     }
 
     public sealed class ParsedTreasuryAccountRow

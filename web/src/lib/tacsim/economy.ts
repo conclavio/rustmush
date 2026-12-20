@@ -7853,3 +7853,599 @@ export function parseTreasuryGovernanceLines(
     hasData,
   };
 }
+
+// ---- Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ----
+
+export type AssetStolenVisibility = "public" | "restricted" | "covert";
+
+export type UnitGrantCapability =
+  | "operate_crew"
+  | "deploy"
+  | "command_assigned_ai"
+  | "recover_load"
+  | "maintain_refit"
+  | "transfer_abandon_title";
+
+export const UNIT_GRANT_CAPABILITIES: readonly { id: UnitGrantCapability; label: string }[] = [
+  { id: "operate_crew", label: "Operate Crew" },
+  { id: "deploy", label: "Deploy Unit" },
+  { id: "command_assigned_ai", label: "Command Assigned AI" },
+  { id: "recover_load", label: "Recover & Load" },
+  { id: "maintain_refit", label: "Maintain & Refit" },
+  { id: "transfer_abandon_title", label: "Transfer / Abandon Title" },
+];
+
+const SAFE_PRINCIPAL_TOKEN_RE = /^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$/;
+
+function normalizePrincipalToken(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim();
+  return SAFE_PRINCIPAL_TOKEN_RE.test(s) ? s : "";
+}
+
+function normalizeUnitCapability(raw: string | null | undefined): UnitGrantCapability | "" {
+  const clean = (raw ?? "").trim().toLowerCase().replace(/^unit\./, "");
+  for (const item of UNIT_GRANT_CAPABILITIES) {
+    if (item.id === clean) return item.id;
+  }
+  return "";
+}
+
+export function formatAssetListCommand(opts?: {
+  owner?: string | null;
+  scope?: string | number | null;
+  afterId?: string | number | null;
+}): string {
+  const parts: string[] = ["@asset/list"];
+  const owner = normalizePrincipalToken(opts?.owner);
+  if (owner) parts.push(`owner=${owner}`);
+  const scope = normalizeNumericIdToken(opts?.scope);
+  if (scope) parts.push(`scope=${scope}`);
+  const after = normalizeNumericIdToken(opts?.afterId);
+  if (after) parts.push(`after=#${after}`);
+  return parts.join(" ");
+}
+
+export function formatAssetShowCommand(objId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(objId);
+  return id ? `@asset/show #${id}` : null;
+}
+
+export function formatAssetTransferCommand(
+  objId: string | number | null | undefined,
+  principal: string | null | undefined,
+  scopeId?: string | number | null,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  const to = normalizePrincipalToken(principal);
+  if (!id || !to) return null;
+  const scope = normalizeNumericIdToken(scopeId);
+  return scope ? `@asset/transfer #${id}=${to} scope=${scope}` : `@asset/transfer #${id}=${to}`;
+}
+
+export function formatAssetAssignCommand(
+  objId: string | number | null | undefined,
+  principal: string | null | undefined,
+  purpose?: string | null,
+  untilUnix?: number | null,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  const to = normalizePrincipalToken(principal);
+  if (!id || !to) return null;
+  let cmd = `@asset/assign #${id}=${to}`;
+  const cleanPurpose = (purpose ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 64);
+  if (cleanPurpose) cmd += ` ${cleanPurpose}`;
+  if (typeof untilUnix === "number" && Number.isFinite(untilUnix) && Math.trunc(untilUnix) > 0) {
+    cmd += ` until=${Math.trunc(untilUnix)}`;
+  }
+  return cmd;
+}
+
+export function formatAssetUnassignCommand(objId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(objId);
+  return id ? `@asset/unassign #${id}` : null;
+}
+
+export function formatAssetMaintenanceCommand(
+  objId: string | number | null | undefined,
+  accountIdOrNone: string | number | null | undefined,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  if (!id) return null;
+  const raw = String(accountIdOrNone ?? "").trim().toLowerCase();
+  if (raw === "none") return `@asset/maintenance #${id}=none`;
+  const acct = normalizeNumericIdToken(raw);
+  return acct ? `@asset/maintenance #${id}=#${acct}` : null;
+}
+
+export function formatAssetStolenCommand(
+  objId: string | number | null | undefined,
+  visibility: AssetStolenVisibility,
+  reason?: string | null,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  if (!id) return null;
+  if (visibility !== "public" && visibility !== "restricted" && visibility !== "covert") return null;
+  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+  return cleanReason ? `@asset/stolen #${id}=${visibility} ${cleanReason}` : `@asset/stolen #${id}=${visibility}`;
+}
+
+export function formatAssetReleaseCommand(
+  objId: string | number | null | undefined,
+  encumbranceIndex: number,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  const idx = Number.isFinite(encumbranceIndex) ? Math.trunc(encumbranceIndex) : 0;
+  if (!id || idx <= 0) return null;
+  return `@asset/release #${id}=${idx}`;
+}
+
+export function formatAssetWriteoffCommand(
+  objId: string | number | null | undefined,
+  reason: string | null | undefined,
+): string | null {
+  const id = normalizeNumericIdToken(objId);
+  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+  if (!id || !cleanReason) return null;
+  return `@asset/writeoff #${id}=${cleanReason}`;
+}
+
+export function formatVaultListCommand(): string {
+  return "@vault/list";
+}
+
+export function formatVaultShowCommand(vaultId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(vaultId);
+  return id ? `@vault/show #${id}` : null;
+}
+
+export function formatVaultDepositCommand(
+  objId: string | number | null | undefined,
+  vaultId: string | number | null | undefined,
+): string | null {
+  const obj = normalizeNumericIdToken(objId);
+  const v = normalizeNumericIdToken(vaultId);
+  if (!obj || !v) return null;
+  return `@vault/deposit #${obj}=#${v}`;
+}
+
+export function formatVaultWithdrawCommand(
+  objId: string | number | null | undefined,
+  vaultId: string | number | null | undefined,
+  toHere = false,
+): string | null {
+  const obj = normalizeNumericIdToken(objId);
+  const v = normalizeNumericIdToken(vaultId);
+  if (!obj || !v) return null;
+  return toHere ? `@vault/withdraw #${obj}=#${v} to=here` : `@vault/withdraw #${obj}=#${v}`;
+}
+
+export function formatVaultCloseCommand(vaultId: string | number | null | undefined): string | null {
+  const v = normalizeNumericIdToken(vaultId);
+  return v ? `@vault/close #${v}` : null;
+}
+
+export function formatUnitGrantListCommand(afterId?: string | number | null): string {
+  const after = normalizeNumericIdToken(afterId);
+  return after ? `@unitgrant/list ${after}` : "@unitgrant/list";
+}
+
+export function formatUnitGrantCheckCommand(
+  unitId: string | number | null | undefined,
+  capability: string | null | undefined,
+  delegate = false,
+): string | null {
+  const unit = normalizeNumericIdToken(unitId);
+  const cap = normalizeUnitCapability(capability);
+  if (!unit || !cap) return null;
+  return delegate ? `@unitgrant/check #${unit}=${cap} delegate` : `@unitgrant/check #${unit}=${cap}`;
+}
+
+export function formatUnitGrantIssueCommand(
+  unitId: string | number | null | undefined,
+  granteeCharId: string | number | null | undefined,
+  capability: string | null | undefined,
+  opts?: {
+    delegate?: boolean;
+    untilUnix?: number | null;
+    parentGrantId?: string | number | null;
+    returnOnly?: boolean;
+  },
+): string | null {
+  const unit = normalizeNumericIdToken(unitId);
+  const grantee = normalizeNumericIdToken(granteeCharId);
+  const cap = normalizeUnitCapability(capability);
+  if (!unit || !grantee || !cap) return null;
+  const parts: string[] = [`@unitgrant/issue #${unit}=#${grantee}`, cap];
+  if (opts?.delegate) parts.push("delegate");
+  if (typeof opts?.untilUnix === "number" && Number.isFinite(opts.untilUnix) && Math.trunc(opts.untilUnix) > 0) {
+    parts.push(`until=${Math.trunc(opts.untilUnix)}`);
+  }
+  const parent = normalizeNumericIdToken(opts?.parentGrantId);
+  if (parent) parts.push(`parent=${parent}`);
+  if (opts?.returnOnly) parts.push("return-only");
+  return parts.join(" ");
+}
+
+export function formatUnitGrantRevokeCommand(grantId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(grantId);
+  return id ? `@unitgrant/revoke ${id}` : null;
+}
+
+export interface ParsedFleetAssetRow {
+  id: string;
+  name: string;
+  owner: string;
+  lifecycle: string;
+  frozen: boolean;
+  showCommand: string;
+  unassignCommand: string;
+}
+
+export interface ParsedFleetAssetDetail {
+  id: string;
+  titleOwner: string;
+  lifecycle: string;
+  assignmentText: string;
+  encumbranceCount: number;
+  stolenText: string | null;
+}
+
+export interface ParsedFleetVaultRow {
+  id: string;
+  name: string;
+  owner: string;
+  status: string;
+  isActive: boolean;
+  showCommand: string;
+  closeCommand: string;
+}
+
+export interface ParsedFleetVaultHeldObject {
+  id: string;
+  name: string;
+  withdrawCommand: string;
+  withdrawHereCommand: string;
+}
+
+export interface ParsedFleetVaultDetail {
+  id: string;
+  name: string;
+  owner: string;
+  status: string;
+  backingText: string | null;
+  isEmpty: boolean;
+  heldObjects: ParsedFleetVaultHeldObject[];
+}
+
+export interface ParsedUnitGrantRow {
+  id: string;
+  grantor: string;
+  granteeLabel: string;
+  capability: string;
+  scopeLabel: string;
+  delegable: boolean;
+  returnOnly: boolean;
+  validUntil: number | null;
+  status: string;
+  isActive: boolean;
+  revokeCommand: string;
+}
+
+export interface ParsedFleetCustodyDesk {
+  assets: ParsedFleetAssetRow[];
+  assetDetail: ParsedFleetAssetDetail | null;
+  assetsNextAfter: string | null;
+  vaults: ParsedFleetVaultRow[];
+  vaultDetail: ParsedFleetVaultDetail | null;
+  unitGrants: ParsedUnitGrantRow[];
+  grantsNextAfter: string | null;
+  permissionCheckNotice: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+// Note: `@vault/list` ALWAYS contains `— owner ` whereas `@asset/list` never uses the `owner ` prefix.
+const FLEET_VAULT_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$/i;
+const FLEET_ASSET_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$/i;
+const FLEET_ASSET_SHOW_HEAD_RE = /^asset\s+#(\d+)\s+[—-]\s+title\s+(.+?)\s+\[([^\]]+)\]$/i;
+const FLEET_ASSET_ASSIGNED_RE = /^assigned\s+to\s+(.+?)\s+\(([^)]*)\)$/i;
+const FLEET_ASSET_ENC_RE = /^encumbrances:\s*(\d+)$/i;
+const FLEET_ASSET_STOLEN_RE = /^REPORTED\s+STOLEN\s+(.+)$/i;
+const FLEET_ASSET_MORE_RE = /^\(more\s+[—-]\s+@asset\/list\s+after=#(\d+)\)$/i;
+const FLEET_VAULT_SHOW_HEAD_RE = /^vault\s+#(\d+)\s+"([^"]+)"\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$/i;
+const FLEET_VAULT_BACKING_RE = /^backing\s+#(\d+)\s+\((.+)\)$/i;
+const FLEET_VAULT_HOLDS_RE = /^holds\s+#(\d+)\s+\((.+)\)$/i;
+const FLEET_GRANT_MORE_RE = /^More:\s+@unitgrant\/list\s+(\d+)$/i;
+const FLEET_CUSTODY_NOTICE_RE =
+  /^(?:No assets\.|No vaults\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Deposited\b|Withdrawn\b|Vault #\d+|Asset #\d+|Created vault #\d+|unassigned|empty|\(\d+\s+more\)|contents unavailable)/i;
+
+function isUnitGrantJsonLine(trimmed: string): boolean {
+  return (
+    trimmed.startsWith("{") &&
+    trimmed.endsWith("}") &&
+    trimmed.includes('"capability"') &&
+    trimmed.includes('"grantor"') &&
+    trimmed.includes('"grantee"')
+  );
+}
+
+export function isFleetCustodyLine(rawLine: string): boolean {
+  const s = (rawLine ?? "").trim();
+  if (!s) return false;
+  return (
+    isUnitGrantJsonLine(s) ||
+    FLEET_VAULT_ROW_RE.test(s) ||
+    FLEET_ASSET_ROW_RE.test(s) ||
+    FLEET_ASSET_SHOW_HEAD_RE.test(s) ||
+    FLEET_ASSET_ASSIGNED_RE.test(s) ||
+    FLEET_ASSET_ENC_RE.test(s) ||
+    FLEET_ASSET_STOLEN_RE.test(s) ||
+    FLEET_ASSET_MORE_RE.test(s) ||
+    FLEET_VAULT_SHOW_HEAD_RE.test(s) ||
+    FLEET_VAULT_BACKING_RE.test(s) ||
+    FLEET_VAULT_HOLDS_RE.test(s) ||
+    FLEET_GRANT_MORE_RE.test(s) ||
+    FLEET_CUSTODY_NOTICE_RE.test(s)
+  );
+}
+
+export function foldFleetCustodyLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!isFleetCustodyLine(s)) return null;
+  const next = prev.slice(-79);
+  next.push(s);
+  return next;
+}
+
+function tryParseUnitGrantJson(line: string): ParsedUnitGrantRow | null {
+  if (!isUnitGrantJsonLine(line)) return null;
+  try {
+    const obj = JSON.parse(line) as Record<string, unknown>;
+    const rawId = obj.id;
+    const id = typeof rawId === "number" && Number.isFinite(rawId) && rawId > 0 ? String(Math.trunc(rawId)) : "";
+    const capability = typeof obj.capability === "string" ? obj.capability : "";
+    if (!id || !capability) return null;
+    const grantor = typeof obj.grantor === "number" ? `#${Math.trunc(obj.grantor)}` : String(obj.grantor ?? "?");
+
+    let granteeLabel = "Unknown";
+    const g = obj.grantee as Record<string, unknown> | undefined;
+    if (g && typeof g === "object") {
+      if (typeof g.Character === "number") {
+        granteeLabel = `#${Math.trunc(g.Character)}`;
+      } else if (g.Organization && typeof g.Organization === "object") {
+        const orgObj = g.Organization as Record<string, unknown>;
+        granteeLabel = `org:${String(orgObj.organization ?? "?")} (scope ${String(orgObj.scope ?? "?")})`;
+      } else if (g.CurrentLeader && typeof g.CurrentLeader === "object") {
+        const mObj = g.CurrentLeader as Record<string, unknown>;
+        granteeLabel = `Mission #${String(mObj.mission ?? "?")} Leader`;
+      }
+    }
+
+    let scopeLabel = "Scope";
+    const sc = obj.scope as Record<string, unknown> | undefined;
+    if (sc && typeof sc === "object") {
+      if (sc.Units && typeof sc.Units === "object") {
+        const units = (sc.Units as Record<string, unknown>).units;
+        if (Array.isArray(units)) {
+          scopeLabel = units.map((u) => `#${String(u)}`).join(", ");
+        }
+      } else if (sc.OrganizationControlled && typeof sc.OrganizationControlled === "object") {
+        const oc = sc.OrganizationControlled as Record<string, unknown>;
+        scopeLabel = `org-controlled:${String(oc.organization ?? "?")}`;
+      }
+    }
+
+    const status = typeof obj.status === "string" ? obj.status.toLowerCase() : "active";
+    const delegable = obj.delegable === true;
+    const returnOnly = typeof obj.recovery === "string" && obj.recovery.toLowerCase() === "return_only";
+    const validUntil = typeof obj.valid_until === "number" && Number.isFinite(obj.valid_until) ? Math.trunc(obj.valid_until) : null;
+    return {
+      id,
+      grantor,
+      granteeLabel,
+      capability,
+      scopeLabel,
+      delegable,
+      returnOnly,
+      validUntil,
+      status,
+      isActive: status === "active",
+      revokeCommand: `@unitgrant/revoke ${id}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCustodyDesk {
+  const assetsById = new Map<string, ParsedFleetAssetRow>();
+  const vaultsById = new Map<string, ParsedFleetVaultRow>();
+  const grantsById = new Map<string, ParsedUnitGrantRow>();
+  let assetDetail: ParsedFleetAssetDetail | null = null;
+  let assetsNextAfter: string | null = null;
+  let vaultDetail: ParsedFleetVaultDetail | null = null;
+  let grantsNextAfter: string | null = null;
+  let permissionCheckNotice: string | null = null;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No assets\.$/i.test(s)) {
+      assetsById.clear();
+      assetsNextAfter = null;
+      latestNotice = s;
+      continue;
+    }
+    if (/^No vaults\.$/i.test(s)) {
+      vaultsById.clear();
+      latestNotice = s;
+      continue;
+    }
+    if (/^No visible unit grants\.$/i.test(s)) {
+      grantsById.clear();
+      grantsNextAfter = null;
+      latestNotice = s;
+      continue;
+    }
+    if (/^Unit permission is (?:currently allowed|unavailable)\.$/i.test(s)) {
+      permissionCheckNotice = s;
+      latestNotice = s;
+      continue;
+    }
+
+    const grant = tryParseUnitGrantJson(s);
+    if (grant) {
+      grantsById.set(grant.id, grant);
+      continue;
+    }
+
+    const mGrantMore = s.match(FLEET_GRANT_MORE_RE);
+    if (mGrantMore) {
+      grantsNextAfter = mGrantMore[1]!;
+      continue;
+    }
+
+    const mAssetMore = s.match(FLEET_ASSET_MORE_RE);
+    if (mAssetMore) {
+      assetsNextAfter = mAssetMore[1]!;
+      continue;
+    }
+
+    const mVaultHead = s.match(FLEET_VAULT_SHOW_HEAD_RE);
+    if (mVaultHead) {
+      vaultDetail = {
+        id: mVaultHead[1]!,
+        name: mVaultHead[2]!.trim(),
+        owner: mVaultHead[3]!.trim(),
+        status: mVaultHead[4]!.trim(),
+        backingText: null,
+        isEmpty: false,
+        heldObjects: [],
+      };
+      continue;
+    }
+    if (vaultDetail) {
+      const mBack = s.match(FLEET_VAULT_BACKING_RE);
+      if (mBack) {
+        vaultDetail.backingText = `#${mBack[1]} (${mBack[2]!.trim()})`;
+        continue;
+      }
+      const mHolds = s.match(FLEET_VAULT_HOLDS_RE);
+      if (mHolds) {
+        const oid = mHolds[1]!;
+        vaultDetail.heldObjects.push({
+          id: oid,
+          name: mHolds[2]!.trim(),
+          withdrawCommand: `@vault/withdraw #${oid}=#${vaultDetail.id}`,
+          withdrawHereCommand: `@vault/withdraw #${oid}=#${vaultDetail.id} to=here`,
+        });
+        continue;
+      }
+      if (/^empty$/i.test(s)) {
+        vaultDetail.isEmpty = true;
+        continue;
+      }
+    }
+
+    const mAssetHead = s.match(FLEET_ASSET_SHOW_HEAD_RE);
+    if (mAssetHead) {
+      assetDetail = {
+        id: mAssetHead[1]!,
+        titleOwner: mAssetHead[2]!.trim(),
+        lifecycle: mAssetHead[3]!.trim(),
+        assignmentText: "Unassigned",
+        encumbranceCount: 0,
+        stolenText: null,
+      };
+      continue;
+    }
+    if (assetDetail) {
+      const mAssign = s.match(FLEET_ASSET_ASSIGNED_RE);
+      if (mAssign) {
+        assetDetail.assignmentText = mAssign[2]?.trim()
+          ? `${mAssign[1]!.trim()} (${mAssign[2]!.trim()})`
+          : mAssign[1]!.trim();
+        continue;
+      }
+      if (/^unassigned$/i.test(s)) {
+        assetDetail.assignmentText = "Unassigned";
+        continue;
+      }
+      const mEnc = s.match(FLEET_ASSET_ENC_RE);
+      if (mEnc) {
+        assetDetail.encumbranceCount = Number.parseInt(mEnc[1]!, 10) || 0;
+        continue;
+      }
+      const mStolen = s.match(FLEET_ASSET_STOLEN_RE);
+      if (mStolen) {
+        assetDetail.stolenText = mStolen[1]!.trim();
+        continue;
+      }
+    }
+
+    const mVaultRow = s.match(FLEET_VAULT_ROW_RE);
+    if (mVaultRow) {
+      const id = mVaultRow[1]!;
+      const status = mVaultRow[4]!.trim();
+      vaultsById.set(id, {
+        id,
+        name: mVaultRow[2]!.trim(),
+        owner: mVaultRow[3]!.trim(),
+        status,
+        isActive: /active/i.test(status),
+        showCommand: `@vault/show #${id}`,
+        closeCommand: `@vault/close #${id}`,
+      });
+      continue;
+    }
+
+    const mAssetRow = s.match(FLEET_ASSET_ROW_RE);
+    if (mAssetRow) {
+      const id = mAssetRow[1]!;
+      assetsById.set(id, {
+        id,
+        name: mAssetRow[2]!.trim(),
+        owner: mAssetRow[3]!.trim(),
+        lifecycle: mAssetRow[4]!.trim(),
+        frozen: Boolean(mAssetRow[5]),
+        showCommand: `@asset/show #${id}`,
+        unassignCommand: `@asset/unassign #${id}`,
+      });
+      continue;
+    }
+
+    if (FLEET_CUSTODY_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const assets = [...assetsById.values()];
+  const vaults = [...vaultsById.values()];
+  const unitGrants = [...grantsById.values()];
+  const hasData =
+    assets.length > 0 ||
+    vaults.length > 0 ||
+    unitGrants.length > 0 ||
+    assetDetail !== null ||
+    vaultDetail !== null ||
+    permissionCheckNotice !== null ||
+    latestNotice !== null;
+
+  return {
+    assets,
+    assetDetail,
+    assetsNextAfter,
+    vaults,
+    vaultDetail,
+    unitGrants,
+    grantsNextAfter,
+    permissionCheckNotice,
+    latestNotice,
+    hasData,
+  };
+}
