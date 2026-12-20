@@ -319,6 +319,7 @@
     buildLoopAutopilotSequencer,
     buildMarketDepthSlippageAdvisor,
     buildMarketMakerSpreadAdvisor,
+    buildMasterGoodsDensityAndStowageTable,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
@@ -331,6 +332,7 @@
     buildRigBatteryAndMastBudgetPlanner,
     buildRigLeasePoolAndFacilityCapexAdvisor,
     buildSensorEcmConcealmentCalculator,
+    buildShipInteriorAndStowageAtlas,
     buildSixPortCastDirectory,
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
@@ -2928,6 +2930,12 @@
   );
   const liveGroundFleetMobility = $derived(
     buildGroundFleetMobilityMatrix(app.tacsim.trade),
+  );
+  const liveShipInteriorAndStowage = $derived(
+    buildShipInteriorAndStowageAtlas(app.tacsim.trade),
+  );
+  const liveMasterGoodsDensity = $derived(
+    buildMasterGoodsDensityAndStowageTable(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14231,6 +14239,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundFleetMobility.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ship Interior Compartments, Berths &amp; Stowage Layout Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ship interior compartments berths and stowage layout atlas">
+                  <div class="order-card-head">
+                    <strong>Ship Interior &amp; Holds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveShipInteriorAndStowage.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipInteriorAndStowage.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Master Goods Density, Stowage-Class &amp; Cube-Out Reference Table</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMasterGoodsDensity.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMasterGoodsDensity.checkBoardsDepthCommand)}>
+                      Boards Depth
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMasterGoodsDensity.checkAlloysDepthCommand)}>
+                      Alloys Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="master goods density stowage-class and cube-out reference table">
+                  <div class="order-card-head">
+                    <strong>Goods Density &amp; Cube-Out</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMasterGoodsDensity.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMasterGoodsDensity.advisoryNote}</p>
                 </div>
               </section>
             {/if}
