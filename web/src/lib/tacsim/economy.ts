@@ -37112,3 +37112,127 @@ export function buildPublicTrafficAndWalletRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface HullDesignBillRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HullDesignBillRulesPlan {
+  workUnitsPerYardDay: number;
+  declaredWastePermille: number;
+  tonnesPerYardDay: number;
+  minYardDays: number;
+  stockCoreBilledAsPartModule: boolean;
+  derivedFromCatalogNeverDrifts: boolean;
+  rules: HullDesignBillRuleRow[];
+  status: "hull_design_bill_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkWorksCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildHullDesignBillRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HullDesignBillRulesPlan {
+  const rules: HullDesignBillRuleRow[] = [
+    {
+      id: "catalog_derived_waste_bill",
+      label: "Catalog-Derived Build Bill & 30‰ Fabrication Waste",
+      valueText: "Derived from hull specs · 30‰ waste rounded up on alloys & fittings",
+      detail: "Every shipyard bill computes directly from hull catalog mass and parts lists so bills never drift from specs; 30‰ fabrication loss rounds up across alloys and fittings, balancing waste_kg = inputs - dry mass.",
+    },
+    {
+      id: "yard_work_unit_schedule",
+      label: "Yard Duration Floor & Work-Unit Conversion",
+      valueText: "24 work units/day · 1 day per 20 t dry mass · 2-day minimum",
+      detail: "Slipway labor scales at 1 yard day per 20 tonnes of dry hull mass with a 2-day floor and converts at 24 slot work units per day, while discrete hull parts deliver in unit lots.",
+    },
+    {
+      id: "stock_core_part_module",
+      label: "Stock Core Billed as Part Module Outside Die Quota",
+      valueText: "1 core part good · no die drawn · no separate core title born",
+      detail: "Designs carrying a stock compute core bill a single tacsim.part.core.<name> module good instead of drawing from the monthly die quota, avoiding extra core title registration.",
+    },
+  ];
+  return {
+    workUnitsPerYardDay: 24,
+    declaredWastePermille: 30,
+    tonnesPerYardDay: 20,
+    minYardDays: 2,
+    stockCoreBilledAsPartModule: true,
+    derivedFromCatalogNeverDrifts: true,
+    rules,
+    status: "hull_design_bill_ready",
+    statusLabel: "24 WU/Day · 30‰ Waste · 1 Day/20 t (Min 2d) · Stock Core as Part Module",
+    advisoryNote:
+      "Hull build bills derive directly from the catalog hull table: 24 work units per yard day at 1 day per 20 tonnes (2-day minimum), adding 30‰ declared fabrication waste rounded up onto alloys and fittings shares. Stock cores bill as 1 core module part good outside the monthly die quota without creating a separate core title.",
+    checkYardCommand: "+yard",
+    checkWorksCommand: "+works",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface DepartureBurnRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DepartureBurnBundleRulesPlan {
+  propellantKgPerUnit: number;
+  recomputesPayloadAndBurnServerSide: boolean;
+  clientCannotInjectPassageSeconds: boolean;
+  matterDebitedBeforeTicketInsert: boolean;
+  rules: DepartureBurnRuleRow[];
+  status: "departure_burn_bundle_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkShipPlanCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildDepartureBurnBundleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DepartureBurnBundleRulesPlan {
+  const rules: DepartureBurnRuleRow[] = [
+    {
+      id: "server_side_burn_recompute",
+      label: "Server-Recomputed Payload, Burn & Crew Provisions",
+      valueText: "1,000 kg per propellant unit · live hold mass · digest checked",
+      detail: "Departure clearance tallies every cargo hold lot live on the server, rounds reaction mass to whole 1,000 kg units from the burn table, and refuses overloaded hulls, short tanks, short lockers, or stale quote digests.",
+    },
+    {
+      id: "client_cannot_inject_passage",
+      label: "Signed Pending Voyage — No Client Transit Injection",
+      valueText: "Submission names only quote seq · drive-less rigs carry no drive",
+      detail: "The signed clearance offer carries the pending voyage as a server-authenticated fixed parameter so submissions cannot forge passage duration, while drive-less surface rigs cannot file an interplanetary passage.",
+    },
+    {
+      id: "atomic_matter_first_ticket",
+      label: "Atomic Matter-First Debit Before Transit Ticket Insert",
+      valueText: "Debits tank & locker first · inserts transit ticket in one bundle",
+      detail: "Reaction mass and provisions debit through delegated inventory families inside the same atomic bundle that issues the transit ticket, guaranteeing no hull can depart without paying its full fuel and stores burn.",
+    },
+  ];
+  return {
+    propellantKgPerUnit: 1000,
+    recomputesPayloadAndBurnServerSide: true,
+    clientCannotInjectPassageSeconds: true,
+    matterDebitedBeforeTicketInsert: true,
+    rules,
+    status: "departure_burn_bundle_ready",
+    statusLabel: "1,000 kg/Unit Propellant · Server-Recomputed Burn · Atomic Matter-First Ticket",
+    advisoryNote:
+      "Departure clearance recomputes live hold payload, propellant burn (in 1,000 kg tonnes), and crew provisions server-side from the filed passage plan—blocking client-supplied transit times, overloaded hulls, short tanks, or digest mismatches. Propellant and provisions debit atomically before inserting the transit ticket.",
+    checkShipCommand: "+ship",
+    checkShipPlanCommand: "+ship/plan ceres",
+    checkChartCommand: "+chart",
+  };
+}

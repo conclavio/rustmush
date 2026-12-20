@@ -308,6 +308,8 @@
     buildCoopDormancyRecallAdvisor,
     buildCoopDrayRefitGateAdvisor,
     buildCrewWagesAndSynodicReachAdvisor,
+    buildDepartureBurnBundleRulesAdvisor,
+    buildHullDesignBillRulesAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
     buildEjectionMedicalAndBlackBoxAdvisor,
     buildEscortContractPresenceAndGraceAdvisor,
@@ -3224,6 +3226,12 @@
   );
   const livePublicTrafficAndWalletRules = $derived(
     buildPublicTrafficAndWalletRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHullDesignBillRules = $derived(
+    buildHullDesignBillRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDepartureBurnBundleRules = $derived(
+    buildDepartureBurnBundleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16303,6 +16311,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePublicTrafficAndWalletRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Design Bill Derivation, 30‰ Waste &amp; Stock Core Module</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullDesignBillRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullDesignBillRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullDesignBillRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull design bill derivation and 30 permille fabrication waste">
+                  <div class="order-card-head">
+                    <strong>Catalog Build Bill &amp; Stock Core</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullDesignBillRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullDesignBillRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Departure Burn Atomic Matter-First Bundle Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDepartureBurnBundleRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDepartureBurnBundleRules.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDepartureBurnBundleRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="departure burn atomic matter-first bundle rules">
+                  <div class="order-card-head">
+                    <strong>Server-Verified Burn &amp; Ticket Bundle</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDepartureBurnBundleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDepartureBurnBundleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
