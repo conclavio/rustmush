@@ -67,6 +67,7 @@ namespace TacSim.UI
         public TacSimStorefrontEconomicsModel.StudioPortStorefrontReadinessReport LastStorefrontReadiness { get; private set; }
         public StudioCorridorVoyageReport LastVoyageReport { get; private set; }
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
+        public TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityReport LastArbitrageStability { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public TacSimCorridorNetworkAuditModel.StudioCorridorServiceReadinessReport LastServiceReadiness { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
@@ -856,9 +857,38 @@ namespace TacSim.UI
             return true;
         }
 
+        public TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityReport RunArbitrageStabilityAudit(
+            TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityOptions options = null)
+        {
+            LastArbitrageStability = TacSimCorridorArbitrageModel.AuditArbitrageStability(
+                _doc,
+                _catalog != null ? _catalog.Goods : null,
+                options);
+            return LastArbitrageStability;
+        }
+
+        public TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilizeResult TriggerAutoStabilizeArbitrage(
+            TacSimCorridorArbitrageModel.StudioCorridorArbitrageStabilityOptions options = null)
+        {
+            if (_doc == null) return null;
+            var res = TacSimCorridorArbitrageModel.StabilizeArbitrage(
+                _doc,
+                _catalog != null ? _catalog.Goods : null,
+                options);
+            LastArbitrageStability = res.AfterReport;
+            if (res.Changed && res.Doc != null)
+            {
+                _doc = res.Doc;
+                _onCommitDoc?.Invoke(res.Doc, $"Auto-stabilized corridor arbitrage ({res.FixesApplied} fix(es), Grade {res.AfterReport.Grade} {res.AfterReport.Score}%).");
+                if (ActiveMode == CorridorVisualMode.Arbitrage) RenderCurrentMode();
+            }
+            return res;
+        }
+
         private void RenderArbitrage()
         {
             var rows = TacSimCorridorArbitrageModel.ComputeCorridorArbitrage(_doc, _catalog.Goods);
+            LastArbitrageStability = TacSimCorridorArbitrageModel.AuditArbitrageStability(_doc, _catalog.Goods);
             LastVoyageReport = TacSimCorridorVoyageModel.Simulate(
                 _doc,
                 _catalog.Goods,
@@ -866,10 +896,12 @@ namespace TacSim.UI
                 VoyageHoldFillPct,
                 VoyageFuelCostMultiplier);
             LastTradeLoopReport = TacSimCorridorVoyageModel.PlanTradeLoops(LastVoyageReport);
-            int loops = 0;
-            for (int i = 0; i < rows.Count; i++) if (rows[i].IsSamePortLoop) loops++;
+            int loops = LastArbitrageStability != null ? LastArbitrageStability.IntraPortLoopCount : 0;
 
-            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities | Hull: {LastVoyageReport.HullLabel})";
+            string stabTag = LastArbitrageStability != null
+                ? $" | Stability {LastArbitrageStability.Grade} ({LastArbitrageStability.Score}%)"
+                : string.Empty;
+            _headerText.text = $"Cross-Port Trade Arbitrage Matrix  ({rows.Count} priced commodities | Hull: {LastVoyageReport.HullLabel}{stabTag})";
             string mismatchNote = LastVoyageReport.IncompatibleLegCount > 0
                 ? $" | Hold mismatches: {LastVoyageReport.IncompatibleLegCount}"
                 : string.Empty;

@@ -238,5 +238,49 @@ namespace TacSim.Tests
             Assert.AreSame(portDef, TacSimContentStudioModel.RemoveVendorBid(portDef, 0, 0));
             Assert.AreSame(portDef, TacSimContentStudioModel.RemoveVendorMill(portDef, 0, 0));
         }
+
+        [Test]
+        public void CorridorArbitrageStability_AuditsAndStabilizesShippedCorridorAndModalView()
+        {
+            var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
+            string lanePath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "lane", "ceres_phobos.json");
+            if (!System.IO.File.Exists(lanePath))
+            {
+                repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+                lanePath = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "lane", "ceres_phobos.json");
+            }
+            Assert.IsTrue(System.IO.File.Exists(lanePath), $"Expected shipped corridor file at {lanePath}");
+            var shippedDoc = JsonNode.Parse(System.IO.File.ReadAllText(lanePath));
+
+            var before = TacSimCorridorArbitrageModel.AuditArbitrageStability(shippedDoc);
+            Assert.AreEqual(1, before.IntraPortLoopCount);
+            Assert.IsFalse(before.Ready);
+
+            var stab1 = TacSimCorridorArbitrageModel.StabilizeArbitrage(shippedDoc);
+            Assert.IsTrue(stab1.Changed);
+            Assert.IsTrue(stab1.AfterReport.Ready);
+            Assert.AreEqual("A", stab1.AfterReport.Grade);
+            Assert.AreEqual(0, stab1.AfterReport.ErrorCount);
+            Assert.AreEqual(0, stab1.AfterReport.IntraPortLoopCount);
+            Assert.AreEqual(0, stab1.AfterReport.RunawaySpreadCount);
+
+            var stab2 = TacSimCorridorArbitrageModel.StabilizeArbitrage(stab1.Doc);
+            Assert.IsFalse(stab2.Changed);
+            Assert.AreEqual(0, stab2.FixesApplied);
+
+            // Verify TacSimCorridorView wiring
+            var go = new GameObject("CorridorArbitrageStabilityHost");
+            var view = new TacSimCorridorView(go.transform, null, (next, msg) => { }, id => { }, () => { });
+            view.Refresh(shippedDoc, "ceres_port", new ContentStudioCatalog());
+            view.SetMode(CorridorVisualMode.Arbitrage);
+            Assert.IsNotNull(view.LastArbitrageStability);
+            Assert.AreEqual(1, view.LastArbitrageStability.IntraPortLoopCount);
+
+            var viewStab = view.TriggerAutoStabilizeArbitrage();
+            Assert.IsTrue(viewStab.Changed);
+            Assert.AreEqual("A", view.LastArbitrageStability.Grade);
+            Assert.IsTrue(view.LastArbitrageStability.Ready);
+            UnityEngine.Object.DestroyImmediate(go);
+        }
     }
 }

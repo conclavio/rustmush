@@ -9297,5 +9297,313 @@
       "summary": "Auto-grounded cast dialogue (8 action(s): Grade F 34% -> Grade A 100%)."
     },
     "expectedHeal2Changed": false
+  },
+  "corridorArbitrageStabilityGate": {
+    "brokenDoc": {
+      "manifest": {
+        "id": "tacsim.lane.golden_arbitrage",
+        "version": 1
+      },
+      "entries": {
+        "ceres_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Ceres Freeport",
+            "location": "ceres_freeport",
+            "vendors": [
+              {
+                "org": "freeport_exchange",
+                "asks": [
+                  {
+                    "good": "metals",
+                    "price_major": 200
+                  },
+                  {
+                    "good": "volatiles",
+                    "price_major": 40
+                  },
+                  {
+                    "good": "broken_good",
+                    "price_major": 0
+                  },
+                  {
+                    "good": "strategic_ore",
+                    "price_major": 800
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "metals",
+                    "price_major": 230,
+                    "intake": 50
+                  },
+                  {
+                    "good": "water",
+                    "price_major": 50,
+                    "intake": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "stickney_port": {
+          "kind": "port",
+          "def": {
+            "venue": "Stickney Yards",
+            "location": "stickney_yards",
+            "vendors": [
+              {
+                "org": "kasei",
+                "asks": [
+                  {
+                    "good": "water",
+                    "price_major": 30
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "volatiles",
+                    "price_major": 200,
+                    "intake": 400
+                  },
+                  {
+                    "good": "strategic_ore",
+                    "price_major": 700,
+                    "intake": 20
+                  },
+                  {
+                    "good": "metals",
+                    "price_major": 280,
+                    "intake": 300
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "locked_site": {
+          "kind": "port",
+          "def": {
+            "venue": "Locked Crater",
+            "location": "locked_crater",
+            "site": {
+              "tenure": {
+                "default": "held"
+              },
+              "blocks": {
+                "A": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 920
+                },
+                "B": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 900
+                },
+                "C": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 880
+                },
+                "D": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 860
+                },
+                "E": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "F": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "G": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "H": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "I": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "J": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "K": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "L": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "M": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "N": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "O": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                },
+                "P": {
+                  "tenure": "held",
+                  "holder": "org.syndicate",
+                  "worked_permille": 850
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "expectedBefore": {
+      "portCount": 3,
+      "commercialPortCount": 2,
+      "miningSiteCount": 1,
+      "pricedCommodityCount": 4,
+      "profitableCommodityCount": 3,
+      "intraPortLoopCount": 1,
+      "runawaySpreadCount": 1,
+      "invertedSpreadCount": 1,
+      "zeroIntakeBidCount": 1,
+      "nonPositivePriceCount": 1,
+      "lockedMiningSiteCount": 1,
+      "depletedMiningSiteCount": 1,
+      "maxMarginPctObserved": 400,
+      "totalPositiveHoldProfitCr": 26000,
+      "topGoodId": "volatiles",
+      "topProfitSharePct": 61.5,
+      "errorCount": 3,
+      "warnCount": 4,
+      "autoFixableCount": 6,
+      "score": 21,
+      "grade": "F",
+      "ready": false,
+      "findings": [
+        {
+          "code": "INTRA_PORT_ARBITRAGE_LOOP",
+          "severity": "error",
+          "autoFixable": true,
+          "portId": "ceres_port",
+          "goodId": "metals",
+          "message": "Same-port arbitrage loop at 'ceres_port' for 'metals': local ask 200 cr < local bid 230 cr."
+        },
+        {
+          "code": "LOCKED_MINING_SITE",
+          "severity": "error",
+          "autoFixable": true,
+          "portId": "locked_site",
+          "goodId": "",
+          "message": "Mining site 'locked_site' has all 16 claim blocks held and zero open or commons blocks."
+        },
+        {
+          "code": "NON_POSITIVE_PRICE",
+          "severity": "error",
+          "autoFixable": true,
+          "portId": "ceres_port",
+          "goodId": "broken_good",
+          "message": "Vendor ask for 'broken_good' at 'ceres_port' has non-positive price (0 cr)."
+        },
+        {
+          "code": "DEPLETED_MINING_SITE",
+          "severity": "warn",
+          "autoFixable": true,
+          "portId": "locked_site",
+          "goodId": "",
+          "message": "Mining site 'locked_site' average depletion is 860 permille (ceiling 800)."
+        },
+        {
+          "code": "INVERTED_CORRIDOR_SPREAD",
+          "severity": "warn",
+          "autoFixable": false,
+          "portId": "stickney_port",
+          "goodId": "strategic_ore",
+          "message": "Non-profitable corridor spread on 'strategic_ore' (ceres_port 800 cr -> stickney_port 700 cr, -12.5%)."
+        },
+        {
+          "code": "RUNAWAY_MARGIN_SPREAD",
+          "severity": "warn",
+          "autoFixable": true,
+          "portId": "stickney_port",
+          "goodId": "volatiles",
+          "message": "Runaway margin on 'volatiles' (ceres_port 40 cr -> stickney_port 200 cr, 400% > 250% cap)."
+        },
+        {
+          "code": "ZERO_INTAKE_BID",
+          "severity": "warn",
+          "autoFixable": true,
+          "portId": "ceres_port",
+          "goodId": "water",
+          "message": "Vendor bid for 'water' at 'ceres_port' has non-positive intake (0)."
+        }
+      ],
+      "summary": "Grade F (21%): 3/4 profitable goods, 1 same-port loops, 1 runaway spreads (3 errors, 4 warnings)"
+    },
+    "expectedStabilize1": {
+      "changed": true,
+      "fixesApplied": 24,
+      "adjustedPrices": 3,
+      "seededIntakes": 1,
+      "repairedMiningBlocks": 20,
+      "actionsCount": 6,
+      "afterReport": {
+        "portCount": 3,
+        "commercialPortCount": 2,
+        "miningSiteCount": 1,
+        "pricedCommodityCount": 4,
+        "profitableCommodityCount": 3,
+        "intraPortLoopCount": 0,
+        "runawaySpreadCount": 0,
+        "invertedSpreadCount": 1,
+        "zeroIntakeBidCount": 0,
+        "nonPositivePriceCount": 0,
+        "lockedMiningSiteCount": 0,
+        "depletedMiningSiteCount": 0,
+        "maxMarginPctObserved": 250,
+        "totalPositiveHoldProfitCr": 20000,
+        "topGoodId": "volatiles",
+        "topProfitSharePct": 50,
+        "errorCount": 0,
+        "warnCount": 1,
+        "autoFixableCount": 0,
+        "score": 97,
+        "grade": "A",
+        "ready": true,
+        "findings": [
+          {
+            "code": "INVERTED_CORRIDOR_SPREAD",
+            "severity": "warn",
+            "autoFixable": false,
+            "portId": "stickney_port",
+            "goodId": "strategic_ore",
+            "message": "Non-profitable corridor spread on 'strategic_ore' (ceres_port 800 cr -> stickney_port 700 cr, -12.5%)."
+          }
+        ],
+        "summary": "Grade A (97%): 3/4 profitable goods, 0 same-port loops, 0 runaway spreads (0 errors, 1 warnings)"
+      }
+    },
+    "expectedStabilize2Changed": false
   }
 }

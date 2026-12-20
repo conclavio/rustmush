@@ -1,8 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  auditCorridorArbitrageStability,
   buildCorridorMapLayout,
   computeClaimBlockHeat,
   computeCorridorArbitrage,
+  stabilizeCorridorArbitrage,
 } from "./corridor-arbitrage";
 import type { GoodCatalogEntry } from "./store";
 
@@ -165,5 +169,146 @@ describe("corridor-arbitrage", () => {
       worked_permille: 200,
     });
     expect(commons.borderColor).toBe("#58a6ff");
+  });
+
+  it("audits intra-port exploits, runaway spreads, bad prices, locked/depleted sites, and stabilizes idempotently", () => {
+    const brokenDoc = {
+      manifest: { id: "tacsim.lane.test_arbitrage", version: 1 },
+      entries: {
+        ceres_port: {
+          kind: "port",
+          def: {
+            venue: "Ceres Freeport",
+            location: "ceres_freeport",
+            vendors: [
+              {
+                org: "freeport_exchange",
+                asks: [
+                  { good: "metals", price_major: 200 },
+                  { good: "volatiles", price_major: 40 },
+                  { good: "broken_good", price_major: 0 },
+                  { good: "strategic_ore", price_major: 800 },
+                ],
+                bids: [
+                  { good: "metals", price_major: 230, intake: 50 },
+                  { good: "water", price_major: 50, intake: 0 },
+                ],
+              },
+            ],
+          },
+        },
+        stickney_port: {
+          kind: "port",
+          def: {
+            venue: "Stickney Yards",
+            location: "stickney_yards",
+            vendors: [
+              {
+                org: "kasei",
+                asks: [{ good: "water", price_major: 30 }],
+                bids: [
+                  { good: "volatiles", price_major: 200, intake: 400 },
+                  { good: "strategic_ore", price_major: 700, intake: 20 },
+                  { good: "metals", price_major: 280, intake: 300 },
+                ],
+              },
+            ],
+          },
+        },
+        locked_site: {
+          kind: "port",
+          def: {
+            venue: "Locked Crater",
+            location: "locked_crater",
+            site: {
+              tenure: { default: "held" },
+              blocks: {
+                A: { tenure: "held", holder: "org.syndicate", worked_permille: 920 },
+                B: { tenure: "held", holder: "org.syndicate", worked_permille: 900 },
+                C: { tenure: "held", holder: "org.syndicate", worked_permille: 880 },
+                D: { tenure: "held", holder: "org.syndicate", worked_permille: 860 },
+                E: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                F: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                G: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                H: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                I: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                J: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                K: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                L: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                M: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                N: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                O: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+                P: { tenure: "held", holder: "org.syndicate", worked_permille: 850 },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const before = auditCorridorArbitrageStability(brokenDoc, SAMPLE_GOODS);
+    expect(before.ready).toBe(false);
+    expect(before.intraPortLoopCount).toBe(1);
+    expect(before.nonPositivePriceCount).toBe(1);
+    expect(before.runawaySpreadCount).toBe(1);
+    expect(before.zeroIntakeBidCount).toBe(1);
+    expect(before.invertedSpreadCount).toBe(1);
+    expect(before.lockedMiningSiteCount).toBe(1);
+    expect(before.depletedMiningSiteCount).toBe(1);
+    expect(before.errorCount).toBe(3);
+    expect(before.warnCount).toBe(4);
+    expect(before.autoFixableCount).toBe(6);
+
+    const stab1 = stabilizeCorridorArbitrage(brokenDoc, SAMPLE_GOODS);
+    expect(stab1.changed).toBe(true);
+    expect(stab1.afterReport.ready).toBe(true);
+    expect(stab1.afterReport.errorCount).toBe(0);
+    expect(stab1.afterReport.intraPortLoopCount).toBe(0);
+    expect(stab1.afterReport.runawaySpreadCount).toBe(0);
+    expect(stab1.afterReport.zeroIntakeBidCount).toBe(0);
+    expect(stab1.afterReport.nonPositivePriceCount).toBe(0);
+    expect(stab1.afterReport.lockedMiningSiteCount).toBe(0);
+    expect(stab1.afterReport.depletedMiningSiteCount).toBe(0);
+    expect(stab1.afterReport.grade).toBe("A");
+    expect(stab1.afterReport.score).toBe(97);
+
+    const stab2 = stabilizeCorridorArbitrage(stab1.doc, SAMPLE_GOODS);
+    expect(stab2.changed).toBe(false);
+    expect(stab2.fixesApplied).toBe(0);
+  });
+
+  it("flags NO_PROFITABLE_TRADE_LANES on dead two-port economies and heals shipped ceres_phobos.json", () => {
+    const deadDoc = {
+      entries: {
+        a: { kind: "port", def: { venue: "A", vendors: [{ asks: [{ good: "metals", price_major: 300 }], bids: [] }] } },
+        b: { kind: "port", def: { venue: "B", vendors: [{ asks: [], bids: [{ good: "metals", price_major: 250, intake: 50 }] }] } },
+      },
+    };
+    const deadRep = auditCorridorArbitrageStability(deadDoc);
+    expect(deadRep.ready).toBe(false);
+    expect(deadRep.findings.some((f) => f.code === "NO_PROFITABLE_TRADE_LANES")).toBe(true);
+
+    const shippedPath = path.resolve(
+      process.cwd(),
+      "..",
+      "crates",
+      "tacsim",
+      "content",
+      "lane",
+      "ceres_phobos.json",
+    );
+    const shippedDoc = JSON.parse(fs.readFileSync(shippedPath, "utf8"));
+    const shippedBefore = auditCorridorArbitrageStability(shippedDoc);
+    expect(shippedBefore.intraPortLoopCount).toBe(1);
+    expect(shippedBefore.findings.some((f) => f.code === "INTRA_PORT_ARBITRAGE_LOOP" && f.portId === "stickney_port" && f.goodId === "structural_alloys")).toBe(true);
+
+    const shippedStab1 = stabilizeCorridorArbitrage(shippedDoc);
+    expect(shippedStab1.changed).toBe(true);
+    expect(shippedStab1.afterReport.ready).toBe(true);
+    expect(shippedStab1.afterReport.grade).toBe("A");
+    expect(shippedStab1.afterReport.errorCount).toBe(0);
+
+    const shippedStab2 = stabilizeCorridorArbitrage(shippedStab1.doc);
+    expect(shippedStab2.changed).toBe(false);
   });
 });

@@ -410,5 +410,657 @@ namespace TacSim.UI
             blk["tenure"] = JsonNode.FromString(next);
             return clone;
         }
+
+        public sealed class StudioCorridorArbitrageStabilityOptions
+        {
+            public int MaxMarginPct = 250;
+            public int MinSpreadReservePct = 5;
+            public int MaxDepletionPermille = 800;
+            public int DefaultBidIntake = 100;
+        }
+
+        public sealed class StudioCorridorArbitrageStabilityFinding
+        {
+            public string Code = string.Empty;
+            public string Severity = "warn";
+            public bool AutoFixable;
+            public string PortId = string.Empty;
+            public string GoodId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioCorridorArbitrageStabilityReport
+        {
+            public int PortCount;
+            public int CommercialPortCount;
+            public int MiningSiteCount;
+            public int PricedCommodityCount;
+            public int ProfitableCommodityCount;
+            public int IntraPortLoopCount;
+            public int RunawaySpreadCount;
+            public int InvertedSpreadCount;
+            public int ZeroIntakeBidCount;
+            public int NonPositivePriceCount;
+            public int LockedMiningSiteCount;
+            public int DepletedMiningSiteCount;
+            public double MaxMarginPctObserved;
+            public int TotalPositiveHoldProfitCr;
+            public string TopGoodId;
+            public double TopProfitSharePct;
+            public int ErrorCount;
+            public int WarnCount;
+            public int AutoFixableCount;
+            public int Score = 100;
+            public string Grade = "A";
+            public bool Ready = true;
+            public readonly List<StudioCorridorArbitrageStabilityFinding> Findings = new List<StudioCorridorArbitrageStabilityFinding>();
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioCorridorArbitrageStabilizeResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int FixesApplied;
+            public int AdjustedPrices;
+            public int SeededIntakes;
+            public int RepairedMiningBlocks;
+            public readonly List<string> Actions = new List<string>();
+            public StudioCorridorArbitrageStabilityReport BeforeReport;
+            public StudioCorridorArbitrageStabilityReport AfterReport;
+        }
+
+        private static (int maxMarginPct, int minSpreadReservePct, int maxDepletionPermille, int defaultBidIntake) ResolveStabilityOptions(
+            StudioCorridorArbitrageStabilityOptions options)
+        {
+            int maxMargin = options != null ? Math.Max(10, Math.Min(1000, options.MaxMarginPct)) : 250;
+            int minReserve = options != null ? Math.Max(1, Math.Min(50, options.MinSpreadReservePct)) : 5;
+            int maxDepl = options != null ? Math.Max(100, Math.Min(1000, options.MaxDepletionPermille)) : 800;
+            int defIntake = options != null ? Math.Max(1, options.DefaultBidIntake) : 100;
+            return (maxMargin, minReserve, maxDepl, defIntake);
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioCorridorArbitrageStabilityReport AuditArbitrageStability(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null,
+            StudioCorridorArbitrageStabilityOptions options = null)
+        {
+            var opts = ResolveStabilityOptions(options);
+            var report = new StudioCorridorArbitrageStabilityReport();
+            var portIds = new List<string>();
+            if (doc != null && doc.IsObject && doc["entries"].IsObject)
+            {
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "port")
+                        portIds.Add(kv.Key);
+                }
+            }
+            portIds.Sort(StringComparer.Ordinal);
+
+            for (int pi = 0; pi < portIds.Count; pi++)
+            {
+                string portId = portIds[pi];
+                var entry = doc["entries"][portId];
+                var def = entry["def"];
+                if (!def.IsObject) continue;
+                report.PortCount++;
+
+                bool isSite = def["site"].IsObject;
+                if (isSite)
+                {
+                    report.MiningSiteCount++;
+                    var site = def["site"];
+                    string defTenure = site["tenure"].IsObject ? site["tenure"].Str("default", "open") : "open";
+                    if (string.IsNullOrEmpty(defTenure)) defTenure = "open";
+                    var blocksObj = site["blocks"];
+                    int openOrCommons = 0;
+                    int sumWorked = 0;
+                    for (int bi = 0; bi < BlockLetters.Length; bi++)
+                    {
+                        var blk = blocksObj.IsObject ? blocksObj[BlockLetters[bi]] : null;
+                        string tenure = blk != null && blk.IsObject ? blk.Str("tenure", defTenure) : defTenure;
+                        if (string.IsNullOrEmpty(tenure)) tenure = defTenure;
+                        if (!string.Equals(tenure, "held", StringComparison.Ordinal)) openOrCommons++;
+                        int w = blk != null && blk.IsObject ? (int)Math.Round(blk.Double("worked_permille", 0.0), MidpointRounding.AwayFromZero) : 0;
+                        w = Math.Max(0, Math.Min(1000, w));
+                        sumWorked += w;
+                    }
+                    int avgWorked = (int)Math.Round(sumWorked / (double)BlockLetters.Length, MidpointRounding.AwayFromZero);
+                    if (openOrCommons == 0)
+                    {
+                        report.LockedMiningSiteCount++;
+                        report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                        {
+                            Code = "LOCKED_MINING_SITE",
+                            Severity = "error",
+                            AutoFixable = true,
+                            PortId = portId,
+                            GoodId = string.Empty,
+                            Message = $"Mining site '{portId}' has all 16 claim blocks held and zero open or commons blocks.",
+                        });
+                    }
+                    if (avgWorked >= opts.maxDepletionPermille)
+                    {
+                        report.DepletedMiningSiteCount++;
+                        report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                        {
+                            Code = "DEPLETED_MINING_SITE",
+                            Severity = "warn",
+                            AutoFixable = true,
+                            PortId = portId,
+                            GoodId = string.Empty,
+                            Message = $"Mining site '{portId}' average depletion is {avgWorked} permille (ceiling {opts.maxDepletionPermille}).",
+                        });
+                    }
+                }
+
+                var vendors = def["vendors"].AsArray();
+                if (!isSite && vendors != null && vendors.Count > 0) report.CommercialPortCount++;
+
+                var localMinAsk = new Dictionary<string, double>(StringComparer.Ordinal);
+                var localMaxBid = new Dictionary<string, double>(StringComparer.Ordinal);
+
+                if (vendors != null)
+                {
+                    for (int vi = 0; vi < vendors.Count; vi++)
+                    {
+                        var vend = vendors[vi];
+                        if (!vend.IsObject) continue;
+                        var asks = vend["asks"].AsArray();
+                        if (asks != null)
+                        {
+                            for (int ai = 0; ai < asks.Count; ai++)
+                            {
+                                string good = asks[ai].Str("good", string.Empty).Trim();
+                                if (string.IsNullOrEmpty(good)) continue;
+                                double price = asks[ai].Double("price_major", 0.0);
+                                if (double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0)
+                                {
+                                    report.NonPositivePriceCount++;
+                                    report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                                    {
+                                        Code = "NON_POSITIVE_PRICE",
+                                        Severity = "error",
+                                        AutoFixable = true,
+                                        PortId = portId,
+                                        GoodId = good,
+                                        Message = $"Vendor ask for '{good}' at '{portId}' has non-positive price ({(double.IsNaN(price) || double.IsInfinity(price) ? 0 : price)} cr).",
+                                    });
+                                }
+                                else if (!localMinAsk.TryGetValue(good, out double prev) || price < prev)
+                                {
+                                    localMinAsk[good] = price;
+                                }
+                            }
+                        }
+
+                        var bids = vend["bids"].AsArray();
+                        if (bids != null)
+                        {
+                            for (int bi = 0; bi < bids.Count; bi++)
+                            {
+                                string good = bids[bi].Str("good", string.Empty).Trim();
+                                if (string.IsNullOrEmpty(good)) continue;
+                                double price = bids[bi].Double("price_major", 0.0);
+                                double intake = bids[bi].Double("intake", 0.0);
+                                if (double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0)
+                                {
+                                    report.NonPositivePriceCount++;
+                                    report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                                    {
+                                        Code = "NON_POSITIVE_PRICE",
+                                        Severity = "error",
+                                        AutoFixable = true,
+                                        PortId = portId,
+                                        GoodId = good,
+                                        Message = $"Vendor bid for '{good}' at '{portId}' has non-positive price ({(double.IsNaN(price) || double.IsInfinity(price) ? 0 : price)} cr).",
+                                    });
+                                }
+                                else if (!localMaxBid.TryGetValue(good, out double prev) || price > prev)
+                                {
+                                    localMaxBid[good] = price;
+                                }
+
+                                if (double.IsNaN(intake) || double.IsInfinity(intake) || intake <= 0.0)
+                                {
+                                    report.ZeroIntakeBidCount++;
+                                    report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                                    {
+                                        Code = "ZERO_INTAKE_BID",
+                                        Severity = "warn",
+                                        AutoFixable = true,
+                                        PortId = portId,
+                                        GoodId = good,
+                                        Message = $"Vendor bid for '{good}' at '{portId}' has non-positive intake ({(double.IsNaN(intake) || double.IsInfinity(intake) ? 0 : intake)}).",
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+
+                var localGoods = new List<string>(localMinAsk.Keys);
+                localGoods.Sort(StringComparer.Ordinal);
+                for (int gi = 0; gi < localGoods.Count; gi++)
+                {
+                    string good = localGoods[gi];
+                    double minAsk = localMinAsk[good];
+                    if (localMaxBid.TryGetValue(good, out double maxBid) && maxBid > minAsk)
+                    {
+                        report.IntraPortLoopCount++;
+                        report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                        {
+                            Code = "INTRA_PORT_ARBITRAGE_LOOP",
+                            Severity = "error",
+                            AutoFixable = true,
+                            PortId = portId,
+                            GoodId = good,
+                            Message = $"Same-port arbitrage loop at '{portId}' for '{good}': local ask {minAsk} cr < local bid {maxBid} cr.",
+                        });
+                    }
+                }
+            }
+
+            var rows = ComputeCorridorArbitrage(doc, goodsCatalog);
+            report.PricedCommodityCount = rows.Count;
+            int topProfit = -1;
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (row.MarginPct > report.MaxMarginPctObserved) report.MaxMarginPctObserved = row.MarginPct;
+                if (row.UnitMarginCr > 0.0 && !row.IsSamePortLoop)
+                {
+                    report.ProfitableCommodityCount++;
+                    int posProfit = Math.Max(0, row.FullHoldProfitCr);
+                    report.TotalPositiveHoldProfitCr += posProfit;
+                    if (posProfit > topProfit ||
+                        (posProfit == topProfit && report.TopGoodId != null && string.CompareOrdinal(row.GoodId, report.TopGoodId) < 0))
+                    {
+                        topProfit = posProfit;
+                        report.TopGoodId = row.GoodId;
+                    }
+                }
+                if (row.MarginPct > opts.maxMarginPct)
+                {
+                    report.RunawaySpreadCount++;
+                    report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                    {
+                        Code = "RUNAWAY_MARGIN_SPREAD",
+                        Severity = "warn",
+                        AutoFixable = true,
+                        PortId = row.SellPortId,
+                        GoodId = row.GoodId,
+                        Message = $"Runaway margin on '{row.GoodId}' ({row.BuyPortId} {row.AskPriceCr} cr -> {row.SellPortId} {row.BidPriceCr} cr, {row.MarginPct}% > {opts.maxMarginPct}% cap).",
+                    });
+                }
+                if (row.UnitMarginCr <= 0.0)
+                {
+                    report.InvertedSpreadCount++;
+                    report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                    {
+                        Code = "INVERTED_CORRIDOR_SPREAD",
+                        Severity = "warn",
+                        AutoFixable = false,
+                        PortId = row.SellPortId,
+                        GoodId = row.GoodId,
+                        Message = $"Non-profitable corridor spread on '{row.GoodId}' ({row.BuyPortId} {row.AskPriceCr} cr -> {row.SellPortId} {row.BidPriceCr} cr, {row.MarginPct}%).",
+                    });
+                }
+            }
+
+            if (report.CommercialPortCount >= 2 && report.ProfitableCommodityCount == 0)
+            {
+                report.Findings.Add(new StudioCorridorArbitrageStabilityFinding
+                {
+                    Code = "NO_PROFITABLE_TRADE_LANES",
+                    Severity = "error",
+                    AutoFixable = false,
+                    PortId = string.Empty,
+                    GoodId = string.Empty,
+                    Message = $"Corridor has {report.CommercialPortCount} commercial ports but zero profitable cross-port commodities.",
+                });
+            }
+
+            report.Findings.Sort((a, b) =>
+            {
+                int sa = a.Severity == "error" ? 0 : 1;
+                int sb = b.Severity == "error" ? 0 : 1;
+                if (sa != sb) return sa.CompareTo(sb);
+                int cc = string.CompareOrdinal(a.Code, b.Code);
+                if (cc != 0) return cc;
+                int pc = string.CompareOrdinal(a.PortId, b.PortId);
+                if (pc != 0) return pc;
+                return string.CompareOrdinal(a.GoodId, b.GoodId);
+            });
+
+            int penalty = 0;
+            for (int i = 0; i < report.Findings.Count; i++)
+            {
+                var f = report.Findings[i];
+                if (f.Severity == "error") report.ErrorCount++;
+                else report.WarnCount++;
+                if (f.AutoFixable) report.AutoFixableCount++;
+                if (f.Code == "INTRA_PORT_ARBITRAGE_LOOP") penalty += 22;
+                else if (f.Code == "NON_POSITIVE_PRICE") penalty += 18;
+                else if (f.Code == "NO_PROFITABLE_TRADE_LANES") penalty += 30;
+                else if (f.Code == "LOCKED_MINING_SITE") penalty += 15;
+                else if (f.Code == "RUNAWAY_MARGIN_SPREAD") penalty += 8;
+                else if (f.Code == "ZERO_INTAKE_BID") penalty += 6;
+                else if (f.Code == "DEPLETED_MINING_SITE") penalty += 7;
+                else if (f.Code == "INVERTED_CORRIDOR_SPREAD") penalty += 3;
+            }
+
+            report.Score = Math.Max(0, 100 - Math.Min(100, penalty));
+            report.Grade = GradeFromScore(report.Score);
+            report.Ready = report.ErrorCount == 0;
+            report.TopProfitSharePct = report.TotalPositiveHoldProfitCr > 0 && topProfit > 0
+                ? Math.Round((topProfit / (double)report.TotalPositiveHoldProfitCr) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+            report.Summary = $"Grade {report.Grade} ({report.Score}%): {report.ProfitableCommodityCount}/{report.PricedCommodityCount} profitable goods, {report.IntraPortLoopCount} same-port loops, {report.RunawaySpreadCount} runaway spreads ({report.ErrorCount} errors, {report.WarnCount} warnings)";
+            return report;
+        }
+
+        public static StudioCorridorArbitrageStabilizeResult StabilizeArbitrage(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null,
+            StudioCorridorArbitrageStabilityOptions options = null)
+        {
+            var opts = ResolveStabilityOptions(options);
+            var beforeReport = AuditArbitrageStability(doc, goodsCatalog, options);
+            var res = new StudioCorridorArbitrageStabilizeResult
+            {
+                Doc = doc,
+                BeforeReport = beforeReport,
+            };
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject)
+            {
+                res.AfterReport = beforeReport;
+                return res;
+            }
+
+            var clone = doc.Clone();
+            var portIds = new List<string>();
+            foreach (var kv in clone["entries"].AsObject())
+            {
+                if (kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "port")
+                    portIds.Add(kv.Key);
+            }
+            portIds.Sort(StringComparer.Ordinal);
+
+            // Pass 1 & Pass 2: Repair non-positive prices and zero-intake bids
+            for (int pi = 0; pi < portIds.Count; pi++)
+            {
+                string portId = portIds[pi];
+                var def = clone["entries"][portId]["def"];
+                if (!def.IsObject) continue;
+                var vendors = def["vendors"].AsArray();
+                if (vendors == null) continue;
+                for (int vi = 0; vi < vendors.Count; vi++)
+                {
+                    var vend = vendors[vi];
+                    if (!vend.IsObject) continue;
+                    var asks = vend["asks"].AsArray();
+                    if (asks != null)
+                    {
+                        for (int ai = 0; ai < asks.Count; ai++)
+                        {
+                            string good = asks[ai].Str("good", string.Empty).Trim();
+                            if (string.IsNullOrEmpty(good)) continue;
+                            double price = asks[ai].Double("price_major", 0.0);
+                            if (double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0)
+                            {
+                                asks[ai]["price_major"] = JsonNode.FromLong(10);
+                                res.AdjustedPrices++;
+                                res.Actions.Add($"Raised non-positive ask for '{good}' at '{portId}' to 10 cr.");
+                            }
+                        }
+                    }
+                    var bids = vend["bids"].AsArray();
+                    if (bids != null)
+                    {
+                        for (int bi = 0; bi < bids.Count; bi++)
+                        {
+                            string good = bids[bi].Str("good", string.Empty).Trim();
+                            if (string.IsNullOrEmpty(good)) continue;
+                            double price = bids[bi].Double("price_major", 0.0);
+                            if (double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0)
+                            {
+                                bids[bi]["price_major"] = JsonNode.FromLong(9);
+                                res.AdjustedPrices++;
+                                res.Actions.Add($"Raised non-positive bid for '{good}' at '{portId}' to 9 cr.");
+                            }
+                            double intake = bids[bi].Double("intake", 0.0);
+                            if (double.IsNaN(intake) || double.IsInfinity(intake) || intake <= 0.0)
+                            {
+                                bids[bi]["intake"] = JsonNode.FromLong(opts.defaultBidIntake);
+                                res.SeededIntakes++;
+                                res.Actions.Add($"Seeded bid intake for '{good}' at '{portId}' to {opts.defaultBidIntake}.");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 3: Close intra-port arbitrage loops
+            for (int pi = 0; pi < portIds.Count; pi++)
+            {
+                string portId = portIds[pi];
+                var def = clone["entries"][portId]["def"];
+                if (!def.IsObject) continue;
+                var vendors = def["vendors"].AsArray();
+                if (vendors == null) continue;
+
+                var localMinAsk = new Dictionary<string, double>(StringComparer.Ordinal);
+                for (int vi = 0; vi < vendors.Count; vi++)
+                {
+                    var asks = vendors[vi]["asks"].AsArray();
+                    if (asks == null) continue;
+                    for (int ai = 0; ai < asks.Count; ai++)
+                    {
+                        string good = asks[ai].Str("good", string.Empty).Trim();
+                        double price = asks[ai].Double("price_major", 0.0);
+                        if (string.IsNullOrEmpty(good) || double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0) continue;
+                        if (!localMinAsk.TryGetValue(good, out double prev) || price < prev) localMinAsk[good] = price;
+                    }
+                }
+
+                var sortedGoods = new List<string>(localMinAsk.Keys);
+                sortedGoods.Sort(StringComparer.Ordinal);
+                for (int gi = 0; gi < sortedGoods.Count; gi++)
+                {
+                    string good = sortedGoods[gi];
+                    double minAsk = localMinAsk[good];
+                    bool hasLoop = false;
+                    for (int vi = 0; vi < vendors.Count && !hasLoop; vi++)
+                    {
+                        var bids = vendors[vi]["bids"].AsArray();
+                        if (bids == null) continue;
+                        for (int bi = 0; bi < bids.Count; bi++)
+                        {
+                            if (bids[bi].Str("good", string.Empty).Trim() == good && bids[bi].Double("price_major", 0.0) > minAsk)
+                            {
+                                hasLoop = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!hasLoop) continue;
+
+                    int safeBid;
+                    if (minAsk <= 1.0)
+                    {
+                        for (int vi = 0; vi < vendors.Count; vi++)
+                        {
+                            var asks = vendors[vi]["asks"].AsArray();
+                            if (asks == null) continue;
+                            for (int ai = 0; ai < asks.Count; ai++)
+                            {
+                                if (asks[ai].Str("good", string.Empty).Trim() == good && asks[ai].Double("price_major", 0.0) <= 1.0)
+                                {
+                                    asks[ai]["price_major"] = JsonNode.FromLong(2);
+                                    res.AdjustedPrices++;
+                                }
+                            }
+                        }
+                        minAsk = 2.0;
+                        safeBid = 1;
+                    }
+                    else
+                    {
+                        safeBid = Math.Max(1, (int)Math.Floor((minAsk * (100 - opts.minSpreadReservePct) + 1e-9) / 100.0));
+                        if (safeBid >= minAsk) safeBid = Math.Max(1, (int)Math.Floor(minAsk) - 1);
+                    }
+
+                    for (int vi = 0; vi < vendors.Count; vi++)
+                    {
+                        var bids = vendors[vi]["bids"].AsArray();
+                        if (bids == null) continue;
+                        for (int bi = 0; bi < bids.Count; bi++)
+                        {
+                            if (bids[bi].Str("good", string.Empty).Trim() == good && bids[bi].Double("price_major", 0.0) > safeBid)
+                            {
+                                bids[bi]["price_major"] = JsonNode.FromLong(safeBid);
+                                res.AdjustedPrices++;
+                                res.Actions.Add($"Closed intra-port loop on '{good}' at '{portId}': capped local bid to {safeBid} cr (ask {minAsk} cr).");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 4: Clamp runaway cross-port spreads
+            var globalMinAsk = new Dictionary<string, double>(StringComparer.Ordinal);
+            for (int pi = 0; pi < portIds.Count; pi++)
+            {
+                var def = clone["entries"][portIds[pi]]["def"];
+                if (!def.IsObject) continue;
+                var vendors = def["vendors"].AsArray();
+                if (vendors == null) continue;
+                for (int vi = 0; vi < vendors.Count; vi++)
+                {
+                    var asks = vendors[vi]["asks"].AsArray();
+                    if (asks == null) continue;
+                    for (int ai = 0; ai < asks.Count; ai++)
+                    {
+                        string good = asks[ai].Str("good", string.Empty).Trim();
+                        double price = asks[ai].Double("price_major", 0.0);
+                        if (string.IsNullOrEmpty(good) || double.IsNaN(price) || double.IsInfinity(price) || price <= 0.0) continue;
+                        if (!globalMinAsk.TryGetValue(good, out double prev) || price < prev) globalMinAsk[good] = price;
+                    }
+                }
+            }
+
+            var allAskGoods = new List<string>(globalMinAsk.Keys);
+            allAskGoods.Sort(StringComparer.Ordinal);
+            for (int gi = 0; gi < allAskGoods.Count; gi++)
+            {
+                string good = allAskGoods[gi];
+                double minAsk = globalMinAsk[good];
+                int capBid = Math.Max(1, (int)Math.Floor((minAsk * (100 + opts.maxMarginPct) + 1e-9) / 100.0));
+                for (int pi = 0; pi < portIds.Count; pi++)
+                {
+                    string portId = portIds[pi];
+                    var def = clone["entries"][portId]["def"];
+                    if (!def.IsObject) continue;
+                    var vendors = def["vendors"].AsArray();
+                    if (vendors == null) continue;
+                    for (int vi = 0; vi < vendors.Count; vi++)
+                    {
+                        var bids = vendors[vi]["bids"].AsArray();
+                        if (bids == null) continue;
+                        for (int bi = 0; bi < bids.Count; bi++)
+                        {
+                            if (bids[bi].Str("good", string.Empty).Trim() == good && bids[bi].Double("price_major", 0.0) > capBid)
+                            {
+                                bids[bi]["price_major"] = JsonNode.FromLong(capBid);
+                                res.AdjustedPrices++;
+                                res.Actions.Add($"Clamped runaway spread on '{good}' at '{portId}': capped bid to {capBid} cr ({opts.maxMarginPct}% ceiling over {minAsk} cr ask).");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 5: Reopen locked mining sites & rejuvenate over-depleted sites
+            string[] reopenLetters = { "A", "B", "C", "D" };
+            for (int pi = 0; pi < portIds.Count; pi++)
+            {
+                string portId = portIds[pi];
+                var def = clone["entries"][portId]["def"];
+                if (!def.IsObject || !def["site"].IsObject) continue;
+                var site = def["site"];
+                string defTenure = site["tenure"].IsObject ? site["tenure"].Str("default", "open") : "open";
+                if (string.IsNullOrEmpty(defTenure)) defTenure = "open";
+                var blocksObj = site["blocks"];
+
+                int openOrCommons = 0;
+                int sumWorked = 0;
+                for (int bi = 0; bi < BlockLetters.Length; bi++)
+                {
+                    var blk = blocksObj.IsObject ? blocksObj[BlockLetters[bi]] : null;
+                    string tenure = blk != null && blk.IsObject ? blk.Str("tenure", defTenure) : defTenure;
+                    if (string.IsNullOrEmpty(tenure)) tenure = defTenure;
+                    if (!string.Equals(tenure, "held", StringComparison.Ordinal)) openOrCommons++;
+                    int w = blk != null && blk.IsObject ? (int)Math.Round(blk.Double("worked_permille", 0.0), MidpointRounding.AwayFromZero) : 0;
+                    sumWorked += Math.Max(0, Math.Min(1000, w));
+                }
+                int avgWorked = (int)Math.Round(sumWorked / (double)BlockLetters.Length, MidpointRounding.AwayFromZero);
+
+                if (openOrCommons == 0)
+                {
+                    if (!site["blocks"].IsObject) site["blocks"] = JsonNode.NewObject();
+                    blocksObj = site["blocks"];
+                    for (int li = 0; li < reopenLetters.Length; li++)
+                    {
+                        string letter = reopenLetters[li];
+                        if (!blocksObj[letter].IsObject) blocksObj[letter] = JsonNode.NewObject();
+                        var blk = blocksObj[letter];
+                        blk["tenure"] = JsonNode.FromString("open");
+                        blk.RemoveKey("holder");
+                        res.RepairedMiningBlocks++;
+                    }
+                    res.Actions.Add($"Reopened claim blocks A-D at locked mining site '{portId}'.");
+                }
+
+                if (avgWorked >= opts.maxDepletionPermille)
+                {
+                    if (!site["blocks"].IsObject) site["blocks"] = JsonNode.NewObject();
+                    blocksObj = site["blocks"];
+                    int targetWorked = Math.Max(0, Math.Min(400, opts.maxDepletionPermille - 200));
+                    int touched = 0;
+                    for (int bi = 0; bi < BlockLetters.Length; bi++)
+                    {
+                        var blk = blocksObj[BlockLetters[bi]];
+                        if (!blk.IsObject) continue;
+                        double curW = blk.Double("worked_permille", 0.0);
+                        if (!double.IsNaN(curW) && !double.IsInfinity(curW) && curW > targetWorked)
+                        {
+                            blk["worked_permille"] = JsonNode.FromLong(targetWorked);
+                            res.RepairedMiningBlocks++;
+                            touched++;
+                        }
+                    }
+                    if (touched > 0)
+                        res.Actions.Add($"Rejuvenated {touched} depleted claim blocks at '{portId}' to {targetWorked} permille.");
+                }
+            }
+
+            res.FixesApplied = res.AdjustedPrices + res.SeededIntakes + res.RepairedMiningBlocks;
+            res.Changed = res.FixesApplied > 0;
+            res.Doc = res.Changed ? clone : doc;
+            res.AfterReport = AuditArbitrageStability(res.Doc, goodsCatalog, options);
+            return res;
+        }
     }
 }
