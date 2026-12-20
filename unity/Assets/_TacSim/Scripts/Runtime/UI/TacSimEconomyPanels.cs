@@ -514,6 +514,37 @@ namespace TacSim.UI
         public int ParsedMindListingCount => LatestMindMarket != null ? LatestMindMarket.Listings.Count : 0;
         public int ParsedMindHoldingCount => LatestMindMarket != null ? LatestMindMarket.Holdings.Count : 0;
         public bool HasPendingMindRenewalOffer => LatestMindMarket != null && LatestMindMarket.RenewalOffer != null;
+        // Wave OM: Sortie Planning, Presets, Consent Fences, Workpoints, Operations & Station Control
+        private GameObject _sortiePlanningPanel;
+        private InputField _sortieDraftRevInput;
+        private InputField _sortieWpXInput;
+        private InputField _sortieWpYInput;
+        private InputField _sortiePresetNameInput;
+        private int _sortieDutyIndex;
+        private static readonly string[] SortieDuties = new[] { "mining", "combat", "recovery" };
+        private Text _sortieDutyBtnLbl;
+        private InputField _sortieOpRefInput;
+        private int _sortieOpSlot = 1;
+        private Text _sortieOpSlotBtnLbl;
+        private Button _sortiePlansBtn;
+        private Button _sortieInvitesBtn;
+        private Button _sortieWorkpointBtn;
+        private Button _sortieActivateBtn;
+        private Button _sortieOpLaunchAllBtn;
+        private Button _sortieOpRecoverBtn;
+        private Button _sortieOpEndBtn;
+        private Button _sortieConsentAcceptBtn;
+        private Button _sortieConsentReadyBtn;
+        private Button _sortieConsentDeclineBtn;
+        private Button _sortieRosterDeactivateBtn;
+        private Button _stationDrivingReleaseBtn;
+        private Button _stationDrivingCancelBtn;
+        public ParsedSortiePlanningAndStationDesk LatestSortiePlanning { get; private set; } = new ParsedSortiePlanningAndStationDesk();
+        public string SortiePlanningSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsSortiePlanningOpen => _sortiePlanningPanel != null && _sortiePlanningPanel.activeSelf;
+        public bool HasSortieConsentFences => LatestSortiePlanning != null && !string.IsNullOrEmpty(LatestSortiePlanning.AcceptFenceCommand);
+        public int ParsedSortieDraftCount => LatestSortiePlanning != null ? LatestSortiePlanning.Drafts.Count : 0;
+        public int ParsedStationBilletCount => LatestSortiePlanning != null ? LatestSortiePlanning.Billets.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1326,6 +1357,73 @@ namespace TacSim.UI
             if (_mindMarketPanel == null) return;
             _mindMarketPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetSortiePlanningOpen(bool open)
+        {
+            if (_sortiePlanningPanel == null) return;
+            _sortiePlanningPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetSortiePlanningInputsForTests(
+            string draftRev = "",
+            string wpX = "",
+            string wpY = "",
+            string presetName = "",
+            int dutyIndex = 0,
+            string opRef = "",
+            int opSlot = 1)
+        {
+            if (_sortieDraftRevInput != null) _sortieDraftRevInput.text = draftRev ?? string.Empty;
+            if (_sortieWpXInput != null) _sortieWpXInput.text = wpX ?? string.Empty;
+            if (_sortieWpYInput != null) _sortieWpYInput.text = wpY ?? string.Empty;
+            if (_sortiePresetNameInput != null) _sortiePresetNameInput.text = presetName ?? string.Empty;
+            _sortieDutyIndex = Mathf.Clamp(dutyIndex, 0, SortieDuties.Length - 1);
+            if (_sortieDutyBtnLbl != null) _sortieDutyBtnLbl.text = SortieDuties[_sortieDutyIndex];
+            if (_sortieOpRefInput != null) _sortieOpRefInput.text = opRef ?? string.Empty;
+            _sortieOpSlot = Mathf.Clamp(opSlot, 1, 6);
+            if (_sortieOpSlotBtnLbl != null) _sortieOpSlotBtnLbl.text = $"S{_sortieOpSlot}";
+        }
+
+        public bool TriggerSortiePlanningActionForTests(string action)
+        {
+            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "plans" => _sortiePlansBtn,
+                "invitations" => _sortieInvitesBtn,
+                "workpoint" => _sortieWorkpointBtn,
+                "activate" => _sortieActivateBtn,
+                "launch_all" => _sortieOpLaunchAllBtn,
+                "recover_slot" => _sortieOpRecoverBtn,
+                "end_op" => _sortieOpEndBtn,
+                "consent_accept" => _sortieConsentAcceptBtn,
+                "consent_ready" => _sortieConsentReadyBtn,
+                "consent_decline" => _sortieConsentDeclineBtn,
+                "deactivate_roster" => _sortieRosterDeactivateBtn,
+                "release_driving" => _stationDrivingReleaseBtn,
+                "cancel_driving" => _stationDrivingCancelBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private string ResolveEffectiveSortieDraftRev()
+        {
+            if (_sortieDraftRevInput != null && !string.IsNullOrWhiteSpace(_sortieDraftRevInput.text))
+                return _sortieDraftRevInput.text.Trim();
+            return LatestSortiePlanning != null ? (LatestSortiePlanning.EditableDraftRev ?? string.Empty) : string.Empty;
+        }
+
+        private string ResolveEffectiveSortieOpRef()
+        {
+            if (_sortieOpRefInput != null && !string.IsNullOrWhiteSpace(_sortieOpRefInput.text))
+                return _sortieOpRefInput.text.Trim();
+            if (LatestSortiePlanning?.ActiveRoster != null)
+                return $"{LatestSortiePlanning.ActiveRoster.DraftId}:{LatestSortiePlanning.ActiveRoster.ActivationRev}";
+            return string.Empty;
         }
 
         public void SetMindMarketInputsForTests(
@@ -2609,6 +2707,24 @@ namespace TacSim.UI
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
             if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
             if (_mindMarketPanel != null) _mindMarketPanel.SetActive(false);
+            if (_sortiePlanningPanel != null) _sortiePlanningPanel.SetActive(false);
+            LatestSortiePlanning = new ParsedSortiePlanningAndStationDesk();
+            SortiePlanningSummarySnapshot = string.Empty;
+            _sortieDutyIndex = 0;
+            _sortieOpSlot = 1;
+            if (_sortieDutyBtnLbl != null) _sortieDutyBtnLbl.text = "mining";
+            if (_sortieOpSlotBtnLbl != null) _sortieOpSlotBtnLbl.text = "S1";
+            if (_sortieDraftRevInput != null) _sortieDraftRevInput.text = string.Empty;
+            if (_sortieWpXInput != null) _sortieWpXInput.text = string.Empty;
+            if (_sortieWpYInput != null) _sortieWpYInput.text = string.Empty;
+            if (_sortiePresetNameInput != null) _sortiePresetNameInput.text = string.Empty;
+            if (_sortieOpRefInput != null) _sortieOpRefInput.text = string.Empty;
+            _sortieConsentAcceptBtn = null;
+            _sortieConsentReadyBtn = null;
+            _sortieConsentDeclineBtn = null;
+            _sortieRosterDeactivateBtn = null;
+            _stationDrivingReleaseBtn = null;
+            _stationDrivingCancelBtn = null;
             LatestMindMarket = new ParsedMindMarketDesk();
             MindMarketSummarySnapshot = string.Empty;
             _mindTradeKindIndex = 0;
@@ -3206,6 +3322,12 @@ namespace TacSim.UI
             if (_mindMarketPanel != null && _mindMarketPanel.activeSelf)
             {
                 var rt = _mindMarketPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_sortiePlanningPanel != null && _sortiePlanningPanel.activeSelf)
+            {
+                var rt = _sortiePlanningPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4532,6 +4654,12 @@ namespace TacSim.UI
                 SetMindMarketOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindsListCommand());
             });
+            CreateButton(topRow, "Sorties/Stn", new Color(0.18f, 0.36f, 0.48f), () =>
+            {
+                bool open = !IsSortiePlanningOpen;
+                SetSortiePlanningOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatSortiePlansCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -5106,6 +5234,99 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
             _mindMarketPanel.SetActive(false);
+
+            // Wave OM: Sortie Planning, Consent Fences, Workpoints, Operations & Station Control
+            _sortiePlanningPanel = CreatePanel(IndustryTabBody.transform, "SortiePlanningAndStationPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
+            var spRow1 = CreateRow(_sortiePlanningPanel.transform, "SortiePlanRow", -32f, -4f);
+            _sortiePlansBtn = CreateButton(spRow1, "Plans", new Color(0.20f, 0.34f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSortiePlansCommand()));
+            _sortieInvitesBtn = CreateButton(spRow1, "Invites", new Color(0.22f, 0.36f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSortieInvitationsCommand()));
+            CreateButton(spRow1, "Billets", new Color(0.18f, 0.40f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatStationsListCommand()));
+            CreateButton(spRow1, "Driving", new Color(0.24f, 0.34f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatStationShowCommand()));
+            _sortieDraftRevInput = CreateMiniInput(spRow1, "Dft:Rev", string.Empty);
+            _sortieWpXInput = CreateMiniInput(spRow1, "X", string.Empty);
+            _sortieWpYInput = CreateMiniInput(spRow1, "Y", string.Empty);
+            _sortieWorkpointBtn = CreateButton(spRow1, "Set WP", new Color(0.18f, 0.42f, 0.40f), () =>
+            {
+                if (!int.TryParse(_sortieWpXInput != null ? _sortieWpXInput.text : string.Empty, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
+                    !int.TryParse(_sortieWpYInput != null ? _sortieWpYInput.text : string.Empty, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y))
+                    return;
+                string cmd = TacSimEconomyParsers.FormatSortieWorkpointCommand(ResolveEffectiveSortieDraftRev(), x, y, clear: false);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            var dutyBtn = CreateButton(spRow1, "mining", new Color(0.28f, 0.28f, 0.44f), () =>
+            {
+                _sortieDutyIndex = (_sortieDutyIndex + 1) % SortieDuties.Length;
+                if (_sortieDutyBtnLbl != null) _sortieDutyBtnLbl.text = SortieDuties[_sortieDutyIndex];
+            });
+            _sortieDutyBtnLbl = dutyBtn.GetComponentInChildren<Text>();
+            _sortieActivateBtn = CreateConfirmButton(
+                spRow1,
+                "sortie_activate",
+                "Activate",
+                "CONFIRM ACT",
+                new Color(0.16f, 0.48f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatSortieActivateCommand(ResolveEffectiveSortieDraftRev(), SortieDuties[_sortieDutyIndex]);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Draft:Rev (e.g. 1:2)" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatSortieActivateCommand(ResolveEffectiveSortieDraftRev(), SortieDuties[_sortieDutyIndex]);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var spRow2 = CreateRow(_sortiePlanningPanel.transform, "SortieOpRow", -66f, -36f);
+            _sortiePresetNameInput = CreateMiniInput(spRow2, "Preset", string.Empty);
+            CreateButton(spRow2, "Save Pst", new Color(0.22f, 0.36f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatSortieSavePresetCommand(ResolveEffectiveSortieDraftRev(), _sortiePresetNameInput != null ? _sortiePresetNameInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _sortieOpRefInput = CreateMiniInput(spRow2, "Op d:r", string.Empty);
+            var opSlotBtn = CreateButton(spRow2, "S1", new Color(0.26f, 0.30f, 0.46f), () =>
+            {
+                _sortieOpSlot = (_sortieOpSlot % 6) + 1;
+                if (_sortieOpSlotBtnLbl != null) _sortieOpSlotBtnLbl.text = $"S{_sortieOpSlot}";
+            });
+            _sortieOpSlotBtnLbl = opSlotBtn.GetComponentInChildren<Text>();
+            _sortieOpLaunchAllBtn = CreateConfirmButton(
+                spRow2,
+                "sortie_launch_all",
+                "Launch All",
+                "CONFIRM GO",
+                new Color(0.16f, 0.48f, 0.36f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "launch", 0, all: true)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "launch", 0, all: true);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _sortieOpRecoverBtn = CreateConfirmButton(
+                spRow2,
+                "sortie_recover_slot",
+                "Recover",
+                "CONFIRM REC",
+                new Color(0.18f, 0.42f, 0.48f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "recover", _sortieOpSlot)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatSortieSlotActionCommand(ResolveEffectiveSortieOpRef(), "recover", _sortieOpSlot);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _sortieOpEndBtn = CreateConfirmButton(
+                spRow2,
+                "sortie_end_op",
+                "End Op",
+                "CONFIRM END",
+                new Color(0.52f, 0.20f, 0.22f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatSortieOperationCommand(ResolveEffectiveSortieOpRef(), "end")),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatSortieOperationCommand(ResolveEffectiveSortieOpRef(), "end");
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _sortiePlanningPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -6868,6 +7089,7 @@ namespace TacSim.UI
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
             var corridorDesk = TacSimEconomyParsers.ParseCorridorAtlasAndClockLines(echoLines);
             var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
+            var sortiePlanDesk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -6886,6 +7108,14 @@ namespace TacSim.UI
             CorridorAtlasSummarySnapshot = string.Empty;
             LatestMindMarket = mindMktDesk;
             MindMarketSummarySnapshot = string.Empty;
+            LatestSortiePlanning = sortiePlanDesk;
+            SortiePlanningSummarySnapshot = string.Empty;
+            _sortieConsentAcceptBtn = null;
+            _sortieConsentReadyBtn = null;
+            _sortieConsentDeclineBtn = null;
+            _sortieRosterDeactivateBtn = null;
+            _stationDrivingReleaseBtn = null;
+            _stationDrivingCancelBtn = null;
             _mindDetailPayBtn = null;
             _mindDetailCompleteBtn = null;
             _mindDetailRefundBtn = null;
@@ -6934,7 +7164,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -8050,6 +8280,81 @@ namespace TacSim.UI
                             () => _emitCommand?.Invoke(accCmd));
                         SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                         _mindPrivateAcceptBtns[key] = accBtn;
+                    }
+                }
+            }
+
+            // Wave OM: Sortie Planning, Consent Fences, Active Roster & Station Lease Control cards
+            if (sortiePlanDesk.HasData)
+            {
+                var spParts = new List<string>();
+                if (sortiePlanDesk.Presets.Count > 0) spParts.Add($"Presets: {sortiePlanDesk.Presets.Count}");
+                if (sortiePlanDesk.Drafts.Count > 0) spParts.Add($"Drafts: {sortiePlanDesk.Drafts.Count}");
+                if (sortiePlanDesk.ActiveRoster != null) spParts.Add($"Roster: {sortiePlanDesk.ActiveRoster.Status}");
+                if (sortiePlanDesk.Billets.Count > 0) spParts.Add($"Billets: {sortiePlanDesk.Billets.Count}");
+                SortiePlanningSummarySnapshot = string.Join(" | ", spParts);
+
+                if (!string.IsNullOrEmpty(sortiePlanDesk.AcceptFenceCommand) || !string.IsNullOrEmpty(sortiePlanDesk.ReadyFenceCommand))
+                {
+                    var fc = CreateCardRow(_industryOrderCardsRoot, "SortieConsentFenceCard", new Color(0.14f, 0.26f, 0.22f, 0.96f), 40f);
+                    var fl = CreateText(fc.transform, "[SORTIE CONSENT] Assignment consent fence ready", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(fl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-280f, -2f));
+                    if (!string.IsNullOrEmpty(sortiePlanDesk.AcceptFenceCommand))
+                    {
+                        string acc = sortiePlanDesk.AcceptFenceCommand;
+                        _sortieConsentAcceptBtn = CreateButton(fc.transform, "ACCEPT", new Color(0.16f, 0.48f, 0.36f), () => _emitCommand?.Invoke(acc));
+                        SetRect(_sortieConsentAcceptBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-274f, 4f), new Vector2(-190f, -4f));
+                    }
+                    if (!string.IsNullOrEmpty(sortiePlanDesk.ReadyFenceCommand))
+                    {
+                        string rdy = sortiePlanDesk.ReadyFenceCommand;
+                        _sortieConsentReadyBtn = CreateButton(fc.transform, "READY", new Color(0.18f, 0.44f, 0.50f), () => _emitCommand?.Invoke(rdy));
+                        SetRect(_sortieConsentReadyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-100f, -4f));
+                    }
+                    if (!string.IsNullOrEmpty(sortiePlanDesk.DeclineFenceCommand))
+                    {
+                        string dec = sortiePlanDesk.DeclineFenceCommand;
+                        _sortieConsentDeclineBtn = CreateConfirmButton(fc.transform, "sortie_fence_decline", "DECLINE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
+                            () => NotifyIndustryConfirm(dec),
+                            () => _emitCommand?.Invoke(dec));
+                        SetRect(_sortieConsentDeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                if (sortiePlanDesk.ActiveRoster != null)
+                {
+                    var ar = sortiePlanDesk.ActiveRoster;
+                    var rc = CreateCardRow(_industryOrderCardsRoot, $"SortieRosterCard_{ar.DraftId}_{ar.ActivationRev}", new Color(0.10f, 0.20f, 0.32f, 0.95f), 38f);
+                    var rl = CreateText(rc.transform, $"[ROSTER {ar.Status.ToUpperInvariant()}] Draft #{ar.DraftId}:{ar.ActivationRev} · {ar.Duty} · {ar.Slots.Count} slot(s)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-124f, -2f));
+                    if (!string.IsNullOrEmpty(ar.DeactivateCommand))
+                    {
+                        string deact = ar.DeactivateCommand;
+                        _sortieRosterDeactivateBtn = CreateConfirmButton(rc.transform, $"sortie_deact_{ar.DraftId}", "DEACTIVATE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                            () => NotifyIndustryConfirm(deact),
+                            () => _emitCommand?.Invoke(deact));
+                        SetRect(_sortieRosterDeactivateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(sortiePlanDesk.DrivingStatusText))
+                {
+                    var sc = CreateCardRow(_industryOrderCardsRoot, "StationDrivingCard", new Color(0.10f, 0.24f, 0.30f, 0.95f), 38f);
+                    var sl = CreateText(sc.transform, $"[STATION] {sortiePlanDesk.DrivingStatusText}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
+                    if (!string.IsNullOrEmpty(sortiePlanDesk.DrivingUnitId) && !string.IsNullOrEmpty(sortiePlanDesk.DrivingStation))
+                    {
+                        string relCmd = TacSimEconomyParsers.FormatStationReleaseCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
+                        string canCmd = TacSimEconomyParsers.FormatStationCancelCommand(sortiePlanDesk.DrivingUnitId, sortiePlanDesk.DrivingStation);
+                        _stationDrivingReleaseBtn = CreateConfirmButton(sc.transform, "station_rel_driving", "RELEASE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                            () => NotifyIndustryConfirm(relCmd),
+                            () => { if (!string.IsNullOrEmpty(relCmd)) _emitCommand?.Invoke(relCmd); });
+                        SetRect(_stationDrivingReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-106f, -4f));
+                        _stationDrivingCancelBtn = CreateButton(sc.transform, "CANCEL", new Color(0.24f, 0.34f, 0.48f), () =>
+                        {
+                            if (!string.IsNullOrEmpty(canCmd)) _emitCommand?.Invoke(canCmd);
+                        });
+                        SetRect(_stationDrivingCancelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
                     }
                 }
             }

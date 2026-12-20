@@ -51,6 +51,7 @@ import {
   foldAutonomyAndCaptivesLines,
   foldCorridorAtlasAndClockLines,
   foldMindMarketLines,
+  foldSortiePlanningAndStationLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -233,6 +234,7 @@ export type PendingSysParserFamily =
   | "autonomyAndCaptives"
   | "corridorAtlas"
   | "mindMarket"
+  | "sortiePlanning"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -314,7 +316,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+sortie/crew") out.push("jobBoard", "sortieBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
   else if (head === "+sortie/contract" || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
-  else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster");
+  else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster", "sortiePlanning");
   else if (
     head === "+haul" ||
     head.startsWith("+haul/") ||
@@ -393,6 +395,10 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@station/cancel"
   ) {
     out.push("autonomyAndCaptives");
+    if (head.startsWith("@station/")) out.push("sortiePlanning");
+  }
+  else if (head === "@station/show") {
+    out.push("sortiePlanning");
   }
   else if (
     head === "@corridor" ||
@@ -438,7 +444,10 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   // Review B-161: Include `+note/*` (e.g. `+note/del`).
   else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+hull/box" || head === "+notes" || head === "+note" || head.startsWith("+note/")) out.push("squadAndLog");
   // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/") || head === "+relay" || head.startsWith("+relay/")) out.push("quartersAndRelay");
+  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/") || head === "+relay" || head.startsWith("+relay/")) {
+    out.push("quartersAndRelay");
+    if (head === "+stations") out.push("sortiePlanning");
+  }
   else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "accountStanding");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+orders/*` (`+orders/ack`), `+crewcall`/`+crewcall/*`.
@@ -536,6 +545,8 @@ export class TacsimPortStore {
   corridorAtlasLines = $state<string[]>([]);
   /** Wave OL: Latest `+minds/*` & `@mind/publish|attest|fork` lines. */
   mindMarketLines = $state<string[]>([]);
+  /** Wave OM: Latest `+sortie/*` planning/consent/operations & `+stations`/`@station/*` lines. */
+  sortiePlanningLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -835,6 +846,7 @@ export class TacsimPortStore {
     this.autonomyAndCaptivesLines = [];
     this.corridorAtlasLines = [];
     this.mindMarketLines = [];
+    this.sortiePlanningLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1374,6 +1386,14 @@ export class TacsimPortStore {
       if (mm !== null) {
         this.mindMarketLines = mm;
         markConsumed(pMindMkt);
+      }
+    }
+    const pSortiePlan = this.#pendingQueryEntry("sortiePlanning", now);
+    if (pSortiePlan) {
+      const sp = foldSortiePlanningAndStationLines(this.sortiePlanningLines, line);
+      if (sp !== null) {
+        this.sortiePlanningLines = sp;
+        markConsumed(pSortiePlan);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

@@ -190,6 +190,25 @@
     formatMindsResellOfferCommand,
     parseMindMarketLines,
     type MindPublishForm,
+    formatSortieActivateCommand,
+    formatSortieActiveCommand,
+    formatSortieDeactivateCommand,
+    formatSortieDiscardDraftCommand,
+    formatSortieHistoryCommand,
+    formatSortieInvitationsCommand,
+    formatSortieOperationCommand,
+    formatSortiePlanInspectCommand,
+    formatSortiePlansCommand,
+    formatSortiePreflightCommand,
+    formatSortieSavePresetCommand,
+    formatSortieSlotActionCommand,
+    formatSortieWorkpointCommand,
+    formatStationCancelCommand,
+    formatStationReleaseCommand,
+    formatStationShowCommand,
+    formatStationsListCommand,
+    parseSortiePlanningAndStationLines,
+    type SortieDutyWord,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -418,6 +437,16 @@
   let mindPubTransferable = $state<boolean>(true);
   let mindForkDraftName = $state<string>("");
   let armedMindMarketKey = $state<string | null>(null);
+  // Wave OM: Sortie Planning, Consent Fences, Workpoints, Operations & Station Control
+  let sortiePlanningOpen = $state<boolean>(false);
+  let sortieDraftRevDraft = $state<string>("");
+  let sortieDutyDraft = $state<SortieDutyWord>("mining");
+  let sortieWpXDraft = $state<string>("");
+  let sortieWpYDraft = $state<string>("");
+  let sortiePresetNameDraft = $state<string>("");
+  let sortieOpRefDraft = $state<string>("");
+  let sortieOpSlotDraft = $state<number>(1);
+  let armedSortiePlanKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1103,6 +1132,27 @@
       return;
     }
     armedMindMarketKey = null;
+    onCmd(cmd);
+  }
+  const parsedSortiePlanning = $derived(
+    parseSortiePlanningAndStationLines(app.tacsim.sortiePlanningLines ?? []),
+  );
+  const effectiveSortieDraftRev = $derived(
+    sortieDraftRevDraft.trim() || parsedSortiePlanning.editableDraftRev || "",
+  );
+  const effectiveSortieOpRef = $derived(
+    sortieOpRefDraft.trim() ||
+      (parsedSortiePlanning.activeRoster
+        ? `${parsedSortiePlanning.activeRoster.draftId}:${parsedSortiePlanning.activeRoster.activationRev}`
+        : ""),
+  );
+  function triggerArmedSortiePlanAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedSortiePlanKey !== key) {
+      armedSortiePlanKey = key;
+      return;
+    }
+    armedSortiePlanKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6526,6 +6576,16 @@
               >
                 Mind Market
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  sortiePlanningOpen = true;
+                  runQuery(formatSortiePlansCommand());
+                }}
+              >
+                Sortie Plans &amp; Stations
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -7541,6 +7601,384 @@
                     }}
                   >
                     Fork Open
+                  </button>
+                </div>
+              </section>
+            {/if}
+
+            {#if sortiePlanningOpen || parsedSortiePlanning.hasData}
+              <section class="card-section bay-panel" aria-label="sortie planning consent fences workpoints operations and station control">
+                <div class="card-section-head">
+                  <h3>Sortie Plans, Consent Fences, Operations &amp; Station Control (+sortie · +stations · @station)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortiePlansCommand())}>
+                      Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortieInvitationsCommand())}>
+                      Invitations
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatSortieHistoryCommand())}>
+                      History
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationsListCommand())}>
+                      My Billets
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationShowCommand())}>
+                      Driving Station
+                    </button>
+                  </div>
+                </div>
+
+                {#if parsedSortiePlanning.latestNotice}
+                  <div class="bay-alert muted">{parsedSortiePlanning.latestNotice}</div>
+                {/if}
+
+                {#if parsedSortiePlanning.drivingStatusText}
+                  <div class="bay-alert" aria-label="active driving station lease">
+                    <strong>Station Control:</strong> {parsedSortiePlanning.drivingStatusText}
+                    {#if parsedSortiePlanning.drivingUnitId && parsedSortiePlanning.drivingStation}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() =>
+                          triggerArmedSortiePlanAction(
+                            `st_rel:${parsedSortiePlanning.drivingUnitId}:${parsedSortiePlanning.drivingStation}`,
+                            formatStationReleaseCommand(
+                              parsedSortiePlanning.drivingUnitId!,
+                              parsedSortiePlanning.drivingStation!,
+                            ),
+                          )}
+                      >
+                        {armedSortiePlanKey === `st_rel:${parsedSortiePlanning.drivingUnitId}:${parsedSortiePlanning.drivingStation}`
+                          ? "Confirm Release Lease"
+                          : "Release Lease"}
+                      </button>
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          const c = formatStationCancelCommand(
+                            parsedSortiePlanning.drivingUnitId!,
+                            parsedSortiePlanning.drivingStation!,
+                          );
+                          if (c) onCmd(c);
+                        }}
+                      >
+                        Cancel Handoff
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedSortiePlanning.billets.length > 0}
+                  <div class="treasury-sublist" aria-label="station billets">
+                    {#each parsedSortiePlanning.billets as b (`${b.unitLabel}:${b.station}`)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{b.unitLabel}</strong> · <code>{b.station}</code> ({b.role})
+                          {#if b.focused} · <strong>[FOCUSED]</strong>{/if}
+                        </span>
+                        {#if b.focusCommand}
+                          <button type="button" class="ghost sm" onclick={() => onCmd(b.focusCommand!)}>
+                            Focus
+                          </button>
+                        {/if}
+                        {#if b.releaseCommand}
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() =>
+                              triggerArmedSortiePlanAction(`bil_rel:${b.unitId}:${b.station}`, b.releaseCommand)}
+                          >
+                            {armedSortiePlanKey === `bil_rel:${b.unitId}:${b.station}` ? "Confirm Release" : "Release"}
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedSortiePlanning.billetsEmpty}
+                  <div class="muted">You hold no billets.</div>
+                {/if}
+
+                {#if parsedSortiePlanning.presets.length > 0}
+                  <div class="treasury-sublist" aria-label="saved sortie presets">
+                    {#each parsedSortiePlanning.presets as p (p.id)}
+                      <div class="act-row">
+                        <span><strong>Preset #{p.id}:</strong> {p.name} (rev {p.revision})</span>
+                        <button type="button" class="buybtn sm" onclick={() => onCmd(p.loadCommand)}>Load</button>
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() => triggerArmedSortiePlanAction(`drop_preset:${p.id}`, p.dropCommand)}
+                        >
+                          {armedSortiePlanKey === `drop_preset:${p.id}` ? "Confirm Drop" : "Drop"}
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedSortiePlanning.drafts.length > 0}
+                  <div class="treasury-sublist" aria-label="sortie plan drafts and invitations">
+                    {#each parsedSortiePlanning.drafts as d (`${d.organizerId}:${d.id}`)}
+                      <div class="act-row">
+                        <span><strong>Draft #{d.id}</strong> (rev {d.revision}, org #{d.organizerId})</span>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => {
+                            sortieDraftRevDraft = `${d.id}:${d.revision}`;
+                            runQuery(d.planCommand);
+                          }}
+                        >
+                          Inspect Plan
+                        </button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(d.activeCommand)}>
+                          Active Roster
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedSortiePlanning.consentFences.acceptCommand || parsedSortiePlanning.consentFences.readyCommand}
+                  <div class="bay-alert" aria-label="signed sortie consent actions">
+                    <strong>Assignment Consent:</strong>
+                    {#if parsedSortiePlanning.consentFences.acceptCommand}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd(parsedSortiePlanning.consentFences.acceptCommand!)}
+                      >
+                        Accept Assignment
+                      </button>
+                    {/if}
+                    {#if parsedSortiePlanning.consentFences.readyCommand}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd(parsedSortiePlanning.consentFences.readyCommand!)}
+                      >
+                        Mark Ready
+                      </button>
+                    {/if}
+                    {#if parsedSortiePlanning.consentFences.declineCommand}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() =>
+                          triggerArmedSortiePlanAction(
+                            "decline_fence",
+                            parsedSortiePlanning.consentFences.declineCommand,
+                          )}
+                      >
+                        {armedSortiePlanKey === "decline_fence" ? "Confirm Decline" : "Decline"}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedSortiePlanning.workPointText}
+                  <div class="muted"><strong>Work Point:</strong> {parsedSortiePlanning.workPointText}</div>
+                {/if}
+
+                <div class="act-row" aria-label="draft workpoint preset and activation controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Draft:Rev (e.g. 1:2)"
+                    bind:value={sortieDraftRevDraft}
+                  />
+                  <input type="number" min="0" max="511" class="mini-input" placeholder="X" bind:value={sortieWpXDraft} />
+                  <input type="number" min="0" max="511" class="mini-input" placeholder="Y" bind:value={sortieWpYDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatSortieWorkpointCommand(effectiveSortieDraftRev, sortieWpXDraft, sortieWpYDraft, false)}
+                    onclick={() => {
+                      const c = formatSortieWorkpointCommand(effectiveSortieDraftRev, sortieWpXDraft, sortieWpYDraft, false);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Set Work Point
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatSortieWorkpointCommand(effectiveSortieDraftRev, null, null, true)}
+                    onclick={() => {
+                      const c = formatSortieWorkpointCommand(effectiveSortieDraftRev, null, null, true);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Clear WP
+                  </button>
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Preset name"
+                    bind:value={sortiePresetNameDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatSortieSavePresetCommand(effectiveSortieDraftRev, sortiePresetNameDraft)}
+                    onclick={() => {
+                      const c = formatSortieSavePresetCommand(effectiveSortieDraftRev, sortiePresetNameDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Save Preset
+                  </button>
+                  <select class="mini-input" aria-label="sortie activation duty" bind:value={sortieDutyDraft}>
+                    <option value="mining">mining</option>
+                    <option value="combat">combat</option>
+                    <option value="recovery">recovery</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft)}
+                    onclick={() =>
+                      triggerArmedSortiePlanAction(
+                        `activate:${effectiveSortieDraftRev}:${sortieDutyDraft}`,
+                        formatSortieActivateCommand(effectiveSortieDraftRev, sortieDutyDraft),
+                      )}
+                  >
+                    {armedSortiePlanKey === `activate:${effectiveSortieDraftRev}:${sortieDutyDraft}`
+                      ? "Confirm Activate"
+                      : "Activate"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatSortieDiscardDraftCommand(effectiveSortieDraftRev)}
+                    onclick={() =>
+                      triggerArmedSortiePlanAction(
+                        `discard:${effectiveSortieDraftRev}`,
+                        formatSortieDiscardDraftCommand(effectiveSortieDraftRev),
+                      )}
+                  >
+                    {armedSortiePlanKey === `discard:${effectiveSortieDraftRev}` ? "Confirm Discard" : "Discard Draft"}
+                  </button>
+                </div>
+
+                {#if parsedSortiePlanning.activeRoster}
+                  <div class="bay-alert" aria-label="active detachment roster">
+                    <div>
+                      <strong>{parsedSortiePlanning.activeRoster.status} Detachment:</strong> Draft #{parsedSortiePlanning.activeRoster.draftId} · Act rev {parsedSortiePlanning.activeRoster.activationRev} · Duty {parsedSortiePlanning.activeRoster.duty}
+                    </div>
+                    {#each parsedSortiePlanning.activeRoster.slots as sl (sl.slot)}
+                      <div class="act-row">
+                        <span>Slot {sl.slot}: Unit #{sl.unitId} ({sl.controllerLabel})</span>
+                        {#if sl.seatCommand}
+                          <button type="button" class="ghost sm" onclick={() => onCmd(sl.seatCommand!)}>
+                            Seat NPC
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                    <div class="act-row">
+                      {#if parsedSortiePlanning.activeRoster.preflightCommand}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => runQuery(parsedSortiePlanning.activeRoster!.preflightCommand!)}
+                        >
+                          Preflight
+                        </button>
+                      {/if}
+                      {#if parsedSortiePlanning.activeRoster.deactivateCommand}
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() =>
+                            triggerArmedSortiePlanAction(
+                              "deactivate_roster",
+                              parsedSortiePlanning.activeRoster!.deactivateCommand,
+                            )}
+                        >
+                          {armedSortiePlanKey === "deactivate_roster" ? "Confirm Deactivate" : "Deactivate"}
+                        </button>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="live sortie operation launch recovery and end controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Op draft:actRev"
+                    bind:value={sortieOpRefDraft}
+                  />
+                  <select class="mini-input" aria-label="operation slot" bind:value={sortieOpSlotDraft}>
+                    <option value={1}>Slot 1</option>
+                    <option value={2}>Slot 2</option>
+                    <option value={3}>Slot 3</option>
+                    <option value={4}>Slot 4</option>
+                    <option value={5}>Slot 5</option>
+                    <option value={6}>Slot 6</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "operation")}
+                    onclick={() => {
+                      const c = formatSortieOperationCommand(effectiveSortieOpRef, "operation");
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Op Status
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "command-grants")}
+                    onclick={() => {
+                      const c = formatSortieOperationCommand(effectiveSortieOpRef, "command-grants");
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Cmd Grants
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all")}
+                    onclick={() =>
+                      triggerArmedSortiePlanAction(
+                        `op_launch:${effectiveSortieOpRef}`,
+                        formatSortieSlotActionCommand(effectiveSortieOpRef, "launch", "all"),
+                      )}
+                  >
+                    {armedSortiePlanKey === `op_launch:${effectiveSortieOpRef}` ? "Confirm Launch All" : "Launch All"}
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft)}
+                    onclick={() =>
+                      triggerArmedSortiePlanAction(
+                        `op_rec:${effectiveSortieOpRef}:${sortieOpSlotDraft}`,
+                        formatSortieSlotActionCommand(effectiveSortieOpRef, "recover", sortieOpSlotDraft),
+                      )}
+                  >
+                    {armedSortiePlanKey === `op_rec:${effectiveSortieOpRef}:${sortieOpSlotDraft}`
+                      ? `Confirm Recover Slot ${sortieOpSlotDraft}`
+                      : `Recover Slot ${sortieOpSlotDraft}`}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatSortieOperationCommand(effectiveSortieOpRef, "end")}
+                    onclick={() =>
+                      triggerArmedSortiePlanAction(
+                        `op_end:${effectiveSortieOpRef}`,
+                        formatSortieOperationCommand(effectiveSortieOpRef, "end"),
+                      )}
+                  >
+                    {armedSortiePlanKey === `op_end:${effectiveSortieOpRef}` ? "Confirm End Op" : "End Op"}
                   </button>
                 </div>
               </section>

@@ -372,6 +372,15 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+minds",
   "+minds/next",
   "+minds/holdings",
+  "+sortie/plans",
+  "+sortie/invitations",
+  "+sortie/plan",
+  "+sortie/active",
+  "+sortie/preflight",
+  "+sortie/operation",
+  "+sortie/history",
+  "+sortie/command-grants",
+  "@station/show",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([

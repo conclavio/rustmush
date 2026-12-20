@@ -11178,3 +11178,493 @@ export function parseMindMarketLines(lines: readonly string[]): ParsedMindMarket
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OM: Sortie Planning, Presets, Consent Fences, Workpoints, Operations
+// & Station Billet/Lease Control (`+sortie/plans|invitations|plan|load|save|
+// drop-preset|discard|workpoint|accept|ready|decline|activate|deactivate|
+// active|preflight|seat|launch|recover|cancel-launch|operation|history|end|
+// command-grants`, `+stations`, `@station/show|release|cancel`).
+// ---------------------------------------------------------------------------
+
+export type SortieDutyWord = "mining" | "combat" | "recovery";
+
+const SORTIE_DRAFT_REF_RE = /^#?(\d+)(?::(\d+))?$/;
+const SORTIE_REV_REF_RE = /^(\d+):(\d+)$/;
+const SORTIE_OP_REF_RE = /^(?:#?(\d+):)?(\d+):(\d+)$/;
+const SORTIE_PRESET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_ .-]{0,47}$/;
+
+export function formatSortiePlansCommand(): string {
+  return "+sortie/plans";
+}
+
+export function formatSortieInvitationsCommand(): string {
+  return "+sortie/invitations";
+}
+
+export function formatSortieHistoryCommand(): string {
+  return "+sortie/history";
+}
+
+export function formatSortiePlanInspectCommand(draftRef: string): string | null {
+  const m = (draftRef ?? "").trim().match(SORTIE_DRAFT_REF_RE);
+  if (!m) return null;
+  return m[2] ? `+sortie/plan ${m[1]}:${m[2]}` : `+sortie/plan ${m[1]}`;
+}
+
+export function formatSortieActiveCommand(draftRef: string): string | null {
+  const m = (draftRef ?? "").trim().match(SORTIE_DRAFT_REF_RE);
+  if (!m) return null;
+  return m[2] ? `+sortie/active ${m[1]}:${m[2]}` : `+sortie/active ${m[1]}`;
+}
+
+export function formatSortieWorkpointCommand(
+  draftRevRef: string,
+  xCoord: number | string | null,
+  yCoord: number | string | null,
+  clear = false,
+): string | null {
+  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  if (!m) return null;
+  if (clear) return `+sortie/workpoint ${m[1]}:${m[2]}=none`;
+  const x = Number.parseInt(String(xCoord ?? "").trim(), 10);
+  const y = Number.parseInt(String(yCoord ?? "").trim(), 10);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 511 || y < 0 || y > 511) {
+    return null;
+  }
+  return `+sortie/workpoint ${m[1]}:${m[2]}=${x},${y}`;
+}
+
+export function formatSortieSavePresetCommand(draftRevRef: string, presetName: string): string | null {
+  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  const name = (presetName ?? "").trim();
+  if (!m || !name || name.includes("=") || !SORTIE_PRESET_NAME_RE.test(name)) return null;
+  return `+sortie/save ${m[1]}:${m[2]}=${name}`;
+}
+
+export function formatSortieDiscardDraftCommand(draftRevRef: string): string | null {
+  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  return m ? `+sortie/discard ${m[1]}:${m[2]}` : null;
+}
+
+export function formatSortieActivateCommand(
+  draftRevRef: string,
+  duty: SortieDutyWord,
+): string | null {
+  const m = (draftRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  if (!m || (duty !== "mining" && duty !== "combat" && duty !== "recovery")) return null;
+  return `+sortie/activate ${m[1]}:${m[2]}=${duty}`;
+}
+
+export function formatSortieDeactivateCommand(draftActRevRef: string): string | null {
+  const m = (draftActRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  return m ? `+sortie/deactivate ${m[1]}:${m[2]}` : null;
+}
+
+export function formatSortiePreflightCommand(draftActRevRef: string): string | null {
+  const m = (draftActRevRef ?? "").trim().match(SORTIE_REV_REF_RE);
+  return m ? `+sortie/preflight ${m[1]}:${m[2]}` : null;
+}
+
+export function formatSortieOperationCommand(
+  opRef: string,
+  action: "operation" | "command-grants" | "end" | "refresh" = "operation",
+): string | null {
+  const m = (opRef ?? "").trim().match(SORTIE_OP_REF_RE);
+  if (!m) return null;
+  const clean = m[1] ? `${m[1]}:${m[2]}:${m[3]}` : `${m[2]}:${m[3]}`;
+  return `+sortie/${action} ${clean}`;
+}
+
+export function formatSortieSlotActionCommand(
+  opRef: string,
+  action: "launch" | "recover" | "cancel-launch" | "seat",
+  slotOrAll: number | "all",
+): string | null {
+  const m = (opRef ?? "").trim().match(SORTIE_OP_REF_RE);
+  if (!m) return null;
+  const clean = m[1] ? `${m[1]}:${m[2]}:${m[3]}` : `${m[2]}:${m[3]}`;
+  if (slotOrAll === "all") {
+    if (action !== "launch") return null;
+    return `+sortie/launch ${clean}=all`;
+  }
+  const slot = Math.trunc(slotOrAll);
+  if (!Number.isFinite(slot) || slot < 1 || slot > 6) return null;
+  return `+sortie/${action} ${clean}=${slot}`;
+}
+
+export function formatStationsListCommand(): string {
+  return "+stations";
+}
+
+export function formatStationShowCommand(): string {
+  return "@station/show";
+}
+
+export function formatStationReleaseCommand(unitId: string, station: string): string | null {
+  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
+  const st = (station ?? "").trim();
+  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
+  return `@station/release #${mId[1]}/${st}`;
+}
+
+export function formatStationCancelCommand(unitId: string, station: string): string | null {
+  const mId = (unitId ?? "").trim().match(/^#?(\d+)$/);
+  const st = (station ?? "").trim();
+  if (!mId || !st || !/^[A-Za-z0-9_.-]{1,32}$/.test(st)) return null;
+  return `@station/cancel #${mId[1]}/${st}`;
+}
+
+export interface ParsedSortiePresetRow {
+  id: string;
+  name: string;
+  revision: string;
+  loadCommand: string;
+  dropCommand: string;
+}
+
+export interface ParsedSortieDraftRow {
+  id: string;
+  revision: string;
+  organizerId: string;
+  planCommand: string;
+  activeCommand: string;
+}
+
+export interface ParsedSortieConsentFences {
+  acceptCommand: string | null;
+  readyCommand: string | null;
+  declineCommand: string | null;
+}
+
+export interface ParsedSortieActiveSlot {
+  slot: number;
+  unitId: string;
+  controllerLabel: string;
+  seatCommand: string | null;
+}
+
+export interface ParsedSortieActiveRoster {
+  status: "Prepared" | "Closed";
+  draftId: string;
+  activationRev: string;
+  sourceRev: string;
+  duty: string;
+  preflightCommand: string | null;
+  deactivateCommand: string | null;
+  chatCommand: string | null;
+  slots: ParsedSortieActiveSlot[];
+}
+
+export interface ParsedStationBilletRow {
+  unitLabel: string;
+  unitId: string | null;
+  station: string;
+  role: string;
+  focused: boolean;
+  focusCommand: string | null;
+  releaseCommand: string | null;
+  cancelCommand: string | null;
+}
+
+export interface ParsedSortiePlanningAndStationDesk {
+  presets: ParsedSortiePresetRow[];
+  drafts: ParsedSortieDraftRow[];
+  plansEmpty: boolean;
+  invitationsEmpty: boolean;
+  workPointText: string | null;
+  editableDraftRev: string | null;
+  consentFences: ParsedSortieConsentFences;
+  activeRoster: ParsedSortieActiveRoster | null;
+  billets: ParsedStationBilletRow[];
+  billetsEmpty: boolean;
+  drivingStatusText: string | null;
+  drivingUnitId: string | null;
+  drivingStation: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const SORTIE_PRESET_ROW_RE =
+  /^Preset\s+(\d+):\s+(.+?)\s+\(revision\s+(\d+)\)\s+[—-]\s+\+sortie\/load\s+(\d+:\d+);\s+\+sortie\/copy\s+\d+:\d+=<new name>;\s+\+sortie\/drop-preset\s+(\d+:\d+)$/i;
+const SORTIE_DRAFT_ROW_RE =
+  /^Draft\s+(\d+),\s+revision\s+(\d+),\s+organizer\s+#(\d+)\s+[—-]\s+\+sortie\/plan\s+(\d+:\d+)$/i;
+const SORTIE_WORKPOINT_RE = /^Work point:\s+(.+)$/i;
+const SORTIE_DISCARD_HINT_RE = /^Discard:\s+\+sortie\/discard\s+(\d+:\d+)$/i;
+const SORTIE_FENCE_CMD_RE = /^\+sortie\/(accept|ready|decline)\s+(\d+:\d+:\d+:[A-Za-z0-9_-]+)$/i;
+const SORTIE_PLAN_ACTIVE_HEAD_RE =
+  /^(Prepared|Closed)\s+detachment for draft\s+(\d+),\s+activation revision\s+(\d+)\s+\(source draft revision\s+(\d+),\s+duty\s+([^)]+)\)\.$/i;
+const SORTIE_PLAN_ACTIVE_SLOT_RE = /^Slot\s+(\d+):\s+unit\s+#(\d+)\s+[—-]\s+(.+?)\.$/i;
+const SORTIE_SEAT_HINT_RE = /^Arrange NPC station:\s+(\+sortie\/seat\s+\d+:\d+=\d+)$/i;
+const SORTIE_PREFLIGHT_HINT_RE = /^Inspect launch:\s+(\+sortie\/preflight\s+\d+:\d+)$/i;
+const SORTIE_DEACTIVATE_HINT_RE = /^Release:\s+(\+sortie\/deactivate\s+\d+:\d+)$/i;
+const SORTIE_CHAT_HINT_RE = /^Detachment IC chat:\s+(\+sortie\/chat\s+\d+:\d+:\d+)$/i;
+const STATION_BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/i;
+const STATION_DRIVING_RE = /^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$/i;
+const SORTIE_STATION_NOTICE_RE =
+  /^(?:No saved plans\.|No current sortie invitations\.|No accepted roster for that draft\.|You hold no billets\.|You are driving no station\.|That plan or selection is unavailable\.|Detachment selection unavailable\.|Only the operation organizer|Return unavailable\.|Accept the assignment, then mark ready)/i;
+
+export function foldSortiePlanningAndStationLines(
+  existing: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const recognized =
+    /^Your billets:$/i.test(s) ||
+    SORTIE_PRESET_ROW_RE.test(s) ||
+    SORTIE_DRAFT_ROW_RE.test(s) ||
+    SORTIE_WORKPOINT_RE.test(s) ||
+    SORTIE_DISCARD_HINT_RE.test(s) ||
+    SORTIE_FENCE_CMD_RE.test(s) ||
+    SORTIE_PLAN_ACTIVE_HEAD_RE.test(s) ||
+    SORTIE_PLAN_ACTIVE_SLOT_RE.test(s) ||
+    SORTIE_SEAT_HINT_RE.test(s) ||
+    SORTIE_PREFLIGHT_HINT_RE.test(s) ||
+    SORTIE_DEACTIVATE_HINT_RE.test(s) ||
+    SORTIE_CHAT_HINT_RE.test(s) ||
+    STATION_BILLET_ROW_RE.test(s) ||
+    STATION_DRIVING_RE.test(s) ||
+    SORTIE_STATION_NOTICE_RE.test(s);
+  if (!recognized) return null;
+  if (/^Your billets:$/i.test(s)) {
+    const filtered = existing.filter(
+      (line) => !STATION_BILLET_ROW_RE.test(line.trim()) && !/^You hold no billets\.$/i.test(line.trim()),
+    );
+    return [...filtered.slice(-95), s];
+  }
+  if (SORTIE_PLAN_ACTIVE_HEAD_RE.test(s)) {
+    const filtered = existing.filter(
+      (line) =>
+        !SORTIE_PLAN_ACTIVE_HEAD_RE.test(line.trim()) &&
+        !SORTIE_PLAN_ACTIVE_SLOT_RE.test(line.trim()) &&
+        !SORTIE_SEAT_HINT_RE.test(line.trim()) &&
+        !SORTIE_PREFLIGHT_HINT_RE.test(line.trim()) &&
+        !SORTIE_DEACTIVATE_HINT_RE.test(line.trim()) &&
+        !SORTIE_CHAT_HINT_RE.test(line.trim()),
+    );
+    return [...filtered.slice(-95), s];
+  }
+  return [...existing.slice(-95), s];
+}
+
+export function parseSortiePlanningAndStationLines(
+  lines: readonly string[],
+): ParsedSortiePlanningAndStationDesk {
+  const presetMap = new Map<string, ParsedSortiePresetRow>();
+  const draftMap = new Map<string, ParsedSortieDraftRow>();
+  let plansEmpty = false;
+  let invitationsEmpty = false;
+  let workPointText: string | null = null;
+  let editableDraftRev: string | null = null;
+  const consentFences: ParsedSortieConsentFences = {
+    acceptCommand: null,
+    readyCommand: null,
+    declineCommand: null,
+  };
+  let activeRoster: ParsedSortieActiveRoster | null = null;
+  const billetMap = new Map<string, ParsedStationBilletRow>();
+  let billetsEmpty = false;
+  let drivingStatusText: string | null = null;
+  let drivingUnitId: string | null = null;
+  let drivingStation: string | null = null;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No saved plans\./i.test(s)) {
+      presetMap.clear();
+      draftMap.clear();
+      plansEmpty = true;
+      latestNotice = s;
+      continue;
+    }
+    if (/^No current sortie invitations\.$/i.test(s)) {
+      invitationsEmpty = true;
+      latestNotice = s;
+      continue;
+    }
+
+    const mPreset = s.match(SORTIE_PRESET_ROW_RE);
+    if (mPreset) {
+      plansEmpty = false;
+      presetMap.set(mPreset[1]!, {
+        id: mPreset[1]!,
+        name: mPreset[2]!.trim(),
+        revision: mPreset[3]!,
+        loadCommand: `+sortie/load ${mPreset[4]}`,
+        dropCommand: `+sortie/drop-preset ${mPreset[5]}`,
+      });
+      continue;
+    }
+
+    const mDraft = s.match(SORTIE_DRAFT_ROW_RE);
+    if (mDraft) {
+      plansEmpty = false;
+      invitationsEmpty = false;
+      const key = `${mDraft[3]}:${mDraft[1]}`;
+      draftMap.set(key, {
+        id: mDraft[1]!,
+        revision: mDraft[2]!,
+        organizerId: mDraft[3]!,
+        planCommand: `+sortie/plan ${mDraft[4]}`,
+        activeCommand: `+sortie/active ${mDraft[4]}`,
+      });
+      continue;
+    }
+
+    const mWp = s.match(SORTIE_WORKPOINT_RE);
+    if (mWp && !s.startsWith("Work point: +sortie/")) {
+      workPointText = mWp[1]!.trim();
+      continue;
+    }
+
+    const mDiscard = s.match(SORTIE_DISCARD_HINT_RE);
+    if (mDiscard) {
+      editableDraftRev = mDiscard[1]!;
+      continue;
+    }
+
+    const mFence = s.match(SORTIE_FENCE_CMD_RE);
+    if (mFence) {
+      const verb = mFence[1]!.toLowerCase();
+      if (verb === "accept") consentFences.acceptCommand = `+sortie/accept ${mFence[2]}`;
+      else if (verb === "ready") consentFences.readyCommand = `+sortie/ready ${mFence[2]}`;
+      else if (verb === "decline") consentFences.declineCommand = `+sortie/decline ${mFence[2]}`;
+      continue;
+    }
+
+    const mActHead = s.match(SORTIE_PLAN_ACTIVE_HEAD_RE);
+    if (mActHead) {
+      activeRoster = {
+        status: mActHead[1]!.toLowerCase() === "prepared" ? "Prepared" : "Closed",
+        draftId: mActHead[2]!,
+        activationRev: mActHead[3]!,
+        sourceRev: mActHead[4]!,
+        duty: mActHead[5]!.trim(),
+        preflightCommand: null,
+        deactivateCommand: null,
+        chatCommand: null,
+        slots: [],
+      };
+      continue;
+    }
+
+    const mActSlot = s.match(SORTIE_PLAN_ACTIVE_SLOT_RE);
+    if (mActSlot && activeRoster) {
+      activeRoster.slots.push({
+        slot: Number.parseInt(mActSlot[1]!, 10),
+        unitId: mActSlot[2]!,
+        controllerLabel: mActSlot[3]!.trim(),
+        seatCommand: null,
+      });
+      continue;
+    }
+
+    const mSeat = s.match(SORTIE_SEAT_HINT_RE);
+    if (mSeat && activeRoster && activeRoster.slots.length > 0) {
+      activeRoster.slots[activeRoster.slots.length - 1]!.seatCommand = mSeat[1]!.trim();
+      continue;
+    }
+
+    const mPre = s.match(SORTIE_PREFLIGHT_HINT_RE);
+    if (mPre && activeRoster) {
+      activeRoster.preflightCommand = mPre[1]!.trim();
+      continue;
+    }
+
+    const mDeact = s.match(SORTIE_DEACTIVATE_HINT_RE);
+    if (mDeact && activeRoster) {
+      activeRoster.deactivateCommand = mDeact[1]!.trim();
+      continue;
+    }
+
+    const mChat = s.match(SORTIE_CHAT_HINT_RE);
+    if (mChat && activeRoster) {
+      activeRoster.chatCommand = mChat[1]!.trim();
+      continue;
+    }
+
+    if (/^You hold no billets\.$/i.test(s)) {
+      billetMap.clear();
+      billetsEmpty = true;
+      continue;
+    }
+
+    if (/^You are driving no station\.$/i.test(s)) {
+      drivingStatusText = s;
+      drivingUnitId = null;
+      drivingStation = null;
+      continue;
+    }
+
+    const mDrv = s.match(STATION_DRIVING_RE);
+    if (mDrv) {
+      drivingStatusText = s;
+      drivingStation = mDrv[1]!.trim();
+      const mUid = mDrv[2]!.match(/#(\d+)/);
+      drivingUnitId = mUid ? mUid[1]! : null;
+      continue;
+    }
+
+    const mBillet = s.match(STATION_BILLET_ROW_RE);
+    if (mBillet) {
+      billetsEmpty = false;
+      const unitLabel = mBillet[1]!.trim();
+      const station = mBillet[2]!.trim();
+      const mUid = unitLabel.match(/#(\d+)/);
+      const unitId = mUid ? mUid[1]! : null;
+      billetMap.set(`${unitLabel}:${station}`, {
+        unitLabel,
+        unitId,
+        station,
+        role: mBillet[3]!.trim(),
+        focused: Boolean(mBillet[4]),
+        focusCommand: unitId ? formatStationFocusCommand(unitId, station) : null,
+        releaseCommand: unitId ? formatStationReleaseCommand(unitId, station) : null,
+        cancelCommand: unitId ? formatStationCancelCommand(unitId, station) : null,
+      });
+      continue;
+    }
+
+    if (SORTIE_STATION_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const presets = [...presetMap.values()];
+  const drafts = [...draftMap.values()];
+  const billets = [...billetMap.values()];
+  const hasData =
+    presets.length > 0 ||
+    drafts.length > 0 ||
+    plansEmpty ||
+    invitationsEmpty ||
+    workPointText !== null ||
+    consentFences.acceptCommand !== null ||
+    activeRoster !== null ||
+    billets.length > 0 ||
+    billetsEmpty ||
+    drivingStatusText !== null ||
+    latestNotice !== null;
+
+  return {
+    presets,
+    drafts,
+    plansEmpty,
+    invitationsEmpty,
+    workPointText,
+    editableDraftRev,
+    consentFences,
+    activeRoster,
+    billets,
+    billetsEmpty,
+    drivingStatusText,
+    drivingUnitId,
+    drivingStation,
+    latestNotice,
+    hasData,
+  };
+}
