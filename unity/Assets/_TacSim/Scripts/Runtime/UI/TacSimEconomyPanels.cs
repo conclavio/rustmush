@@ -2238,6 +2238,15 @@ namespace TacSim.UI
         private Button _prtCsmCoopBtn;
         public PortTypedFamiliesRulesPlan LatestPortTypedFamiliesRules { get; private set; }
         public NpcDailyConsumptionRulesPlan LatestNpcDailyConsumptionRules { get; private set; }
+        // Wave VH (PR 195 MILESTONE): Native Station-Rule Grammar + Jammed/Damaged Part Effects
+        private Button _arnRulPlansBtn;
+        private Button _arnRulMindsBtn;
+        private Button _arnRulCoreBtn;
+        private Button _prtEfxBayBtn;
+        private Button _prtEfxPlansBtn;
+        private Button _prtEfxTvBtn;
+        public NativeStationRuleGrammarRulesPlan LatestNativeStationRuleGrammarRules { get; private set; }
+        public JammedDamagedPartEffectsRulesPlan LatestJammedDamagedPartEffectsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4474,6 +4483,12 @@ namespace TacSim.UI
                 "prt_csm_market" => _prtCsmMarketBtn,
                 "prt_csm_works" => _prtCsmWorksBtn,
                 "prt_csm_coop" => _prtCsmCoopBtn,
+                "arn_rul_plans" => _arnRulPlansBtn,
+                "arn_rul_minds" => _arnRulMindsBtn,
+                "arn_rul_core" => _arnRulCoreBtn,
+                "prt_efx_bay" => _prtEfxBayBtn,
+                "prt_efx_plans" => _prtEfxPlansBtn,
+                "prt_efx_tv" => _prtEfxTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7201,6 +7216,14 @@ namespace TacSim.UI
             _prtCsmMarketBtn = null;
             _prtCsmWorksBtn = null;
             _prtCsmCoopBtn = null;
+            LatestNativeStationRuleGrammarRules = null;
+            LatestJammedDamagedPartEffectsRules = null;
+            _arnRulPlansBtn = null;
+            _arnRulMindsBtn = null;
+            _arnRulCoreBtn = null;
+            _prtEfxBayBtn = null;
+            _prtEfxPlansBtn = null;
+            _prtEfxTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13455,6 +13478,14 @@ namespace TacSim.UI
             _prtCsmMarketBtn = null;
             _prtCsmWorksBtn = null;
             _prtCsmCoopBtn = null;
+            LatestNativeStationRuleGrammarRules = null;
+            LatestJammedDamagedPartEffectsRules = null;
+            _arnRulPlansBtn = null;
+            _arnRulMindsBtn = null;
+            _arnRulCoreBtn = null;
+            _prtEfxBayBtn = null;
+            _prtEfxPlansBtn = null;
+            _prtEfxTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21115,6 +21146,37 @@ namespace TacSim.UI
                 SetRect(_prtCsmWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtCsmCoopBtn = CreateButton(csmcVg.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csmCoopCmdVg));
                 SetRect(_prtCsmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VH (PR 195 MILESTONE): Native Station-Rule Grammar + Jammed/Damaged Part Effects
+                LatestNativeStationRuleGrammarRules = TacSimEconomyParsers.BuildNativeStationRuleGrammarRulesAdvisor(tradeForIndustry);
+                var rulVh = LatestNativeStationRuleGrammarRules;
+                var rulcVh = CreateCardRow(_industryOrderCardsRoot, "NativeStationRuleGrammarCard", new Color(0.22f, 0.18f, 0.28f, 0.96f), 40f);
+                var rullVh = CreateText(rulcVh.transform, $"[STATION RULES: {rulVh.StatusLabel}] {rulVh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rullVh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rulPlansCmdVh = rulVh.CheckSortiePlansCommand;
+                string rulMindsCmdVh = rulVh.CheckMindsCommand;
+                string rulCoreCmdVh = rulVh.CheckCoreCommand;
+                _arnRulPlansBtn = CreateButton(rulcVh.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rulPlansCmdVh));
+                SetRect(_arnRulPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnRulMindsBtn = CreateButton(rulcVh.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rulMindsCmdVh));
+                SetRect(_arnRulMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnRulCoreBtn = CreateButton(rulcVh.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rulCoreCmdVh));
+                SetRect(_arnRulCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestJammedDamagedPartEffectsRules = TacSimEconomyParsers.BuildJammedDamagedPartEffectsRulesAdvisor(tradeForIndustry);
+                var efxVh = LatestJammedDamagedPartEffectsRules;
+                var efxcVh = CreateCardRow(_industryOrderCardsRoot, "JammedDamagedPartEffectsCard", new Color(0.26f, 0.16f, 0.18f, 0.96f), 40f);
+                var efxlVh = CreateText(efxcVh.transform, $"[PART EFFECTS: {efxVh.StatusLabel}] {efxVh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(efxlVh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string efxBayCmdVh = efxVh.CheckBayCommand;
+                string efxPlansCmdVh = efxVh.CheckSortiePlansCommand;
+                string efxTvCmdVh = efxVh.CheckTvCommand;
+                _prtEfxBayBtn = CreateButton(efxcVh.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(efxBayCmdVh));
+                SetRect(_prtEfxBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtEfxPlansBtn = CreateButton(efxcVh.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(efxPlansCmdVh));
+                SetRect(_prtEfxPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtEfxTvBtn = CreateButton(efxcVh.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(efxTvCmdVh));
+                SetRect(_prtEfxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

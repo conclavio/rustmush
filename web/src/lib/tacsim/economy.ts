@@ -47134,3 +47134,129 @@ export function buildNpcDailyConsumptionRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface NativeStationRuleGrammarRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface NativeStationRuleGrammarRulesPlan {
+  maxRuleTerms: number;
+  maxRuleBytes: number;
+  maxRuleRangeMeters: number;
+  maxRuleSlot: number;
+  lockSelectorsCount: number;
+  refusesBelowCompactFloorNeverSilentlyClamps: boolean;
+  rules: NativeStationRuleGrammarRuleRow[];
+  status: "native_station_rule_grammar_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildNativeStationRuleGrammarRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): NativeStationRuleGrammarRulesPlan {
+  const rules: NativeStationRuleGrammarRuleRow[] = [
+    {
+      id: "bounded_native_grammar_terms_bytes_range_and_six_slots",
+      label: "Bounded Station-Rule Grammar (<= 4 Terms, 1,024 B, <= 10,000 m, Slots 1–6)",
+      valueText: "Up to 4 terms · <= 1,024 UTF-8 B · range <= 10,000 m · 1-based slots 1–6 (core may grant fewer)",
+      detail: "Station standing-rule parsing caps every rule at 4 predicate terms, 1,024 UTF-8 bytes, and 10,000 whole meters across physical slots 1 to 6 (with explicit single-weapon slot enforcement and atomic all-weapon expansion on unnumbered arming).",
+    },
+    {
+      id: "compact_floor_strict_refusal_and_identified_contact_projection",
+      label: "Strict Compact-Floor Refusal (Never Silently Clamped) & Identified-Contact Gate",
+      valueText: "Sub-floor odds refuse Unlawful · unidentified targets refuse · opaque ContactId never printed",
+      detail: "Rules asking below the captured Compact odds floor refuse explicitly as Unlawful rather than clamping silently, and target terms admit only classified contacts from the caller's own permitted plot projection without ever printing opaque contact IDs.",
+    },
+    {
+      id: "five_lock_selectors_and_full_load_percentage_denominators",
+      label: "5 Lock Selectors & Deterministic Full-Load / Max-Section / Max-Heat Percentages",
+      valueText: "Selectors: nearest, best_odds, weakest, flank, newest · unknown earned readings evaluate false",
+      detail: "Auto-lock standing rules support 5 selectors (nearest, best_odds, weakest, flank, newest), evaluate rounds against full ammo capacity, own sections against authored maxima, and heat against system max, treating any unknown earned reading as false.",
+    },
+  ];
+  return {
+    maxRuleTerms: 4,
+    maxRuleBytes: 1024,
+    maxRuleRangeMeters: 10000,
+    maxRuleSlot: 6,
+    lockSelectorsCount: 5,
+    refusesBelowCompactFloorNeverSilentlyClamps: true,
+    rules,
+    status: "native_station_rule_grammar_rules_ready",
+    statusLabel: "<=4 Terms / 1 KiB / 10 km Range · Slots 1–6 · 5 Lock Selectors · Refuses Below Compact Floor",
+    advisoryNote:
+      "Native combat station rules parse strictly against the caller's permitted frame projection (<= 4 predicate terms, <= 1,024 UTF-8 bytes, range <= 10,000 meters, slots 1–6, 5 lock selectors: nearest, best_odds, weakest, flank, newest): unlawful odds below the Compact floor refuse explicitly (never silently clamped), and unidentified contacts cannot be named.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface JammedDamagedPartEffectsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface JammedDamagedPartEffectsRulesPlan {
+  derivedSubsystemsCount: number;
+  jammedOfflineUntilUnjammed: boolean;
+  damagedDegradesFromAuthoredNeverCompounds: boolean;
+  wreckRestoresNothing: boolean;
+  relayCapabilityId: string;
+  rules: JammedDamagedPartEffectsRuleRow[];
+  status: "jammed_damaged_part_effects_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkSortiePlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildJammedDamagedPartEffectsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): JammedDamagedPartEffectsRulesPlan {
+  const rules: JammedDamagedPartEffectsRuleRow[] = [
+    {
+      id: "non_compounding_sight_and_plant_read_side_degradation",
+      label: "Non-Compounding Sight & Power Plant Degradation From Preserved Authored Baselines",
+      valueText: "Jammed sight drops lock (contacts age out) · jammed plant forces Power Off · damaged scales authored",
+      detail: "Jammed sensors go offline (dropping lock while contacts age out normally) and damaged sensors scale max range from preserved sensor_authored (going offline if floored to 0), while jammed plants force Power Off and damaged plants scale heat limits read-side without compounding.",
+    },
+    {
+      id: "pod_filter_core_class_and_weapon_mount_operational_rules",
+      label: "Jammer/ECCM Pods, Read-Side Core Class Drop & Weapon Mount Fire-Table Gate",
+      valueText: "Jammed/damaged pod or filter turns off · core drops class read-side · jammed/missing gun off-table",
+      detail: "Jammed (and configured damaged) ECM jammers and ECCM filters go offline and recompute field jam bubbles; jammed or damaged cores drop effective class and cut condition slots read-side; jammed, destroyed, or missing guns leave the fire table while preserving loaded rounds.",
+    },
+    {
+      id: "mobile_relay_delay_admission_parity_and_permanent_wreck_floor",
+      label: "Mobile Relay Order Delay (tacsim.relay.mobile), Admission Parity & Permanent Wrecks",
+      valueText: "Honors bay conditions at admission & after hits · carrier relay gates order delay · wrecks permanent",
+      detail: "Apply-part-effects runs at both unit admission (honoring bay-left conditions across checkout and join) and post-hit resolution, routes carrier tacsim.relay.mobile conditions into field order delivery delays, and leaves wrecked hulls permanently offline.",
+    },
+  ];
+  return {
+    derivedSubsystemsCount: 6,
+    jammedOfflineUntilUnjammed: true,
+    damagedDegradesFromAuthoredNeverCompounds: true,
+    wreckRestoresNothing: true,
+    relayCapabilityId: "tacsim.relay.mobile",
+    rules,
+    status: "jammed_damaged_part_effects_rules_ready",
+    statusLabel: "6 Subsystems (Sight/Pod/Plant/Core/Mount/Relay) · Jammed = Off · Damaged = Authored-Scaled · Wreck Permanent",
+    advisoryNote:
+      "Combat part conditions derive live combat rows across 6 subsystems (sight, ECM/ECCM pod, power plant, core, weapon mount, mobile relay) once at admission and after every part hit: jammed disables until unjammed, damaged degrades read-side from preserved authored baselines (never compounding), damaged guns still fire while jammed/missing guns hold rounds off-table, and wrecks never restore.",
+    checkBayCommand: "+bay ship",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

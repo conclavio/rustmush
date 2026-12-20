@@ -411,6 +411,8 @@ import {
   buildSquadDeliberationBoundaryRulesAdvisor,
   buildPortTypedFamiliesRulesAdvisor,
   buildNpcDailyConsumptionRulesAdvisor,
+  buildNativeStationRuleGrammarRulesAdvisor,
+  buildJammedDamagedPartEffectsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10245,5 +10247,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(csm.checkMarketCommand).toBe("+market");
     expect(csm.checkWorksCommand).toBe("+works");
     expect(csm.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave VH: computes native station-rule grammar rules and jammed/damaged part effect rules", () => {
+    // 1. Native Station-Rule Grammar & Compact Floor Refusal
+    const rul = buildNativeStationRuleGrammarRulesAdvisor({});
+    expect(rul.status).toBe("native_station_rule_grammar_rules_ready");
+    expect(rul.maxRuleTerms).toBe(4);
+    expect(rul.maxRuleBytes).toBe(1024);
+    expect(rul.maxRuleRangeMeters).toBe(10000);
+    expect(rul.maxRuleSlot).toBe(6);
+    expect(rul.lockSelectorsCount).toBe(5);
+    expect(rul.refusesBelowCompactFloorNeverSilentlyClamps).toBe(true);
+    expect(rul.rules).toHaveLength(3);
+    expect(rul.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rul.checkMindsCommand).toBe("+minds");
+    expect(rul.checkCoreCommand).toBe("+core");
+
+    // 2. Jammed vs Damaged Part Effects Across 6 Combat Subsystems
+    const efx = buildJammedDamagedPartEffectsRulesAdvisor({});
+    expect(efx.status).toBe("jammed_damaged_part_effects_rules_ready");
+    expect(efx.derivedSubsystemsCount).toBe(6);
+    expect(efx.jammedOfflineUntilUnjammed).toBe(true);
+    expect(efx.damagedDegradesFromAuthoredNeverCompounds).toBe(true);
+    expect(efx.wreckRestoresNothing).toBe(true);
+    expect(efx.relayCapabilityId).toBe("tacsim.relay.mobile");
+    expect(efx.rules).toHaveLength(3);
+    expect(efx.checkBayCommand).toBe("+bay ship");
+    expect(efx.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(efx.checkTvCommand).toBe("+tv");
   });
 });
