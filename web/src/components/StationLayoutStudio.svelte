@@ -40,6 +40,8 @@
     validateStationBlueprint,
   } from "$lib/content/station-layout-editor";
   import {
+    addEmergencyBulkheadEscape,
+    analyzeStationEvacuation,
     analyzeStationWalkability,
     extractMultiDeckStack,
     findShortestRoomPath,
@@ -47,6 +49,7 @@
     repairMissingReturnExit,
     type MultiDeckStackSummary,
     type ShortestPathResult,
+    type StationEvacuationReport,
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
   import {
@@ -159,6 +162,7 @@
   let showProseLinter = $state<boolean>(false);
   let showDetailAudit = $state<boolean>(false);
   let showPortBindingAudit = $state<boolean>(false);
+  let showEvacuationDrawer = $state<boolean>(false);
   let wingTemplateKind = $state<StationWingKind>("market_wing");
   let pathFromRoomId = $state<string>("");
   let pathToRoomId = $state<string>("");
@@ -183,6 +187,9 @@
   );
   const walkability = $derived<StationWalkabilityReport | null>(
     blueprint ? analyzeStationWalkability(blueprint, pathFromRoomId || undefined) : null,
+  );
+  const evacuation = $derived<StationEvacuationReport>(
+    analyzeStationEvacuation(blueprint),
   );
   const multiDeckStack = $derived<MultiDeckStackSummary>(
     extractMultiDeckStack(blueprint),
@@ -1109,6 +1116,15 @@
         <button
           type="button"
           class="prose-pill-btn"
+          class:warn={evacuation.safetyScore < 90}
+          data-testid="station-evac-pill"
+          onclick={() => (showEvacuationDrawer = !showEvacuationDrawer)}
+        >
+          Evac {evacuation.safetyGrade} ({evacuation.safetyScore}% · max {evacuation.maxEvacuationS}s{evacuation.trappedRoomIds.length > 0 ? ` · ${evacuation.trappedRoomIds.length} trapped` : ""})
+        </button>
+        <button
+          type="button"
+          class="prose-pill-btn"
           class:warn={proseLint.findings.length > 0}
           onclick={() => (showProseLinter = !showProseLinter)}
         >
@@ -1231,6 +1247,54 @@
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
           </button>
         {/if}
+      </div>
+    {/if}
+
+    {#if showEvacuationDrawer && blueprint}
+      <div class="prose-lint-drawer" data-testid="station-evac-drawer" aria-label="Station emergency evacuation and airlock bottleneck simulator">
+        <div class="prose-drawer-head">
+          <strong>
+            Emergency Evacuation Safety: Grade {evacuation.safetyGrade} ({evacuation.safetyScore}%) · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
+          </strong>
+          {#if evacuation.priorityFixRoomId && documentJson}
+            <button
+              type="button"
+              class="walk-fix-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = addEmergencyBulkheadEscape(documentJson, evacuation.priorityFixRoomId);
+                if (res.exitId) {
+                  onChange(res.doc);
+                  onStatus?.(
+                    `Wired emergency escape hatch (${res.exitId}) from ${res.fromRoomId} to ${res.toEgressId}.`,
+                  );
+                }
+              }}
+            >
+              Add Emergency Escape Hatch ({evacuation.priorityFixRoomId})
+            </button>
+          {/if}
+        </div>
+        <div class="prose-findings-list">
+          {#each evacuation.rooms as er (er.roomId)}
+            <button
+              type="button"
+              class="prose-finding-row"
+              onclick={() => jumpToRoom(er.roomId)}
+            >
+              <span>
+                <strong>{er.name}</strong> (D{er.floorIndex}) — {er.isEgress
+                  ? "Egress Airlock / Dock"
+                  : er.trapped
+                    ? "Trapped (no egress route)"
+                    : `${er.evacuationSeconds}s (${er.hopsToEgress} hop${er.hopsToEgress === 1 ? "" : "s"} -> ${er.nearestEgressId})`}
+              </span>
+              {#if er.transitTrafficCount > 0}
+                <span class="muted">Transit load: {er.transitTrafficCount} room(s)</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
       </div>
     {/if}
 

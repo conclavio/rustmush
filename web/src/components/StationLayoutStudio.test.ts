@@ -603,4 +603,39 @@ describe("StationLayoutStudio component", () => {
     );
     expect(dockRooms).toHaveLength(1);
   });
+
+  it("simulates emergency evacuation safety, detects trapped rooms, and wires 1-click escape hatch", async () => {
+    const doc = makeStationDoc() as Record<string, unknown>;
+    const entries = doc.entries as Record<string, unknown>;
+    entries["room.isolated_vault"] = {
+      kind: "room",
+      def: {
+        name: "Isolated Vault",
+        short_desc: "Sealed vault.",
+        desc: "No exit.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 1] },
+        footprint: { rect: [[180, 100], [200, 120]] },
+        details: {},
+      },
+    };
+    const onChange = vi.fn();
+    const { getByTestId, getByRole, rerender } = render(StationLayoutStudio, {
+      props: { documentJson: doc as JsonValue, catalog: null, rpc: null, onChange },
+    });
+
+    const pill = getByTestId("station-evac-pill");
+    expect(pill.textContent).toContain("1 trapped");
+    await fireEvent.click(pill);
+    const drawer = getByTestId("station-evac-drawer");
+    expect(drawer.textContent).toContain("Trapped (no egress route)");
+
+    await fireEvent.click(getByRole("button", { name: /Add Emergency Escape Hatch \(room\.isolated_vault\)/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const fixedDoc = onChange.mock.calls[0]![0] as JsonValue;
+
+    await rerender({ documentJson: fixedDoc, catalog: null, rpc: null, onChange });
+    expect(getByTestId("station-evac-pill").textContent).toContain("Evac A (100%");
+    expect(getByTestId("station-evac-pill").textContent).not.toContain("trapped");
+  });
 });

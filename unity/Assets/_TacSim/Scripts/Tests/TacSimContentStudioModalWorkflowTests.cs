@@ -1592,5 +1592,40 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void StationLayoutView_EvacuationSimulatorAndEmergencyHatch_ClearsTrappedRoom()
+        {
+            var host = new GameObject("StationEvacHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimStationLayoutView(host.transform, null, (d, _) => committed = d, _ => { });
+                var stationDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.evac_ui"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""name"": ""Hub"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } },
+                        ""room.airlock"": { ""kind"": ""room"", ""def"": { ""name"": ""Docking Airlock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0,0],[10,10]] } } },
+                        ""room.vault"": { ""kind"": ""room"", ""def"": { ""name"": ""Sealed Vault"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[30,0],[40,10]] } } }
+                    }
+                }");
+                view.Refresh(stationDoc, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastEvacuationReport);
+                Assert.AreEqual(1, view.LastEvacuationReport.TrappedRoomIds.Count);
+                Assert.AreEqual("B", view.LastEvacuationReport.SafetyGrade);
+
+                string exitId = view.TriggerAddEmergencyBulkheadEscape();
+                Assert.IsFalse(string.IsNullOrEmpty(exitId));
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, ContentStudioCatalog.Empty());
+                Assert.AreEqual(0, view.LastEvacuationReport.TrappedRoomIds.Count);
+                Assert.AreEqual(100, view.LastEvacuationReport.SafetyScore);
+                Assert.AreEqual("A", view.LastEvacuationReport.SafetyGrade);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

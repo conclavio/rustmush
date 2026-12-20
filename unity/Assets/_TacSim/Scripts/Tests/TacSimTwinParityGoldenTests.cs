@@ -1795,6 +1795,70 @@ namespace TacSim.Tests
             Assert.AreEqual(expHeavy.Str("envelopeVerdict", ""), swHeavy.EnvelopeVerdict);
             Assert.AreEqual(expHeavy.Double("row1000MarginS", -999), swHeavy.Rows[2].SurvivabilityMarginS.Value, 0.01);
             Assert.AreEqual(expHeavy.Double("row1500MarginS", -999), swHeavy.Rows[3].SurvivabilityMarginS.Value, 0.01);
+
+            // Station Emergency Evacuation & Airlock Bottleneck Simulator (engine #44)
+            {
+                var evSec = fx["stationEvacuationAndBottlenecks"];
+                var evacStationDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.evac_test"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": {
+                            ""kind"": ""structure"",
+                            ""def"": {
+                                ""name"": ""Evac Hub"",
+                                ""floors"": [
+                                    { ""index"": 0, ""name"": ""Dock Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 },
+                                    { ""index"": 1, ""name"": ""Ops Deck"", ""z_offset_m"": 4.5, ""height_m"": 4.5 }
+                                ]
+                            }
+                        },
+                        ""room.airlock"": { ""kind"": ""room"", ""def"": { ""name"": ""Docking Airlock"", ""kind"": ""indoor"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0,0],[10,10]] } } },
+                        ""room.concourse"": { ""kind"": ""room"", ""def"": { ""name"": ""Central Concourse"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20,0],[30,10]] } } },
+                        ""room.market"": { ""kind"": ""room"", ""def"": { ""name"": ""Market Hall"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[40,0],[50,10]] } } },
+                        ""room.clinic"": { ""kind"": ""room"", ""def"": { ""name"": ""Med Bay"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20,20],[30,30]] } } },
+                        ""room.vault"": { ""kind"": ""room"", ""def"": { ""name"": ""Isolated Vault"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[60,0],[70,10]] } } },
+                        ""room.ops"": { ""kind"": ""room"", ""def"": { ""name"": ""Operations Deck"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20,0],[30,10]] } } },
+                        ""exit.e1"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.airlock"", ""to"": ""room.concourse"", ""names"": [""east"",""west""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e2"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.concourse"", ""to"": ""room.market"", ""names"": [""east"",""west""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e3"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.concourse"", ""to"": ""room.clinic"", ""names"": [""north"",""south""], ""portal"": { ""mode"": ""door"" } } },
+                        ""exit.e4"": { ""kind"": ""exit"", ""def"": { ""from"": ""room.concourse"", ""to"": ""room.ops"", ""names"": [""up"",""down""], ""portal"": { ""mode"": ""stair"" } } }
+                    }
+                }");
+                var evBefore = TacSimStationWalkabilityModel.AnalyzeEvacuation(TacSimStationLayoutModel.ParseBlueprint(evacStationDoc));
+                var expB = evSec["beforeEscape"];
+                Assert.AreEqual(expB.Int("publicRoomCount", -1), evBefore.PublicRoomCount);
+                Assert.AreEqual(expB.Int("evacuableCount", -1), evBefore.EvacuableCount);
+                Assert.AreEqual(expB.Int("trappedCount", -1), evBefore.TrappedRoomIds.Count);
+                Assert.AreEqual(expB.Str("priorityFixRoomId", ""), evBefore.PriorityFixRoomId);
+                Assert.AreEqual(expB.Str("worstEvacuableRoomId", ""), evBefore.WorstEvacuableRoomId);
+                Assert.AreEqual(expB.Double("maxEvacuationS", -1), evBefore.MaxEvacuationS, 0.01);
+                Assert.AreEqual(expB.Double("averageEvacuationS", -1), evBefore.AverageEvacuationS, 0.01);
+                Assert.AreEqual(expB.Str("bottleneckRoomId", ""), evBefore.BottleneckRoomId);
+                Assert.AreEqual(expB.Int("bottleneckTrafficCount", -1), evBefore.BottleneckTrafficCount);
+                Assert.AreEqual(expB.Double("bottleneckSharePct", -1), evBefore.BottleneckSharePct, 0.01);
+                Assert.AreEqual(expB.Int("safetyScore", -1), evBefore.SafetyScore);
+                Assert.AreEqual(expB.Str("safetyGrade", ""), evBefore.SafetyGrade);
+
+                var escapedDoc = TacSimStationWalkabilityModel.AddEmergencyBulkheadEscape(
+                    evacStationDoc, out string exitId, out string srcId, out string dstId);
+                Assert.IsFalse(string.IsNullOrEmpty(exitId));
+                Assert.AreEqual("room.vault", srcId);
+                Assert.AreEqual("room.airlock", dstId);
+
+                var evAfter = TacSimStationWalkabilityModel.AnalyzeEvacuation(TacSimStationLayoutModel.ParseBlueprint(escapedDoc));
+                var expA = evSec["afterEscape"];
+                Assert.AreEqual(expA.Int("publicRoomCount", -1), evAfter.PublicRoomCount);
+                Assert.AreEqual(expA.Int("evacuableCount", -1), evAfter.EvacuableCount);
+                Assert.AreEqual(expA.Int("trappedCount", -1), evAfter.TrappedRoomIds.Count);
+                Assert.AreEqual(expA.Str("worstEvacuableRoomId", ""), evAfter.WorstEvacuableRoomId);
+                Assert.AreEqual(expA.Double("maxEvacuationS", -1), evAfter.MaxEvacuationS, 0.01);
+                Assert.AreEqual(expA.Double("averageEvacuationS", -1), evAfter.AverageEvacuationS, 0.01);
+                Assert.AreEqual(expA.Str("bottleneckRoomId", ""), evAfter.BottleneckRoomId);
+                Assert.AreEqual(expA.Int("bottleneckTrafficCount", -1), evAfter.BottleneckTrafficCount);
+                Assert.AreEqual(expA.Double("bottleneckSharePct", -1), evAfter.BottleneckSharePct, 0.01);
+                Assert.AreEqual(expA.Int("safetyScore", -1), evAfter.SafetyScore);
+                Assert.AreEqual(expA.Str("safetyGrade", ""), evAfter.SafetyGrade);
+            }
         }
     }
 }
