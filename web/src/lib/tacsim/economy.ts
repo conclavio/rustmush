@@ -49428,3 +49428,143 @@ export function buildCompiledContentCatalogRulesAdvisor(
     checkSortiePlansCommand: "+sortie/plans",
   };
 }
+
+// ── Wave VY (PR 212): body.ground Pulled Survey Grid + site.map Dual Views & Observer Isolation Rules ──
+
+export interface BodyGroundChartFeedRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BodyGroundChartFeedRulesPlan {
+  schemaVersion: number;
+  provinceColumns: number;
+  provinceRows: number;
+  washGlyphWordsCount: number;
+  cellColumns: number;
+  sharedHmacSurveyIdenticalForAllViewers: boolean;
+  zeroWarmSitePureKeyedBestReading: boolean;
+  rules: BodyGroundChartFeedRuleRow[];
+  status: "body_ground_chart_feed_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildBodyGroundChartFeedRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BodyGroundChartFeedRulesPlan {
+  const rules: BodyGroundChartFeedRuleRow[] = [
+    {
+      id: "body_ground_56x28_province_lattice_and_four_wash_glyphs",
+      label: "56x28 Province Lattice (6.43 deg/Cell) & 4 Deterministic Registry Wash Glyphs",
+      valueText: "body.ground v1 · 56x28 provinces (row 0 south) · 4 glyphs (. barren, - lean, + fair, * rich)",
+      detail: "The pulled body.ground v1 grid renders every surveyed body's 56x28 province lattice (6.43 deg each, row 0 south edge, cell_columns 1, run-length coded) washed via pure keyed HMAC into 4 deterministic glyphs (. barren, - lean, + fair, * rich) shared across line, TUI, and Web.",
+    },
+    {
+      id: "per_viewer_load_passage_and_private_best_reading_projection",
+      label: "Shared R0 Survey Grid with Private Best Reading & Charter-Load Passage Plan",
+      valueText: "Identical province grid for all viewers · per-viewer best reading & loaded charter passage (or empty program hull)",
+      detail: "While every player sees the identical public Registry R0 survey grid and site letters, per-viewer fields compute passage time and burn at the docked charter's actual load (or empty program hull if unchartered) and read best site readings strictly from the viewer's own chart.",
+    },
+    {
+      id: "zero_warm_site_pure_keyed_reading_across_restarts",
+      label: "Zero Warm-Site Requirement — Pure Keyed Readings Work Immediately After Restart",
+      valueText: "Pure site_context · builds no ground · submits zero writes · works whether hull is docked or not",
+      detail: "Best site readings evaluate purely from keyed site_context and the viewer's chart row without warming site terrain, allocating ground state, or issuing world writes, ensuring identical output immediately after any server restart.",
+    },
+  ];
+  return {
+    schemaVersion: 1,
+    provinceColumns: 56,
+    provinceRows: 28,
+    washGlyphWordsCount: 4,
+    cellColumns: 1,
+    sharedHmacSurveyIdenticalForAllViewers: true,
+    zeroWarmSitePureKeyedBestReading: true,
+    rules,
+    status: "body_ground_chart_feed_rules_ready",
+    statusLabel: "body.ground v1 · 56x28 Provinces · 4 HMAC Wash Glyphs (. - + *) · Loaded Passage · Zero Warm-Site",
+    advisoryNote:
+      "The pulled body.ground v1 grid renders a 56x28 province lattice (6.43 deg/cell, 4 deterministic HMAC wash glyphs . - + *) identical for every viewer across line, TUI, and Web, adding private charter-load passages and zero-warm-site best readings from the viewer's own chart.",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface SiteMapObserverFeedRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteMapObserverFeedRulesPlan {
+  schemaVersion: number;
+  driveViewCells: number;
+  siteViewCells: number;
+  driveCellEdgeCm: number;
+  siteViewCellCm256: number;
+  maxReadingRows: number;
+  maxLineColumns: number;
+  maxLogLines: number;
+  pushedTvStatusTriggersPullRefresh: boolean;
+  strictObserverChartIsolationAndAnonymousOtherRigs: boolean;
+  rules: SiteMapObserverFeedRuleRow[];
+  status: "site_map_observer_feed_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSiteMapObserverFeedRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteMapObserverFeedRulesPlan {
+  const rules: SiteMapObserverFeedRuleRow[] = [
+    {
+      id: "site_map_dual_views_drive_28x28_and_site_32x32",
+      label: "Dual Pulled Views (28x28 10 m Drive View & 32x32 Full-Site Overview)",
+      valueText: "site.map v1 · 28x28 drive (10 m, 56 cols) · 32x32 site (80 m @ 256 / 160 m @ 512) · <= 118 cols",
+      detail: "Each pulled site.map v1 keyframe renders either the 28x28 10 m Drive view centered on the rig (cell_columns 2, 56 cols) or the 32x32 whole-site view (80 m cells at 256 side, 160 m at 512, best of 4 pockets) staying under the 118-column print cap with up to 12 reading rows and 6 log lines.",
+    },
+    {
+      id: "pushed_tv_status_silent_in_line_mode_triggers_pull",
+      label: "Pushed tv.status Feed Triggers Client Pull Refresh Without Line-Mode Spam",
+      valueText: "tv.status shape=status (push-only, silent in line mode) · fires on rig start, due step, or tell",
+      detail: "Rig projection changes push a compact status-shape tv.status keyframe to the operator (printing nothing in line mode) so TUI and Web quarry screens know exactly when to pull a fresh site.map while interpolating rig legs in between.",
+    },
+    {
+      id: "strict_observer_chart_isolation_and_anonymous_other_rigs",
+      label: "Strict Observer Rule — Private R2 Readings Only & Anonymous Other Rigs",
+      valueText: "Viewer's own R2 glyphs (3/2/1/+/.) only · other rigs anonymous (other-k) · transient loud-sound mark",
+      detail: "Every ore glyph (3/2/1/+/.) renders strictly from the viewer's own chart row—never leaking another pilot's chart—while other rigs appear anonymously as other-k with no name or object ID, carrying only a transient loud-sounding mark inside the IC hour cleared by their next act.",
+    },
+  ];
+  return {
+    schemaVersion: 1,
+    driveViewCells: 28,
+    siteViewCells: 32,
+    driveCellEdgeCm: 1000,
+    siteViewCellCm256: 8000,
+    maxReadingRows: 12,
+    maxLineColumns: 118,
+    maxLogLines: 6,
+    pushedTvStatusTriggersPullRefresh: true,
+    strictObserverChartIsolationAndAnonymousOtherRigs: true,
+    rules,
+    status: "site_map_observer_feed_rules_ready",
+    statusLabel: "28x28 Drive / 32x32 Site Views · 12 Readings / 6 Logs · tv.status Push Trigger · Private Chart Isolation",
+    advisoryNote:
+      "The pulled site.map v1 feed serves 28x28 (10 m) drive and 32x32 (80/160 m) site views (max 118 cols, 12 readings, 6 log lines) refreshed on pushed tv.status keyframes, strictly isolating private R2 chart readings and rendering other players' rigs anonymously.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}

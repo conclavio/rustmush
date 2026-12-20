@@ -2391,6 +2391,15 @@ namespace TacSim.UI
         private Button _defCntPlansBtn;
         public AuthoredCoreDefinitionsRulesPlan LatestAuthoredCoreDefinitionsRules { get; private set; }
         public CompiledContentCatalogRulesPlan LatestCompiledContentCatalogRules { get; private set; }
+        // Wave VY (PR 212): body.ground Pulled Survey Grid + site.map Dual Views & Observer Isolation
+        private Button _gndChtChartBtn;
+        private Button _gndChtSurveyBtn;
+        private Button _gndChtShipBtn;
+        private Button _sitMapTvBtn;
+        private Button _sitMapChartBtn;
+        private Button _sitMapSurveyBtn;
+        public BodyGroundChartFeedRulesPlan LatestBodyGroundChartFeedRules { get; private set; }
+        public SiteMapObserverFeedRulesPlan LatestSiteMapObserverFeedRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4729,6 +4738,12 @@ namespace TacSim.UI
                 "def_cnt_market" => _defCntMarketBtn,
                 "def_cnt_ship" => _defCntShipBtn,
                 "def_cnt_plans" => _defCntPlansBtn,
+                "gnd_cht_chart" => _gndChtChartBtn,
+                "gnd_cht_survey" => _gndChtSurveyBtn,
+                "gnd_cht_ship" => _gndChtShipBtn,
+                "sit_map_tv" => _sitMapTvBtn,
+                "sit_map_chart" => _sitMapChartBtn,
+                "sit_map_survey" => _sitMapSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7592,6 +7607,14 @@ namespace TacSim.UI
             _defCntMarketBtn = null;
             _defCntShipBtn = null;
             _defCntPlansBtn = null;
+            LatestBodyGroundChartFeedRules = null;
+            LatestSiteMapObserverFeedRules = null;
+            _gndChtChartBtn = null;
+            _gndChtSurveyBtn = null;
+            _gndChtShipBtn = null;
+            _sitMapTvBtn = null;
+            _sitMapChartBtn = null;
+            _sitMapSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13982,6 +14005,14 @@ namespace TacSim.UI
             _defCntMarketBtn = null;
             _defCntShipBtn = null;
             _defCntPlansBtn = null;
+            LatestBodyGroundChartFeedRules = null;
+            LatestSiteMapObserverFeedRules = null;
+            _gndChtChartBtn = null;
+            _gndChtSurveyBtn = null;
+            _gndChtShipBtn = null;
+            _sitMapTvBtn = null;
+            _sitMapChartBtn = null;
+            _sitMapSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22169,6 +22200,37 @@ namespace TacSim.UI
                 SetRect(_defCntShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defCntPlansBtn = CreateButton(cntcVx.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntPlansCmdVx));
                 SetRect(_defCntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VY (PR 212): body.ground Pulled Survey Grid + site.map Dual Views & Observer Isolation
+                LatestBodyGroundChartFeedRules = TacSimEconomyParsers.BuildBodyGroundChartFeedRulesAdvisor(tradeForIndustry);
+                var gndVy = LatestBodyGroundChartFeedRules;
+                var gndcVy = CreateCardRow(_industryOrderCardsRoot, "BodyGroundChartFeedCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var gndlVy = CreateText(gndcVy.transform, $"[GROUND CHART: {gndVy.StatusLabel}] {gndVy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gndlVy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gndChartCmdVy = gndVy.CheckGroundChartCommand;
+                string gndSurveyCmdVy = gndVy.CheckSurveyCommand;
+                string gndShipCmdVy = gndVy.CheckShipCommand;
+                _gndChtChartBtn = CreateButton(gndcVy.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gndChartCmdVy));
+                SetRect(_gndChtChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _gndChtSurveyBtn = CreateButton(gndcVy.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndSurveyCmdVy));
+                SetRect(_gndChtSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _gndChtShipBtn = CreateButton(gndcVy.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndShipCmdVy));
+                SetRect(_gndChtShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSiteMapObserverFeedRules = TacSimEconomyParsers.BuildSiteMapObserverFeedRulesAdvisor(tradeForIndustry);
+                var sitVy = LatestSiteMapObserverFeedRules;
+                var sitcVy = CreateCardRow(_industryOrderCardsRoot, "SiteMapObserverFeedCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var sitlVy = CreateText(sitcVy.transform, $"[SITE MAP: {sitVy.StatusLabel}] {sitVy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sitlVy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sitTvCmdVy = sitVy.CheckTvCommand;
+                string sitChartCmdVy = sitVy.CheckGroundChartCommand;
+                string sitSurveyCmdVy = sitVy.CheckSurveyCommand;
+                _sitMapTvBtn = CreateButton(sitcVy.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sitTvCmdVy));
+                SetRect(_sitMapTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sitMapChartBtn = CreateButton(sitcVy.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitChartCmdVy));
+                SetRect(_sitMapChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sitMapSurveyBtn = CreateButton(sitcVy.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitSurveyCmdVy));
+                SetRect(_sitMapSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
