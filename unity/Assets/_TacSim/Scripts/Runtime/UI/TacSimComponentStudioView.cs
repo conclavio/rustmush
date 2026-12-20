@@ -125,6 +125,7 @@ namespace TacSim.UI
         public StudioProvingConductAuditReport LastProvingConductAudit { get; private set; }
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
+        public TacSimMindEnvelopeModel.StudioMindSuiteReadinessReport LastMindSuiteReadiness { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
         public string CompareWeaponTargetId { get; private set; } = "tacsim.weapon.cannon_105";
         public double CompareWeaponTargetWidthM { get; private set; } = 3.5;
@@ -1267,9 +1268,11 @@ namespace TacSim.UI
         private void RenderMindEnvelope(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimMindEnvelopeModel.AnalyzeEnvelope(_doc);
+            var suiteReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(_doc, "mind_envelope");
             LastMindEnvelopeReport = rep;
+            LastMindSuiteReadiness = suiteReady;
             string activePreset = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
-            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Integrity {rep.Score}%]";
+            _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
             _telemetryText.text = $"Controls: {rep.Fields.Count} ({rep.SectionCount} sections)  |  Presets: {string.Join(", ", rep.PresetNames)}  |  ABI: {rep.MindAbi}";
             _chartTitleText.text = string.IsNullOrEmpty(activePreset) ? "ENVELOPE DEFAULTS" : $"PRESET '{activePreset}' CONTROL DECK";
             Dictionary<string, JsonNode> activeMap = !string.IsNullOrEmpty(activePreset) && rep.Presets.TryGetValue(activePreset, out var m) ? m : null;
@@ -1293,8 +1296,10 @@ namespace TacSim.UI
         private void RenderMindManifest(List<(string label, float pct, string value, Color color)> bars)
         {
             var rep = TacSimMindEnvelopeModel.AnalyzeDoctrineManifest(_doc);
+            var suiteReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(_doc, "mind_manifest");
             LastDoctrineManifestReport = rep;
-            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})";
+            LastMindSuiteReadiness = suiteReady;
+            _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
             _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}";
             _chartTitleText.text = "DOCTRINE MANIFEST FOOTPRINT";
             long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
@@ -1371,6 +1376,24 @@ namespace TacSim.UI
             var fixedDoc = TacSimMindEnvelopeModel.RepairDoctrineManifest(_doc, out int count);
             if (count > 0) _onCommitDoc?.Invoke(fixedDoc, $"Normalized {count} doctrine manifest field(s).");
             return count;
+        }
+
+        public TacSimMindEnvelopeModel.StudioMindSuiteHealResult TriggerHealMindSuite(
+            TacSimMindEnvelopeModel.StudioMindSuiteTriadContext triad = null)
+        {
+            if (_doc == null) return null;
+            string suiteKind = _shape == ComponentDocShape.MindScript
+                ? "mind_script"
+                : _shape == ComponentDocShape.MindEnvelope
+                    ? "mind_envelope"
+                    : _shape == ComponentDocShape.MindManifest
+                        ? "mind_manifest"
+                        : "unknown";
+            if (suiteKind == "unknown") return null;
+            var res = TacSimMindEnvelopeModel.HealMindSuite(_doc, suiteKind, triad);
+            if (res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
+            return res;
         }
 
         private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)
@@ -2003,9 +2026,11 @@ namespace TacSim.UI
             string repoPath = _doc.Str("repo_path", "minds/custom.rhai");
             var analysis = TacSimMindScriptModel.Analyze(source);
             var callGraph = TacSimMindScriptModel.AuditCallGraph(source);
+            var suiteReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(_doc, "mind_script");
             LastMindAnalysis = analysis;
             LastMindCallGraphAudit = callGraph;
-            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Hygiene {callGraph.QualityScore}% {callGraph.QualityGrade}]";
+            LastMindSuiteReadiness = suiteReady;
+            _headerText.text = $"Tactical Mind Script ({repoPath})  [Recommended: {(analysis.RecommendedClass == "exceeds" ? "Exceeds Class III" : "Class " + analysis.RecommendedClass)} · Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
             _telemetryText.text =
                 $"Lines: {analysis.LineCount}  |  Bytes: {analysis.ByteCount} B  |  Est. Ops/Think: ~{analysis.EstimatedOps}  |  Fns: {analysis.Functions.Count}/32 (Reachable {callGraph.ReachableFunctions.Count}/{callGraph.DefinedFunctions.Count}, Dead {callGraph.DeadFunctions.Count})  |  Mem: {analysis.MemoryKeys.Count}  |  Card: {analysis.CardParams.Count}\n" +
                 $"APIs: {(analysis.ApiCalls.Count > 0 ? string.Join(", ", analysis.ApiCalls) : "none")}  |  Traces: {analysis.TraceTags.Count}  |  Complexity: {callGraph.CyclomaticComplexity} (Depth {callGraph.MaxCallDepth})";

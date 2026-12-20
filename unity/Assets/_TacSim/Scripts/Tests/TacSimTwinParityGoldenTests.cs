@@ -6530,6 +6530,164 @@ namespace TacSim.Tests
                 Assert.AreEqual(esrKaExp.Bool("readyForReleaseAfter", false), esrKH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(esrKaExp.Bool("secondRunChanged", true), TacSimEncounterStudioModel.HealEncounterSuite(esrKH.Doc, "picket_cast", esrCat, esrDoctrineSources).Changed);
             }
+
+            // Unified Mind Suite Readiness Scorecard & 1-Click 3-Format Hygiene Healer (engine #92)
+            {
+                var msrSec = fx["mindSuiteReadinessAndHealer"];
+
+                // 1) Mind Script
+                var msrScriptDoc = JsonNode.NewObject();
+                msrScriptDoc["kind"] = JsonNode.FromString("mind_script");
+                msrScriptDoc["repo_path"] = JsonNode.FromString("minds/broken.rhai");
+                msrScriptDoc["source"] = JsonNode.FromString(string.Join("\n", new[]
+                {
+                    "fn helper_live(v) { return best_hostile(v); }",
+                    "fn dead_legacy(v) { return range_to(v, 0); }",
+                    "/* unclosed note",
+                }));
+                var msrSbExp = msrSec["scriptBefore"];
+                var msrSB = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(msrScriptDoc, "mind_script");
+                Assert.AreEqual(msrSbExp.Str("suiteKind", ""), msrSB.SuiteKind);
+                Assert.AreEqual(msrSbExp.Int("itemCount", -1), msrSB.ItemCount);
+                Assert.AreEqual(msrSbExp.Int("totalErrors", -1), msrSB.TotalErrors);
+                Assert.AreEqual(msrSbExp.Int("totalWarnings", -1), msrSB.TotalWarnings);
+                Assert.AreEqual(msrSbExp.Int("autoFixableCount", -1), msrSB.AutoFixableCount);
+                Assert.AreEqual(msrSbExp.Int("manualActionCount", -1), msrSB.ManualActionCount);
+                Assert.AreEqual(msrSbExp.Int("readinessScore", -1), msrSB.ReadinessScore);
+                Assert.AreEqual(msrSbExp.Str("grade", ""), msrSB.Grade);
+                Assert.AreEqual(msrSbExp.Bool("readyForRelease", true), msrSB.ReadyForRelease);
+
+                var msrSaExp = msrSec["scriptAfter"];
+                var msrSH = TacSimMindEnvelopeModel.HealMindSuite(msrScriptDoc, "mind_script");
+                Assert.AreEqual(msrSaExp.Bool("changed", false), msrSH.Changed);
+                Assert.AreEqual(msrSaExp.Int("repairedSchemaFields", -1), msrSH.RepairedSchemaFields);
+                Assert.AreEqual(msrSaExp.Int("repairedPresetValues", -1), msrSH.RepairedPresetValues);
+                Assert.AreEqual(msrSaExp.Int("prunedOrTrimmedItems", -1), msrSH.PrunedOrTrimmedItems);
+                Assert.AreEqual(msrSaExp.Int("synthesizedItems", -1), msrSH.SynthesizedItems);
+                Assert.AreEqual(msrSaExp.Int("syncedTriadFields", -1), msrSH.SyncedTriadFields);
+                Assert.AreEqual(msrSaExp.Int("totalActions", -1), msrSH.TotalActions);
+                Assert.AreEqual(msrSaExp.Int("itemCountAfter", -1), msrSH.AfterReadiness.ItemCount);
+                Assert.AreEqual(msrSaExp.Int("totalErrorsAfter", -1), msrSH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(msrSaExp.Int("totalWarningsAfter", -1), msrSH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(msrSaExp.Int("autoFixableCountAfter", -1), msrSH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(msrSaExp.Int("readinessScoreAfter", -1), msrSH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(msrSaExp.Str("gradeAfter", ""), msrSH.AfterReadiness.Grade);
+                Assert.AreEqual(msrSaExp.Bool("readyForReleaseAfter", false), msrSH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(msrSaExp.Bool("secondRunChanged", true), TacSimMindEnvelopeModel.HealMindSuite(msrSH.Doc, "mind_script").Changed);
+
+                // 2) Mind Envelope
+                var msrEnvDoc = JsonNode.Parse(@"{
+                    ""declared_class"": ""IV"",
+                    ""mind_abi"": ""rhai=1.26.0;api=10;stock=3"",
+                    ""schema"": {
+                        ""sections"": [
+                            {
+                                ""id"": ""helm"",
+                                ""label"": ""Helm"",
+                                ""station"": ""helm"",
+                                ""fields"": [
+                                    { ""id"": ""band_m"", ""label"": ""Band"", ""widget"": { ""kind"": ""slider"", ""min"": 400, ""max"": 100, ""step"": 0, ""scale"": 3, ""default"": 999, ""unit"": ""m"" } },
+                                    { ""id"": ""stance"", ""label"": ""Stance"", ""widget"": { ""kind"": ""choice"", ""choices"": [], ""default"": ""hold"" } }
+                                ]
+                            },
+                            {
+                                ""id"": ""helm"",
+                                ""label"": ""Helm Dup"",
+                                ""station"": ""helm"",
+                                ""fields"": [
+                                    { ""id"": ""band_m"", ""label"": ""Band Extra"", ""widget"": { ""kind"": ""slider"", ""min"": 0, ""max"": 5, ""step"": 10, ""scale"": 1, ""default"": 0, ""unit"": ""m"" } }
+                                ]
+                            }
+                        ]
+                    },
+                    ""presets"": {
+                        ""Hold"": { ""band_m"": 9999, ""ghost"": 1 },
+                        ""hold"": { ""band_m"": 200 }
+                    }
+                }");
+                var msrEbExp = msrSec["envelopeBefore"];
+                var msrEB = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(msrEnvDoc, "mind_envelope");
+                Assert.AreEqual(msrEbExp.Str("suiteKind", ""), msrEB.SuiteKind);
+                Assert.AreEqual(msrEbExp.Str("declaredClass", ""), msrEB.DeclaredClass);
+                Assert.AreEqual(msrEbExp.Int("itemCount", -1), msrEB.ItemCount);
+                Assert.AreEqual(msrEbExp.Int("presetCount", -1), msrEB.PresetCount);
+                Assert.AreEqual(msrEbExp.Int("totalErrors", -1), msrEB.TotalErrors);
+                Assert.AreEqual(msrEbExp.Int("totalWarnings", -1), msrEB.TotalWarnings);
+                Assert.AreEqual(msrEbExp.Int("autoFixableCount", -1), msrEB.AutoFixableCount);
+                Assert.AreEqual(msrEbExp.Int("manualActionCount", -1), msrEB.ManualActionCount);
+                Assert.AreEqual(msrEbExp.Int("readinessScore", -1), msrEB.ReadinessScore);
+                Assert.AreEqual(msrEbExp.Str("grade", ""), msrEB.Grade);
+                Assert.AreEqual(msrEbExp.Bool("readyForRelease", true), msrEB.ReadyForRelease);
+
+                var msrEaExp = msrSec["envelopeAfter"];
+                var msrEH = TacSimMindEnvelopeModel.HealMindSuite(msrEnvDoc, "mind_envelope");
+                Assert.AreEqual(msrEaExp.Bool("changed", false), msrEH.Changed);
+                Assert.AreEqual(msrEaExp.Int("repairedSchemaFields", -1), msrEH.RepairedSchemaFields);
+                Assert.AreEqual(msrEaExp.Int("repairedPresetValues", -1), msrEH.RepairedPresetValues);
+                Assert.AreEqual(msrEaExp.Int("prunedOrTrimmedItems", -1), msrEH.PrunedOrTrimmedItems);
+                Assert.AreEqual(msrEaExp.Int("synthesizedItems", -1), msrEH.SynthesizedItems);
+                Assert.AreEqual(msrEaExp.Int("syncedTriadFields", -1), msrEH.SyncedTriadFields);
+                Assert.AreEqual(msrEaExp.Int("totalActions", -1), msrEH.TotalActions);
+                Assert.AreEqual(msrEaExp.Str("declaredClassAfter", ""), msrEH.AfterReadiness.DeclaredClass);
+                Assert.AreEqual(msrEaExp.Int("itemCountAfter", -1), msrEH.AfterReadiness.ItemCount);
+                Assert.AreEqual(msrEaExp.Int("presetCountAfter", -1), msrEH.AfterReadiness.PresetCount);
+                Assert.AreEqual(msrEaExp.Int("totalErrorsAfter", -1), msrEH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(msrEaExp.Int("totalWarningsAfter", -1), msrEH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(msrEaExp.Int("autoFixableCountAfter", -1), msrEH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(msrEaExp.Int("readinessScoreAfter", -1), msrEH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(msrEaExp.Str("gradeAfter", ""), msrEH.AfterReadiness.Grade);
+                Assert.AreEqual(msrEaExp.Bool("readyForReleaseAfter", false), msrEH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(msrEaExp.Bool("secondRunChanged", true), TacSimMindEnvelopeModel.HealMindSuite(msrEH.Doc, "mind_envelope").Changed);
+
+                // 3) Mind Manifest (with companion triad)
+                var msrTriad = new TacSimMindEnvelopeModel.StudioMindSuiteTriadContext
+                {
+                    ScriptSource = "fn think(v, c) { this.phase = 1; hold(); }\n",
+                    EnvelopeDoc = JsonNode.Parse(@"{ ""declared_class"": ""II"", ""mind_abi"": ""rhai=1.26.0;api=10;stock=3"", ""schema"": { ""sections"": [] }, ""presets"": {} }"),
+                    EnvelopeRawText = "{\"declared_class\":\"II\"}\n",
+                };
+                var msrManDoc = JsonNode.Parse($@"{{
+                    ""name"": """",
+                    ""content_id"": ""house.broken_drill"",
+                    ""declared_class"": ""IV"",
+                    ""ops_ceiling"": 9000,
+                    ""mind_abi"": ""rhai=1.0.0"",
+                    ""source_bytes"": 10,
+                    ""source_sha256"": ""{new string('A', 64)}"",
+                    ""envelope_sha256"": ""{new string('f', 64)}"",
+                    ""functions"": [""helper"", ""helper""],
+                    ""memory_keys"": [""very_long_memory_key_name_exceeding_24_chars"", ""dup"", ""dup""]
+                }}");
+                var msrMbExp = msrSec["manifestBefore"];
+                var msrMB = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(msrManDoc, "mind_manifest", msrTriad);
+                Assert.AreEqual(msrMbExp.Str("suiteKind", ""), msrMB.SuiteKind);
+                Assert.AreEqual(msrMbExp.Str("declaredClass", ""), msrMB.DeclaredClass);
+                Assert.AreEqual(msrMbExp.Int("totalErrors", -1), msrMB.TotalErrors);
+                Assert.AreEqual(msrMbExp.Int("totalWarnings", -1), msrMB.TotalWarnings);
+                Assert.AreEqual(msrMbExp.Int("autoFixableCount", -1), msrMB.AutoFixableCount);
+                Assert.AreEqual(msrMbExp.Int("manualActionCount", -1), msrMB.ManualActionCount);
+                Assert.AreEqual(msrMbExp.Int("readinessScore", -1), msrMB.ReadinessScore);
+                Assert.AreEqual(msrMbExp.Str("grade", ""), msrMB.Grade);
+                Assert.AreEqual(msrMbExp.Bool("readyForRelease", true), msrMB.ReadyForRelease);
+
+                var msrMaExp = msrSec["manifestAfter"];
+                var msrMH = TacSimMindEnvelopeModel.HealMindSuite(msrManDoc, "mind_manifest", msrTriad);
+                Assert.AreEqual(msrMaExp.Bool("changed", false), msrMH.Changed);
+                Assert.AreEqual(msrMaExp.Int("repairedSchemaFields", -1), msrMH.RepairedSchemaFields);
+                Assert.AreEqual(msrMaExp.Int("repairedPresetValues", -1), msrMH.RepairedPresetValues);
+                Assert.AreEqual(msrMaExp.Int("prunedOrTrimmedItems", -1), msrMH.PrunedOrTrimmedItems);
+                Assert.AreEqual(msrMaExp.Int("synthesizedItems", -1), msrMH.SynthesizedItems);
+                Assert.AreEqual(msrMaExp.Int("syncedTriadFields", -1), msrMH.SyncedTriadFields);
+                Assert.AreEqual(msrMaExp.Int("totalActions", -1), msrMH.TotalActions);
+                Assert.AreEqual(msrMaExp.Str("declaredClassAfter", ""), msrMH.AfterReadiness.DeclaredClass);
+                Assert.AreEqual(msrMaExp.Int("totalErrorsAfter", -1), msrMH.AfterReadiness.TotalErrors);
+                Assert.AreEqual(msrMaExp.Int("totalWarningsAfter", -1), msrMH.AfterReadiness.TotalWarnings);
+                Assert.AreEqual(msrMaExp.Int("autoFixableCountAfter", -1), msrMH.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(msrMaExp.Int("readinessScoreAfter", -1), msrMH.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(msrMaExp.Str("gradeAfter", ""), msrMH.AfterReadiness.Grade);
+                Assert.AreEqual(msrMaExp.Bool("readyForReleaseAfter", false), msrMH.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(msrMaExp.Bool("secondRunChanged", true), TacSimMindEnvelopeModel.HealMindSuite(msrMH.Doc, "mind_manifest", msrTriad).Changed);
+            }
         }
     }
 }

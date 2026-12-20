@@ -7,11 +7,13 @@
     addEnvelopePreset,
     analyzeDoctrineManifest,
     analyzeMindEnvelope,
+    analyzeMindSuiteReadiness,
     applyDoctrineManifestClassPreset,
     clampAndSyncEnvelopePresets,
     duplicateEnvelopePreset,
     formatEnvelopeValue,
     generateEnvelopePosturePreset,
+    healMindSuite,
     removeEnvelopePreset,
     repairDoctrineManifest,
     updateEnvelopePresetValue,
@@ -38,6 +40,7 @@
   const manifest = $derived(
     shape === "mind_manifest" ? analyzeDoctrineManifest(documentJson) : null,
   );
+  const suiteReadiness = $derived(analyzeMindSuiteReadiness(documentJson, shape));
 
   const activePreset = $derived(
     envelope
@@ -50,6 +53,31 @@
 
 {#if shape === "mind_envelope" && envelope}
   <div class="env-studio" aria-label="Mind doctrine envelope and preset studio">
+    <div class="env-summary" data-testid="mind-suite-readiness-bar">
+      <span
+        class="pill"
+        class:good={suiteReadiness.readyForRelease}
+        class:warn={!suiteReadiness.readyForRelease}
+      >
+        Mind Suite Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+      </span>
+      <span class="pill">
+        {suiteReadiness.itemCount} control(s) · {suiteReadiness.presetCount} preset(s) · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
+      </span>
+      {#if suiteReadiness.autoFixableCount > 0}
+        <button
+          type="button"
+          class="fix-btn"
+          data-testid="mind-suite-heal-btn"
+          onclick={() => {
+            const res = healMindSuite(documentJson, "mind_envelope");
+            if (res.changed) onChange(res.doc);
+          }}
+        >
+          Heal Mind Suite ({suiteReadiness.autoFixableCount})
+        </button>
+      {/if}
+    </div>
     <div class="env-summary">
       <span class="pill accent">Class {envelope.declaredClass}</span>
       {#if envelope.mindAbi}
@@ -370,6 +398,31 @@
 {:else if shape === "mind_manifest" && manifest}
   {@const man = documentJson as Record<string, unknown>}
   <div class="env-studio" aria-label="Mind doctrine manifest inspector">
+    <div class="env-summary" data-testid="mind-suite-readiness-bar">
+      <span
+        class="pill"
+        class:good={suiteReadiness.readyForRelease}
+        class:warn={!suiteReadiness.readyForRelease}
+      >
+        Mind Suite Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+      </span>
+      <span class="pill">
+        {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
+      </span>
+      {#if suiteReadiness.autoFixableCount > 0}
+        <button
+          type="button"
+          class="fix-btn"
+          data-testid="mind-suite-heal-btn"
+          onclick={() => {
+            const res = healMindSuite(documentJson, "mind_manifest");
+            if (res.changed) onChange(res.doc);
+          }}
+        >
+          Heal Mind Suite ({suiteReadiness.autoFixableCount})
+        </button>
+      {/if}
+    </div>
     <div class="env-summary">
       <span class="pill accent">Class {manifest.declaredClass}</span>
       <span class="pill">Ops Ceiling: <strong>{manifest.opsCeiling}</strong></span>

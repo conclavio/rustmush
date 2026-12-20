@@ -134,8 +134,10 @@ import {
 import {
   analyzeDoctrineManifest,
   analyzeMindEnvelope,
+  analyzeMindSuiteReadiness,
   applyDoctrineManifestClassPreset,
   generateEnvelopePosturePreset,
+  healMindSuite,
   type EnvelopePostureKind,
 } from "./mind-envelope-studio";
 import {
@@ -7605,6 +7607,174 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healEncounterSuite(esrKH.doc, "picket_cast", esrCat, esrDoctrineSources).changed).toBe(
         esrSec.picketAfter.secondRunChanged,
       );
+    }
+
+    // Unified Mind Suite Readiness Scorecard & 1-Click 3-Format Hygiene Healer (engine #92)
+    {
+      const msrSec = FIXTURE.mindSuiteReadinessAndHealer;
+
+      // 1) Mind Script
+      const msrScriptDoc: JsonValue = {
+        kind: "mind_script",
+        repo_path: "minds/broken.rhai",
+        source: [
+          "fn helper_live(v) { return best_hostile(v); }",
+          "fn dead_legacy(v) { return range_to(v, 0); }",
+          "/* unclosed note",
+        ].join("\n"),
+      };
+      const msrSB = analyzeMindSuiteReadiness(msrScriptDoc, "mind_script");
+      expect(msrSB.suiteKind).toBe(msrSec.scriptBefore.suiteKind);
+      expect(msrSB.itemCount).toBe(msrSec.scriptBefore.itemCount);
+      expect(msrSB.totalErrors).toBe(msrSec.scriptBefore.totalErrors);
+      expect(msrSB.totalWarnings).toBe(msrSec.scriptBefore.totalWarnings);
+      expect(msrSB.autoFixableCount).toBe(msrSec.scriptBefore.autoFixableCount);
+      expect(msrSB.manualActionCount).toBe(msrSec.scriptBefore.manualActionCount);
+      expect(msrSB.readinessScore).toBe(msrSec.scriptBefore.readinessScore);
+      expect(msrSB.grade).toBe(msrSec.scriptBefore.grade);
+      expect(msrSB.readyForRelease).toBe(msrSec.scriptBefore.readyForRelease);
+
+      const msrSH = healMindSuite(msrScriptDoc, "mind_script");
+      expect(msrSH.changed).toBe(msrSec.scriptAfter.changed);
+      expect(msrSH.repairedSchemaFields).toBe(msrSec.scriptAfter.repairedSchemaFields);
+      expect(msrSH.repairedPresetValues).toBe(msrSec.scriptAfter.repairedPresetValues);
+      expect(msrSH.prunedOrTrimmedItems).toBe(msrSec.scriptAfter.prunedOrTrimmedItems);
+      expect(msrSH.synthesizedItems).toBe(msrSec.scriptAfter.synthesizedItems);
+      expect(msrSH.syncedTriadFields).toBe(msrSec.scriptAfter.syncedTriadFields);
+      expect(msrSH.totalActions).toBe(msrSec.scriptAfter.totalActions);
+      expect(msrSH.afterReadiness.itemCount).toBe(msrSec.scriptAfter.itemCountAfter);
+      expect(msrSH.afterReadiness.totalErrors).toBe(msrSec.scriptAfter.totalErrorsAfter);
+      expect(msrSH.afterReadiness.totalWarnings).toBe(msrSec.scriptAfter.totalWarningsAfter);
+      expect(msrSH.afterReadiness.autoFixableCount).toBe(msrSec.scriptAfter.autoFixableCountAfter);
+      expect(msrSH.afterReadiness.readinessScore).toBe(msrSec.scriptAfter.readinessScoreAfter);
+      expect(msrSH.afterReadiness.grade).toBe(msrSec.scriptAfter.gradeAfter);
+      expect(msrSH.afterReadiness.readyForRelease).toBe(msrSec.scriptAfter.readyForReleaseAfter);
+      expect(healMindSuite(msrSH.doc, "mind_script").changed).toBe(msrSec.scriptAfter.secondRunChanged);
+
+      // 2) Mind Envelope
+      const msrEnvDoc: JsonValue = {
+        declared_class: "IV",
+        mind_abi: "rhai=1.26.0;api=10;stock=3",
+        schema: {
+          sections: [
+            {
+              id: "helm",
+              label: "Helm",
+              station: "helm",
+              fields: [
+                {
+                  id: "band_m",
+                  label: "Band",
+                  widget: { kind: "slider", min: 400, max: 100, step: 0, scale: 3, default: 999, unit: "m" },
+                },
+                {
+                  id: "stance",
+                  label: "Stance",
+                  widget: { kind: "choice", choices: [], default: "hold" },
+                },
+              ],
+            },
+            {
+              id: "helm",
+              label: "Helm Dup",
+              station: "helm",
+              fields: [
+                {
+                  id: "band_m",
+                  label: "Band Extra",
+                  widget: { kind: "slider", min: 0, max: 5, step: 10, scale: 1, default: 0, unit: "m" },
+                },
+              ],
+            },
+          ],
+        },
+        presets: {
+          Hold: { band_m: 9999, ghost: 1 },
+          hold: { band_m: 200 },
+        },
+      };
+      const msrEB = analyzeMindSuiteReadiness(msrEnvDoc, "mind_envelope");
+      expect(msrEB.suiteKind).toBe(msrSec.envelopeBefore.suiteKind);
+      expect(msrEB.declaredClass).toBe(msrSec.envelopeBefore.declaredClass);
+      expect(msrEB.itemCount).toBe(msrSec.envelopeBefore.itemCount);
+      expect(msrEB.presetCount).toBe(msrSec.envelopeBefore.presetCount);
+      expect(msrEB.totalErrors).toBe(msrSec.envelopeBefore.totalErrors);
+      expect(msrEB.totalWarnings).toBe(msrSec.envelopeBefore.totalWarnings);
+      expect(msrEB.autoFixableCount).toBe(msrSec.envelopeBefore.autoFixableCount);
+      expect(msrEB.manualActionCount).toBe(msrSec.envelopeBefore.manualActionCount);
+      expect(msrEB.readinessScore).toBe(msrSec.envelopeBefore.readinessScore);
+      expect(msrEB.grade).toBe(msrSec.envelopeBefore.grade);
+      expect(msrEB.readyForRelease).toBe(msrSec.envelopeBefore.readyForRelease);
+
+      const msrEH = healMindSuite(msrEnvDoc, "mind_envelope");
+      expect(msrEH.changed).toBe(msrSec.envelopeAfter.changed);
+      expect(msrEH.repairedSchemaFields).toBe(msrSec.envelopeAfter.repairedSchemaFields);
+      expect(msrEH.repairedPresetValues).toBe(msrSec.envelopeAfter.repairedPresetValues);
+      expect(msrEH.prunedOrTrimmedItems).toBe(msrSec.envelopeAfter.prunedOrTrimmedItems);
+      expect(msrEH.synthesizedItems).toBe(msrSec.envelopeAfter.synthesizedItems);
+      expect(msrEH.syncedTriadFields).toBe(msrSec.envelopeAfter.syncedTriadFields);
+      expect(msrEH.totalActions).toBe(msrSec.envelopeAfter.totalActions);
+      expect(msrEH.afterReadiness.declaredClass).toBe(msrSec.envelopeAfter.declaredClassAfter);
+      expect(msrEH.afterReadiness.itemCount).toBe(msrSec.envelopeAfter.itemCountAfter);
+      expect(msrEH.afterReadiness.presetCount).toBe(msrSec.envelopeAfter.presetCountAfter);
+      expect(msrEH.afterReadiness.totalErrors).toBe(msrSec.envelopeAfter.totalErrorsAfter);
+      expect(msrEH.afterReadiness.totalWarnings).toBe(msrSec.envelopeAfter.totalWarningsAfter);
+      expect(msrEH.afterReadiness.autoFixableCount).toBe(msrSec.envelopeAfter.autoFixableCountAfter);
+      expect(msrEH.afterReadiness.readinessScore).toBe(msrSec.envelopeAfter.readinessScoreAfter);
+      expect(msrEH.afterReadiness.grade).toBe(msrSec.envelopeAfter.gradeAfter);
+      expect(msrEH.afterReadiness.readyForRelease).toBe(msrSec.envelopeAfter.readyForReleaseAfter);
+      expect(healMindSuite(msrEH.doc, "mind_envelope").changed).toBe(msrSec.envelopeAfter.secondRunChanged);
+
+      // 3) Mind Manifest (with companion triad)
+      const msrTriad = {
+        scriptSource: "fn think(v, c) { this.phase = 1; hold(); }\n",
+        envelopeDoc: {
+          declared_class: "II",
+          mind_abi: "rhai=1.26.0;api=10;stock=3",
+          schema: { sections: [] },
+          presets: {},
+        } as JsonValue,
+        envelopeRawText: '{"declared_class":"II"}\n',
+      };
+      const msrManDoc: JsonValue = {
+        name: "",
+        content_id: "house.broken_drill",
+        declared_class: "IV",
+        ops_ceiling: 9000,
+        mind_abi: "rhai=1.0.0",
+        source_bytes: 10,
+        source_sha256: "A".repeat(64),
+        envelope_sha256: "f".repeat(64),
+        functions: ["helper", "helper"],
+        memory_keys: ["very_long_memory_key_name_exceeding_24_chars", "dup", "dup"],
+      };
+      const msrMB = analyzeMindSuiteReadiness(msrManDoc, "mind_manifest", msrTriad);
+      expect(msrMB.suiteKind).toBe(msrSec.manifestBefore.suiteKind);
+      expect(msrMB.declaredClass).toBe(msrSec.manifestBefore.declaredClass);
+      expect(msrMB.totalErrors).toBe(msrSec.manifestBefore.totalErrors);
+      expect(msrMB.totalWarnings).toBe(msrSec.manifestBefore.totalWarnings);
+      expect(msrMB.autoFixableCount).toBe(msrSec.manifestBefore.autoFixableCount);
+      expect(msrMB.manualActionCount).toBe(msrSec.manifestBefore.manualActionCount);
+      expect(msrMB.readinessScore).toBe(msrSec.manifestBefore.readinessScore);
+      expect(msrMB.grade).toBe(msrSec.manifestBefore.grade);
+      expect(msrMB.readyForRelease).toBe(msrSec.manifestBefore.readyForRelease);
+
+      const msrMH = healMindSuite(msrManDoc, "mind_manifest", msrTriad);
+      expect(msrMH.changed).toBe(msrSec.manifestAfter.changed);
+      expect(msrMH.repairedSchemaFields).toBe(msrSec.manifestAfter.repairedSchemaFields);
+      expect(msrMH.repairedPresetValues).toBe(msrSec.manifestAfter.repairedPresetValues);
+      expect(msrMH.prunedOrTrimmedItems).toBe(msrSec.manifestAfter.prunedOrTrimmedItems);
+      expect(msrMH.synthesizedItems).toBe(msrSec.manifestAfter.synthesizedItems);
+      expect(msrMH.syncedTriadFields).toBe(msrSec.manifestAfter.syncedTriadFields);
+      expect(msrMH.totalActions).toBe(msrSec.manifestAfter.totalActions);
+      expect(msrMH.afterReadiness.declaredClass).toBe(msrSec.manifestAfter.declaredClassAfter);
+      expect(msrMH.afterReadiness.totalErrors).toBe(msrSec.manifestAfter.totalErrorsAfter);
+      expect(msrMH.afterReadiness.totalWarnings).toBe(msrSec.manifestAfter.totalWarningsAfter);
+      expect(msrMH.afterReadiness.autoFixableCount).toBe(msrSec.manifestAfter.autoFixableCountAfter);
+      expect(msrMH.afterReadiness.readinessScore).toBe(msrSec.manifestAfter.readinessScoreAfter);
+      expect(msrMH.afterReadiness.grade).toBe(msrSec.manifestAfter.gradeAfter);
+      expect(msrMH.afterReadiness.readyForRelease).toBe(msrSec.manifestAfter.readyForReleaseAfter);
+      expect(healMindSuite(msrMH.doc, "mind_manifest", msrTriad).changed).toBe(msrSec.manifestAfter.secondRunChanged);
     }
   });
 });

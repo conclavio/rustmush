@@ -1,7 +1,15 @@
 // Visual Mind Envelope UI Schema, Preset Tuning Deck & House Doctrine Manifest
 // analyzer/editor (Content Studio PR 38).
 import type { JsonValue } from "../proto";
-import { analyzeMindScript } from "./mind-script-editor";
+import {
+  MIND_SANDBOX_MAX_FUNCTIONS,
+  MIND_SANDBOX_MAX_MEMORY_KEY_CHARS,
+  MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III,
+  analyzeMindScript,
+  auditMindCallGraph,
+  buildMindStarterTemplate,
+  pruneDeadMindFunctions,
+} from "./mind-script-editor";
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -1598,4 +1606,719 @@ export function applyDoctrineManifestClassPreset(
   }
 
   return next as JsonValue;
+}
+
+// =========================================================================
+// Unified Mind Suite Readiness Scorecard & 1-Click 3-Format Hygiene Healer
+// (`mind_script`, `mind_envelope`, `mind_manifest`) (PR 210 / Engine #92)
+// =========================================================================
+
+export type MindSuiteKind = "mind_script" | "mind_envelope" | "mind_manifest" | "unknown";
+export type MindSuiteReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface MindSuiteReadinessFinding {
+  severity: "error" | "warning";
+  code: string;
+  subject: string;
+  autoFixable: boolean;
+  message: string;
+}
+
+export interface MindSuiteTriadContext {
+  scriptSource?: string;
+  envelopeDoc?: JsonValue | null;
+  envelopeRawText?: string;
+}
+
+export interface MindSuiteReadinessReport {
+  suiteKind: MindSuiteKind;
+  declaredClass: string;
+  recommendedClass: string;
+  itemCount: number;
+  presetCount: number;
+  sandboxErrorCount: number;
+  hygieneWarningCount: number;
+  totalErrors: number;
+  totalWarnings: number;
+  autoFixableCount: number;
+  manualActionCount: number;
+  readinessScore: number;
+  grade: MindSuiteReadinessGrade;
+  readyForRelease: boolean;
+  findings: MindSuiteReadinessFinding[];
+}
+
+export interface MindSuiteHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  repairedSchemaFields: number;
+  repairedPresetValues: number;
+  prunedOrTrimmedItems: number;
+  synthesizedItems: number;
+  syncedTriadFields: number;
+  totalActions: number;
+  beforeReadiness: MindSuiteReadinessReport;
+  afterReadiness: MindSuiteReadinessReport;
+}
+
+const VALID_MIND_CLASSES = ["0", "I", "II", "III"] as const;
+
+function mindSuiteGrade(score: number): MindSuiteReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function classOpsCap(declaredClass: string): number {
+  if (declaredClass === "III") return 4500;
+  if (declaredClass === "II") return 3000;
+  return 1500;
+}
+
+/**
+ * Unified release-readiness scorecard across all three TacSim tactical mind formats:
+ * - `mind_script`: Rhai entry point, sandbox guardrails (D-UM-25/30), call-graph dead code & recursion
+ * - `mind_envelope`: schema sections/widgets/choices, class profile caps, case collisions, preset sync
+ * - `mind_manifest`: class/ops caps, D-UM-25/30 declarations, SHA-256 digests, optional triad integrity
+ */
+export function analyzeMindSuiteReadiness(
+  doc: JsonValue | null,
+  suiteKind: MindSuiteKind,
+  triad?: MindSuiteTriadContext | null,
+): MindSuiteReadinessReport {
+  const findings: MindSuiteReadinessFinding[] = [];
+  let declaredClass = "";
+  let recommendedClass = "";
+  let itemCount = 0;
+  let presetCount = 0;
+  let penalty = 0;
+
+  const pushFinding = (
+    severity: "error" | "warning",
+    code: string,
+    subject: string,
+    autoFixable: boolean,
+    message: string,
+    pts: number,
+  ) => {
+    findings.push({ severity, code, subject, autoFixable, message });
+    penalty += pts;
+  };
+
+  if (suiteKind === "mind_script") {
+    const root = asRecord(doc);
+    const source = typeof root.source === "string" ? root.source : "";
+    const analysis = analyzeMindScript(source);
+    const cg = auditMindCallGraph(source);
+    recommendedClass = analysis.recommendedClass;
+    itemCount = analysis.functions.length;
+
+    if (analysis.warnings.some((w) => w.startsWith("Unclosed /*"))) {
+      pushFinding(
+        "error",
+        "UNCLOSED_BLOCK_COMMENT",
+        "source",
+        true,
+        "Unclosed /* block comment prevents Rhai compilation.",
+        25,
+      );
+    }
+    if (!analysis.hasThinkFn) {
+      pushFinding(
+        "error",
+        "MISSING_THINK_ENTRYPOINT",
+        "think",
+        true,
+        "Missing required `fn think(v, c)` entry point.",
+        30,
+      );
+    }
+    if (analysis.warnings.some((w) => w.startsWith("Unbounded"))) {
+      pushFinding(
+        "warning",
+        "UNBOUNDED_LOOP",
+        "source",
+        false,
+        "Unbounded `loop {}` detected; prefer bounded `for` loops.",
+        10,
+      );
+    }
+    if (analysis.forbiddenSymbols.length > 0) {
+      pushFinding(
+        "error",
+        "FORBIDDEN_SANDBOX_SYMBOL",
+        analysis.forbiddenSymbols[0]!,
+        false,
+        `Sandbox-disabled symbol(s): ${analysis.forbiddenSymbols.join(", ")}.`,
+        25,
+      );
+    }
+    if (analysis.unknownCalls.length > 0) {
+      pushFinding(
+        "error",
+        "UNKNOWN_HOST_CALL",
+        analysis.unknownCalls[0]!,
+        false,
+        `Unknown host function call(s): ${analysis.unknownCalls.join(", ")}.`,
+        18,
+      );
+    }
+    if (analysis.functions.length > MIND_SANDBOX_MAX_FUNCTIONS) {
+      pushFinding(
+        "error",
+        "TOO_MANY_FUNCTIONS",
+        "functions",
+        false,
+        `Script defines ${analysis.functions.length} functions (limit ${MIND_SANDBOX_MAX_FUNCTIONS}).`,
+        18,
+      );
+    }
+    const longKeys = analysis.memoryKeys.filter((k) => k.length > MIND_SANDBOX_MAX_MEMORY_KEY_CHARS);
+    if (longKeys.length > 0) {
+      pushFinding(
+        "error",
+        "MEMORY_KEY_TOO_LONG",
+        longKeys[0]!,
+        false,
+        `Memory key(s) exceed ${MIND_SANDBOX_MAX_MEMORY_KEY_CHARS} chars: ${longKeys.join(", ")}.`,
+        16,
+      );
+    }
+    if (analysis.memoryKeys.length > MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III) {
+      pushFinding(
+        "error",
+        "TOO_MANY_MEMORY_KEYS",
+        "memory_keys",
+        false,
+        `Script writes ${analysis.memoryKeys.length} memory keys (Class III cap ${MIND_SANDBOX_MAX_MEMORY_KEYS_CLASS_III}).`,
+        18,
+      );
+    }
+    if (analysis.estimatedOps > 4500) {
+      pushFinding(
+        "warning",
+        "OPS_EXCEEDS_CLASS_III",
+        "think",
+        false,
+        `Static worst-case estimate (${analysis.estimatedOps} ops/think) exceeds Class III ceiling (4,500 ops).`,
+        6,
+      );
+    }
+    if (analysis.apiCalls.length === 0 && source.trim().length > 0 && analysis.hasThinkFn) {
+      pushFinding(
+        "warning",
+        "NO_TACTICAL_API_CALLS",
+        "think",
+        false,
+        "No tactical host calls detected in script.",
+        8,
+      );
+    }
+    if (cg.hasRecursion) {
+      pushFinding(
+        "error",
+        "RECURSIVE_CALL_CYCLE",
+        "think",
+        false,
+        "Recursive function call cycle detected in mind call graph.",
+        20,
+      );
+    }
+    if (cg.reachableFunctions.includes("think")) {
+      for (const deadFn of cg.deadFunctions) {
+        pushFinding(
+          "warning",
+          "DEAD_FUNCTION",
+          deadFn,
+          true,
+          `Helper function \`${deadFn}()\` is unreachable from \`think()\`.`,
+          8,
+        );
+      }
+    }
+  } else if (suiteKind === "mind_envelope") {
+    const env = analyzeMindEnvelope(doc);
+    declaredClass = env.declaredClass;
+    recommendedClass = (VALID_MIND_CLASSES as readonly string[]).includes(env.declaredClass)
+      ? env.declaredClass
+      : "II";
+    itemCount = env.fields.length;
+    presetCount = env.presetNames.length;
+
+    for (const f of env.findings) {
+      pushFinding(
+        f.severity,
+        f.code,
+        f.fieldId ?? f.preset ?? "schema",
+        true,
+        f.message,
+        f.severity === "error" ? 15 : 5,
+      );
+    }
+    if (env.fields.length > 0 && env.presetNames.length === 0) {
+      pushFinding(
+        "warning",
+        "EMPTY_ENVELOPE_PRESETS",
+        "presets",
+        true,
+        "Mind envelope declares controls but has no presets or profiles authored.",
+        10,
+      );
+    }
+  } else if (suiteKind === "mind_manifest") {
+    const root = asRecord(doc);
+    const man = analyzeDoctrineManifest(doc);
+    declaredClass = man.declaredClass;
+    recommendedClass = (VALID_MIND_CLASSES as readonly string[]).includes(man.declaredClass)
+      ? man.declaredClass
+      : "I";
+    itemCount = man.functions.length + man.profiles.length;
+    presetCount = man.profiles.length;
+
+    if (typeof root.name !== "string" || !root.name.trim()) {
+      pushFinding("error", "MISSING_MANIFEST_NAME", "name", true, "Doctrine manifest is missing a non-empty name.", 15);
+    }
+    if (!(VALID_MIND_CLASSES as readonly string[]).includes(man.declaredClass)) {
+      pushFinding(
+        "error",
+        "INVALID_DECLARED_CLASS",
+        "declared_class",
+        true,
+        `Declared class '${man.declaredClass}' must be 0, I, II, or III.`,
+        18,
+      );
+    }
+    const hasScriptSrc = Boolean(triad?.scriptSource && triad.scriptSource.length > 0);
+    const hasEnvDoc = Boolean(triad?.envelopeDoc && typeof triad.envelopeDoc === "object" && !Array.isArray(triad.envelopeDoc));
+    if (man.isHouseOrAcceptance && !man.sourceShaValid) {
+      pushFinding(
+        "error",
+        "INVALID_SOURCE_SHA256",
+        "source_sha256",
+        isHex64CaseInsensitive(man.sourceSha256) || hasScriptSrc,
+        "source_sha256 must be 64 lowercase hex characters.",
+        20,
+      );
+    }
+    if (man.envelopeSha256 && !man.envelopeShaValid) {
+      pushFinding(
+        "error",
+        "INVALID_ENVELOPE_SHA256",
+        "envelope_sha256",
+        isHex64CaseInsensitive(man.envelopeSha256) || hasEnvDoc,
+        "envelope_sha256 must be 64 lowercase hex characters.",
+        20,
+      );
+    }
+    const cap = classOpsCap(man.declaredClass);
+    if (man.opsCeiling > cap || man.opsCeiling < 250) {
+      pushFinding(
+        "error",
+        "OPS_CEILING_OUT_OF_CLASS_CAP",
+        "ops_ceiling",
+        true,
+        `Ops ceiling (${man.opsCeiling}) must lie within 250..=${cap} for Class ${man.declaredClass}.`,
+        16,
+      );
+    }
+    if (man.isHouseOrAcceptance && !man.functions.includes("think")) {
+      pushFinding(
+        "error",
+        "MISSING_MANIFEST_THINK",
+        "functions",
+        true,
+        "Declared functions list is missing entrypoint 'think'.",
+        18,
+      );
+    }
+    if (man.functions.length > MIND_SANDBOX_MAX_FUNCTIONS) {
+      pushFinding(
+        "error",
+        "TOO_MANY_MANIFEST_FUNCTIONS",
+        "functions",
+        true,
+        `Declared functions (${man.functions.length}) exceed D-UM-25 limit (${MIND_SANDBOX_MAX_FUNCTIONS}).`,
+        16,
+      );
+    }
+    if (new Set(man.functions).size !== man.functions.length) {
+      pushFinding(
+        "warning",
+        "DUPLICATE_MANIFEST_FUNCTIONS",
+        "functions",
+        true,
+        "Declared functions list contains duplicate entries.",
+        8,
+      );
+    }
+    const memCap = maxMemoryKeysForClass(man.declaredClass);
+    if (man.memoryKeys.length > memCap) {
+      pushFinding(
+        "error",
+        "TOO_MANY_MANIFEST_MEMORY_KEYS",
+        "memory_keys",
+        true,
+        `Declared memory_keys (${man.memoryKeys.length}) exceed Class ${man.declaredClass} cap (${memCap}).`,
+        16,
+      );
+    }
+    const badMemKeys = man.memoryKeys.filter((k) => k.length === 0 || k.length > MIND_SANDBOX_MAX_MEMORY_KEY_CHARS);
+    if (badMemKeys.length > 0) {
+      pushFinding(
+        "error",
+        "INVALID_MANIFEST_MEMORY_KEY",
+        "memory_keys",
+        true,
+        `Declared memory_keys contain empty or >24-char key(s).`,
+        16,
+      );
+    }
+    if (new Set(man.memoryKeys).size !== man.memoryKeys.length) {
+      pushFinding(
+        "warning",
+        "DUPLICATE_MANIFEST_MEMORY_KEYS",
+        "memory_keys",
+        true,
+        "Declared memory_keys list contains duplicate entries.",
+        8,
+      );
+    }
+
+    if (hasScriptSrc || hasEnvDoc) {
+      const triadReport = auditDoctrineTriad(
+        triad?.scriptSource ?? "",
+        triad?.envelopeDoc ?? null,
+        doc,
+        triad?.envelopeRawText,
+      );
+      for (const tf of triadReport.findings) {
+        if (tf.code === "UNDECLARED_CARD_PARAM" || tf.code === "UNUSED_ENVELOPE_FIELD") continue;
+        if (tf.code === "SOURCE_SHA256_MISMATCH" && !man.sourceShaValid) continue;
+        if (tf.code === "ENVELOPE_SHA256_MISMATCH" && !man.envelopeShaValid) continue;
+        pushFinding(
+          tf.severity,
+          tf.code,
+          tf.symbol ?? "manifest",
+          true,
+          tf.message,
+          tf.severity === "error" ? 15 : 5,
+        );
+      }
+    }
+  }
+
+  const totalErrors = findings.filter((f) => f.severity === "error").length;
+  const totalWarnings = findings.length - totalErrors;
+  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
+  const manualActionCount = findings.length - autoFixableCount;
+  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const grade = mindSuiteGrade(readinessScore);
+  const readyForRelease = totalErrors === 0 && readinessScore >= 85;
+
+  return {
+    suiteKind,
+    declaredClass,
+    recommendedClass,
+    itemCount,
+    presetCount,
+    sandboxErrorCount: totalErrors,
+    hygieneWarningCount: totalWarnings,
+    totalErrors,
+    totalWarnings,
+    autoFixableCount,
+    manualActionCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    findings,
+  };
+}
+
+/**
+ * 1-Click 3-Format Mind Suite Hygiene Healer (`mind_script`, `mind_envelope`, `mind_manifest`):
+ * - `mind_script`: closes unclosed block comments, synthesizes missing `fn think(v, c)`, prunes dead helpers
+ * - `mind_envelope`: normalizes class, trims/dedups sections/fields/choices/presets/profiles, clamps & syncs, seeds starter preset if empty
+ * - `mind_manifest`: fills blank name, normalizes class/ops/digests, enforces D-UM-25/30 caps & key lengths, optionally syncs triad
+ */
+export function healMindSuite(
+  doc: JsonValue,
+  suiteKind: MindSuiteKind,
+  triad?: MindSuiteTriadContext | null,
+): MindSuiteHealResult {
+  const beforeReadiness = analyzeMindSuiteReadiness(doc, suiteKind, triad);
+  if (beforeReadiness.autoFixableCount === 0 || suiteKind === "unknown") {
+    return {
+      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
+      changed: false,
+      repairedSchemaFields: 0,
+      repairedPresetValues: 0,
+      prunedOrTrimmedItems: 0,
+      synthesizedItems: 0,
+      syncedTriadFields: 0,
+      totalActions: 0,
+      beforeReadiness,
+      afterReadiness: beforeReadiness,
+    };
+  }
+
+  let workingDoc: JsonValue =
+    doc && typeof doc === "object" && !Array.isArray(doc)
+      ? (JSON.parse(JSON.stringify(doc)) as JsonValue)
+      : ({} as JsonValue);
+  let repairedSchemaFields = 0;
+  let repairedPresetValues = 0;
+  let prunedOrTrimmedItems = 0;
+  let synthesizedItems = 0;
+  let syncedTriadFields = 0;
+
+  if (suiteKind === "mind_script") {
+    const root = workingDoc as Record<string, unknown>;
+    let src = typeof root.source === "string" ? root.source : "";
+    let analysis = analyzeMindScript(src);
+
+    if (analysis.warnings.some((w) => w.startsWith("Unclosed /*"))) {
+      src = src.endsWith("\n") ? `${src}*/\n` : `${src}\n*/\n`;
+      repairedSchemaFields++;
+      analysis = analyzeMindScript(src);
+    }
+    if (!analysis.hasThinkFn) {
+      if (src.trim().length === 0) {
+        src = buildMindStarterTemplate("picket");
+      } else {
+        const sep = src.endsWith("\n") ? "\n" : "\n\n";
+        src = `${src}${sep}fn think(v, c) {\n    hold();\n    trace("standby");\n}\n`;
+      }
+      synthesizedItems++;
+    }
+    const cg = auditMindCallGraph(src);
+    if (cg.deadFunctions.length > 0 && cg.reachableFunctions.includes("think")) {
+      const pruned = pruneDeadMindFunctions(src);
+      if (pruned.prunedFunctions.length > 0) {
+        src = pruned.source;
+        prunedOrTrimmedItems += pruned.prunedFunctions.length;
+      }
+    }
+    root.source = src;
+  } else if (suiteKind === "mind_envelope") {
+    const root = workingDoc as Record<string, unknown>;
+    if (
+      typeof root.declared_class === "string" &&
+      !(VALID_MIND_CLASSES as readonly string[]).includes(root.declared_class)
+    ) {
+      root.declared_class = "II";
+      repairedSchemaFields++;
+    }
+    const effectiveClass = typeof root.declared_class === "string" ? root.declared_class : "II";
+
+    if (root.schema && typeof root.schema === "object" && !Array.isArray(root.schema)) {
+      const schema = root.schema as Record<string, unknown>;
+      if (Array.isArray(schema.sections)) {
+        let sectionsArr: unknown[] = schema.sections;
+        if (sectionsArr.length > MAX_ENVELOPE_SECTIONS) {
+          prunedOrTrimmedItems += sectionsArr.length - MAX_ENVELOPE_SECTIONS;
+          sectionsArr = sectionsArr.slice(0, MAX_ENVELOPE_SECTIONS);
+          schema.sections = sectionsArr;
+        }
+        const seenSections = new Set<string>();
+        const seenFields = new Set<string>();
+        let totalFields = 0;
+
+        for (let si = 0; si < sectionsArr.length; si++) {
+          const secRaw = sectionsArr[si];
+          if (!secRaw || typeof secRaw !== "object" || Array.isArray(secRaw)) continue;
+          const so = secRaw as Record<string, unknown>;
+          const baseSecId = typeof so.id === "string" && so.id.trim() ? so.id : `sec_${si}`;
+          if (seenSections.has(baseSecId)) {
+            let n = 2;
+            while (seenSections.has(`${baseSecId}_${n}`)) n++;
+            so.id = `${baseSecId}_${n}`;
+            seenSections.add(so.id as string);
+            repairedSchemaFields++;
+          } else {
+            seenSections.add(baseSecId);
+          }
+
+          if (Array.isArray(so.fields)) {
+            const keptFields: unknown[] = [];
+            for (const fRaw of so.fields) {
+              if (!fRaw || typeof fRaw !== "object" || Array.isArray(fRaw)) continue;
+              const fo = fRaw as Record<string, unknown>;
+              const rawFid = typeof fo.id === "string" ? fo.id : "";
+              if (!rawFid) continue;
+              if (totalFields >= MAX_ENVELOPE_FIELDS) {
+                prunedOrTrimmedItems++;
+                continue;
+              }
+              totalFields++;
+              if (seenFields.has(rawFid)) {
+                let n = 2;
+                while (seenFields.has(`${rawFid}_${n}`)) n++;
+                fo.id = `${rawFid}_${n}`;
+                seenFields.add(fo.id as string);
+                repairedSchemaFields++;
+              } else {
+                seenFields.add(rawFid);
+              }
+              if (fo.widget && typeof fo.widget === "object" && !Array.isArray(fo.widget)) {
+                const w = fo.widget as Record<string, unknown>;
+                const kind = typeof w.kind === "string" ? w.kind : "slider";
+                if (kind === "choice") {
+                  const rawChoices = Array.isArray(w.choices)
+                    ? w.choices.filter((c): c is string => typeof c === "string" && c.length > 0)
+                    : [];
+                  if (rawChoices.length === 0) {
+                    w.choices = ["default", "alt"];
+                    w.default = "default";
+                    synthesizedItems++;
+                  } else if (rawChoices.length > MAX_CHOICE_OPTIONS) {
+                    prunedOrTrimmedItems += rawChoices.length - MAX_CHOICE_OPTIONS;
+                    w.choices = rawChoices.slice(0, MAX_CHOICE_OPTIONS);
+                  }
+                } else if (kind === "slider") {
+                  const min = typeof w.min === "number" ? w.min : 0;
+                  const max = typeof w.max === "number" ? w.max : 100;
+                  const step = typeof w.step === "number" ? w.step : 1;
+                  if (min <= max && step > 0 && isOffStep(max, min, step) && max - min < step) {
+                    w.max = min + step;
+                    repairedSchemaFields++;
+                  }
+                }
+              }
+              keptFields.push(fo);
+            }
+            so.fields = keptFields;
+          }
+        }
+      }
+    }
+
+    const cleanBucket = (bucketKey: "presets" | "profiles", cap: number) => {
+      const rawBucket = root[bucketKey];
+      if (!rawBucket || typeof rawBucket !== "object" || Array.isArray(rawBucket)) return;
+      const bucket = rawBucket as Record<string, unknown>;
+      const nextBucket: Record<string, unknown> = {};
+      const lowerSeen = new Set<string>();
+      let count = 0;
+      let changedBucket = false;
+      for (const k of Object.keys(bucket)) {
+        const low = k.toLowerCase();
+        if (lowerSeen.has(low)) {
+          repairedPresetValues++;
+          changedBucket = true;
+          continue;
+        }
+        if (count >= cap) {
+          prunedOrTrimmedItems++;
+          changedBucket = true;
+          continue;
+        }
+        lowerSeen.add(low);
+        nextBucket[k] = bucket[k];
+        count++;
+      }
+      if (changedBucket) {
+        root[bucketKey] = nextBucket;
+      }
+    };
+    cleanBucket("presets", MAX_ENVELOPE_PRESETS);
+    cleanBucket("profiles", maxProfilesForClass(effectiveClass));
+
+    const clamped = clampAndSyncEnvelopePresets(workingDoc);
+    if (clamped.fixedCount > 0) {
+      workingDoc = clamped.updated;
+      repairedPresetValues += clamped.fixedCount;
+    }
+
+    const midEnv = analyzeMindEnvelope(workingDoc);
+    if (midEnv.fields.length > 0 && midEnv.presetNames.length === 0) {
+      workingDoc = addEnvelopePreset(workingDoc, "Standard");
+      synthesizedItems++;
+    }
+  } else if (suiteKind === "mind_manifest") {
+    const root = workingDoc as Record<string, unknown>;
+    if (typeof root.name !== "string" || !root.name.trim()) {
+      root.name = "Unnamed Doctrine";
+      repairedSchemaFields++;
+    }
+    const initMan = analyzeDoctrineManifest(workingDoc);
+    if (!(VALID_MIND_CLASSES as readonly string[]).includes(initMan.declaredClass)) {
+      if ("declared_class" in root) root.declared_class = "I";
+      else if ("core" in root) root.core = "I";
+      else if ("rated_class" in root) root.rated_class = "I";
+      else root.declared_class = "I";
+      repairedSchemaFields++;
+    }
+
+    const repRes = repairDoctrineManifest(workingDoc);
+    if (repRes.fixedCount > 0) {
+      workingDoc = repRes.updated;
+      repairedSchemaFields += repRes.fixedCount;
+    }
+
+    const mRoot = workingDoc as Record<string, unknown>;
+    const curMan = analyzeDoctrineManifest(workingDoc);
+    if (Array.isArray(mRoot.functions) && curMan.functions.length > MIND_SANDBOX_MAX_FUNCTIONS) {
+      const hasThink = curMan.functions.includes("think");
+      const trimmed = hasThink
+        ? [...curMan.functions.filter((f) => f !== "think").slice(0, MIND_SANDBOX_MAX_FUNCTIONS - 1), "think"]
+        : curMan.functions.slice(0, MIND_SANDBOX_MAX_FUNCTIONS);
+      prunedOrTrimmedItems += curMan.functions.length - trimmed.length;
+      mRoot.functions = trimmed;
+    }
+
+    if (Array.isArray(mRoot.memory_keys)) {
+      const memCap = maxMemoryKeysForClass(curMan.declaredClass);
+      const validMem = curMan.memoryKeys.filter(
+        (k) => k.length > 0 && k.length <= MIND_SANDBOX_MAX_MEMORY_KEY_CHARS,
+      );
+      const trimmedMem = validMem.slice(0, memCap);
+      if (trimmedMem.length !== curMan.memoryKeys.length) {
+        prunedOrTrimmedItems += curMan.memoryKeys.length - trimmedMem.length;
+        mRoot.memory_keys = trimmedMem;
+      }
+    }
+
+    const hasScriptSrc = Boolean(triad?.scriptSource && triad.scriptSource.length > 0);
+    const hasEnvDoc = Boolean(triad?.envelopeDoc && typeof triad.envelopeDoc === "object" && !Array.isArray(triad.envelopeDoc));
+    if (hasScriptSrc || hasEnvDoc) {
+      const synced = syncManifestToTriad(
+        triad?.scriptSource ?? "",
+        triad?.envelopeDoc ?? null,
+        workingDoc,
+        triad?.envelopeRawText,
+      );
+      if (synced.fixedCount > 0) {
+        workingDoc = synced.updated;
+        syncedTriadFields += synced.fixedCount;
+        const postSyncRep = repairDoctrineManifest(workingDoc);
+        if (postSyncRep.fixedCount > 0) {
+          workingDoc = postSyncRep.updated;
+          repairedSchemaFields += postSyncRep.fixedCount;
+        }
+      }
+    }
+  }
+
+  const afterReadiness = analyzeMindSuiteReadiness(workingDoc, suiteKind, triad);
+  const totalActions =
+    repairedSchemaFields +
+    repairedPresetValues +
+    prunedOrTrimmedItems +
+    synthesizedItems +
+    syncedTriadFields;
+
+  return {
+    doc: workingDoc,
+    changed: totalActions > 0,
+    repairedSchemaFields,
+    repairedPresetValues,
+    prunedOrTrimmedItems,
+    synthesizedItems,
+    syncedTriadFields,
+    totalActions,
+    beforeReadiness,
+    afterReadiness,
+  };
 }

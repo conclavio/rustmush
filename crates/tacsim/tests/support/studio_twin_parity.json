@@ -3653,5 +3653,95 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "mindSuiteReadinessAndHealer": {
+    "scriptBefore": {
+      "suiteKind": "mind_script",
+      "itemCount": 2,
+      "totalErrors": 2,
+      "totalWarnings": 0,
+      "autoFixableCount": 2,
+      "manualActionCount": 0,
+      "readinessScore": 45,
+      "grade": "D",
+      "readyForRelease": false
+    },
+    "scriptAfter": {
+      "changed": true,
+      "repairedSchemaFields": 1,
+      "repairedPresetValues": 0,
+      "prunedOrTrimmedItems": 2,
+      "synthesizedItems": 1,
+      "syncedTriadFields": 0,
+      "totalActions": 4,
+      "itemCountAfter": 1,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "envelopeBefore": {
+      "suiteKind": "mind_envelope",
+      "declaredClass": "IV",
+      "itemCount": 3,
+      "presetCount": 2,
+      "totalErrors": 14,
+      "totalWarnings": 1,
+      "autoFixableCount": 15,
+      "manualActionCount": 0,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "envelopeAfter": {
+      "changed": true,
+      "repairedSchemaFields": 4,
+      "repairedPresetValues": 9,
+      "prunedOrTrimmedItems": 0,
+      "synthesizedItems": 1,
+      "syncedTriadFields": 0,
+      "totalActions": 14,
+      "declaredClassAfter": "II",
+      "itemCountAfter": 3,
+      "presetCountAfter": 1,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "manifestBefore": {
+      "suiteKind": "mind_manifest",
+      "declaredClass": "IV",
+      "totalErrors": 9,
+      "totalWarnings": 5,
+      "autoFixableCount": 14,
+      "manualActionCount": 0,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "manifestAfter": {
+      "changed": true,
+      "repairedSchemaFields": 7,
+      "repairedPresetValues": 0,
+      "prunedOrTrimmedItems": 1,
+      "synthesizedItems": 0,
+      "syncedTriadFields": 7,
+      "totalActions": 15,
+      "declaredClassAfter": "II",
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }
