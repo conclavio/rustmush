@@ -62,8 +62,11 @@
   } from "$lib/content/station-prose-linter";
   import {
     STATION_WING_PRESETS,
+    type StationGeometryAuditReport,
     type StationWingKind,
+    auditStationFloorplanGeometry,
     autoArrangeStationDeck,
+    autoPackAndRepairStationGeometry,
     renderDeckBlueprintSvg,
     stampStationWingTemplate,
   } from "$lib/content/station-autolayout";
@@ -221,6 +224,9 @@
   );
   const releaseGate = $derived<StationReleaseGateReport | null>(
     documentJson ? analyzeStationReleaseGate(documentJson, catalog) : null,
+  );
+  const geometryAudit = $derived<StationGeometryAuditReport | null>(
+    documentJson ? auditStationFloorplanGeometry(documentJson) : null,
   );
   const multiDeckStack = $derived<MultiDeckStackSummary>(
     extractMultiDeckStack(blueprint),
@@ -928,6 +934,19 @@
     onStatus?.(`Auto-arranged ${res.movedCount} room(s) on Deck ${activeDeck} with zero overlaps.`);
   }
 
+  function handleAutoPackAllDecks(): void {
+    if (!documentJson) return;
+    const res = autoPackAndRepairStationGeometry(documentJson);
+    if (!res.changed) {
+      onStatus?.(`All station decks pass spatial geometry & lift alignment (${res.afterReport.grade} ${res.afterReport.geometryScore}%).`);
+      return;
+    }
+    onChange(res.doc);
+    onStatus?.(
+      `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> Grade ${res.afterReport.grade} ${res.afterReport.geometryScore}%).`,
+    );
+  }
+
   function handleStampWing(): void {
     if (!documentJson) return;
     const res = stampStationWingTemplate(documentJson, activeDeck, wingTemplateKind, selectedRoomId);
@@ -1055,6 +1074,24 @@
         <button type="button" onclick={() => (zoom = Math.min(2.5, zoom + 0.25))}>+</button>
         <button type="button" onclick={() => (zoom = 1)}>Fit</button>
         <button type="button" onclick={handleAutoTidyDeck}>Auto-Tidy Deck</button>
+        {#if geometryAudit}
+          <span
+            class="zoom-readout"
+            data-testid="station-geometry-pill"
+            title={geometryAudit.summary}
+          >
+            Geo {geometryAudit.grade} ({geometryAudit.geometryScore}%)
+          </span>
+          {#if geometryAudit.autoFixableCount > 0}
+            <button
+              type="button"
+              data-testid="station-geometry-repair-btn"
+              onclick={handleAutoPackAllDecks}
+            >
+              Pack &amp; Align All ({geometryAudit.autoFixableCount})
+            </button>
+          {/if}
+        {/if}
         <select aria-label="Wing template" bind:value={wingTemplateKind}>
           {#each STATION_WING_PRESETS as wing (wing.id)}
             <option value={wing.id}>{wing.label}</option>

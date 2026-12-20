@@ -77,6 +77,7 @@ namespace TacSim.UI
         public StudioStationPortBindingReport LastPortBindingReport { get; private set; }
         public TacSimStationPortBindingAuditModel.StudioStationPortAccessReadinessReport LastPortAccessReadiness { get; private set; }
         public StudioStationReleaseGateReport LastReleaseGateReport { get; private set; }
+        public TacSimStationAutoLayoutModel.StudioStationGeometryAuditReport LastGeometryAudit { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
         public bool HasFocusedInput =>
@@ -111,6 +112,7 @@ namespace TacSim.UI
             _doc = doc;
             _catalog = catalog;
             _blueprint = TacSimStationLayoutModel.ParseBlueprint(doc);
+            LastGeometryAudit = _blueprint != null ? TacSimStationAutoLayoutModel.AuditFloorplanGeometry(doc) : null;
             if (_blueprint == null)
             {
                 if (_headerText != null) _headerText.text = "Select a station neighborhood pack to visualize its decks.";
@@ -1001,6 +1003,28 @@ namespace TacSim.UI
             if (moved > 0)
                 _onCommitDoc?.Invoke(updated, $"Auto-arranged {moved} room(s) on Deck {ActiveDeckIndex}.");
             return moved;
+        }
+
+        public TacSimStationAutoLayoutModel.StudioStationGeometryAuditReport RunStationGeometryAudit(
+            TacSimStationAutoLayoutModel.StudioStationGeometryAuditOptions options = null)
+        {
+            LastGeometryAudit = TacSimStationAutoLayoutModel.AuditFloorplanGeometry(_doc, options);
+            return LastGeometryAudit;
+        }
+
+        public TacSimStationAutoLayoutModel.StudioStationGeometryRepairResult TriggerAutoPackStationGeometry(
+            TacSimStationAutoLayoutModel.StudioStationGeometryAuditOptions options = null)
+        {
+            if (_doc == null) return null;
+            var res = TacSimStationAutoLayoutModel.AutoPackAndRepairGeometry(_doc, options);
+            LastGeometryAudit = res.AfterReport;
+            if (res.Changed && res.Doc != null)
+            {
+                _doc = res.Doc;
+                _blueprint = TacSimStationLayoutModel.ParseBlueprint(_doc);
+                _onCommitDoc?.Invoke(res.Doc, $"Repaired station geometry ({res.FixesApplied} fix(es) -> Grade {res.AfterReport.Grade} {res.AfterReport.GeometryScore}%).");
+            }
+            return res;
         }
 
         public int TriggerRepairPortBindings()

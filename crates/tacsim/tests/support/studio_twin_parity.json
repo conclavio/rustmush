@@ -9945,5 +9945,400 @@
       }
     },
     "expectedCounterTune2Changed": false
+  },
+  "stationMultiDeckGeometryGate": {
+    "brokenStationDoc": {
+      "manifest": {
+        "id": "neighborhood.test_geometry",
+        "version": 1,
+        "kind": "neighborhood"
+      },
+      "entries": {
+        "struct.main": {
+          "kind": "structure",
+          "def": {
+            "name": "Test Multi-Deck Outpost",
+            "floors": [
+              {
+                "index": 0,
+                "name": "Dock Deck",
+                "z_offset_m": 0,
+                "height_m": 4.5
+              },
+              {
+                "index": 1,
+                "name": "Ops Deck",
+                "z_offset_m": 4.5,
+                "height_m": 4.5
+              },
+              {
+                "index": 2,
+                "name": "Isolated Spire",
+                "z_offset_m": 9,
+                "height_m": 4.5
+              }
+            ]
+          }
+        },
+        "room.dock": {
+          "kind": "room",
+          "def": {
+            "name": "Dock Gallery",
+            "kind": "indoor",
+            "short_desc": "Primary berth.",
+            "desc": "Primary berth gallery.",
+            "markers": [
+              "port.dock"
+            ],
+            "surface": {
+              "floor": [
+                "struct.main",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  20,
+                  15
+                ]
+              ]
+            }
+          }
+        },
+        "room.overlap": {
+          "kind": "room",
+          "def": {
+            "name": "Overlapping Bay",
+            "kind": "indoor",
+            "short_desc": "Overlap bay.",
+            "desc": "Overlapping bay room.",
+            "surface": {
+              "floor": [
+                "struct.main",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  10,
+                  5
+                ],
+                [
+                  30,
+                  20
+                ]
+              ]
+            }
+          }
+        },
+        "room.tiny": {
+          "kind": "room",
+          "def": {
+            "name": "Micro Closet",
+            "kind": "indoor",
+            "short_desc": "Tiny locker.",
+            "desc": "Degenerate micro room.",
+            "surface": {
+              "floor": [
+                "struct.main",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  40.4,
+                  0.3
+                ],
+                [
+                  43.4,
+                  3.3
+                ]
+              ]
+            }
+          }
+        },
+        "room.ops_lobby": {
+          "kind": "room",
+          "def": {
+            "name": "Ops Lift Lobby",
+            "kind": "indoor",
+            "short_desc": "Upper ops lift.",
+            "desc": "Upper ops lift lobby offset sideways.",
+            "surface": {
+              "floor": [
+                "struct.main",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  90,
+                  60
+                ],
+                [
+                  110,
+                  75
+                ]
+              ]
+            }
+          }
+        },
+        "room.ops_wing": {
+          "kind": "room",
+          "def": {
+            "name": "Ops Wing",
+            "kind": "indoor",
+            "short_desc": "Ops console wing.",
+            "desc": "Ops console wing adjacent to lobby.",
+            "surface": {
+              "floor": [
+                "struct.main",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  110,
+                  60
+                ],
+                [
+                  130,
+                  75
+                ]
+              ]
+            }
+          }
+        },
+        "room.spire": {
+          "kind": "room",
+          "def": {
+            "name": "Spire Lookout",
+            "kind": "indoor",
+            "short_desc": "Isolated top room.",
+            "desc": "Isolated upper deck room with no lift.",
+            "surface": {
+              "floor": [
+                "struct.main",
+                2
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  50,
+                  50
+                ],
+                [
+                  70,
+                  65
+                ]
+              ]
+            }
+          }
+        },
+        "exit.dock_ops": {
+          "kind": "exit",
+          "def": {
+            "from": "room.dock",
+            "to": "room.ops_lobby",
+            "names": [
+              "Up <U>;u;up",
+              "Down <D>;d;down"
+            ],
+            "portal": {
+              "mode": "lift"
+            }
+          }
+        },
+        "exit.ops_wing": {
+          "kind": "exit",
+          "def": {
+            "from": "room.ops_lobby",
+            "to": "room.ops_wing",
+            "names": [
+              "Wing <E>;e;east",
+              "Lobby <W>;w;west"
+            ],
+            "portal": {
+              "mode": "door"
+            }
+          }
+        }
+      }
+    },
+    "expectedBefore": {
+      "packId": "neighborhood.test_geometry",
+      "primaryDeckIndex": 0,
+      "deckCount": 3,
+      "populatedDeckCount": 3,
+      "roomCount": 6,
+      "totalFloorAreaM2": 1509,
+      "overlapPairCount": 1,
+      "degenerateRoomCount": 1,
+      "offGridRoomCount": 1,
+      "crossDeckExitCount": 1,
+      "disconnectedDeckCount": 1,
+      "misalignedShaftCount": 1,
+      "emptyDeckCount": 0,
+      "decks": [
+        {
+          "deckIndex": 0,
+          "deckName": "Dock Deck",
+          "roomCount": 3,
+          "totalAreaM2": 609,
+          "overlapPairCount": 1,
+          "boundingWidthM": 43,
+          "boundingHeightM": 20,
+          "connectedToPrimary": true
+        },
+        {
+          "deckIndex": 1,
+          "deckName": "Ops Deck",
+          "roomCount": 2,
+          "totalAreaM2": 600,
+          "overlapPairCount": 0,
+          "boundingWidthM": 40,
+          "boundingHeightM": 15,
+          "connectedToPrimary": true
+        },
+        {
+          "deckIndex": 2,
+          "deckName": "Isolated Spire",
+          "roomCount": 1,
+          "totalAreaM2": 300,
+          "overlapPairCount": 0,
+          "boundingWidthM": 20,
+          "boundingHeightM": 15,
+          "connectedToPrimary": false
+        }
+      ],
+      "errorCount": 3,
+      "warnCount": 2,
+      "autoFixableCount": 5,
+      "geometryScore": 24,
+      "grade": "F",
+      "ready": false,
+      "findings": [
+        {
+          "code": "DECK_ROOM_OVERLAP",
+          "severity": "error",
+          "autoFixable": true,
+          "deckIndex": 0,
+          "roomId": "room.dock",
+          "otherRoomId": "room.overlap",
+          "message": "Rooms 'room.dock' and 'room.overlap' overlap on Deck 0 by 100 m2."
+        },
+        {
+          "code": "DEGENERATE_ROOM_SIZE",
+          "severity": "error",
+          "autoFixable": true,
+          "deckIndex": 0,
+          "roomId": "room.tiny",
+          "otherRoomId": "",
+          "message": "Room 'room.tiny' on Deck 0 is too small (3x3 m < 6 m minimum)."
+        },
+        {
+          "code": "DISCONNECTED_DECK",
+          "severity": "error",
+          "autoFixable": true,
+          "deckIndex": 2,
+          "roomId": "room.spire",
+          "otherRoomId": "",
+          "message": "Deck 2 (Isolated Spire) has 1 room(s) unreachable from primary Deck 0."
+        },
+        {
+          "code": "MISALIGNED_VERTICAL_SHAFT",
+          "severity": "warn",
+          "autoFixable": true,
+          "deckIndex": 1,
+          "roomId": "room.dock",
+          "otherRoomId": "room.ops_lobby",
+          "message": "Vertical transit between 'room.dock' (D0) and 'room.ops_lobby' (D1) has non-overlapping footprints."
+        },
+        {
+          "code": "OFF_GRID_COORDINATES",
+          "severity": "warn",
+          "autoFixable": true,
+          "deckIndex": 0,
+          "roomId": "room.tiny",
+          "otherRoomId": "",
+          "message": "Room 'room.tiny' on Deck 0 is not snapped to the 1 m architectural grid."
+        }
+      ],
+      "summary": "Grade F (24%): 6 rooms / 3 decks | 1 overlaps, 1 isolated decks, 1 shaft drift (3e/2w)"
+    },
+    "expectedRepair1": {
+      "changed": true,
+      "fixesApplied": 5,
+      "repairedRooms": 1,
+      "packedDecks": 1,
+      "addedLiftExits": 1,
+      "alignedShafts": 2,
+      "afterReport": {
+        "packId": "neighborhood.test_geometry",
+        "primaryDeckIndex": 0,
+        "deckCount": 3,
+        "populatedDeckCount": 3,
+        "roomCount": 6,
+        "totalFloorAreaM2": 1600,
+        "overlapPairCount": 0,
+        "degenerateRoomCount": 0,
+        "offGridRoomCount": 0,
+        "crossDeckExitCount": 2,
+        "disconnectedDeckCount": 0,
+        "misalignedShaftCount": 0,
+        "emptyDeckCount": 0,
+        "decks": [
+          {
+            "deckIndex": 0,
+            "deckName": "Dock Deck",
+            "roomCount": 3,
+            "totalAreaM2": 700,
+            "overlapPairCount": 0,
+            "boundingWidthM": 50,
+            "boundingHeightM": 15,
+            "connectedToPrimary": true
+          },
+          {
+            "deckIndex": 1,
+            "deckName": "Ops Deck",
+            "roomCount": 2,
+            "totalAreaM2": 600,
+            "overlapPairCount": 0,
+            "boundingWidthM": 130,
+            "boundingHeightM": 75,
+            "connectedToPrimary": true
+          },
+          {
+            "deckIndex": 2,
+            "deckName": "Isolated Spire",
+            "roomCount": 1,
+            "totalAreaM2": 300,
+            "overlapPairCount": 0,
+            "boundingWidthM": 20,
+            "boundingHeightM": 15,
+            "connectedToPrimary": true
+          }
+        ],
+        "errorCount": 0,
+        "warnCount": 0,
+        "autoFixableCount": 0,
+        "geometryScore": 100,
+        "grade": "A",
+        "ready": true,
+        "findings": [],
+        "summary": "Grade A (100%): 6 rooms / 3 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)"
+      }
+    },
+    "expectedRepair2Changed": false
   }
 }

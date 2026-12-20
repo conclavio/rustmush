@@ -75,5 +75,60 @@ namespace TacSim.Tests
 
             Object.DestroyImmediate(host);
         }
+
+        [Test]
+        public void StationGeometryAudit_AllShippedStationsGradeAAndViewRepairsMultiDeck()
+        {
+            var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
+            string atlasDir = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "atlas");
+            if (!System.IO.Directory.Exists(atlasDir))
+            {
+                repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+                atlasDir = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "atlas");
+            }
+            var files = System.IO.Directory.GetFiles(atlasDir, "neighborhood.*.json");
+            Assert.GreaterOrEqual(files.Length, 15);
+            for (int i = 0; i < files.Length; i++)
+            {
+                var doc = JsonNode.Parse(System.IO.File.ReadAllText(files[i]));
+                var rep = TacSimStationAutoLayoutModel.AuditFloorplanGeometry(doc);
+                Assert.IsTrue(rep.Ready, $"{files[i]}: {rep.Summary}");
+                Assert.AreEqual("A", rep.Grade, $"{files[i]}: {rep.Summary}");
+                Assert.AreEqual(100, rep.GeometryScore, $"{files[i]}: {rep.Summary}");
+            }
+
+            // Test TacSimStationLayoutView.TriggerAutoPackStationGeometry
+            var brokenDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.unity_geo"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""struct.main"": { ""kind"": ""structure"", ""def"": { ""name"": ""Unity Station"", ""floors"": [{ ""index"": 0, ""name"": ""Dock"", ""z_offset_m"": 0 }, { ""index"": 1, ""name"": ""Upper"", ""z_offset_m"": 4.5 }] } },
+                    ""room.dock"": { ""kind"": ""room"", ""def"": { ""name"": ""Dock"", ""markers"": [""port.dock""], ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[0, 0], [20, 15]] } } },
+                    ""room.ov"": { ""kind"": ""room"", ""def"": { ""name"": ""Overlap"", ""surface"": { ""floor"": [""struct.main"", 0] }, ""footprint"": { ""rect"": [[5, 5], [25, 20]] } } },
+                    ""room.upper"": { ""kind"": ""room"", ""def"": { ""name"": ""Upper"", ""surface"": { ""floor"": [""struct.main"", 1] }, ""footprint"": { ""rect"": [[90, 60], [110, 75]] } } }
+                }
+            }");
+            var host = new GameObject("StationGeoHost");
+            try
+            {
+                var view = new TacSimStationLayoutView(host.transform, null, (next, msg) => { }, id => { });
+                view.Refresh(brokenDoc, ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastGeometryAudit);
+                Assert.IsFalse(view.LastGeometryAudit.Ready);
+                Assert.AreEqual(1, view.LastGeometryAudit.OverlapPairCount);
+                Assert.AreEqual(1, view.LastGeometryAudit.DisconnectedDeckCount);
+
+                var res1 = view.TriggerAutoPackStationGeometry();
+                Assert.IsTrue(res1.Changed);
+                Assert.AreEqual("A", res1.AfterReport.Grade);
+                Assert.AreEqual(100, res1.AfterReport.GeometryScore);
+
+                var res2 = view.TriggerAutoPackStationGeometry();
+                Assert.IsFalse(res2.Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

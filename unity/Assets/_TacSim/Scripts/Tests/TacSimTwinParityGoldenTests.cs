@@ -9253,6 +9253,50 @@ namespace TacSim.Tests
                 Assert.AreEqual(umpCTExp["afterReport"].Bool("meetsGoal", false), umpCTune1.AfterReport.MeetsGoal);
                 Assert.AreEqual(umpSec.Bool("expectedCounterTune2Changed", true), umpCTune2.Changed);
             }
+
+            // Station Multi-Deck Spatial Geometry & Lift Alignment Gate (engine #116)
+            {
+                var smgSec = fx["stationMultiDeckGeometryGate"];
+                var smgBExp = smgSec["expectedBefore"];
+                var smgBefore = TacSimStationAutoLayoutModel.AuditFloorplanGeometry(smgSec["brokenStationDoc"]);
+                Assert.AreEqual(smgBExp.Int("primaryDeckIndex", -1), smgBefore.PrimaryDeckIndex);
+                Assert.AreEqual(smgBExp.Int("deckCount", -1), smgBefore.DeckCount);
+                Assert.AreEqual(smgBExp.Int("populatedDeckCount", -1), smgBefore.PopulatedDeckCount);
+                Assert.AreEqual(smgBExp.Int("roomCount", -1), smgBefore.RoomCount);
+                Assert.AreEqual(smgBExp.Int("totalFloorAreaM2", -1), smgBefore.TotalFloorAreaM2);
+                Assert.AreEqual(smgBExp.Int("overlapPairCount", -1), smgBefore.OverlapPairCount);
+                Assert.AreEqual(smgBExp.Int("degenerateRoomCount", -1), smgBefore.DegenerateRoomCount);
+                Assert.AreEqual(smgBExp.Int("offGridRoomCount", -1), smgBefore.OffGridRoomCount);
+                Assert.AreEqual(smgBExp.Int("crossDeckExitCount", -1), smgBefore.CrossDeckExitCount);
+                Assert.AreEqual(smgBExp.Int("disconnectedDeckCount", -1), smgBefore.DisconnectedDeckCount);
+                Assert.AreEqual(smgBExp.Int("misalignedShaftCount", -1), smgBefore.MisalignedShaftCount);
+                Assert.AreEqual(smgBExp.Int("errorCount", -1), smgBefore.ErrorCount);
+                Assert.AreEqual(smgBExp.Int("warnCount", -1), smgBefore.WarnCount);
+                Assert.AreEqual(smgBExp.Int("autoFixableCount", -1), smgBefore.AutoFixableCount);
+                Assert.AreEqual(smgBExp.Int("geometryScore", -1), smgBefore.GeometryScore);
+                Assert.AreEqual(smgBExp.Str("grade", ""), smgBefore.Grade);
+                Assert.AreEqual(smgBExp.Bool("ready", true), smgBefore.Ready);
+                Assert.AreEqual(smgBExp.Str("summary", ""), smgBefore.Summary);
+
+                var smgRExp = smgSec["expectedRepair1"];
+                var smgRep1 = TacSimStationAutoLayoutModel.AutoPackAndRepairGeometry(smgSec["brokenStationDoc"]);
+                var smgRep2 = TacSimStationAutoLayoutModel.AutoPackAndRepairGeometry(smgRep1.Doc);
+                Assert.AreEqual(smgRExp.Bool("changed", false), smgRep1.Changed);
+                Assert.AreEqual(smgRExp.Int("fixesApplied", -1), smgRep1.FixesApplied);
+                Assert.AreEqual(smgRExp.Int("repairedRooms", -1), smgRep1.RepairedRooms);
+                Assert.AreEqual(smgRExp.Int("packedDecks", -1), smgRep1.PackedDecks);
+                Assert.AreEqual(smgRExp.Int("addedLiftExits", -1), smgRep1.AddedLiftExits);
+                Assert.AreEqual(smgRExp.Int("alignedShafts", -1), smgRep1.AlignedShafts);
+                var smgAExp = smgRExp["afterReport"];
+                Assert.AreEqual(smgAExp.Int("geometryScore", -1), smgRep1.AfterReport.GeometryScore);
+                Assert.AreEqual(smgAExp.Str("grade", ""), smgRep1.AfterReport.Grade);
+                Assert.AreEqual(smgAExp.Bool("ready", false), smgRep1.AfterReport.Ready);
+                Assert.AreEqual(smgAExp.Int("overlapPairCount", -1), smgRep1.AfterReport.OverlapPairCount);
+                Assert.AreEqual(smgAExp.Int("disconnectedDeckCount", -1), smgRep1.AfterReport.DisconnectedDeckCount);
+                Assert.AreEqual(smgAExp.Int("misalignedShaftCount", -1), smgRep1.AfterReport.MisalignedShaftCount);
+                Assert.AreEqual(smgAExp.Str("summary", ""), smgRep1.AfterReport.Summary);
+                Assert.AreEqual(smgSec.Bool("expectedRepair2Changed", true), smgRep2.Changed);
+            }
         }
     }
 }
