@@ -327,11 +327,13 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
+    buildArenaCatchupReportRulesAdvisor,
     buildBulletinCostBasisAndJobsAdvisor,
     buildCoopProceedsShareRulesAdvisor,
     buildDetachmentPreflightRulesAdvisor,
     buildHaulerHouseDispatchRulesAdvisor,
     buildNpcConsumptionAndExportFaucetAdvisor,
+    buildOrderWatchAttributionRulesAdvisor,
     buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
     buildSortieSeatingAndConsoleRulesAdvisor,
@@ -3136,6 +3138,12 @@
   );
   const liveSortieSeatingAndConsoleRules = $derived(
     buildSortieSeatingAndConsoleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaCatchupReportRules = $derived(
+    buildArenaCatchupReportRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrderWatchAttributionRules = $derived(
+    buildOrderWatchAttributionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15687,6 +15695,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSortieSeatingAndConsoleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Linkdead Catch-Up Report &amp; Reclaim Baseline</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaCatchupReportRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaCatchupReportRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaCatchupReportRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena linkdead catch-up report and reclaim baseline">
+                  <div class="order-card-head">
+                    <strong>First-Drop Diff &amp; Cap Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaCatchupReportRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaCatchupReportRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Squad Order Watch Attribution &amp; Recovery Tombstones</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrderWatchAttributionRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrderWatchAttributionRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrderWatchAttributionRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="squad order watch attribution and recovery tombstones">
+                  <div class="order-card-head">
+                    <strong>Order Attribution &amp; Tombstones</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrderWatchAttributionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrderWatchAttributionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

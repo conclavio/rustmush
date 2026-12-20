@@ -35674,3 +35674,133 @@ export function buildSortieSeatingAndConsoleRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave RV (PR 105): Arena Linkdead Catch-Up Report & Reclaim Baseline + Squad Order Watch Attribution Rules ──
+
+export interface ArenaCatchupRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaCatchupReportRulesPlan {
+  linkdeadGraceSecs: number;
+  maxCatchupContactsPerList: number;
+  maxCatchupSections: number;
+  maxCatchupWeapons: number;
+  baselineCapturedOnFirstDrop: boolean;
+  measuredBeforeReclaimPulseMotion: boolean;
+  excludedFromMatchStateHash: boolean;
+  rules: ArenaCatchupRuleRow[];
+  status: "arena_catchup_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaCatchupReportRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaCatchupReportRulesPlan {
+  const rules: ArenaCatchupRuleRow[] = [
+    {
+      id: "first_drop_baseline_and_grace",
+      label: "First-Drop Baseline Across the Full 300 s Linkdead Grace",
+      valueText: "Captured on first Linkdead/Released · revival in grace clears baseline",
+      detail: "ReleaseSnapshot is captured once when the pilot first loses sight (never overwritten when the 300 s grace ends), so movement, damage, and contacts across the entire disconnect are reported; reviving inside grace clears it cleanly.",
+    },
+    {
+      id: "capped_catchup_diff_lists",
+      label: "Capped Catch-Up Diffs & Shot-Off Turret Ammo Accounting",
+      valueText: "12 new + 12 lost contacts · 6 sections · 6 weapons (with overflow counts)",
+      detail: "Reclaim reports cap at 12 new and 12 lost observer-only contacts, 6 damaged sections (tracking armor/internals drops), and 6 weapons with rounds spent—even if a turret was destroyed, its fired rounds remain recorded.",
+    },
+    {
+      id: "tempo_invariant_reclaim_view",
+      label: "Pre-Motion Reclaim Snapshot Excluded from Combat State Hash",
+      valueText: "Measured in phase 1 before reclaim motion · view-only, never hashed",
+      detail: "Catch-up figures are read at the reclaim beat before that pulse's motion (so reports stay identical across simulation cadences) and remain strictly view-only, never altering deterministic match hashes or observer secrecy.",
+    },
+  ];
+  return {
+    linkdeadGraceSecs: 300,
+    maxCatchupContactsPerList: 12,
+    maxCatchupSections: 6,
+    maxCatchupWeapons: 6,
+    baselineCapturedOnFirstDrop: true,
+    measuredBeforeReclaimPulseMotion: true,
+    excludedFromMatchStateHash: true,
+    rules,
+    status: "arena_catchup_rules_ready",
+    statusLabel: "300 s First-Drop Baseline · 12 Contacts / 6 Sections / 6 Weapons · Unhashed View",
+    advisoryNote:
+      "Arena linkdead catch-up captures a ReleaseSnapshot on your first drop (spanning the full 300 s grace; cleared if you revive in grace) and delivers a pre-motion reclaim diff capped at 12 new + 12 lost observer contacts, 6 damaged sections, and 6 weapons (including destroyed turrets' fired rounds) without affecting combat state hashes.",
+    checkCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface OrderWatchRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrderWatchAttributionRulesPlan {
+  trackedOrderObjectiveCount: number;
+  tombstoneBlocksSupersededOrders: boolean;
+  sha256RequestIdentity: boolean;
+  recordOnlyNotCommandAuthority: boolean;
+  boundedPairsRejectOverflow: boolean;
+  rules: OrderWatchRuleRow[];
+  status: "order_watch_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkMindsCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildOrderWatchAttributionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrderWatchAttributionRulesPlan {
+  const rules: OrderWatchRuleRow[] = [
+    {
+      id: "six_tracked_objectives",
+      label: "6 Squad Order Objectives & Support-to-Engage Continuity",
+      valueText: "Hold · Advance · Withdraw · Engage · Screen · Support",
+      detail: "Order watches track all 6 squad order objectives for snapshot recovery attribution, treating a Support order whose charge is gone as matching a mind's resulting Engage objective without losing attribution.",
+    },
+    {
+      id: "tombstone_supersession_guard",
+      label: "Empty-Group Tombstones Block Superseded Held Orders",
+      valueText: "Superseded order cannot regain watch · versioned SHA-256 request ID",
+      detail: "Empty latest squad groups remain persisted as tombstones keyed by a versioned SHA-256 request hash so an older held order can never reclaim watch attribution after snapshot reload.",
+    },
+    {
+      id: "record_only_bounded_storage",
+      label: "Record-Only Attribution — Never Command Authority or Hash Input",
+      valueText: "Bounded unique squad/member pairs · zero public mind exposure",
+      detail: "Order watch records exist purely for snapshot recovery attribution with strict bounded pair ceilings (rejecting duplicates or overflow before allocation), never granting command authority or entering the combat state hash.",
+    },
+  ];
+  return {
+    trackedOrderObjectiveCount: 6,
+    tombstoneBlocksSupersededOrders: true,
+    sha256RequestIdentity: true,
+    recordOnlyNotCommandAuthority: true,
+    boundedPairsRejectOverflow: true,
+    rules,
+    status: "order_watch_rules_ready",
+    statusLabel: "6 Order Objectives · Empty-Group Tombstones · Versioned Hash · Record-Only",
+    advisoryNote:
+      "Squad order watches track all 6 objectives (Hold, Advance, Withdraw, Engage, Screen, Support) using versioned SHA-256 request identities and bounded unique pairs strictly for snapshot recovery attribution. Empty latest groups persist as tombstones so superseded orders cannot regain a watch, and watches never confer authority or enter combat hashes.",
+    checkPlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCrewCommand: "+sortie/crew",
+  };
+}
