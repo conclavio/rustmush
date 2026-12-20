@@ -30944,3 +30944,163 @@ export function buildRigBatteryAndMastBudgetPlanner(
     checkSurveyCommand: "+survey",
   };
 }
+
+// ── Wave QP: Tycho Heavy Recovery & Relay Destruction Risk Advisor + Ground Arena Mobility & Objective Tactical Atlas ──
+
+export interface TychoRecoveryAndRelayRiskPlan {
+  lifterMark: string;
+  lifterDryMassTonnes: number;
+  lifterTankTonnes: number;
+  lifterHoldTonnes: number;
+  lifterRailKg: number;
+  lifterBayMassTonnes: number;
+  lifterBayVolumeM3: number;
+  lifterCasualtyMassTonnes: number;
+  lifterCasualtyVolumeM3: number;
+  lifterRequiresHeavyYard: boolean;
+  crawlerMark: string;
+  crawlerDryMassTonnes: number;
+  crawlerTowCapTonnes: number;
+  crawlerCrew: number;
+  crawlerLockerTonnes: number;
+  crawlerLockerVolumeM3: number;
+  relayCoreLossPermanent: boolean;
+  relayPowerLossRepairable: boolean;
+  status: "tycho_recovery_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  quoteLifterCommand: string;
+  quoteCrawlerCommand: string;
+}
+
+export function buildTychoRecoveryAndRelayRiskAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): TychoRecoveryAndRelayRiskPlan {
+  return {
+    lifterMark: "TMA-LF-01",
+    lifterDryMassTonnes: 600,
+    lifterTankTonnes: 200,
+    lifterHoldTonnes: 10,
+    lifterRailKg: 641_000,
+    lifterBayMassTonnes: 430, // 130t crawler + 300t casualty
+    lifterBayVolumeM3: 1_600, // 400m3 crawler + 1,200m3 casualty
+    lifterCasualtyMassTonnes: 300,
+    lifterCasualtyVolumeM3: 1_200,
+    lifterRequiresHeavyYard: true,
+    crawlerMark: "TMA-CR-01",
+    crawlerDryMassTonnes: 130,
+    crawlerTowCapTonnes: 400, // sized to tow fueled Dray-P with bay rigs aboard
+    crawlerCrew: 2,
+    crawlerLockerTonnes: 3,
+    crawlerLockerVolumeM3: 6,
+    relayCoreLossPermanent: true,
+    relayPowerLossRepairable: true,
+    status: "tycho_recovery_ready",
+    statusLabel: "Tycho 400t Crawler / 430t Lifter · Relay Core Loss Permanent",
+    advisoryNote:
+      "Tycho Mutual recovery architecture (Stickney Heavy Yard only): Lifter TMA-LF-01 (600t dry, 200t tank, 641t rail, Dray 50mg drive) packs a 430t / 1,600m3 bay for Crawler TMA-CR-01 (130t, 2 crew, 3t/6m3 tool locker) + a 300t / 1,200m3 casualty; Crawler's 400t tow cap hauls a fueled Dray-P with bay rigs aboard. Relay station warning: core loss PERMANENTLY kills every installed entangled half (repairs never restore entanglement), while power loss only pauses service.",
+    checkSalvageCommand: "+salvage",
+    quoteLifterCommand: "+yard/quote tycho_lifter",
+    quoteCrawlerCommand: "+yard/quote tycho_crawler",
+  };
+}
+
+export interface GroundArenaMobilityRow {
+  arenaId: string;
+  label: string;
+  gridCells: number;
+  cellMeters: number;
+  trackedPassablePct: number;
+  wheeledPassablePct: number;
+  leggedPassablePct: number;
+  maxGradePct: number;
+  roadGradePct: number;
+  holdSpotName: string;
+  holdRadiusMeters: number;
+  holdDurationSeconds: number;
+  tacticalSummary: string;
+}
+
+export interface ArenaMobilityAndObjectivePlan {
+  arenaCount: number;
+  teamSlotsPerSide: number;
+  bluffHeightMeters: number;
+  bluffClimbedByLegsOnly: boolean;
+  fordRowsSummary: string;
+  arenas: GroundArenaMobilityRow[];
+  status: "arena_atlas_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildArenaMobilityAndObjectiveAtlas(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ArenaMobilityAndObjectivePlan {
+  const arenas: GroundArenaMobilityRow[] = [
+    {
+      arenaId: "proving_ground",
+      label: "The Proving Ground",
+      gridCells: 256,
+      cellMeters: 10,
+      trackedPassablePct: 100,
+      wheeledPassablePct: 100,
+      leggedPassablePct: 100,
+      maxGradePct: 45,
+      roadGradePct: 5,
+      holdSpotName: "The Crossroads",
+      holdRadiusMeters: 60,
+      holdDurationSeconds: 120,
+      tacticalSummary: "River cols 62..66 stops tanks outside Ford (rows 92..102); 7m Bluff (144,111) has north ramp only — bipeds climb faces!",
+    },
+    {
+      arenaId: "mars_canyon",
+      label: "Mars Canyon",
+      gridCells: 256,
+      cellMeters: 10,
+      trackedPassablePct: 100,
+      wheeledPassablePct: 95,
+      leggedPassablePct: 100,
+      maxGradePct: 80,
+      roadGradePct: 2,
+      holdSpotName: "The Crossroads",
+      holdRadiusMeters: 60,
+      holdDurationSeconds: 120,
+      tacticalSummary: "Tracked/legged 100% passable, wheeled 95% (80% canyon walls, gentle 2% road grade); Hold Crossroads 120s.",
+    },
+    {
+      arenaId: "winter_valley",
+      label: "Winter Valley",
+      gridCells: 256,
+      cellMeters: 10,
+      trackedPassablePct: 95,
+      wheeledPassablePct: 88,
+      leggedPassablePct: 100,
+      maxGradePct: 45,
+      roadGradePct: 20,
+      holdSpotName: "The Crossroads",
+      holdRadiusMeters: 60,
+      holdDurationSeconds: 120,
+      tacticalSummary: "Steep 20% road grades cut wheeled mobility to 88% & tracked to 95% — legged walkers keep 100% map freedom.",
+    },
+  ];
+
+  return {
+    arenaCount: arenas.length,
+    teamSlotsPerSide: 6,
+    bluffHeightMeters: 7,
+    bluffClimbedByLegsOnly: true,
+    fordRowsSummary: "cols 62..66 river; Ford rows 92..102",
+    arenas,
+    status: "arena_atlas_ready",
+    statusLabel: "3 6v6 Arenas (2.56km) · Winter 88% Wheeled · Bipeds Climb Bluff",
+    advisoryNote:
+      "3 shipped 256x256 (2.56km) 6v6 arenas all contest Hold on The Crossroads (60m radius, 120s). Proving Ground river (cols 62..66) funnels tracks through The Ford (rows 92..102), while 7m Bluff faces refuse tracks/wheels (only legged bipeds climb off-ramp!). Winter Valley's 20% road grade drops wheeled Scouts to 88% passability vs 100% for walkers.",
+    checkBayCommand: "+bay ship",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}

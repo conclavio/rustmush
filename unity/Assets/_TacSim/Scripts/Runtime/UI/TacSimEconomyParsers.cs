@@ -24603,6 +24603,62 @@ namespace TacSim.UI
             plan.AdvisoryNote = "Mk1 battery holds 100k cu (5k reserve -> 95k usable; 2,250 cu/km on regolith; bay umbilical recharges 50k cu/h -> +8.3k cu per 10m unload). Survey mast: wide scan 10m / 1k cu (48-cell radius = 9 fields), sounding 20m / 2k cu (16 cells; quiet 8). Filling a 12t hopper takes 4 cycles / 2.0h / 8k cu on Rich (18.6 km max one-way radius), 6 cycles / 3.0h on Fair, or 12 cycles / 6.0h / 24k cu on Lean (15.1 km radius).";
             return plan;
         }
+
+        // ── Wave QP: Tycho Heavy Recovery & Relay Destruction Risk Advisor + Ground Arena Mobility & Objective Tactical Atlas ──
+
+        public static TychoRecoveryAndRelayRiskPlan BuildTychoRecoveryAndRelayRiskAdvisor(TacSimTradeAndShipState trade)
+        {
+            return new TychoRecoveryAndRelayRiskPlan
+            {
+                LifterMark = "TMA-LF-01",
+                LifterDryMassTonnes = 600,
+                LifterTankTonnes = 200,
+                LifterHoldTonnes = 10,
+                LifterRailKg = 641000,
+                LifterBayMassTonnes = 430,
+                LifterBayVolumeM3 = 1600,
+                LifterCasualtyMassTonnes = 300,
+                LifterCasualtyVolumeM3 = 1200,
+                LifterRequiresHeavyYard = true,
+                CrawlerMark = "TMA-CR-01",
+                CrawlerDryMassTonnes = 130,
+                CrawlerTowCapTonnes = 400,
+                CrawlerCrew = 2,
+                CrawlerLockerTonnes = 3,
+                CrawlerLockerVolumeM3 = 6,
+                RelayCoreLossPermanent = true,
+                RelayPowerLossRepairable = true,
+                Status = "tycho_recovery_ready",
+                StatusLabel = "Tycho 400t Crawler / 430t Lifter · Relay Core Loss Permanent",
+                AdvisoryNote = "Tycho Mutual recovery architecture (Stickney Heavy Yard only): Lifter TMA-LF-01 (600t dry, 200t tank, 641t rail, Dray 50mg drive) packs a 430t / 1,600m3 bay for Crawler TMA-CR-01 (130t, 2 crew, 3t/6m3 tool locker) + a 300t / 1,200m3 casualty; Crawler's 400t tow cap hauls a fueled Dray-P with bay rigs aboard. Relay station warning: core loss PERMANENTLY kills every installed entangled half (repairs never restore entanglement), while power loss only pauses service.",
+                CheckSalvageCommand = "+salvage",
+                QuoteLifterCommand = "+yard/quote tycho_lifter",
+                QuoteCrawlerCommand = "+yard/quote tycho_crawler"
+            };
+        }
+
+        public static ArenaMobilityAndObjectivePlan BuildArenaMobilityAndObjectiveAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaMobilityAndObjectivePlan
+            {
+                ArenaCount = 3,
+                TeamSlotsPerSide = 6,
+                BluffHeightMeters = 7,
+                BluffClimbedByLegsOnly = true,
+                FordRowsSummary = "cols 62..66 river; Ford rows 92..102",
+                Status = "arena_atlas_ready",
+                StatusLabel = "3 6v6 Arenas (2.56km) · Winter 88% Wheeled · Bipeds Climb Bluff",
+                AdvisoryNote = "3 shipped 256x256 (2.56km) 6v6 arenas all contest Hold on The Crossroads (60m radius, 120s). Proving Ground river (cols 62..66) funnels tracks through The Ford (rows 92..102), while 7m Bluff faces refuse tracks/wheels (only legged bipeds climb off-ramp!). Winter Valley's 20% road grade drops wheeled Scouts to 88% passability vs 100% for walkers.",
+                CheckBayCommand = "+bay ship",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+
+            plan.Arenas.Add(new GroundArenaMobilityRow { ArenaId = "proving_ground", Label = "The Proving Ground", GridCells = 256, CellMeters = 10, TrackedPassablePct = 100, WheeledPassablePct = 100, LeggedPassablePct = 100, MaxGradePct = 45, RoadGradePct = 5, HoldSpotName = "The Crossroads", HoldRadiusMeters = 60, HoldDurationSeconds = 120, TacticalSummary = "River cols 62..66 stops tanks outside Ford (rows 92..102); 7m Bluff (144,111) has north ramp only — bipeds climb faces!" });
+            plan.Arenas.Add(new GroundArenaMobilityRow { ArenaId = "mars_canyon", Label = "Mars Canyon", GridCells = 256, CellMeters = 10, TrackedPassablePct = 100, WheeledPassablePct = 95, LeggedPassablePct = 100, MaxGradePct = 80, RoadGradePct = 2, HoldSpotName = "The Crossroads", HoldRadiusMeters = 60, HoldDurationSeconds = 120, TacticalSummary = "Tracked/legged 100% passable, wheeled 95% (80% canyon walls, gentle 2% road grade); Hold Crossroads 120s." });
+            plan.Arenas.Add(new GroundArenaMobilityRow { ArenaId = "winter_valley", Label = "Winter Valley", GridCells = 256, CellMeters = 10, TrackedPassablePct = 95, WheeledPassablePct = 88, LeggedPassablePct = 100, MaxGradePct = 45, RoadGradePct = 20, HoldSpotName = "The Crossroads", HoldRadiusMeters = 60, HoldDurationSeconds = 120, TacticalSummary = "Steep 20% road grades cut wheeled mobility to 88% & tracked to 95% — legged walkers keep 100% map freedom." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29070,5 +29126,67 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    // Wave QP: Tycho Heavy Recovery & Relay Destruction Risk Advisor + Ground Arena Mobility & Objective Tactical Atlas DTOs
+    public sealed class TychoRecoveryAndRelayRiskPlan
+    {
+        public string LifterMark = "TMA-LF-01";
+        public int LifterDryMassTonnes = 600;
+        public int LifterTankTonnes = 200;
+        public int LifterHoldTonnes = 10;
+        public int LifterRailKg = 641000;
+        public int LifterBayMassTonnes = 430;
+        public int LifterBayVolumeM3 = 1600;
+        public int LifterCasualtyMassTonnes = 300;
+        public int LifterCasualtyVolumeM3 = 1200;
+        public bool LifterRequiresHeavyYard = true;
+        public string CrawlerMark = "TMA-CR-01";
+        public int CrawlerDryMassTonnes = 130;
+        public int CrawlerTowCapTonnes = 400;
+        public int CrawlerCrew = 2;
+        public int CrawlerLockerTonnes = 3;
+        public int CrawlerLockerVolumeM3 = 6;
+        public bool RelayCoreLossPermanent = true;
+        public bool RelayPowerLossRepairable = true;
+        public string Status = "tycho_recovery_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string QuoteLifterCommand = "+yard/quote tycho_lifter";
+        public string QuoteCrawlerCommand = "+yard/quote tycho_crawler";
+    }
+
+    public sealed class GroundArenaMobilityRow
+    {
+        public string ArenaId = string.Empty;
+        public string Label = string.Empty;
+        public int GridCells = 256;
+        public int CellMeters = 10;
+        public int TrackedPassablePct;
+        public int WheeledPassablePct;
+        public int LeggedPassablePct;
+        public int MaxGradePct;
+        public int RoadGradePct;
+        public string HoldSpotName = string.Empty;
+        public int HoldRadiusMeters = 60;
+        public int HoldDurationSeconds = 120;
+        public string TacticalSummary = string.Empty;
+    }
+
+    public sealed class ArenaMobilityAndObjectivePlan
+    {
+        public int ArenaCount = 3;
+        public int TeamSlotsPerSide = 6;
+        public int BluffHeightMeters = 7;
+        public bool BluffClimbedByLegsOnly = true;
+        public string FordRowsSummary = string.Empty;
+        public List<GroundArenaMobilityRow> Arenas { get; } = new List<GroundArenaMobilityRow>();
+        public string Status = "arena_atlas_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
     }
 }
