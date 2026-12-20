@@ -34,8 +34,10 @@
     validateUnitLook,
   } from "$lib/content/look-editor";
   import {
+    analyzeLookVisualReadiness,
     auditLookSilhouette,
     autoCenterLookFrames,
+    healLookVisualQuality,
     syncLookSizeToModel,
   } from "$lib/content/look-silhouette-audit";
 
@@ -74,6 +76,9 @@
   const coverage = $derived(computeUnitLookCoverage(catalog));
   const silhouetteAudit = $derived(
     documentJson ? auditLookSilhouette(documentJson, catalog.models) : null,
+  );
+  const visualReadiness = $derived(
+    documentJson ? analyzeLookVisualReadiness(documentJson, catalog.models) : null,
   );
   const unitBindingAudit = $derived(
     look ? auditLookUnitBinding(look, catalog.units) : null,
@@ -387,6 +392,35 @@
 
     {#if silhouetteAudit}
       <div class="issue-list" data-testid="look-silhouette-audit">
+        {#if visualReadiness}
+          <div class="panel-head" data-testid="look-visual-readiness-bar">
+            <span>
+              <strong>
+                Visual Readiness Grade {visualReadiness.grade} ({visualReadiness.readinessScore}%)
+              </strong>
+              · {visualReadiness.readyForRelease ? "Release Ready" : visualReadiness.nextPriorityAction}
+              {#if visualReadiness.missingRequiredFacings.length > 0}
+                · Missing facings: {visualReadiness.missingRequiredFacings.join(", ")}
+              {/if}
+            </span>
+            {#if documentJson && visualReadiness.autoFixableCount > 0}
+              <button
+                type="button"
+                data-testid="look-heal-visual-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = healLookVisualQuality(documentJson, catalog.models);
+                  if (res.changed) {
+                    onChange(res.doc);
+                    onStatus?.(res.summary);
+                  }
+                }}
+              >
+                Heal Look Visuals ({visualReadiness.autoFixableCount})
+              </button>
+            {/if}
+          </div>
+        {/if}
         <div class="panel-head">
           <strong>
             Silhouette &amp; Palette Readability: {silhouetteAudit.readabilityScore}%

@@ -114,7 +114,11 @@ import {
   mirrorLeftToRightDoll,
   paintDollCell,
 } from "./look-editor";
-import { auditLookSilhouette } from "./look-silhouette-audit";
+import {
+  analyzeLookVisualReadiness,
+  auditLookSilhouette,
+  healLookVisualQuality,
+} from "./look-silhouette-audit";
 import {
   analyzeDoctrineManifest,
   analyzeMindEnvelope,
@@ -5954,6 +5958,182 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wpAfter.needsAutoPrep).toBe(wpSec.afterPrep.needsAutoPrepAfter);
       expect(prepareWorkspaceForPr(wpRes.files, wpCatalog).prepared).toBe(
         wpSec.afterPrep.secondRunPrepared,
+      );
+    }
+
+    // Look Visual Readiness Scorecard & 1-Click Full Look Healer (engine #79)
+    {
+      const lvSec = FIXTURE.lookVisualReadinessAndHealer;
+      const lvModels = [
+        { id: "mc.lt.fox_biped", size_cm: [963, 1100] as [number, number], asset_pack: "Mechs", bytes: 1000, has_sheet: true },
+        { id: "mc.tank.line", size_cm: [520, 320] as [number, number], asset_pack: "Armor", bytes: 1200, has_sheet: true },
+      ];
+      const lvSpriteDoc: JsonValue = {
+        id: "raider_skiff",
+        label: "Raider Skiff",
+        short: "SKF",
+        model: "mc.missing.ghost",
+        size_cm: [500, 300],
+        units: ["tacsim.unit.line_tank"],
+        doll: {
+          view: "top",
+          legend: {
+            L: { section: "hull", facet: "left" },
+            R: { section: "hull", facet: "right" },
+          },
+          rows: ["LLL.......", "LLLLLL....", "LLLLLL....", "LLL......."],
+        },
+        sprites: {
+          size: [8, 6],
+          anchor: [1, 5],
+          palette: { s: "steel-dark", u: "rubber-light" },
+          facings: {
+            front: {
+              still: ["........", "suQ.....", "ssu.....", "suu.....", "........", "........"],
+              moving: [],
+              muzzles: { cannon: [2, 1] },
+            },
+            rear: {
+              still: ["........", "........", "........", "........", "........", "........"],
+              moving: [],
+            },
+          },
+        },
+      };
+
+      const lvSpriteBefore = analyzeLookVisualReadiness(lvSpriteDoc, lvModels);
+      expect(lvSpriteBefore.readinessScore).toBe(lvSec.spriteBefore.readinessScore);
+      expect(lvSpriteBefore.grade).toBe(lvSec.spriteBefore.grade);
+      expect(lvSpriteBefore.readyForRelease).toBe(lvSec.spriteBefore.readyForRelease);
+      expect(lvSpriteBefore.hasModel).toBe(lvSec.spriteBefore.hasModel);
+      expect(lvSpriteBefore.modelValid).toBe(lvSec.spriteBefore.modelValid);
+      expect(lvSpriteBefore.missingRequiredFacings).toEqual(
+        lvSec.spriteBefore.missingRequiredFacings,
+      );
+      expect(lvSpriteBefore.emptyFacingCount).toBe(lvSec.spriteBefore.emptyFacingCount);
+      expect(lvSpriteBefore.offCenterFacingCount).toBe(lvSec.spriteBefore.offCenterFacingCount);
+      expect(lvSpriteBefore.unknownPaletteGlyphs).toEqual(
+        lvSec.spriteBefore.unknownPaletteGlyphs,
+      );
+      expect(lvSpriteBefore.autoFixableCount).toBe(lvSec.spriteBefore.autoFixableCount);
+      expect(lvSpriteBefore.manualActionCount).toBe(lvSec.spriteBefore.manualActionCount);
+
+      const lvSpriteHeal = healLookVisualQuality(lvSpriteDoc, lvModels);
+      expect(lvSpriteHeal.changed).toBe(lvSec.spriteAfter.changed);
+      expect(lvSpriteHeal.totalFixes).toBe(lvSec.spriteAfter.totalFixes);
+      expect(lvSpriteHeal.modelRepaired).toBe(lvSec.spriteAfter.modelRepaired);
+      expect(lvSpriteHeal.modelSizeSnapped).toBe(lvSec.spriteAfter.modelSizeSnapped);
+      expect(lvSpriteHeal.dollCentered).toBe(lvSec.spriteAfter.dollCentered);
+      expect(lvSpriteHeal.dollMirrored).toBe(lvSec.spriteAfter.dollMirrored);
+      expect(lvSpriteHeal.unknownGlyphsRegistered).toBe(
+        lvSec.spriteAfter.unknownGlyphsRegistered,
+      );
+      expect(lvSpriteHeal.emptyFacingsRepaired).toBe(lvSec.spriteAfter.emptyFacingsRepaired);
+      expect(lvSpriteHeal.missingFacingsSeeded).toBe(lvSec.spriteAfter.missingFacingsSeeded);
+      expect(lvSpriteHeal.spriteFramesCentered).toBe(lvSec.spriteAfter.spriteFramesCentered);
+      expect(lvSpriteHeal.teamLiveryBoosted).toBe(lvSec.spriteAfter.teamLiveryBoosted);
+      expect(lvSpriteHeal.contrastEnhanced).toBe(lvSec.spriteAfter.contrastEnhanced);
+      const lvHealedObj = lvSpriteHeal.doc as {
+        doll: { rows: string[] };
+        sprites: {
+          anchor: [number, number];
+          facings: { front: { muzzles: { cannon: [number, number] } } };
+        };
+      };
+      expect(lvHealedObj.sprites.facings.front.muzzles.cannon).toEqual([
+        lvSec.spriteAfter.frontMuzzleX,
+        lvSec.spriteAfter.frontMuzzleY,
+      ]);
+      expect(lvHealedObj.sprites.anchor).toEqual([
+        lvSec.spriteAfter.anchorX,
+        lvSec.spriteAfter.anchorY,
+      ]);
+      expect(lvHealedObj.doll.rows[0]).toBe(lvSec.spriteAfter.dollRow0);
+      const lvSpriteAfter = analyzeLookVisualReadiness(lvSpriteHeal.doc, lvModels);
+      expect(lvSpriteAfter.readinessScore).toBe(lvSec.spriteAfter.readinessScoreAfter);
+      expect(lvSpriteAfter.grade).toBe(lvSec.spriteAfter.gradeAfter);
+      expect(lvSpriteAfter.readyForRelease).toBe(lvSec.spriteAfter.readyForReleaseAfter);
+      expect(lvSpriteAfter.autoFixableCount).toBe(lvSec.spriteAfter.autoFixableCountAfter);
+      expect(healLookVisualQuality(lvSpriteHeal.doc, lvModels).changed).toBe(
+        lvSec.spriteAfter.secondRunChanged,
+      );
+
+      // Case B: stale model on model-only look snaps to closest catalog model & dimensions
+      const lvModelOnlyDoc: JsonValue = {
+        id: "walker_rebind",
+        label: "Walker Rebind",
+        short: "WLK",
+        model: "mc.missing.walker",
+        size_cm: [500, 1050],
+        units: ["tacsim.unit.biped_mk1"],
+        doll: {
+          view: "upright",
+          legend: { H: { section: "hull" } },
+          rows: ["....", ".HH.", ".HH.", "...."],
+        },
+      };
+      const lvModelBefore = analyzeLookVisualReadiness(lvModelOnlyDoc, lvModels);
+      expect(lvModelBefore.readinessScore).toBe(lvSec.modelOnlyBefore.readinessScore);
+      expect(lvModelBefore.grade).toBe(lvSec.modelOnlyBefore.grade);
+      expect(lvModelBefore.readyForRelease).toBe(lvSec.modelOnlyBefore.readyForRelease);
+      expect(lvModelBefore.autoFixableCount).toBe(lvSec.modelOnlyBefore.autoFixableCount);
+      const lvModelHeal = healLookVisualQuality(lvModelOnlyDoc, lvModels);
+      expect(lvModelHeal.changed).toBe(lvSec.modelOnlyAfter.changed);
+      expect(lvModelHeal.totalFixes).toBe(lvSec.modelOnlyAfter.totalFixes);
+      expect(lvModelHeal.modelRepaired).toBe(lvSec.modelOnlyAfter.modelRepaired);
+      expect(lvModelHeal.modelSizeSnapped).toBe(lvSec.modelOnlyAfter.modelSizeSnapped);
+      const lvModelObj = lvModelHeal.doc as { model: string; size_cm: [number, number] };
+      expect(lvModelObj.model).toBe(lvSec.modelOnlyAfter.modelAfter);
+      expect(lvModelObj.size_cm).toEqual([
+        lvSec.modelOnlyAfter.sizeWidthAfter,
+        lvSec.modelOnlyAfter.sizeHeightAfter,
+      ]);
+      const lvModelAfter = analyzeLookVisualReadiness(lvModelHeal.doc, lvModels);
+      expect(lvModelAfter.readinessScore).toBe(lvSec.modelOnlyAfter.readinessScoreAfter);
+      expect(lvModelAfter.grade).toBe(lvSec.modelOnlyAfter.gradeAfter);
+      expect(lvModelAfter.readyForRelease).toBe(lvSec.modelOnlyAfter.readyForReleaseAfter);
+      expect(healLookVisualQuality(lvModelHeal.doc, lvModels).changed).toBe(
+        lvSec.modelOnlyAfter.secondRunChanged,
+      );
+
+      // Case C: low-contrast sprite with sufficient team livery triggers Stage 7 contrast healer
+      const lvLowContrastDoc: JsonValue = {
+        id: "stealth_skiff",
+        label: "Stealth Skiff",
+        short: "STL",
+        size_cm: [400, 200],
+        units: ["tacsim.unit.line_tank"],
+        doll: {
+          view: "top",
+          legend: { H: { section: "hull" } },
+          rows: ["....", ".HH.", ".HH.", "...."],
+        },
+        sprites: {
+          size: [6, 4],
+          anchor: [3, 3],
+          palette: { d: "team-dark", s: "steel-dark" },
+          facings: {
+            front: { still: ["......", ".ddss.", ".ssdd.", "......"], moving: [] },
+            rear: { still: ["......", ".ddss.", ".ssdd.", "......"], moving: [] },
+            right: { still: ["......", ".ddss.", ".ssdd.", "......"], moving: [] },
+          },
+        },
+      };
+      const lvLcBefore = analyzeLookVisualReadiness(lvLowContrastDoc, lvModels);
+      expect(lvLcBefore.audit.luminanceSpan).toBe(lvSec.lowContrastBefore.luminanceSpan);
+      expect(lvLcBefore.readinessScore).toBe(lvSec.lowContrastBefore.readinessScore);
+      expect(lvLcBefore.autoFixableCount).toBe(lvSec.lowContrastBefore.autoFixableCount);
+      const lvLcHeal = healLookVisualQuality(lvLowContrastDoc, lvModels);
+      expect(lvLcHeal.changed).toBe(lvSec.lowContrastAfter.changed);
+      expect(lvLcHeal.totalFixes).toBe(lvSec.lowContrastAfter.totalFixes);
+      expect(lvLcHeal.contrastEnhanced).toBe(lvSec.lowContrastAfter.contrastEnhanced);
+      expect(lvLcHeal.teamLiveryBoosted).toBe(lvSec.lowContrastAfter.teamLiveryBoosted);
+      const lvLcAfter = analyzeLookVisualReadiness(lvLcHeal.doc, lvModels);
+      expect(lvLcAfter.audit.luminanceSpan).toBe(lvSec.lowContrastAfter.luminanceSpanAfter);
+      expect(lvLcAfter.readinessScore).toBe(lvSec.lowContrastAfter.readinessScoreAfter);
+      expect(lvLcAfter.autoFixableCount).toBe(lvSec.lowContrastAfter.autoFixableCountAfter);
+      expect(healLookVisualQuality(lvLcHeal.doc, lvModels).changed).toBe(
+        lvSec.lowContrastAfter.secondRunChanged,
       );
     }
   });
