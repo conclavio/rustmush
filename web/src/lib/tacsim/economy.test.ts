@@ -175,6 +175,22 @@ import {
   formatRecoveryReturnCommand,
   formatRecoveryStatusCommand,
   parseRecoveryAndContactsLines,
+  foldCampaignForcesAndOpsLines,
+  formatForceAssignCommand,
+  formatForceAttachCommand,
+  formatForceCreateCommand,
+  formatForceDetachCommand,
+  formatFormationListCommand,
+  formatFormationShowCommand,
+  formatOpActivateCommand,
+  formatOpConcedeFailureCommand,
+  formatOpDeclareCommand,
+  formatOpJoinCommand,
+  formatOpListCommand,
+  formatOpShowCommand,
+  formatOpTermsCommand,
+  formatOpWithdrawCommand,
+  parseCampaignForcesAndOpsLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2756,5 +2772,59 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.envelopes[0]?.ackCommand).toBe("+orders/ack 14");
     expect(desk.envelopes[1]?.ackCommand).toBeNull();
     expect(desk.olderEnvelopesHidden).toBe(4);
+  });
+
+  it("Wave OP: formats @formation/@force/@op commands and parses OOB and operation replies", () => {
+    expect(formatFormationListCommand()).toBe("@formation/list");
+    expect(formatFormationShowCommand("7")).toBe("@formation/show fm7");
+    expect(formatForceCreateCommand("lance", 3)).toBe("@force/create lance=3");
+    expect(formatForceAttachCommand("fm7", "fm2")).toBe("@force/attach fm7=fm2");
+    expect(formatForceAttachCommand("fm7", "fm7")).toBeNull();
+    expect(formatForceDetachCommand("7")).toBe("@force/detach fm7");
+    expect(formatForceAssignCommand("fm7", "88", false)).toBe("@force/assign fm7=#88");
+    expect(formatForceAssignCommand("fm7", "#88", true)).toBe("@force/assign fm7=-#88");
+    expect(formatOpListCommand()).toBe("@op/list");
+    expect(formatOpShowCommand("4", "full")).toBe("@op/full op4");
+    expect(formatOpDeclareCommand("Secure Kirkwood Relay")).toBe("@op/declare Secure Kirkwood Relay");
+    expect(formatOpTermsCommand("op4", "bond", "12:50000")).toBe("@op/terms op4/bond=12:50000");
+    expect(formatOpActivateCommand("4")).toBe("@op/activate op4");
+    expect(formatOpJoinCommand("op4", "fm7")).toBe("@op/join op4=fm7");
+    expect(formatOpJoinCommand("op4", "88")).toBe("@op/join op4=#88");
+    expect(formatOpWithdrawCommand("op4", "88")).toBe("@op/withdraw op4=#88");
+    expect(formatOpConcedeFailureCommand("op4")).toBe("@op/resolve op4=failure");
+
+    const rawLines = [
+      "Formation fm7: lance in scope 3, 2 member(s), parent fm2.",
+      "  creation: understrength (2 of 4) — it still exists and still deploys",
+      "  doctrine: understrength (2 of 4) — it still exists and still deploys",
+      "Operation op4 declared by #42: window 1000-2000, notice 500.",
+      "State: Declared.",
+      "Objective: Secure Kirkwood Relay.",
+      "Participants: 2 of 32.",
+      "Legal targets: relay, escort.",
+      "Stakes: 1.",
+      "Bond: reserved on account #12 (not yet placed).",
+      "Operation op5: window 3000-4000, notice 2500.",
+      "You are entitled to defend within that window. No further detail is disclosed.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldCampaignForcesAndOpsLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    expect(foldCampaignForcesAndOpsLines(folded, "Random room chatter")).toBeNull();
+
+    const desk = parseCampaignForcesAndOpsLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.formations).toHaveLength(1);
+    expect(desk.formations[0]?.parentId).toBe("fm2");
+    expect(desk.formations[0]?.detachCommand).toBe("@force/detach fm7");
+    expect(desk.formations[0]?.qualifications).toHaveLength(2);
+    expect(desk.operations).toHaveLength(2);
+    expect(desk.operations[0]?.activateCommand).toBe("@op/activate op4");
+    expect(desk.operations[0]?.concedeCommand).toBeNull();
+    expect(desk.operations[0]?.bondText).toContain("account #12");
+    expect(desk.operations[1]?.noticeOnly).toBe(true);
   });
 });

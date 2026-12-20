@@ -54,6 +54,7 @@ import {
   foldSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
   foldRecoveryAndContactsLines,
+  foldCampaignForcesAndOpsLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -239,6 +240,7 @@ export type PendingSysParserFamily =
   | "sortiePlanning"
   | "journeyWorkshop"
   | "recoveryAndContacts"
+  | "campaignForcesOps"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -440,6 +442,16 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("recoveryAndContacts");
   }
+  else if (
+    head === "@formation" ||
+    head.startsWith("@formation/") ||
+    head === "@force" ||
+    head.startsWith("@force/") ||
+    head === "@op" ||
+    head.startsWith("@op/")
+  ) {
+    out.push("campaignForcesOps");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -573,6 +585,8 @@ export class TacsimPortStore {
   journeyWorkshopLines = $state<string[]>([]);
   /** Wave OO: Latest `@recovery/*`, `+contacts`, `+contact`, `+order/report`, & `@prop/envelopes` lines. */
   recoveryAndContactsLines = $state<string[]>([]);
+  /** Wave OP: Latest `@formation/*`, `@force/*`, & `@op/*` fleet order-of-battle and operations lines. */
+  campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -875,6 +889,7 @@ export class TacsimPortStore {
     this.sortiePlanningLines = [];
     this.journeyWorkshopLines = [];
     this.recoveryAndContactsLines = [];
+    this.campaignForcesOpsLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1438,6 +1453,14 @@ export class TacsimPortStore {
       if (rc !== null) {
         this.recoveryAndContactsLines = rc;
         markConsumed(pRecoveryContacts);
+      }
+    }
+    const pCampaignOps = this.#pendingQueryEntry("campaignForcesOps", now);
+    if (pCampaignOps) {
+      const co = foldCampaignForcesAndOpsLines(this.campaignForcesOpsLines, line);
+      if (co !== null) {
+        this.campaignForcesOpsLines = co;
+        markConsumed(pCampaignOps);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

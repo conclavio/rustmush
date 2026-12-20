@@ -11154,6 +11154,353 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // -------------------------------------------------------------------
+        // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+        // -------------------------------------------------------------------
+
+        public static readonly string[] OperationTermFields = new[]
+        {
+            "objective", "objective.kind", "target", "targets",
+            "stake.front", "stake.outcome", "stakes",
+            "bond", "bond.forfeit", "side", "sides",
+            "defender", "defenders", "visibility", "notice", "window"
+        };
+
+        private static string NormalizeFormationId(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim().ToLowerInvariant();
+            if (s.StartsWith("fm", StringComparison.Ordinal)) s = s.Substring(2);
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            return Regex.IsMatch(s, @"^[1-9]\d*$") ? $"fm{s}" : string.Empty;
+        }
+
+        private static string NormalizeOperationId(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim().ToLowerInvariant();
+            if (s.StartsWith("op", StringComparison.Ordinal)) s = s.Substring(2);
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            return Regex.IsMatch(s, @"^[1-9]\d*$") ? $"op{s}" : string.Empty;
+        }
+
+        public static string FormatFormationListCommand() => "@formation/list";
+
+        public static string FormatFormationShowCommand(string formationId)
+        {
+            string fm = NormalizeFormationId(formationId);
+            return string.IsNullOrEmpty(fm) ? string.Empty : $"@formation/show {fm}";
+        }
+
+        public static string FormatForceCreateCommand(string kind, string scopeId)
+        {
+            string k = CleanSingleLineToken(kind, 48);
+            string sc = CleanPositiveIntStr(scopeId);
+            if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(sc) || Regex.IsMatch(k, @"[\s=]")) return string.Empty;
+            return $"@force/create {k}={sc}";
+        }
+
+        public static string FormatForceAttachCommand(string childFormationId, string parentFormationId)
+        {
+            string child = NormalizeFormationId(childFormationId);
+            string parent = NormalizeFormationId(parentFormationId);
+            if (string.IsNullOrEmpty(child) || string.IsNullOrEmpty(parent) || string.Equals(child, parent, StringComparison.Ordinal))
+                return string.Empty;
+            return $"@force/attach {child}={parent}";
+        }
+
+        public static string FormatForceDetachCommand(string formationId)
+        {
+            string fm = NormalizeFormationId(formationId);
+            return string.IsNullOrEmpty(fm) ? string.Empty : $"@force/detach {fm}";
+        }
+
+        public static string FormatForceAssignCommand(string formationId, string unitId, bool remove = false)
+        {
+            string fm = NormalizeFormationId(formationId);
+            string u = CleanPositiveIntStr(unitId);
+            if (string.IsNullOrEmpty(fm) || string.IsNullOrEmpty(u)) return string.Empty;
+            return remove ? $"@force/assign {fm}=-#{u}" : $"@force/assign {fm}=#{u}";
+        }
+
+        public static string FormatOpListCommand() => "@op/list";
+
+        public static string FormatOpShowCommand(string opId, string verbosity = "full")
+        {
+            string op = NormalizeOperationId(opId);
+            if (string.IsNullOrEmpty(op)) return string.Empty;
+            string v = (verbosity ?? "full").Trim().ToLowerInvariant();
+            if (v == "brief") return $"@op/brief {op}";
+            if (v == "normal") return $"@op/show {op}";
+            return $"@op/full {op}";
+        }
+
+        public static string FormatOpDeclareCommand(string objectiveSummary)
+        {
+            string obj = CleanSingleLineToken(objectiveSummary, 160);
+            if (string.IsNullOrEmpty(obj) || obj.IndexOf('=') >= 0) return string.Empty;
+            return $"@op/declare {obj}";
+        }
+
+        public static string FormatOpTermsCommand(string opId, string field, string value)
+        {
+            string op = NormalizeOperationId(opId);
+            string f = (field ?? string.Empty).Trim().ToLowerInvariant();
+            string val = CleanSingleLineToken(value, 160);
+            if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(val)) return string.Empty;
+            if (Array.IndexOf(OperationTermFields, f) < 0) return string.Empty;
+            return $"@op/terms {op}/{f}={val}";
+        }
+
+        public static string FormatOpActivateCommand(string opId)
+        {
+            string op = NormalizeOperationId(opId);
+            return string.IsNullOrEmpty(op) ? string.Empty : $"@op/activate {op}";
+        }
+
+        public static string FormatOpJoinCommand(string opId, string unitOrFormation)
+        {
+            string op = NormalizeOperationId(opId);
+            string raw = (unitOrFormation ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(raw)) return string.Empty;
+            if (Regex.IsMatch(raw, @"^fm[1-9]\d*$", RegexOptions.IgnoreCase))
+                return $"@op/join {op}={raw.ToLowerInvariant()}";
+            string u = CleanPositiveIntStr(raw);
+            return string.IsNullOrEmpty(u) ? string.Empty : $"@op/join {op}=#{u}";
+        }
+
+        public static string FormatOpWithdrawCommand(string opId, string unitId)
+        {
+            string op = NormalizeOperationId(opId);
+            string u = CleanPositiveIntStr(unitId);
+            if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(u)) return string.Empty;
+            return $"@op/withdraw {op}=#{u}";
+        }
+
+        public static string FormatOpConcedeFailureCommand(string opId)
+        {
+            string op = NormalizeOperationId(opId);
+            return string.IsNullOrEmpty(op) ? string.Empty : $"@op/resolve {op}=failure";
+        }
+
+        private static readonly Regex RxFormationShowRow = new Regex(
+            @"^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxFormationQualRow = new Regex(
+            @"^(creation|doctrine|operation):\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxFormationCreated = new Regex(
+            @"^Formation\s+(fm\d+)\s+created as a\s+([^\s.(]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxFormationMutation = new Regex(
+            @"^Formation\s+(fm\d+)(?:\s+(?:attached|detached)|:\s+#\d+\s+(?:assigned|released))\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpHeadRow = new Regex(
+            @"^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpDeclaredReceipt = new Regex(
+            @"^Operation\s+(op\d+)\s+declared\.\s+Set its terms with\s+`@op/terms\s+op\d+/<field>=<value>`\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpStateRow = new Regex(@"^State:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpObjectiveRow = new Regex(@"^Objective:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpParticipantsRow = new Regex(@"^Participants:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpLegalTargetsRow = new Regex(@"^Legal targets:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpStakesRow = new Regex(@"^Stakes:\s+(\d+)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpBondRow = new Regex(@"^Bond:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpResolvingRow = new Regex(@"^Resolving:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCampaignForcesOpsNotice = new Regex(
+            @"^(?:No formations exist\.|No such formation\.|No such formation kind is authored here\.|No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Cannot assign an operational hull while its owner holds a live recovery loaner|A wrecked or quarantined unit cannot be assigned|A formation can only attach to a parent|A formation cannot be its own parent\.|That attachment would make a cycle\.|That tree is already \d+ deep\.|Permission denied\.)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedCampaignForcesAndOpsDesk ParseCampaignForcesAndOpsLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedCampaignForcesAndOpsDesk();
+            if (lines == null) return desk;
+
+            var fmMap = new Dictionary<string, ParsedFormationRow>(StringComparer.OrdinalIgnoreCase);
+            var fmOrder = new List<string>();
+            ParsedFormationRow activeFm = null;
+            var opMap = new Dictionary<string, ParsedCampaignOperationRow>(StringComparer.OrdinalIgnoreCase);
+            var opOrder = new List<string>();
+            ParsedCampaignOperationRow activeOp = null;
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
+                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int si = 0; si < sublines.Length; si++)
+                {
+                    string s = sublines[si].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "No formations exist.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        fmMap.Clear();
+                        fmOrder.Clear();
+                        desk.FormationsEmpty = true;
+                        activeFm = null;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "No operations are declared.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        opMap.Clear();
+                        opOrder.Clear();
+                        desk.OperationsEmpty = true;
+                        activeOp = null;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mFm = RxFormationShowRow.Match(s);
+                    if (mFm.Success)
+                    {
+                        desk.FormationsEmpty = false;
+                        activeOp = null;
+                        string id = mFm.Groups[1].Value.ToLowerInvariant();
+                        int.TryParse(mFm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int members);
+                        bool hasParentField = mFm.Groups[5].Success && !string.IsNullOrEmpty(mFm.Groups[5].Value);
+                        string parentId = hasParentField && !string.Equals(mFm.Groups[5].Value, "none", StringComparison.OrdinalIgnoreCase)
+                            ? mFm.Groups[5].Value.ToLowerInvariant()
+                            : string.Empty;
+                        fmMap.TryGetValue(id, out var existing);
+                        if (existing == null) fmOrder.Add(id);
+                        string resolvedParent = hasParentField ? parentId : (existing != null ? existing.ParentId : string.Empty);
+                        var row = new ParsedFormationRow
+                        {
+                            Id = id,
+                            Kind = mFm.Groups[2].Value,
+                            ScopeId = mFm.Groups[3].Value,
+                            MemberCount = members,
+                            ParentId = resolvedParent,
+                            ShowCommand = $"@formation/show {id}",
+                            DetachCommand = !string.IsNullOrEmpty(resolvedParent) ? $"@force/detach {id}" : string.Empty
+                        };
+                        if (!hasParentField && existing != null)
+                            row.Qualifications.AddRange(existing.Qualifications);
+                        fmMap[id] = row;
+                        activeFm = row;
+                        continue;
+                    }
+
+                    var mQual = RxFormationQualRow.Match(s);
+                    if (mQual.Success && activeFm != null)
+                    {
+                        activeFm.Qualifications.Add(new ParsedFormationQualification
+                        {
+                            Scope = mQual.Groups[1].Value.ToLowerInvariant(),
+                            Status = mQual.Groups[2].Value.Trim()
+                        });
+                        continue;
+                    }
+
+                    var mFmCr = RxFormationCreated.Match(s);
+                    if (mFmCr.Success)
+                    {
+                        desk.LatestCreatedFormationId = mFmCr.Groups[1].Value.ToLowerInvariant();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxFormationMutation.IsMatch(s))
+                    {
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mOpHead = RxOpHeadRow.Match(s);
+                    if (mOpHead.Success)
+                    {
+                        desk.OperationsEmpty = false;
+                        activeFm = null;
+                        string id = mOpHead.Groups[1].Value.ToLowerInvariant();
+                        opMap.TryGetValue(id, out var existing);
+                        if (existing == null) opOrder.Add(id);
+                        string st = existing != null ? existing.State : string.Empty;
+                        var row = new ParsedCampaignOperationRow
+                        {
+                            Id = id,
+                            DeclaredBy = mOpHead.Groups[2].Success ? mOpHead.Groups[2].Value : (existing != null ? existing.DeclaredBy : string.Empty),
+                            WindowOpen = mOpHead.Groups[3].Value,
+                            WindowClose = mOpHead.Groups[4].Value,
+                            NoticeAt = mOpHead.Groups[5].Value,
+                            NoticeOnly = false,
+                            State = st,
+                            Objective = existing != null ? existing.Objective : string.Empty,
+                            ParticipantsText = existing != null ? existing.ParticipantsText : string.Empty,
+                            LegalTargetsText = existing != null ? existing.LegalTargetsText : string.Empty,
+                            StakesCount = existing != null ? existing.StakesCount : null,
+                            BondText = existing != null ? existing.BondText : string.Empty,
+                            ResolvingText = existing != null ? existing.ResolvingText : string.Empty,
+                            ShowFullCommand = $"@op/full {id}",
+                            ActivateCommand = !string.IsNullOrEmpty(st) && Regex.IsMatch(st, @"^declared\b", RegexOptions.IgnoreCase) ? $"@op/activate {id}" : string.Empty,
+                            ConcedeCommand = !string.IsNullOrEmpty(st) && Regex.IsMatch(st, @"^(?:activated|running)\b", RegexOptions.IgnoreCase) ? $"@op/resolve {id}=failure" : string.Empty
+                        };
+                        opMap[id] = row;
+                        activeOp = row;
+                        continue;
+                    }
+
+                    var mOpDecl = RxOpDeclaredReceipt.Match(s);
+                    if (mOpDecl.Success)
+                    {
+                        desk.LatestDeclaredOpId = mOpDecl.Groups[1].Value.ToLowerInvariant();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "You are entitled to defend within that window. No further detail is disclosed.", StringComparison.OrdinalIgnoreCase) && activeOp != null)
+                    {
+                        activeOp.NoticeOnly = true;
+                        continue;
+                    }
+
+                    var mOpState = RxOpStateRow.Match(s);
+                    if (mOpState.Success && activeOp != null)
+                    {
+                        string st = mOpState.Groups[1].Value.Trim();
+                        activeOp.State = st;
+                        activeOp.ActivateCommand = Regex.IsMatch(st, @"^declared\b", RegexOptions.IgnoreCase) ? $"@op/activate {activeOp.Id}" : string.Empty;
+                        activeOp.ConcedeCommand = Regex.IsMatch(st, @"^(?:activated|running)\b", RegexOptions.IgnoreCase) ? $"@op/resolve {activeOp.Id}=failure" : string.Empty;
+                        continue;
+                    }
+
+                    var mOpObj = RxOpObjectiveRow.Match(s);
+                    if (mOpObj.Success && activeOp != null) { activeOp.Objective = mOpObj.Groups[1].Value.Trim(); continue; }
+                    var mOpPart = RxOpParticipantsRow.Match(s);
+                    if (mOpPart.Success && activeOp != null) { activeOp.ParticipantsText = mOpPart.Groups[1].Value.Trim(); continue; }
+                    var mOpTgt = RxOpLegalTargetsRow.Match(s);
+                    if (mOpTgt.Success && activeOp != null) { activeOp.LegalTargetsText = mOpTgt.Groups[1].Value.Trim(); continue; }
+                    var mOpStakes = RxOpStakesRow.Match(s);
+                    if (mOpStakes.Success && activeOp != null && int.TryParse(mOpStakes.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int stCnt))
+                    {
+                        activeOp.StakesCount = stCnt;
+                        continue;
+                    }
+                    var mOpBond = RxOpBondRow.Match(s);
+                    if (mOpBond.Success && activeOp != null) { activeOp.BondText = mOpBond.Groups[1].Value.Trim(); continue; }
+                    var mOpRes = RxOpResolvingRow.Match(s);
+                    if (mOpRes.Success && activeOp != null) { activeOp.ResolvingText = mOpRes.Groups[1].Value.Trim(); continue; }
+
+                    if (RxCampaignForcesOpsNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < fmOrder.Count; i++) desk.Formations.Add(fmMap[fmOrder[i]]);
+            for (int i = 0; i < opOrder.Count; i++) desk.Operations.Add(opMap[opOrder[i]]);
+
+            desk.HasData = desk.Formations.Count > 0 ||
+                           desk.FormationsEmpty ||
+                           desk.Operations.Count > 0 ||
+                           desk.OperationsEmpty ||
+                           !string.IsNullOrEmpty(desk.LatestCreatedFormationId) ||
+                           !string.IsNullOrEmpty(desk.LatestDeclaredOpId) ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -11645,6 +11992,56 @@ namespace TacSim.UI
         public string LatestNotice = string.Empty;
         public List<ParsedSensorContactRow> Contacts { get; } = new List<ParsedSensorContactRow>();
         public List<ParsedPropEnvelopeRow> Envelopes { get; } = new List<ParsedPropEnvelopeRow>();
+    }
+
+    public sealed class ParsedFormationQualification
+    {
+        public string Scope = string.Empty;
+        public string Status = string.Empty;
+    }
+
+    public sealed class ParsedFormationRow
+    {
+        public string Id = string.Empty;
+        public string Kind = string.Empty;
+        public string ScopeId = string.Empty;
+        public int MemberCount;
+        public string ParentId = string.Empty;
+        public string ShowCommand = string.Empty;
+        public string DetachCommand = string.Empty;
+        public List<ParsedFormationQualification> Qualifications { get; } = new List<ParsedFormationQualification>();
+    }
+
+    public sealed class ParsedCampaignOperationRow
+    {
+        public string Id = string.Empty;
+        public string DeclaredBy = string.Empty;
+        public string WindowOpen = string.Empty;
+        public string WindowClose = string.Empty;
+        public string NoticeAt = string.Empty;
+        public bool NoticeOnly;
+        public string State = string.Empty;
+        public string Objective = string.Empty;
+        public string ParticipantsText = string.Empty;
+        public string LegalTargetsText = string.Empty;
+        public int? StakesCount;
+        public string BondText = string.Empty;
+        public string ResolvingText = string.Empty;
+        public string ShowFullCommand = string.Empty;
+        public string ActivateCommand = string.Empty;
+        public string ConcedeCommand = string.Empty;
+    }
+
+    public sealed class ParsedCampaignForcesAndOpsDesk
+    {
+        public bool HasData;
+        public bool FormationsEmpty;
+        public bool OperationsEmpty;
+        public string LatestCreatedFormationId = string.Empty;
+        public string LatestDeclaredOpId = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedFormationRow> Formations { get; } = new List<ParsedFormationRow>();
+        public List<ParsedCampaignOperationRow> Operations { get; } = new List<ParsedCampaignOperationRow>();
     }
 
     public sealed class ParsedOreDepositRow

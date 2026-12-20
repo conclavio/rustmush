@@ -249,6 +249,23 @@
     formatRecoveryReturnCommand,
     formatRecoveryStatusCommand,
     parseRecoveryAndContactsLines,
+    OPERATION_TERM_FIELDS,
+    formatForceAssignCommand,
+    formatForceAttachCommand,
+    formatForceCreateCommand,
+    formatForceDetachCommand,
+    formatFormationListCommand,
+    formatFormationShowCommand,
+    formatOpActivateCommand,
+    formatOpConcedeFailureCommand,
+    formatOpDeclareCommand,
+    formatOpJoinCommand,
+    formatOpListCommand,
+    formatOpShowCommand,
+    formatOpTermsCommand,
+    formatOpWithdrawCommand,
+    parseCampaignForcesAndOpsLines,
+    type OperationTermField,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -515,6 +532,20 @@
   let contactReportRecipientDraft = $state<string>("");
   let propEnvelopeSubjectDraft = $state<string>("me");
   let armedRecoveryContactKey = $state<string | null>(null);
+  // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+  let campaignOpsOpen = $state<boolean>(false);
+  let forceKindDraft = $state<string>("lance");
+  let forceScopeDraft = $state<string>("1");
+  let forceIdDraft = $state<string>("");
+  let forceParentDraft = $state<string>("");
+  let forceUnitDraft = $state<string>("");
+  let opDeclareObjectiveDraft = $state<string>("");
+  let opIdDraft = $state<string>("");
+  let opTermFieldDraft = $state<OperationTermField>("visibility");
+  let opTermValueDraft = $state<string>("public");
+  let opJoinTargetDraft = $state<string>("");
+  let opWithdrawUnitDraft = $state<string>("");
+  let armedCampaignOpKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1272,6 +1303,30 @@
       return;
     }
     armedRecoveryContactKey = null;
+    onCmd(cmd);
+  }
+  const parsedCampaignOps = $derived(
+    parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
+  );
+  const effectiveFormationId = $derived(
+    forceIdDraft.trim() ||
+      parsedCampaignOps.latestCreatedFormationId ||
+      parsedCampaignOps.formations[0]?.id ||
+      "",
+  );
+  const effectiveOpId = $derived(
+    opIdDraft.trim() ||
+      parsedCampaignOps.latestDeclaredOpId ||
+      parsedCampaignOps.operations[0]?.id ||
+      "",
+  );
+  function triggerArmedCampaignOpAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedCampaignOpKey !== key) {
+      armedCampaignOpKey = key;
+      return;
+    }
+    armedCampaignOpKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6730,6 +6785,17 @@
               >
                 Loaners &amp; Contacts
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  campaignOpsOpen = true;
+                  runQuery(formatFormationListCommand());
+                  runQuery(formatOpListCommand());
+                }}
+              >
+                Forces &amp; Ops
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -8989,6 +9055,341 @@
                   </div>
                 {:else if parsedRecoveryContacts.envelopesEmpty}
                   <p class="muted">No propagation traffic envelopes visible for that subject.</p>
+                {/if}
+              </section>
+            {/if}
+
+            {#if campaignOpsOpen || parsedCampaignOps.hasData}
+              <section class="card-section bay-panel" aria-label="fleet order of battle and declared operations desk">
+                <div class="card-section-head">
+                  <h3>Fleet Order of Battle &amp; Declared Operations (@formation · @force · @op)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatFormationListCommand())}>
+                      List Formations
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatOpListCommand())}>
+                      List Operations
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => (campaignOpsOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedCampaignOps.latestNotice}
+                  <div class="bay-alert muted">{parsedCampaignOps.latestNotice}</div>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.4rem;">
+                  <h4>Order of Battle (@formation/show · @force/create|attach|detach|assign)</h4>
+                </div>
+                <div class="act-row" aria-label="formation management controls">
+                  <input type="text" class="mini-input" placeholder="Kind (e.g. lance)" bind:value={forceKindDraft} />
+                  <input type="text" class="mini-input" placeholder="Org scope #" bind:value={forceScopeDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatForceCreateCommand(forceKindDraft, forceScopeDraft)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `fm_create:${forceKindDraft}:${forceScopeDraft}`,
+                        formatForceCreateCommand(forceKindDraft, forceScopeDraft),
+                      )}
+                  >
+                    {armedCampaignOpKey === `fm_create:${forceKindDraft}:${forceScopeDraft}`
+                      ? "Confirm Create"
+                      : "Create Formation"}
+                  </button>
+                  <input type="text" class="mini-input" placeholder="Formation (fm1)" bind:value={forceIdDraft} />
+                  <input type="text" class="mini-input" placeholder="Parent (fm2)" bind:value={forceParentDraft} />
+                  <input type="text" class="mini-input" placeholder="Unit (#id)" bind:value={forceUnitDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatFormationShowCommand(effectiveFormationId)}
+                    onclick={() => {
+                      const c = formatFormationShowCommand(effectiveFormationId);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatForceAttachCommand(effectiveFormationId, forceParentDraft)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `fm_att:${effectiveFormationId}:${forceParentDraft}`,
+                        formatForceAttachCommand(effectiveFormationId, forceParentDraft),
+                      )}
+                  >
+                    {armedCampaignOpKey === `fm_att:${effectiveFormationId}:${forceParentDraft}`
+                      ? "Confirm Attach"
+                      : "Attach"}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatForceDetachCommand(effectiveFormationId)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `fm_det:${effectiveFormationId}`,
+                        formatForceDetachCommand(effectiveFormationId),
+                      )}
+                  >
+                    {armedCampaignOpKey === `fm_det:${effectiveFormationId}` ? "Confirm Detach" : "Detach"}
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatForceAssignCommand(effectiveFormationId, forceUnitDraft, false)}
+                    onclick={() => {
+                      const c = formatForceAssignCommand(effectiveFormationId, forceUnitDraft, false);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Assign Unit
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `fm_unassign:${effectiveFormationId}:${forceUnitDraft}`,
+                        formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true),
+                      )}
+                  >
+                    {armedCampaignOpKey === `fm_unassign:${effectiveFormationId}:${forceUnitDraft}`
+                      ? "Confirm Release"
+                      : "Release Unit"}
+                  </button>
+                </div>
+
+                {#if parsedCampaignOps.formations.length > 0}
+                  <div class="order-cards" aria-label="formation roster">
+                    {#each parsedCampaignOps.formations as fm (`fm-${fm.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{fm.id}</strong>
+                          <span class="badge">{fm.kind}</span>
+                          <span class="muted">
+                            scope {fm.scopeId} · {fm.memberCount} member(s){#if fm.parentId} · parent {fm.parentId}{/if}
+                          </span>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              forceIdDraft = fm.id;
+                              runQuery(fm.showCommand);
+                            }}
+                          >
+                            Show
+                          </button>
+                          {#if fm.detachCommand}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() => triggerArmedCampaignOpAction(`fm_det_card:${fm.id}`, fm.detachCommand)}
+                            >
+                              {armedCampaignOpKey === `fm_det_card:${fm.id}` ? "Confirm Detach" : "Detach"}
+                            </button>
+                          {/if}
+                        </div>
+                        {#if fm.qualifications.length > 0}
+                          <div class="act-row">
+                            {#each fm.qualifications as q (`q-${fm.id}-${q.scope}`)}
+                              <span class="badge">{q.scope}: {q.status}</span>
+                            {/each}
+                          </div>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedCampaignOps.formationsEmpty}
+                  <p class="muted">No formations currently visible under your authority.</p>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.6rem;">
+                  <h4>Declared Operations (@op/declare · /terms · /activate · /join · /withdraw)</h4>
+                </div>
+                <div class="act-row" aria-label="declare operation controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Objective summary"
+                    bind:value={opDeclareObjectiveDraft}
+                  />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatOpDeclareCommand(opDeclareObjectiveDraft)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `op_decl:${opDeclareObjectiveDraft}`,
+                        formatOpDeclareCommand(opDeclareObjectiveDraft),
+                      )}
+                  >
+                    {armedCampaignOpKey === `op_decl:${opDeclareObjectiveDraft}`
+                      ? "Confirm Declare Op"
+                      : "Declare Op"}
+                  </button>
+                  <input type="text" class="mini-input" placeholder="Op id (op1)" bind:value={opIdDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatOpShowCommand(effectiveOpId, "full")}
+                    onclick={() => {
+                      const c = formatOpShowCommand(effectiveOpId, "full");
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect Full
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatOpActivateCommand(effectiveOpId)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(`op_act:${effectiveOpId}`, formatOpActivateCommand(effectiveOpId))}
+                  >
+                    {armedCampaignOpKey === `op_act:${effectiveOpId}` ? "Confirm Freeze & Bond" : "Activate Op"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatOpConcedeFailureCommand(effectiveOpId)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `op_fail:${effectiveOpId}`,
+                        formatOpConcedeFailureCommand(effectiveOpId),
+                      )}
+                  >
+                    {armedCampaignOpKey === `op_fail:${effectiveOpId}` ? "Confirm Concede" : "Concede Failure"}
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="operation terms and roster controls">
+                  <select class="mini-input" aria-label="operation term field" bind:value={opTermFieldDraft}>
+                    {#each OPERATION_TERM_FIELDS as fld (fld)}
+                      <option value={fld}>Term: {fld}</option>
+                    {/each}
+                  </select>
+                  <input type="text" class="mini-input" placeholder="Term value" bind:value={opTermValueDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatOpTermsCommand(effectiveOpId, opTermFieldDraft, opTermValueDraft)}
+                    onclick={() => {
+                      const c = formatOpTermsCommand(effectiveOpId, opTermFieldDraft, opTermValueDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Set Term
+                  </button>
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Join #unit or fm1"
+                    bind:value={opJoinTargetDraft}
+                  />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatOpJoinCommand(effectiveOpId, opJoinTargetDraft)}
+                    onclick={() => {
+                      const c = formatOpJoinCommand(effectiveOpId, opJoinTargetDraft);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Join Op
+                  </button>
+                  <input type="text" class="mini-input" placeholder="Withdraw #unit" bind:value={opWithdrawUnitDraft} />
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    disabled={!formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft)}
+                    onclick={() =>
+                      triggerArmedCampaignOpAction(
+                        `op_wd:${effectiveOpId}:${opWithdrawUnitDraft}`,
+                        formatOpWithdrawCommand(effectiveOpId, opWithdrawUnitDraft),
+                      )}
+                  >
+                    {armedCampaignOpKey === `op_wd:${effectiveOpId}:${opWithdrawUnitDraft}`
+                      ? "Confirm Withdraw"
+                      : "Withdraw Unit"}
+                  </button>
+                </div>
+
+                {#if parsedCampaignOps.operations.length > 0}
+                  <div class="order-cards" aria-label="declared operations list">
+                    {#each parsedCampaignOps.operations as op (`op-${op.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{op.id}</strong>
+                          {#if op.state}
+                            <span class="badge">{op.state}</span>
+                          {:else if op.noticeOnly}
+                            <span class="badge">Defender Notice</span>
+                          {/if}
+                          <span class="muted">
+                            window {op.windowOpen}–{op.windowClose} · notice {op.noticeAt}{#if op.declaredBy} · by{" "}
+                              {op.declaredBy}{/if}
+                          </span>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              opIdDraft = op.id;
+                              runQuery(op.showFullCommand);
+                            }}
+                          >
+                            Full Plan
+                          </button>
+                          {#if op.activateCommand}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() =>
+                                triggerArmedCampaignOpAction(`op_act_card:${op.id}`, op.activateCommand)}
+                            >
+                              {armedCampaignOpKey === `op_act_card:${op.id}` ? "Confirm Activate" : "Activate"}
+                            </button>
+                          {/if}
+                          {#if op.concedeCommand}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() =>
+                                triggerArmedCampaignOpAction(`op_fail_card:${op.id}`, op.concedeCommand)}
+                            >
+                              {armedCampaignOpKey === `op_fail_card:${op.id}` ? "Confirm Concede" : "Concede"}
+                            </button>
+                          {/if}
+                        </div>
+                        {#if op.objective}
+                          <div><strong>Objective:</strong> {op.objective}</div>
+                        {/if}
+                        {#if op.participantsText || op.bondText || op.legalTargetsText}
+                          <div class="muted">
+                            {#if op.participantsText}Participants: {op.participantsText}{/if}
+                            {#if op.stakesCount !== null}{" "}· Stakes: {op.stakesCount}{/if}
+                            {#if op.bondText}{" "}· Bond: {op.bondText}{/if}
+                            {#if op.legalTargetsText}{" "}· Targets: {op.legalTargetsText}{/if}
+                          </div>
+                        {/if}
+                        {#if op.resolvingText}
+                          <div class="muted">Resolving: {op.resolvingText}</div>
+                        {/if}
+                        {#if op.noticeOnly}
+                          <div class="muted">
+                            You are entitled to defend within that window. No further detail is disclosed.
+                          </div>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedCampaignOps.operationsEmpty}
+                  <p class="muted">No declared operations visible.</p>
                 {/if}
               </section>
             {/if}
