@@ -199,6 +199,33 @@ namespace TacSim.Tests
             Assert.AreEqual(100, view.LastSpaceFitPackReadiness.ReadinessScore);
             Assert.IsTrue(view.LastSpaceFitPackReadiness.ReadyForRelease);
             Assert.AreEqual(0, view.LastSpaceFitPackReadiness.AutoFixableCount);
+            Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
+            Assert.AreEqual(2, view.LastCatalogSpaceOrdnanceSuite.TotalFits);
+            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+
+            var mountDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.space_mount.rotary_pd"": {
+                        ""kind"": ""space_mount"",
+                        ""def"": {
+                            ""label"": ""Point-defense rotary"",
+                            ""family"": { ""point_defence"": { ""envelope_m"": 4000, ""burst_rounds"": 50, ""cycle_ms"": 500, ""damage_per_burst"": 50 } }
+                        }
+                    }
+                }
+            }");
+            view.Refresh(mountDoc, "tacsim.space_mount.rotary_pd", catalog);
+            Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
+            Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalMounts);
+            StringAssert.Contains("Space Ordnance Matrix Grade", view.TelemetryText);
+
+            var emptyOrd = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(
+                new System.Collections.Generic.List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>());
+            Assert.AreEqual(0, emptyOrd.SuiteScore);
+            Assert.AreEqual("F", emptyOrd.Grade);
+            Assert.AreEqual(1, emptyOrd.Findings.Count);
+            Assert.AreEqual("EMPTY_SPACE_ORDNANCE_SUITE", emptyOrd.Findings[0].Code);
         }
     }
 }

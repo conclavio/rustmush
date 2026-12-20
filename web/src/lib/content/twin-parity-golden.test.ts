@@ -347,6 +347,7 @@ import {
   analyzeSpaceFit,
   analyzeSpaceFitPackReadiness,
   applySpaceFitPreset,
+  auditCatalogSpaceOrdnanceSuite,
   healSpaceFitPack,
   simulateSalvoInterception,
   type SpaceFitPresetId,
@@ -11295,6 +11296,20 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditCatalogUnitFleetMatrix(ufmSec.singleGroundOnly, "inner_corridor")).toEqual(
         ufmSec.expectedSingleGround,
+      );
+    }
+
+    // Multi-Pack Space Ship-Fit & Mount Cross-Pack Ordnance Compatibility Matrix (engine #152)
+    {
+      const sosSec = FIXTURE.catalogSpaceOrdnanceSuiteMatrix;
+      expect(auditCatalogSpaceOrdnanceSuite(sosSec.shippedSpaceOrdnance)).toEqual(
+        sosSec.expectedShipped,
+      );
+      expect(auditCatalogSpaceOrdnanceSuite(sosSec.degradedSpaceOrdnance)).toEqual(
+        sosSec.expectedDegraded,
+      );
+      expect(auditCatalogSpaceOrdnanceSuite(sosSec.fitsOnlyHalf)).toEqual(
+        sosSec.expectedFitsOnly,
       );
     }
   });

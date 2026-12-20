@@ -64,12 +64,16 @@
   } from "$lib/content/hull-layup-audit";
   import {
     SPACE_FIT_PRESETS,
+    type SpaceOrdnanceCatalogPackInput,
     analyzeSpaceFit,
     analyzeSpaceFitPackReadiness,
     applySpaceFitPreset,
+    auditCatalogSpaceOrdnanceSuite,
     balanceSpaceFitRcsDamping,
     flipDualModeLaserPosture,
     healSpaceFitPack,
+    isSpaceFitPackDoc,
+    isSpaceMountPackDoc,
     repairSpaceFit,
     simulateSalvoInterception,
   } from "$lib/content/space-fit-audit";
@@ -215,6 +219,7 @@
   let hardwareFabUtilPct = $state<number>(100);
   let weaponArsenalCopyNote = $state<string>("");
   let sensorEwSuiteCopyNote = $state<string>("");
+  let spaceOrdnanceCopyNote = $state<string>("");
 
   const catalogWeaponArsenal = $derived.by(() => {
     const packs: GroundWeaponCatalogPackInput[] = [];
@@ -288,6 +293,43 @@
       }
     }
     sensorEwSuiteCopyNote = "Generated EW Suite Matrix (.md)";
+  }
+
+  const catalogSpaceOrdnanceSuite = $derived.by(() => {
+    const packs: SpaceOrdnanceCatalogPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && (isSpaceFitPackDoc(documentJson) || isSpaceMountPackDoc(documentJson))) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_space_ordnance", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || (!isSpaceFitPackDoc(sf.currentDoc) && !isSpaceMountPackDoc(sf.currentDoc))) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogSpaceOrdnanceSuite(packs) : null;
+  });
+
+  async function copySpaceOrdnanceMarkdown(): Promise<void> {
+    if (!catalogSpaceOrdnanceSuite) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogSpaceOrdnanceSuite.markdownReport);
+        spaceOrdnanceCopyNote = "Copied Space Ordnance Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    spaceOrdnanceCopyNote = "Generated Space Ordnance Matrix (.md)";
   }
 
   function commitBoundedInt(
@@ -1625,6 +1667,27 @@
                   {/if}
                 </div>
               {/if}
+              {#if catalogSpaceOrdnanceSuite}
+                <div class="calc-head" data-testid="catalog-space-ordnance-bar">
+                  <span>
+                    <strong>
+                      Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
+                    </strong>
+                    · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                  </span>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="copy-space-ordnance-md-btn"
+                    onclick={copySpaceOrdnanceMarkdown}
+                  >
+                    Copy Ordnance Matrix (.md)
+                  </button>
+                  {#if spaceOrdnanceCopyNote}
+                    <span data-testid="space-ordnance-copy-note">{spaceOrdnanceCopyNote}</span>
+                  {/if}
+                </div>
+              {/if}
               <div class="calc-head">
                 <strong>
                   Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
@@ -2222,6 +2285,27 @@
                       >
                         Heal Fleet Fits ({spaceFitPackReadiness.autoFixableCount})
                       </button>
+                    {/if}
+                  </div>
+                {/if}
+                {#if catalogSpaceOrdnanceSuite}
+                  <div class="calc-head" data-testid="catalog-space-ordnance-bar">
+                    <span>
+                      <strong>
+                        Space Ordnance Matrix: Grade {catalogSpaceOrdnanceSuite.grade} ({catalogSpaceOrdnanceSuite.suiteScore}%)
+                      </strong>
+                      · {catalogSpaceOrdnanceSuite.totalFits} fit(s) × {catalogSpaceOrdnanceSuite.totalMounts} mount(s) ({catalogSpaceOrdnanceSuite.coveredFamilies.length}/4 families) · {catalogSpaceOrdnanceSuite.resolvedSlotCount}/{catalogSpaceOrdnanceSuite.totalSlotCount} slots linked
+                    </span>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="copy-space-ordnance-md-btn"
+                      onclick={copySpaceOrdnanceMarkdown}
+                    >
+                      Copy Ordnance Matrix (.md)
+                    </button>
+                    {#if spaceOrdnanceCopyNote}
+                      <span data-testid="space-ordnance-copy-note">{spaceOrdnanceCopyNote}</span>
                     {/if}
                   </div>
                 {/if}

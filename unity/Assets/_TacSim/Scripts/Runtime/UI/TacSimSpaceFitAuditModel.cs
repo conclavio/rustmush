@@ -2,6 +2,8 @@
 // — parity with web/src/lib/content/space-fit-audit.ts (PR 44).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1167,6 +1169,754 @@ namespace TacSim.UI
                 GradeAfter = after.Grade,
                 Summary = summary,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Space Ship-Fit & Mount Cross-Pack Ordnance Compatibility Matrix
+        // (PR 270 / Engine #152)
+        // =========================================================================
+
+        public sealed class StudioSpaceOrdnanceCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioSpaceOrdnanceSuiteFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioSpaceFitOrdnanceRow
+        {
+            public string PackId = string.Empty;
+            public string FitId = string.Empty;
+            public string Label = string.Empty;
+            public string UnitId = string.Empty;
+            public string ScreenRating = "unscreened";
+            public double ScreenCapacity;
+            public bool RcsBalanced;
+            public int MountCount;
+            public int ResolvedMountCount;
+            public int UnresolvedMountCount;
+            public int CombinedSustainedDpm;
+            public int FitReadinessScore;
+            public int PackReadinessScore;
+            public bool PackReady;
+        }
+
+        public sealed class StudioSpaceMountUsageRow
+        {
+            public string PackId = string.Empty;
+            public string MountId = string.Empty;
+            public string Label = string.Empty;
+            public string FamilyKind = "unknown";
+            public int SustainedDpm;
+            public double MaxRangeKm;
+            public int FittedSlotCount;
+            public int ErrorCount;
+            public int WarnCount;
+            public int PackReadinessScore;
+            public bool PackReady;
+        }
+
+        public sealed class StudioCatalogSpaceOrdnanceSuiteReport
+        {
+            public int TotalPacks;
+            public int FitPackCount;
+            public int MountPackCount;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int TotalFits;
+            public int WarshipFitCount;
+            public int HaulerFitCount;
+            public int UnscreenedFitCount;
+            public int TotalMounts;
+            public int UsedMountCount;
+            public int UnusedMountCount;
+            public readonly List<string> CoveredFamilies = new List<string>();
+            public readonly List<string> MissingFamilies = new List<string>();
+            public int TotalSlotCount;
+            public int ResolvedSlotCount;
+            public int UnresolvedSlotCount;
+            public int ErrorCount;
+            public int WarningCount;
+            public int SuiteScore;
+            public string Grade = "F";
+            public readonly List<StudioSpaceFitOrdnanceRow> Fits = new List<StudioSpaceFitOrdnanceRow>();
+            public readonly List<StudioSpaceMountUsageRow> Mounts = new List<StudioSpaceMountUsageRow>();
+            public readonly List<StudioSpaceOrdnanceSuiteFinding> Findings = new List<StudioSpaceOrdnanceSuiteFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] CanonicalOrdnanceFamilies =
+        {
+            "tubes",
+            "laser",
+            "spinal",
+            "point_defence",
+        };
+
+        private static double Round1AwaySpace(double val)
+        {
+            double scaled = val * 10.0;
+            double r = scaled >= 0.0 ? Math.Floor(scaled + 0.5) : -Math.Floor(-scaled + 0.5);
+            return r / 10.0;
+        }
+
+        private static string OrdnanceSuiteGradeForScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static bool IsSpaceFitPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec == null || !rec.IsObject) continue;
+                if (string.Equals(rec.Str("kind", string.Empty), "space_fit", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static bool IsSpaceMountPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec == null || !rec.IsObject) continue;
+                if (string.Equals(rec.Str("kind", string.Empty), "space_mount", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private sealed class SpacePackStatusMeta
+        {
+            public string PackId = string.Empty;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool Ready;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        private sealed class SpaceValidPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+            public bool HasFits;
+            public bool HasMounts;
+        }
+
+        public static StudioCatalogSpaceOrdnanceSuiteReport AuditCatalogSpaceOrdnanceSuite(
+            IReadOnlyList<StudioSpaceOrdnanceCatalogPackInput> inputs)
+        {
+            var rep = new StudioCatalogSpaceOrdnanceSuiteReport();
+            var mountPackStatuses = new List<SpacePackStatusMeta>();
+            var fitPackStatuses = new List<SpacePackStatusMeta>();
+            var mountIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var fitIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var mountDefById = new Dictionary<string, (string familyKind, int sustainedDpm)>(StringComparer.Ordinal);
+            var mountUsageCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            var crossFitFindingsByFit = new Dictionary<string, List<StudioSpaceOrdnanceSuiteFinding>>(StringComparer.Ordinal);
+            var distinctPackKeys = new HashSet<string>(StringComparer.Ordinal);
+            var readyPackKeys = new HashSet<string>(StringComparer.Ordinal);
+            var blockedPackKeys = new HashSet<string>(StringComparer.Ordinal);
+            var validPacks = new List<SpaceValidPackInput>();
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || input.Doc == null) continue;
+                    bool hasFits = IsSpaceFitPackDoc(input.Doc);
+                    bool hasMounts = IsSpaceMountPackDoc(input.Doc);
+                    if (!hasFits && !hasMounts) continue;
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"space_{i + 1}");
+                    validPacks.Add(new SpaceValidPackInput { PackId = packId, Doc = input.Doc, HasFits = hasFits, HasMounts = hasMounts });
+                    distinctPackKeys.Add($"{i}:{packId}");
+                }
+            }
+
+            // Pass 1: collect all space_mount entries
+            for (int idx = 0; idx < validPacks.Count; idx++)
+            {
+                var vp = validPacks[idx];
+                if (!vp.HasMounts) continue;
+                var mPack = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(vp.Doc);
+                mountPackStatuses.Add(new SpacePackStatusMeta
+                {
+                    PackId = vp.PackId,
+                    ReadinessScore = mPack.ReadinessScore,
+                    Grade = mPack.Grade,
+                    Ready = mPack.ReadyForRelease,
+                    ErrorCount = mPack.TotalErrors,
+                    WarningCount = mPack.TotalWarnings,
+                });
+                if (!mPack.ReadyForRelease) blockedPackKeys.Add($"{idx}:{vp.PackId}");
+
+                var entriesObj = vp.Doc["entries"].AsObject();
+                var mIds = new List<string>();
+                if (entriesObj != null)
+                {
+                    foreach (var kv in entriesObj)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "space_mount", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            mIds.Add(kv.Key);
+                        }
+                    }
+                }
+                mIds.Sort(StringComparer.Ordinal);
+
+                for (int mi = 0; mi < mIds.Count; mi++)
+                {
+                    string mid = mIds[mi];
+                    var def = entriesObj[mid]["def"];
+                    var bal = TacSimSpaceMountBallisticsModel.Analyze(def);
+                    string rawLabel = def.Str("label", string.Empty).Trim();
+                    string label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : mid;
+
+                    if (!mountIdOwners.TryGetValue(mid, out var owners))
+                    {
+                        owners = new List<string>();
+                        mountIdOwners[mid] = owners;
+                    }
+                    owners.Add(vp.PackId);
+
+                    if (!mountDefById.ContainsKey(mid))
+                        mountDefById[mid] = (bal.FamilyKind, bal.SustainedDpm);
+
+                    rep.Mounts.Add(new StudioSpaceMountUsageRow
+                    {
+                        PackId = vp.PackId,
+                        MountId = mid,
+                        Label = label,
+                        FamilyKind = bal.FamilyKind,
+                        SustainedDpm = bal.SustainedDpm,
+                        MaxRangeKm = Round1AwaySpace(bal.MaxRangeKm),
+                        FittedSlotCount = 0,
+                        ErrorCount = bal.ErrorCount,
+                        WarnCount = bal.WarningCount,
+                        PackReadinessScore = mPack.ReadinessScore,
+                        PackReady = mPack.ReadyForRelease,
+                    });
+                }
+            }
+
+            var liveMountIds = new List<string>(mountDefById.Keys);
+            liveMountIds.Sort(StringComparer.Ordinal);
+            bool hasMountCatalog = rep.Mounts.Count > 0;
+
+            int totalSlotCount = 0;
+            int resolvedSlotCount = 0;
+            int unresolvedSlotCount = 0;
+
+            // Pass 2: collect all space_fit entries and cross-check against live mounts
+            for (int idx = 0; idx < validPacks.Count; idx++)
+            {
+                var vp = validPacks[idx];
+                if (!vp.HasFits) continue;
+                var fPack = AnalyzePackReadiness(vp.Doc, null, liveMountIds);
+                fitPackStatuses.Add(new SpacePackStatusMeta
+                {
+                    PackId = vp.PackId,
+                    ReadinessScore = fPack.ReadinessScore,
+                    Grade = fPack.Grade,
+                    Ready = fPack.ReadyForRelease,
+                    ErrorCount = fPack.TotalErrors,
+                    WarningCount = fPack.TotalWarnings,
+                });
+                if (!fPack.ReadyForRelease) blockedPackKeys.Add($"{idx}:{vp.PackId}");
+
+                var entriesObj = vp.Doc["entries"].AsObject();
+                var fIds = new List<string>();
+                if (entriesObj != null)
+                {
+                    foreach (var kv in entriesObj)
+                    {
+                        if (kv.Value != null && kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "space_fit", StringComparison.Ordinal) &&
+                            kv.Value["def"] != null && kv.Value["def"].IsObject)
+                        {
+                            fIds.Add(kv.Key);
+                        }
+                    }
+                }
+                fIds.Sort(StringComparer.Ordinal);
+
+                for (int fi = 0; fi < fIds.Count; fi++)
+                {
+                    string fid = fIds[fi];
+                    var def = entriesObj[fid]["def"];
+                    var fitAudit = Analyze(def);
+                    string rawLabel = def.Str("label", string.Empty).Trim();
+                    string label = !string.IsNullOrEmpty(rawLabel) ? rawLabel : fid;
+                    string unitId = def.Str("unit", string.Empty).Trim();
+
+                    if (!fitIdOwners.TryGetValue(fid, out var owners))
+                    {
+                        owners = new List<string>();
+                        fitIdOwners[fid] = owners;
+                    }
+                    owners.Add(vp.PackId);
+
+                    var slotsArr = def["mounts"].AsArray();
+                    int slotCount = slotsArr != null ? slotsArr.Count : 0;
+                    int fitResolved = 0;
+                    int fitUnresolved = 0;
+                    int combinedSustainedDpm = 0;
+                    var slotFindings = new List<StudioSpaceOrdnanceSuiteFinding>();
+
+                    if (slotsArr != null)
+                    {
+                        for (int si = 0; si < slotsArr.Count; si++)
+                        {
+                            var slot = slotsArr[si];
+                            string rawSlotId = slot != null && slot.IsObject ? slot.Str("id", string.Empty).Trim() : string.Empty;
+                            string slotId = !string.IsNullOrEmpty(rawSlotId) ? rawSlotId : "slot";
+                            string mountRef = slot != null && slot.IsObject ? slot.Str("mount", string.Empty).Trim() : string.Empty;
+                            totalSlotCount++;
+
+                            if (!hasMountCatalog) continue;
+
+                            if (!mountDefById.TryGetValue(mountRef, out var mInfo))
+                            {
+                                fitUnresolved++;
+                                unresolvedSlotCount++;
+                                slotFindings.Add(new StudioSpaceOrdnanceSuiteFinding
+                                {
+                                    Severity = "error",
+                                    Code = "UNKNOWN_MOUNT_REFERENCE",
+                                    TargetId = fid,
+                                    Message = $"Fit '{fid}' slot '{slotId}' references unknown space mount '{(!string.IsNullOrEmpty(mountRef) ? mountRef : "(empty)")}'.",
+                                });
+                                continue;
+                            }
+
+                            fitResolved++;
+                            resolvedSlotCount++;
+                            mountUsageCount[mountRef] = (mountUsageCount.TryGetValue(mountRef, out int uc) ? uc : 0) + 1;
+                            combinedSustainedDpm += mInfo.sustainedDpm;
+
+                            bool hasMag = slot != null && slot.IsObject && slot.ContainsKey("magazine") &&
+                                          slot["magazine"].IsNumber &&
+                                          slot["magazine"].AsDouble(0.0) > 0.0;
+                            var modesArr = slot != null && slot.IsObject ? slot["modes"].AsArray() : null;
+                            string modeStr = slot != null && slot.IsObject ? slot.Str("mode", string.Empty).Trim() : string.Empty;
+                            bool hasModes = (modesArr != null && modesArr.Count > 0) || !string.IsNullOrEmpty(modeStr);
+
+                            if (string.Equals(mInfo.familyKind, "laser", StringComparison.Ordinal))
+                            {
+                                if (hasMag)
+                                {
+                                    slotFindings.Add(new StudioSpaceOrdnanceSuiteFinding
+                                    {
+                                        Severity = "error",
+                                        Code = "MOUNT_MODE_FAMILY_MISMATCH",
+                                        TargetId = fid,
+                                        Message = $"Fit '{fid}' slot '{slotId}' assigns an ammo magazine to laser mount '{mountRef}'.",
+                                    });
+                                }
+                            }
+                            else if (string.Equals(mInfo.familyKind, "tubes", StringComparison.Ordinal) ||
+                                     string.Equals(mInfo.familyKind, "spinal", StringComparison.Ordinal) ||
+                                     string.Equals(mInfo.familyKind, "point_defence", StringComparison.Ordinal))
+                            {
+                                if (hasModes)
+                                {
+                                    slotFindings.Add(new StudioSpaceOrdnanceSuiteFinding
+                                    {
+                                        Severity = "error",
+                                        Code = "MOUNT_MODE_FAMILY_MISMATCH",
+                                        TargetId = fid,
+                                        Message = $"Fit '{fid}' slot '{slotId}' declares laser posture modes on '{mInfo.familyKind}' mount '{mountRef}'.",
+                                    });
+                                }
+                                else if (!hasMag)
+                                {
+                                    slotFindings.Add(new StudioSpaceOrdnanceSuiteFinding
+                                    {
+                                        Severity = "error",
+                                        Code = "MOUNT_MODE_FAMILY_MISMATCH",
+                                        TargetId = fid,
+                                        Message = $"Fit '{fid}' slot '{slotId}' omits a positive magazine for '{mInfo.familyKind}' mount '{mountRef}'.",
+                                    });
+                                }
+                            }
+                        }
+                    }
+
+                    if (slotFindings.Count > 0)
+                    {
+                        if (!crossFitFindingsByFit.TryGetValue(fid, out var prev))
+                        {
+                            prev = new List<StudioSpaceOrdnanceSuiteFinding>();
+                            crossFitFindingsByFit[fid] = prev;
+                        }
+                        prev.AddRange(slotFindings);
+                    }
+
+                    rep.Fits.Add(new StudioSpaceFitOrdnanceRow
+                    {
+                        PackId = vp.PackId,
+                        FitId = fid,
+                        Label = label,
+                        UnitId = unitId,
+                        ScreenRating = fitAudit.ScreenRating,
+                        ScreenCapacity = Round1AwaySpace(fitAudit.ScreenCapacity),
+                        RcsBalanced = fitAudit.RcsBalanced,
+                        MountCount = slotCount,
+                        ResolvedMountCount = fitResolved,
+                        UnresolvedMountCount = fitUnresolved,
+                        CombinedSustainedDpm = combinedSustainedDpm,
+                        FitReadinessScore = fitAudit.ReadinessScore,
+                        PackReadinessScore = fPack.ReadinessScore,
+                        PackReady = fPack.ReadyForRelease,
+                    });
+                }
+            }
+
+            foreach (var pk in distinctPackKeys)
+            {
+                if (!blockedPackKeys.Contains(pk)) readyPackKeys.Add(pk);
+            }
+
+            for (int i = 0; i < rep.Mounts.Count; i++)
+            {
+                rep.Mounts[i].FittedSlotCount = mountUsageCount.TryGetValue(rep.Mounts[i].MountId, out int cnt) ? cnt : 0;
+            }
+
+            // Sort weakest-first deterministically
+            rep.Fits.Sort((a, b) =>
+            {
+                int c = b.UnresolvedMountCount.CompareTo(a.UnresolvedMountCount);
+                if (c != 0) return c;
+                c = (a.PackReady ? 1 : 0).CompareTo(b.PackReady ? 1 : 0);
+                if (c != 0) return c;
+                c = a.FitReadinessScore.CompareTo(b.FitReadinessScore);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.FitId, b.FitId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.Mounts.Sort((a, b) =>
+            {
+                int c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                c = b.WarnCount.CompareTo(a.WarnCount);
+                if (c != 0) return c;
+                c = a.FittedSlotCount.CompareTo(b.FittedSlotCount);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.MountId, b.MountId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            fitPackStatuses.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                return c != 0 ? c : string.CompareOrdinal(a.PackId, b.PackId);
+            });
+            mountPackStatuses.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                return c != 0 ? c : string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int totalPacks = distinctPackKeys.Count;
+            int fitPackCount = fitPackStatuses.Count;
+            int mountPackCount = mountPackStatuses.Count;
+            int readyPackCount = readyPackKeys.Count;
+            int blockedPackCount = totalPacks - readyPackCount;
+            int totalFits = rep.Fits.Count;
+            int warshipFitCount = 0;
+            int haulerFitCount = 0;
+            int unscreenedFitCount = 0;
+            for (int i = 0; i < rep.Fits.Count; i++)
+            {
+                if (string.Equals(rep.Fits[i].ScreenRating, "warship", StringComparison.Ordinal)) warshipFitCount++;
+                else if (string.Equals(rep.Fits[i].ScreenRating, "hauler", StringComparison.Ordinal)) haulerFitCount++;
+                else unscreenedFitCount++;
+            }
+            int totalMounts = rep.Mounts.Count;
+            int usedMountCount = 0;
+            var familySet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rep.Mounts.Count; i++)
+            {
+                if (rep.Mounts[i].FittedSlotCount > 0) usedMountCount++;
+                familySet.Add(rep.Mounts[i].FamilyKind);
+            }
+            int unusedMountCount = totalMounts - usedMountCount;
+
+            for (int i = 0; i < CanonicalOrdnanceFamilies.Length; i++)
+            {
+                string fam = CanonicalOrdnanceFamilies[i];
+                if (familySet.Contains(fam)) rep.CoveredFamilies.Add(fam);
+                else rep.MissingFamilies.Add(fam);
+            }
+
+            if (totalFits == 0 && totalMounts == 0)
+            {
+                rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_SPACE_ORDNANCE_SUITE",
+                    TargetId = "suite",
+                    Message = "No valid space_fit or space_mount packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < fitPackStatuses.Count; i++)
+                {
+                    var fp = fitPackStatuses[i];
+                    if (!fp.Ready)
+                    {
+                        rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "SPACE_FIT_PACK_NOT_READY",
+                            TargetId = fp.PackId,
+                            Message = $"Space fit pack '{fp.PackId}' is not release-ready (Grade {fp.Grade} {fp.ReadinessScore}%, {fp.ErrorCount}e/{fp.WarningCount}w).",
+                        });
+                    }
+                }
+                for (int i = 0; i < mountPackStatuses.Count; i++)
+                {
+                    var mp = mountPackStatuses[i];
+                    if (!mp.Ready)
+                    {
+                        rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "SPACE_MOUNT_PACK_NOT_READY",
+                            TargetId = mp.PackId,
+                            Message = $"Space mount pack '{mp.PackId}' is not release-ready (Grade {mp.Grade} {mp.ReadinessScore}%, {mp.ErrorCount}e/{mp.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedFitIds = new List<string>(fitIdOwners.Keys);
+                sortedFitIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedFitIds.Count; i++)
+                {
+                    string fid = sortedFitIds[i];
+                    var owners = fitIdOwners[fid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_SPACE_FIT_ID",
+                            TargetId = fid,
+                            Message = $"Duplicate space_fit '{fid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedMountIds = new List<string>(mountIdOwners.Keys);
+                sortedMountIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedMountIds.Count; i++)
+                {
+                    string mid = sortedMountIds[i];
+                    var owners = mountIdOwners[mid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_SPACE_MOUNT_ID",
+                            TargetId = mid,
+                            Message = $"Duplicate space_mount '{mid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var emittedFitCross = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < rep.Fits.Count; i++)
+                {
+                    string fid = rep.Fits[i].FitId;
+                    if (!emittedFitCross.Add(fid)) continue;
+                    if (crossFitFindingsByFit.TryGetValue(fid, out var cf))
+                        rep.Findings.AddRange(cf);
+                }
+
+                if (totalFits > 0 && totalMounts == 0)
+                {
+                    rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_FIT_OR_MOUNT_HALF",
+                        TargetId = "mounts",
+                        Message = "Space fit packs were supplied without any space_mount catalog; stage mounts.json to cross-verify weapon slots.",
+                    });
+                }
+                else if (totalMounts > 0 && totalFits == 0)
+                {
+                    rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_FIT_OR_MOUNT_HALF",
+                        TargetId = "fits",
+                        Message = "Space mount packs were supplied without any space_fit catalog; stage fits.json to verify hull adoption.",
+                    });
+                }
+
+                if (totalMounts > 0)
+                {
+                    for (int i = 0; i < rep.MissingFamilies.Count; i++)
+                    {
+                        string mf = rep.MissingFamilies[i];
+                        rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "MISSING_SPACE_FAMILY",
+                            TargetId = mf,
+                            Message = $"Space mount catalog has zero '{mf}' entries across the 4 Doc 49 weapon families.",
+                        });
+                    }
+                }
+
+                if (totalFits > 0 && totalMounts > 0)
+                {
+                    var emittedUnused = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < rep.Mounts.Count; i++)
+                    {
+                        var mr = rep.Mounts[i];
+                        if (mr.FittedSlotCount == 0 && emittedUnused.Add(mr.MountId))
+                        {
+                            rep.Findings.Add(new StudioSpaceOrdnanceSuiteFinding
+                            {
+                                Severity = "warning",
+                                Code = "UNUSED_SPACE_MOUNT",
+                                TargetId = mr.MountId,
+                                Message = $"Space mount '{mr.MountId}' ({mr.FamilyKind}) is not fitted on any ship fit in the catalog.",
+                            });
+                        }
+                    }
+                }
+            }
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int suiteScore = totalFits == 0 && totalMounts == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 15 - warningCount * 6));
+            string grade = OrdnanceSuiteGradeForScore(suiteScore);
+
+            rep.TotalPacks = totalPacks;
+            rep.FitPackCount = fitPackCount;
+            rep.MountPackCount = mountPackCount;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.TotalFits = totalFits;
+            rep.WarshipFitCount = warshipFitCount;
+            rep.HaulerFitCount = haulerFitCount;
+            rep.UnscreenedFitCount = unscreenedFitCount;
+            rep.TotalMounts = totalMounts;
+            rep.UsedMountCount = usedMountCount;
+            rep.UnusedMountCount = unusedMountCount;
+            rep.TotalSlotCount = totalSlotCount;
+            rep.ResolvedSlotCount = resolvedSlotCount;
+            rep.UnresolvedSlotCount = unresolvedSlotCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.SuiteScore = suiteScore;
+            rep.Grade = grade;
+            rep.Summary = $"Space Ordnance Matrix Grade {grade} ({suiteScore}%) · {totalFits} fit(s) ({warshipFitCount} warship / {haulerFitCount} hauler) × {totalMounts} mount(s) ({rep.CoveredFamilies.Count}/4 families) · {resolvedSlotCount}/{totalSlotCount} slots linked · {errorCount}e/{warningCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalPacks} pack(s) ({readyPackCount}/{totalPacks} release-ready · {fitPackCount} fit pack(s) / {mountPackCount} mount pack(s))\n");
+            md.Append($"- **Ship Fits:** {totalFits} fit(s) ({warshipFitCount} warship / {haulerFitCount} hauler / {unscreenedFitCount} unscreened) · {resolvedSlotCount}/{totalSlotCount} mount slot(s) linked ({unresolvedSlotCount} unresolved)\n");
+            md.Append($"- **Space Mounts:** {totalMounts} mount(s) ({usedMountCount} fitted / {unusedMountCount} unused) · Families {rep.CoveredFamilies.Count}/4 ({(rep.CoveredFamilies.Count > 0 ? string.Join(", ", rep.CoveredFamilies) : "none")})");
+
+            if (rep.Fits.Count > 0)
+            {
+                md.Append("\n\n### Ship Fits (Weakest First)\n\n");
+                md.Append("| Fit | Hull | Screen | Slots Linked | Sustained dmg/min | Fit Score |\n");
+                md.Append("| :--- | :--- | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Fits.Count; i++)
+                {
+                    var fr = rep.Fits[i];
+                    string capStr = fr.ScreenCapacity.ToString("0.0", CultureInfo.InvariantCulture);
+                    md.Append($"\n| `{fr.FitId}` ({fr.Label}) | `{(!string.IsNullOrEmpty(fr.UnitId) ? fr.UnitId : "-")}` | {fr.ScreenRating} ({capStr}) | {fr.ResolvedMountCount}/{fr.MountCount} | {fr.CombinedSustainedDpm} | {fr.FitReadinessScore}% |");
+                }
+            }
+
+            if (rep.Mounts.Count > 0)
+            {
+                md.Append("\n\n### Space Mounts & Hull Adoption\n\n");
+                md.Append("| Mount | Family | Sustained dmg/min | Max Range | Fitted Slots | Pack Score |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Mounts.Count; i++)
+                {
+                    var mr = rep.Mounts[i];
+                    string rngStr = mr.MaxRangeKm.ToString("0.0", CultureInfo.InvariantCulture);
+                    md.Append($"\n| `{mr.MountId}` ({mr.Label}) | {mr.FamilyKind} | {mr.SustainedDpm} | {rngStr} km | {mr.FittedSlotCount} | {mr.PackReadinessScore}% |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 }

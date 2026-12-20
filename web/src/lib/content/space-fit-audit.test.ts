@@ -5,10 +5,13 @@ import type { JsonValue } from "../proto";
 import {
   analyzeSpaceFit,
   analyzeSpaceFitPackReadiness,
+  auditCatalogSpaceOrdnanceSuite,
   balanceSpaceFitRcsDamping,
   flipDualModeLaserPosture,
   healSpaceFitPack,
   isSpaceFitEligibleShipUnit,
+  isSpaceFitPackDoc,
+  isSpaceMountPackDoc,
   repairSpaceFit,
   type SpaceFitUnitRef,
 } from "./space-fit-audit";
@@ -244,5 +247,46 @@ describe("space-fit-audit", () => {
     expect(withCustom.unknownMountRefCount).toBe(0);
     expect(withCustom.readinessScore).toBe(100);
     expect(withCustom.readyForRelease).toBe(true);
+  });
+
+  it("cross-audits shipped space/fits.json x space/mounts.json as Grade A 100% with 34/34 slots linked (PR 270)", () => {
+    const fitsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/space/fits.json");
+    const mountsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/space/mounts.json");
+    const fitsDoc = JSON.parse(readFileSync(fitsPath, "utf-8")) as JsonValue;
+    const mountsDoc = JSON.parse(readFileSync(mountsPath, "utf-8")) as JsonValue;
+
+    expect(isSpaceFitPackDoc(fitsDoc)).toBe(true);
+    expect(isSpaceMountPackDoc(fitsDoc)).toBe(false);
+    expect(isSpaceMountPackDoc(mountsDoc)).toBe(true);
+    expect(isSpaceFitPackDoc(mountsDoc)).toBe(false);
+    expect(isSpaceFitPackDoc(null)).toBe(false);
+    expect(isSpaceMountPackDoc(null)).toBe(false);
+
+    const rep = auditCatalogSpaceOrdnanceSuite([
+      { packId: "space/fits.json", doc: fitsDoc },
+      { packId: "space/mounts.json", doc: mountsDoc },
+    ]);
+    expect(rep.totalPacks).toBe(2);
+    expect(rep.readyPackCount).toBe(2);
+    expect(rep.totalFits).toBe(6);
+    expect(rep.warshipFitCount).toBe(4);
+    expect(rep.haulerFitCount).toBe(2);
+    expect(rep.totalMounts).toBe(6);
+    expect(rep.usedMountCount).toBe(6);
+    expect(rep.unusedMountCount).toBe(0);
+    expect(rep.coveredFamilies).toEqual(["tubes", "laser", "spinal", "point_defence"]);
+    expect(rep.missingFamilies).toEqual([]);
+    expect(rep.totalSlotCount).toBe(34);
+    expect(rep.resolvedSlotCount).toBe(34);
+    expect(rep.unresolvedSlotCount).toBe(0);
+    expect(rep.suiteScore).toBe(100);
+    expect(rep.grade).toBe("A");
+    expect(rep.findings).toHaveLength(0);
+    expect(rep.markdownReport).toContain("## Space Ship-Fit & Mount Cross-Pack Ordnance Matrix");
+
+    const empty = auditCatalogSpaceOrdnanceSuite([]);
+    expect(empty.suiteScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_SPACE_ORDNANCE_SUITE"]);
   });
 });
