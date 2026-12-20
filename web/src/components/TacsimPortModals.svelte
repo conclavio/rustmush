@@ -176,6 +176,20 @@
     formatWorldTimeShowCommand,
     parseCorridorAtlasAndClockLines,
     SHIPPED_CORRIDOR_PRESETS,
+    formatMindAttestCommand,
+    formatMindForkCommand,
+    formatMindPublishCommand,
+    formatMindsBuyStepCommand,
+    formatMindsCharterAcceptCommand,
+    formatMindsCharterOfferCommand,
+    formatMindsHoldingsCommand,
+    formatMindsListCommand,
+    formatMindsNextCommand,
+    formatMindsRenewCommand,
+    formatMindsResellAcceptCommand,
+    formatMindsResellOfferCommand,
+    parseMindMarketLines,
+    type MindPublishForm,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -391,6 +405,19 @@
   let custodySellVendorDraft = $state<string>("");
   let rulesPackRefDraft = $state<string>("");
   let armedCorridorActionKey = $state<string | null>(null);
+  // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
+  let mindMarketOpen = $state<boolean>(false);
+  let mindMarketOrgDraft = $state<string>("");
+  let mindTradeKindDraft = $state<"resale" | "charter">("resale");
+  let mindTradeSubjectDraft = $state<string>("");
+  let mindTradePlayerDraft = $state<string>("");
+  let mindTradePriceDraft = $state<string>("");
+  let mindPubFiledDraft = $state<string>("");
+  let mindPubFormDraft = $state<MindPublishForm>("sealed");
+  let mindPubRoyaltyDraft = $state<string>("0");
+  let mindPubTransferable = $state<boolean>(true);
+  let mindForkDraftName = $state<string>("");
+  let armedMindMarketKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1048,6 +1075,34 @@
       return;
     }
     armedCorridorActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedMindMarket = $derived(parseMindMarketLines(app.tacsim.mindMarketLines ?? []));
+  const mindTradeOfferPreviewCmd = $derived(
+    mindTradeKindDraft === "resale"
+      ? formatMindsResellOfferCommand(mindTradeSubjectDraft, mindTradePlayerDraft, mindTradePriceDraft)
+      : formatMindsCharterOfferCommand(mindTradeSubjectDraft, mindTradePlayerDraft, mindTradePriceDraft),
+  );
+  const mindTradeAcceptCheckCmd = $derived(
+    mindTradeKindDraft === "resale"
+      ? formatMindsResellAcceptCommand(mindTradeSubjectDraft)
+      : formatMindsCharterAcceptCommand(mindTradeSubjectDraft),
+  );
+  const mindPublishPreviewCmd = $derived(
+    formatMindPublishCommand(
+      mindPubFiledDraft,
+      mindPubFormDraft,
+      mindPubFormDraft === "sealed" ? 0 : Number.parseInt(mindPubRoyaltyDraft || "0", 10),
+      mindPubTransferable,
+    ),
+  );
+  function triggerArmedMindMarketAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedMindMarketKey !== key) {
+      armedMindMarketKey = key;
+      return;
+    }
+    armedMindMarketKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6461,6 +6516,16 @@
               >
                 Corridor Atlas &amp; Clock
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  mindMarketOpen = true;
+                  runQuery(formatMindsListCommand());
+                }}
+              >
+                Mind Market
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -7104,6 +7169,380 @@
                     {/each}
                   </div>
                 {/if}
+              </section>
+            {/if}
+
+            {#if mindMarketOpen || parsedMindMarket.hasData}
+              <section class="card-section bay-panel" aria-label="mind license marketplace renewals resale and publishing">
+                <div class="card-section-head">
+                  <h3>Mind License Exchange, Renewals, Resale &amp; Publishing (+minds · @mind/publish)</h3>
+                  <div class="act-row">
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="mind market org"
+                      placeholder="Org (opt)"
+                      bind:value={mindMarketOrgDraft}
+                    />
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindsListCommand())}>
+                      Counter Listings
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatMindsHoldingsCommand(mindMarketOrgDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      My Licenses
+                    </button>
+                    {#if parsedMindMarket.listingsNextCode}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          const c = formatMindsNextCommand(parsedMindMarket.listingsNextCode!);
+                          if (c) runQuery(c);
+                        }}
+                      >
+                        Next Listings Page
+                      </button>
+                    {/if}
+                    {#if parsedMindMarket.holdingsMoreCommand}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(parsedMindMarket.holdingsMoreCommand!)}
+                      >
+                        More Licenses
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                {#if parsedMindMarket.latestNotice}
+                  <div class="bay-alert muted">{parsedMindMarket.latestNotice}</div>
+                {/if}
+
+                {#if parsedMindMarket.listings.length > 0}
+                  <div class="treasury-sublist" aria-label="mind market counter listings">
+                    {#each parsedMindMarket.listings as row (row.code)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{row.code}</strong> · {row.name} [{row.form} · Class {row.coreClass}] · {row.priceText} ({row.termDays}+{row.graceDays}d)
+                          {#if row.flags} · {row.flags}{/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(row.detailCommand)}>
+                          Terms
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => {
+                            const c = formatMindsBuyStepCommand(row.code, "quote", mindMarketOrgDraft);
+                            if (c) onCmd(c);
+                          }}
+                        >
+                          Quote
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedMindMarket.listingsEmpty}
+                  <div class="muted">No minds are for sale at this counter.</div>
+                {/if}
+
+                {#if parsedMindMarket.detail}
+                  <div class="bay-alert" aria-label="mind listing detail and escrow actions">
+                    <div>
+                      <strong>Listing {parsedMindMarket.detail.code}:</strong> {parsedMindMarket.detail.name}
+                      {#if parsedMindMarket.detail.form} · {parsedMindMarket.detail.form}{/if}
+                      {#if parsedMindMarket.detail.coreClass} · Class {parsedMindMarket.detail.coreClass}+{/if}
+                    </div>
+                    {#if parsedMindMarket.detail.termsText}
+                      <div class="muted">{parsedMindMarket.detail.termsText}</div>
+                    {/if}
+                    {#if parsedMindMarket.detail.splitText}
+                      <div class="muted">{parsedMindMarket.detail.splitText}</div>
+                    {/if}
+                    {#if parsedMindMarket.detail.quoteStatusText}
+                      <div class="muted">{parsedMindMarket.detail.quoteStatusText}</div>
+                    {/if}
+                    <div class="act-row">
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => {
+                          const c = formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "quote", mindMarketOrgDraft);
+                          if (c) onCmd(c);
+                        }}
+                      >
+                        Request Quote
+                      </button>
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() =>
+                          triggerArmedMindMarketAction(
+                            `pay:${parsedMindMarket.detail!.code}`,
+                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "pay", mindMarketOrgDraft),
+                          )}
+                      >
+                        {armedMindMarketKey === `pay:${parsedMindMarket.detail.code}`
+                          ? "Confirm Pay Escrow"
+                          : "Pay Quote"}
+                      </button>
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() =>
+                          triggerArmedMindMarketAction(
+                            `complete:${parsedMindMarket.detail!.code}`,
+                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "complete", mindMarketOrgDraft),
+                          )}
+                      >
+                        {armedMindMarketKey === `complete:${parsedMindMarket.detail.code}`
+                          ? "Confirm Take License"
+                          : "Complete"}
+                      </button>
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() =>
+                          triggerArmedMindMarketAction(
+                            `refund:${parsedMindMarket.detail!.code}`,
+                            formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "refund", mindMarketOrgDraft),
+                          )}
+                      >
+                        {armedMindMarketKey === `refund:${parsedMindMarket.detail.code}`
+                          ? "Confirm Refund"
+                          : "Refund"}
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+
+                {#if parsedMindMarket.waitingPurchases.length > 0}
+                  <div class="treasury-sublist" aria-label="mind escrow purchases waiting">
+                    {#each parsedMindMarket.waitingPurchases as wp (wp.code)}
+                      <div class="act-row">
+                        <span><strong>Escrow {wp.code}:</strong> paid into escrow</span>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => triggerArmedMindMarketAction(`wait_done:${wp.code}`, wp.completeCommand)}
+                        >
+                          {armedMindMarketKey === `wait_done:${wp.code}` ? "Confirm Complete" : "Complete"}
+                        </button>
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() => triggerArmedMindMarketAction(`wait_ref:${wp.code}`, wp.refundCommand)}
+                        >
+                          {armedMindMarketKey === `wait_ref:${wp.code}` ? "Confirm Refund" : "Refund"}
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedMindMarket.holdings.length > 0}
+                  <div class="treasury-sublist" aria-label="owned and paid mind licenses">
+                    {#each parsedMindMarket.holdings as hold (`${hold.kind}:${hold.id}`)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{hold.kind === "owner" ? `Filed #${hold.id}` : `License #${hold.id}`}</strong>
+                          {" "}· {hold.name} ({hold.lineKind})
+                          {#if hold.form} · {hold.form}{/if}
+                          {" "}· {hold.phaseAndFlags}
+                        </span>
+                        {#if hold.kind === "paid"}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              const c = formatMindsRenewCommand(hold.id, "check", mindMarketOrgDraft);
+                              if (c) onCmd(c);
+                            }}
+                          >
+                            Renew
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              mindTradeKindDraft = "resale";
+                              mindTradeSubjectDraft = hold.id;
+                            }}
+                          >
+                            Resell
+                          </button>
+                        {:else}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              const c = formatMindAttestCommand(hold.id, mindMarketOrgDraft);
+                              if (c) onCmd(c);
+                            }}
+                          >
+                            Attest
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              mindPubFiledDraft = hold.id;
+                            }}
+                          >
+                            Publish
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedMindMarket.holdingsEmpty}
+                  <div class="muted">You hold no mind licenses.</div>
+                {/if}
+
+                {#if parsedMindMarket.renewalOffer}
+                  <div class="bay-alert" aria-label="mind license renewal offer">
+                    <span>
+                      <strong>Renewal Offer (License #{parsedMindMarket.renewalOffer.licenseId}):</strong>
+                      {" "}{parsedMindMarket.renewalOffer.priceText} ({parsedMindMarket.renewalOffer.termDays}+{parsedMindMarket.renewalOffer.graceDays}d · {parsedMindMarket.renewalOffer.hoursLeft}h left)
+                    </span>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() =>
+                        triggerArmedMindMarketAction(
+                          `renew_pay:${parsedMindMarket.renewalOffer!.licenseId}`,
+                          formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "pay", mindMarketOrgDraft),
+                        )}
+                    >
+                      {armedMindMarketKey === `renew_pay:${parsedMindMarket.renewalOffer.licenseId}`
+                        ? "Confirm Pay Renewal"
+                        : "Pay Renewal"}
+                    </button>
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      onclick={() =>
+                        triggerArmedMindMarketAction(
+                          `renew_dec:${parsedMindMarket.renewalOffer!.licenseId}`,
+                          formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "decline", mindMarketOrgDraft),
+                        )}
+                    >
+                      {armedMindMarketKey === `renew_dec:${parsedMindMarket.renewalOffer.licenseId}`
+                        ? "Confirm Decline"
+                        : "Decline"}
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedMindMarket.privateTradeOffers.length > 0}
+                  <div class="treasury-sublist" aria-label="incoming mind resale and charter offers">
+                    {#each parsedMindMarket.privateTradeOffers as offer (`${offer.kind}:${offer.subjectId}`)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{offer.kind === "resale" ? `License #${offer.subjectId} Resale` : `Filed #${offer.subjectId} Charter`}</strong>
+                          {" "}· {offer.priceText} ({offer.minutesLeft}m left)
+                        </span>
+                        {#if offer.acceptCommand}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() =>
+                              triggerArmedMindMarketAction(
+                                `trade_acc:${offer.kind}:${offer.subjectId}`,
+                                offer.acceptCommand,
+                              )}
+                          >
+                            {armedMindMarketKey === `trade_acc:${offer.kind}:${offer.subjectId}`
+                              ? "Confirm Accept"
+                              : "Accept Offer"}
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="peer mind resale and charter trading composer">
+                  <select class="mini-input" aria-label="mind trade kind" bind:value={mindTradeKindDraft}>
+                    <option value="resale">License Resale</option>
+                    <option value="charter">Charter Transfer</option>
+                  </select>
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder={mindTradeKindDraft === "resale" ? "License #" : "Filed #"}
+                    bind:value={mindTradeSubjectDraft}
+                  />
+                  <input type="text" class="mini-input" placeholder="Buyer player" bind:value={mindTradePlayerDraft} />
+                  <input type="text" class="mini-input" placeholder="Price (cr)" bind:value={mindTradePriceDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!mindTradeOfferPreviewCmd}
+                    onclick={() => triggerArmedMindMarketAction("trade_offer", mindTradeOfferPreviewCmd)}
+                  >
+                    {armedMindMarketKey === "trade_offer" ? "Confirm Offer" : "Offer Trade"}
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!mindTradeAcceptCheckCmd}
+                    onclick={() => {
+                      if (mindTradeAcceptCheckCmd) runQuery(mindTradeAcceptCheckCmd);
+                    }}
+                  >
+                    Check Offers
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="counter mind publish and fork controls">
+                  <input type="text" class="mini-input" placeholder="Filed # or Lic #" bind:value={mindPubFiledDraft} />
+                  <select class="mini-input" aria-label="mind publish form" bind:value={mindPubFormDraft}>
+                    <option value="sealed">sealed</option>
+                    <option value="open">open</option>
+                    <option value="open-resale">open-resale</option>
+                  </select>
+                  {#if mindPubFormDraft !== "sealed"}
+                    <input
+                      type="number"
+                      min="0"
+                      max="300"
+                      class="mini-input"
+                      placeholder="Royalty ‰"
+                      bind:value={mindPubRoyaltyDraft}
+                    />
+                  {/if}
+                  <label class="muted">
+                    <input type="checkbox" bind:checked={mindPubTransferable} /> Transferable
+                  </label>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!mindPublishPreviewCmd}
+                    onclick={() => triggerArmedMindMarketAction("publish_mind", mindPublishPreviewCmd)}
+                  >
+                    {armedMindMarketKey === "publish_mind" ? "Confirm Publish" : "Publish at Counter"}
+                  </button>
+                  <input type="text" class="mini-input" placeholder="Fork draft name" bind:value={mindForkDraftName} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatMindForkCommand(mindPubFiledDraft, mindForkDraftName)}
+                    onclick={() => {
+                      const c = formatMindForkCommand(mindPubFiledDraft, mindForkDraftName);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Fork Open
+                  </button>
+                </div>
               </section>
             {/if}
 

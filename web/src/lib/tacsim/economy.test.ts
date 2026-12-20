@@ -105,6 +105,20 @@ import {
   formatWorldTimeShowCommand,
   parseCorridorAtlasAndClockLines,
   SHIPPED_CORRIDOR_PRESETS,
+  foldMindMarketLines,
+  formatMindAttestCommand,
+  formatMindForkCommand,
+  formatMindPublishCommand,
+  formatMindsBuyStepCommand,
+  formatMindsCharterAcceptCommand,
+  formatMindsCharterOfferCommand,
+  formatMindsHoldingsCommand,
+  formatMindsListCommand,
+  formatMindsNextCommand,
+  formatMindsRenewCommand,
+  formatMindsResellAcceptCommand,
+  formatMindsResellOfferCommand,
+  parseMindMarketLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2390,5 +2404,84 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.packNextShowCommand).toBe(
       "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney_direct",
     );
+  });
+
+  it("Wave OL: formats +minds/* and @mind/publish|attest|fork commands and parses marketplace, renewal & resale replies", () => {
+    expect(formatMindsListCommand()).toBe("+minds");
+    expect(formatMindsListCommand("ab12cd34")).toBe("+minds ab12cd34");
+    expect(formatMindsNextCommand("ab12cd34")).toBe("+minds/next ab12cd34");
+    expect(formatMindsHoldingsCommand("house_kestrel")).toBe("+minds/holdings org=house_kestrel");
+    expect(formatMindsBuyStepCommand("ab12cd34", "quote", "house_kestrel")).toBe(
+      "+minds/buy ab12cd34 org=house_kestrel",
+    );
+    expect(formatMindsBuyStepCommand("ab12cd34", "pay")).toBe("+minds/buy/pay ab12cd34");
+    expect(formatMindsBuyStepCommand("ab12cd34", "complete")).toBe("+minds/buy/complete ab12cd34");
+    expect(formatMindsBuyStepCommand("ab12cd34", "refund")).toBe("+minds/buy/refund ab12cd34");
+
+    expect(formatMindsRenewCommand("77", "check")).toBe("+minds/renew 77");
+    expect(formatMindsRenewCommand("77", "pay", "house_kestrel")).toBe(
+      "+minds/renew/pay 77 org=house_kestrel",
+    );
+    expect(formatMindsRenewCommand("77", "decline")).toBe("+minds/renew/decline 77");
+
+    expect(formatMindsResellOfferCommand("77", "Vex", "125.50")).toBe(
+      "+minds/resell 77=Vex price=125.50",
+    );
+    expect(formatMindsResellAcceptCommand("77")).toBe("+minds/resell/accept 77");
+    expect(formatMindsResellAcceptCommand("77", "125.50")).toBe(
+      "+minds/resell/accept 77 price=125.50",
+    );
+    expect(formatMindsCharterOfferCommand("14", "Vex", "900")).toBe(
+      "+minds/charter 14=Vex price=900",
+    );
+    expect(formatMindsCharterAcceptCommand("14", "900")).toBe(
+      "+minds/charter/accept 14 price=900",
+    );
+
+    expect(formatMindPublishCommand("14", "sealed", 0, true)).toBe("@mind/publish 14 form=sealed");
+    expect(formatMindPublishCommand("14", "sealed", 50, true)).toBeNull();
+    expect(formatMindPublishCommand("14", "open-resale", 150, false)).toBe(
+      "@mind/publish 14 form=open-resale royalty=150 transfer=no",
+    );
+    expect(formatMindAttestCommand("14", "house_kestrel")).toBe("@mind/attest 14 org=house_kestrel");
+    expect(formatMindForkCommand("77", "Escort_V2")).toBe("@mind/fork 77=Escort_V2");
+
+    const rawLines = [
+      "Minds for sale here (term and Grace in IC days):",
+      "  ab12cd34  Vanguard Escort           open-resale  class II        450.00cr  30+7 days  royalty 10%",
+      "More: +minds/next ab12cd34",
+      "Listing ab12cd34: Vanguard Escort, open-resale, class II and above.",
+      "One seat for 30 IC days plus 7 days of Grace; the license may be resold.",
+      "Price 450.00cr: Registry 5%, charter owner the rest.",
+      "Your quote: 450.00cr, good for 540 more seconds. Pay it with +minds/buy/pay ab12cd34.",
+      "Your mind licenses:",
+      "  filed 14        original   Kestrel Doctrine      active",
+      "  license 77        paid       Vanguard Escort       open-resale  active",
+      "Purchases waiting:",
+      "  listing ef56gh78  paid into escrow: +minds/buy/complete ef56gh78 or +minds/buy/refund ef56gh78",
+      "Licence 77 renews for 220.00cr (30+7 IC days); the offer is open 48 more IC hours.",
+      "License 77 is offered to you for 125.50cr; the offer is open 60 more minutes.",
+      "Accept it with +minds/resell/accept 77 price=125.50.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldMindMarketLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseMindMarketLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.listings).toHaveLength(1);
+    expect(desk.listings[0]?.code).toBe("ab12cd34");
+    expect(desk.listings[0]?.coreClass).toBe("II");
+    expect(desk.listingsNextCode).toBe("ab12cd34");
+    expect(desk.detail?.quoteState).toBe("live");
+    expect(desk.holdings).toHaveLength(2);
+    expect(desk.waitingPurchases).toHaveLength(1);
+    expect(desk.waitingPurchases[0]?.completeCommand).toBe("+minds/buy/complete ef56gh78");
+    expect(desk.renewalOffer?.licenseId).toBe("77");
+    expect(desk.renewalOffer?.payCommand).toBe("+minds/renew/pay 77");
+    expect(desk.privateTradeOffers).toHaveLength(1);
+    expect(desk.privateTradeOffers[0]?.acceptCommand).toBe("+minds/resell/accept 77 price=125.50");
   });
 });
