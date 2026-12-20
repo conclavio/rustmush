@@ -341,6 +341,8 @@ import {
   buildOwnedHullProvenanceRulesAdvisor,
   buildCarrierDamageConsequenceRulesAdvisor,
   buildGovernedCoreResaleRulesAdvisor,
+  buildSquadSignalContactsRulesAdvisor,
+  buildGroundReplayTapeBoundsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9172,5 +9174,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rsl.checkCoreCommand).toBe("+core");
     expect(rsl.checkShipCommand).toBe("+ship");
     expect(rsl.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave TY: computes squad signal deliberation rules and self-contained ground replay tape bounds", () => {
+    // 1. Squad Signal Contacts & Arena-Time Deliberation Floor
+    const sig = buildSquadSignalContactsRulesAdvisor({});
+    expect(sig.status).toBe("squad_signal_contacts_rules_ready");
+    expect(sig.maxSignalContacts).toBe(12);
+    expect(sig.signalReasonsCount).toBe(3);
+    expect(sig.deliberationFloorEnforcedInArenaTime).toBe(true);
+    expect(sig.neverBlocksPulseOnProviderFailure).toBe(true);
+    expect(sig.memberOrdinalsHideRawObjectIdsAndObjectiveClock).toBe(true);
+    expect(sig.rules).toHaveLength(3);
+    expect(sig.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(sig.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(sig.checkMindsCommand).toBe("+minds");
+
+    // 2. Self-Contained Ground Replay Tape Bounds
+    const rpl = buildGroundReplayTapeBoundsRulesAdvisor({});
+    expect(rpl.status).toBe("ground_replay_tape_bounds_rules_ready");
+    expect(rpl.maxCells).toBe(1048576);
+    expect(rpl.maxNodes).toBe(4096);
+    expect(rpl.maxHomes).toBe(26);
+    expect(rpl.maxWordBytes).toBe(128);
+    expect(rpl.zeroLiveContentLookupOnReplay).toBe(true);
+    expect(rpl.rules).toHaveLength(3);
+    expect(rpl.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rpl.checkGroundChartCommand).toBe("+chart/ground");
+    expect(rpl.checkTvCommand).toBe("+tv");
   });
 });
