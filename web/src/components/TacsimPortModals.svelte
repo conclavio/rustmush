@@ -283,6 +283,7 @@
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
     buildHistoryPriceSignalAdvisor,
+    buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
@@ -307,6 +308,7 @@
     buildTriangleTradeLoopPlan,
     buildVoyagePreflightChecklist,
     buildWorkshopTariffAuditor,
+    buildWorkshopThroughputOptimizer,
     buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
@@ -2633,6 +2635,12 @@
   );
   const liveMarketDepthSlippage = $derived(
     buildMarketDepthSlippageAdvisor(parsedDepth, app.tacsim.trade),
+  );
+  const liveHullSelfSmelt = $derived(
+    buildHullSelfSmeltAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopThroughput = $derived(
+    buildWorkshopThroughputOptimizer(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12072,6 +12080,61 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDepthSlippage.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shipyard Hull Self-Smelt vs Buy-BOM</h4>
+                  <div class="act-row">
+                    {#if liveHullSelfSmelt.bestProspectorRow}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveHullSelfSmelt.bestProspectorRow!.yardQuoteCommand)}>
+                        Quote Prospector
+                      </button>
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullSelfSmelt.bestProspectorRow!.smeltMetalsCommand)}>
+                        Smelt Metals ({liveHullSelfSmelt.bestProspectorRow.metalsBatches}x)
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="shipyard hull self smelt vs buy bom advisor">
+                  <div class="order-card-head">
+                    <strong>Self-Smelt BOM</strong>
+                    <span class="badge" data-tone={liveHullSelfSmelt.status === "smelt_saves" ? "ok" : "neutral"}>
+                      {liveHullSelfSmelt.statusLabel}
+                    </span>
+                    {#if liveHullSelfSmelt.bestProspectorRow}
+                      <span class="muted">
+                        Prospector: {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyRawOreSmeltMinor)} raw vs {formatMinorCreditsCompact(liveHullSelfSmelt.bestProspectorRow.buyFinishedBomMinor)} BOM ({liveHullSelfSmelt.bestProspectorRow.prospectorTripsToMine} trips)
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullSelfSmelt.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Recipe Throughput (cr / Work Unit)</h4>
+                  <div class="act-row">
+                    {#if liveWorkshopThroughput.topCraftableNow}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopThroughput.topCraftableNow!.quoteCommand)}>
+                        Quote Ready ({liveWorkshopThroughput.topCraftableNow.recipeId})
+                      </button>
+                    {:else if liveWorkshopThroughput.topRecipe}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopThroughput.topRecipe!.quoteCommand)}>
+                        Quote Top ({liveWorkshopThroughput.topRecipe.recipeId})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop recipe throughput optimizer">
+                  <div class="order-card-head">
+                    <strong>Works cr/WU ({liveWorkshopThroughput.profitableCount} profitable)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveWorkshopThroughput.status === "profitable_ready" ? "ok" : liveWorkshopThroughput.status === "profitable_buy_inputs" ? "neutral" : "warn"}
+                    >
+                      {liveWorkshopThroughput.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopThroughput.advisoryNote}</p>
                 </div>
               </section>
             {/if}

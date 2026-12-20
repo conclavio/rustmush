@@ -203,6 +203,7 @@ import {
   buildFieldRepairBalePlanner,
   buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
+  buildHullSelfSmeltAdvisor,
   buildHullVariantRefitAdvisor,
   buildLoopAutopilotSequencer,
   buildMarketDepthSlippageAdvisor,
@@ -215,6 +216,7 @@ import {
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
   buildWorkshopTariffAuditor,
+  buildWorkshopThroughputOptimizer,
   buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
@@ -4544,5 +4546,52 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(slip.liquidityGrade).toBe("thin_slippage");
     expect(slip.refreshDepthCommand).toBe("+market/depth tacsim:metals");
     expect(slip.safeBuyQuoteCommand).toBe("+market/buy metals 25");
+  });
+
+  it("Wave PL: computes hull self-smelt raw-ore savings/trips and ranks Works recipes by credits per work unit", () => {
+    const trade = {
+      venueId: "ceres",
+      creditsMinor: 500_000, // 5,000cr
+      stowage: { cargoLines: [{ good: "metal_ore", qty: 30 }] }, // 3 craftable batches of metals!
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 45_000, quantity: 20 },
+        { listingId: 2, goodId: "industrial_parts", unitPriceMinor: 52_000, quantity: 20 },
+        { listingId: 3, goodId: "metal_ore", unitPriceMinor: 3_500, quantity: 100 },
+        { listingId: 4, goodId: "carbon_ore", unitPriceMinor: 4_000, quantity: 50 },
+      ],
+      bids: [
+        { listingId: 5, goodId: "metals", unitPriceMinor: 21_000, quantity: 100, funded: true },
+        { listingId: 6, goodId: "structural_alloys", unitPriceMinor: 44_000, quantity: 50, funded: true },
+      ],
+    };
+
+    const smelt = buildHullSelfSmeltAdvisor(trade);
+    expect(smelt.status).toBe("smelt_saves");
+    expect(smelt.rows.length).toBe(8);
+    // tv_prospector: 5 alloys + 2 parts -> fittings=1 (+5 alloys, 1 carbon_ore), totalAlloys=10 -> alloyBatches=3 (15 metals) -> metalsBatches=4 (40 metal_ore)
+    const prosp = smelt.bestProspectorRow!;
+    expect(prosp.fittingsBatches).toBe(1);
+    expect(prosp.alloyBatches).toBe(3);
+    expect(prosp.metalsBatches).toBe(4);
+    expect(prosp.metalOreTonnes).toBe(40);
+    expect(prosp.carbonOreTonnes).toBe(1);
+    expect(prosp.prospectorTripsToMine).toBe(5); // ceil(40/12)=4 + ceil(1/11)=1
+    expect(prosp.buyFinishedBomMinor).toBe(329_000); // 5*45k + 2*52k
+    expect(prosp.buyRawOreSmeltMinor).toBe(144_000); // 40*3.5k + 1*4k
+    expect(prosp.selfSmeltSavingsMinor).toBe(185_000);
+    expect(prosp.savingsPct).toBe(56);
+    expect(prosp.yardQuoteCommand).toBe("+yard/quote tv_prospector");
+    expect(prosp.smeltMetalsCommand).toBe("+works/quote metals 4");
+    expect(smelt.bestSavingsHull?.hullId).toBe("dray");
+
+    // Workshop throughput cr/WU: metals = 10*3.5k = 35k input -> 4*21k = 84k output => +49k / 2 WU = +24,500 minor/WU!
+    const wt = buildWorkshopThroughputOptimizer(trade);
+    expect(wt.status).toBe("profitable_ready");
+    expect(wt.rows.length).toBe(12);
+    expect(wt.topCraftableNow?.recipeId).toBe("metals");
+    expect(wt.topCraftableNow?.stowedCraftableBatches).toBe(3);
+    expect(wt.topCraftableNow?.netMarginMinor).toBe(49_000);
+    expect(wt.topCraftableNow?.netMinorPerWorkUnit).toBe(24_500);
+    expect(wt.topCraftableNow?.quoteCommand).toBe("+works/quote metals 3");
   });
 });

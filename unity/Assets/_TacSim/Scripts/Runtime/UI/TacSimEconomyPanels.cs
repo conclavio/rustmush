@@ -877,6 +877,12 @@ namespace TacSim.UI
         private Button _depthSlipSafeBuyBtn;
         public WorkshopTariffAuditPlan LatestWorkshopTariffAudit { get; private set; }
         public MarketDepthSlippagePlan LatestMarketDepthSlippage { get; private set; }
+        // Wave PL: Shipyard Hull Self-Smelt BOM Advisor & Workshop Recipe Throughput (cr/WU) Optimizer
+        private Button _hullSmeltQuoteYardBtn;
+        private Button _hullSmeltMetalsBtn;
+        private Button _worksThroughputQuoteBtn;
+        public HullSelfSmeltPlan LatestHullSelfSmelt { get; private set; }
+        public WorkshopThroughputPlan LatestWorkshopThroughput { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2208,6 +2214,9 @@ namespace TacSim.UI
                 "tariff_audit_alt" => _tariffAuditAltBtn,
                 "depth_slip_refresh" => _depthSlipRefreshBtn,
                 "depth_slip_buy" => _depthSlipSafeBuyBtn,
+                "hull_smelt_yard" => _hullSmeltQuoteYardBtn,
+                "hull_smelt_metals" => _hullSmeltMetalsBtn,
+                "works_throughput_quote" => _worksThroughputQuoteBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3726,6 +3735,11 @@ namespace TacSim.UI
             _tariffAuditAltBtn = null;
             _depthSlipRefreshBtn = null;
             _depthSlipSafeBuyBtn = null;
+            LatestHullSelfSmelt = null;
+            LatestWorkshopThroughput = null;
+            _hullSmeltQuoteYardBtn = null;
+            _hullSmeltMetalsBtn = null;
+            _worksThroughputQuoteBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8805,6 +8819,9 @@ namespace TacSim.UI
             _tariffAuditAltBtn = null;
             _depthSlipRefreshBtn = null;
             _depthSlipSafeBuyBtn = null;
+            _hullSmeltQuoteYardBtn = null;
+            _hullSmeltMetalsBtn = null;
+            _worksThroughputQuoteBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11725,6 +11742,38 @@ namespace TacSim.UI
                     string mdsBuyCmd = mds.SafeBuyQuoteCommand;
                     _depthSlipSafeBuyBtn = CreateButton(mdsc.transform, $"QUOTE {Math.Max(1, mds.LowSlippageQty)}T", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mdsBuyCmd));
                     SetRect(_depthSlipSafeBuyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-164f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PL: Shipyard Hull Self-Smelt BOM Advisor & Workshop Recipe Throughput (cr/WU) Optimizer
+                LatestHullSelfSmelt = TacSimEconomyParsers.BuildHullSelfSmeltAdvisor(tradeForIndustry);
+                var hss = LatestHullSelfSmelt;
+                var hssc = CreateCardRow(_industryOrderCardsRoot, "HullSelfSmeltCard", hss.Status == "smelt_saves" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                string hssDetail = hss.BestProspectorRow != null
+                    ? $"Prospector {TacSimEconomyParsers.FormatMinorCreditsCompact(hss.BestProspectorRow.BuyRawOreSmeltMinor)} raw vs {TacSimEconomyParsers.FormatMinorCreditsCompact(hss.BestProspectorRow.BuyFinishedBomMinor)} BOM ({hss.BestProspectorRow.ProspectorTripsToMine} trips)"
+                    : hss.AdvisoryNote;
+                var hssl = CreateText(hssc.transform, $"[SELF-SMELT: {hss.StatusLabel}] {hssDetail}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hssl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
+                if (hss.BestProspectorRow != null)
+                {
+                    string hYardCmd = hss.BestProspectorRow.YardQuoteCommand;
+                    string hSmeltCmd = hss.BestProspectorRow.SmeltMetalsCommand;
+                    _hullSmeltQuoteYardBtn = CreateButton(hssc.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hYardCmd));
+                    SetRect(_hullSmeltQuoteYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-242f, 4f), new Vector2(-168f, -4f));
+                    _hullSmeltMetalsBtn = CreateButton(hssc.transform, $"SMELT {hss.BestProspectorRow.MetalsBatches}X", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hSmeltCmd));
+                    SetRect(_hullSmeltMetalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-162f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestWorkshopThroughput = TacSimEconomyParsers.BuildWorkshopThroughputOptimizer(tradeForIndustry);
+                var wto = LatestWorkshopThroughput;
+                var wtoc = CreateCardRow(_industryOrderCardsRoot, "WorkshopThroughputCard", wto.Status == "profitable_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var wtol = CreateText(wtoc.transform, $"[WORKS CR/WU: {wto.StatusLabel}] {wto.ProfitableCount}/12 profitable · {wto.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wtol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-160f, -2f));
+                var bestWtoRow = wto.TopCraftableNow ?? wto.TopRecipe;
+                if (bestWtoRow != null)
+                {
+                    string wtoCmd = bestWtoRow.QuoteCommand;
+                    _worksThroughputQuoteBtn = CreateButton(wtoc.transform, $"QUOTE {bestWtoRow.RecipeId.ToUpperInvariant()}", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wtoCmd));
+                    SetRect(_worksThroughputQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
