@@ -451,5 +451,629 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(s)) return string.Empty;
             return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
         }
+
+        private static float SnapAway(float v, float grid)
+        {
+            if (grid <= 0f) return (float)Math.Round(v, MidpointRounding.AwayFromZero);
+            return (float)Math.Round(v / grid, MidpointRounding.AwayFromZero) * grid;
+        }
+
+        public sealed class StudioStationGeometryAuditOptions
+        {
+            public int MinRoomDimM = 6;
+            public int GridSnapM = 1;
+        }
+
+        public sealed class StudioStationGeometryFinding
+        {
+            public string Code = string.Empty;
+            public string Severity = "warn";
+            public bool AutoFixable;
+            public int DeckIndex;
+            public string RoomId = string.Empty;
+            public string OtherRoomId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioStationDeckGeometrySummary
+        {
+            public int DeckIndex;
+            public string DeckName = string.Empty;
+            public int RoomCount;
+            public int TotalAreaM2;
+            public int OverlapPairCount;
+            public int BoundingWidthM;
+            public int BoundingHeightM;
+            public bool ConnectedToPrimary;
+        }
+
+        public sealed class StudioStationGeometryAuditReport
+        {
+            public string PackId = string.Empty;
+            public int PrimaryDeckIndex;
+            public int DeckCount;
+            public int PopulatedDeckCount;
+            public int RoomCount;
+            public int TotalFloorAreaM2;
+            public int OverlapPairCount;
+            public int DegenerateRoomCount;
+            public int OffGridRoomCount;
+            public int CrossDeckExitCount;
+            public int DisconnectedDeckCount;
+            public int MisalignedShaftCount;
+            public int EmptyDeckCount;
+            public readonly List<StudioStationDeckGeometrySummary> Decks = new List<StudioStationDeckGeometrySummary>();
+            public int ErrorCount;
+            public int WarnCount;
+            public int AutoFixableCount;
+            public int GeometryScore = 100;
+            public string Grade = "A";
+            public bool Ready = true;
+            public readonly List<StudioStationGeometryFinding> Findings = new List<StudioStationGeometryFinding>();
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioStationGeometryRepairResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int FixesApplied;
+            public int RepairedRooms;
+            public int PackedDecks;
+            public int AddedLiftExits;
+            public int AlignedShafts;
+            public readonly List<string> Actions = new List<string>();
+            public StudioStationGeometryAuditReport BeforeReport;
+            public StudioStationGeometryAuditReport AfterReport;
+        }
+
+        private static (int minRoomDimM, int gridSnapM) ResolveGeometryOptions(StudioStationGeometryAuditOptions options)
+        {
+            int minDim = options != null ? Math.Max(2, Math.Min(20, options.MinRoomDimM)) : 6;
+            int grid = options != null ? Math.Max(1, Math.Min(10, options.GridSnapM)) : 1;
+            return (minDim, grid);
+        }
+
+        private static string GeoGradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static bool RectsOverlap2D(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1, out int area)
+        {
+            float ovX = Math.Min(ax1, bx1) - Math.Max(ax0, bx0);
+            float ovY = Math.Min(ay1, by1) - Math.Max(ay0, by0);
+            if (ovX > 0.01f && ovY > 0.01f)
+            {
+                area = (int)Math.Round(ovX * ovY, MidpointRounding.AwayFromZero);
+                return true;
+            }
+            area = 0;
+            return false;
+        }
+
+        private static bool IsOffGrid(StationRoomInfo rm, int gridSnapM)
+        {
+            float[] vals = { rm.X0, rm.Y0, rm.X1, rm.Y1 };
+            for (int i = 0; i < 4; i++)
+            {
+                if (Math.Abs(vals[i] - SnapAway(vals[i], gridSnapM)) > 0.01f) return true;
+            }
+            return false;
+        }
+
+        private static int ResolvePrimaryDeckIndex(StationBlueprint bp)
+        {
+            int? dockDeck = null;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                if (bp.Rooms[i].Markers.Contains("port.dock"))
+                {
+                    if (!dockDeck.HasValue || bp.Rooms[i].FloorIndex < dockDeck.Value)
+                        dockDeck = bp.Rooms[i].FloorIndex;
+                }
+            }
+            if (dockDeck.HasValue) return dockDeck.Value;
+            int? lowestPop = null;
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                if (!lowestPop.HasValue || bp.Rooms[i].FloorIndex < lowestPop.Value)
+                    lowestPop = bp.Rooms[i].FloorIndex;
+            }
+            if (lowestPop.HasValue) return lowestPop.Value;
+            return bp.Decks.Count > 0 ? bp.Decks[0].Index : 0;
+        }
+
+        public static StudioStationGeometryAuditReport AuditFloorplanGeometry(
+            JsonNode doc,
+            StudioStationGeometryAuditOptions options = null)
+        {
+            var opts = ResolveGeometryOptions(options);
+            var bp = TacSimStationLayoutModel.ParseBlueprint(doc);
+            if (bp == null)
+            {
+                return new StudioStationGeometryAuditReport
+                {
+                    Summary = "Grade A (100%): 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
+                };
+            }
+
+            int primaryDeck = ResolvePrimaryDeckIndex(bp);
+            var roomById = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            for (int i = 0; i < bp.Rooms.Count; i++) roomById[bp.Rooms[i].Id] = bp.Rooms[i];
+
+            var deckAdj = new Dictionary<int, HashSet<int>>();
+            var crossDeckPairs = new Dictionary<string, (StationRoomInfo a, StationRoomInfo b)>(StringComparer.Ordinal);
+            var deckIndexSet = new HashSet<int>();
+            var deckNameByIdx = new Dictionary<int, string>();
+            for (int i = 0; i < bp.Decks.Count; i++)
+            {
+                deckIndexSet.Add(bp.Decks[i].Index);
+                deckNameByIdx[bp.Decks[i].Index] = bp.Decks[i].Name;
+                if (!deckAdj.ContainsKey(bp.Decks[i].Index)) deckAdj[bp.Decks[i].Index] = new HashSet<int>();
+            }
+            for (int i = 0; i < bp.Rooms.Count; i++)
+            {
+                int fl = bp.Rooms[i].FloorIndex;
+                deckIndexSet.Add(fl);
+                if (!deckAdj.ContainsKey(fl)) deckAdj[fl] = new HashSet<int>();
+            }
+
+            for (int i = 0; i < bp.Exits.Count; i++)
+            {
+                var ex = bp.Exits[i];
+                string fId = StripPackRoomRef(ex.From, bp.PackId);
+                string tId = StripPackRoomRef(ex.To, bp.PackId);
+                if (!roomById.TryGetValue(fId, out var rA) || !roomById.TryGetValue(tId, out var rB)) continue;
+                if (rA.FloorIndex == rB.FloorIndex) continue;
+                deckAdj[rA.FloorIndex].Add(rB.FloorIndex);
+                deckAdj[rB.FloorIndex].Add(rA.FloorIndex);
+                string key = string.CompareOrdinal(rA.Id, rB.Id) <= 0 ? (rA.Id + "|" + rB.Id) : (rB.Id + "|" + rA.Id);
+                if (!crossDeckPairs.ContainsKey(key))
+                {
+                    var lower = (rA.FloorIndex < rB.FloorIndex ||
+                        (rA.FloorIndex == rB.FloorIndex && string.CompareOrdinal(rA.Id, rB.Id) <= 0)) ? rA : rB;
+                    var upper = ReferenceEquals(lower, rA) ? rB : rA;
+                    crossDeckPairs[key] = (lower, upper);
+                }
+            }
+
+            var connectedDecks = new HashSet<int> { primaryDeck };
+            var queue = new Queue<int>();
+            queue.Enqueue(primaryDeck);
+            while (queue.Count > 0)
+            {
+                int cur = queue.Dequeue();
+                if (!deckAdj.TryGetValue(cur, out var nbrs)) continue;
+                foreach (int nxt in nbrs)
+                {
+                    if (connectedDecks.Add(nxt)) queue.Enqueue(nxt);
+                }
+            }
+
+            var report = new StudioStationGeometryAuditReport
+            {
+                PackId = bp.PackId,
+                PrimaryDeckIndex = primaryDeck,
+                RoomCount = bp.Rooms.Count,
+            };
+
+            var deckIndices = new List<int>(deckIndexSet);
+            deckIndices.Sort();
+
+            for (int di = 0; di < deckIndices.Count; di++)
+            {
+                int dIdx = deckIndices[di];
+                var deckRooms = new List<StationRoomInfo>();
+                for (int ri = 0; ri < bp.Rooms.Count; ri++)
+                    if (bp.Rooms[ri].FloorIndex == dIdx) deckRooms.Add(bp.Rooms[ri]);
+                deckRooms.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                string deckName = deckNameByIdx.TryGetValue(dIdx, out string dn) ? dn : $"Deck {dIdx}";
+                bool connected = connectedDecks.Contains(dIdx);
+
+                int deckArea = 0;
+                int deckOverlaps = 0;
+                float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+
+                for (int ri = 0; ri < deckRooms.Count; ri++)
+                {
+                    var rm = deckRooms[ri];
+                    float w = rm.X1 - rm.X0;
+                    float h = rm.Y1 - rm.Y0;
+                    int area = Math.Max(0, (int)Math.Round(w * h, MidpointRounding.AwayFromZero));
+                    deckArea += area;
+                    report.TotalFloorAreaM2 += area;
+                    if (rm.X0 < minX) minX = rm.X0;
+                    if (rm.Y0 < minY) minY = rm.Y0;
+                    if (rm.X1 > maxX) maxX = rm.X1;
+                    if (rm.Y1 > maxY) maxY = rm.Y1;
+
+                    if (w < opts.minRoomDimM - 0.01f || h < opts.minRoomDimM - 0.01f)
+                    {
+                        report.DegenerateRoomCount++;
+                        report.Findings.Add(new StudioStationGeometryFinding
+                        {
+                            Code = "DEGENERATE_ROOM_SIZE",
+                            Severity = "error",
+                            AutoFixable = true,
+                            DeckIndex = dIdx,
+                            RoomId = rm.Id,
+                            OtherRoomId = string.Empty,
+                            Message = $"Room '{rm.Id}' on Deck {dIdx} is too small ({(int)Math.Round(w, MidpointRounding.AwayFromZero)}x{(int)Math.Round(h, MidpointRounding.AwayFromZero)} m < {opts.minRoomDimM} m minimum).",
+                        });
+                    }
+                    if (IsOffGrid(rm, opts.gridSnapM))
+                    {
+                        report.OffGridRoomCount++;
+                        report.Findings.Add(new StudioStationGeometryFinding
+                        {
+                            Code = "OFF_GRID_COORDINATES",
+                            Severity = "warn",
+                            AutoFixable = true,
+                            DeckIndex = dIdx,
+                            RoomId = rm.Id,
+                            OtherRoomId = string.Empty,
+                            Message = $"Room '{rm.Id}' on Deck {dIdx} is not snapped to the {opts.gridSnapM} m architectural grid.",
+                        });
+                    }
+                }
+
+                for (int i = 0; i < deckRooms.Count; i++)
+                {
+                    for (int j = i + 1; j < deckRooms.Count; j++)
+                    {
+                        var a = deckRooms[i];
+                        var b = deckRooms[j];
+                        if (RectsOverlap2D(a.X0, a.Y0, a.X1, a.Y1, b.X0, b.Y0, b.X1, b.Y1, out int ovArea))
+                        {
+                            deckOverlaps++;
+                            report.OverlapPairCount++;
+                            report.Findings.Add(new StudioStationGeometryFinding
+                            {
+                                Code = "DECK_ROOM_OVERLAP",
+                                Severity = "error",
+                                AutoFixable = true,
+                                DeckIndex = dIdx,
+                                RoomId = a.Id,
+                                OtherRoomId = b.Id,
+                                Message = $"Rooms '{a.Id}' and '{b.Id}' overlap on Deck {dIdx} by {ovArea} m2.",
+                            });
+                        }
+                    }
+                }
+
+                if (deckRooms.Count == 0)
+                {
+                    report.EmptyDeckCount++;
+                    report.Findings.Add(new StudioStationGeometryFinding
+                    {
+                        Code = "EMPTY_DECK",
+                        Severity = "warn",
+                        AutoFixable = false,
+                        DeckIndex = dIdx,
+                        RoomId = string.Empty,
+                        OtherRoomId = string.Empty,
+                        Message = $"Deck {dIdx} ({deckName}) is declared with 0 rooms.",
+                    });
+                }
+                else
+                {
+                    report.PopulatedDeckCount++;
+                    if (!connected)
+                    {
+                        report.DisconnectedDeckCount++;
+                        report.Findings.Add(new StudioStationGeometryFinding
+                        {
+                            Code = "DISCONNECTED_DECK",
+                            Severity = "error",
+                            AutoFixable = true,
+                            DeckIndex = dIdx,
+                            RoomId = deckRooms[0].Id,
+                            OtherRoomId = string.Empty,
+                            Message = $"Deck {dIdx} ({deckName}) has {deckRooms.Count} room(s) unreachable from primary Deck {primaryDeck}.",
+                        });
+                    }
+                }
+
+                report.Decks.Add(new StudioStationDeckGeometrySummary
+                {
+                    DeckIndex = dIdx,
+                    DeckName = deckName,
+                    RoomCount = deckRooms.Count,
+                    TotalAreaM2 = deckArea,
+                    OverlapPairCount = deckOverlaps,
+                    BoundingWidthM = deckRooms.Count > 0 ? Math.Max(0, (int)Math.Round(maxX - minX, MidpointRounding.AwayFromZero)) : 0,
+                    BoundingHeightM = deckRooms.Count > 0 ? Math.Max(0, (int)Math.Round(maxY - minY, MidpointRounding.AwayFromZero)) : 0,
+                    ConnectedToPrimary = connected,
+                });
+            }
+
+            report.DeckCount = report.Decks.Count;
+
+            var sortedPairKeys = new List<string>(crossDeckPairs.Keys);
+            sortedPairKeys.Sort(StringComparer.Ordinal);
+            for (int pi = 0; pi < sortedPairKeys.Count; pi++)
+            {
+                var pair = crossDeckPairs[sortedPairKeys[pi]];
+                report.CrossDeckExitCount++;
+                if (!RectsOverlap2D(pair.a.X0, pair.a.Y0, pair.a.X1, pair.a.Y1, pair.b.X0, pair.b.Y0, pair.b.X1, pair.b.Y1, out _))
+                {
+                    report.MisalignedShaftCount++;
+                    report.Findings.Add(new StudioStationGeometryFinding
+                    {
+                        Code = "MISALIGNED_VERTICAL_SHAFT",
+                        Severity = "warn",
+                        AutoFixable = true,
+                        DeckIndex = pair.b.FloorIndex,
+                        RoomId = pair.a.Id,
+                        OtherRoomId = pair.b.Id,
+                        Message = $"Vertical transit between '{pair.a.Id}' (D{pair.a.FloorIndex}) and '{pair.b.Id}' (D{pair.b.FloorIndex}) has non-overlapping footprints.",
+                    });
+                }
+            }
+
+            report.Findings.Sort((a, b) =>
+            {
+                int sa = a.Severity == "error" ? 0 : 1;
+                int sb = b.Severity == "error" ? 0 : 1;
+                if (sa != sb) return sa.CompareTo(sb);
+                int cc = string.CompareOrdinal(a.Code, b.Code);
+                if (cc != 0) return cc;
+                if (a.DeckIndex != b.DeckIndex) return a.DeckIndex.CompareTo(b.DeckIndex);
+                int rc = string.CompareOrdinal(a.RoomId, b.RoomId);
+                if (rc != 0) return rc;
+                return string.CompareOrdinal(a.OtherRoomId, b.OtherRoomId);
+            });
+
+            int penalty = 0;
+            for (int i = 0; i < report.Findings.Count; i++)
+            {
+                var f = report.Findings[i];
+                if (f.Severity == "error") report.ErrorCount++;
+                else report.WarnCount++;
+                if (f.AutoFixable) report.AutoFixableCount++;
+                if (f.Code == "DECK_ROOM_OVERLAP") penalty += 18;
+                else if (f.Code == "DEGENERATE_ROOM_SIZE") penalty += 18;
+                else if (f.Code == "DISCONNECTED_DECK") penalty += 25;
+                else if (f.Code == "MISALIGNED_VERTICAL_SHAFT") penalty += 10;
+                else if (f.Code == "OFF_GRID_COORDINATES") penalty += 5;
+                else if (f.Code == "EMPTY_DECK") penalty += 6;
+            }
+
+            report.GeometryScore = Math.Max(0, 100 - Math.Min(100, penalty));
+            report.Grade = GeoGradeFromScore(report.GeometryScore);
+            report.Ready = report.ErrorCount == 0;
+            report.Summary = $"Grade {report.Grade} ({report.GeometryScore}%): {report.RoomCount} rooms / {report.DeckCount} decks | {report.OverlapPairCount} overlaps, {report.DisconnectedDeckCount} isolated decks, {report.MisalignedShaftCount} shaft drift ({report.ErrorCount}e/{report.WarnCount}w)";
+            return report;
+        }
+
+        public static StudioStationGeometryRepairResult AutoPackAndRepairGeometry(
+            JsonNode doc,
+            StudioStationGeometryAuditOptions options = null)
+        {
+            var opts = ResolveGeometryOptions(options);
+            var beforeReport = AuditFloorplanGeometry(doc, options);
+            var res = new StudioStationGeometryRepairResult
+            {
+                Doc = doc,
+                BeforeReport = beforeReport,
+            };
+            if (beforeReport.AutoFixableCount == 0)
+            {
+                res.AfterReport = beforeReport;
+                return res;
+            }
+
+            var curDoc = doc;
+
+            // Pass 1: Repair degenerate room sizes and off-grid coordinates
+            var bp1 = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+            if (bp1 != null)
+            {
+                var sortedRooms = new List<StationRoomInfo>(bp1.Rooms);
+                sortedRooms.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                int minDim = Math.Max(opts.minRoomDimM, opts.gridSnapM);
+                for (int ri = 0; ri < sortedRooms.Count; ri++)
+                {
+                    var rm = sortedRooms[ri];
+                    float rawW = rm.X1 - rm.X0;
+                    float rawH = rm.Y1 - rm.Y0;
+                    bool tooSmall = rawW < opts.minRoomDimM - 0.01f || rawH < opts.minRoomDimM - 0.01f;
+                    bool offG = IsOffGrid(rm, opts.gridSnapM);
+                    if (!tooSmall && !offG) continue;
+
+                    float x0 = SnapAway(rm.X0, opts.gridSnapM);
+                    float y0 = SnapAway(rm.Y0, opts.gridSnapM);
+                    float w = Math.Max(minDim, SnapAway(Math.Max(rawW, minDim), opts.gridSnapM));
+                    float h = Math.Max(minDim, SnapAway(Math.Max(rawH, minDim), opts.gridSnapM));
+                    if (w < opts.minRoomDimM) w += opts.gridSnapM;
+                    if (h < opts.minRoomDimM) h += opts.gridSnapM;
+                    curDoc = TacSimStationLayoutModel.UpdateRoomRect(curDoc, rm.Id, x0, y0, x0 + w, y0 + h, rm.FloorIndex);
+                    res.RepairedRooms++;
+                    res.Actions.Add($"Normalized room '{rm.Id}' on Deck {rm.FloorIndex} to {(int)w}x{(int)h} m on {opts.gridSnapM} m grid.");
+                }
+            }
+
+            // Pass 2: Auto-pack overlapping decks only
+            var repP1 = AuditFloorplanGeometry(curDoc, options);
+            for (int di = 0; di < repP1.Decks.Count; di++)
+            {
+                var d = repP1.Decks[di];
+                if (d.OverlapPairCount <= 0) continue;
+                var packed = AutoArrangeDeck(curDoc, d.DeckIndex, out int moved, 0f, Math.Max(1, opts.gridSnapM));
+                if (moved > 0)
+                {
+                    curDoc = packed;
+                    res.PackedDecks++;
+                    res.Actions.Add($"Auto-packed Deck {d.DeckIndex} ({moved} room(s) repositioned with zero overlaps).");
+                }
+            }
+
+            // Pass 3: Connect isolated populated decks via bidirectional lift exits
+            var repP2 = AuditFloorplanGeometry(curDoc, options);
+            if (repP2.DisconnectedDeckCount > 0)
+            {
+                var bp3 = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+                if (bp3 != null)
+                {
+                    var degree = new Dictionary<string, int>(StringComparer.Ordinal);
+                    for (int ei = 0; ei < bp3.Exits.Count; ei++)
+                    {
+                        string f = StripPackRoomRef(bp3.Exits[ei].From, bp3.PackId);
+                        string t = StripPackRoomRef(bp3.Exits[ei].To, bp3.PackId);
+                        degree[f] = degree.TryGetValue(f, out int df) ? df + 1 : 1;
+                        degree[t] = degree.TryGetValue(t, out int dt) ? dt + 1 : 1;
+                    }
+                    StationRoomInfo PickHub(int deckIdx)
+                    {
+                        var list = new List<StationRoomInfo>();
+                        for (int ri = 0; ri < bp3.Rooms.Count; ri++)
+                            if (bp3.Rooms[ri].FloorIndex == deckIdx) list.Add(bp3.Rooms[ri]);
+                        list.Sort((a, b) =>
+                        {
+                            int da = degree.TryGetValue(a.Id, out int va) ? va : 0;
+                            int db = degree.TryGetValue(b.Id, out int vb) ? vb : 0;
+                            return db != da ? db.CompareTo(da) : string.CompareOrdinal(a.Id, b.Id);
+                        });
+                        return list.Count > 0 ? list[0] : null;
+                    }
+
+                    var connectedSet = new List<int>();
+                    var isolatedDecks = new List<int>();
+                    for (int di = 0; di < repP2.Decks.Count; di++)
+                    {
+                        var d = repP2.Decks[di];
+                        if (d.RoomCount <= 0) continue;
+                        if (d.ConnectedToPrimary) connectedSet.Add(d.DeckIndex);
+                        else isolatedDecks.Add(d.DeckIndex);
+                    }
+                    isolatedDecks.Sort();
+
+                    for (int ii = 0; ii < isolatedDecks.Count; ii++)
+                    {
+                        int isoDeck = isolatedDecks[ii];
+                        var targetRm = PickHub(isoDeck);
+                        if (targetRm == null || connectedSet.Count == 0) continue;
+                        connectedSet.Sort((a, b) =>
+                        {
+                            int da = Math.Abs(a - isoDeck);
+                            int db = Math.Abs(b - isoDeck);
+                            return da != db ? da.CompareTo(db) : a.CompareTo(b);
+                        });
+                        int anchorDeck = connectedSet[0];
+                        var anchorRm = PickHub(anchorDeck);
+                        if (anchorRm == null) continue;
+                        bool goingUp = isoDeck > anchorDeck;
+                        curDoc = TacSimStationLayoutModel.AddExit(
+                            curDoc,
+                            anchorRm.Id,
+                            targetRm.Id,
+                            out _,
+                            mode: "lift",
+                            forwardName: goingUp ? "up" : "down",
+                            reverseName: goingUp ? "down" : "up");
+                        connectedSet.Add(isoDeck);
+                        res.AddedLiftExits++;
+                        res.Actions.Add($"Connected isolated Deck {isoDeck} via lift between '{anchorRm.Id}' (D{anchorDeck}) and '{targetRm.Id}' (D{isoDeck}).");
+                    }
+                }
+            }
+
+            // Pass 4: Align misaligned vertical shafts without creating deck overlaps
+            var shiftedDecks = new HashSet<int>();
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                var repCur = AuditFloorplanGeometry(curDoc, options);
+                StudioStationGeometryFinding misFinding = null;
+                for (int fi = 0; fi < repCur.Findings.Count; fi++)
+                {
+                    if (repCur.Findings[fi].Code == "MISALIGNED_VERTICAL_SHAFT")
+                    {
+                        misFinding = repCur.Findings[fi];
+                        break;
+                    }
+                }
+                if (misFinding == null) break;
+                var bp4 = TacSimStationLayoutModel.ParseBlueprint(curDoc);
+                if (bp4 == null) break;
+                StationRoomInfo rA = null, rB = null;
+                for (int ri = 0; ri < bp4.Rooms.Count; ri++)
+                {
+                    if (bp4.Rooms[ri].Id == misFinding.RoomId) rA = bp4.Rooms[ri];
+                    if (bp4.Rooms[ri].Id == misFinding.OtherRoomId) rB = bp4.Rooms[ri];
+                }
+                if (rA == null || rB == null) break;
+
+                var anchor = Math.Abs(rA.FloorIndex - repCur.PrimaryDeckIndex) <= Math.Abs(rB.FloorIndex - repCur.PrimaryDeckIndex) ? rA : rB;
+                var mover = ReferenceEquals(anchor, rA) ? rB : rA;
+
+                float mw = mover.X1 - mover.X0;
+                float mh = mover.Y1 - mover.Y0;
+                float ax0 = SnapAway(anchor.X0, opts.gridSnapM);
+                float ay0 = SnapAway(anchor.Y0, opts.gridSnapM);
+
+                var moverDeckRooms = new List<StationRoomInfo>();
+                bool singleOverlaps = false;
+                for (int ri = 0; ri < bp4.Rooms.Count; ri++)
+                {
+                    var r = bp4.Rooms[ri];
+                    if (r.FloorIndex != mover.FloorIndex) continue;
+                    moverDeckRooms.Add(r);
+                    if (r.Id != mover.Id && RectsOverlap2D(ax0, ay0, ax0 + mw, ay0 + mh, r.X0, r.Y0, r.X1, r.Y1, out _))
+                        singleOverlaps = true;
+                }
+
+                bool appliedShift = false;
+                if (!singleOverlaps)
+                {
+                    var candDoc = TacSimStationLayoutModel.UpdateRoomRect(curDoc, mover.Id, ax0, ay0, ax0 + mw, ay0 + mh, mover.FloorIndex);
+                    var candRep = AuditFloorplanGeometry(candDoc, options);
+                    if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount && candRep.OverlapPairCount <= repCur.OverlapPairCount)
+                    {
+                        curDoc = candDoc;
+                        res.AlignedShafts++;
+                        appliedShift = true;
+                        res.Actions.Add($"Aligned vertical shaft room '{mover.Id}' (D{mover.FloorIndex}) directly over '{anchor.Id}' (D{anchor.FloorIndex}).");
+                    }
+                }
+
+                if (!appliedShift && !shiftedDecks.Contains(mover.FloorIndex))
+                {
+                    float dx = SnapAway(anchor.X0 - mover.X0, opts.gridSnapM);
+                    float dy = SnapAway(anchor.Y0 - mover.Y0, opts.gridSnapM);
+                    if (Math.Abs(dx) > 0.01f || Math.Abs(dy) > 0.01f)
+                    {
+                        var candDoc = curDoc;
+                        for (int ri = 0; ri < moverDeckRooms.Count; ri++)
+                        {
+                            var dr = moverDeckRooms[ri];
+                            candDoc = TacSimStationLayoutModel.UpdateRoomRect(
+                                candDoc, dr.Id, dr.X0 + dx, dr.Y0 + dy, dr.X1 + dx, dr.Y1 + dy, dr.FloorIndex);
+                        }
+                        var candRep = AuditFloorplanGeometry(candDoc, options);
+                        if (candRep.MisalignedShaftCount < repCur.MisalignedShaftCount && candRep.OverlapPairCount <= repCur.OverlapPairCount)
+                        {
+                            curDoc = candDoc;
+                            shiftedDecks.Add(mover.FloorIndex);
+                            res.AlignedShafts++;
+                            appliedShift = true;
+                            res.Actions.Add($"Translated Deck {mover.FloorIndex} rigidly by ({(int)dx}, {(int)dy}) m to align lift shaft with '{anchor.Id}'.");
+                        }
+                    }
+                }
+
+                if (!appliedShift) break;
+            }
+
+            res.FixesApplied = res.RepairedRooms + res.PackedDecks + res.AddedLiftExits + res.AlignedShafts;
+            res.Changed = res.FixesApplied > 0;
+            res.Doc = res.Changed ? curDoc : doc;
+            res.AfterReport = AuditFloorplanGeometry(res.Doc, options);
+            return res;
+        }
     }
 }

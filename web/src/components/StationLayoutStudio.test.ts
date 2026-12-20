@@ -816,4 +816,53 @@ describe("StationLayoutStudio component", () => {
     expect(getByTestId("station-release-gate-pill").textContent).toContain("Release Gate A (100%");
     expect(queryByTestId("station-heal-full-btn")).toBeNull();
   });
+
+  it("renders multi-deck geometry health pill and packs overlapping decks in one click", async () => {
+    const doc = makeStationDoc() as {
+      entries: Record<string, { kind: string; def: Record<string, unknown> }>;
+    };
+    doc.entries["room.overlap_bay"] = {
+      kind: "room",
+      def: {
+        name: "Overlap Bay",
+        short_desc: "Overlapping bay.",
+        desc: "A room overlapping the berth gallery.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 1] },
+        footprint: { rect: [[120, 112], [160, 130]] },
+      },
+    };
+    doc.entries["room.freight_isolated"] = {
+      kind: "room",
+      def: {
+        name: "Isolated Freight Bay",
+        short_desc: "Lower freight bay.",
+        desc: "Isolated freight deck room.",
+        kind: "indoor",
+        surface: { floor: ["structure.freeport_hub", 0] },
+        footprint: { rect: [[0, 0], [30, 20]] },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId, queryByTestId, rerender } = render(StationLayoutStudio, {
+      props: {
+        documentJson: doc as unknown as JsonValue,
+        catalog: null,
+        rpc: null,
+        onChange,
+        onStatus,
+      },
+    });
+
+    expect(getByTestId("station-geometry-pill").textContent).toContain("Geo ");
+    await fireEvent.click(getByTestId("station-geometry-repair-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Repaired station geometry"));
+
+    const repairedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: repairedDoc, catalog: null, rpc: null, onChange, onStatus });
+    expect(getByTestId("station-geometry-pill").textContent).toContain("Geo A (100%)");
+    expect(queryByTestId("station-geometry-repair-btn")).toBeNull();
+  });
 });

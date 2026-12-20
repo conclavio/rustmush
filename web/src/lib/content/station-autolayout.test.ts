@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  auditStationFloorplanGeometry,
   autoArrangeStationDeck,
+  autoPackAndRepairStationGeometry,
   renderDeckBlueprintSvg,
   stampStationWingTemplate,
   type StationWingKind,
@@ -164,5 +168,82 @@ describe("station-autolayout, wing templates, and SVG blueprint export", () => {
     };
     const svg = renderDeckBlueprintSvg(extractStationBlueprint(qualifiedDoc)!, 0);
     expect(svg).toContain("<line ");
+  });
+
+  it("audits all 17 shipped station neighborhoods at Grade A 100% and repairs multi-deck geometry idempotently", () => {
+    const atlasDir = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", "atlas");
+    const files = fs
+      .readdirSync(atlasDir)
+      .filter((f) => f.startsWith("neighborhood.") && f.endsWith(".json"))
+      .sort();
+    expect(files.length).toBeGreaterThanOrEqual(15);
+    for (const f of files) {
+      const doc = JSON.parse(fs.readFileSync(path.join(atlasDir, f), "utf8"));
+      const rep = auditStationFloorplanGeometry(doc);
+      expect(rep.ready, `${f}: ${rep.summary}`).toBe(true);
+      expect(rep.grade, `${f}: ${rep.summary}`).toBe("A");
+      expect(rep.geometryScore, `${f}: ${rep.summary}`).toBe(100);
+    }
+
+    const brokenDoc = {
+      manifest: { id: "neighborhood.test_geo_unit", version: 1, kind: "neighborhood" },
+      entries: {
+        "struct.main": {
+          kind: "structure",
+          def: {
+            name: "Multi-Deck Test",
+            floors: [
+              { index: 0, name: "Dock", z_offset_m: 0 },
+              { index: 1, name: "Ops", z_offset_m: 4.5 },
+              { index: 2, name: "Spire", z_offset_m: 9.0 },
+            ],
+          },
+        },
+        "room.dock": {
+          kind: "room",
+          def: { name: "Dock", markers: ["port.dock"], surface: { floor: ["struct.main", 0] }, footprint: { rect: [[0, 0], [20, 15]] } },
+        },
+        "room.overlap": {
+          kind: "room",
+          def: { name: "Overlap", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[10, 5], [30, 20]] } },
+        },
+        "room.tiny": {
+          kind: "room",
+          def: { name: "Tiny", surface: { floor: ["struct.main", 0] }, footprint: { rect: [[40.4, 0.3], [43.4, 3.3]] } },
+        },
+        "room.ops": {
+          kind: "room",
+          def: { name: "Ops", surface: { floor: ["struct.main", 1] }, footprint: { rect: [[90, 60], [110, 75]] } },
+        },
+        "room.spire": {
+          kind: "room",
+          def: { name: "Spire", surface: { floor: ["struct.main", 2] }, footprint: { rect: [[50, 50], [70, 65]] } },
+        },
+        "exit.dock_ops": {
+          kind: "exit",
+          def: { from: "room.dock", to: "room.ops", names: ["Up;u", "Down;d"], portal: { mode: "lift" } },
+        },
+      },
+    };
+    const before = auditStationFloorplanGeometry(brokenDoc);
+    expect(before.ready).toBe(false);
+    expect(before.overlapPairCount).toBe(1);
+    expect(before.degenerateRoomCount).toBe(1);
+    expect(before.offGridRoomCount).toBe(1);
+    expect(before.disconnectedDeckCount).toBe(1);
+    expect(before.misalignedShaftCount).toBe(1);
+
+    const repair1 = autoPackAndRepairStationGeometry(brokenDoc);
+    expect(repair1.changed).toBe(true);
+    expect(repair1.afterReport.ready).toBe(true);
+    expect(repair1.afterReport.grade).toBe("A");
+    expect(repair1.afterReport.geometryScore).toBe(100);
+    expect(repair1.afterReport.overlapPairCount).toBe(0);
+    expect(repair1.afterReport.disconnectedDeckCount).toBe(0);
+    expect(repair1.afterReport.misalignedShaftCount).toBe(0);
+
+    const repair2 = autoPackAndRepairStationGeometry(repair1.doc);
+    expect(repair2.changed).toBe(false);
+    expect(repair2.fixesApplied).toBe(0);
   });
 });

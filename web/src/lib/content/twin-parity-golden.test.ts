@@ -348,7 +348,11 @@ import {
   expandSupplyChainBom,
   rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
-import { stampStationWingTemplate } from "./station-autolayout";
+import {
+  auditStationFloorplanGeometry,
+  autoPackAndRepairStationGeometry,
+  stampStationWingTemplate,
+} from "./station-autolayout";
 import {
   analyzeStationDetailReadiness,
   healStationDetails,
@@ -10354,6 +10358,24 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(umpCounterTune1.hullScaleFactor).toBe(umpSec.expectedCounterTune1.hullScaleFactor);
       expect(umpCounterTune1.afterReport).toEqual(umpSec.expectedCounterTune1.afterReport);
       expect(umpCounterTune2.changed).toBe(umpSec.expectedCounterTune2Changed);
+    }
+
+    // Station Multi-Deck Spatial Geometry & Lift Alignment Gate (engine #116)
+    {
+      const smgSec = FIXTURE.stationMultiDeckGeometryGate;
+      const smgBefore = auditStationFloorplanGeometry(smgSec.brokenStationDoc);
+      expect(smgBefore).toEqual(smgSec.expectedBefore);
+
+      const smgRep1 = autoPackAndRepairStationGeometry(smgSec.brokenStationDoc);
+      const smgRep2 = autoPackAndRepairStationGeometry(smgRep1.doc);
+      expect(smgRep1.changed).toBe(smgSec.expectedRepair1.changed);
+      expect(smgRep1.fixesApplied).toBe(smgSec.expectedRepair1.fixesApplied);
+      expect(smgRep1.repairedRooms).toBe(smgSec.expectedRepair1.repairedRooms);
+      expect(smgRep1.packedDecks).toBe(smgSec.expectedRepair1.packedDecks);
+      expect(smgRep1.addedLiftExits).toBe(smgSec.expectedRepair1.addedLiftExits);
+      expect(smgRep1.alignedShafts).toBe(smgSec.expectedRepair1.alignedShafts);
+      expect(smgRep1.afterReport).toEqual(smgSec.expectedRepair1.afterReport);
+      expect(smgRep2.changed).toBe(smgSec.expectedRepair2Changed);
     }
   });
 });
