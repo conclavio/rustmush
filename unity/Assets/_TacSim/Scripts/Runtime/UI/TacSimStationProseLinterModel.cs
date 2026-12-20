@@ -586,7 +586,207 @@ namespace TacSim.UI
 
         private static bool IsWordChar(char c)
         {
-            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
         }
+
+        private static readonly (string Term, string Replacement)[] BannedReplacements =
+        {
+            ("gravity plating", "spin-deck flooring"),
+            ("you see", "ahead lies"),
+            ("hyperspace", "deep-corridor transit"),
+            ("teleport", "shuttle transfer"),
+            ("android", "automaton"),
+            ("alien", "unfamiliar"),
+            ("warp", "brachistochrone burn"),
+            ("ftl", "high-delta-v"),
+        };
+
+        private static string TruncateUtf8Bytes(string text, int maxBytes, out bool truncated)
+        {
+            truncated = false;
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            if (System.Text.Encoding.UTF8.GetByteCount(text) <= maxBytes) return text;
+            truncated = true;
+            var sb = new System.Text.StringBuilder(text.Length);
+            int used = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                int charLen = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+                string seg = text.Substring(i, charLen);
+                int b = System.Text.Encoding.UTF8.GetByteCount(seg);
+                if (used + b > maxBytes) break;
+                sb.Append(seg);
+                used += b;
+                if (charLen == 2) i++;
+            }
+            return sb.ToString();
+        }
+
+        public static string SanitizeProseText(string text, out int replacements)
+        {
+            replacements = 0;
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            string current = text;
+            for (int ti = 0; ti < BannedReplacements.Length; ti++)
+            {
+                string termKey = BannedReplacements[ti].Term;
+                string baseRep = BannedReplacements[ti].Replacement;
+                string lower = current.ToLowerInvariant();
+                int tLen = termKey.Length;
+                int cursor = 0;
+                var sb = new System.Text.StringBuilder(current.Length + 16);
+                bool changed = false;
+                while (cursor < current.Length)
+                {
+                    int idx = lower.IndexOf(termKey, cursor, StringComparison.Ordinal);
+                    if (idx < 0)
+                    {
+                        sb.Append(current, cursor, current.Length - cursor);
+                        break;
+                    }
+                    bool leftOk = idx == 0 || !IsWordChar(current[idx - 1]);
+                    int end = idx + tLen;
+                    bool rightOk = end >= current.Length || !IsWordChar(current[end]);
+                    if (leftOk && rightOk)
+                    {
+                        sb.Append(current, cursor, idx - cursor);
+                        bool cap = termKey != "ftl" && current[idx] >= 'A' && current[idx] <= 'Z';
+                        if (cap)
+                        {
+                            sb.Append(char.ToUpperInvariant(baseRep[0]));
+                            sb.Append(baseRep, 1, baseRep.Length - 1);
+                        }
+                        else
+                        {
+                            sb.Append(baseRep);
+                        }
+                        replacements++;
+                        changed = true;
+                        cursor = end;
+                    }
+                    else
+                    {
+                        sb.Append(current, cursor, idx + 1 - cursor);
+                        cursor = idx + 1;
+                    }
+                }
+                if (changed) current = sb.ToString();
+            }
+            return current;
+        }
+
+        public static JsonNode AutoSanitizeStationProse(JsonNode doc, out StudioStationProseSanitizeResult result)
+        {
+            result = new StudioStationProseSanitizeResult();
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return doc;
+            var clone = doc.Clone();
+            var entriesObj = clone["entries"].AsObject();
+            var entryIds = new List<string>(entriesObj.Keys);
+            entryIds.Sort(StringComparer.Ordinal);
+
+            for (int ei = 0; ei < entryIds.Count; ei++)
+            {
+                string id = entryIds[ei];
+                var raw = entriesObj[id];
+                if (raw == null || !raw.IsObject || !string.Equals(raw.Str("kind", string.Empty), "room", StringComparison.Ordinal) || !raw["def"].IsObject)
+                    continue;
+                var def = raw["def"];
+                string roomName = def.Str("name", id).Trim();
+                if (string.IsNullOrEmpty(roomName)) roomName = id;
+                bool touched = false;
+
+                // 1. desc
+                string origDesc = def.ContainsKey("desc") && def["desc"].Kind == JsonKind.String ? def.Str("desc", string.Empty) : string.Empty;
+                string nextDesc = SanitizeProseText(origDesc, out int descRep);
+                if (descRep > 0)
+                {
+                    result.TermsReplaced += descRep;
+                    touched = true;
+                }
+                string trimmedDesc = nextDesc.Trim();
+                if (trimmedDesc.Length == 0)
+                {
+                    nextDesc = $"{roomName} occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.";
+                    result.StubsFilled++;
+                    touched = true;
+                }
+                else if (trimmedDesc.Length < 24)
+                {
+                    nextDesc = $"{trimmedDesc} Deck plates and service conduits line the pressurized bay.";
+                    result.ShortExpanded++;
+                    touched = true;
+                }
+                nextDesc = TruncateUtf8Bytes(nextDesc, TacSimStationLayoutModel.MaxAtlasTextBytes, out bool descTrunc);
+                if (descTrunc)
+                {
+                    result.TruncatedCount++;
+                    touched = true;
+                }
+                if (!string.Equals(origDesc, nextDesc, StringComparison.Ordinal) || !def.ContainsKey("desc"))
+                {
+                    def["desc"] = JsonNode.FromString(nextDesc);
+                    touched = true;
+                }
+
+                // 2. short_desc
+                if (def.ContainsKey("short_desc") && def["short_desc"].Kind == JsonKind.String)
+                {
+                    string origShort = def.Str("short_desc", string.Empty);
+                    string nextShort = SanitizeProseText(origShort, out int shortRep);
+                    if (shortRep > 0)
+                    {
+                        result.TermsReplaced += shortRep;
+                        touched = true;
+                    }
+                    nextShort = TruncateUtf8Bytes(nextShort, TacSimStationLayoutModel.MaxAtlasShortDescBytes, out bool shortTrunc);
+                    if (shortTrunc)
+                    {
+                        result.TruncatedCount++;
+                        touched = true;
+                    }
+                    if (!string.Equals(origShort, nextShort, StringComparison.Ordinal))
+                    {
+                        def["short_desc"] = JsonNode.FromString(nextShort);
+                        touched = true;
+                    }
+                }
+
+                // 3. details
+                if (def["details"].IsObject)
+                {
+                    var detObj = def["details"].AsObject();
+                    var detKeys = new List<string>(detObj.Keys);
+                    detKeys.Sort(StringComparer.Ordinal);
+                    for (int di = 0; di < detKeys.Count; di++)
+                    {
+                        string dk = detKeys[di];
+                        if (detObj[dk] == null || detObj[dk].Kind != JsonKind.String) continue;
+                        string origVal = detObj[dk].AsString(string.Empty);
+                        string nextVal = SanitizeProseText(origVal, out int detRep);
+                        if (detRep > 0)
+                        {
+                            def["details"][dk] = JsonNode.FromString(nextVal);
+                            result.TermsReplaced += detRep;
+                            touched = true;
+                        }
+                    }
+                }
+
+                if (touched) result.RoomsTouched++;
+            }
+
+            result.TotalFixes = result.TermsReplaced + result.StubsFilled + result.ShortExpanded + result.TruncatedCount;
+            return result.TotalFixes > 0 ? clone : doc;
+        }
+    }
+
+    public sealed class StudioStationProseSanitizeResult
+    {
+        public int RoomsTouched;
+        public int TermsReplaced;
+        public int StubsFilled;
+        public int ShortExpanded;
+        public int TruncatedCount;
+        public int TotalFixes;
     }
 }
