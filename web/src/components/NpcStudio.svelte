@@ -44,8 +44,8 @@
     syncAllPackCommands,
   } from "$lib/content/cast-pack-audit";
   import {
-    analyzeCharterCoverageAndYield,
-    auditCharterContracts,
+    analyzeCharterPackReadiness,
+    healCharterPackFull,
     repairCharterContracts,
     seedMissingCharterCoverage,
   } from "$lib/content/charter-contract-audit";
@@ -87,12 +87,11 @@
   const castBudget = $derived(
     analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog, castTokenCap),
   );
-  const charterAudit = $derived(
-    auditCharterContracts(documentJson, catalog.ports),
+  const charterReadiness = $derived(
+    analyzeCharterPackReadiness(documentJson, catalog.ports),
   );
-  const charterCoverage = $derived(
-    analyzeCharterCoverageAndYield(documentJson, catalog.ports),
-  );
+  const charterAudit = $derived(charterReadiness.audit);
+  const charterCoverage = $derived(charterReadiness.coverage);
 
   const filteredNpcs = $derived<NpcEditorModel[]>(
     npcs.filter((n) => {
@@ -652,6 +651,30 @@
           </button>
         {/if}
       </div>
+      <div class="cast-audit-meta" data-testid="charter-readiness-bar">
+        Charter Readiness: <strong>Grade {charterReadiness.grade} ({charterReadiness.readinessScore}%)</strong> ·
+        {charterReadiness.totalErrors} err / {charterReadiness.totalWarnings} warn ·
+        {charterReadiness.nextPriorityAction}
+        {#if documentJson && charterReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="sync-cmd-btn"
+            data-testid="charter-heal-full-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healCharterPackFull(documentJson, catalog.ports);
+              if (res.changed) {
+                onChange(res.doc);
+                onStatus(
+                  `Healed charter pack (${res.totalActions} action(s): Grade ${res.beforeGrade} ${res.beforeScore}% -> Grade ${res.afterGrade} ${res.afterScore}%).`,
+                );
+              }
+            }}
+          >
+            Heal Charter Pack ({charterReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
       <div class="cast-audit-meta" data-testid="charter-coverage-yield">
         Readiness: <strong>{charterCoverage.charterReadinessScore}% (Grade {charterCoverage.readinessGrade})</strong> ·
         Duty Coverage {charterCoverage.coveredDutyCount}/4 ({charterCoverage.dutyCoveragePct}%)
@@ -662,9 +685,9 @@
           · Return Symmetry {charterCoverage.returnCoveragePct}% · Avg Fare {charterCoverage.avgOpeningFareCr}–{charterCoverage.avgMaxFareCr} cr (+{charterCoverage.avgHeadroomPct}% headroom)
         {/if}
       </div>
-      {#if charterAudit.findings.length > 0}
+      {#if charterReadiness.findings.length > 0}
         <div class="cast-findings-list">
-          {#each charterAudit.findings as f, idx (`${f.code}-${f.entryId}-${idx}`)}
+          {#each charterReadiness.findings as f, idx (`${f.code}-${f.entryId}-${idx}`)}
             <div class="cast-finding-row" class:err={f.severity === "error"}>
               [{f.code}] {f.message}
             </div>

@@ -55,6 +55,7 @@ namespace TacSim.UI
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
         public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
+        public TacSimCharterContractAuditModel.StudioCharterPackReadinessReport LastCharterPackReadiness { get; private set; }
 
         public TacSimQuestNpcView(
             Transform parent,
@@ -100,6 +101,19 @@ namespace TacSim.UI
             if (total > 0)
                 _onCommitDoc?.Invoke(seeded, $"Seeded {crewDuties.Count} crew duty(ies) and {returnRoutes.Count} return charter(s).");
             return total;
+        }
+
+        public TacSimCharterContractAuditModel.StudioCharterPackFullHealResult TriggerHealCharterPackFull()
+        {
+            if (_doc == null || !_doc.IsObject) return null;
+            var res = TacSimCharterContractAuditModel.HealPackFull(_doc, _catalog != null ? _catalog.Ports : null);
+            if (res.Changed)
+            {
+                _onCommitDoc?.Invoke(
+                    res.Doc,
+                    $"Healed charter pack ({res.TotalActions} action(s): Grade {res.BeforeGrade} {res.BeforeScore}% -> Grade {res.AfterGrade} {res.AfterScore}%).");
+            }
+            return res;
         }
 
         public int TriggerRepairQuestIntegrity()
@@ -475,11 +489,12 @@ namespace TacSim.UI
                 tel.Append($"Selected: {active.Title} ({active.EntryId})  |  Giver: {active.Npc}  |  Steps: {active.Checkpoints.Count}/{TacSimContentStudioModel.MaxQuestCheckpoints}  |  Pacing {LastQuestPacingReport.PacingScore}% (~{LastQuestPacingReport.EstimatedMinutes:0.#} min)");
             }
             _telemetryText.text = tel.ToString();
-            LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
-            LastCharterCoverageYield = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterPackReadiness = TacSimCharterContractAuditModel.AnalyzePackReadiness(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterContractAudit = LastCharterPackReadiness.Audit;
+            LastCharterCoverageYield = LastCharterPackReadiness.Coverage;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Readiness {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
             }
 
             int count = Math.Min(dag.Nodes.Count, MaxGraphTiles);
@@ -571,11 +586,12 @@ namespace TacSim.UI
                 }
             }
             _telemetryText.text = tel.ToString();
-            LastCharterContractAudit = TacSimCharterContractAuditModel.Audit(_doc, _catalog != null ? _catalog.Ports : null);
-            LastCharterCoverageYield = TacSimCharterContractAuditModel.AnalyzeCoverageAndYield(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterPackReadiness = TacSimCharterContractAuditModel.AnalyzePackReadiness(_doc, _catalog != null ? _catalog.Ports : null);
+            LastCharterContractAudit = LastCharterPackReadiness.Audit;
+            LastCharterCoverageYield = LastCharterPackReadiness.Coverage;
             if (LastCharterContractAudit.CrewCount > 0 || LastCharterContractAudit.PassengerCount > 0)
             {
-                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Readiness {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
+                _telemetryText.text += $"\nCharter Contracts ({LastCharterContractAudit.ContractScore}% · Pack Readiness {LastCharterPackReadiness.ReadinessScore}% {LastCharterPackReadiness.Grade}, {LastCharterPackReadiness.AutoFixableCount} fixable · Coverage {LastCharterCoverageYield.CharterReadinessScore}% {LastCharterCoverageYield.ReadinessGrade}): {LastCharterContractAudit.CrewCount} crew ({LastCharterCoverageYield.CoveredDutyCount}/4 duties) | {LastCharterContractAudit.PassengerCount} passengers (return {LastCharterCoverageYield.ReturnCoveragePct}%, funding {LastCharterContractAudit.TotalPassengerFundingCr} cr)";
             }
 
             int count = Math.Min(npcs.Count, MaxGraphTiles);
