@@ -300,6 +300,7 @@
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
+    buildInterplanetaryCorridorMatrixPlanner,
     buildJobAndTradeStackPlan,
     buildLandingTwrAndThrottleOptimizer,
     buildLockerEconomicsAdvisor,
@@ -341,6 +342,7 @@
     buildTreasuryLiquidityAdvisor,
     buildWorkshopLaborScheduleAdvisor,
     buildTriangleTradeLoopPlan,
+    buildTwoStageRelayChainPlanner,
     buildVendorOreIntakeSaturationAdvisor,
     buildVoyagePreflightChecklist,
     buildWorkshopTariffAuditor,
@@ -2792,6 +2794,12 @@
   );
   const liveHouseMindProving = $derived(
     buildHouseMindProvingPlanner(app.tacsim.trade),
+  );
+  const liveInterplanetaryCorridors = $derived(
+    buildInterplanetaryCorridorMatrixPlanner(app.tacsim.trade),
+  );
+  const liveTwoStageRelayChain = $derived(
+    buildTwoStageRelayChainPlanner(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13276,6 +13284,57 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseMindProving.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Interplanetary Corridor Matrix &amp; Provisions Endurance</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveInterplanetaryCorridors.planCoreLegCommand)}>
+                      Plan Core Leg
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveInterplanetaryCorridors.checkShipCommand)}>
+                      Ship Stores
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="interplanetary corridor matrix and provisions endurance planner">
+                  <div class="order-card-head">
+                    <strong>Corridor Endurance</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveInterplanetaryCorridors.status === "stores_deep_ready" ? "ok" : liveInterplanetaryCorridors.status === "stores_core_ready" ? "warn" : "danger"}
+                    >
+                      {liveInterplanetaryCorridors.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveInterplanetaryCorridors.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Two-Stage Entanglement Relay Chain &amp; Exchange Coverage</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayStockCommand)}>
+                      Relay Stock
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="two-stage entanglement relay chain and exchange coverage planner">
+                  <div class="order-card-head">
+                    <strong>Relay Foundry Chain</strong>
+                    <span class="badge" data-tone={liveTwoStageRelayChain.atLunaFoundry ? "ok" : "warn"}>
+                      {liveTwoStageRelayChain.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTwoStageRelayChain.advisoryNote}</p>
                 </div>
               </section>
             {/if}

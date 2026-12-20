@@ -212,6 +212,8 @@ import {
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildHouseMindProvingPlanner,
+  buildInterplanetaryCorridorMatrixPlanner,
+  buildTwoStageRelayChainPlanner,
   buildPolityCustomsDutyAdvisor,
   buildSurfaceRaiderThreatAdvisor,
   buildWorkshopLaborScheduleAdvisor,
@@ -5694,5 +5696,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(proving.checkMindsCommand).toBe("+minds");
     expect(proving.checkCoreCommand).toBe("+core");
     expect(proving.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave QE: maps all 9 interplanetary corridors vs stores endurance and plans the 2-stage Luna relay manufacturing chain", () => {
+    // 1. Interplanetary Corridor Matrix & Provisions Endurance
+    const corridors = buildInterplanetaryCorridorMatrixPlanner({
+      venueId: "ceres",
+      stowage: { provisionsCrewDays: 30 },
+    });
+    expect(corridors.rows).toHaveLength(9);
+    expect(corridors.status).toBe("stores_core_ready");
+    expect(corridors.soloClearedCount).toBe(6); // clears everything except Vesta (37d) & 2 Titan legs (75d, 79d)
+    expect(corridors.vestaTransitDaysTenths).toBe(362); // 36.2d
+    expect(corridors.titanReturnSavingsDaysTenths).toBe(38); // 3.8d saved via Voltaire
+    const titanOut = corridors.rows.find((r) => r.routeId === "aitken_ligeia")!;
+    expect(titanOut.soloProvisionsNeededDays).toBe(79);
+    expect(titanOut.twoCrewExceedsDrayLocker).toBe(true); // 158 > 120d
+    expect(corridors.checkChartCommand).toBe("+chart");
+    expect(corridors.planCoreLegCommand).toBe("+ship/plan stickney");
+    expect(corridors.checkShipCommand).toBe("+ship");
+
+    // 2. Two-Stage Entanglement Relay Chain & Exchange Coverage
+    const relay = buildTwoStageRelayChainPlanner({ venueId: "luna" });
+    expect(relay.atLunaFoundry).toBe(true);
+    expect(relay.status).toBe("luna_foundry_ready");
+    expect(relay.stage1BlankBomMinor).toBe(170_000); // 2*40k + 90k = 1,700cr
+    expect(relay.stage2AdditionalBomMinor).toBe(180_000); // 2*90k = 1,800cr
+    expect(relay.totalChainBomMinor).toBe(350_000); // 3,500cr total
+    expect(relay.totalChainWorkUnits).toBe(168); // 7.0d
+    expect(relay.paybackDaysVsPriority).toBe(35); // 3,500 / 100
+    expect(relay.paybackDaysVsSovereign).toBe(7); // 3,500 / 500
+    expect(relay.nodes).toHaveLength(5);
+    expect(relay.titanHasPublicRelay).toBe(false);
+    expect(relay.checkRelayPairCommand).toBe("+relaypair");
+    expect(relay.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
   });
 });

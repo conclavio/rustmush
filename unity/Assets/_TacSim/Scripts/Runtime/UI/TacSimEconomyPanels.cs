@@ -1041,6 +1041,15 @@ namespace TacSim.UI
         private Button _mindProvingShipBtn;
         public GroundWeaponMountCraftPlan LatestGroundWeaponMountCraft { get; private set; }
         public ProvingGroundCertificationPlan LatestHouseMindProving { get; private set; }
+        // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner
+        private Button _corridorMatrixChartBtn;
+        private Button _corridorMatrixPlanBtn;
+        private Button _corridorMatrixShipBtn;
+        private Button _relayChainPairBtn;
+        private Button _relayChainStockBtn;
+        private Button _relayChainFleetBtn;
+        public InterplanetaryCorridorMatrixPlan LatestInterplanetaryCorridors { get; private set; }
+        public TwoStageRelayChainPlan LatestTwoStageRelayChain { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2479,6 +2488,12 @@ namespace TacSim.UI
                 "mind_proving_catalog" => _mindProvingCatalogBtn,
                 "mind_proving_core" => _mindProvingCoreBtn,
                 "mind_proving_ship" => _mindProvingShipBtn,
+                "corridor_matrix_chart" => _corridorMatrixChartBtn,
+                "corridor_matrix_plan" => _corridorMatrixPlanBtn,
+                "corridor_matrix_ship" => _corridorMatrixShipBtn,
+                "relay_chain_pair" => _relayChainPairBtn,
+                "relay_chain_stock" => _relayChainStockBtn,
+                "relay_chain_fleet" => _relayChainFleetBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4142,6 +4157,14 @@ namespace TacSim.UI
             _mindProvingCatalogBtn = null;
             _mindProvingCoreBtn = null;
             _mindProvingShipBtn = null;
+            LatestInterplanetaryCorridors = null;
+            LatestTwoStageRelayChain = null;
+            _corridorMatrixChartBtn = null;
+            _corridorMatrixPlanBtn = null;
+            _corridorMatrixShipBtn = null;
+            _relayChainPairBtn = null;
+            _relayChainStockBtn = null;
+            _relayChainFleetBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9332,6 +9355,14 @@ namespace TacSim.UI
             _mindProvingCatalogBtn = null;
             _mindProvingCoreBtn = null;
             _mindProvingShipBtn = null;
+            LatestInterplanetaryCorridors = null;
+            LatestTwoStageRelayChain = null;
+            _corridorMatrixChartBtn = null;
+            _corridorMatrixPlanBtn = null;
+            _corridorMatrixShipBtn = null;
+            _relayChainPairBtn = null;
+            _relayChainStockBtn = null;
+            _relayChainFleetBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12883,6 +12914,37 @@ namespace TacSim.UI
                 SetRect(_mindProvingCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mindProvingShipBtn = CreateButton(hmpc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmpShipCmd));
                 SetRect(_mindProvingShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner
+                LatestInterplanetaryCorridors = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(tradeForIndustry);
+                var icm = LatestInterplanetaryCorridors;
+                var icmc = CreateCardRow(_industryOrderCardsRoot, "InterplanetaryCorridorsCard", icm.Status == "stores_deep_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (icm.Status == "stores_core_ready" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
+                var icml = CreateText(icmc.transform, $"[CORRIDORS: {icm.StatusLabel}] {icm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(icml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string icmChartCmd = icm.CheckChartCommand;
+                string icmPlanCmd = icm.PlanCoreLegCommand;
+                string icmShipCmd = icm.CheckShipCommand;
+                _corridorMatrixChartBtn = CreateButton(icmc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icmChartCmd));
+                SetRect(_corridorMatrixChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _corridorMatrixPlanBtn = CreateButton(icmc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(icmPlanCmd));
+                SetRect(_corridorMatrixPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _corridorMatrixShipBtn = CreateButton(icmc.transform, "STORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(icmShipCmd));
+                SetRect(_corridorMatrixShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTwoStageRelayChain = TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(tradeForIndustry);
+                var rlc = LatestTwoStageRelayChain;
+                var rlcc = CreateCardRow(_industryOrderCardsRoot, "TwoStageRelayChainCard", rlc.AtLunaFoundry ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var rlcl = CreateText(rlcc.transform, $"[RELAY CHAIN: {rlc.StatusLabel}] {rlc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlcPairCmd = rlc.CheckRelayPairCommand;
+                string rlcStockCmd = rlc.CheckRelayStockCommand;
+                string rlcFleetCmd = rlc.CheckRelayFleetCommand;
+                _relayChainPairBtn = CreateButton(rlcc.transform, "PAIRS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlcPairCmd));
+                SetRect(_relayChainPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _relayChainStockBtn = CreateButton(rlcc.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcStockCmd));
+                SetRect(_relayChainStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _relayChainFleetBtn = CreateButton(rlcc.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcFleetCmd));
+                SetRect(_relayChainFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
