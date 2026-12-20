@@ -307,6 +307,7 @@
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
+    buildGroundFleetMobilityMatrix,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
@@ -322,6 +323,7 @@
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
+    buildOuterSystemBodiesAtlas,
     buildPicketAndProvingScenariosAdvisor,
     buildPortMillThroughputAtlas,
     buildPortOrgLiquidityAtlas,
@@ -2920,6 +2922,12 @@
   );
   const livePicketAndProvingScenarios = $derived(
     buildPicketAndProvingScenariosAdvisor(app.tacsim.trade),
+  );
+  const liveOuterSystemBodies = $derived(
+    buildOuterSystemBodiesAtlas(app.tacsim.trade),
+  );
+  const liveGroundFleetMobility = $derived(
+    buildGroundFleetMobilityMatrix(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14175,6 +14183,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePicketAndProvingScenarios.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Outer Solar System Bodies &amp; Frontier Belt Gravity Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOuterSystemBodies.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemBodies.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemBodies.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="outer solar system bodies and frontier belt gravity atlas">
+                  <div class="order-card-head">
+                    <strong>Outer System Gravity</strong>
+                    <span class="badge" data-tone={liveOuterSystemBodies.status === "outer_moons_landable" ? "ok" : "warn"}>
+                      {liveOuterSystemBodies.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOuterSystemBodies.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Vehicle Fleet Mobility, Locomotion &amp; Stowage Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundFleetMobility.checkTvCommand)}>
+                      Terrain Vehicles
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundFleetMobility.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundFleetMobility.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground vehicle fleet mobility locomotion and stowage matrix">
+                  <div class="order-card-head">
+                    <strong>Ground Fleet Mobility</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGroundFleetMobility.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundFleetMobility.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -31829,3 +31829,155 @@ export function buildPicketAndProvingScenariosAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas + Ground Fleet Mobility & Stowage Matrix ──
+
+export interface OuterSystemBodyRow {
+  readonly id: string;
+  readonly label: string;
+  readonly outerKind: "asteroid_cluster" | "moon" | "planet";
+  readonly parentBody: string;
+  readonly surfaceMg: number;
+  readonly radiusKm: number;
+  readonly orbitAu: number;
+  readonly periodDays: number;
+  readonly zone: string;
+  readonly oreFamilies: string;
+  readonly drayLandable: boolean;
+  readonly corvetteLandable: boolean;
+}
+
+export interface OuterSystemBodiesAtlasPlan {
+  readonly hullClass: string;
+  readonly totalBodyCount: number;
+  readonly clusterCount: number;
+  readonly outerMoonCount: number;
+  readonly iceGiantCount: number;
+  readonly drayLandableCount: number;
+  readonly corvetteLandableCount: number;
+  readonly currentHullLandableCount: number;
+  readonly bodies: readonly OuterSystemBodyRow[];
+  readonly status: "outer_moons_landable" | "clusters_only_ceiling";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkChartCommand: string;
+  readonly checkShipCommand: string;
+  readonly checkSurveyCommand: string;
+}
+
+export function buildOuterSystemBodiesAtlas(
+  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+): OuterSystemBodiesAtlasPlan {
+  const hullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+  const isCorvette = hullClass.includes("corvette") || hullClass.includes("raider");
+
+  const bodies: readonly OuterSystemBodyRow[] = [
+    { id: "ceres_halo", label: "Ceres Halo", outerKind: "asteroid_cluster", parentBody: "sun", surfaceMg: 1, radiusKm: 500, orbitAu: 2.866, periodDays: 1681.9, zone: "core", oreFamilies: "ice_ore, carbon_ore, metal_ore", drayLandable: true, corvetteLandable: true },
+    { id: "kirkwood_gap_3_1", label: "Kirkwood Gap 3:1", outerKind: "asteroid_cluster", parentBody: "sun", surfaceMg: 1, radiusKm: 800, orbitAu: 2.594, periodDays: 1443.8, zone: "frontier", oreFamilies: "metal_ore, strategic_ore", drayLandable: true, corvetteLandable: true },
+    { id: "pallas_inclined_belt", label: "Pallas Inclined Belt", outerKind: "asteroid_cluster", parentBody: "sun", surfaceMg: 1, radiusKm: 600, orbitAu: 2.476, periodDays: 1686.1, zone: "frontier", oreFamilies: "strategic_ore, metal_ore", drayLandable: true, corvetteLandable: true },
+    { id: "saturn_b_ring_edge", label: "Saturn B-Ring Edge", outerKind: "asteroid_cluster", parentBody: "saturn", surfaceMg: 1, radiusKm: 400, orbitAu: 0.0008, periodDays: 0.485, zone: "frontier", oreFamilies: "ice_ore, carbon_ore", drayLandable: true, corvetteLandable: true },
+    { id: "triton", label: "Triton (Neptune)", outerKind: "moon", parentBody: "neptune", surfaceMg: 78, radiusKm: 1353, orbitAu: 0.0024, periodDays: 5.877, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: true },
+    { id: "callisto", label: "Callisto (Jupiter)", outerKind: "moon", parentBody: "jupiter", surfaceMg: 124, radiusKm: 2410, orbitAu: 0.0125, periodDays: 16.698, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: true },
+    { id: "europa", label: "Europa (Jupiter)", outerKind: "moon", parentBody: "jupiter", surfaceMg: 131, radiusKm: 1561, orbitAu: 0.0045, periodDays: 3.554, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: true },
+    { id: "ganymede", label: "Ganymede (Jupiter)", outerKind: "moon", parentBody: "jupiter", surfaceMg: 143, radiusKm: 2631, orbitAu: 0.0072, periodDays: 7.155, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: true },
+    { id: "io", label: "Io (Jupiter)", outerKind: "moon", parentBody: "jupiter", surfaceMg: 180, radiusKm: 1822, orbitAu: 0.0028, periodDays: 1.771, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: true },
+    { id: "uranus", label: "Uranus", outerKind: "planet", parentBody: "sun", surfaceMg: 887, radiusKm: 25362, orbitAu: 20.025, periodDays: 30705.9, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: false },
+    { id: "neptune", label: "Neptune", outerKind: "planet", parentBody: "sun", surfaceMg: 1115, radiusKm: 24622, orbitAu: 29.912, periodDays: 60418.9, zone: "outer", oreFamilies: "none", drayLandable: false, corvetteLandable: false },
+  ];
+
+  const clusterCount = bodies.filter((b) => b.outerKind === "asteroid_cluster").length;
+  const outerMoonCount = bodies.filter((b) => b.outerKind === "moon").length;
+  const iceGiantCount = bodies.filter((b) => b.outerKind === "planet").length;
+  const drayLandableCount = bodies.filter((b) => b.drayLandable).length;
+  const corvetteLandableCount = bodies.filter((b) => b.corvetteLandable).length;
+  const currentHullLandableCount = isCorvette ? corvetteLandableCount : drayLandableCount;
+
+  return {
+    hullClass,
+    totalBodyCount: bodies.length,
+    clusterCount,
+    outerMoonCount,
+    iceGiantCount,
+    drayLandableCount,
+    corvetteLandableCount,
+    currentHullLandableCount,
+    bodies,
+    status: isCorvette ? "outer_moons_landable" : "clusters_only_ceiling",
+    statusLabel: isCorvette
+      ? "Corvette 500 mg · 9/11 Outer Bodies Landable (4 Clusters + 5 Moons)"
+      : "Hauler 50 mg Ceiling · 4/11 Landable (Micro-g Clusters Only)",
+    advisoryNote: isCorvette
+      ? "Corvette 500 mg landing thrust clears all 4 belt/ring clusters (1 mg) plus all 5 outer moons: Triton (78 mg), Callisto (124 mg), Europa (131 mg), Ganymede (143 mg), and Io (180 mg). Only Uranus (887 mg) and Neptune (1,115 mg) remain orbital-only."
+      : "Dray/Halcyon 50 mg ceiling lands on all 4 micro-g clusters (1 mg): Ceres Halo (core: ice/carbon/metal), Kirkwood Gap 3:1 (frontier: metal/strategic), Pallas Inclined Belt (frontier: strategic/metal), and Saturn B-Ring Edge (frontier: ice/carbon). Outer moons (78-180 mg) require Corvette 500 mg thrusters.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface GroundFleetMobilityRow {
+  readonly unitId: string;
+  readonly label: string;
+  readonly locomotion: "wheeled" | "tracked" | "legged";
+  readonly maxSpeedMs: number;
+  readonly turnRateDegS: number;
+  readonly dryMassT: number | null;
+  readonly stowageKg: number;
+  readonly stowageL: number;
+  readonly berths: number;
+  readonly roleNote: string;
+}
+
+export interface GroundFleetMobilityMatrixPlan {
+  readonly chassisCount: number;
+  readonly fastestUnitId: string;
+  readonly fastestSpeedMs: number;
+  readonly walkerCount: number;
+  readonly escortToProspectorSpeedRatio: number;
+  readonly prospectorHopperKg: number;
+  readonly prospectorHopperL: number;
+  readonly chassis: readonly GroundFleetMobilityRow[];
+  readonly status: "ground_fleet_matrix_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkTvCommand: string;
+  readonly checkGroundChartCommand: string;
+  readonly checkBayCommand: string;
+}
+
+export function buildGroundFleetMobilityMatrix(
+  _trade?: { venueId?: string | null; activeVenue?: string | null } | null,
+): GroundFleetMobilityMatrixPlan {
+  const chassis: readonly GroundFleetMobilityRow[] = [
+    { unitId: "scout_mk1", label: "Mk1 Scout Car", locomotion: "wheeled", maxSpeedMs: 30.0, turnRateDegS: 60, dryMassT: null, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "Fastest ground chassis (2x line tank speed; road-optimized wheeled)." },
+    { unitId: "drone_mk1", label: "Mk1 Ground Drone", locomotion: "tracked", maxSpeedMs: 20.0, turnRateDegS: 90, dryMassT: null, stowageKg: 0, stowageL: 0, berths: 0, roleNote: "High-agility unmanned scout/collector (90 deg/s pivot)." },
+    { unitId: "line_tank", label: "Line Tank", locomotion: "tracked", maxSpeedMs: 15.0, turnRateDegS: 30, dryMassT: null, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "Standard main battle tank (15 m/s tracked; 120 kg provisions locker)." },
+    { unitId: "tv_escort", label: "Escort Line Tank", locomotion: "tracked", maxSpeedMs: 15.0, turnRateDegS: 30, dryMassT: 8, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "8 t prospecting convoy guard (5x faster than Prospector/Tender rigs)." },
+    { unitId: "biped_mk1", label: "Mk1 Biped", locomotion: "legged", maxSpeedMs: 12.0, turnRateDegS: 45, dryMassT: null, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "Agile legged walker (clears steep cliff faces and 7 m Bluff)." },
+    { unitId: "biped_mk2", label: "Mk2 Biped", locomotion: "legged", maxSpeedMs: 10.0, turnRateDegS: 40, dryMassT: null, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "Heavy legged walker (trades 2 m/s for heavy weapons and armor)." },
+    { unitId: "heavy_mk1", label: "Mk1 Heavy Tank", locomotion: "tracked", maxSpeedMs: 10.0, turnRateDegS: 20, dryMassT: null, stowageKg: 120, stowageL: 300, berths: 1, roleNote: "Class III heavy armor (10 m/s tracked, 20 deg/s turn)." },
+    { unitId: "conduct_carrier", label: "Safe Conduct Carrier", locomotion: "tracked", maxSpeedMs: 8.0, turnRateDegS: 30, dryMassT: null, stowageKg: 2000, stowageL: 4000, berths: 0, roleNote: "Armored bulk convoy carrier (2,000 kg / 4,000 L checked bulk hold)." },
+    { unitId: "tv_prospector", label: "Prospector Rig", locomotion: "tracked", maxSpeedMs: 3.0, turnRateDegS: 20, dryMassT: 6, stowageKg: 12000, stowageL: 13200, berths: 1, roleNote: "6 t dry core driller with 12,000 kg / 13,200 L ore hopper." },
+    { unitId: "tv_tender", label: "Tender Rig", locomotion: "tracked", maxSpeedMs: 3.0, turnRateDegS: 20, dryMassT: 7, stowageKg: 2700, stowageL: 4800, berths: 1, roleNote: "7 t dry support rig with 2,700 kg / 4,800 L field stores bed." },
+    { unitId: "tv_wrecker", label: "Wrecker Rig", locomotion: "tracked", maxSpeedMs: 2.5, turnRateDegS: 15, dryMassT: 12, stowageKg: 1000, stowageL: 2000, berths: 1, roleNote: "12 t ballasted recovery rig with heavy tow coupling." },
+    { unitId: "tycho_crawler", label: "Tycho Recovery Crawler", locomotion: "tracked", maxSpeedMs: 2.0, turnRateDegS: 8, dryMassT: 130, stowageKg: 3000, stowageL: 6000, berths: 2, roleNote: "130 t twin-berth heavy recovery crawler (2.0 m/s, 8 deg/s)." },
+  ];
+
+  return {
+    chassisCount: chassis.length,
+    fastestUnitId: "scout_mk1",
+    fastestSpeedMs: 30.0,
+    walkerCount: chassis.filter((c) => c.locomotion === "legged").length,
+    escortToProspectorSpeedRatio: 5,
+    prospectorHopperKg: 12000,
+    prospectorHopperL: 13200,
+    chassis,
+    status: "ground_fleet_matrix_ready",
+    statusLabel: "12 Ground Chassis · Scout 30 m/s vs Rigs 3.0 m/s · 2 Legged Walkers",
+    advisoryNote:
+      "Ground mobility spans 15x from Scout Car (30 m/s wheeled, 60 deg/s) and Drone (20 m/s) down to Line Tank/Escort (15 m/s, 5x faster than 3.0 m/s Prospector/Tender rigs), Legged Walkers (12/10 m/s cliff-capable), Heavy Tank (10 m/s), Wrecker (2.5 m/s), and 130 t Tycho Crawler (2.0 m/s). Prospector carries 12 t / 13.2 m3 ore.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkBayCommand: "+bay ship",
+  };
+}

@@ -24937,6 +24937,83 @@ namespace TacSim.UI
             plan.Pickets.Add(new SpacePicketCastRow { Id = "drone", HullName = "Collector Drone", Commander = "Autonomous Collector", Organization = "Mine Drone Service", DoctrineId = "drone_mining", SpawnRangeKm = 0f, ClosingSpeedMs = 0f, Note = "Autonomous ore-collection craft running drone_mining doctrine." });
             return plan;
         }
+
+        // ── Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas + Ground Fleet Mobility & Stowage Matrix ──
+
+        public static OuterSystemBodiesAtlasPlan BuildOuterSystemBodiesAtlas(TacSimTradeAndShipState trade)
+        {
+            string hullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            bool isCorvette = hullClass.Contains("corvette") || hullClass.Contains("raider");
+
+            var plan = new OuterSystemBodiesAtlasPlan
+            {
+                HullClass = hullClass,
+                TotalBodyCount = 11,
+                ClusterCount = 4,
+                OuterMoonCount = 5,
+                IceGiantCount = 2,
+                DrayLandableCount = 4,
+                CorvetteLandableCount = 9,
+                CurrentHullLandableCount = isCorvette ? 9 : 4,
+                Status = isCorvette ? "outer_moons_landable" : "clusters_only_ceiling",
+                StatusLabel = isCorvette
+                    ? "Corvette 500 mg · 9/11 Outer Bodies Landable (4 Clusters + 5 Moons)"
+                    : "Hauler 50 mg Ceiling · 4/11 Landable (Micro-g Clusters Only)",
+                AdvisoryNote = isCorvette
+                    ? "Corvette 500 mg landing thrust clears all 4 belt/ring clusters (1 mg) plus all 5 outer moons: Triton (78 mg), Callisto (124 mg), Europa (131 mg), Ganymede (143 mg), and Io (180 mg). Only Uranus (887 mg) and Neptune (1,115 mg) remain orbital-only."
+                    : "Dray/Halcyon 50 mg ceiling lands on all 4 micro-g clusters (1 mg): Ceres Halo (core: ice/carbon/metal), Kirkwood Gap 3:1 (frontier: metal/strategic), Pallas Inclined Belt (frontier: strategic/metal), and Saturn B-Ring Edge (frontier: ice/carbon). Outer moons (78-180 mg) require Corvette 500 mg thrusters.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckSurveyCommand = "+survey"
+            };
+
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "ceres_halo", Label = "Ceres Halo", OuterKind = "asteroid_cluster", ParentBody = "sun", SurfaceMg = 1, RadiusKm = 500, OrbitAu = 2.866f, PeriodDays = 1681.9f, Zone = "core", OreFamilies = "ice_ore, carbon_ore, metal_ore", DrayLandable = true, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "kirkwood_gap_3_1", Label = "Kirkwood Gap 3:1", OuterKind = "asteroid_cluster", ParentBody = "sun", SurfaceMg = 1, RadiusKm = 800, OrbitAu = 2.594f, PeriodDays = 1443.8f, Zone = "frontier", OreFamilies = "metal_ore, strategic_ore", DrayLandable = true, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "pallas_inclined_belt", Label = "Pallas Inclined Belt", OuterKind = "asteroid_cluster", ParentBody = "sun", SurfaceMg = 1, RadiusKm = 600, OrbitAu = 2.476f, PeriodDays = 1686.1f, Zone = "frontier", OreFamilies = "strategic_ore, metal_ore", DrayLandable = true, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "saturn_b_ring_edge", Label = "Saturn B-Ring Edge", OuterKind = "asteroid_cluster", ParentBody = "saturn", SurfaceMg = 1, RadiusKm = 400, OrbitAu = 0.0008f, PeriodDays = 0.485f, Zone = "frontier", OreFamilies = "ice_ore, carbon_ore", DrayLandable = true, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "triton", Label = "Triton (Neptune)", OuterKind = "moon", ParentBody = "neptune", SurfaceMg = 78, RadiusKm = 1353, OrbitAu = 0.0024f, PeriodDays = 5.877f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "callisto", Label = "Callisto (Jupiter)", OuterKind = "moon", ParentBody = "jupiter", SurfaceMg = 124, RadiusKm = 2410, OrbitAu = 0.0125f, PeriodDays = 16.698f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "europa", Label = "Europa (Jupiter)", OuterKind = "moon", ParentBody = "jupiter", SurfaceMg = 131, RadiusKm = 1561, OrbitAu = 0.0045f, PeriodDays = 3.554f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "ganymede", Label = "Ganymede (Jupiter)", OuterKind = "moon", ParentBody = "jupiter", SurfaceMg = 143, RadiusKm = 2631, OrbitAu = 0.0072f, PeriodDays = 7.155f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "io", Label = "Io (Jupiter)", OuterKind = "moon", ParentBody = "jupiter", SurfaceMg = 180, RadiusKm = 1822, OrbitAu = 0.0028f, PeriodDays = 1.771f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = true });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "uranus", Label = "Uranus", OuterKind = "planet", ParentBody = "sun", SurfaceMg = 887, RadiusKm = 25362, OrbitAu = 20.025f, PeriodDays = 30705.9f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = false });
+            plan.Bodies.Add(new OuterSystemBodyRow { Id = "neptune", Label = "Neptune", OuterKind = "planet", ParentBody = "sun", SurfaceMg = 1115, RadiusKm = 24622, OrbitAu = 29.912f, PeriodDays = 60418.9f, Zone = "outer", OreFamilies = "none", DrayLandable = false, CorvetteLandable = false });
+            return plan;
+        }
+
+        public static GroundFleetMobilityMatrixPlan BuildGroundFleetMobilityMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new GroundFleetMobilityMatrixPlan
+            {
+                ChassisCount = 12,
+                FastestUnitId = "scout_mk1",
+                FastestSpeedMs = 30.0f,
+                WalkerCount = 2,
+                EscortToProspectorSpeedRatio = 5,
+                ProspectorHopperKg = 12000,
+                ProspectorHopperL = 13200,
+                Status = "ground_fleet_matrix_ready",
+                StatusLabel = "12 Ground Chassis · Scout 30 m/s vs Rigs 3.0 m/s · 2 Legged Walkers",
+                AdvisoryNote = "Ground mobility spans 15x from Scout Car (30 m/s wheeled, 60 deg/s) and Drone (20 m/s) down to Line Tank/Escort (15 m/s, 5x faster than 3.0 m/s Prospector/Tender rigs), Legged Walkers (12/10 m/s cliff-capable), Heavy Tank (10 m/s), Wrecker (2.5 m/s), and 130 t Tycho Crawler (2.0 m/s). Prospector carries 12 t / 13.2 m3 ore.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckBayCommand = "+bay ship"
+            };
+
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "scout_mk1", Label = "Mk1 Scout Car", Locomotion = "wheeled", MaxSpeedMs = 30.0f, TurnRateDegS = 60, DryMassT = 0, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "Fastest ground chassis (2x line tank speed; road-optimized wheeled)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "drone_mk1", Label = "Mk1 Ground Drone", Locomotion = "tracked", MaxSpeedMs = 20.0f, TurnRateDegS = 90, DryMassT = 0, StowageKg = 0, StowageL = 0, Berths = 0, RoleNote = "High-agility unmanned scout/collector (90 deg/s pivot)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "line_tank", Label = "Line Tank", Locomotion = "tracked", MaxSpeedMs = 15.0f, TurnRateDegS = 30, DryMassT = 0, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "Standard main battle tank (15 m/s tracked; 120 kg provisions locker)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tv_escort", Label = "Escort Line Tank", Locomotion = "tracked", MaxSpeedMs = 15.0f, TurnRateDegS = 30, DryMassT = 8, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "8 t prospecting convoy guard (5x faster than Prospector/Tender rigs)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "biped_mk1", Label = "Mk1 Biped", Locomotion = "legged", MaxSpeedMs = 12.0f, TurnRateDegS = 45, DryMassT = 0, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "Agile legged walker (clears steep cliff faces and 7 m Bluff)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "biped_mk2", Label = "Mk2 Biped", Locomotion = "legged", MaxSpeedMs = 10.0f, TurnRateDegS = 40, DryMassT = 0, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "Heavy legged walker (trades 2 m/s for heavy weapons and armor)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "heavy_mk1", Label = "Mk1 Heavy Tank", Locomotion = "tracked", MaxSpeedMs = 10.0f, TurnRateDegS = 20, DryMassT = 0, StowageKg = 120, StowageL = 300, Berths = 1, RoleNote = "Class III heavy armor (10 m/s tracked, 20 deg/s turn)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "conduct_carrier", Label = "Safe Conduct Carrier", Locomotion = "tracked", MaxSpeedMs = 8.0f, TurnRateDegS = 30, DryMassT = 0, StowageKg = 2000, StowageL = 4000, Berths = 0, RoleNote = "Armored bulk convoy carrier (2,000 kg / 4,000 L checked bulk hold)." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tv_prospector", Label = "Prospector Rig", Locomotion = "tracked", MaxSpeedMs = 3.0f, TurnRateDegS = 20, DryMassT = 6, StowageKg = 12000, StowageL = 13200, Berths = 1, RoleNote = "6 t dry core driller with 12,000 kg / 13,200 L ore hopper." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tv_tender", Label = "Tender Rig", Locomotion = "tracked", MaxSpeedMs = 3.0f, TurnRateDegS = 20, DryMassT = 7, StowageKg = 2700, StowageL = 4800, Berths = 1, RoleNote = "7 t dry support rig with 2,700 kg / 4,800 L field stores bed." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tv_wrecker", Label = "Wrecker Rig", Locomotion = "tracked", MaxSpeedMs = 2.5f, TurnRateDegS = 15, DryMassT = 12, StowageKg = 1000, StowageL = 2000, Berths = 1, RoleNote = "12 t ballasted recovery rig with heavy tow coupling." });
+            plan.Chassis.Add(new GroundFleetMobilityRow { UnitId = "tycho_crawler", Label = "Tycho Recovery Crawler", Locomotion = "tracked", MaxSpeedMs = 2.0f, TurnRateDegS = 8, DryMassT = 130, StowageKg = 3000, StowageL = 6000, Berths = 2, RoleNote = "130 t twin-berth heavy recovery crawler (2.0 m/s, 8 deg/s)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29733,5 +29810,72 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class OuterSystemBodyRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string OuterKind = string.Empty;
+        public string ParentBody = string.Empty;
+        public int SurfaceMg;
+        public int RadiusKm;
+        public float OrbitAu;
+        public float PeriodDays;
+        public string Zone = string.Empty;
+        public string OreFamilies = string.Empty;
+        public bool DrayLandable;
+        public bool CorvetteLandable;
+    }
+
+    public sealed class OuterSystemBodiesAtlasPlan
+    {
+        public string HullClass = "dray";
+        public int TotalBodyCount = 11;
+        public int ClusterCount = 4;
+        public int OuterMoonCount = 5;
+        public int IceGiantCount = 2;
+        public int DrayLandableCount = 4;
+        public int CorvetteLandableCount = 9;
+        public int CurrentHullLandableCount = 4;
+        public List<OuterSystemBodyRow> Bodies { get; } = new List<OuterSystemBodyRow>();
+        public string Status = "clusters_only_ceiling";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class GroundFleetMobilityRow
+    {
+        public string UnitId = string.Empty;
+        public string Label = string.Empty;
+        public string Locomotion = "tracked";
+        public float MaxSpeedMs;
+        public int TurnRateDegS;
+        public int DryMassT;
+        public int StowageKg;
+        public int StowageL;
+        public int Berths;
+        public string RoleNote = string.Empty;
+    }
+
+    public sealed class GroundFleetMobilityMatrixPlan
+    {
+        public int ChassisCount = 12;
+        public string FastestUnitId = "scout_mk1";
+        public float FastestSpeedMs = 30.0f;
+        public int WalkerCount = 2;
+        public int EscortToProspectorSpeedRatio = 5;
+        public int ProspectorHopperKg = 12000;
+        public int ProspectorHopperL = 13200;
+        public List<GroundFleetMobilityRow> Chassis { get; } = new List<GroundFleetMobilityRow>();
+        public string Status = "ground_fleet_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckBayCommand = "+bay ship";
     }
 }

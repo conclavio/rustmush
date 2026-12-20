@@ -1185,6 +1185,15 @@ namespace TacSim.UI
         private Button _picketCastMindsBtn;
         public StockAiDoctrineMatrixPlan LatestStockAiDoctrines { get; private set; }
         public PicketAndProvingScenariosPlan LatestPicketAndProvingScenarios { get; private set; }
+        // Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas + Ground Fleet Mobility & Stowage Matrix
+        private Button _outerBodiesChartBtn;
+        private Button _outerBodiesShipBtn;
+        private Button _outerBodiesSurveyBtn;
+        private Button _groundMobTvBtn;
+        private Button _groundMobChartBtn;
+        private Button _groundMobBayBtn;
+        public OuterSystemBodiesAtlasPlan LatestOuterSystemBodies { get; private set; }
+        public GroundFleetMobilityMatrixPlan LatestGroundFleetMobility { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2719,6 +2728,12 @@ namespace TacSim.UI
                 "picket_cast_chart" => _picketCastChartBtn,
                 "picket_cast_ship" => _picketCastShipBtn,
                 "picket_cast_minds" => _picketCastMindsBtn,
+                "outer_bodies_chart" => _outerBodiesChartBtn,
+                "outer_bodies_ship" => _outerBodiesShipBtn,
+                "outer_bodies_survey" => _outerBodiesSurveyBtn,
+                "ground_mob_tv" => _groundMobTvBtn,
+                "ground_mob_chart" => _groundMobChartBtn,
+                "ground_mob_bay" => _groundMobBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4510,6 +4525,14 @@ namespace TacSim.UI
             _picketCastChartBtn = null;
             _picketCastShipBtn = null;
             _picketCastMindsBtn = null;
+            LatestOuterSystemBodies = null;
+            LatestGroundFleetMobility = null;
+            _outerBodiesChartBtn = null;
+            _outerBodiesShipBtn = null;
+            _outerBodiesSurveyBtn = null;
+            _groundMobTvBtn = null;
+            _groundMobChartBtn = null;
+            _groundMobBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9828,6 +9851,14 @@ namespace TacSim.UI
             _picketCastChartBtn = null;
             _picketCastShipBtn = null;
             _picketCastMindsBtn = null;
+            LatestOuterSystemBodies = null;
+            LatestGroundFleetMobility = null;
+            _outerBodiesChartBtn = null;
+            _outerBodiesShipBtn = null;
+            _outerBodiesSurveyBtn = null;
+            _groundMobTvBtn = null;
+            _groundMobChartBtn = null;
+            _groundMobBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13875,6 +13906,37 @@ namespace TacSim.UI
                 SetRect(_picketCastShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _picketCastMindsBtn = CreateButton(pckcQt.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pckMindsCmdQt));
                 SetRect(_picketCastMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QU: Outer Solar System Bodies & Frontier Belt Gravity Atlas + Ground Fleet Mobility & Stowage Matrix
+                LatestOuterSystemBodies = TacSimEconomyParsers.BuildOuterSystemBodiesAtlas(tradeForIndustry);
+                var osbQu = LatestOuterSystemBodies;
+                var osbcQu = CreateCardRow(_industryOrderCardsRoot, "OuterSystemBodiesCard", osbQu.Status == "outer_moons_landable" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var osblQu = CreateText(osbcQu.transform, $"[OUTER SYSTEM: {osbQu.StatusLabel}] {osbQu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(osblQu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string osbChartCmdQu = osbQu.CheckChartCommand;
+                string osbShipCmdQu = osbQu.CheckShipCommand;
+                string osbSurveyCmdQu = osbQu.CheckSurveyCommand;
+                _outerBodiesChartBtn = CreateButton(osbcQu.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(osbChartCmdQu));
+                SetRect(_outerBodiesChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _outerBodiesShipBtn = CreateButton(osbcQu.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osbShipCmdQu));
+                SetRect(_outerBodiesShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _outerBodiesSurveyBtn = CreateButton(osbcQu.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osbSurveyCmdQu));
+                SetRect(_outerBodiesSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGroundFleetMobility = TacSimEconomyParsers.BuildGroundFleetMobilityMatrix(tradeForIndustry);
+                var gfmQu = LatestGroundFleetMobility;
+                var gfmcQu = CreateCardRow(_industryOrderCardsRoot, "GroundFleetMobilityCard", new Color(0.12f, 0.24f, 0.28f, 0.96f), 40f);
+                var gfmlQu = CreateText(gfmcQu.transform, $"[GROUND FLEET: {gfmQu.StatusLabel}] {gfmQu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gfmlQu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gfmTvCmdQu = gfmQu.CheckTvCommand;
+                string gfmChartCmdQu = gfmQu.CheckGroundChartCommand;
+                string gfmBayCmdQu = gfmQu.CheckBayCommand;
+                _groundMobTvBtn = CreateButton(gfmcQu.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gfmTvCmdQu));
+                SetRect(_groundMobTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _groundMobChartBtn = CreateButton(gfmcQu.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gfmChartCmdQu));
+                SetRect(_groundMobChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _groundMobBayBtn = CreateButton(gfmcQu.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gfmBayCmdQu));
+                SetRect(_groundMobBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
