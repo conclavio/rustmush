@@ -25466,6 +25466,69 @@ namespace TacSim.UI
             plan.Rules.Add(new BerthLockerDutyRuleRow { Id = "isidis_import_duty", Label = "Import Duty at Sale Only", RateText = "0% Freeport · 5% (50 permille) Republic", Summary = "Landed and stored cargo pays 0 duty until sold. Under Republic de facto control at Isidis, 5% of catalog reference value applies on 6 Belt exports (4 ores, volatiles, propellant)." });
             return plan;
         }
+
+        // ── Wave RC: 6-DOF Docking Approach Envelope & Hard-Bounce Guard + Facility Upkeep & Mothball Rules ──
+
+        public static SixDofDockingEnvelopePlan BuildSixDofDockingEnvelopeAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SixDofDockingEnvelopePlan
+            {
+                DockingFps = 60,
+                MaxTapeFrames = 3600,
+                SessionTimeoutWallSecs = 60,
+                MaxInitRangeM = 500,
+                MaxInitRelSpeedMmps = 15000,
+                MaxRangeZMm = 500,
+                MaxLateralMm = 250,
+                MaxLateralVelMmps = 300,
+                MaxAttitudeMdeg = 2000,
+                MaxRollMdeg = 3000,
+                MaxAngRateMdegS = 500,
+                MinClosureMmps = 100,
+                MaxClosureMmps = 800,
+                CollarScrapeFrontArmorDamage = 15,
+                TowLineDryMassMultiple = 2,
+                Status = "docking_envelope_ready",
+                StatusLabel = "Init <=500 m / 15 m/s · Lock 100-800 mm/s · Hard Bounce 15 Front Armor",
+                AdvisoryNote = "6-DOF docking runs at 60 Hz for up to 60 s (3,600 frames) once inside <=500 m and <=15.0 m/s. Clamp lock checks 5 gates: Z <=500 mm, XY <=250 mm, lateral vel <=300 mm/s, pitch/yaw <=2,000 mdeg, roll <=3,000 mdeg, angular rate <=500 mdeg/s, and closure 100-800 mm/s. Contact above 800 mm/s or misaligned scrapes 15 Front-facet armor; space tow-lines cap at 2x canonical dry mass.",
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Gates.Add(new DockingEnvelopeGateRow { Id = "init_gate", Label = "Approach Init Window", LimitText = "<=500 m & <=15.0 m/s", Detail = "Manual 60 Hz docking session opens only inside 500 m range and 15,000 mm/s (15.0 m/s) relative speed; hard 60 s (3,600-frame) wall timeout." });
+            plan.Gates.Add(new DockingEnvelopeGateRow { Id = "lateral_range", Label = "Clamp Range & Lateral Alignment", LimitText = "Z <=500 mm · XY <=250 mm · Vxy <=300 mm/s", Detail = "Collar engages inside 500 mm forward range with lateral offset <=250 mm and residual lateral drift <=300 mm/s." });
+            plan.Gates.Add(new DockingEnvelopeGateRow { Id = "attitude_roll", Label = "Attitude, Roll & Angular Rate", LimitText = "Pitch/Yaw <=2 deg · Roll <=3 deg · <=0.5 deg/s", Detail = "Pitch and yaw errors must stay within 2,000 mdeg, roll within 3,000 mdeg, and all angular rates <=500 mdeg/s at lock." });
+            plan.Gates.Add(new DockingEnvelopeGateRow { Id = "closure_bounce", Label = "Closure Speed & Hard-Bounce Damage", LimitText = "100-800 mm/s · >800 mm/s = 15 Front Armor", Detail = "Safe clamp closure spans 100 to 800 mm/s; exceeding 800 mm/s or scraping unaligned at Z = 0 inflicts 15 Front-facet armor damage." });
+            plan.Gates.Add(new DockingEnvelopeGateRow { Id = "salvage_tow_cap", Label = "Space Salvage Tow-Line Limit", LimitText = "<=2x canonical dry mass", Detail = "Space tow-line attachment enforces the 2x canonical dry-mass cap; RCS burns debit live propellant during approach." });
+            return plan;
+        }
+
+        public static FacilityUpkeepAndMothballPlan BuildFacilityUpkeepAndMothballAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FacilityUpkeepAndMothballPlan
+            {
+                PayrollPerHeadCr = 150,
+                IdleSlotPermille = 100,
+                ReopenStandingReserveDays = 7,
+                MaxCatchUpDays = 7,
+                TallyCheckpointIcSecs = 3600,
+                ArrearsAskThrottlePctPerIcWeek = 10,
+                CustomerEscrowRunsWhileMothballed = true,
+                MothballPausesStandingShare = true,
+                UpkeepPaidToSink = true,
+                Status = "upkeep_mothball_ready",
+                StatusLabel = "Idle 10% · Payroll 150 cr/head · Reopen 7 d Reserve · Arrears +10%/wk",
+                AdvisoryNote = "Port facilities pay daily upkeep (including 150 cr/head payroll) into the upkeep sink: idle slot-hours cost 10% (100 permille) of worked slot-hours and tallies checkpoint every 3,600 IC s. Unpaid debt mothballs the facility—pausing standing share and owner orders while customer-escrowed jobs still run to repay debt—throttles owner asks +10%/IC-wk with no new bids, and reopens once debt is 0 with 7 IC days standing reserve (max 7 d catch-up).",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new UpkeepMothballRuleRow { Id = "worked_vs_idle", Label = "Worked vs Idle Slot-Hour Cost", ValueText = "100% worked · 10% (100 permille) idle", Detail = "Authored daily cost (including 150 cr/head payroll) routes to the upkeep sink: active orders pay full slot-hour share while idle slots cost 10%." });
+            plan.Rules.Add(new UpkeepMothballRuleRow { Id = "mothball_insolvency", Label = "Insolvency Mothball & Customer Escrow", ValueText = "0 standing share · customer orders still run", Detail = "Unpaid daily upkeep posts as debt and mothballs the facility: standing share pauses and owner orders halt, while customer-escrowed work continues and fee margins repay debt first." });
+            plan.Rules.Add(new UpkeepMothballRuleRow { Id = "arrears_throttle", Label = "Arrears Pricing Throttle", ValueText = "+10% asks/IC-wk · no new bids", Detail = "An organization in upkeep arrears raises standing asks by 10% per IC week and posts no new bids until arrears clear." });
+            plan.Rules.Add(new UpkeepMothballRuleRow { Id = "reopen_catchup", Label = "Reopen Reserve & Restart Tally", ValueText = "Debt 0 + 7 d reserve · max 7 d catch-up · 1 hr checkpoint", Detail = "Reopening requires zero debt plus 7 IC days of standing share in account; catch-up caps at 7 IC days and slot tallies checkpoint every 3,600 IC seconds." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30769,5 +30832,67 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
         public string CheckVendorsCommand = "+market/vendors";
+    }
+
+    public sealed class DockingEnvelopeGateRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string LimitText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SixDofDockingEnvelopePlan
+    {
+        public int DockingFps = 60;
+        public int MaxTapeFrames = 3600;
+        public int SessionTimeoutWallSecs = 60;
+        public int MaxInitRangeM = 500;
+        public int MaxInitRelSpeedMmps = 15000;
+        public int MaxRangeZMm = 500;
+        public int MaxLateralMm = 250;
+        public int MaxLateralVelMmps = 300;
+        public int MaxAttitudeMdeg = 2000;
+        public int MaxRollMdeg = 3000;
+        public int MaxAngRateMdegS = 500;
+        public int MinClosureMmps = 100;
+        public int MaxClosureMmps = 800;
+        public int CollarScrapeFrontArmorDamage = 15;
+        public int TowLineDryMassMultiple = 2;
+        public List<DockingEnvelopeGateRow> Gates { get; } = new List<DockingEnvelopeGateRow>();
+        public string Status = "docking_envelope_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class UpkeepMothballRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FacilityUpkeepAndMothballPlan
+    {
+        public int PayrollPerHeadCr = 150;
+        public int IdleSlotPermille = 100;
+        public int ReopenStandingReserveDays = 7;
+        public int MaxCatchUpDays = 7;
+        public int TallyCheckpointIcSecs = 3600;
+        public int ArrearsAskThrottlePctPerIcWeek = 10;
+        public bool CustomerEscrowRunsWhileMothballed = true;
+        public bool MothballPausesStandingShare = true;
+        public bool UpkeepPaidToSink = true;
+        public List<UpkeepMothballRuleRow> Rules { get; } = new List<UpkeepMothballRuleRow>();
+        public string Status = "upkeep_mothball_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckCoopCommand = "+coop";
     }
 }
