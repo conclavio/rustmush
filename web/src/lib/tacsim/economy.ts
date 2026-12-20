@@ -16951,3 +16951,351 @@ export function buildJobAndTradeStackPlan(
     refreshJobsCommand: "+market/jobs",
   };
 }
+
+// ── Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor ──
+
+export interface RankedFacilitySlotRow {
+  id: string;
+  maxSlots: number;
+  availableSlots: number;
+  utilizationPct: number;
+  marginPermille: number | null;
+  customersText: string | null;
+  owner: string | null;
+  capabilities: string[];
+  hasOpenSlot: boolean;
+  showCommand: string;
+}
+
+export interface FacilityWorkOrderRouterPlan {
+  facilityCount: number;
+  totalSlots: number;
+  availableSlots: number;
+  saturationPct: number;
+  bestFacilityId: string | null;
+  bestFacilityMarginPermille: number | null;
+  activeWorkOrderCount: number;
+  draftWorkOrderCount: number;
+  interruptedWorkOrderCount: number;
+  readyWorkOrderCount: number;
+  priorityActionLabel: string | null;
+  priorityActionCommand: string | null;
+  priorityRequiresConfirm: boolean;
+  rankedFacilities: RankedFacilitySlotRow[];
+  refreshFacilitiesCommand: string;
+  refreshWorkOrdersCommand: string;
+}
+
+export function buildFacilityWorkOrderRouter(
+  desk: ParsedFacilityWorkOrderDesk | null | undefined,
+): FacilityWorkOrderRouterPlan {
+  const facilities = desk?.facilities ?? [];
+  const workOrders = desk?.workOrders ?? [];
+
+  let totalSlots = 0;
+  let availableSlots = 0;
+  const ranked: RankedFacilitySlotRow[] = [];
+
+  for (const f of facilities) {
+    const maxS = Math.max(0, Math.trunc(f.maxSlots || 0));
+    const availS = Math.max(0, Math.min(maxS, Math.trunc(f.availableSlots || 0)));
+    totalSlots += maxS;
+    availableSlots += availS;
+    const usedS = Math.max(0, maxS - availS);
+    ranked.push({
+      id: f.id,
+      maxSlots: maxS,
+      availableSlots: availS,
+      utilizationPct: maxS > 0 ? Math.min(100, Math.round((usedS * 100) / maxS)) : 0,
+      marginPermille: f.marginPermille,
+      customersText: f.customersText,
+      owner: f.owner,
+      capabilities: [...(f.capabilities ?? [])],
+      hasOpenSlot: availS > 0,
+      showCommand: f.showCommand,
+    });
+  }
+
+  // Open slots first, then lowest margin fee permille, then most available slots.
+  ranked.sort((a, b) => {
+    if (a.hasOpenSlot !== b.hasOpenSlot) return a.hasOpenSlot ? -1 : 1;
+    const aM = a.marginPermille ?? Number.MAX_SAFE_INTEGER;
+    const bM = b.marginPermille ?? Number.MAX_SAFE_INTEGER;
+    if (aM !== bM) return aM - bM;
+    return b.availableSlots - a.availableSlots;
+  });
+
+  let activeWorkOrderCount = 0;
+  let draftWorkOrderCount = 0;
+  let interruptedWorkOrderCount = 0;
+  let readyWorkOrderCount = 0;
+  let readyWo: ParsedWorkOrderRow | null = null;
+  let draftWo: ParsedWorkOrderRow | null = null;
+
+  for (const wo of workOrders) {
+    if (wo.isTerminal) continue;
+    activeWorkOrderCount += 1;
+    if (wo.isReadyOrCompleted) {
+      readyWorkOrderCount += 1;
+      if (!readyWo) readyWo = wo;
+    }
+    if (wo.isDraft) {
+      draftWorkOrderCount += 1;
+      if (!draftWo) draftWo = wo;
+    }
+    if (wo.isInterrupted) interruptedWorkOrderCount += 1;
+  }
+
+  let priorityActionLabel: string | null = null;
+  let priorityActionCommand: string | null = null;
+  let priorityRequiresConfirm = false;
+
+  if (readyWo?.deliverCommand) {
+    priorityActionLabel = `Deliver ${readyWo.id}`;
+    priorityActionCommand = readyWo.deliverCommand;
+    priorityRequiresConfirm = false;
+  } else if (draftWo?.submitCommand && draftWo.quoteSummary) {
+    priorityActionLabel = `Submit ${draftWo.id}`;
+    priorityActionCommand = draftWo.submitCommand;
+    priorityRequiresConfirm = true;
+  } else if (draftWo?.quoteCommand) {
+    priorityActionLabel = `Quote ${draftWo.id}`;
+    priorityActionCommand = draftWo.quoteCommand;
+    priorityRequiresConfirm = false;
+  }
+
+  const bestOpen = ranked.find((r) => r.hasOpenSlot) ?? ranked[0] ?? null;
+  const usedTotal = Math.max(0, totalSlots - availableSlots);
+  return {
+    facilityCount: ranked.length,
+    totalSlots,
+    availableSlots,
+    saturationPct: totalSlots > 0 ? Math.min(100, Math.round((usedTotal * 100) / totalSlots)) : 0,
+    bestFacilityId: bestOpen?.id ?? null,
+    bestFacilityMarginPermille: bestOpen?.marginPermille ?? null,
+    activeWorkOrderCount,
+    draftWorkOrderCount,
+    interruptedWorkOrderCount,
+    readyWorkOrderCount,
+    priorityActionLabel,
+    priorityActionCommand,
+    priorityRequiresConfirm,
+    rankedFacilities: ranked,
+    refreshFacilitiesCommand: "@facility/list",
+    refreshWorkOrdersCommand: "@wo/list",
+  };
+}
+
+export type RestoredHullDealVerdict = "bargain" | "fair" | "premium" | "unmatched";
+
+export interface RestoredHullDealRow {
+  hullId: string;
+  hullRef: string;
+  hullName: string;
+  house: string;
+  port: string;
+  priceText: string;
+  priceMinor: number;
+  matchedYardRecipeId: string | null;
+  matchedYardWorkUnits: number;
+  estNewBuildMaterialMinor: number | null;
+  savingsVsNewBuildMinor: number | null;
+  affordableNow: boolean;
+  dealVerdict: RestoredHullDealVerdict;
+  dealLabel: string;
+  previewCommand: string;
+  buyCommand: string;
+}
+
+export interface SalvageClaimActionRow {
+  hullId: string;
+  hullRef: string;
+  hullName: string;
+  site: string;
+  isFiled: boolean;
+  contestCount: number;
+  urgencyLabel: string;
+  inspectCommand: string;
+  claimCommand: string | null;
+  blackBoxCommand: string;
+}
+
+export interface SalvagePortfolioAdvisorPlan {
+  claimCount: number;
+  contestedClaimCount: number;
+  unfiledClaimCount: number;
+  uncontestedFiledCount: number;
+  forSaleCount: number;
+  affordableDealCount: number;
+  bestDealHullRef: string | null;
+  claims: SalvageClaimActionRow[];
+  forSaleDeals: RestoredHullDealRow[];
+  refreshClaimsCommand: string;
+  refreshForSaleCommand: string;
+}
+
+const HULL_NAME_TO_YARD_RECIPE: ReadonlyArray<{ keywords: readonly string[]; recipeId: string }> = [
+  { keywords: ["dray-p", "dray_p", "prospector dray"], recipeId: "dray_p" },
+  { keywords: ["dray"], recipeId: "dray" },
+  { keywords: ["prospector"], recipeId: "tv_prospector" },
+  { keywords: ["escort"], recipeId: "tv_escort" },
+  { keywords: ["tender"], recipeId: "tv_tender" },
+  { keywords: ["wrecker"], recipeId: "tv_wrecker" },
+  { keywords: ["scout"], recipeId: "scout_mk1" },
+  { keywords: ["laser"], recipeId: "line_tank_laser" },
+  { keywords: ["thermal"], recipeId: "line_tank_thermal" },
+  { keywords: ["eccm"], recipeId: "line_tank_eccm" },
+  { keywords: ["ecm"], recipeId: "line_tank_ecm" },
+  { keywords: ["line tank", "line_tank"], recipeId: "line_tank" },
+  { keywords: ["heavy"], recipeId: "heavy_mk1" },
+  { keywords: ["biped mk2", "biped_mk2", "mk2 biped"], recipeId: "biped_mk2" },
+  { keywords: ["biped"], recipeId: "biped_mk1" },
+  { keywords: ["crawler"], recipeId: "tycho_crawler" },
+  { keywords: ["lifter"], recipeId: "tycho_lifter" },
+];
+
+function matchYardRecipeForHullName(hullName: string | null | undefined): IndustryRecipeOption | null {
+  const s = (hullName ?? "").trim().toLowerCase();
+  if (!s) return null;
+  for (const row of HULL_NAME_TO_YARD_RECIPE) {
+    if (row.keywords.some((kw) => s.includes(kw))) {
+      return YARD_RECIPES.find((y) => y.id === row.recipeId) ?? null;
+    }
+  }
+  return null;
+}
+
+export function buildSalvagePortfolioAdvisor(
+  salvageDesk: ParsedSalvageDesk | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SalvagePortfolioAdvisorPlan {
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const rawClaims = salvageDesk?.claims ?? [];
+  const rawSales = salvageDesk?.forSaleHulls ?? [];
+
+  let contestedClaimCount = 0;
+  let unfiledClaimCount = 0;
+  let uncontestedFiledCount = 0;
+  const claims: SalvageClaimActionRow[] = [];
+
+  for (const cl of rawClaims) {
+    const filed = cl.claimStage === "filed";
+    if (!filed) unfiledClaimCount += 1;
+    else if (cl.contestCount > 0) contestedClaimCount += 1;
+    else uncontestedFiledCount += 1;
+
+    const urgencyLabel = !filed
+      ? "Unfiled Wreck"
+      : cl.contestCount > 0
+        ? `Contested (${cl.contestCount})`
+        : "Uncontested Filed";
+
+    claims.push({
+      hullId: cl.hullId,
+      hullRef: cl.hullRef,
+      hullName: cl.hullName,
+      site: cl.site,
+      isFiled: filed,
+      contestCount: cl.contestCount,
+      urgencyLabel,
+      inspectCommand: `+salvage/inspect ${cl.hullRef}`,
+      claimCommand: !filed ? `+salvage/claim ${cl.hullRef}` : null,
+      blackBoxCommand: `+hull/box ${cl.hullRef}`,
+    });
+  }
+
+  claims.sort((a, b) => {
+    if (a.isFiled !== b.isFiled) return a.isFiled ? 1 : -1; // unfiled first so salvor files immediately
+    return b.contestCount - a.contestCount;
+  });
+
+  const alloyRefMinor = lowestLocalAskForGood(trade, "structural_alloys") ?? 40_000;
+  const partsRefMinor = lowestLocalAskForGood(trade, "industrial_parts") ?? 40_000;
+
+  let affordableDealCount = 0;
+  const forSaleDeals: RestoredHullDealRow[] = [];
+
+  for (const h of rawSales) {
+    const priceMinor = parseBayQuoteCreditsMinor(h.priceText);
+    const affordableNow = priceMinor > 0 && creditsMinor >= priceMinor;
+    if (affordableNow) affordableDealCount += 1;
+
+    const matchedYard = matchYardRecipeForHullName(h.hullName);
+    let estNewBuildMaterialMinor: number | null = null;
+    if (matchedYard) {
+      const inputs = parseRecipeInputsSummary(matchedYard.inputsSummary);
+      let matCost = 0;
+      for (const ing of inputs) {
+        const unit =
+          ing.goodId === "structural_alloys"
+            ? alloyRefMinor
+            : ing.goodId === "industrial_parts"
+              ? partsRefMinor
+              : lowestLocalAskForGood(trade, ing.goodId) ?? 40_000;
+        matCost += unit * ing.qtyPerBatch;
+      }
+      estNewBuildMaterialMinor = matCost;
+    }
+
+    const savingsVsNewBuildMinor =
+      estNewBuildMaterialMinor !== null && priceMinor > 0
+        ? estNewBuildMaterialMinor - priceMinor
+        : null;
+
+    let dealVerdict: RestoredHullDealVerdict = "unmatched";
+    let dealLabel = "Market Listing";
+    if (savingsVsNewBuildMinor !== null && estNewBuildMaterialMinor && estNewBuildMaterialMinor > 0) {
+      const ratioPct = Math.round((priceMinor * 100) / estNewBuildMaterialMinor);
+      if (ratioPct <= 90) {
+        dealVerdict = "bargain";
+        dealLabel = "Bargain Hull";
+      } else if (ratioPct <= 115) {
+        dealVerdict = "fair";
+        dealLabel = "Fair Value";
+      } else {
+        dealVerdict = "premium";
+        dealLabel = "Premium Price";
+      }
+    }
+
+    forSaleDeals.push({
+      hullId: h.hullId,
+      hullRef: h.hullRef,
+      hullName: h.hullName,
+      house: h.house,
+      port: h.port,
+      priceText: h.priceText,
+      priceMinor,
+      matchedYardRecipeId: matchedYard?.id ?? null,
+      matchedYardWorkUnits: matchedYard?.workUnits ?? 0,
+      estNewBuildMaterialMinor,
+      savingsVsNewBuildMinor,
+      affordableNow,
+      dealVerdict,
+      dealLabel,
+      previewCommand: h.previewCommand,
+      buyCommand: h.buyCommand,
+    });
+  }
+
+  forSaleDeals.sort((a, b) => {
+    const aSav = a.savingsVsNewBuildMinor ?? Number.NEGATIVE_INFINITY;
+    const bSav = b.savingsVsNewBuildMinor ?? Number.NEGATIVE_INFINITY;
+    if (aSav !== bSav) return bSav - aSav;
+    return a.priceMinor - b.priceMinor;
+  });
+
+  return {
+    claimCount: claims.length,
+    contestedClaimCount,
+    unfiledClaimCount,
+    uncontestedFiledCount,
+    forSaleCount: forSaleDeals.length,
+    affordableDealCount,
+    bestDealHullRef: forSaleDeals[0]?.hullRef ?? null,
+    claims,
+    forSaleDeals,
+    refreshClaimsCommand: "+salvage",
+    refreshForSaleCommand: "+salvage/forsale",
+  };
+}

@@ -742,6 +742,19 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _stackedJobActionBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public OptimalCargoMixPlan LatestOptimalCargoMix { get; private set; }
         public JobAndTradeStackPlan LatestJobAndTradeStack { get; private set; }
+        // Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor
+        private Button _facRouterRefreshFacBtn;
+        private Button _facRouterRefreshWoBtn;
+        private Button _facRouterPriorityBtn;
+        private readonly Dictionary<string, Button> _facRouterShowBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _salvageRefreshClaimsBtn;
+        private Button _salvageRefreshForSaleBtn;
+        private readonly Dictionary<string, Button> _salvageClaimFileBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _salvageClaimBoxBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _salvageHullPreviewBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _salvageHullBuyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public FacilityWorkOrderRouterPlan LatestFacilityWorkOrderRouter { get; private set; }
+        public SalvagePortfolioAdvisorPlan LatestSalvagePortfolioAdvisor { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1975,6 +1988,16 @@ namespace TacSim.UI
                 "cargo_mix_refresh_jobs" => _cargoMixRefreshJobsBtn,
                 "cargo_mix_quote" => _cargoMixQuoteBtns.TryGetValue(k, out var cmq) ? cmq : null,
                 "stacked_job_take" => _stackedJobActionBtns.TryGetValue(k, out var sjt) ? sjt : null,
+                "fac_list" => _facRouterRefreshFacBtn,
+                "wo_list" => _facRouterRefreshWoBtn,
+                "fac_priority" => _facRouterPriorityBtn,
+                "fac_show" => _facRouterShowBtns.TryGetValue(k, out var fsh) ? fsh : null,
+                "salvage_claims_refresh" => _salvageRefreshClaimsBtn,
+                "salvage_forsale_refresh" => _salvageRefreshForSaleBtn,
+                "salvage_claim_file" => _salvageClaimFileBtns.TryGetValue(k, out var scf) ? scf : null,
+                "salvage_claim_box" => _salvageClaimBoxBtns.TryGetValue(k, out var scb) ? scb : null,
+                "salvage_hull_preview" => _salvageHullPreviewBtns.TryGetValue(k, out var shp) ? shp : null,
+                "salvage_hull_buy" => _salvageHullBuyBtns.TryGetValue(k, out var shb) ? shb : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3370,6 +3393,18 @@ namespace TacSim.UI
             _cargoMixRefreshJobsBtn = null;
             _cargoMixQuoteBtns.Clear();
             _stackedJobActionBtns.Clear();
+            LatestFacilityWorkOrderRouter = null;
+            LatestSalvagePortfolioAdvisor = null;
+            _facRouterRefreshFacBtn = null;
+            _facRouterRefreshWoBtn = null;
+            _facRouterPriorityBtn = null;
+            _facRouterShowBtns.Clear();
+            _salvageRefreshClaimsBtn = null;
+            _salvageRefreshForSaleBtn = null;
+            _salvageClaimFileBtns.Clear();
+            _salvageClaimBoxBtns.Clear();
+            _salvageHullPreviewBtns.Clear();
+            _salvageHullBuyBtns.Clear();
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8350,6 +8385,16 @@ namespace TacSim.UI
             _cargoMixRefreshJobsBtn = null;
             _cargoMixQuoteBtns.Clear();
             _stackedJobActionBtns.Clear();
+            _facRouterRefreshFacBtn = null;
+            _facRouterRefreshWoBtn = null;
+            _facRouterPriorityBtn = null;
+            _facRouterShowBtns.Clear();
+            _salvageRefreshClaimsBtn = null;
+            _salvageRefreshForSaleBtn = null;
+            _salvageClaimFileBtns.Clear();
+            _salvageClaimBoxBtns.Clear();
+            _salvageHullPreviewBtns.Clear();
+            _salvageHullBuyBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10455,6 +10500,106 @@ namespace TacSim.UI
                         SetRect(jBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 3f), new Vector2(-6f, -3f));
                         _stackedJobActionBtns[sKey] = jBtn;
                     }
+                }
+
+                // Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor
+                LatestFacilityWorkOrderRouter = TacSimEconomyParsers.BuildFacilityWorkOrderRouter(facWo);
+                var fwr = LatestFacilityWorkOrderRouter;
+                string fwrBestTxt = !string.IsNullOrEmpty(fwr.BestFacilityId)
+                    ? $" · Best #{fwr.BestFacilityId} ({(fwr.BestFacilityMarginPermille.HasValue ? $"{fwr.BestFacilityMarginPermille.Value}‰" : "margin?")})"
+                    : string.Empty;
+                var fwrc = CreateCardRow(_industryOrderCardsRoot, "FacilityRouterHeadCard", fwr.ReadyWorkOrderCount > 0 ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.12f, 0.20f, 0.30f, 0.96f), 40f);
+                var fwrl = CreateText(fwrc.transform, $"[FACILITIES {fwr.FacilityCount}] {fwr.AvailableSlots}/{fwr.TotalSlots} free ({fwr.SaturationPct}% sat){fwrBestTxt} · Active WOs {fwr.ActiveWorkOrderCount} ({fwr.ReadyWorkOrderCount} ready)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fwrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-334f, -2f));
+                string facRefCmd = fwr.RefreshFacilitiesCommand;
+                string rwoCmd = fwr.RefreshWorkOrdersCommand;
+                _facRouterRefreshFacBtn = CreateButton(fwrc.transform, "FAC LIST", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(facRefCmd));
+                SetRect(_facRouterRefreshFacBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-328f, 4f), new Vector2(-254f, -4f));
+                _facRouterRefreshWoBtn = CreateButton(fwrc.transform, "WO LIST", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rwoCmd));
+                SetRect(_facRouterRefreshWoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-248f, 4f), new Vector2(-178f, -4f));
+                if (!string.IsNullOrEmpty(fwr.PriorityActionCommand))
+                {
+                    string fpaCmd = fwr.PriorityActionCommand;
+                    string fpaLbl = fwr.PriorityActionLabel;
+                    _facRouterPriorityBtn = fwr.PriorityRequiresConfirm
+                        ? CreateConfirmButton(fwrc.transform, "fac_wo_priority_sub", fpaLbl, "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                            () => NotifyIndustryConfirm(fpaCmd),
+                            () => _emitCommand?.Invoke(fpaCmd))
+                        : CreateButton(fwrc.transform, fpaLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(fpaCmd));
+                    SetRect(_facRouterPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-172f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int fi = 0; fi < fwr.RankedFacilities.Count && fi < 4; fi++)
+                {
+                    var fr = fwr.RankedFacilities[fi];
+                    string frId = fr.Id;
+                    string mTxt = fr.MarginPermille.HasValue ? $"{fr.MarginPermille.Value}‰" : "margin?";
+                    var frc = CreateCardRow(_industryOrderCardsRoot, $"RankedFacility_{frId}", fr.HasOpenSlot ? new Color(0.10f, 0.22f, 0.28f, 0.94f) : new Color(0.22f, 0.16f, 0.16f, 0.94f), 30f);
+                    var frl = CreateText(frc.transform, $"  Fac #{frId} · {fr.AvailableSlots}/{fr.MaxSlots} free ({fr.UtilizationPct}% used) · {mTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(frl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-96f, -2f));
+                    string shCmd = fr.ShowCommand;
+                    var shBtn = CreateButton(frc.transform, "SHOW", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(shCmd));
+                    SetRect(shBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 3f), new Vector2(-6f, -3f));
+                    _facRouterShowBtns[frId] = shBtn;
+                }
+
+                var cachedSalvage = (_lastJobsEchoLines != null && _lastJobsEchoLines.Count > 0)
+                    ? TacSimEconomyParsers.ParseSalvageDeskLines(_lastJobsEchoLines)
+                    : null;
+                LatestSalvagePortfolioAdvisor = TacSimEconomyParsers.BuildSalvagePortfolioAdvisor(cachedSalvage, tradeForIndustry);
+                var sp = LatestSalvagePortfolioAdvisor;
+                var spc = CreateCardRow(_industryOrderCardsRoot, "SalvageAdvisorHeadCard", sp.AffordableDealCount > 0 ? new Color(0.08f, 0.28f, 0.24f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
+                var spl = CreateText(spc.transform, $"[SALVAGE] Claims {sp.ClaimCount} ({sp.UnfiledClaimCount} unfiled, {sp.ContestedClaimCount} contested) · Restored {sp.ForSaleCount} ({sp.AffordableDealCount} affordable)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(spl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                string scRefCmd = sp.RefreshClaimsCommand;
+                string sfRefCmd = sp.RefreshForSaleCommand;
+                _salvageRefreshClaimsBtn = CreateButton(spc.transform, "CLAIMS", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(scRefCmd));
+                SetRect(_salvageRefreshClaimsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-112f, -4f));
+                _salvageRefreshForSaleBtn = CreateButton(spc.transform, "FOR SALE", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(sfRefCmd));
+                SetRect(_salvageRefreshForSaleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+
+                for (int ci = 0; ci < sp.Claims.Count && ci < 4; ci++)
+                {
+                    var cl = sp.Claims[ci];
+                    string clRef = cl.HullRef;
+                    var clc = CreateCardRow(_industryOrderCardsRoot, $"SalvageClaim_{cl.HullId}", !cl.IsFiled ? new Color(0.28f, 0.20f, 0.14f, 0.94f) : new Color(0.14f, 0.18f, 0.26f, 0.94f), 32f);
+                    var cll = CreateText(clc.transform, $"  [{cl.UrgencyLabel}] {cl.HullRef} {cl.HullName} @ {cl.Site}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-188f, -2f));
+                    if (!string.IsNullOrEmpty(cl.ClaimCommand))
+                    {
+                        string clCmd = cl.ClaimCommand;
+                        var fBtn = CreateButton(clc.transform, "FILE CLAIM", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(clCmd));
+                        SetRect(fBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 3f), new Vector2(-94f, -3f));
+                        _salvageClaimFileBtns[clRef] = fBtn;
+                    }
+                    string bxCmd = cl.BlackBoxCommand;
+                    var bxBtn = CreateButton(clc.transform, "BLACK BOX", new Color(0.22f, 0.34f, 0.50f), () => _emitCommand?.Invoke(bxCmd));
+                    SetRect(bxBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-6f, -3f));
+                    _salvageClaimBoxBtns[clRef] = bxBtn;
+                }
+
+                for (int hi = 0; hi < sp.ForSaleDeals.Count && hi < 4; hi++)
+                {
+                    var hd = sp.ForSaleDeals[hi];
+                    string hRef = hd.HullRef;
+                    string bomTxt = hd.EstNewBuildMaterialMinor.HasValue
+                        ? $" vs BOM {TacSimEconomyParsers.FormatMinorCreditsCompact(hd.EstNewBuildMaterialMinor.Value)}" +
+                          (hd.SavingsVsNewBuildMinor.HasValue && hd.SavingsVsNewBuildMinor.Value > 0L
+                              ? $" (Save {TacSimEconomyParsers.FormatMinorCreditsCompact(hd.SavingsVsNewBuildMinor.Value)})"
+                              : string.Empty)
+                        : string.Empty;
+                    var hdc = CreateCardRow(_industryOrderCardsRoot, $"RestoredHullDeal_{hd.HullId}", hd.DealVerdict == "bargain" ? new Color(0.08f, 0.28f, 0.22f, 0.94f) : new Color(0.14f, 0.18f, 0.26f, 0.94f), 34f);
+                    var hdl = CreateText(hdc.transform, $"  [{hd.DealLabel}] {hd.HullRef} {hd.HullName} · {hd.PriceText}{bomTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(hdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-194f, -2f));
+                    string prvCmd = hd.PreviewCommand;
+                    string buyCmd = hd.BuyCommand;
+                    var prvBtn = CreateButton(hdc.transform, "PREVIEW", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(prvCmd));
+                    SetRect(prvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 3f), new Vector2(-106f, -3f));
+                    _salvageHullPreviewBtns[hRef] = prvBtn;
+                    var buyBtn = CreateConfirmButton(hdc.transform, $"salvage_buy_{hd.HullId}", "BUY HULL", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(buyCmd),
+                        () => _emitCommand?.Invoke(buyCmd));
+                    SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 3f), new Vector2(-6f, -3f));
+                    _salvageHullBuyBtns[hRef] = buyBtn;
                 }
             }
 

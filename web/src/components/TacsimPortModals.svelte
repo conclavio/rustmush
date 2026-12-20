@@ -273,6 +273,7 @@
     buildCargoLiquidationPlan,
     buildCoopBuyoutForecast,
     buildDebtSolvencyPlan,
+    buildFacilityWorkOrderRouter,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
@@ -283,6 +284,7 @@
     buildOreHaulPipelinePlan,
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
+    buildSalvagePortfolioAdvisor,
     buildVoyagePreflightChecklist,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
@@ -587,6 +589,9 @@
   let preflightDestDraft = $state<string>("stickney");
   let preflightRoundTripDraft = $state<boolean>(true);
   let armedPayDebtId = $state<string | null>(null);
+  // Wave OZ: Facility Capacity Router & Salvage Restored Hull Deal Advisor
+  let armedFacilityWoPriority = $state<boolean>(false);
+  let armedRestoredHullBuyRef = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1516,6 +1521,30 @@
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
     ),
   );
+  const liveFacilityRouter = $derived(
+    buildFacilityWorkOrderRouter(parsedFacilityWorkOrders),
+  );
+  const liveSalvageAdvisor = $derived(
+    buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
+  );
+  function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
+    if (!cmd) return;
+    if (requiresConfirm && !armedFacilityWoPriority) {
+      armedFacilityWoPriority = true;
+      return;
+    }
+    armedFacilityWoPriority = false;
+    onCmd(cmd);
+  }
+  function triggerArmedRestoredHullBuy(hullRef: string, cmd: string): void {
+    if (!cmd) return;
+    if (armedRestoredHullBuyRef !== hullRef) {
+      armedRestoredHullBuyRef = hullRef;
+      return;
+    }
+    armedRestoredHullBuyRef = null;
+    onCmd(cmd);
+  }
   function triggerArmedPayDebt(debtId: string, cmd: string | null): void {
     if (!cmd) return;
     if (armedPayDebtId !== debtId) {
@@ -10524,6 +10553,128 @@
                               {sj.primaryLabel}
                             </button>
                           {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Private Facility Slot Router &amp; Work-Order Desk</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityRouter.refreshFacilitiesCommand)}>
+                      List Facilities
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityRouter.refreshWorkOrdersCommand)}>
+                      List Orders
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="facility slot router and work order advisor">
+                  <div class="order-card-head">
+                    <strong>Facilities ({liveFacilityRouter.facilityCount})</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveFacilityRouter.availableSlots > 0 ? "ok" : liveFacilityRouter.facilityCount > 0 ? "warn" : "neutral"}
+                    >
+                      {liveFacilityRouter.availableSlots}/{liveFacilityRouter.totalSlots} Open Slots ({liveFacilityRouter.saturationPct}% Busy)
+                    </span>
+                    <span class="muted">
+                      Active WOs: {liveFacilityRouter.activeWorkOrderCount} (Ready {liveFacilityRouter.readyWorkOrderCount} · Draft {liveFacilityRouter.draftWorkOrderCount} · Halted {liveFacilityRouter.interruptedWorkOrderCount})
+                    </span>
+                    {#if liveFacilityRouter.priorityActionCommand && liveFacilityRouter.priorityActionLabel}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() =>
+                          triggerArmedFacilityWoPriority(
+                            liveFacilityRouter.priorityActionCommand,
+                            liveFacilityRouter.priorityRequiresConfirm,
+                          )}
+                      >
+                        {liveFacilityRouter.priorityRequiresConfirm && armedFacilityWoPriority
+                          ? `Confirm ${liveFacilityRouter.priorityActionLabel}`
+                          : liveFacilityRouter.priorityActionLabel}
+                      </button>
+                    {/if}
+                  </div>
+                  {#if liveFacilityRouter.rankedFacilities.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveFacilityRouter.rankedFacilities as fac (`facrt-${fac.id}`)}
+                        <div class="act-row muted">
+                          <strong>Facility #{fac.id}</strong>: {fac.availableSlots}/{fac.maxSlots} open
+                          {#if fac.marginPermille !== null}
+                            <span>· Margin {fac.marginPermille}‰</span>
+                          {/if}
+                          {#if fac.customersText}
+                            <span>· {fac.customersText}</span>
+                          {/if}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(fac.showCommand)}>
+                            Inspect
+                          </button>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Salvage Claims &amp; Restored Hull Deal Advisor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshClaimsCommand)}>
+                      Refresh Claims
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshForSaleCommand)}>
+                      Hulls for Sale
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="salvage portfolio and restored hull deal advisor">
+                  <div class="order-card-head">
+                    <strong>Salvage Desk</strong>
+                    <span class="muted">
+                      Claims: {liveSalvageAdvisor.claimCount} ({liveSalvageAdvisor.unfiledClaimCount} unfiled, {liveSalvageAdvisor.contestedClaimCount} contested) ·
+                      Restored Hulls: {liveSalvageAdvisor.forSaleCount} ({liveSalvageAdvisor.affordableDealCount} affordable)
+                    </span>
+                  </div>
+                  {#if liveSalvageAdvisor.claims.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveSalvageAdvisor.claims as sc (`sclaim-${sc.hullRef}`)}
+                        <div class="act-row muted">
+                          <strong>{sc.hullName} ({sc.hullRef})</strong> [{sc.urgencyLabel}] · {sc.site}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.inspectCommand)}>Inspect</button>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.blackBoxCommand)}>Black Box</button>
+                          {#if sc.claimCommand}
+                            <button type="button" class="buybtn sm" onclick={() => runQuery(sc.claimCommand!)}>File Claim</button>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if liveSalvageAdvisor.forSaleDeals.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveSalvageAdvisor.forSaleDeals as hd (`hdeal-${hd.hullRef}`)}
+                        <div class="act-row muted">
+                          <strong>{hd.hullName} ({hd.hullRef})</strong>
+                          <span class="badge" data-tone={hd.dealVerdict === "bargain" ? "ok" : hd.dealVerdict === "premium" ? "warn" : "neutral"}>
+                            {hd.dealLabel} · {hd.priceText}
+                          </span>
+                          {#if hd.estNewBuildMaterialMinor !== null}
+                            <span>
+                              vs New-Build Mat. {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)}
+                              {#if hd.savingsVsNewBuildMinor !== null && hd.savingsVsNewBuildMinor > 0}
+                                {" "}(<strong>Save {formatMinorCreditsCompact(hd.savingsVsNewBuildMinor)}</strong>)
+                              {/if}
+                            </span>
+                          {/if}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
+                          <button
+                            type="button"
+                            class={armedRestoredHullBuyRef === hd.hullRef ? "sellbtn sm" : "buybtn sm"}
+                            onclick={() => triggerArmedRestoredHullBuy(hd.hullRef, hd.buyCommand)}
+                          >
+                            {armedRestoredHullBuyRef === hd.hullRef ? `Confirm Buy ${hd.hullRef}` : `Buy ${hd.hullRef}`}
+                          </button>
                         </div>
                       {/each}
                     </div>
