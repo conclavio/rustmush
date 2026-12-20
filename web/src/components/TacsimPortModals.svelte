@@ -466,6 +466,8 @@
     buildKeplerElementPropagationRulesAdvisor,
     buildPolityRegionsTermsRulesAdvisor,
     buildMountStableRefitFamilyRulesAdvisor,
+    buildQuestOwnerReceiptEvidenceRulesAdvisor,
+    buildStrictDiceRollRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3776,6 +3778,12 @@
   );
   const liveMountStableRefitFamilyRules = $derived(
     buildMountStableRefitFamilyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveQuestOwnerReceiptEvidenceRules = $derived(
+    buildQuestOwnerReceiptEvidenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStrictDiceRollRules = $derived(
+    buildStrictDiceRollRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20167,6 +20175,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMountStableRefitFamilyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Quest Owner-Receipt Evidence Books &amp; Prune-Proof Trade Proof</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveQuestOwnerReceiptEvidenceRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveQuestOwnerReceiptEvidenceRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveQuestOwnerReceiptEvidenceRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="quest owner receipt evidence books prune proof trade proof 8192 books 16 mine commodities and 11 objective proof kinds rules">
+                  <div class="order-card-head">
+                    <strong>Quest Evidence Receipts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveQuestOwnerReceiptEvidenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveQuestOwnerReceiptEvidenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Strict Generic Dice Expression Roll &amp; Timestop Turn-Scene Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStrictDiceRollRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStrictDiceRollRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStrictDiceRollRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="strict generic dice expression roll zero legacy pools pre evaluation limits timestop turn gate and seeded npc parity rules">
+                  <div class="order-card-head">
+                    <strong>Strict Dice Expression Roll</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStrictDiceRollRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStrictDiceRollRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

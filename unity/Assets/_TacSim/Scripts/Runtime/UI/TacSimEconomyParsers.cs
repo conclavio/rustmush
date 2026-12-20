@@ -30136,6 +30136,52 @@ namespace TacSim.UI
             plan.Rules.Add(new MountStableRefitFamilyRuleRow { Id = "two_heat_derived_section_cells_only_structural_delta", Label = "Only 2 Heat-Derived Section Cells (Heat & Heat Sink) May Add, Drop, or Re-Bound", ValueText = "Two derived cells (heat, heat_sink) · permitted to add/drop/re-bound on heat weapon swaps", Detail = "Across a mount-stable refit transition, only TacSim's two derived thermal section cells (heat and heat_sink) are permitted to be added, dropped, or re-bounded when installing or removing heat-generating weapons." });
             return plan;
         }
+
+        public static QuestOwnerReceiptEvidenceRulesPlan BuildQuestOwnerReceiptEvidenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new QuestOwnerReceiptEvidenceRulesPlan
+            {
+                MaxTradeBooks = 8192,
+                MaxWatches = 128,
+                MaxPurchaseHolds = 8,
+                MaxCumulativeReceipts = 32,
+                MaxTradeBytes = 262144,
+                MaxUniqueMineCommodities = 16,
+                ObjectiveProofVariantsCount = 11,
+                Status = "quest_owner_receipt_evidence_rules_ready",
+                StatusLabel = "Owner-Only Receipts · 16 Mine Commodities · 8,192 Trade Books (256 KiB) · Same-Hold Proof · 11 Proof Kinds",
+                AdvisoryNote = "Quest progress accepts strictly server-owned receipts—never conversation text or display projections: survey receipts commit in the act transaction (separate scan/sound slots plus up to 16 unique mine commodities), while paid trade books (up to 8,192 books, 128 watches, 8 holds, 32 cumulative receipts, 256 KiB) copy before market pruning and require matching actor and cargo hold across 11 proof kinds.",
+                CheckQuestCommand = "+quest",
+                CheckMarketCommand = "+market",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new QuestOwnerReceiptEvidenceRuleRow { Id = "owner_receipt_only_atomic_survey_and_sixteen_mine_commodities", Label = "Server-Owned Receipts Only — Atomic Survey Slots (Scan/Sound) & 16 Mine Commodities", ValueText = "Zero chat/display evidence · atomic tacsim.quest_survey_evidence · scan + sound + 16 mine commodities", Detail = "Conversation lines and display projections never satisfy quest objectives; survey evidence commits inside the successful act transaction keeping independent scan and sound slots plus up to 16 unique commodity mining receipts." });
+            plan.Rules.Add(new QuestOwnerReceiptEvidenceRuleRow { Id = "prune_proof_trade_books_and_quarter_megabyte_ceiling", Label = "Prune-Proof Paid Trade Books (8,192 Books / 128 Watches / 32 Receipts / 256 KiB)", ValueText = "Copied before market pruning · 8,192 books · 128 watches · 8 holds · 32 cumulative receipts · 256 KiB", Detail = "Paid trade receipts copy into the quest evidence store before bounded market history can prune them, capped at 8,192 trade books, 128 active watches, 8 purchase holds, 32 cumulative receipts, and 262,144 bytes (256 KiB)." });
+            plan.Rules.Add(new QuestOwnerReceiptEvidenceRuleRow { Id = "same_actor_same_physical_hold_chronology_and_eleven_proof_kinds", Label = "Same-Actor & Same-Hold Trade Proof Chronology Across 11 Objective Proof Kinds", ValueText = "Same actor & physical cargo hold · purchase.settled_at <= sale.accepted_at · distinct IDs · 11 proof kinds", Detail = "Trade quest proof verifies the same actor and physical cargo hold received the purchase and supplied the sale with chronological settlement order and distinct quote, contract, and transaction IDs across all 11 objective proof kinds." });
+            return plan;
+        }
+
+        public static StrictDiceRollRulesPlan BuildStrictDiceRollRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StrictDiceRollRulesPlan
+            {
+                UsesPureDiceExpressionsZeroLegacyPools = true,
+                EnforcesLimitsBeforeEvaluation = true,
+                CombatUsesKeyedHashNeverDice = true,
+                SceneClassTurnGatedInTimestop = true,
+                SharesSeededStreamWithNpcChecks = true,
+                Status = "strict_dice_roll_rules_ready",
+                StatusLabel = "Pure Dice Expressions (2d6/4d6kh3) · Zero Legacy Pools · Pre-Eval Limits · Turn-Gated · Seeded Parity",
+                AdvisoryNote = "The tabletop dice roller evaluates pure expressions (2d6, 3d6+2, 4d6kh3, 2d6-1) with zero legacy pools, difficulties, specialties, Willpower, or wound penalties (combat uses keyed-hash draws, never dice), enforcing roll limits strictly before evaluation, rendering dropped dice in parentheses, gating turns in timestop scenes, and sharing the seeded stream with NPC checks.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckQuestCommand = "+quest"
+            };
+            plan.Rules.Add(new StrictDiceRollRuleRow { Id = "pure_dice_expressions_zero_legacy_pools_and_keyed_hash_combat", Label = "Pure Dice Expressions (Zero Legacy Pools) & Keyed-Hash Combat Separation", ValueText = "Supports 2d6, 3d6+2, 4d6kh3, 2d6-1 · zero pools/specialties/Willpower/wounds · combat uses keyed hash", Detail = "Generic dice rolling accepts clean algebraic and keep-highest dice expressions without any legacy attribute pools, difficulty targets, specialties, Willpower spends, or wound penalties, while tactical combat resolution draws from keyed hashes rather than dice." });
+            plan.Rules.Add(new StrictDiceRollRuleRow { Id = "strict_pre_evaluation_limits_and_parenthesized_dropped_dice", Label = "Strict Pre-Evaluation RollLimits Guard & Parenthesized Dropped Dice", ValueText = "Oversized rolls rejected before eval (never silently capped) · dropped dice rendered in (n)", Detail = "RollLimits are validated strictly before evaluation so excessive requests (such as 9999d6) return an explicit error instead of silently clamping, and kept-subset rolls render dropped die faces clearly inside parentheses." });
+            plan.Rules.Add(new StrictDiceRollRuleRow { Id = "turn_scene_class_timestop_gate_and_npc_check_stream_parity", Label = "Turn-Class Timestop Scene Gate & Shared Seeded Stream With NPC Checks", ValueText = "Gated to active roller in timestop scenes · unrestricted outside · identical seeded NPC check stream", Detail = "Rolling executes as a turn-class action—restricted to the active roller's turn inside timestop scenes and unrestricted outside—while sharing the exact deterministic seeded expression stream used by NPC ability checks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40426,5 +40472,55 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class QuestOwnerReceiptEvidenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class QuestOwnerReceiptEvidenceRulesPlan
+    {
+        public int MaxTradeBooks = 8192;
+        public int MaxWatches = 128;
+        public int MaxPurchaseHolds = 8;
+        public int MaxCumulativeReceipts = 32;
+        public int MaxTradeBytes = 262144;
+        public int MaxUniqueMineCommodities = 16;
+        public int ObjectiveProofVariantsCount = 11;
+        public List<QuestOwnerReceiptEvidenceRuleRow> Rules { get; } = new List<QuestOwnerReceiptEvidenceRuleRow>();
+        public string Status = "quest_owner_receipt_evidence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckMarketCommand = "+market";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class StrictDiceRollRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StrictDiceRollRulesPlan
+    {
+        public bool UsesPureDiceExpressionsZeroLegacyPools = true;
+        public bool EnforcesLimitsBeforeEvaluation = true;
+        public bool CombatUsesKeyedHashNeverDice = true;
+        public bool SceneClassTurnGatedInTimestop = true;
+        public bool SharesSeededStreamWithNpcChecks = true;
+        public List<StrictDiceRollRuleRow> Rules { get; } = new List<StrictDiceRollRuleRow>();
+        public string Status = "strict_dice_roll_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckQuestCommand = "+quest";
     }
 }

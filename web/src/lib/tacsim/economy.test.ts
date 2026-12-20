@@ -391,6 +391,8 @@ import {
   buildKeplerElementPropagationRulesAdvisor,
   buildPolityRegionsTermsRulesAdvisor,
   buildMountStableRefitFamilyRulesAdvisor,
+  buildQuestOwnerReceiptEvidenceRulesAdvisor,
+  buildStrictDiceRollRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9928,5 +9930,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rft.checkBayCommand).toBe("+bay ship");
     expect(rft.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(rft.checkYardCommand).toBe("+yard");
+  });
+
+  it("Wave UX: computes quest owner-receipt evidence rules and strict generic dice roll rules", () => {
+    // 1. Quest Owner-Receipt Evidence Books & Prune-Proof Trade Proof
+    const qst = buildQuestOwnerReceiptEvidenceRulesAdvisor({});
+    expect(qst.status).toBe("quest_owner_receipt_evidence_rules_ready");
+    expect(qst.maxTradeBooks).toBe(8192);
+    expect(qst.maxWatches).toBe(128);
+    expect(qst.maxPurchaseHolds).toBe(8);
+    expect(qst.maxCumulativeReceipts).toBe(32);
+    expect(qst.maxTradeBytes).toBe(262144);
+    expect(qst.maxUniqueMineCommodities).toBe(16);
+    expect(qst.objectiveProofVariantsCount).toBe(11);
+    expect(qst.rules).toHaveLength(3);
+    expect(qst.checkQuestCommand).toBe("+quest");
+    expect(qst.checkMarketCommand).toBe("+market");
+    expect(qst.checkSurveyCommand).toBe("+survey");
+
+    // 2. Strict Generic Dice Expression Roll & Turn-Scene Gate
+    const rll = buildStrictDiceRollRulesAdvisor({});
+    expect(rll.status).toBe("strict_dice_roll_rules_ready");
+    expect(rll.usesPureDiceExpressionsZeroLegacyPools).toBe(true);
+    expect(rll.enforcesLimitsBeforeEvaluation).toBe(true);
+    expect(rll.combatUsesKeyedHashNeverDice).toBe(true);
+    expect(rll.sceneClassTurnGatedInTimestop).toBe(true);
+    expect(rll.sharesSeededStreamWithNpcChecks).toBe(true);
+    expect(rll.rules).toHaveLength(3);
+    expect(rll.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rll.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(rll.checkQuestCommand).toBe("+quest");
   });
 });
