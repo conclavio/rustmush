@@ -18658,3 +18658,196 @@ export function buildFieldRepairBalePlanner(
     craftPartsCommand: "+works/quote fittings 1",
   };
 }
+
+// ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
+
+export type MindLicenseUrgencyStatus =
+  | "renewal_urgent"
+  | "escrow_waiting"
+  | "offer_expiring"
+  | "healthy"
+  | "empty";
+
+export interface MindLicenseEconomicsPlan {
+  holdingsCount: number;
+  marketListingsCount: number;
+  waitingEscrowCount: number;
+  privateOfferCount: number;
+  renewalLicenseId: string | null;
+  renewalHoursLeft: number | null;
+  renewalCostMinor: number;
+  renewalAffordable: boolean;
+  shipMindSealed: boolean;
+  status: MindLicenseUrgencyStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  priorityActionLabel: string | null;
+  priorityActionCommand: string | null;
+  priorityRequiresConfirm: boolean;
+  browseMarketCommand: string;
+  refreshHoldingsCommand: string;
+}
+
+export function buildMindLicenseEconomicsAdvisor(
+  mindDesk: ParsedMindMarketDesk | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  wreckDesk?: ParsedWreckAndLedgerDesk | null,
+): MindLicenseEconomicsPlan {
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const holdingsCount = mindDesk?.holdings?.length ?? 0;
+  const marketListingsCount = mindDesk?.listings?.length ?? 0;
+  const waiting = mindDesk?.waitingPurchases ?? [];
+  const offers = mindDesk?.privateTradeOffers ?? [];
+  const renewal = mindDesk?.renewalOffer ?? null;
+  const shipMindSealed = Boolean(wreckDesk?.shipMind?.refitBlocked);
+
+  const renewalCostMinor = renewal ? parseBayQuoteCreditsMinor(renewal.priceText) : 0;
+  const renewalAffordable = renewal !== null && creditsMinor >= renewalCostMinor;
+  const renewalHoursLeft = renewal ? renewal.hoursLeft : null;
+
+  let status: MindLicenseUrgencyStatus = holdingsCount > 0 ? "healthy" : "empty";
+  let statusLabel = holdingsCount > 0 ? "Licenses Current" : "No Licenses Loaded";
+  let advisoryNote =
+    holdingsCount > 0
+      ? `${holdingsCount} active mind license(s) held with no urgent renewals or waiting escrows.`
+      : "Refresh holdings or browse the mind market to provision autonomous rig and ship minds.";
+  let priorityActionLabel: string | null = null;
+  let priorityActionCommand: string | null = null;
+  let priorityRequiresConfirm = false;
+
+  if (renewal && renewal.payCommand) {
+    status = "renewal_urgent";
+    statusLabel = `Renewal Due (${renewal.hoursLeft}h)`;
+    advisoryNote = renewalAffordable
+      ? `License #${renewal.licenseId} renews for ${formatMinorCreditsCompact(renewalCostMinor)} (${renewal.termDays}+${renewal.graceDays}d) — cash covers renewal.`
+      : `License #${renewal.licenseId} needs ${formatMinorCreditsCompact(renewalCostMinor)} (${renewal.hoursLeft}h left) — short ${formatMinorCreditsCompact(Math.max(0, renewalCostMinor - creditsMinor))}.`;
+    priorityActionLabel = `Pay Renewal #${renewal.licenseId}`;
+    priorityActionCommand = renewal.payCommand;
+    priorityRequiresConfirm = true;
+  } else if (waiting.length > 0 && waiting[0]?.completeCommand) {
+    const first = waiting[0]!;
+    status = "escrow_waiting";
+    statusLabel = `Escrow Waiting (${waiting.length})`;
+    advisoryNote = `Payment for listing ${first.code} is held in escrow — complete claim to issue the license.`;
+    priorityActionLabel = `Claim ${first.code}`;
+    priorityActionCommand = first.completeCommand;
+    priorityRequiresConfirm = true;
+  } else if (offers.length > 0 && offers[0]?.acceptCommand) {
+    const first = offers[0]!;
+    status = "offer_expiring";
+    statusLabel = `Private Offer (${first.minutesLeft}m)`;
+    advisoryNote = `${first.kind === "resale" ? "Resale" : "Charter"} offer on #${first.subjectId} for ${first.priceText} expires in ${first.minutesLeft}m.`;
+    priorityActionLabel = `Accept #${first.subjectId}`;
+    priorityActionCommand = first.acceptCommand;
+    priorityRequiresConfirm = true;
+  }
+
+  return {
+    holdingsCount,
+    marketListingsCount,
+    waitingEscrowCount: waiting.length,
+    privateOfferCount: offers.length,
+    renewalLicenseId: renewal?.licenseId ?? null,
+    renewalHoursLeft,
+    renewalCostMinor,
+    renewalAffordable,
+    shipMindSealed,
+    status,
+    statusLabel,
+    advisoryNote,
+    priorityActionLabel,
+    priorityActionCommand,
+    priorityRequiresConfirm,
+    browseMarketCommand: "+minds",
+    refreshHoldingsCommand: "+minds/holdings",
+  };
+}
+
+export type ContractPortfolioRiskStatus = "unescorted_interdicted" | "active_commitments" | "clear";
+
+export interface ActiveContractPortfolioPlan {
+  totalActiveCount: number;
+  haulCount: number;
+  escortCount: number;
+  surveyCount: number;
+  retrievalCount: number;
+  urgentCount: number;
+  corridorInterdicted: boolean;
+  corridorId: string | null;
+  unescortedHaulRisk: boolean;
+  status: ContractPortfolioRiskStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  priorityContractLabel: string | null;
+  priorityContractCommand: string | null;
+  refreshHaulsCommand: string;
+  refreshEscortsCommand: string;
+  findEscortsCommand: string;
+  inspectCorridorRulesCommand: string | null;
+}
+
+export function buildActiveContractPortfolioAdvisor(
+  portfolio: ParsedActiveContractsPortfolio | null | undefined,
+  corridorDesk?: ParsedCorridorAtlasAndClockDesk | null,
+): ActiveContractPortfolioPlan {
+  const contracts = portfolio?.contracts ?? [];
+  let haulCount = 0;
+  let escortCount = 0;
+  let surveyCount = 0;
+  let retrievalCount = 0;
+  let urgentCount = 0;
+  let topContract: ParsedActiveContractCard | null = null;
+
+  for (const c of contracts) {
+    if (c.kind === "Haul") haulCount += 1;
+    else if (c.kind === "Escort") escortCount += 1;
+    else if (c.kind === "Survey") surveyCount += 1;
+    else if (c.kind === "Retrieval") retrievalCount += 1;
+    if (c.isUrgentOrActive) urgentCount += 1;
+    if (!topContract && c.primaryCommand) topContract = c;
+    else if (c.isUrgentOrActive && c.primaryCommand && topContract && !topContract.isUrgentOrActive) {
+      topContract = c;
+    }
+  }
+
+  const corridorId = corridorDesk?.corridorId ?? null;
+  const corridorInterdicted =
+    corridorDesk?.interdictedVerdict === "interdicted" ||
+    Boolean(corridorDesk?.legs?.some((l) => l.raisesInterception || l.domainStatus === "promotes"));
+  const unescortedHaulRisk = haulCount > 0 && escortCount === 0 && corridorInterdicted;
+
+  let status: ContractPortfolioRiskStatus = "clear";
+  let statusLabel = "No Active Contracts";
+  let advisoryNote = "No open haul, escort, survey, or retrieval obligations loaded.";
+
+  if (unescortedHaulRisk) {
+    status = "unescorted_interdicted";
+    statusLabel = "Unescorted Haul Risk";
+    advisoryNote = `${haulCount} active haul(s) with no escort while corridor ${corridorId || "lane"} is interdicted — hire escort cover or check corridor rules.`;
+  } else if (contracts.length > 0) {
+    status = "active_commitments";
+    statusLabel = `${contracts.length} Active Contract(s)`;
+    advisoryNote = `Tracking ${haulCount} haul · ${escortCount} escort · ${surveyCount} survey · ${retrievalCount} retrieval commitment(s).`;
+  }
+
+  return {
+    totalActiveCount: contracts.length,
+    haulCount,
+    escortCount,
+    surveyCount,
+    retrievalCount,
+    urgentCount,
+    corridorInterdicted,
+    corridorId,
+    unescortedHaulRisk,
+    status,
+    statusLabel,
+    advisoryNote,
+    priorityContractLabel: topContract?.primaryLabel ?? null,
+    priorityContractCommand: topContract?.primaryCommand ?? null,
+    refreshHaulsCommand: "+haul",
+    refreshEscortsCommand: "+escort",
+    findEscortsCommand: "+market/jobs escort",
+    inspectCorridorRulesCommand: corridorId ? `@corridor/rules ${corridorId}` : null,
+  };
+}

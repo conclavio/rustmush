@@ -267,6 +267,7 @@
     parseCampaignForcesAndOpsLines,
     type OperationTermField,
     analyzeRefiningMargins,
+    buildActiveContractPortfolioAdvisor,
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
@@ -283,6 +284,7 @@
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
     buildMarketMakerSpreadAdvisor,
+    buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
@@ -608,6 +610,7 @@
   let armedFleetUnsealConfirm = $state<boolean>(false);
   let armedFleetReturnLoanerConfirm = $state<boolean>(false);
   let armedPersonalWithdrawId = $state<string | null>(null);
+  let armedMindPriorityConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1648,6 +1651,21 @@
       return;
     }
     armedPersonalWithdrawId = null;
+    onCmd(cmd);
+  }
+  const liveMindLicenseAdvisor = $derived(
+    buildMindLicenseEconomicsAdvisor(parsedMindMarket, app.tacsim.trade, parsedWreckAndLedger),
+  );
+  const liveContractPortfolioAdvisor = $derived(
+    buildActiveContractPortfolioAdvisor(parsedActiveContracts, parsedCorridorAtlas),
+  );
+  function triggerArmedMindPriority(cmd: string | null, requiresConfirm: boolean): void {
+    if (!cmd) return;
+    if (requiresConfirm && !armedMindPriorityConfirm) {
+      armedMindPriorityConfirm = true;
+      return;
+    }
+    armedMindPriorityConfirm = false;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -11299,6 +11317,90 @@
                     {#if liveFieldRepairBale.quotePartsCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quotePartsCommand!)}>
                         Quote Parts (+{liveFieldRepairBale.missingPartsTonnes}t)
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind License &amp; AI Fleet Operating Economics</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindLicenseAdvisor.refreshHoldingsCommand)}>
+                      My Licenses
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindLicenseAdvisor.browseMarketCommand)}>
+                      Mind Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind license economics and renewal urgency">
+                  <div class="order-card-head">
+                    <strong>Mind Portfolio ({liveMindLicenseAdvisor.holdingsCount} held)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveMindLicenseAdvisor.status === "healthy" ? "ok" : liveMindLicenseAdvisor.status === "empty" ? "neutral" : "warn"}
+                    >
+                      {liveMindLicenseAdvisor.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Escrows {liveMindLicenseAdvisor.waitingEscrowCount} · Private Offers {liveMindLicenseAdvisor.privateOfferCount} · Listed {liveMindLicenseAdvisor.marketListingsCount}
+                    </span>
+                    {#if liveMindLicenseAdvisor.priorityActionCommand && liveMindLicenseAdvisor.priorityActionLabel}
+                      <button
+                        type="button"
+                        class={liveMindLicenseAdvisor.priorityRequiresConfirm && armedMindPriorityConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() =>
+                          triggerArmedMindPriority(
+                            liveMindLicenseAdvisor.priorityActionCommand,
+                            liveMindLicenseAdvisor.priorityRequiresConfirm,
+                          )}
+                      >
+                        {liveMindLicenseAdvisor.priorityRequiresConfirm && armedMindPriorityConfirm
+                          ? `Confirm ${liveMindLicenseAdvisor.priorityActionLabel}`
+                          : liveMindLicenseAdvisor.priorityActionLabel}
+                      </button>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindLicenseAdvisor.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Active Contract Portfolio &amp; Escort Risk</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshHaulsCommand)}>
+                      Hauls
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshEscortsCommand)}>
+                      Escorts
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.findEscortsCommand)}>
+                      Hire Escort
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="active contract portfolio and escort risk advisor">
+                  <div class="order-card-head">
+                    <strong>Active Commitments ({liveContractPortfolioAdvisor.totalActiveCount})</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveContractPortfolioAdvisor.unescortedHaulRisk ? "warn" : liveContractPortfolioAdvisor.totalActiveCount > 0 ? "ok" : "neutral"}
+                    >
+                      {liveContractPortfolioAdvisor.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Haul {liveContractPortfolioAdvisor.haulCount} · Escort {liveContractPortfolioAdvisor.escortCount} · Survey {liveContractPortfolioAdvisor.surveyCount} · Retrieval {liveContractPortfolioAdvisor.retrievalCount}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveContractPortfolioAdvisor.advisoryNote}</p>
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveContractPortfolioAdvisor.priorityContractCommand && liveContractPortfolioAdvisor.priorityContractLabel}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveContractPortfolioAdvisor.priorityContractCommand!)}>
+                        {liveContractPortfolioAdvisor.priorityContractLabel}
+                      </button>
+                    {/if}
+                    {#if liveContractPortfolioAdvisor.inspectCorridorRulesCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.inspectCorridorRulesCommand!)}>
+                        Corridor Rules
                       </button>
                     {/if}
                   </div>

@@ -16018,6 +16018,165 @@ namespace TacSim.UI
                 QuotePartsCommand = FindAskQuote("industrial_parts", missParts)
             };
         }
+
+        // ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
+
+        public static MindLicenseEconomicsPlan BuildMindLicenseEconomicsAdvisor(
+            ParsedMindMarketDesk mindDesk,
+            TacSimTradeAndShipState trade,
+            ParsedWreckAndLedgerDesk wreckDesk = null)
+        {
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            int holdingsCount = mindDesk != null ? mindDesk.Holdings.Count : 0;
+            int listingsCount = mindDesk != null ? mindDesk.Listings.Count : 0;
+            var waiting = mindDesk?.WaitingPurchases;
+            var offers = mindDesk?.PrivateTradeOffers;
+            var renewal = mindDesk?.RenewalOffer;
+            bool mindSealed = wreckDesk?.ShipMind != null && wreckDesk.ShipMind.RefitBlocked;
+
+            long renewalCost = renewal != null ? ParseBayQuoteCreditsMinor(renewal.PriceText) : 0L;
+            bool renewalAffordable = renewal != null && creditsMinor >= renewalCost;
+            int? renewalHours = renewal != null ? (int?)renewal.HoursLeft : null;
+
+            string status = holdingsCount > 0 ? "healthy" : "empty";
+            string statusLabel = holdingsCount > 0 ? "Licenses Current" : "No Licenses Loaded";
+            string note = holdingsCount > 0
+                ? $"{holdingsCount} active mind license(s) held with no urgent renewals or waiting escrows."
+                : "Refresh holdings or browse the mind market to provision autonomous rig and ship minds.";
+            string prioLabel = string.Empty;
+            string prioCmd = string.Empty;
+            bool prioConfirm = false;
+
+            if (renewal != null && !string.IsNullOrEmpty(renewal.PayCommand))
+            {
+                status = "renewal_urgent";
+                statusLabel = $"Renewal Due ({renewal.HoursLeft}h)";
+                note = renewalAffordable
+                    ? $"License #{renewal.LicenseId} renews for {FormatMinorCreditsCompact(renewalCost)} ({renewal.TermDays}+{renewal.GraceDays}d) — cash covers renewal."
+                    : $"License #{renewal.LicenseId} needs {FormatMinorCreditsCompact(renewalCost)} ({renewal.HoursLeft}h left) — short {FormatMinorCreditsCompact(Math.Max(0L, renewalCost - creditsMinor))}.";
+                prioLabel = $"Pay Renewal #{renewal.LicenseId}";
+                prioCmd = renewal.PayCommand;
+                prioConfirm = true;
+            }
+            else if (waiting != null && waiting.Count > 0 && !string.IsNullOrEmpty(waiting[0].CompleteCommand))
+            {
+                var first = waiting[0];
+                status = "escrow_waiting";
+                statusLabel = $"Escrow Waiting ({waiting.Count})";
+                note = $"Payment for listing {first.Code} is held in escrow — complete claim to issue the license.";
+                prioLabel = $"Claim {first.Code}";
+                prioCmd = first.CompleteCommand;
+                prioConfirm = true;
+            }
+            else if (offers != null && offers.Count > 0 && !string.IsNullOrEmpty(offers[0].AcceptCommand))
+            {
+                var first = offers[0];
+                status = "offer_expiring";
+                statusLabel = $"Private Offer ({first.MinutesLeft}m)";
+                note = $"{(first.Kind == "resale" ? "Resale" : "Charter")} offer on #{first.SubjectId} for {first.PriceText} expires in {first.MinutesLeft}m.";
+                prioLabel = $"Accept #{first.SubjectId}";
+                prioCmd = first.AcceptCommand;
+                prioConfirm = true;
+            }
+
+            return new MindLicenseEconomicsPlan
+            {
+                HoldingsCount = holdingsCount,
+                MarketListingsCount = listingsCount,
+                WaitingEscrowCount = waiting != null ? waiting.Count : 0,
+                PrivateOfferCount = offers != null ? offers.Count : 0,
+                RenewalLicenseId = renewal != null ? renewal.LicenseId : string.Empty,
+                RenewalHoursLeft = renewalHours,
+                RenewalCostMinor = renewalCost,
+                RenewalAffordable = renewalAffordable,
+                ShipMindSealed = mindSealed,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note,
+                PriorityActionLabel = prioLabel,
+                PriorityActionCommand = prioCmd,
+                PriorityRequiresConfirm = prioConfirm
+            };
+        }
+
+        public static ActiveContractPortfolioPlan BuildActiveContractPortfolioAdvisor(
+            IReadOnlyList<ParsedActiveContractCard> contracts,
+            ParsedCorridorAtlasAndClockDesk corridorDesk = null)
+        {
+            int haulCount = 0;
+            int escortCount = 0;
+            int surveyCount = 0;
+            int retrievalCount = 0;
+            int urgentCount = 0;
+            ParsedActiveContractCard top = null;
+
+            if (contracts != null)
+            {
+                for (int i = 0; i < contracts.Count; i++)
+                {
+                    var c = contracts[i];
+                    if (c == null) continue;
+                    if (string.Equals(c.Kind, "Haul", StringComparison.OrdinalIgnoreCase)) haulCount++;
+                    else if (string.Equals(c.Kind, "Escort", StringComparison.OrdinalIgnoreCase)) escortCount++;
+                    else if (string.Equals(c.Kind, "Survey", StringComparison.OrdinalIgnoreCase)) surveyCount++;
+                    else if (string.Equals(c.Kind, "Retrieval", StringComparison.OrdinalIgnoreCase)) retrievalCount++;
+                    if (c.IsUrgentOrActive) urgentCount++;
+                    if (top == null && !string.IsNullOrEmpty(c.PrimaryCommand)) top = c;
+                    else if (c.IsUrgentOrActive && !string.IsNullOrEmpty(c.PrimaryCommand) && top != null && !top.IsUrgentOrActive) top = c;
+                }
+            }
+
+            int total = contracts != null ? contracts.Count : 0;
+            string corridorId = corridorDesk != null ? corridorDesk.CorridorId : string.Empty;
+            bool interdicted = corridorDesk != null && string.Equals(corridorDesk.InterdictedVerdict, "interdicted", StringComparison.OrdinalIgnoreCase);
+            if (!interdicted && corridorDesk?.Legs != null)
+            {
+                for (int i = 0; i < corridorDesk.Legs.Count; i++)
+                {
+                    if (corridorDesk.Legs[i].RaisesInterception || corridorDesk.Legs[i].DomainStatus == "promotes")
+                    {
+                        interdicted = true;
+                        break;
+                    }
+                }
+            }
+
+            bool unescortedRisk = haulCount > 0 && escortCount == 0 && interdicted;
+            string status = "clear";
+            string statusLabel = "No Active Contracts";
+            string note = "No open haul, escort, survey, or retrieval obligations loaded.";
+            if (unescortedRisk)
+            {
+                status = "unescorted_interdicted";
+                statusLabel = "Unescorted Haul Risk";
+                note = $"{haulCount} active haul(s) with no escort while corridor {(string.IsNullOrEmpty(corridorId) ? "lane" : corridorId)} is interdicted — hire escort cover or check corridor rules.";
+            }
+            else if (total > 0)
+            {
+                status = "active_commitments";
+                statusLabel = $"{total} Active Contract(s)";
+                note = $"Tracking {haulCount} haul · {escortCount} escort · {surveyCount} survey · {retrievalCount} retrieval commitment(s).";
+            }
+
+            return new ActiveContractPortfolioPlan
+            {
+                TotalActiveCount = total,
+                HaulCount = haulCount,
+                EscortCount = escortCount,
+                SurveyCount = surveyCount,
+                RetrievalCount = retrievalCount,
+                UrgentCount = urgentCount,
+                CorridorInterdicted = interdicted,
+                CorridorId = corridorId,
+                UnescortedHaulRisk = unescortedRisk,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note,
+                PriorityContractLabel = top != null ? top.PrimaryLabel : string.Empty,
+                PriorityContractCommand = top != null ? top.PrimaryCommand : string.Empty,
+                InspectCorridorRulesCommand = !string.IsNullOrEmpty(corridorId) ? $"@corridor/rules {corridorId}" : string.Empty
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -17633,6 +17792,49 @@ namespace TacSim.UI
         public string QuotePartsCommand = string.Empty;
         public string CraftAlloysCommand = "+works/quote structural_alloys 1";
         public string CraftPartsCommand = "+works/quote fittings 1";
+    }
+
+    public sealed class MindLicenseEconomicsPlan
+    {
+        public int HoldingsCount;
+        public int MarketListingsCount;
+        public int WaitingEscrowCount;
+        public int PrivateOfferCount;
+        public string RenewalLicenseId = string.Empty;
+        public int? RenewalHoursLeft;
+        public long RenewalCostMinor;
+        public bool RenewalAffordable;
+        public bool ShipMindSealed;
+        public string Status = "empty";
+        public string StatusLabel = "No Licenses Loaded";
+        public string AdvisoryNote = string.Empty;
+        public string PriorityActionLabel = string.Empty;
+        public string PriorityActionCommand = string.Empty;
+        public bool PriorityRequiresConfirm;
+        public string BrowseMarketCommand = "+minds";
+        public string RefreshHoldingsCommand = "+minds/holdings";
+    }
+
+    public sealed class ActiveContractPortfolioPlan
+    {
+        public int TotalActiveCount;
+        public int HaulCount;
+        public int EscortCount;
+        public int SurveyCount;
+        public int RetrievalCount;
+        public int UrgentCount;
+        public bool CorridorInterdicted;
+        public string CorridorId = string.Empty;
+        public bool UnescortedHaulRisk;
+        public string Status = "clear";
+        public string StatusLabel = "No Active Contracts";
+        public string AdvisoryNote = string.Empty;
+        public string PriorityContractLabel = string.Empty;
+        public string PriorityContractCommand = string.Empty;
+        public string RefreshHaulsCommand = "+haul";
+        public string RefreshEscortsCommand = "+escort";
+        public string FindEscortsCommand = "+market/jobs escort";
+        public string InspectCorridorRulesCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow

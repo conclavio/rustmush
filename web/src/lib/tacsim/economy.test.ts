@@ -192,12 +192,14 @@ import {
   formatOpWithdrawCommand,
   parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
+  buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
   buildFieldRepairBalePlanner,
   buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
+  buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildPersonalOrderBookAdvisor,
   buildTriangleTradeLoopPlan,
@@ -4063,5 +4065,54 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(returnPlan.baleAlloysKg).toBe(1500);
     expect(returnPlan.baleFittingsKg).toBe(500);
     expect(returnPlan.returnBaleCommand).toBe("+bay/return #77");
+  });
+
+  it("Wave PE: tracks mind license renewal urgency/escrows and flags unescorted hauls on interdicted corridors", () => {
+    const mindDesk = parseMindMarketLines([
+      "Your mind licenses:",
+      "license 77  pilot-alpha  Pilot Alpha  sealed  active",
+      "License 77 renews for 4,000.00cr (30+7 IC days); the offer is open 18 more IC hours.",
+    ]);
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 600_000, // 6,000cr >= 4,000cr renewal
+    };
+    const mindPlan = buildMindLicenseEconomicsAdvisor(mindDesk, trade, null);
+    expect(mindPlan.holdingsCount).toBe(1);
+    expect(mindPlan.status).toBe("renewal_urgent");
+    expect(mindPlan.renewalLicenseId).toBe("77");
+    expect(mindPlan.renewalHoursLeft).toBe(18);
+    expect(mindPlan.renewalCostMinor).toBe(400_000);
+    expect(mindPlan.renewalAffordable).toBe(true);
+    expect(mindPlan.priorityActionCommand).toBe("+minds/renew/pay 77");
+    expect(mindPlan.priorityRequiresConfirm).toBe(true);
+
+    const escrowDesk = parseMindMarketLines([
+      "Purchases waiting:",
+      "listing ab12cd34 paid into escrow: claim with +minds/buy/complete ab12cd34",
+    ]);
+    const escrowPlan = buildMindLicenseEconomicsAdvisor(escrowDesk, trade, null);
+    expect(escrowPlan.status).toBe("escrow_waiting");
+    expect(escrowPlan.waitingEscrowCount).toBe(1);
+    expect(escrowPlan.priorityActionCommand).toBe("+minds/buy/complete ab12cd34");
+
+    const contracts = parseActiveContractsLines([
+      "Your hauls:",
+      "#501 20 structural_alloys on hire from Ceres to Stickney: loaded, ready to sail",
+    ]);
+    const corridor = parseCorridorAtlasAndClockLines([
+      "Corridor ceres_stickney: interdicted.",
+      "leg 1: hazard 4, interdiction 3 — crossing this boundary raises an interception",
+    ]);
+    const portPlan = buildActiveContractPortfolioAdvisor(contracts, corridor);
+    expect(portPlan.totalActiveCount).toBe(1);
+    expect(portPlan.haulCount).toBe(1);
+    expect(portPlan.escortCount).toBe(0);
+    expect(portPlan.corridorInterdicted).toBe(true);
+    expect(portPlan.unescortedHaulRisk).toBe(true);
+    expect(portPlan.status).toBe("unescorted_interdicted");
+    expect(portPlan.findEscortsCommand).toBe("+market/jobs escort");
+    expect(portPlan.inspectCorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
   });
 });
