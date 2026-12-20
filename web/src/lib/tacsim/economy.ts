@@ -48472,3 +48472,141 @@ export function buildSensorEwSignatureBoundsRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+// ── Wave VR (PR 205 MILESTONE): Ammunition Damage & Load Bounds + Surface Rig Tool Specs Rules ──
+
+export interface AmmunitionDamageBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AmmunitionDamageBoundsRulesPlan {
+  minDamage: number;
+  maxDamage: number;
+  minCountPerLoad: number;
+  maxCountPerLoad: number;
+  fixedDamageZeroWoundRoll: boolean;
+  checkedStrictlyAtLoadBeforeFirstShot: boolean;
+  carriesPenetrationClassCanonicalId: boolean;
+  rules: AmmunitionDamageBoundsRuleRow[];
+  status: "ammunition_damage_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkMarketCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildAmmunitionDamageBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AmmunitionDamageBoundsRulesPlan {
+  const rules: AmmunitionDamageBoundsRuleRow[] = [
+    {
+      id: "fixed_deterministic_damage_no_wound_roll_and_100k_cap",
+      label: "Fixed Deterministic Damage (1–100,000) & Zero Wound Roll",
+      valueText: "1..=100,000 fixed damage/round · roll to hit only, never to wound · overflow-safe armor math",
+      detail: "Every ammunition family declares one fixed integer damage between 1 and 100,000—stock combat rolls to hit and never rolls damage—so armor and internal overflow arithmetic stays strictly bounded inside the damage model.",
+    },
+    {
+      id: "count_per_load_sizes_firing_component_ammo_cell",
+      label: "Magazine Load Sizing (1–100,000 Rounds per Load) Checked at Pack Load",
+      valueText: "count_per_load 1..=100,000 · sizes firing component ammo cell · checked on load before first shot",
+      detail: "Each ammunition entry sets count_per_load (1 to 100,000 rounds) to size the firing component's ammo cell, validating all integer bounds and deny_unknown_fields at pack load rather than waiting for the first shot.",
+    },
+    {
+      id: "penetration_class_forward_hook_and_digest_clean_empty_note",
+      label: "Carried penetration_class Hook & Digest-Clean Optional Notes",
+      valueText: "penetration_class CanonicalId carried for sabot/laser extensions · empty notes omitted from digest",
+      detail: "Ammunition definitions carry a canonical penetration_class identifier for future sabot and beam extensions while skipping empty prose notes during serialization so silent entries cost zero digest bytes.",
+    },
+  ];
+  return {
+    minDamage: 1,
+    maxDamage: 100000,
+    minCountPerLoad: 1,
+    maxCountPerLoad: 100000,
+    fixedDamageZeroWoundRoll: true,
+    checkedStrictlyAtLoadBeforeFirstShot: true,
+    carriesPenetrationClassCanonicalId: true,
+    rules,
+    status: "ammunition_damage_bounds_rules_ready",
+    statusLabel: "1–100k Fixed Damage (No Wound Roll) · 1–100k Rounds/Load · Checked at Load · Penetration Hook",
+    advisoryNote:
+      "Authored ammunition families declare one fixed deterministic damage (1–100,000, rolling to hit only and never to wound) and count_per_load (1–100,000 sizing the component ammo cell), strictly checked at load alongside a canonical penetration_class hook.",
+    checkWorksCommand: "+works",
+    checkMarketCommand: "+market",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface SurfaceRigToolSpecsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceRigToolSpecsRulesPlan {
+  compiledToolRolesCount: number;
+  wattHoursPerChargeUnit: number;
+  maxToolCu: number;
+  maxToolSeconds: number;
+  maxRockFactor: number;
+  maxDrillYieldTonnes: number;
+  maxRadiusCellsPerAxis: number;
+  maxMastHeightCm: number;
+  maxBatteryReservePermille: number;
+  rules: SurfaceRigToolSpecsRuleRow[];
+  status: "surface_rig_tool_specs_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfaceRigToolSpecsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceRigToolSpecsRulesPlan {
+  const rules: SurfaceRigToolSpecsRuleRow[] = [
+    {
+      id: "three_compiled_in_rig_tools_pinned_under_tools_v1",
+      label: "3 Compiled-In Rig Instruments (Core Drill, Survey Mast, Battery) — tacsim.tools.v1",
+      valueText: "3 roles (Drill, Scanner, Battery) · 1 cu = 4 Wh · per-axis square radius (2r+1) · max 1,000,000 cu",
+      detail: "Terrain vehicles mount 3 compiled-in, digest-pinned instruments under tacsim.tools.v1 (Mk1 core drill, Mk1 survey mast, Mk1 rig battery) measuring energy in charge units (1 cu = 4 watt-hours, cap 1,000,000 cu) and reach as (2r + 1)-cell squares per axis.",
+    },
+    {
+      id: "core_drill_rock_factor_and_ordered_richness_yield_bounds",
+      label: "Core Drill Bounds (Rock Factor 1–10, Cycle <= 1 Day & Ordered 1–24 t Yield)",
+      valueText: "cycle_s 1..=86,400 · rock_factor 1..=10 · 1 <= lean <= fair <= rich <= 24 t/cycle",
+      detail: "Core drills validate cycle duration up to 86,400 s (1 day), rock factor 1 to 10, and monotonically ordered whole-tonne richness yields from 1 up to 24 tonnes per cycle (barren pockets yield nothing).",
+    },
+    {
+      id: "survey_mast_reach_height_and_battery_reserve_home_floor",
+      label: "Survey Mast (128-Cell Reach, 100 m Mast) & Battery Home-Drive Reserve (1–999 Permille)",
+      valueText: "Max 128 cells/axis (half site) · max 10,000 cm (100 m) mast · battery reserve 1..=999 permille",
+      detail: "Survey masts cap wide scan, active sound, and fine quiet radii at 128 cells per axis (half a 256-cell site) and mast height at 10,000 cm (100 m), while rig batteries hold a validated 1–999 permille reserve floor to drive home plus hourly bay umbilical recharge rates.",
+    },
+  ];
+  return {
+    compiledToolRolesCount: 3,
+    wattHoursPerChargeUnit: 4,
+    maxToolCu: 1000000,
+    maxToolSeconds: 86400,
+    maxRockFactor: 10,
+    maxDrillYieldTonnes: 24,
+    maxRadiusCellsPerAxis: 128,
+    maxMastHeightCm: 10000,
+    maxBatteryReservePermille: 999,
+    rules,
+    status: "surface_rig_tool_specs_rules_ready",
+    statusLabel: "3 Rig Tools (Drill/Mast/Battery) · 4 Wh/cu · Rock 1–10 · 1–24 t Yield · 128-Cell Reach · 1–999‰ Reserve",
+    advisoryNote:
+      "Compiled surface rig tools (tacsim.tools.v1: Core Drill, Survey Mast, Rig Battery) bound energy at 1,000,000 cu (4 Wh/cu), cycles at 86,400 s, drills at rock factor 1–10 and monotonic 1–24 t richness yields, masts at 128 cells/axis and 100 m height, and home-drive battery reserves at 1–999 permille.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}

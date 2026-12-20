@@ -431,6 +431,8 @@ import {
   buildCopratesVenueAdmissionRulesAdvisor,
   buildGroundWeaponCycleBoundsRulesAdvisor,
   buildSensorEwSignatureBoundsRulesAdvisor,
+  buildAmmunitionDamageBoundsRulesAdvisor,
+  buildSurfaceRigToolSpecsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10587,5 +10589,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sns.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(sns.checkMindsCommand).toBe("+minds");
     expect(sns.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave VR: exposes ammunition fixed damage/load bounds (1-100k, no wound roll) and surface rig tool specs (drill, mast, battery) rules", () => {
+    // 1. Ammunition Damage & Load Bounds
+    const amm = buildAmmunitionDamageBoundsRulesAdvisor({});
+    expect(amm.status).toBe("ammunition_damage_bounds_rules_ready");
+    expect(amm.minDamage).toBe(1);
+    expect(amm.maxDamage).toBe(100000);
+    expect(amm.minCountPerLoad).toBe(1);
+    expect(amm.maxCountPerLoad).toBe(100000);
+    expect(amm.fixedDamageZeroWoundRoll).toBe(true);
+    expect(amm.checkedStrictlyAtLoadBeforeFirstShot).toBe(true);
+    expect(amm.carriesPenetrationClassCanonicalId).toBe(true);
+    expect(amm.rules).toHaveLength(3);
+    expect(amm.checkWorksCommand).toBe("+works");
+    expect(amm.checkMarketCommand).toBe("+market");
+    expect(amm.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Surface Rig Tool Specs (Drill, Scanner, Battery)
+    const tol = buildSurfaceRigToolSpecsRulesAdvisor({});
+    expect(tol.status).toBe("surface_rig_tool_specs_rules_ready");
+    expect(tol.compiledToolRolesCount).toBe(3);
+    expect(tol.wattHoursPerChargeUnit).toBe(4);
+    expect(tol.maxToolCu).toBe(1000000);
+    expect(tol.maxToolSeconds).toBe(86400);
+    expect(tol.maxRockFactor).toBe(10);
+    expect(tol.maxDrillYieldTonnes).toBe(24);
+    expect(tol.maxRadiusCellsPerAxis).toBe(128);
+    expect(tol.maxMastHeightCm).toBe(10000);
+    expect(tol.maxBatteryReservePermille).toBe(999);
+    expect(tol.rules).toHaveLength(3);
+    expect(tol.checkTvCommand).toBe("+tv");
+    expect(tol.checkGroundChartCommand).toBe("+chart/ground");
+    expect(tol.checkSurveyCommand).toBe("+survey");
   });
 });
