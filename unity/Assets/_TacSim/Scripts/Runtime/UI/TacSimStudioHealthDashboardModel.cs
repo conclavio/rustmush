@@ -371,5 +371,228 @@ namespace TacSim.UI
             if (score >= 70) return "watch";
             return "critical";
         }
+
+        private static string CategoryToPillar(string cat)
+        {
+            switch (cat)
+            {
+                case "station": return "stations";
+                case "npc":
+                case "quest":
+                case "cast": return "cast";
+                case "unit":
+                case "look":
+                case "arena":
+                case "encounter":
+                case "doctrine":
+                case "mind": return "units";
+                case "industry":
+                case "component":
+                case "goods":
+                case "economy": return "economy";
+                case "corridor":
+                case "port":
+                case "relay": return "corridor";
+                default: return "workspace";
+            }
+        }
+
+        private sealed class TriageBucket
+        {
+            public string PackId = string.Empty;
+            public string PillarId = "workspace";
+            public int ErrorCount;
+            public int WarningCount;
+            public int DriftCount;
+            public string TopMessage = string.Empty;
+            public bool TopIsError;
+        }
+
+        public static StudioReleaseScorecard BuildTriageQueue(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var audit = TacSimIntegrityAuditModel.EvaluateProjectAudit(catalog, workspace);
+            var dashboard = Build(catalog, workspace);
+            var scorecard = new StudioReleaseScorecard { Dashboard = dashboard };
+
+            var buckets = new Dictionary<string, TriageBucket>(StringComparer.Ordinal);
+            void Touch(string packId, string pillar, string kind, string message)
+            {
+                string id = !string.IsNullOrWhiteSpace(packId) ? packId.Trim() : "workspace";
+                if (!buckets.TryGetValue(id, out var b))
+                {
+                    b = new TriageBucket { PackId = id, PillarId = pillar };
+                    buckets[id] = b;
+                }
+                if (kind == "error")
+                {
+                    b.ErrorCount++;
+                    if (!b.TopIsError)
+                    {
+                        b.TopIsError = true;
+                        b.TopMessage = message;
+                        b.PillarId = pillar;
+                    }
+                }
+                else if (kind == "warning")
+                {
+                    b.WarningCount++;
+                    if (string.IsNullOrEmpty(b.TopMessage)) b.TopMessage = message;
+                }
+                else
+                {
+                    b.DriftCount++;
+                    if (string.IsNullOrEmpty(b.TopMessage)) b.TopMessage = message;
+                }
+            }
+
+            var serverLookReported = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                var f = audit.Findings[i];
+                string pillar = CategoryToPillar(f.Category);
+                bool isErr = string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase);
+                if (string.Equals(f.Category, "look", StringComparison.Ordinal) && !isErr)
+                    serverLookReported.Add(f.EntryId);
+                Touch(f.PackId, pillar, isErr ? "error" : "warning", f.Message);
+            }
+
+            for (int i = 0; i < audit.Drift.Count; i++)
+            {
+                var d = audit.Drift[i];
+                string id = !string.IsNullOrEmpty(d.PackId) ? d.PackId : d.RepoPath;
+                Touch(id, "workspace", "drift", d.Detail);
+            }
+
+            if (catalog != null)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    var st = catalog.Stations[i];
+                    int emptyRooms = 0;
+                    for (int r = 0; r < st.Rooms.Count; r++)
+                        if (st.Rooms[r].Details.Count == 0) emptyRooms++;
+                    if (emptyRooms > 0)
+                        Touch(st.PackId, "stations", "warning", $"{emptyRooms} room(s) have no examine details authored.");
+                }
+
+                if (catalog.Looks.Count > 0)
+                {
+                    var covered = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < catalog.Looks.Count; i++)
+                        for (int j = 0; j < catalog.Looks[i].Units.Count; j++)
+                            covered.Add(catalog.Looks[i].Units[j]);
+                    for (int i = 0; i < catalog.Units.Count; i++)
+                    {
+                        var u = catalog.Units[i];
+                        if (u.IsShip) continue;
+                        if (!covered.Contains(u.UnitId) && !serverLookReported.Contains(u.UnitId))
+                            Touch(u.PackId, "units", "warning", $"Ground unit '{u.UnitId}' is missing a look binding.");
+                    }
+                }
+
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                {
+                    var g = catalog.Goods[i];
+                    if (g.ReferenceMajor <= 0.0)
+                        Touch("market/goods.json", "economy", "error", $"Good '{g.Id}' has non-positive reference price.");
+                }
+            }
+
+            int totalErr = 0, totalWarn = 0, totalDrift = 0;
+            foreach (var b in buckets.Values)
+            {
+                int issueCnt = b.ErrorCount + b.WarningCount + b.DriftCount;
+                int urgency = b.ErrorCount * 30 + b.WarningCount * 10 + b.DriftCount * 15;
+                string tier = b.ErrorCount > 0 ? "blocker"
+                    : (b.DriftCount > 0 || urgency >= 30 ? "high"
+                    : (urgency >= 15 ? "medium" : "low"));
+                if (tier == "blocker") scorecard.BlockerPackCount++;
+                scorecard.TotalTrackedIssues += issueCnt;
+                totalErr += b.ErrorCount;
+                totalWarn += b.WarningCount;
+                totalDrift += b.DriftCount;
+
+                scorecard.Hotspots.Add(new StudioPackTriageItem
+                {
+                    PackId = b.PackId,
+                    PillarId = b.PillarId,
+                    ErrorCount = b.ErrorCount,
+                    WarningCount = b.WarningCount,
+                    DriftCount = b.DriftCount,
+                    IssueCount = issueCnt,
+                    UrgencyScore = urgency,
+                    SeverityTier = tier,
+                    TopMessage = b.TopMessage,
+                });
+            }
+
+            scorecard.Hotspots.Sort((a, b) =>
+            {
+                int cmp = b.UrgencyScore.CompareTo(a.UrgencyScore);
+                if (cmp != 0) return cmp;
+                cmp = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (cmp != 0) return cmp;
+                cmp = b.WarningCount.CompareTo(a.WarningCount);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            scorecard.ReleaseGateStatus = scorecard.BlockerPackCount > 0
+                ? "blocked"
+                : (scorecard.Hotspots.Count > 0 ? "needs_triage" : "ship_ready");
+            scorecard.EstimatedTriageMinutes = (int)Math.Round(
+                totalErr * 4.0 + totalWarn * 1.5 + totalDrift * 3.0,
+                MidpointRounding.AwayFromZero);
+
+            string gateLabel = scorecard.ReleaseGateStatus == "ship_ready"
+                ? "Ship Ready"
+                : (scorecard.ReleaseGateStatus == "blocked" ? "Blocked" : "Needs Triage");
+            var sb = new StringBuilder();
+            sb.AppendLine("## Content Studio Release Triage Scorecard");
+            sb.AppendLine();
+            sb.AppendLine($"- **Release Gate:** {gateLabel}");
+            sb.AppendLine($"- **Executive Health:** {dashboard.OverallScore}% ({dashboard.OverallGrade})");
+            sb.AppendLine($"- **Hotspot Packs:** {scorecard.Hotspots.Count} ({scorecard.BlockerPackCount} blocker)");
+            sb.AppendLine($"- **Tracked Issues:** {scorecard.TotalTrackedIssues} (~{scorecard.EstimatedTriageMinutes} min triage estimate)");
+            if (scorecard.Hotspots.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("| Pack | Pillar | Tier | E / W / D | Top Issue |");
+                sb.AppendLine("| :--- | :--- | :---: | :---: | :--- |");
+                for (int i = 0; i < scorecard.Hotspots.Count; i++)
+                {
+                    var h = scorecard.Hotspots[i];
+                    sb.AppendLine($"| `{h.PackId}` | {h.PillarId} | {h.SeverityTier} | {h.ErrorCount} / {h.WarningCount} / {h.DriftCount} | {(h.TopMessage ?? string.Empty).Replace("|", "/")} |");
+                }
+            }
+            scorecard.MarkdownSummary = sb.ToString().TrimEnd();
+            return scorecard;
+        }
+    }
+
+    public sealed class StudioPackTriageItem
+    {
+        public string PackId = string.Empty;
+        public string PillarId = "workspace";
+        public int ErrorCount;
+        public int WarningCount;
+        public int DriftCount;
+        public int IssueCount;
+        public int UrgencyScore;
+        public string SeverityTier = "low";
+        public string TopMessage = string.Empty;
+    }
+
+    public sealed class StudioReleaseScorecard
+    {
+        public StudioExecutiveDashboardReport Dashboard = new StudioExecutiveDashboardReport();
+        public readonly List<StudioPackTriageItem> Hotspots = new List<StudioPackTriageItem>();
+        public int BlockerPackCount;
+        public int TotalTrackedIssues;
+        public string ReleaseGateStatus = "ship_ready";
+        public int EstimatedTriageMinutes;
+        public string MarkdownSummary = string.Empty;
     }
 }

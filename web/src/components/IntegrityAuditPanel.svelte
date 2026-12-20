@@ -9,7 +9,10 @@
     formatAuditMarkdownReport,
     type AuditPillarFilter,
   } from "$lib/content/integrity-audit";
-  import { buildStudioExecutiveDashboard } from "$lib/content/studio-health-dashboard";
+  import {
+    buildStudioExecutiveDashboard,
+    buildStudioTriageQueue,
+  } from "$lib/content/studio-health-dashboard";
 
   let {
     catalog,
@@ -27,7 +30,8 @@
   let copyNotice = $state<string>("");
 
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
-  const dashboard = $derived(buildStudioExecutiveDashboard(catalog, stagedFiles));
+  const triageScorecard = $derived(buildStudioTriageQueue(catalog, stagedFiles));
+  const dashboard = $derived(triageScorecard.dashboard);
 
   const visibleFindings = $derived(
     filterAuditFindings(report, {
@@ -58,6 +62,20 @@
       }
     }
     copyNotice = "Audit Markdown generated (clipboard unavailable in headless mode).";
+  }
+
+  async function copyTriageScorecard(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(triageScorecard.markdownSummary);
+        copyNotice = "Copied Release Triage Scorecard Markdown to clipboard.";
+        return;
+      } catch {
+        copyNotice = "Clipboard write failed.";
+        return;
+      }
+    }
+    copyNotice = "Release Triage Scorecard generated (clipboard unavailable in headless mode).";
   }
 </script>
 
@@ -148,6 +166,40 @@
       </div>
     {/each}
   </div>
+
+  {#if triageScorecard.hotspots.length > 0}
+    <div class="triage-box" data-testid="studio-triage-queue">
+      <div class="audit-head">
+        <strong>
+          Release Triage Hotspots ({triageScorecard.hotspots.length} pack{triageScorecard.hotspots.length === 1 ? "" : "s"} ·
+          {triageScorecard.releaseGateStatus === "blocked" ? "Blocked" : "Needs Triage"} ·
+          ~{triageScorecard.estimatedTriageMinutes} min)
+        </strong>
+        <button type="button" class="jump-btn" onclick={() => void copyTriageScorecard()}>
+          Copy Triage Scorecard
+        </button>
+      </div>
+      <div class="triage-rows">
+        {#each triageScorecard.hotspots.slice(0, 5) as spot (spot.packId)}
+          <div class="audit-row" class:is-error={spot.severityTier === "blocker"} title={spot.topMessage}>
+            <div class="row-body">
+              <div class="row-meta">
+                <span class="sev-badge" class:err={spot.severityTier === "blocker"}>{spot.severityTier}</span>
+                <span class="cat-badge">{spot.pillarId}</span>
+                <code>{spot.packId}</code>
+                <span class="audit-sub">
+                  E:{spot.errorCount} W:{spot.warningCount} D:{spot.driftCount} · Urgency {spot.urgencyScore}
+                </span>
+              </div>
+            </div>
+            <button type="button" class="jump-btn" onclick={() => onOpenPack(spot.packId)}>
+              Triage Pack
+            </button>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
 
   <div class="audit-filters">
     <input
@@ -485,5 +537,19 @@
     margin-top: auto;
     font-size: 10px;
     padding: 2px 7px;
+  }
+  .triage-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+  }
+  .triage-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 </style>

@@ -1473,11 +1473,25 @@ namespace TacSim.UI
         }
 
         public StudioExecutiveDashboardReport LastExecutiveDashboard { get; private set; }
+        public StudioReleaseScorecard LastReleaseScorecard { get; private set; }
 
         public StudioExecutiveDashboardReport RunExecutiveDashboard()
         {
             LastExecutiveDashboard = TacSimStudioHealthDashboardModel.Build(Catalog, Workspace);
             return LastExecutiveDashboard;
+        }
+
+        public StudioReleaseScorecard RunReleaseTriageScorecard()
+        {
+            LastReleaseScorecard = TacSimStudioHealthDashboardModel.BuildTriageQueue(Catalog, Workspace);
+            LastExecutiveDashboard = LastReleaseScorecard.Dashboard;
+            return LastReleaseScorecard;
+        }
+
+        public string ExportReleaseTriageMarkdown()
+        {
+            var scorecard = RunReleaseTriageScorecard();
+            return scorecard.MarkdownSummary;
         }
 
         public ulong RequestCheck(bool liveCheck = true)

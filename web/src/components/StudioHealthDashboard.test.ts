@@ -108,4 +108,69 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     await fireEvent.click(getByRole("button", { name: "Copy Audit Markdown" }));
     expect(getByRole("status")).toBeTruthy();
   });
+
+  it("renders ranked release triage hotspots, jumps to top blocker pack, and copies triage scorecard", async () => {
+    const cat: CatalogData = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [{ id: "c01", name: "Dock", zone: "dock", tags: [], details: [] }],
+        },
+      ],
+      audit: {
+        checked_packs: 6,
+        error_count: 1,
+        warning_count: 1,
+        drift_count: 1,
+        findings: [
+          {
+            severity: "error",
+            category: "station",
+            pack_id: "neighborhood.ceres_freeport",
+            entry_id: "room.missing",
+            message: "Dock points to missing room.",
+            suggestion: "Add room.missing.",
+          },
+          {
+            severity: "warning",
+            category: "industry",
+            pack_id: "tacsim.industry.recipes",
+            entry_id: "fittings",
+            message: "Negative alloy margin.",
+            suggestion: "Adjust recipe outputs.",
+          },
+        ],
+        drift: [
+          {
+            pack_id: "tacsim.lane.ceres_phobos",
+            repo_path: "lane/ceres_phobos.json",
+            status: "version_drift",
+            shipped_version: 4,
+            live_version: 3,
+            detail: "Live v3 differs from shipped v4.",
+          },
+        ],
+      },
+    };
+    const onOpenPack = vi.fn();
+    const { getByTestId, getAllByRole, getByRole } = render(IntegrityAuditPanel, {
+      props: { catalog: cat, stagedFiles: [], onOpenPack },
+    });
+
+    const queue = getByTestId("studio-triage-queue");
+    expect(queue.textContent).toContain("Release Triage Hotspots (3 packs");
+    expect(queue.textContent).toContain("Blocked");
+    expect(queue.textContent).toContain("neighborhood.ceres_freeport");
+
+    const triageButtons = getAllByRole("button", { name: "Triage Pack" });
+    expect(triageButtons.length).toBe(3);
+    await fireEvent.click(triageButtons[0]!);
+    expect(onOpenPack).toHaveBeenCalledWith("neighborhood.ceres_freeport");
+
+    await fireEvent.click(getByRole("button", { name: "Copy Triage Scorecard" }));
+    expect(getByRole("status").textContent).toContain("Triage Scorecard");
+  });
 });

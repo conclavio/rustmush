@@ -2320,6 +2320,92 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Int("matchFairnessScore", -1), afAfter.MatchFairnessScore);
                 Assert.AreEqual(expA.Str("fairnessGrade", ""), afAfter.FairnessGrade);
             }
+
+            // Studio Health Triage Queue & Release Gate Scorecard (engine #50)
+            {
+                var shSec = fx["studioHealthTriageScorecard"];
+                var shCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""stations"": [{
+                        ""pack_id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""latched_version"": 4,
+                        ""rooms"": [{ ""id"": ""c01"", ""name"": ""Dock"", ""zone"": ""dock"", ""tags"": [], ""details"": [] }]
+                    }],
+                    ""units"": [{
+                        ""pack_id"": ""tacsim.pack.scout_orphan"", ""repo_path"": ""units/scout_orphan.json"",
+                        ""unit_id"": ""tacsim.unit.scout_orphan"", ""label"": ""Scout Orphan"", ""class"": ""armour"",
+                        ""is_ship"": false, ""total_armor"": 100, ""total_internals"": 100, ""section_count"": 1,
+                        ""weapon_count"": 1, ""interior_room_count"": 0, ""dry_mass_t"": 12
+                    }],
+                    ""looks"": [{
+                        ""id"": ""look.line_tank"", ""repo_path"": ""looks/line_tank.json"", ""label"": ""Line Tank"",
+                        ""short"": ""LT"", ""has_doll"": true, ""doll_view"": ""top"", ""has_sprites"": false,
+                        ""size_cm"": [350, 240], ""doll_size"": [8, 8], ""units"": [""tacsim.unit.line_tank""]
+                    }],
+                    ""goods"": [{
+                        ""id"": ""zero_alloy"", ""label"": ""Zero Alloy"", ""family"": ""metals"", ""class"": ""trade"",
+                        ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"",
+                        ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 0
+                    }],
+                    ""audit"": {
+                        ""checked_packs"": 8, ""error_count"": 1, ""warning_count"": 1, ""drift_count"": 1,
+                        ""findings"": [
+                            { ""severity"": ""error"", ""category"": ""station"", ""pack_id"": ""neighborhood.ceres_freeport"", ""entry_id"": ""room.missing"", ""message"": ""Dock points to missing room."", ""suggestion"": ""Add room.missing."" },
+                            { ""severity"": ""warning"", ""category"": ""industry"", ""pack_id"": ""tacsim.industry.recipes"", ""entry_id"": ""fittings"", ""message"": ""Negative alloy margin."", ""suggestion"": ""Adjust recipe outputs."" }
+                        ],
+                        ""drift"": [
+                            { ""pack_id"": ""tacsim.lane.ceres_phobos"", ""repo_path"": ""lane/ceres_phobos.json"", ""status"": ""version_drift"", ""shipped_version"": 4, ""live_version"": 3, ""detail"": ""Live v3 differs from shipped v4."" }
+                        ]
+                    }
+                }"));
+                var shCard = TacSimStudioHealthDashboardModel.BuildTriageQueue(shCat, new ContentWorkspaceChangeSet());
+                var expBlk = shSec["blockedScenario"];
+                Assert.AreEqual(expBlk.Int("blockerPackCount", -1), shCard.BlockerPackCount);
+                Assert.AreEqual(expBlk.Int("totalTrackedIssues", -1), shCard.TotalTrackedIssues);
+                Assert.AreEqual(expBlk.Str("releaseGateStatus", ""), shCard.ReleaseGateStatus);
+                Assert.AreEqual(expBlk.Int("estimatedTriageMinutes", -1), shCard.EstimatedTriageMinutes);
+                var expHot = expBlk["hotspots"].AsArray();
+                Assert.AreEqual(expHot.Count, shCard.Hotspots.Count);
+                for (int hi = 0; hi < expHot.Count; hi++)
+                {
+                    var eh = expHot[hi];
+                    var ah = shCard.Hotspots[hi];
+                    Assert.AreEqual(eh.Str("packId", ""), ah.PackId);
+                    Assert.AreEqual(eh.Str("pillarId", ""), ah.PillarId);
+                    Assert.AreEqual(eh.Int("errorCount", -1), ah.ErrorCount);
+                    Assert.AreEqual(eh.Int("warningCount", -1), ah.WarningCount);
+                    Assert.AreEqual(eh.Int("driftCount", -1), ah.DriftCount);
+                    Assert.AreEqual(eh.Int("urgencyScore", -1), ah.UrgencyScore);
+                    Assert.AreEqual(eh.Str("severityTier", ""), ah.SeverityTier);
+                }
+                Assert.That(shCard.MarkdownSummary, Does.Contain("## Content Studio Release Triage Scorecard"));
+
+                var triageCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""audit"": {
+                        ""checked_packs"": 4, ""error_count"": 0, ""warning_count"": 1, ""drift_count"": 1,
+                        ""findings"": [
+                            { ""severity"": ""warning"", ""category"": ""industry"", ""pack_id"": ""tacsim.industry.recipes"", ""entry_id"": ""fittings"", ""message"": ""Margin warning."", ""suggestion"": ""Tune recipe."" }
+                        ],
+                        ""drift"": [
+                            { ""pack_id"": ""tacsim.lane.ceres_phobos"", ""repo_path"": ""lane/ceres_phobos.json"", ""status"": ""version_drift"", ""shipped_version"": 4, ""live_version"": 3, ""detail"": ""Live v3 differs from shipped v4."" }
+                        ]
+                    }
+                }"));
+                var triageCard = TacSimStudioHealthDashboardModel.BuildTriageQueue(triageCat, new ContentWorkspaceChangeSet());
+                var expNeeds = shSec["needsTriageScenario"];
+                Assert.AreEqual(expNeeds.Int("blockerPackCount", -1), triageCard.BlockerPackCount);
+                Assert.AreEqual(expNeeds.Int("totalTrackedIssues", -1), triageCard.TotalTrackedIssues);
+                Assert.AreEqual(expNeeds.Str("releaseGateStatus", ""), triageCard.ReleaseGateStatus);
+                Assert.AreEqual(expNeeds.Int("estimatedTriageMinutes", -1), triageCard.EstimatedTriageMinutes);
+                Assert.AreEqual(expNeeds.Str("topPackId", ""), triageCard.Hotspots[0].PackId);
+                Assert.AreEqual(expNeeds.Str("topTier", ""), triageCard.Hotspots[0].SeverityTier);
+
+                var cleanShCard = TacSimStudioHealthDashboardModel.BuildTriageQueue(ContentStudioCatalog.Empty(), new ContentWorkspaceChangeSet());
+                var expCln = shSec["cleanScenario"];
+                Assert.AreEqual(expCln.Int("hotspotCount", -1), cleanShCard.Hotspots.Count);
+                Assert.AreEqual(expCln.Int("blockerPackCount", -1), cleanShCard.BlockerPackCount);
+                Assert.AreEqual(expCln.Int("totalTrackedIssues", -1), cleanShCard.TotalTrackedIssues);
+                Assert.AreEqual(expCln.Str("releaseGateStatus", ""), cleanShCard.ReleaseGateStatus);
+                Assert.AreEqual(expCln.Int("estimatedTriageMinutes", -1), cleanShCard.EstimatedTriageMinutes);
+            }
         }
     }
 }
