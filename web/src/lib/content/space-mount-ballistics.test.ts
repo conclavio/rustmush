@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeSpaceMountBallistics,
+  analyzeSpaceMountPackReadiness,
+  healSpaceMountPack,
   normalizeSpaceMountBounds,
 } from "./space-mount-ballistics";
 
@@ -141,5 +145,46 @@ describe("analyzeSpaceMountBallistics & normalizeSpaceMountBounds", () => {
     const noop = normalizeSpaceMountBounds(fixed.doc, "bad_pd");
     expect(noop.fixedCount).toBe(0);
     expect(noop.doc).toBe(fixed.doc);
+  });
+
+  it("scores the real shipped space/mounts.json at 100% Grade A and synthesizes all 4 families from an empty pack", () => {
+    const shippedPath = path.resolve(
+      __dirname,
+      "../../../../crates/tacsim/content/space/mounts.json",
+    );
+    const shippedDoc = JSON.parse(readFileSync(shippedPath, "utf-8")) as JsonValue;
+    const shipped = analyzeSpaceMountPackReadiness(shippedDoc);
+    expect(shipped.isSpaceMountPack).toBe(true);
+    expect(shipped.mountCount).toBe(6);
+    expect(shipped.tubesCount).toBe(1);
+    expect(shipped.laserCount).toBe(2);
+    expect(shipped.spinalCount).toBe(2);
+    expect(shipped.pointDefenceCount).toBe(1);
+    expect(shipped.missingFamilies).toEqual([]);
+    expect(shipped.familyCoveragePct).toBe(100);
+    expect(shipped.totalErrors).toBe(0);
+    expect(shipped.totalWarnings).toBe(0);
+    expect(shipped.readinessScore).toBe(100);
+    expect(shipped.grade).toBe("A");
+    expect(shipped.readyForRelease).toBe(true);
+    expect(shipped.autoFixableCount).toBe(0);
+    expect(healSpaceMountPack(shippedDoc).changed).toBe(false);
+
+    const emptyPack: JsonValue = {
+      manifest: { id: "tacsim.pack.space_mounts", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    const emptyBefore = analyzeSpaceMountPackReadiness(emptyPack);
+    expect(emptyBefore.mountCount).toBe(0);
+    expect(emptyBefore.readinessScore).toBe(0);
+    expect(emptyBefore.grade).toBe("F");
+    expect(emptyBefore.missingFamilies).toEqual(["tubes", "laser", "spinal", "point_defence"]);
+
+    const healed = healSpaceMountPack(emptyPack);
+    expect(healed.changed).toBe(true);
+    expect(healed.synthesizedFamilyMounts).toBe(4);
+    expect(healed.scoreAfter).toBe(100);
+    expect(healed.gradeAfter).toBe("A");
+    expect(healSpaceMountPack(healed.doc).changed).toBe(false);
   });
 });

@@ -110,7 +110,9 @@
   import {
     SPACE_MOUNT_PRESETS,
     analyzeSpaceMountBallistics,
+    analyzeSpaceMountPackReadiness,
     applySpaceMountPreset,
+    healSpaceMountPack,
     normalizeSpaceMountBounds,
   } from "$lib/content/space-mount-ballistics";
   import {
@@ -1406,12 +1408,43 @@
           {:else if activeRuleEntry.kind === "space_mount"}
             {@const mountSummary = parseSpaceMountSummary(def as JsonValue)}
             {@const mountBallistics = analyzeSpaceMountBallistics(def as JsonValue)}
+            {@const mountPackReadiness = analyzeSpaceMountPackReadiness(documentJson)}
             {@const p = mountSummary.params}
             <div class="calc-box">
               <strong>{mountSummary.headline}</strong>
               <span class="band-pill">{mountSummary.secondary}</span>
             </div>
             <div class="calc-box" data-testid="space-mount-ballistics">
+              {#if mountPackReadiness.isSpaceMountPack}
+                <div class="calc-head" data-testid="space-mount-pack-readiness-bar">
+                  <span>
+                    <strong>
+                      Ordnance Readiness Grade {mountPackReadiness.grade} ({mountPackReadiness.readinessScore}%)
+                    </strong>
+                    · {mountPackReadiness.mountCount} mount(s) ({mountPackReadiness.tubesCount} tubes / {mountPackReadiness.laserCount} laser / {mountPackReadiness.spinalCount} spinal / {mountPackReadiness.pointDefenceCount} rotary) · {mountPackReadiness.familyCoveragePct}% family coverage
+                    {#if mountPackReadiness.overheatingLaserIds.length > 0}
+                      · {mountPackReadiness.overheatingLaserIds.length} overheating laser(s)
+                    {/if}
+                    {#if mountPackReadiness.missingFamilies.length > 0}
+                      · Missing: {mountPackReadiness.missingFamilies.join(", ")}
+                    {/if}
+                  </span>
+                  {#if documentJson && mountPackReadiness.autoFixableCount > 0}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="space-mount-heal-pack-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = healSpaceMountPack(documentJson);
+                        if (res.changed) onChange(res.doc);
+                      }}
+                    >
+                      Heal Ordnance Pack ({mountPackReadiness.autoFixableCount})
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               <div class="calc-head">
                 <strong>
                   Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)

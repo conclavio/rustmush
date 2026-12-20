@@ -5583,6 +5583,120 @@ namespace TacSim.Tests
                 Assert.AreEqual(sfpA.Int("autoFixableCountAfter", -1), sfpAfter.AutoFixableCount);
                 Assert.AreEqual(sfpA.Bool("secondRunChanged", true), TacSimSpaceFitAuditModel.HealPack(sfpHeal.Doc, sfpUnits).Changed);
             }
+
+            // Space Mount Ordnance Pack Readiness Scorecard & 1-Click 4-Stage Pack Healer (engine #84)
+            {
+                var smpSec = fx["spaceMountOrdnanceReadinessAndHealer"];
+                void AssertSmpList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var smpDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.space_mount.overheated_laser"": {
+                            ""kind"": ""space_mount"",
+                            ""def"": {
+                                ""label"": ""Overheated Turret Laser"",
+                                ""family"": {
+                                    ""laser"": {
+                                        ""base_damage"": 35,
+                                        ""falloff_half_m"": 25000,
+                                        ""max_range_m"": 100000,
+                                        ""defence_range_m"": 120000,
+                                        ""heat_per_shot_permille"": 250,
+                                        ""modes"": {
+                                            ""offence"": { ""cycle_ms"": 2000 },
+                                            ""defence"": { ""cycle_ms"": 4000 }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        ""tacsim.space_mount.weak_tubes"": {
+                            ""kind"": ""space_mount"",
+                            ""def"": {
+                                ""label"": ""Weak Torpedo Tubes"",
+                                ""family"": {
+                                    ""tubes"": {
+                                        ""salvo"": 2,
+                                        ""reload_ms"": 3000,
+                                        ""accel_mps2"": 250,
+                                        ""dv_mps"": 2500,
+                                        ""warhead_damage"": 180
+                                    }
+                                }
+                            }
+                        },
+                        ""tacsim.space_mount.broken_spinal"": {
+                            ""kind"": ""space_mount"",
+                            ""def"": {
+                                ""label"": ""Broken Spinal Gun"",
+                                ""family"": {}
+                            }
+                        }
+                    }
+                }");
+
+                var smpB = smpSec["beforeHeal"];
+                var smpBefore = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(smpDoc);
+                Assert.AreEqual(smpB.Bool("isSpaceMountPack", false), smpBefore.IsSpaceMountPack);
+                Assert.AreEqual(smpB.Int("mountCount", -1), smpBefore.MountCount);
+                Assert.AreEqual(smpB.Int("tubesCount", -1), smpBefore.TubesCount);
+                Assert.AreEqual(smpB.Int("laserCount", -1), smpBefore.LaserCount);
+                Assert.AreEqual(smpB.Int("spinalCount", -1), smpBefore.SpinalCount);
+                Assert.AreEqual(smpB.Int("pointDefenceCount", -1), smpBefore.PointDefenceCount);
+                AssertSmpList(smpB["unknownFamilyMountIds"], smpBefore.UnknownFamilyMountIds);
+                AssertSmpList(smpB["missingFamilies"], smpBefore.MissingFamilies);
+                Assert.AreEqual(smpB.Int("familyCoveragePct", -1), smpBefore.FamilyCoveragePct);
+                Assert.AreEqual(smpB["maxReachKm"].AsDouble(-1), smpBefore.MaxReachKm, 0.01);
+                Assert.AreEqual(smpB.Int("peakSustainedDpm", -1), smpBefore.PeakSustainedDpm);
+                AssertSmpList(smpB["overheatingLaserIds"], smpBefore.OverheatingLaserIds);
+                Assert.AreEqual(smpB.Int("totalErrors", -1), smpBefore.TotalErrors);
+                Assert.AreEqual(smpB.Int("totalWarnings", -1), smpBefore.TotalWarnings);
+                Assert.AreEqual(smpB.Int("autoFixableCount", -1), smpBefore.AutoFixableCount);
+                Assert.AreEqual(smpB.Int("readinessScore", -1), smpBefore.ReadinessScore);
+                Assert.AreEqual(smpB.Str("grade", ""), smpBefore.Grade);
+                Assert.AreEqual(smpB.Bool("readyForRelease", true), smpBefore.ReadyForRelease);
+
+                var smpA = smpSec["afterHeal"];
+                var smpHeal = TacSimSpaceMountBallisticsModel.HealPack(smpDoc);
+                Assert.AreEqual(smpA.Bool("changed", false), smpHeal.Changed);
+                Assert.AreEqual(smpA.Int("repairedUnknownFamilies", -1), smpHeal.RepairedUnknownFamilies);
+                Assert.AreEqual(smpA.Int("normalizedBoundFields", -1), smpHeal.NormalizedBoundFields);
+                Assert.AreEqual(smpA.Int("clampedThermalLasers", -1), smpHeal.ClampedThermalLasers);
+                Assert.AreEqual(smpA.Int("synthesizedFamilyMounts", -1), smpHeal.SynthesizedFamilyMounts);
+                AssertSmpList(smpA["synthesizedMountIds"], smpHeal.SynthesizedMountIds);
+                Assert.AreEqual(smpA.Int("totalActions", -1), smpHeal.TotalActions);
+
+                var smpLaserDef = smpHeal.Doc["entries"]["tacsim.space_mount.overheated_laser"]["def"];
+                Assert.AreEqual(smpA.Int("overheatedLaserHeatAfter", -1), smpLaserDef["family"]["laser"].Int("heat_per_shot_permille", -1));
+                Assert.AreEqual(smpA.Int("overheatedLaserHeatPerMinAfter", -1), TacSimSpaceMountBallisticsModel.Analyze(smpLaserDef).HeatPerMinPermille);
+                var smpTubesDef = smpHeal.Doc["entries"]["tacsim.space_mount.weak_tubes"]["def"]["family"]["tubes"];
+                Assert.AreEqual(smpA.Int("weakTubesReloadAfter", -1), smpTubesDef.Int("reload_ms", -1));
+                Assert.AreEqual(smpA.Int("weakTubesDvAfter", -1), smpTubesDef.Int("dv_mps", -1));
+                Assert.AreEqual(smpA.Str("brokenSpinalFamilyAfter", ""), TacSimSpaceMountBallisticsModel.Analyze(smpHeal.Doc["entries"]["tacsim.space_mount.broken_spinal"]["def"]).FamilyKind);
+
+                var smpAfter = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(smpHeal.Doc);
+                Assert.AreEqual(smpA.Int("mountCountAfter", -1), smpAfter.MountCount);
+                Assert.AreEqual(smpA.Int("tubesCountAfter", -1), smpAfter.TubesCount);
+                Assert.AreEqual(smpA.Int("laserCountAfter", -1), smpAfter.LaserCount);
+                Assert.AreEqual(smpA.Int("spinalCountAfter", -1), smpAfter.SpinalCount);
+                Assert.AreEqual(smpA.Int("pointDefenceCountAfter", -1), smpAfter.PointDefenceCount);
+                Assert.AreEqual(smpA.Int("familyCoveragePctAfter", -1), smpAfter.FamilyCoveragePct);
+                Assert.AreEqual(smpA.Int("totalErrorsAfter", -1), smpAfter.TotalErrors);
+                Assert.AreEqual(smpA.Int("totalWarningsAfter", -1), smpAfter.TotalWarnings);
+                Assert.AreEqual(smpA.Int("readinessScoreAfter", -1), smpAfter.ReadinessScore);
+                Assert.AreEqual(smpA.Str("gradeAfter", ""), smpAfter.Grade);
+                Assert.AreEqual(smpA.Bool("readyForReleaseAfter", false), smpAfter.ReadyForRelease);
+                Assert.AreEqual(smpA.Int("autoFixableCountAfter", -1), smpAfter.AutoFixableCount);
+                Assert.AreEqual(smpA.Bool("secondRunChanged", true), TacSimSpaceMountBallisticsModel.HealPack(smpHeal.Doc).Changed);
+            }
         }
     }
 }
