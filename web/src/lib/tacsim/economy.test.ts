@@ -198,11 +198,13 @@ import {
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
   buildFacilityUpkeepOwnershipAdvisor,
+  buildHullResaleReadinessAdvisor,
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPolityCustomsDutyAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
+  buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
   buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
@@ -5045,5 +5047,70 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(upkeep.listFacilitiesCommand).toBe("@facility/list");
     expect(upkeep.listWorkOrdersCommand).toBe("@wo/list");
     expect(upkeep.listAccountsCommand).toBe("@account/list");
+  });
+
+  it("Wave PT: ranks all 7 surface mining sites by bankroll tier and audits hull resale admission gates + fuel/stores transfer value", () => {
+    // 1. Surface Mining Site Directory
+    const rich = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", creditsMinor: 800_000 }, "active");
+    expect(rich.rows.length).toBe(7);
+    expect(rich.status).toBe("bonded_tier_ready");
+    expect(rich.affordableCount).toBe(7);
+    expect(rich.recommendedSite?.portWord).toBe("occator");
+    expect(rich.recommendedSite?.upfrontMinor).toBe(700_000);
+    expect(rich.recommendedSite?.workFloorTonnes).toBe(100);
+    expect(rich.recommendedPlanCommand).toBe("+ship/plan occator");
+
+    const starter = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", creditsMinor: 50_000 }, "none");
+    expect(starter.status).toBe("commons_starter");
+    expect(starter.affordableCount).toBe(2); // commons + rheasilvia
+    expect(starter.recommendedSite?.portWord).toBe("rheasilvia");
+    expect(starter.recommendedPlanCommand).toBe("+ship/plan rheasilvia");
+
+    // 2. Hull Resale Readiness Checklist
+    const coop = parseCoopStatementLines([
+      "The Slack Water (FPC-D-04-01).",
+      "Charter: in force.",
+      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
+    ]);
+    const bay = parseBayLines(["Phoenix (#77) stands in a workshop.", "Condition: sound."]);
+    const blocked = buildHullResaleReadinessAdvisor(
+      {
+        venueId: "ceres",
+        hullId: "#77",
+        stowage: {
+          propellantKg: 40_000,
+          provisionsCrewDays: 50,
+          cargoLines: [{ good: "metals", qty: 5 }],
+        },
+        asks: [
+          { listingId: 1, goodId: "propellant", unitPriceMinor: 4_000, quantity: 100 },
+          { listingId: 2, goodId: "provisions", unitPriceMinor: 1_000, quantity: 100 },
+        ],
+      },
+      bay,
+      coop,
+    );
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.blockerCount).toBe(3); // charter + hold laden + workshop bay
+    expect(blocked.isCharterLocked).toBe(true);
+    expect(blocked.inWorkshopBay).toBe(true);
+    expect(blocked.nonConsumableCargoUnits).toBe(5);
+    expect(blocked.fuelAndStoresForfeitMinor).toBe(210_000); // 40*4k + 50*1k
+
+    const ready = buildHullResaleReadinessAdvisor(
+      {
+        venueId: "ceres",
+        hullId: "#77",
+        stowage: { propellantKg: 20_000, provisionsCrewDays: 10, cargoLines: [] },
+      },
+      null,
+      null,
+    );
+    expect(ready.status).toBe("ready_to_price");
+    expect(ready.blockerCount).toBe(0);
+    expect(ready.fuelAndStoresForfeitMinor).toBe(90_000); // 20*4k + 10*1k
+    expect(ready.listAssetsCommand).toBe("@asset/list");
+    expect(ready.inspectBayCommand).toBe("+bay ship");
+    expect(ready.checkCoreCommand).toBe("+core");
   });
 });

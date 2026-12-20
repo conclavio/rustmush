@@ -287,6 +287,7 @@
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
     buildHistoryPriceSignalAdvisor,
+    buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
@@ -317,6 +318,7 @@
     buildSalvagePortfolioAdvisor,
     buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
+    buildSurfaceMiningSiteDirectoryAdvisor,
     buildTreasuryLiquidityAdvisor,
     buildTriangleTradeLoopPlan,
     buildVendorOreIntakeSaturationAdvisor,
@@ -2701,6 +2703,15 @@
   );
   const liveFacilityUpkeepOwnership = $derived(
     buildFacilityUpkeepOwnershipAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceMiningSites = $derived(
+    buildSurfaceMiningSiteDirectoryAdvisor(
+      app.tacsim.trade,
+      parsedAccountStanding.license?.state ?? parsedExtractionDesk.licenseStatus ?? null,
+    ),
+  );
+  const liveHullResaleReadiness = $derived(
+    buildHullResaleReadinessAdvisor(app.tacsim.trade, parsedBayReport, parsedCoopStatement),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12590,6 +12601,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFacilityUpkeepOwnership.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Mining Site Directory &amp; Bonded Paper Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMiningSites.checkClaimsCommand)}>
+                      Claims
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMiningSites.checkLicenseCommand)}>
+                      License
+                    </button>
+                    {#if liveSurfaceMiningSites.recommendedPlanCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceMiningSites.recommendedPlanCommand)}>
+                        Plan ({liveSurfaceMiningSites.recommendedSite?.portWord})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface mining site directory and bonded paper planner">
+                  <div class="order-card-head">
+                    <strong>7 Surface Sites</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSurfaceMiningSites.status === "bonded_tier_ready" ? "ok" : liveSurfaceMiningSites.status === "open_claim_ready" ? "warn" : "neutral"}
+                    >
+                      {liveSurfaceMiningSites.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceMiningSites.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Player-to-Player Hull Resale Admission Checklist</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.listAssetsCommand)}>
+                      Assets
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.inspectBayCommand)}>
+                      Bay Ship
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullResaleReadiness.checkCoreCommand)}>
+                      Core Check
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="player to player hull resale readiness checklist">
+                  <div class="order-card-head">
+                    <strong>Hull Resale Gates</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveHullResaleReadiness.status === "ready_to_price" ? "ok" : "danger"}
+                    >
+                      {liveHullResaleReadiness.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullResaleReadiness.advisoryNote}</p>
                 </div>
               </section>
             {/if}
