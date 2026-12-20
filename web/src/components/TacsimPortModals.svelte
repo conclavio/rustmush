@@ -428,6 +428,8 @@
     buildSiteGroundCacheRulesAdvisor,
     buildScopedSurveyFactsRulesAdvisor,
     buildPilotMindViewParityRulesAdvisor,
+    buildIsidisStockpileArmRulesAdvisor,
+    buildIsidisConcessionFrontsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3624,6 +3626,12 @@
   );
   const livePilotMindViewParityRules = $derived(
     buildPilotMindViewParityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIsidisStockpileArmRules = $derived(
+    buildIsidisStockpileArmRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIsidisConcessionFrontsRules = $derived(
+    buildIsidisConcessionFrontsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19103,6 +19111,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePilotMindViewParityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Isidis Propellant Stockpile &amp; Freeport Supply Arm</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIsidisStockpileArmRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisStockpileArmRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisStockpileArmRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="isidis propellant stockpile threshold thirty tonne supply arm hauls monthly cap and fourteen day fallback rules">
+                  <div class="order-card-head">
+                    <strong>Isidis Stockpile &amp; Supply Arm</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIsidisStockpileArmRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisStockpileArmRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Isidis Concession Review &amp; Hold the Concession Clocks</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIsidisConcessionFrontsRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisConcessionFrontsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisConcessionFrontsRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="isidis concession review and hold the concession six segment clocks assembly vote tick and flagged seizure rules">
+                  <div class="order-card-head">
+                    <strong>Isidis Concession Clocks &amp; Flags</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIsidisConcessionFrontsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisConcessionFrontsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
