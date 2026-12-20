@@ -293,6 +293,8 @@ import {
   buildQueuedDepartureTimingRulesAdvisor,
   buildSurfaceActProtocolRulesAdvisor,
   buildRigBoardingConsoleRulesAdvisor,
+  buildPartConditionEffectsRulesAdvisor,
+  buildPortSecurityOffenseRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8437,5 +8439,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(brd.checkTvCommand).toBe("+tv");
     expect(brd.checkBayCommand).toBe("+bay ship");
     expect(brd.checkSortieCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave TA: computes combat part jammed/damaged subsystem effects and polity-scoped port security rules", () => {
+    // 1. Combat Part Jammed vs Damaged Effects Across 6 Subsystems
+    const eff = buildPartConditionEffectsRulesAdvisor({});
+    expect(eff.status).toBe("part_condition_effects_rules_ready");
+    expect(eff.governedSubsystemsCount).toBe(6);
+    expect(eff.jammedIsOffDamagedIsDegraded).toBe(true);
+    expect(eff.jammedSightAgesOutContactsNotInstantWipe).toBe(true);
+    expect(eff.jammedOrDamagedPodAndFilterBothOff).toBe(true);
+    expect(eff.jammedMountPreservesRoundsOffFireTable).toBe(true);
+    expect(eff.degradedCoreTrimsSlotsWithoutMutatingCell).toBe(true);
+    expect(eff.rules).toHaveLength(3);
+    expect(eff.checkBayCommand).toBe("+bay ship");
+    expect(eff.checkCoreCommand).toBe("+core");
+    expect(eff.checkMindsCommand).toBe("+minds");
+
+    // 2. Proven Site Offenses, Polity Jurisdiction & Port Security Quarantine
+    const sec = buildPortSecurityOffenseRulesAdvisor({});
+    expect(sec.status).toBe("port_security_offense_rules_ready");
+    expect(sec.siteUnlawfulRingRows).toBe(64);
+    expect(sec.evidenceNeverEnforcesUntilProven).toBe(true);
+    expect(sec.polityScopedJurisdiction).toBe(true);
+    expect(sec.answererIsPilotOrOrgNeverCrewOrPassenger).toBe(true);
+    expect(sec.quarantineBlocksOnlyPolityPortsNotSitePads).toBe(true);
+    expect(sec.rules).toHaveLength(3);
+    expect(sec.checkSalvageCommand).toBe("+salvage");
+    expect(sec.checkCreditCommand).toBe("+credit");
+    expect(sec.checkShipCommand).toBe("+ship");
   });
 });
