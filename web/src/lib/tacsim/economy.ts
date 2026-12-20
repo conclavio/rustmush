@@ -39452,3 +39452,129 @@ export function buildShipVoyageEpochRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave SY (PR 134): Space Mind 3D View & Observer ContactBook + Queued Departure UTC Timing Rules ──
+
+export interface SpaceMindViewRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceMindViewRulesPlan {
+  helmTurnMdeg: number;
+  stopStatesCount: number;
+  emconPosturesCount: number;
+  contactIdsPrivatePerObserver: boolean;
+  openRadioHeardWithoutContacts: boolean;
+  rules: SpaceMindViewRuleRow[];
+  status: "space_mind_view_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSpaceMindViewRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceMindViewRulesPlan {
+  const rules: SpaceMindViewRuleRow[] = [
+    {
+      id: "three_d_helm_word_and_closing_speed",
+      label: "3D Helm Word Packing (360,000 mdeg = 0.1° Pitch) & Integer Closing Speed",
+      valueText: "Bearing + 360,000 mdeg per 0.1° elevation · integer closing cm/s · 5 target facets",
+      detail: "A single space helm(mdeg) value packs bearing plus one full 360,000-millidegree turn for each tenth of a degree of elevation (via course/course_of kernels), while every held contact reports elevation, 3D velocity, emission posture, facing facet (including top), and exact integer closing speed.",
+    },
+    {
+      id: "private_observer_contact_book_no_stealth_leak",
+      label: "Private Per-Observer ContactBook — Zero Stealth Ship Leakage",
+      valueText: "Observer-local contact IDs for bubble life · undetected hulls take no numbers",
+      detail: "Each ship's ContactBook assigns sequential contact IDs only when that observer's own sensors first hold a target; an undetected hull consumes zero slots so the mind's view bytes remain bit-identical whether hidden ships exist or not.",
+    },
+    {
+      id: "five_stop_states_four_emcon_open_radio",
+      label: "5 Stop States (none/hailed/hove_to/cleared/ran), 4 EMCON Postures & Open Radio",
+      valueText: "5 stops (hailed & hove_to hold) · 4 EMCON (ghost/passive/standard/combat) · open-radio hails",
+      detail: "Space minds read 4 emission postures (ghost, passive, standard, combat) and 5 customs/interdictor stop states (none, hailed, hove_to, cleared, ran); picket hails and clearances broadcast on open radio so even a hull holding zero sensor contacts still hears them.",
+    },
+  ];
+  return {
+    helmTurnMdeg: 360000,
+    stopStatesCount: 5,
+    emconPosturesCount: 4,
+    contactIdsPrivatePerObserver: true,
+    openRadioHeardWithoutContacts: true,
+    rules,
+    status: "space_mind_view_rules_ready",
+    statusLabel: "360k mdeg/0.1° 3D Helm · Private ContactBook · 5 Stop States · 4 EMCON · Open-Radio Hails",
+    advisoryNote:
+      "Every space mind reads one unified 3D SpaceView: helm words pack bearing plus 360,000 mdeg per 0.1° elevation, per-observer ContactBooks prevent stealth ship ID leakage, 5 stop states and 4 EMCON postures track customs status, and picket hails travel on open radio even with zero sensor contacts.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface QueuedDepartureTimingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface QueuedDepartureTimingRulesPlan {
+  maxAheadDays: number;
+  maxWindowHours: number;
+  acceptedAtFormatsCount: number;
+  storesRealUtcOnlyNoIcRelabel: boolean;
+  dailyResolvesAtReachNeverMissed: boolean;
+  rules: QueuedDepartureTimingRuleRow[];
+  status: "queued_departure_timing_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildQueuedDepartureTimingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): QueuedDepartureTimingRulesPlan {
+  const rules: QueuedDepartureTimingRuleRow[] = [
+    {
+      id: "seven_day_ahead_and_twenty_four_hour_window",
+      label: "5 Accepted at= Formats, 7-Day Ahead Limit & 24-Hour until= Window Cap",
+      valueText: "Formats: now, HH:MM, daily HH:MM, +Nh, +Nm · max 7d ahead · until= max 24h",
+      detail: "Queued departure at= accepts now, HH:MM (next matching UTC minute), daily HH:MM, +Nh, or +Nm up to 7 days (604,800 s) ahead, while optional until= accepts +Nh or +Nm up to 24 hours (86,400 s).",
+    },
+    {
+      id: "real_utc_storage_live_ic_derivation",
+      label: "Real UTC Storage Only — Zero IC-Stamp Drift Across Rate Changes",
+      valueText: "Stores real UTC unix seconds only · derives IC dates live from timeline generation",
+      detail: "Sailing plans persist real UTC instants (Now, Utc, or UtcDaily) rather than frozen IC stamps; every IC civil date shown in +ship/orders and +ship/plan derives live from the current timeline generation so rate changes relabel nothing.",
+    },
+    {
+      id: "reach_time_daily_resolution_never_missed",
+      label: "Reach-Time Daily Resolution — Leaves Immediately in Window, Never Missed",
+      valueText: "Resolves daily HH:MM when step becomes runnable · inside window leaves now, past waits tomorrow",
+      detail: "A daily HH:MM departure resolves at the real second the order arm first reaches it: if reached inside its window it departs immediately, and if reached past the window it schedules cleanly for the next UTC day's hour without ever being dropped as missed.",
+    },
+  ];
+  return {
+    maxAheadDays: 7,
+    maxWindowHours: 24,
+    acceptedAtFormatsCount: 5,
+    storesRealUtcOnlyNoIcRelabel: true,
+    dailyResolvesAtReachNeverMissed: true,
+    rules,
+    status: "queued_departure_timing_rules_ready",
+    statusLabel: "5 at= Formats · Max 7d Ahead · 24h until= Cap · Real UTC Storage · Reach-Time Daily",
+    advisoryNote:
+      "Queued departures accept now, HH:MM, daily HH:MM, +Nh, or +Nm in real UTC up to 7 days ahead with an optional until= window up to 24 hours. Plans store real UTC instants only (deriving IC dates live across timeline rate changes) and resolve daily schedules at reach time so departures inside their window launch immediately and past-window steps roll to tomorrow.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}

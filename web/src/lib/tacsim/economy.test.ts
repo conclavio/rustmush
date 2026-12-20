@@ -289,6 +289,8 @@ import {
   buildBoundProfileRulesAdvisor,
   buildSpaceIntentApplierRulesAdvisor,
   buildShipVoyageEpochRulesAdvisor,
+  buildSpaceMindViewRulesAdvisor,
+  buildQueuedDepartureTimingRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8376,5 +8378,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ep.checkShipCommand).toBe("+ship");
     expect(ep.checkChartCommand).toBe("+chart");
     expect(ep.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave SY: computes space mind 3D view/ContactBook rules and queued departure UTC timing rules", () => {
+    // 1. Space Mind 3D View, 360k-mdeg Elevation Helm Word, ContactBook & Stop States
+    const view = buildSpaceMindViewRulesAdvisor({});
+    expect(view.status).toBe("space_mind_view_rules_ready");
+    expect(view.helmTurnMdeg).toBe(360000);
+    expect(view.stopStatesCount).toBe(5);
+    expect(view.emconPosturesCount).toBe(4);
+    expect(view.contactIdsPrivatePerObserver).toBe(true);
+    expect(view.openRadioHeardWithoutContacts).toBe(true);
+    expect(view.rules).toHaveLength(3);
+    expect(view.checkShipCommand).toBe("+ship");
+    expect(view.checkMindsCommand).toBe("+minds");
+    expect(view.checkChartCommand).toBe("+chart");
+
+    // 2. Queued Departure UTC Timing, 7-Day Ahead / 24h Window & Reach-Time Daily Resolution
+    const when = buildQueuedDepartureTimingRulesAdvisor({});
+    expect(when.status).toBe("queued_departure_timing_rules_ready");
+    expect(when.maxAheadDays).toBe(7);
+    expect(when.maxWindowHours).toBe(24);
+    expect(when.acceptedAtFormatsCount).toBe(5);
+    expect(when.storesRealUtcOnlyNoIcRelabel).toBe(true);
+    expect(when.dailyResolvesAtReachNeverMissed).toBe(true);
+    expect(when.rules).toHaveLength(3);
+    expect(when.checkShipCommand).toBe("+ship");
+    expect(when.checkChartCommand).toBe("+chart");
+    expect(when.checkMarketCommand).toBe("+market");
   });
 });

@@ -1689,6 +1689,15 @@ namespace TacSim.UI
         private Button _shipEpMindsBtn;
         public SpaceIntentApplierRulesPlan LatestSpaceIntentApplierRules { get; private set; }
         public ShipVoyageEpochRulesPlan LatestShipVoyageEpochRules { get; private set; }
+        // Wave SY (PR 134): Space Mind 3D View & ContactBook + Queued Departure UTC Timing Rules
+        private Button _spaceViewShipBtn;
+        private Button _spaceViewMindsBtn;
+        private Button _spaceViewChartBtn;
+        private Button _depWhenShipBtn;
+        private Button _depWhenChartBtn;
+        private Button _depWhenMarketBtn;
+        public SpaceMindViewRulesPlan LatestSpaceMindViewRules { get; private set; }
+        public QueuedDepartureTimingRulesPlan LatestQueuedDepartureTimingRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3559,6 +3568,12 @@ namespace TacSim.UI
                 "ship_ep_ship" => _shipEpShipBtn,
                 "ship_ep_chart" => _shipEpChartBtn,
                 "ship_ep_minds" => _shipEpMindsBtn,
+                "space_view_ship" => _spaceViewShipBtn,
+                "space_view_minds" => _spaceViewMindsBtn,
+                "space_view_chart" => _spaceViewChartBtn,
+                "dep_when_ship" => _depWhenShipBtn,
+                "dep_when_chart" => _depWhenChartBtn,
+                "dep_when_market" => _depWhenMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5798,6 +5813,14 @@ namespace TacSim.UI
             _shipEpShipBtn = null;
             _shipEpChartBtn = null;
             _shipEpMindsBtn = null;
+            LatestSpaceMindViewRules = null;
+            LatestQueuedDepartureTimingRules = null;
+            _spaceViewShipBtn = null;
+            _spaceViewMindsBtn = null;
+            _spaceViewChartBtn = null;
+            _depWhenShipBtn = null;
+            _depWhenChartBtn = null;
+            _depWhenMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11564,6 +11587,14 @@ namespace TacSim.UI
             _shipEpShipBtn = null;
             _shipEpChartBtn = null;
             _shipEpMindsBtn = null;
+            LatestSpaceMindViewRules = null;
+            LatestQueuedDepartureTimingRules = null;
+            _spaceViewShipBtn = null;
+            _spaceViewMindsBtn = null;
+            _spaceViewChartBtn = null;
+            _depWhenShipBtn = null;
+            _depWhenChartBtn = null;
+            _depWhenMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17347,6 +17378,37 @@ namespace TacSim.UI
                 SetRect(_shipEpChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _shipEpMindsBtn = CreateButton(svecSx.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sveMindsCmdSx));
                 SetRect(_shipEpMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SY (PR 134): Space Mind 3D View & ContactBook + Queued Departure UTC Timing Rules
+                LatestSpaceMindViewRules = TacSimEconomyParsers.BuildSpaceMindViewRulesAdvisor(tradeForIndustry);
+                var smvSy = LatestSpaceMindViewRules;
+                var smvcSy = CreateCardRow(_industryOrderCardsRoot, "SpaceMindViewCard", new Color(0.16f, 0.20f, 0.26f, 0.96f), 40f);
+                var smvlSy = CreateText(smvcSy.transform, $"[SPACE VIEW: {smvSy.StatusLabel}] {smvSy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smvlSy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string smvShipCmdSy = smvSy.CheckShipCommand;
+                string smvMindsCmdSy = smvSy.CheckMindsCommand;
+                string smvChartCmdSy = smvSy.CheckChartCommand;
+                _spaceViewShipBtn = CreateButton(smvcSy.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smvShipCmdSy));
+                SetRect(_spaceViewShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceViewMindsBtn = CreateButton(smvcSy.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smvMindsCmdSy));
+                SetRect(_spaceViewMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceViewChartBtn = CreateButton(smvcSy.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smvChartCmdSy));
+                SetRect(_spaceViewChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestQueuedDepartureTimingRules = TacSimEconomyParsers.BuildQueuedDepartureTimingRulesAdvisor(tradeForIndustry);
+                var qdtSy = LatestQueuedDepartureTimingRules;
+                var qdtcSy = CreateCardRow(_industryOrderCardsRoot, "QueuedDepartureTimingCard", new Color(0.22f, 0.22f, 0.18f, 0.96f), 40f);
+                var qdtlSy = CreateText(qdtcSy.transform, $"[DEPART TIMING: {qdtSy.StatusLabel}] {qdtSy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(qdtlSy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string qdtShipCmdSy = qdtSy.CheckShipCommand;
+                string qdtChartCmdSy = qdtSy.CheckChartCommand;
+                string qdtMarketCmdSy = qdtSy.CheckMarketCommand;
+                _depWhenShipBtn = CreateButton(qdtcSy.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(qdtShipCmdSy));
+                SetRect(_depWhenShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _depWhenChartBtn = CreateButton(qdtcSy.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qdtChartCmdSy));
+                SetRect(_depWhenChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _depWhenMarketBtn = CreateButton(qdtcSy.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(qdtMarketCmdSy));
+                SetRect(_depWhenMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
