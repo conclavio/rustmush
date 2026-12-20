@@ -42126,3 +42126,127 @@ export function buildCoupledFieldTowRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface WorkshopScrapBuybackRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorkshopScrapBuybackRulesPlan {
+  usedIntactPermille: number;
+  usedWornPermille: number;
+  structuralCeilingDivisor: number;
+  baleExemptFromFifthCeiling: boolean;
+  wholeTonneBoardBuybackOnly: boolean;
+  rules: WorkshopScrapBuybackRuleRow[];
+  status: "workshop_scrap_buyback_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildWorkshopScrapBuybackRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorkshopScrapBuybackRulesPlan {
+  const rules: WorkshopScrapBuybackRuleRow[] = [
+    {
+      id: "fifth_structural_ceiling_and_used_part_rates",
+      label: "1/5 Scrappable Structure Ceiling & 750‰ Intact / 400‰ Worn Part Credit",
+      valueText: "Structure <= (hull - parts_new) / 5 · intact part = 750‰ · worn = 400‰ (less removal)",
+      detail: "Breaking a hull up pays at most one-fifth of scrappable value (reference price minus salvageable parts new) capped by structural alloy yield, plus each salvageable part at 750 permille intact or 400 permille worn minus removal fee.",
+    },
+    {
+      id: "bale_full_reference_and_shop_bale_remainder",
+      label: "Opened Bale Full-Reference Return & Sub-Tonne Shop Bale Carry",
+      valueText: "Hull bale paid at full references (no 1/5 cap) · <1,000 kg remainder stays in shop bale",
+      detail: "Opened hull bale kilograms (alloys and fittings) are credited at full catalog references without the one-fifth ceiling, while sub-tonne fractions stay in the workshop's shop bale until combined into whole tonnes.",
+    },
+    {
+      id: "whole_tonne_private_desk_board_buyback",
+      label: "Whole-Tonne Escrow Board Buy-Back via Holder Scrap Vault",
+      valueText: "Whole tonnes + part lots mint to scrap vault -> private operator desk bid · zero off-board payout",
+      detail: "Whole tonnes and stripped part lots mint into the holder's uncapped scrap vault at the workshop and sell into an escrowed private operator bid on the market board—never paid off-board—so a scrap with zero whole tonnes pays nothing.",
+    },
+  ];
+  return {
+    usedIntactPermille: 750,
+    usedWornPermille: 400,
+    structuralCeilingDivisor: 5,
+    baleExemptFromFifthCeiling: true,
+    wholeTonneBoardBuybackOnly: true,
+    rules,
+    status: "workshop_scrap_buyback_rules_ready",
+    statusLabel: "1/5 Structure Ceiling · 750‰/400‰ Used Parts · Full Bale Return · Whole-Tonne Board Sale",
+    advisoryNote:
+      "Workshop hull scrapping caps structural payout at one-fifth of scrappable value, credits intact parts at 750 permille and worn parts at 400 permille minus removal, buys opened hull bales back at full reference without the fifth cap, and settles whole tonnes and part lots strictly through escrowed private desk bids on the board.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface WorkshopStripHotPartRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorkshopStripHotPartRulesPlan {
+  scrapKgPerTonne: number;
+  scrapGrade: number;
+  hullMutatesOnlyAfterMintLands: boolean;
+  baitAndStripBlockedUnderSale: boolean;
+  vacatedClaimFlagsPartHotRefusingFit: boolean;
+  rules: WorkshopStripHotPartRuleRow[];
+  status: "workshop_strip_hot_part_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildWorkshopStripHotPartRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorkshopStripHotPartRulesPlan {
+  const rules: WorkshopStripHotPartRuleRow[] = [
+    {
+      id: "mint_before_hull_mutation_and_double_hold_capacity_check",
+      label: "Hull Mutates Only After Mint Lands & Double Hold-Room Verification",
+      valueText: "1,000 kg/t structural_alloys (grade 50) · hold checked at order + mint prepare · safe on abort",
+      detail: "Workshop strips and scraps (yielding grade-50 structural alloys at 1,000 kg per tonne plus stripped weapon rounds) check carrier hold capacity both when ordered and at mint prepare, mutating the hull only once the mint lands so an aborted mint destroys nothing.",
+    },
+    {
+      id: "workshop_berth_authority_and_no_bait_and_strip_under_sale",
+      label: "Workshop-Only Authority & No Bait-and-Strip While Listed for Sale",
+      valueText: "Strip = title or maintain_refit · scrap = title only · hull under sale refuses both",
+      detail: "Stripping surviving parts (intact, damaged, or jammed) requires title or a maintain_refit grant in the hull's workshop, scrapping requires title, and any hull currently listed under sale refuses both strip and scrap.",
+    },
+    {
+      id: "provenance_lots_and_hot_part_refusal_on_vacated_claim",
+      label: "Stripped Part Provenance Lots & Hot-Part Refusal at +bay/fit",
+      valueText: "tacsim.part.<id> carries hull/slot/condition/claim · vacated claim flags hot -> fit refused",
+      detail: "Every stripped component becomes a provenance-tagged tacsim.part.<id> lot recording its parent hull, slot, condition, and salvage claim; if that claim is vacated, the part is flagged hot and +bay/fit refuses to install it.",
+    },
+  ];
+  return {
+    scrapKgPerTonne: 1000,
+    scrapGrade: 50,
+    hullMutatesOnlyAfterMintLands: true,
+    baitAndStripBlockedUnderSale: true,
+    vacatedClaimFlagsPartHotRefusingFit: true,
+    rules,
+    status: "workshop_strip_hot_part_rules_ready",
+    statusLabel: "1,000 kg/t Grade-50 Scrap · Mint-First Safe · No Sale Strip · Vacated Claim Flags Hot",
+    advisoryNote:
+      "Workshop component stripping and scrapping (1,000 kg/t grade-50 structural alloys) double-check carrier hold room and mutate the hull only after the mint lands, block bait-and-strip on hulls listed for sale, and flag parts stripped under a vacated salvage claim hot so +bay/fit refuses them.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkSalvageCommand: "+salvage",
+  };
+}

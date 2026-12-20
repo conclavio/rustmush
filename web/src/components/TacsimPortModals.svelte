@@ -406,6 +406,8 @@
     buildFieldRampWithdrawalRulesAdvisor,
     buildAbsentPlayerRoeRulesAdvisor,
     buildCoupledFieldTowRulesAdvisor,
+    buildWorkshopScrapBuybackRulesAdvisor,
+    buildWorkshopStripHotPartRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3536,6 +3538,12 @@
   );
   const liveCoupledFieldTowRules = $derived(
     buildCoupledFieldTowRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopScrapBuybackRules = $derived(
+    buildWorkshopScrapBuybackRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopStripHotPartRules = $derived(
+    buildWorkshopStripHotPartRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18487,6 +18495,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoupledFieldTowRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Scrap Ceiling &amp; Board Buy-Back</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopScrapBuybackRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopScrapBuybackRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopScrapBuybackRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop scrap ceiling used part rates bale return and whole tonne board buyback rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Scrap Ceiling &amp; Buy-Back</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorkshopScrapBuybackRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopScrapBuybackRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Component Strip, Hold Room &amp; Hot-Part Fence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopStripHotPartRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopStripHotPartRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopStripHotPartRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop component strip mint first hold room sale block and hot part fence rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Strip &amp; Hot-Part Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorkshopStripHotPartRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopStripHotPartRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

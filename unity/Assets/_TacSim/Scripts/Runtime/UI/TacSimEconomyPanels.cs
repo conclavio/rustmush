@@ -1878,6 +1878,15 @@ namespace TacSim.UI
         private Button _cplTowBayBtn;
         public AbsentPlayerRoeRulesPlan LatestAbsentPlayerRoeRules { get; private set; }
         public CoupledFieldTowRulesPlan LatestCoupledFieldTowRules { get; private set; }
+        // Wave TT (PR 155 MILESTONE): Workshop Scrap Ceiling & Buy-Back + Component Strip & Hot-Part Fence
+        private Button _scrBuyBayBtn;
+        private Button _scrBuyQuoteBtn;
+        private Button _scrBuyMarketBtn;
+        private Button _strHotBayBtn;
+        private Button _strHotQuoteBtn;
+        private Button _strHotSalvageBtn;
+        public WorkshopScrapBuybackRulesPlan LatestWorkshopScrapBuybackRules { get; private set; }
+        public WorkshopStripHotPartRulesPlan LatestWorkshopStripHotPartRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3874,6 +3883,12 @@ namespace TacSim.UI
                 "cpl_tow_tv" => _cplTowTvBtn,
                 "cpl_tow_salvage" => _cplTowSalvageBtn,
                 "cpl_tow_bay" => _cplTowBayBtn,
+                "scr_buy_bay" => _scrBuyBayBtn,
+                "scr_buy_quote" => _scrBuyQuoteBtn,
+                "scr_buy_market" => _scrBuyMarketBtn,
+                "str_hot_bay" => _strHotBayBtn,
+                "str_hot_quote" => _strHotQuoteBtn,
+                "str_hot_salvage" => _strHotSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6281,6 +6296,14 @@ namespace TacSim.UI
             _cplTowTvBtn = null;
             _cplTowSalvageBtn = null;
             _cplTowBayBtn = null;
+            LatestWorkshopScrapBuybackRules = null;
+            LatestWorkshopStripHotPartRules = null;
+            _scrBuyBayBtn = null;
+            _scrBuyQuoteBtn = null;
+            _scrBuyMarketBtn = null;
+            _strHotBayBtn = null;
+            _strHotQuoteBtn = null;
+            _strHotSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12215,6 +12238,14 @@ namespace TacSim.UI
             _cplTowTvBtn = null;
             _cplTowSalvageBtn = null;
             _cplTowBayBtn = null;
+            LatestWorkshopScrapBuybackRules = null;
+            LatestWorkshopStripHotPartRules = null;
+            _scrBuyBayBtn = null;
+            _scrBuyQuoteBtn = null;
+            _scrBuyMarketBtn = null;
+            _strHotBayBtn = null;
+            _strHotQuoteBtn = null;
+            _strHotSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18648,6 +18679,36 @@ namespace TacSim.UI
                 SetRect(_cplTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _cplTowBayBtn = CreateButton(towcTs.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(towBayCmdTs));
                 SetRect(_cplTowBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestWorkshopScrapBuybackRules = TacSimEconomyParsers.BuildWorkshopScrapBuybackRulesAdvisor(tradeForIndustry);
+                var scrTt = LatestWorkshopScrapBuybackRules;
+                var scrcTt = CreateCardRow(_industryOrderCardsRoot, "WorkshopScrapBuybackCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var scrlTt = CreateText(scrcTt.transform, $"[SCRAP BUY-BACK: {scrTt.StatusLabel}] {scrTt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scrlTt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scrBayCmdTt = scrTt.CheckBayCommand;
+                string scrQuoteCmdTt = scrTt.CheckBayQuoteCommand;
+                string scrMarketCmdTt = scrTt.CheckMarketCommand;
+                _scrBuyBayBtn = CreateButton(scrcTt.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scrBayCmdTt));
+                SetRect(_scrBuyBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _scrBuyQuoteBtn = CreateButton(scrcTt.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scrQuoteCmdTt));
+                SetRect(_scrBuyQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _scrBuyMarketBtn = CreateButton(scrcTt.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scrMarketCmdTt));
+                SetRect(_scrBuyMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestWorkshopStripHotPartRules = TacSimEconomyParsers.BuildWorkshopStripHotPartRulesAdvisor(tradeForIndustry);
+                var strTt = LatestWorkshopStripHotPartRules;
+                var strcTt = CreateCardRow(_industryOrderCardsRoot, "WorkshopStripHotPartCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var strlTt = CreateText(strcTt.transform, $"[STRIP HOT PART: {strTt.StatusLabel}] {strTt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(strlTt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string strBayCmdTt = strTt.CheckBayCommand;
+                string strQuoteCmdTt = strTt.CheckBayQuoteCommand;
+                string strSalvageCmdTt = strTt.CheckSalvageCommand;
+                _strHotBayBtn = CreateButton(strcTt.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(strBayCmdTt));
+                SetRect(_strHotBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _strHotQuoteBtn = CreateButton(strcTt.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(strQuoteCmdTt));
+                SetRect(_strHotQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _strHotSalvageBtn = CreateButton(strcTt.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(strSalvageCmdTt));
+                SetRect(_strHotSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
