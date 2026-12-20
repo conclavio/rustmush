@@ -1266,6 +1266,15 @@ namespace TacSim.UI
         private Button _upkeepMothCoopBtn;
         public SixDofDockingEnvelopePlan LatestSixDofDockingEnvelope { get; private set; }
         public FacilityUpkeepAndMothballPlan LatestFacilityUpkeepMothball { get; private set; }
+        // Wave RD: 3-Level Geology Lattice & Claim Rules + Surface Casualty Tow & Salvage Custody
+        private Button _geoLatticeChartBtn;
+        private Button _geoLatticeSurveyBtn;
+        private Button _geoLatticeTvBtn;
+        private Button _surfTowTvBtn;
+        private Button _surfTowSalvageBtn;
+        private Button _surfTowBayBtn;
+        public GeologyLatticeAndClaimRulesPlan LatestGeologyLatticeRules { get; private set; }
+        public SurfaceTowAndSalvageCustodyPlan LatestSurfaceTowCustody { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2854,6 +2863,12 @@ namespace TacSim.UI
                 "upkeep_moth_market" => _upkeepMothMarketBtn,
                 "upkeep_moth_vendors" => _upkeepMothVendorsBtn,
                 "upkeep_moth_coop" => _upkeepMothCoopBtn,
+                "geo_lattice_chart" => _geoLatticeChartBtn,
+                "geo_lattice_survey" => _geoLatticeSurveyBtn,
+                "geo_lattice_tv" => _geoLatticeTvBtn,
+                "surf_tow_tv" => _surfTowTvBtn,
+                "surf_tow_salvage" => _surfTowSalvageBtn,
+                "surf_tow_bay" => _surfTowBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4717,6 +4732,14 @@ namespace TacSim.UI
             _upkeepMothMarketBtn = null;
             _upkeepMothVendorsBtn = null;
             _upkeepMothCoopBtn = null;
+            LatestGeologyLatticeRules = null;
+            LatestSurfaceTowCustody = null;
+            _geoLatticeChartBtn = null;
+            _geoLatticeSurveyBtn = null;
+            _geoLatticeTvBtn = null;
+            _surfTowTvBtn = null;
+            _surfTowSalvageBtn = null;
+            _surfTowBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10107,6 +10130,14 @@ namespace TacSim.UI
             _upkeepMothMarketBtn = null;
             _upkeepMothVendorsBtn = null;
             _upkeepMothCoopBtn = null;
+            LatestGeologyLatticeRules = null;
+            LatestSurfaceTowCustody = null;
+            _geoLatticeChartBtn = null;
+            _geoLatticeSurveyBtn = null;
+            _geoLatticeTvBtn = null;
+            _surfTowTvBtn = null;
+            _surfTowSalvageBtn = null;
+            _surfTowBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14433,6 +14464,37 @@ namespace TacSim.UI
                 SetRect(_upkeepMothVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _upkeepMothCoopBtn = CreateButton(fumcRc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fumCoopCmdRc));
                 SetRect(_upkeepMothCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RD: 3-Level Geology Lattice & Claim Rules + Surface Casualty Tow & Salvage Custody
+                LatestGeologyLatticeRules = TacSimEconomyParsers.BuildGeologyLatticeAndClaimRulesAdvisor(tradeForIndustry);
+                var gllRd = LatestGeologyLatticeRules;
+                var gllcRd = CreateCardRow(_industryOrderCardsRoot, "GeologyLatticeRulesCard", new Color(0.14f, 0.26f, 0.18f, 0.96f), 40f);
+                var glllRd = CreateText(gllcRd.transform, $"[GEOLOGY & TENURE: {gllRd.StatusLabel}] {gllRd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(glllRd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gllChartCmdRd = gllRd.CheckGroundChartCommand;
+                string gllSurveyCmdRd = gllRd.CheckSurveyCommand;
+                string gllTvCmdRd = gllRd.CheckTvCommand;
+                _geoLatticeChartBtn = CreateButton(gllcRd.transform, "GROUND CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gllChartCmdRd));
+                SetRect(_geoLatticeChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _geoLatticeSurveyBtn = CreateButton(gllcRd.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gllSurveyCmdRd));
+                SetRect(_geoLatticeSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _geoLatticeTvBtn = CreateButton(gllcRd.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gllTvCmdRd));
+                SetRect(_geoLatticeTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSurfaceTowCustody = TacSimEconomyParsers.BuildSurfaceTowAndSalvageCustodyAdvisor(tradeForIndustry);
+                var stcRd = LatestSurfaceTowCustody;
+                var stccRd = CreateCardRow(_industryOrderCardsRoot, "SurfaceTowCustodyCard", new Color(0.24f, 0.20f, 0.12f, 0.96f), 40f);
+                var stclRd = CreateText(stccRd.transform, $"[SURFACE TOW: {stcRd.StatusLabel}] {stcRd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stclRd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stcTvCmdRd = stcRd.CheckTvCommand;
+                string stcSalvageCmdRd = stcRd.CheckSalvageCommand;
+                string stcBayCmdRd = stcRd.CheckBayCommand;
+                _surfTowTvBtn = CreateButton(stccRd.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stcTvCmdRd));
+                SetRect(_surfTowTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _surfTowSalvageBtn = CreateButton(stccRd.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stcSalvageCmdRd));
+                SetRect(_surfTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _surfTowBayBtn = CreateButton(stccRd.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stcBayCmdRd));
+                SetRect(_surfTowBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
