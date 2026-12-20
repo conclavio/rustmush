@@ -41248,3 +41248,129 @@ export function buildStaffSurfaceRecoveryRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+// ── Wave TM (PR 148): Arena Unit Posture Sync & Absent-Mind Orders + Diagnostic Mind Trace Lifecycle ──
+
+export interface ArenaPostureSyncRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaPostureSyncRulesPlan {
+  postureKindsCount: number;
+  defaultPostureOmitsSnapshotKey: boolean;
+  absentMindChangeLaysStandingOrderImmediately: boolean;
+  postureChangeAloneTriggersImmediateFrame: boolean;
+  playerFlownPostureIsFrameWordOnly: boolean;
+  rules: ArenaPostureSyncRuleRow[];
+  status: "arena_posture_sync_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaPostureSyncRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaPostureSyncRulesPlan {
+  const rules: ArenaPostureSyncRuleRow[] = [
+    {
+      id: "default_return_omits_snapshot_key_non_default_hashes",
+      label: "Default Return Posture Omits Snapshot Key — Guard & Hold Fold into State Hash",
+      valueText: "3 postures (Return / Guard / Hold) · default Return writes no key · Guard/Hold fold into state_hash",
+      detail: "Units on default Return posture emit no posture key in arena snapshots so historical snapshot format stays wire-compatible, whereas Guard and Hold serialize explicitly and fold straight into the snapshot state_hash.",
+    },
+    {
+      id: "absent_mind_posture_change_lays_standing_order",
+      label: "Absent-Player Mind Posture Change Lays Standing Order Immediately",
+      valueText: "Clears old stand_at · invokes lay_standing at once when absent & Controller::Mind",
+      detail: "Updating posture at a pulse head on a unit flown by a mind for an absent player clears any prior stand_at point and immediately lays the new standing order, whereas on a player-flown hull posture is a frame word only.",
+    },
+    {
+      id: "posture_change_pushes_frame_and_mind_view",
+      label: "Posture Rides Both Frame & MindView — Change Alone Triggers Fresh Frame",
+      valueText: "Frame::same_as detects posture change · mind_view reads identical word · isolated per hull",
+      detail: "Both the pilot's cockpit frame and the mind's view carry the unit's live posture word; changing posture alone fails frame equality so an immediate update is pushed without affecting any other hull's frame.",
+    },
+  ];
+  return {
+    postureKindsCount: 3,
+    defaultPostureOmitsSnapshotKey: true,
+    absentMindChangeLaysStandingOrderImmediately: true,
+    postureChangeAloneTriggersImmediateFrame: true,
+    playerFlownPostureIsFrameWordOnly: true,
+    rules,
+    status: "arena_posture_sync_rules_ready",
+    statusLabel: "Return/Guard/Hold · Default Omits Key · Absent Mind Lays Order · Immediate Frame Sync",
+    advisoryNote:
+      "Arena posture sync mirrors each unit's Return, Guard, or Hold posture onto both cockpit frames and mind views: default Return omits the snapshot key for wire compatibility while Guard/Hold fold into state_hash. Changing posture on an absent player's mind-flown unit immediately clears stand_at and lays the new standing order, while a posture change alone pushes a fresh frame.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface MindTraceLifecycleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindTraceLifecycleRulesPlan {
+  cancellationReasonsCount: number;
+  updatesPerSimSecond: number;
+  maxRulePredicatesPerTraceReadback: number;
+  lateCancelRetainsCoarseFaultWithoutInventingDetail: boolean;
+  diagnosticJoinsNeverAlterExecutionOrState: boolean;
+  rules: MindTraceLifecycleRuleRow[];
+  status: "mind_trace_lifecycle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkSortiePlansCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMindTraceLifecycleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindTraceLifecycleRulesPlan {
+  const rules: MindTraceLifecycleRuleRow[] = [
+    {
+      id: "five_trace_cancellation_reasons",
+      label: "5 Explicit Trace Cancellation Reasons — Ended, Removed, Wreck, Controller & Superseded",
+      valueText: "5 reasons · stale profile token or think_seq cancels cleanly before completion",
+      detail: "When a think lands after match end, hull removal, wrecking, controller handoff, or profile-token supersession, the diagnostic trace cancels with the exact cause (Ended, Removed, Wreck, Controller, or Superseded).",
+    },
+    {
+      id: "late_cancel_preserves_coarse_faults_no_invented_detail",
+      label: "Late Canceled Jobs Retain Action Names & Coarse Faults Without Inventing Detail",
+      valueText: "trace_complete_late skips stale view lookup · flags intents overflow fault past MIND_INTENTS_MAX",
+      detail: "A late-completing canceled think may no longer hold its captured view, so trace_complete_late retains closed action names and coarse faults (flagging an intents fault past the intent cap) without inventing argument detail.",
+    },
+    {
+      id: "one_update_per_sim_second_read_only_joins",
+      label: "1 Hz Sim-Second Trace Flush, 4-Predicate Safe Readback & Zero State Side Effects",
+      valueText: "1 normal update/sim second · <=4 predicates formatted · never alters execution or world state",
+      detail: "Trace joins are strictly diagnostic—never modifying simulation execution or persistent state—emitting one normal update per sim second while capping formatted rule readbacks at 4 predicates and pruning vanished hulls.",
+    },
+  ];
+  return {
+    cancellationReasonsCount: 5,
+    updatesPerSimSecond: 1,
+    maxRulePredicatesPerTraceReadback: 4,
+    lateCancelRetainsCoarseFaultWithoutInventingDetail: true,
+    diagnosticJoinsNeverAlterExecutionOrState: true,
+    rules,
+    status: "mind_trace_lifecycle_rules_ready",
+    statusLabel: "5 Cancel Causes · 1 Hz Sim Flush · 4-Predicate Readback · Pure Read-Only Diagnostic Joins",
+    advisoryNote:
+      "Mind trace runtime joins are purely diagnostic—never altering execution or persistent state—flushing 1 update per sim second with up to 4 formatted predicates. Stale thinks cancel cleanly under 5 exact causes (Ended, Removed, Wreck, Controller, Superseded), and late canceled completions keep coarse faults without inventing view details.",
+    checkMindsCommand: "+minds",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+  };
+}

@@ -28496,6 +28496,51 @@ namespace TacSim.UI
             plan.Rules.Add(new StaffSurfaceRecoveryRuleRow { Id = "second_carrier_recovery_and_one_time_abandonment_notice", Label = "Second-Carrier Abandoned-Rig Home & One-Time Owner Abandonment Notice", ValueText = "Second carrier bay via into · original lease untouched · owner told exactly once", Detail = "Recovering an abandoned rig into a second carrier's bay fences on that recoverer's berth while leaving the original assigned hull and lease untouched, closing the abandoned epoch on arrival and notifying the owner exactly once." });
             return plan;
         }
+
+        // Wave TM (PR 148): Arena Unit Posture Sync & Absent-Mind Orders + Diagnostic Mind Trace Lifecycle
+        public static ArenaPostureSyncRulesPlan BuildArenaPostureSyncRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaPostureSyncRulesPlan
+            {
+                PostureKindsCount = 3,
+                DefaultPostureOmitsSnapshotKey = true,
+                AbsentMindChangeLaysStandingOrderImmediately = true,
+                PostureChangeAloneTriggersImmediateFrame = true,
+                PlayerFlownPostureIsFrameWordOnly = true,
+                Status = "arena_posture_sync_rules_ready",
+                StatusLabel = "Return/Guard/Hold · Default Omits Key · Absent Mind Lays Order · Immediate Frame Sync",
+                AdvisoryNote = "Arena posture sync mirrors each unit's Return, Guard, or Hold posture onto both cockpit frames and mind views: default Return omits the snapshot key for wire compatibility while Guard/Hold fold into state_hash. Changing posture on an absent player's mind-flown unit immediately clears stand_at and lays the new standing order, while a posture change alone pushes a fresh frame.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaPostureSyncRuleRow { Id = "default_return_omits_snapshot_key_non_default_hashes", Label = "Default Return Posture Omits Snapshot Key — Guard & Hold Fold into State Hash", ValueText = "3 postures (Return / Guard / Hold) · default Return writes no key · Guard/Hold fold into state_hash", Detail = "Units on default Return posture emit no posture key in arena snapshots so historical snapshot format stays wire-compatible, whereas Guard and Hold serialize explicitly and fold straight into the snapshot state_hash." });
+            plan.Rules.Add(new ArenaPostureSyncRuleRow { Id = "absent_mind_posture_change_lays_standing_order", Label = "Absent-Player Mind Posture Change Lays Standing Order Immediately", ValueText = "Clears old stand_at · invokes lay_standing at once when absent & Controller::Mind", Detail = "Updating posture at a pulse head on a unit flown by a mind for an absent player clears any prior stand_at point and immediately lays the new standing order, whereas on a player-flown hull posture is a frame word only." });
+            plan.Rules.Add(new ArenaPostureSyncRuleRow { Id = "posture_change_pushes_frame_and_mind_view", Label = "Posture Rides Both Frame & MindView — Change Alone Triggers Fresh Frame", ValueText = "Frame::same_as detects posture change · mind_view reads identical word · isolated per hull", Detail = "Both the pilot's cockpit frame and the mind's view carry the unit's live posture word; changing posture alone fails frame equality so an immediate update is pushed without affecting any other hull's frame." });
+            return plan;
+        }
+
+        public static MindTraceLifecycleRulesPlan BuildMindTraceLifecycleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindTraceLifecycleRulesPlan
+            {
+                CancellationReasonsCount = 5,
+                UpdatesPerSimSecond = 1,
+                MaxRulePredicatesPerTraceReadback = 4,
+                LateCancelRetainsCoarseFaultWithoutInventingDetail = true,
+                DiagnosticJoinsNeverAlterExecutionOrState = true,
+                Status = "mind_trace_lifecycle_rules_ready",
+                StatusLabel = "5 Cancel Causes · 1 Hz Sim Flush · 4-Predicate Readback · Pure Read-Only Diagnostic Joins",
+                AdvisoryNote = "Mind trace runtime joins are purely diagnostic—never altering execution or persistent state—flushing 1 update per sim second with up to 4 formatted predicates. Stale thinks cancel cleanly under 5 exact causes (Ended, Removed, Wreck, Controller, Superseded), and late canceled completions keep coarse faults without inventing view details.",
+                CheckMindsCommand = "+minds",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindTraceLifecycleRuleRow { Id = "five_trace_cancellation_reasons", Label = "5 Explicit Trace Cancellation Reasons — Ended, Removed, Wreck, Controller & Superseded", ValueText = "5 reasons · stale profile token or think_seq cancels cleanly before completion", Detail = "When a think lands after match end, hull removal, wrecking, controller handoff, or profile-token supersession, the diagnostic trace cancels with the exact cause (Ended, Removed, Wreck, Controller, or Superseded)." });
+            plan.Rules.Add(new MindTraceLifecycleRuleRow { Id = "late_cancel_preserves_coarse_faults_no_invented_detail", Label = "Late Canceled Jobs Retain Action Names & Coarse Faults Without Inventing Detail", ValueText = "trace_complete_late skips stale view lookup · flags intents overflow fault past MIND_INTENTS_MAX", Detail = "A late-completing canceled think may no longer hold its captured view, so trace_complete_late retains closed action names and coarse faults (flagging an intents fault past the intent cap) without inventing argument detail." });
+            plan.Rules.Add(new MindTraceLifecycleRuleRow { Id = "one_update_per_sim_second_read_only_joins", Label = "1 Hz Sim-Second Trace Flush, 4-Predicate Safe Readback & Zero State Side Effects", ValueText = "1 normal update/sim second · <=4 predicates formatted · never alters execution or world state", Detail = "Trace joins are strictly diagnostic—never modifying simulation execution or persistent state—emitting one normal update per sim second while capping formatted rule readbacks at 4 predicates and pruning vanished hulls." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37004,5 +37049,53 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckBayCommand = "+bay ship";
         public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class ArenaPostureSyncRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaPostureSyncRulesPlan
+    {
+        public int PostureKindsCount = 3;
+        public bool DefaultPostureOmitsSnapshotKey = true;
+        public bool AbsentMindChangeLaysStandingOrderImmediately = true;
+        public bool PostureChangeAloneTriggersImmediateFrame = true;
+        public bool PlayerFlownPostureIsFrameWordOnly = true;
+        public List<ArenaPostureSyncRuleRow> Rules { get; } = new List<ArenaPostureSyncRuleRow>();
+        public string Status = "arena_posture_sync_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindTraceLifecycleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindTraceLifecycleRulesPlan
+    {
+        public int CancellationReasonsCount = 5;
+        public int UpdatesPerSimSecond = 1;
+        public int MaxRulePredicatesPerTraceReadback = 4;
+        public bool LateCancelRetainsCoarseFaultWithoutInventingDetail = true;
+        public bool DiagnosticJoinsNeverAlterExecutionOrState = true;
+        public List<MindTraceLifecycleRuleRow> Rules { get; } = new List<MindTraceLifecycleRuleRow>();
+        public string Status = "mind_trace_lifecycle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
     }
 }

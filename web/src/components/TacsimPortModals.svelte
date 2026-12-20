@@ -392,6 +392,8 @@
     buildMatchLedgerStreamRulesAdvisor,
     buildRigMindClaimArmRulesAdvisor,
     buildStaffSurfaceRecoveryRulesAdvisor,
+    buildArenaPostureSyncRulesAdvisor,
+    buildMindTraceLifecycleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3480,6 +3482,12 @@
   );
   const liveStaffSurfaceRecoveryRules = $derived(
     buildStaffSurfaceRecoveryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaPostureSyncRules = $derived(
+    buildArenaPostureSyncRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindTraceLifecycleRules = $derived(
+    buildMindTraceLifecycleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18095,6 +18103,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveStaffSurfaceRecoveryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Unit Posture Sync &amp; Absent-Mind Standing Orders</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaPostureSyncRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaPostureSyncRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaPostureSyncRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena unit posture sync snapshot and absent mind standing order rules">
+                  <div class="order-card-head">
+                    <strong>Arena Posture Sync &amp; Absent-Mind Orders</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaPostureSyncRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaPostureSyncRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Diagnostic Mind Trace Lifecycle &amp; Cancellation Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindTraceLifecycleRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindTraceLifecycleRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindTraceLifecycleRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="diagnostic mind trace lifecycle cancellation and late completion bounds">
+                  <div class="order-card-head">
+                    <strong>Mind Trace Lifecycle &amp; Cancellation</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindTraceLifecycleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindTraceLifecycleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
