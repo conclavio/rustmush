@@ -336,6 +336,8 @@
     buildBayFacilityClassesRulesAdvisor,
     buildSpaceCombatCustodyRulesAdvisor,
     buildPicketCustomsRulingRulesAdvisor,
+    buildRigMindDispatchRulesAdvisor,
+    buildRigExcursionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3256,6 +3258,12 @@
   );
   const livePicketCustomsRulingRules = $derived(
     buildPicketCustomsRulingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigMindDispatchRules = $derived(
+    buildRigMindDispatchRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigExcursionRules = $derived(
+    buildRigExcursionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16527,6 +16535,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePicketCustomsRulingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Rig Mind Dispatch Sealing &amp; Standard-Doctrine Fallback</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigMindDispatchRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigMindDispatchRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigMindDispatchRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface rig mind dispatch sealing and standard doctrine fallback">
+                  <div class="order-card-head">
+                    <strong>Rig Mind Sealing &amp; Fallback</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigMindDispatchRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigMindDispatchRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Rig Excursion Timings, Caps &amp; Lazy Umbilical Charge</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigExcursionRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigExcursionRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigExcursionRules.checkCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface rig excursion timings caps and lazy umbilical charge">
+                  <div class="order-card-head">
+                    <strong>Excursion Timings &amp; Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigExcursionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigExcursionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
