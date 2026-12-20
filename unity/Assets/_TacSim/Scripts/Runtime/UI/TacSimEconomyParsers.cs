@@ -10116,6 +10116,716 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // -------------------------------------------------------------------
+        // Wave ON: Carrier Journeys (@journey/*) & Mind Workshop / Proving / Doctrine (@mind/*)
+        // -------------------------------------------------------------------
+
+        public static readonly string[] MindDoctrinePresets = new[]
+        {
+            "Line", "Sentry", "Sniper", "Skirmisher", "Hunter", "Rearguard"
+        };
+
+        public static readonly string[] MindLaunchRecipes = new[]
+        {
+            "meridiani", "coprates", "safe_conduct"
+        };
+
+        public static readonly string[] MindProvingScenarios = new[]
+        {
+            "DUEL", "MUSTER", "HOLD"
+        };
+
+        private static string CleanSingleLineToken(string raw, int maxLen = 80)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = Regex.Replace(raw, @"[\r\n\t]+", " ");
+            s = Regex.Replace(s, @"\s+", " ").Trim();
+            return s.Length > maxLen ? s.Substring(0, maxLen) : s;
+        }
+
+        private static string CleanPositiveIntStr(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim();
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            return Regex.IsMatch(s, @"^[1-9]\d*$") ? s : string.Empty;
+        }
+
+        private static string QuoteMindProveRef(string raw)
+        {
+            string clean = CleanSingleLineToken(raw, 120);
+            if (string.IsNullOrEmpty(clean)) return string.Empty;
+            if (Regex.IsMatch(clean, @"[\s""\\]"))
+                return "\"" + clean.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+            return clean;
+        }
+
+        public static string FormatJourneyListCommand() => "@journey";
+
+        public static string FormatJourneyShowCommand(string carrier)
+        {
+            string c = CleanSingleLineToken(carrier, 64);
+            if (string.IsNullOrEmpty(c) || c.IndexOf('=') >= 0) return string.Empty;
+            return $"@journey/show {c}";
+        }
+
+        public static string FormatJourneyPlanCommand(string carrier, string routeId, string legsSpec)
+        {
+            string c = CleanSingleLineToken(carrier, 64);
+            string r = CleanSingleLineToken(routeId, 64);
+            string l = CleanSingleLineToken(legsSpec, 160);
+            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r) || string.IsNullOrEmpty(l)) return string.Empty;
+            if (c.IndexOf('=') >= 0 || Regex.IsMatch(r, @"\s")) return string.Empty;
+            return $"@journey/plan {c}={r} {l}";
+        }
+
+        public static string FormatJourneyDepartCommand(string carrier, string routeId, string legsSpec)
+        {
+            string c = CleanSingleLineToken(carrier, 64);
+            string r = CleanSingleLineToken(routeId, 64);
+            string l = CleanSingleLineToken(legsSpec, 160);
+            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r) || string.IsNullOrEmpty(l)) return string.Empty;
+            if (c.IndexOf('=') >= 0 || Regex.IsMatch(r, @"\s")) return string.Empty;
+            return $"@journey/depart {c}={r} {l}";
+        }
+
+        public static string FormatMindListCommand() => "@mind/list";
+
+        public static string FormatMindInfoCommand(string name)
+        {
+            string n = CleanSingleLineToken(name, 64);
+            if (string.IsNullOrEmpty(n) || n.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/info {n}";
+        }
+
+        public static string FormatMindNewCommand(string name, string fromRef = "")
+        {
+            string n = CleanSingleLineToken(name, 64);
+            if (string.IsNullOrEmpty(n) || n.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            string f = CleanSingleLineToken(fromRef, 80);
+            if (string.IsNullOrEmpty(f) || f.IndexOf('=') >= 0) return $"@mind/new {n}";
+            return $"@mind/new {n} FROM {f}";
+        }
+
+        public static string FormatMindLocalcopyCommand(string fromRef, string newName)
+        {
+            string src = CleanSingleLineToken(fromRef, 80);
+            string dst = CleanSingleLineToken(newName, 64);
+            if (string.IsNullOrEmpty(src) || string.IsNullOrEmpty(dst)) return string.Empty;
+            if (src.IndexOf('=') >= 0 || dst.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/localcopy {src}={dst}";
+        }
+
+        public static string FormatMindRenameCommand(string name, string newName)
+        {
+            string src = CleanSingleLineToken(name, 64);
+            string dst = CleanSingleLineToken(newName, 64);
+            if (string.IsNullOrEmpty(src) || string.IsNullOrEmpty(dst)) return string.Empty;
+            if (src.IndexOfAny(new[] { '=', '@', '/' }) >= 0 || dst.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/rename {src}={dst}";
+        }
+
+        public static string FormatMindRemoveCommand(string name)
+        {
+            string n = CleanSingleLineToken(name, 64);
+            if (string.IsNullOrEmpty(n) || n.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/remove {n}";
+        }
+
+        public static string FormatMindCheckCommand(string name)
+        {
+            string n = CleanSingleLineToken(name, 64);
+            if (string.IsNullOrEmpty(n) || n.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/check {n}";
+        }
+
+        public static string FormatMindSaveCommand(string name, string note)
+        {
+            string n = CleanSingleLineToken(name, 64);
+            string msg = CleanSingleLineToken(note, 120);
+            if (string.IsNullOrEmpty(n) || string.IsNullOrEmpty(msg) || n.IndexOf('=') >= 0) return string.Empty;
+            return $"@mind/save {n}={msg}";
+        }
+
+        public static string FormatMindPruneCommand(int? limit = null)
+        {
+            if (!limit.HasValue) return "@mind/prune";
+            int clamped = Math.Max(1, Math.Min(128, limit.Value));
+            return $"@mind/prune {clamped}";
+        }
+
+        public static string FormatMindLaunchCommand(string recipe, string name)
+        {
+            string rec = CleanSingleLineToken(recipe, 24).ToLowerInvariant();
+            string matched = null;
+            for (int i = 0; i < MindLaunchRecipes.Length; i++)
+            {
+                if (MindLaunchRecipes[i] == rec) { matched = MindLaunchRecipes[i]; break; }
+            }
+            string n = CleanSingleLineToken(name, 64);
+            if (matched == null || string.IsNullOrEmpty(n) || n.IndexOfAny(new[] { '=', '@', '/' }) >= 0) return string.Empty;
+            return $"@mind/launch {matched}={n}";
+        }
+
+        public static string FormatMindRateCommand(string name, string rev)
+        {
+            string n = CleanSingleLineToken(name, 64);
+            string r = CleanSingleLineToken(rev, 32);
+            if (string.IsNullOrEmpty(n) || string.IsNullOrEmpty(r)) return string.Empty;
+            if (n.IndexOfAny(new[] { '=', '@', '/' }) >= 0 || Regex.IsMatch(r, @"[\s=@/]")) return string.Empty;
+            return $"@mind/rate {n}@{r}";
+        }
+
+        public static string FormatMindFileCommand(string name, string rev, string charterName = "")
+        {
+            string n = CleanSingleLineToken(name, 64);
+            string r = CleanSingleLineToken(rev, 32);
+            if (string.IsNullOrEmpty(n) || string.IsNullOrEmpty(r)) return string.Empty;
+            if (n.IndexOfAny(new[] { '=', '@', '/' }) >= 0 || Regex.IsMatch(r, @"[\s=@/]")) return string.Empty;
+            string ch = CleanSingleLineToken(charterName, 80);
+            return string.IsNullOrEmpty(ch) ? $"@mind/file {n}@{r}" : $"@mind/file {n}@{r}={ch}";
+        }
+
+        public static string FormatMindUpdateCommand(string filedId, string name, string rev)
+        {
+            string f = CleanPositiveIntStr(filedId);
+            string n = CleanSingleLineToken(name, 64);
+            string r = CleanSingleLineToken(rev, 32);
+            if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(n) || string.IsNullOrEmpty(r)) return string.Empty;
+            if (n.IndexOfAny(new[] { '=', '@', '/' }) >= 0 || Regex.IsMatch(r, @"[\s=@/]")) return string.Empty;
+            return $"@mind/update {f} {n}@{r}";
+        }
+
+        public static string FormatMindWithdrawCommand(string filedId)
+        {
+            string f = CleanPositiveIntStr(filedId);
+            return string.IsNullOrEmpty(f) ? string.Empty : $"@mind/withdraw {f}";
+        }
+
+        public static string FormatMindClaimCommand(string hullsRaw, string testimony)
+        {
+            if (string.IsNullOrWhiteSpace(hullsRaw)) return string.Empty;
+            string[] parts = Regex.Split(hullsRaw.Trim(), @"[\s,]+");
+            var ids = new List<string>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string tok = parts[i].Trim();
+                if (string.IsNullOrEmpty(tok)) continue;
+                string id = CleanPositiveIntStr(tok);
+                if (string.IsNullOrEmpty(id)) return string.Empty;
+                if (!ids.Contains(id)) ids.Add(id);
+            }
+            string said = CleanSingleLineToken(testimony, 240);
+            if (ids.Count == 0 || ids.Count > 8 || string.IsNullOrEmpty(said)) return string.Empty;
+            var hullRefs = new string[ids.Count];
+            for (int i = 0; i < ids.Count; i++) hullRefs[i] = "#" + ids[i];
+            return $"@mind/claim {string.Join(" ", hullRefs)} {said}";
+        }
+
+        public static string FormatMindDoctrineCommand(string preset = "")
+        {
+            string p = CleanSingleLineToken(preset, 24);
+            for (int i = 0; i < MindDoctrinePresets.Length; i++)
+            {
+                if (string.Equals(MindDoctrinePresets[i], p, StringComparison.OrdinalIgnoreCase))
+                    return $"@mind/doctrine {MindDoctrinePresets[i]}";
+            }
+            return "@mind/doctrine";
+        }
+
+        public static string FormatMindProvesCommand() => "@mind/proves";
+
+        public static string FormatMindProvingCommand(string runId)
+        {
+            string id = CleanPositiveIntStr(runId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@mind/proving {id}";
+        }
+
+        public static string FormatMindReportCommand(string runId, int? page = null)
+        {
+            string id = CleanPositiveIntStr(runId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            if (page.HasValue) return $"@mind/report {id} {Math.Max(1, page.Value)}";
+            return $"@mind/report {id}";
+        }
+
+        public static string FormatMindProveCommand(
+            string candidate,
+            string opponent,
+            int games = 30,
+            string scenario = "MUSTER",
+            int teamSize = 1,
+            string seed = "")
+        {
+            string left = QuoteMindProveRef(candidate);
+            string right = QuoteMindProveRef(opponent);
+            if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return string.Empty;
+            int g = Math.Max(10, Math.Min(100, games));
+            if (g % 2 != 0) g = Math.Min(100, g + 1);
+            string scen = "MUSTER";
+            string sClean = CleanSingleLineToken(scenario, 16).ToUpperInvariant();
+            for (int i = 0; i < MindProvingScenarios.Length; i++)
+            {
+                if (MindProvingScenarios[i] == sClean) { scen = MindProvingScenarios[i]; break; }
+            }
+            int sz = Math.Max(1, Math.Min(6, teamSize));
+            string seedStr = (seed ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(seedStr))
+            {
+                if (!Regex.IsMatch(seedStr, @"^\d{1,20}$")) return string.Empty;
+                return $"@mind/prove {left} VS {right} {g} {scen} {sz}v{sz} SEED {seedStr}";
+            }
+            return $"@mind/prove {left} VS {right} {g} {scen} {sz}v{sz}";
+        }
+
+        public static string FormatMindCancelCommand(string runId)
+        {
+            string id = CleanPositiveIntStr(runId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@mind/cancel {id}";
+        }
+
+        public static string FormatMindForgetCommand(string runId)
+        {
+            string id = CleanPositiveIntStr(runId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@mind/forget {id}";
+        }
+
+        private static readonly Regex RxJourneyListRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+on\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)/(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyDetailHead = new Regex(
+            @"^(Carrier|Planned)\s+journey\s+#(\d+)\s+for\s+(.+?)\s+on\s+route\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)/(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyLegRow = new Regex(
+            @"^(\*)?\s*leg\s+(\d+)\s*(?:→|->)\s*(.+?)\s+\((\d+)s,\s+IC\s+([^)]+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyDest = new Regex(
+            @"^destination:\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyAnomaly = new Regex(
+            @"^ANOMALY:\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyCommitHint = new Regex(
+            @"^Nothing was written\.\s+(@journey/depart\s+#\d+=\S.+?)\s+commits it\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxJourneyDepartReceipt = new Regex(
+            @"^.+?\s+departs on journey\s+#\d+:\s+\d+\s+leg\(s\),\s+\d+\s+record\(s\)\s+aboard,\s+due at IC\s+.+\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindInfo = new Regex(
+            @"^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindCheckReport = new Regex(
+            @"^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindReserveFile = new Regex(
+            @"^Reserving a charter for this filing first\. Once that is confirmed, type\s+(@mind/file\s+.+?)\s+again\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindProveRun = new Regex(
+            @"^Run\s+(\d+):\s+([A-Za-z0-9_-]+);\s+(\d+)\s+(paired\s+)?games;\s+([0-9.]+)\s+unit-minutes(?:\s+charged)?\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindReportHead = new Regex(
+            @"^Run\s+(\d+)\s+report,\s+page\s+(\d+)/(\d+)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindDoctrinePageHead = new Regex(
+            @"^Stickney teaching library:\s+Standard Doctrine\s+/\s+(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindDoctrineLesson = new Regex(
+            @"^(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard):\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMindListLine = new Regex(
+            @"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$",
+            RegexOptions.Compiled);
+        private static readonly Regex RxJourneyMindNotice = new Regex(
+            @"^(?:No carrier journeys\.|No journey\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.|No retained proving runs\.|Proving preparation queued\.|Cancellation recorded;|Proving run forgotten\.|Stickney teaching library: Standard Doctrine|Six free public pages\.|Each page reads this server's configured card\.|Current configured card, armed example:|\[inert\] fields are stored|To select in the lobby:|This page only reads teaching content|Use @mind/doctrine )",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedJourneyAndMindWorkshopDesk ParseJourneyAndMindWorkshopLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedJourneyAndMindWorkshopDesk();
+            if (lines == null) return desk;
+
+            var journeyMap = new Dictionary<string, ParsedCarrierJourneyRow>(StringComparer.Ordinal);
+            var journeyOrder = new List<string>();
+            var runMap = new Dictionary<string, ParsedMindProvingRun>(StringComparer.Ordinal);
+            var runOrder = new List<string>();
+            var doctrineMap = new Dictionary<string, ParsedMindDoctrineLesson>(StringComparer.OrdinalIgnoreCase);
+            var doctrineOrder = new List<string>();
+            int activeReportLinesRemaining = 0;
+            bool inDoctrinePage = false;
+            bool inDoctrineCard = false;
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
+                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int si = 0; si < sublines.Length; si++)
+                {
+                    string s = sublines[si].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "No carrier journeys.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        journeyMap.Clear();
+                        journeyOrder.Clear();
+                        desk.JourneysEmpty = true;
+                        desk.LatestNotice = s;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        continue;
+                    }
+                    if (string.Equals(s, "No journey.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.JourneyDetail = null;
+                        desk.LatestNotice = s;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        continue;
+                    }
+                    if (string.Equals(s, "Carrier journeys:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        journeyMap.Clear();
+                        journeyOrder.Clear();
+                        desk.JourneysEmpty = false;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        continue;
+                    }
+
+                    var mJRow = RxJourneyListRow.Match(s);
+                    if (mJRow.Success)
+                    {
+                        desk.JourneysEmpty = false;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        string id = mJRow.Groups[1].Value;
+                        string carrier = mJRow.Groups[2].Value.Trim();
+                        int.TryParse(mJRow.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur);
+                        int.TryParse(mJRow.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tot);
+                        if (!journeyMap.ContainsKey(id)) journeyOrder.Add(id);
+                        journeyMap[id] = new ParsedCarrierJourneyRow
+                        {
+                            Id = id,
+                            Carrier = carrier,
+                            RouteId = mJRow.Groups[3].Value.Trim(),
+                            State = mJRow.Groups[4].Value.Trim(),
+                            Cursor = cur,
+                            TotalLegs = tot,
+                            ShowCommand = $"@journey/show {carrier}"
+                        };
+                        continue;
+                    }
+
+                    var mJDet = RxJourneyDetailHead.Match(s);
+                    if (mJDet.Success)
+                    {
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        int.TryParse(mJDet.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur);
+                        int.TryParse(mJDet.Groups[7].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tot);
+                        desk.JourneyDetail = new ParsedCarrierJourneyDetail
+                        {
+                            IsPlanned = string.Equals(mJDet.Groups[1].Value, "Planned", StringComparison.OrdinalIgnoreCase),
+                            Id = mJDet.Groups[2].Value,
+                            Carrier = mJDet.Groups[3].Value.Trim(),
+                            RouteId = mJDet.Groups[4].Value.Trim(),
+                            State = mJDet.Groups[5].Value.Trim(),
+                            Cursor = cur,
+                            TotalLegs = tot
+                        };
+                        continue;
+                    }
+
+                    var mJLeg = RxJourneyLegRow.Match(s);
+                    if (mJLeg.Success && desk.JourneyDetail != null)
+                    {
+                        int.TryParse(mJLeg.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx);
+                        int.TryParse(mJLeg.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int secs);
+                        desk.JourneyDetail.Legs.Add(new ParsedCarrierJourneyLeg
+                        {
+                            Completed = mJLeg.Groups[1].Success && !string.IsNullOrEmpty(mJLeg.Groups[1].Value),
+                            Index = idx > 0 ? idx : desk.JourneyDetail.Legs.Count + 1,
+                            Place = mJLeg.Groups[3].Value.Trim(),
+                            Secs = secs,
+                            DueIc = mJLeg.Groups[5].Value.Trim()
+                        });
+                        continue;
+                    }
+
+                    var mJDest = RxJourneyDest.Match(s);
+                    if (mJDest.Success && desk.JourneyDetail != null)
+                    {
+                        desk.JourneyDetail.Destination = mJDest.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mJAnom = RxJourneyAnomaly.Match(s);
+                    if (mJAnom.Success && desk.JourneyDetail != null)
+                    {
+                        desk.JourneyDetail.Anomaly = mJAnom.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mJCommit = RxJourneyCommitHint.Match(s);
+                    if (mJCommit.Success)
+                    {
+                        if (desk.JourneyDetail != null)
+                            desk.JourneyDetail.CommitDepartCommand = mJCommit.Groups[1].Value.Trim();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxJourneyDepartReceipt.IsMatch(s))
+                    {
+                        desk.LatestNotice = s;
+                        if (desk.JourneyDetail != null && desk.JourneyDetail.IsPlanned)
+                            desk.JourneyDetail.CommitDepartCommand = string.Empty;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "No authored minds.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.DraftNames.Clear();
+                        desk.DraftsEmpty = true;
+                        desk.LatestNotice = s;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        continue;
+                    }
+
+                    var mInfo = RxMindInfo.Match(s);
+                    if (mInfo.Success)
+                    {
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        desk.DraftsEmpty = false;
+                        string name = mInfo.Groups[1].Value.Trim();
+                        int.TryParse(mInfo.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bytes);
+                        int.TryParse(mInfo.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int edit);
+                        int.TryParse(mInfo.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int named);
+                        desk.DraftInfo = new ParsedMindDraftInfo
+                        {
+                            Name = name,
+                            Bytes = bytes,
+                            DeclaredClass = mInfo.Groups[3].Value.Trim(),
+                            Edit = edit,
+                            Revision = mInfo.Groups[5].Value.Trim(),
+                            NamedVersions = named
+                        };
+                        if (!desk.DraftNames.Contains(name)) desk.DraftNames.Add(name);
+                        continue;
+                    }
+
+                    var mCheck = RxMindCheckReport.Match(s);
+                    if (mCheck.Success)
+                    {
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        int.TryParse(mCheck.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ops);
+                        int.TryParse(mCheck.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int fees);
+                        int.TryParse(mCheck.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int intents);
+                        desk.CheckReports.Add(new ParsedMindCheckReport
+                        {
+                            Picture = mCheck.Groups[1].Value,
+                            Armed = string.Equals(mCheck.Groups[2].Value, "armed", StringComparison.OrdinalIgnoreCase),
+                            Ops = ops,
+                            Fees = fees,
+                            Intents = intents,
+                            Fault = mCheck.Groups[6].Value.Trim()
+                        });
+                        continue;
+                    }
+
+                    var mResFile = RxMindReserveFile.Match(s);
+                    if (mResFile.Success)
+                    {
+                        desk.PendingReserveFileCommand = mResFile.Groups[1].Value.Trim();
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (Regex.IsMatch(s, @"^Filing .+? as .+\.$", RegexOptions.IgnoreCase))
+                    {
+                        desk.PendingReserveFileCommand = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "No retained proving runs.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        runMap.Clear();
+                        runOrder.Clear();
+                        desk.ProvingRunsEmpty = true;
+                        desk.LatestNotice = s;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        continue;
+                    }
+
+                    var mRun = RxMindProveRun.Match(s);
+                    if (mRun.Success)
+                    {
+                        desk.ProvingRunsEmpty = false;
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        string id = mRun.Groups[1].Value;
+                        string status = mRun.Groups[2].Value;
+                        int.TryParse(mRun.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int games);
+                        bool isComplete = string.Equals(status, "Complete", StringComparison.OrdinalIgnoreCase);
+                        bool isTerminal = isComplete ||
+                                          string.Equals(status, "Failed", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(status, "Canceled", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+                        if (!runMap.ContainsKey(id)) runOrder.Add(id);
+                        runMap[id] = new ParsedMindProvingRun
+                        {
+                            Id = id,
+                            Status = status,
+                            Games = games,
+                            UnitMinutes = mRun.Groups[5].Value,
+                            IsDetailed = mRun.Groups[4].Success && !string.IsNullOrEmpty(mRun.Groups[4].Value),
+                            ProvingCommand = $"@mind/proving {id}",
+                            ReportCommand = isComplete ? $"@mind/report {id}" : string.Empty,
+                            CancelCommand = isTerminal ? string.Empty : $"@mind/cancel {id}",
+                            ForgetCommand = $"@mind/forget {id}"
+                        };
+                        continue;
+                    }
+
+                    var mRepHead = RxMindReportHead.Match(s);
+                    if (mRepHead.Success)
+                    {
+                        inDoctrinePage = false;
+                        string runId = mRepHead.Groups[1].Value;
+                        int.TryParse(mRepHead.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int page);
+                        int.TryParse(mRepHead.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int total);
+                        if (page < 1) page = 1;
+                        if (total < 1) total = 1;
+                        desk.ProvingReport = new ParsedMindProvingReport
+                        {
+                            RunId = runId,
+                            Page = page,
+                            TotalPages = total,
+                            PrevCommand = page > 1 ? $"@mind/report {runId} {page - 1}" : string.Empty,
+                            NextCommand = page < total ? $"@mind/report {runId} {page + 1}" : string.Empty
+                        };
+                        activeReportLinesRemaining = 15;
+                        continue;
+                    }
+
+                    var mDocPage = RxMindDoctrinePageHead.Match(s);
+                    if (mDocPage.Success)
+                    {
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = true;
+                        inDoctrineCard = false;
+                        desk.DoctrinePage = new ParsedMindDoctrinePage { Preset = mDocPage.Groups[1].Value };
+                        continue;
+                    }
+
+                    if (string.Equals(s, "Stickney teaching library: Standard Doctrine", StringComparison.OrdinalIgnoreCase))
+                    {
+                        activeReportLinesRemaining = 0;
+                        inDoctrinePage = false;
+                        inDoctrineCard = false;
+                        continue;
+                    }
+
+                    if (inDoctrinePage && desk.DoctrinePage != null)
+                    {
+                        if (s.StartsWith("This page only reads teaching content", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inDoctrinePage = false;
+                            inDoctrineCard = false;
+                            continue;
+                        }
+                        if (s.StartsWith("Current configured card, armed example:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            inDoctrineCard = true;
+                            continue;
+                        }
+                        if (!inDoctrineCard && string.IsNullOrEmpty(desk.DoctrinePage.Summary))
+                        {
+                            desk.DoctrinePage.Summary = s;
+                            continue;
+                        }
+                        if (!s.StartsWith("[inert] fields are stored", StringComparison.OrdinalIgnoreCase) &&
+                            !s.StartsWith("To select in the lobby:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            desk.DoctrinePage.CardLines.Add(s);
+                        }
+                        continue;
+                    }
+
+                    var mDocLesson = RxMindDoctrineLesson.Match(s);
+                    if (mDocLesson.Success)
+                    {
+                        activeReportLinesRemaining = 0;
+                        string preset = mDocLesson.Groups[1].Value;
+                        if (!doctrineMap.ContainsKey(preset)) doctrineOrder.Add(preset);
+                        doctrineMap[preset] = new ParsedMindDoctrineLesson
+                        {
+                            Preset = preset,
+                            Summary = mDocLesson.Groups[2].Value.Trim(),
+                            ReadCommand = $"@mind/doctrine {preset}"
+                        };
+                        continue;
+                    }
+
+                    if (activeReportLinesRemaining > 0 && desk.ProvingReport != null && !RxJourneyMindNotice.IsMatch(s))
+                    {
+                        desk.ProvingReport.Lines.Add(s);
+                        activeReportLinesRemaining--;
+                        continue;
+                    }
+
+                    if (RxJourneyMindNotice.IsMatch(s))
+                    {
+                        activeReportLinesRemaining = 0;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxMindListLine.IsMatch(s) && !Regex.IsMatch(s, @"^(?:Queued|Done|OK|Yes|No|None)$", RegexOptions.IgnoreCase))
+                    {
+                        string[] parts = s.Split(',');
+                        var parsed = new List<string>();
+                        for (int pi = 0; pi < parts.Length; pi++)
+                        {
+                            string item = parts[pi].Trim();
+                            if (!string.IsNullOrEmpty(item)) parsed.Add(item);
+                        }
+                        if (parsed.Count > 0)
+                        {
+                            desk.DraftNames.Clear();
+                            desk.DraftNames.AddRange(parsed);
+                            desk.DraftsEmpty = false;
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < journeyOrder.Count; i++) desk.Journeys.Add(journeyMap[journeyOrder[i]]);
+            for (int i = 0; i < runOrder.Count; i++) desk.ProvingRuns.Add(runMap[runOrder[i]]);
+            for (int i = 0; i < doctrineOrder.Count; i++) desk.DoctrineLessons.Add(doctrineMap[doctrineOrder[i]]);
+
+            desk.HasData = desk.Journeys.Count > 0 ||
+                           desk.JourneysEmpty ||
+                           desk.JourneyDetail != null ||
+                           desk.DraftNames.Count > 0 ||
+                           desk.DraftsEmpty ||
+                           desk.DraftInfo != null ||
+                           desk.CheckReports.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.PendingReserveFileCommand) ||
+                           desk.ProvingRuns.Count > 0 ||
+                           desk.ProvingRunsEmpty ||
+                           desk.ProvingReport != null ||
+                           desk.DoctrineLessons.Count > 0 ||
+                           desk.DoctrinePage != null ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -10438,6 +11148,117 @@ namespace TacSim.UI
         public List<ParsedSortiePresetRow> Presets { get; } = new List<ParsedSortiePresetRow>();
         public List<ParsedSortieDraftRow> Drafts { get; } = new List<ParsedSortieDraftRow>();
         public List<ParsedStationBilletRow> Billets { get; } = new List<ParsedStationBilletRow>();
+    }
+
+    public sealed class ParsedCarrierJourneyRow
+    {
+        public string Id = string.Empty;
+        public string Carrier = string.Empty;
+        public string RouteId = string.Empty;
+        public string State = string.Empty;
+        public int Cursor;
+        public int TotalLegs;
+        public string ShowCommand = string.Empty;
+    }
+
+    public sealed class ParsedCarrierJourneyLeg
+    {
+        public int Index;
+        public bool Completed;
+        public string Place = string.Empty;
+        public int Secs;
+        public string DueIc = string.Empty;
+    }
+
+    public sealed class ParsedCarrierJourneyDetail
+    {
+        public bool IsPlanned;
+        public string Id = string.Empty;
+        public string Carrier = string.Empty;
+        public string RouteId = string.Empty;
+        public string State = string.Empty;
+        public int Cursor;
+        public int TotalLegs;
+        public string Destination = string.Empty;
+        public string Anomaly = string.Empty;
+        public string CommitDepartCommand = string.Empty;
+        public List<ParsedCarrierJourneyLeg> Legs { get; } = new List<ParsedCarrierJourneyLeg>();
+    }
+
+    public sealed class ParsedMindDraftInfo
+    {
+        public string Name = string.Empty;
+        public int Bytes;
+        public string DeclaredClass = string.Empty;
+        public int Edit;
+        public string Revision = string.Empty;
+        public int NamedVersions;
+    }
+
+    public sealed class ParsedMindCheckReport
+    {
+        public string Picture = string.Empty;
+        public bool Armed;
+        public int Ops;
+        public int Fees;
+        public int Intents;
+        public string Fault = string.Empty;
+    }
+
+    public sealed class ParsedMindProvingRun
+    {
+        public string Id = string.Empty;
+        public string Status = string.Empty;
+        public int Games;
+        public string UnitMinutes = string.Empty;
+        public bool IsDetailed;
+        public string ProvingCommand = string.Empty;
+        public string ReportCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+        public string ForgetCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindProvingReport
+    {
+        public string RunId = string.Empty;
+        public int Page;
+        public int TotalPages;
+        public string PrevCommand = string.Empty;
+        public string NextCommand = string.Empty;
+        public List<string> Lines { get; } = new List<string>();
+    }
+
+    public sealed class ParsedMindDoctrineLesson
+    {
+        public string Preset = string.Empty;
+        public string Summary = string.Empty;
+        public string ReadCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindDoctrinePage
+    {
+        public string Preset = string.Empty;
+        public string Summary = string.Empty;
+        public List<string> CardLines { get; } = new List<string>();
+    }
+
+    public sealed class ParsedJourneyAndMindWorkshopDesk
+    {
+        public bool HasData;
+        public bool JourneysEmpty;
+        public ParsedCarrierJourneyDetail JourneyDetail;
+        public bool DraftsEmpty;
+        public ParsedMindDraftInfo DraftInfo;
+        public string PendingReserveFileCommand = string.Empty;
+        public bool ProvingRunsEmpty;
+        public ParsedMindProvingReport ProvingReport;
+        public ParsedMindDoctrinePage DoctrinePage;
+        public string LatestNotice = string.Empty;
+        public List<ParsedCarrierJourneyRow> Journeys { get; } = new List<ParsedCarrierJourneyRow>();
+        public List<string> DraftNames { get; } = new List<string>();
+        public List<ParsedMindCheckReport> CheckReports { get; } = new List<ParsedMindCheckReport>();
+        public List<ParsedMindProvingRun> ProvingRuns { get; } = new List<ParsedMindProvingRun>();
+        public List<ParsedMindDoctrineLesson> DoctrineLessons { get; } = new List<ParsedMindDoctrineLesson>();
     }
 
     public sealed class ParsedOreDepositRow

@@ -52,6 +52,7 @@ import {
   foldCorridorAtlasAndClockLines,
   foldMindMarketLines,
   foldSortiePlanningAndStationLines,
+  foldJourneyAndMindWorkshopLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -235,6 +236,7 @@ export type PendingSysParserFamily =
   | "corridorAtlas"
   | "mindMarket"
   | "sortiePlanning"
+  | "journeyWorkshop"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -418,6 +420,14 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("mindMarket");
   }
+  else if (
+    head === "@journey" ||
+    head.startsWith("@journey/") ||
+    head === "@mind" ||
+    head.startsWith("@mind/")
+  ) {
+    out.push("journeyWorkshop");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -547,6 +557,8 @@ export class TacsimPortStore {
   mindMarketLines = $state<string[]>([]);
   /** Wave OM: Latest `+sortie/*` planning/consent/operations & `+stations`/`@station/*` lines. */
   sortiePlanningLines = $state<string[]>([]);
+  /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving/doctrine lines. */
+  journeyWorkshopLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -847,6 +859,7 @@ export class TacsimPortStore {
     this.corridorAtlasLines = [];
     this.mindMarketLines = [];
     this.sortiePlanningLines = [];
+    this.journeyWorkshopLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1394,6 +1407,14 @@ export class TacsimPortStore {
       if (sp !== null) {
         this.sortiePlanningLines = sp;
         markConsumed(pSortiePlan);
+      }
+    }
+    const pJourneyWorkshop = this.#pendingQueryEntry("journeyWorkshop", now);
+    if (pJourneyWorkshop) {
+      const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
+      if (jw !== null) {
+        this.journeyWorkshopLines = jw;
+        markConsumed(pJourneyWorkshop);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

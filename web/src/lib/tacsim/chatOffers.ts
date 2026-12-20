@@ -381,6 +381,16 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+sortie/history",
   "+sortie/command-grants",
   "@station/show",
+  "@journey",
+  "@journey/show",
+  "@journey/plan",
+  "@mind/list",
+  "@mind/info",
+  "@mind/check",
+  "@mind/doctrine",
+  "@mind/proves",
+  "@mind/proving",
+  "@mind/report",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
