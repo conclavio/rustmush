@@ -3,7 +3,10 @@ import type { JsonValue } from "../proto";
 import {
   buildPackDependencyDag,
   formatPackDagSummary,
+  formatReleaseWaveChecklist,
+  healPackReleaseGraph,
   inspectPackNodeImpact,
+  planPackReleaseWaves,
   syncStagedRequiresVersions,
 } from "./pack-dependency-dag";
 
@@ -188,5 +191,51 @@ describe("pack-dependency-dag", () => {
     expect(md).toContain("Safe publish order");
     expect(md).toContain("Flagged Dependency Pins");
     expect(md).toContain("tacsim.pack.line_tank");
+  });
+
+  it("plans parallel release waves, flags diamond conflicts and cycles, preserves missing when requested, and heals cleanly", () => {
+    const staged: Array<{ id: string; repoPath: string; currentDoc: JsonValue }> = [
+      { id: "pack.a", repoPath: "a.json", currentDoc: makePack("pack.a", 2, [{ id: "pack.ext", version: 1 }]) },
+      { id: "pack.b", repoPath: "b.json", currentDoc: makePack("pack.b", 1, [{ id: "pack.ext", version: 2 }, { id: "pack.a", version: 2 }, { id: "pack.missing", version: 1 }]) },
+      { id: "pack.c", repoPath: "c.json", currentDoc: makePack("pack.c", 1, [{ id: "pack.d", version: 1 }]) },
+      { id: "pack.d", repoPath: "d.json", currentDoc: makePack("pack.d", 1, [{ id: "pack.c", version: 1 }]) },
+    ];
+    const catalog = [{ id: "pack.ext", repo_path: "ext.json", version: 3 }];
+
+    const before = planPackReleaseWaves(staged, catalog);
+    expect(before.diamondConflicts).toHaveLength(1);
+    expect(before.diamondConflicts[0]?.targetPackId).toBe("pack.ext");
+    expect(before.diamondConflicts[0]?.requiredVersions).toEqual([1, 2]);
+    expect(before.cycleBackEdges).toEqual([{ fromPackId: "pack.d", toPackId: "pack.c" }]);
+    expect(before.blockedPackIds).toEqual(["pack.c", "pack.d"]);
+    expect(before.criticalPath).toEqual(["pack.a", "pack.b"]);
+
+    const md = formatReleaseWaveChecklist(before);
+    expect(md).toContain("Staged Release Wave Plan");
+    expect(md).toContain("Diamond Version Conflicts");
+    expect(md).toContain("Cycle Back-Edges to Break");
+
+    const preserveMissing = healPackReleaseGraph(staged, catalog, false);
+    expect(preserveMissing.missingPruned).toBe(0);
+    expect(preserveMissing.cyclesBroken).toBe(1);
+
+    const fullHeal = healPackReleaseGraph(staged, catalog, true);
+    expect(fullHeal.healed).toBe(true);
+    expect(fullHeal.missingPruned).toBe(1);
+    expect(fullHeal.cyclesBroken).toBe(1);
+    expect(fullHeal.pinsSynced).toBe(2);
+    expect(fullHeal.scoreAfter).toBe(100);
+
+    const afterStaged = staged.map((f) => {
+      const upd = fullHeal.updates.find((u) => u.id === f.id);
+      return upd ? { ...f, currentDoc: upd.nextDoc } : f;
+    });
+    const afterPlan = planPackReleaseWaves(afterStaged, catalog);
+    expect(afterPlan.releaseReadinessScore).toBe(100);
+    expect(afterPlan.releaseReadinessGrade).toBe("A");
+    expect(afterPlan.blockedPackIds).toEqual([]);
+    expect(afterPlan.diamondConflicts).toEqual([]);
+    expect(afterPlan.needsHealing).toBe(false);
+    expect(healPackReleaseGraph(afterStaged, catalog, true).healed).toBe(false);
   });
 });

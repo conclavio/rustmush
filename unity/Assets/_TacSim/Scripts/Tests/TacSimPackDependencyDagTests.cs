@@ -141,5 +141,52 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
         }
+
+        [Test]
+        public void Modal_ReleaseWavePlannerAndCycleBreaker_WorksEndToEnd()
+        {
+            var modalGo = new UnityEngine.GameObject("DagWaveHealModalTest");
+            try
+            {
+                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
+                var alpha = JsonNode.Parse(@"{""manifest"":{""id"":""pack.alpha"",""version"":2,""requires"":[]},""entries"":{}}");
+                var beta = JsonNode.Parse(@"{""manifest"":{""id"":""pack.beta"",""version"":1,""requires"":[{""id"":""pack.gamma"",""version"":1},{""id"":""pack.alpha"",""version"":1}]},""entries"":{}}");
+                var gamma = JsonNode.Parse(@"{""manifest"":{""id"":""pack.gamma"",""version"":1,""requires"":[{""id"":""pack.beta"",""version"":1},{""id"":""pack.alpha"",""version"":2}]},""entries"":{}}");
+
+                modal.Workspace.StageEdit("pack.alpha", "packs/alpha.json", alpha, alpha);
+                modal.Workspace.StageEdit("pack.beta", "packs/beta.json", beta, beta);
+                modal.Workspace.StageEdit("pack.gamma", "packs/gamma.json", gamma, gamma);
+
+                var before = modal.PlanWorkspaceReleaseWaves();
+                Assert.AreEqual(1, before.DiamondConflicts.Count);
+                Assert.AreEqual(1, before.CycleBackEdges.Count);
+                Assert.AreEqual(2, before.BlockedPackIds.Count);
+                Assert.IsTrue(before.NeedsHealing);
+
+                string checklist = modal.ExportWorkspaceReleaseChecklist();
+                Assert.That(checklist, Does.Contain("Staged Release Wave Plan"));
+                Assert.That(checklist, Does.Contain("Diamond Version Conflicts"));
+                Assert.That(checklist, Does.Contain("Cycle Back-Edges to Break"));
+
+                int touched = modal.HealWorkspaceReleaseGraph(out var healRes, true);
+                Assert.GreaterOrEqual(touched, 2);
+                Assert.IsTrue(healRes.Healed);
+                Assert.AreEqual(1, healRes.CyclesBroken);
+                Assert.AreEqual(1, healRes.PinsSynced);
+                Assert.AreEqual(100, healRes.ScoreAfter);
+                Assert.That(modal.StatusMessage, Does.Contain("Healed release graph"));
+
+                Assert.IsNotNull(modal.LastPackReleaseWavePlan);
+                Assert.AreEqual(0, modal.LastPackReleaseWavePlan.BlockedPackIds.Count);
+                Assert.AreEqual(0, modal.LastPackReleaseWavePlan.DiamondConflicts.Count);
+                Assert.AreEqual(0, modal.LastPackReleaseWavePlan.CycleBackEdges.Count);
+                Assert.AreEqual(100, modal.LastPackReleaseWavePlan.ReleaseReadinessScore);
+                Assert.AreEqual("A", modal.LastPackReleaseWavePlan.ReleaseReadinessGrade);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(modalGo);
+            }
+        }
     }
 }

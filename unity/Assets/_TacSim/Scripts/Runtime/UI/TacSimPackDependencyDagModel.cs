@@ -525,5 +525,581 @@ namespace TacSim.UI
             }
             return sb.ToString();
         }
+
+        public sealed class StudioPackReleaseWave
+        {
+            public int WaveIndex;
+            public readonly List<string> PackIds = new List<string>();
+        }
+
+        public sealed class StudioPackDiamondConflict
+        {
+            public string TargetPackId = string.Empty;
+            public readonly List<int> RequiredVersions = new List<int>();
+            public int? ActualVersion;
+            public readonly List<string> Requesters = new List<string>();
+        }
+
+        public sealed class StudioPackCycleBackEdge
+        {
+            public string FromPackId = string.Empty;
+            public string ToPackId = string.Empty;
+        }
+
+        public sealed class StudioPackReleaseWavePlan
+        {
+            public StudioPackDependencyDagReport Dag = new StudioPackDependencyDagReport();
+            public readonly List<StudioPackReleaseWave> Waves = new List<StudioPackReleaseWave>();
+            public int WaveCount;
+            public int MaxParallelism;
+            public readonly List<string> CriticalPath = new List<string>();
+            public readonly List<string> BlockedPackIds = new List<string>();
+            public readonly List<StudioPackDiamondConflict> DiamondConflicts = new List<StudioPackDiamondConflict>();
+            public readonly List<StudioPackCycleBackEdge> CycleBackEdges = new List<StudioPackCycleBackEdge>();
+            public readonly List<string> UnsortedRequiresPackIds = new List<string>();
+            public int ReleaseReadinessScore = 100;
+            public string ReleaseReadinessGrade = "A";
+            public bool NeedsHealing;
+        }
+
+        public sealed class StudioPackReleaseHealResult
+        {
+            public int FilesTouched;
+            public bool Healed;
+            public int SelfCyclesRemoved;
+            public int CyclesBroken;
+            public int DuplicatesRemoved;
+            public int MissingPruned;
+            public int PinsSynced;
+            public int ReorderedPacks;
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+            public int WaveCountBefore;
+            public int WaveCountAfter;
+            public string Summary = string.Empty;
+        }
+
+        public static StudioPackReleaseWavePlan PlanReleaseWaves(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null)
+        {
+            var dag = BuildDag(stagedFiles, catalogPacks);
+            var plan = new StudioPackReleaseWavePlan { Dag = dag };
+
+            var stagedById = new Dictionary<string, StagedMeta>(StringComparer.Ordinal);
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var meta = ExtractMeta(stagedFiles[i]);
+                    stagedById[meta.PackId] = meta;
+                }
+            }
+            var stagedIds = new List<string>(stagedById.Keys);
+            stagedIds.Sort(StringComparer.Ordinal);
+            var stagedSet = new HashSet<string>(stagedIds, StringComparer.Ordinal);
+
+            // 1. Diamond dependency version conflicts across non-self edges
+            var diamondVersions = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            var diamondActual = new Dictionary<string, int?>(StringComparer.Ordinal);
+            var diamondReqs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < dag.Edges.Count; i++)
+            {
+                var e = dag.Edges[i];
+                if (e.Status == DependencyEdgeStatus.SelfCycle) continue;
+                if (!diamondVersions.TryGetValue(e.ToPackId, out var vSet))
+                {
+                    vSet = new HashSet<int>();
+                    diamondVersions[e.ToPackId] = vSet;
+                    diamondActual[e.ToPackId] = e.ActualVersion;
+                    diamondReqs[e.ToPackId] = new HashSet<string>(StringComparer.Ordinal);
+                }
+                vSet.Add(e.RequiredVersion);
+                diamondReqs[e.ToPackId].Add(e.FromPackId);
+            }
+            foreach (var kv in diamondVersions)
+            {
+                if (kv.Value.Count >= 2)
+                {
+                    var conflict = new StudioPackDiamondConflict
+                    {
+                        TargetPackId = kv.Key,
+                        ActualVersion = diamondActual[kv.Key],
+                    };
+                    var vers = new List<int>(kv.Value);
+                    vers.Sort();
+                    conflict.RequiredVersions.AddRange(vers);
+                    var reqList = new List<string>(diamondReqs[kv.Key]);
+                    reqList.Sort(StringComparer.Ordinal);
+                    conflict.Requesters.AddRange(reqList);
+                    plan.DiamondConflicts.Add(conflict);
+                }
+            }
+            plan.DiamondConflicts.Sort((a, b) => string.CompareOrdinal(a.TargetPackId, b.TargetPackId));
+
+            // 2. Deterministic multi-pack cycle back-edges (staged-only non-self edges)
+            var workDeps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string sid = stagedIds[i];
+                var depSet = new HashSet<string>(StringComparer.Ordinal);
+                var meta = stagedById[sid];
+                for (int r = 0; r < meta.Requires.Count; r++)
+                {
+                    string rid = meta.Requires[r].id;
+                    if (!string.Equals(rid, sid, StringComparison.Ordinal) && stagedSet.Contains(rid))
+                        depSet.Add(rid);
+                }
+                workDeps[sid] = depSet;
+            }
+
+            bool CanReachSelfWork(string startId)
+            {
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                var q = new Queue<string>();
+                foreach (string d in workDeps[startId])
+                {
+                    if (string.Equals(d, startId, StringComparison.Ordinal)) return true;
+                    if (visited.Add(d)) q.Enqueue(d);
+                }
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    foreach (string nxt in workDeps[cur])
+                    {
+                        if (string.Equals(nxt, startId, StringComparison.Ordinal)) return true;
+                        if (visited.Add(nxt)) q.Enqueue(nxt);
+                    }
+                }
+                return false;
+            }
+
+            int maxGuard = stagedIds.Count * stagedIds.Count + 1;
+            for (int guard = 0; guard < maxGuard; guard++)
+            {
+                var inDeg = new Dictionary<string, int>(StringComparer.Ordinal);
+                var rev = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                for (int i = 0; i < stagedIds.Count; i++)
+                {
+                    string sid = stagedIds[i];
+                    inDeg[sid] = workDeps[sid].Count;
+                    rev[sid] = new List<string>();
+                }
+                for (int i = 0; i < stagedIds.Count; i++)
+                {
+                    string sid = stagedIds[i];
+                    foreach (string d in workDeps[sid]) rev[d].Add(sid);
+                }
+                var q = new Queue<string>();
+                for (int i = 0; i < stagedIds.Count; i++)
+                    if (inDeg[stagedIds[i]] == 0) q.Enqueue(stagedIds[i]);
+
+                var resolved = new HashSet<string>(StringComparer.Ordinal);
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    resolved.Add(cur);
+                    var nexts = rev[cur];
+                    for (int n = 0; n < nexts.Count; n++)
+                    {
+                        string nxt = nexts[n];
+                        inDeg[nxt]--;
+                        if (inDeg[nxt] == 0) q.Enqueue(nxt);
+                    }
+                }
+                if (resolved.Count == stagedIds.Count) break;
+
+                var inCycle = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < stagedIds.Count; i++)
+                {
+                    string sid = stagedIds[i];
+                    if (!resolved.Contains(sid) && CanReachSelfWork(sid)) inCycle.Add(sid);
+                }
+                if (inCycle.Count == 0) break;
+
+                string bestFrom = string.Empty;
+                string bestTo = string.Empty;
+                foreach (string u in inCycle)
+                {
+                    foreach (string v in workDeps[u])
+                    {
+                        if (!inCycle.Contains(v)) continue;
+                        if (string.IsNullOrEmpty(bestFrom) ||
+                            string.CompareOrdinal(u, bestFrom) > 0 ||
+                            (string.Equals(u, bestFrom, StringComparison.Ordinal) && string.CompareOrdinal(v, bestTo) < 0))
+                        {
+                            bestFrom = u;
+                            bestTo = v;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(bestFrom) || string.IsNullOrEmpty(bestTo)) break;
+                plan.CycleBackEdges.Add(new StudioPackCycleBackEdge { FromPackId = bestFrom, ToPackId = bestTo });
+                workDeps[bestFrom].Remove(bestTo);
+            }
+            plan.CycleBackEdges.Sort((a, b) =>
+            {
+                int c = string.CompareOrdinal(a.FromPackId, b.FromPackId);
+                return c != 0 ? c : string.CompareOrdinal(a.ToPackId, b.ToPackId);
+            });
+
+            // 3. Wave-by-wave Kahn leveling over staged packs (respecting self-cycles)
+            var waveInDeg = new Dictionary<string, int>(StringComparer.Ordinal);
+            var waveDeps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var waveRev = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string sid = stagedIds[i];
+                waveInDeg[sid] = 0;
+                waveDeps[sid] = new HashSet<string>(StringComparer.Ordinal);
+                waveRev[sid] = new List<string>();
+            }
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string sid = stagedIds[i];
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var meta = stagedById[sid];
+                for (int r = 0; r < meta.Requires.Count; r++)
+                {
+                    string rid = meta.Requires[r].id;
+                    if (!seen.Add(rid)) continue;
+                    if (string.Equals(rid, sid, StringComparison.Ordinal))
+                    {
+                        waveInDeg[sid]++;
+                    }
+                    else if (stagedSet.Contains(rid))
+                    {
+                        waveInDeg[sid]++;
+                        waveDeps[sid].Add(rid);
+                        waveRev[rid].Add(sid);
+                    }
+                }
+            }
+
+            var placed = new HashSet<string>(StringComparer.Ordinal);
+            var frontier = new List<string>();
+            for (int i = 0; i < stagedIds.Count; i++)
+                if (waveInDeg[stagedIds[i]] == 0) frontier.Add(stagedIds[i]);
+
+            while (frontier.Count > 0)
+            {
+                frontier.Sort(StringComparer.Ordinal);
+                var wave = new StudioPackReleaseWave { WaveIndex = plan.Waves.Count };
+                wave.PackIds.AddRange(frontier);
+                plan.Waves.Add(wave);
+                if (wave.PackIds.Count > plan.MaxParallelism) plan.MaxParallelism = wave.PackIds.Count;
+
+                var nextFrontier = new List<string>();
+                for (int i = 0; i < frontier.Count; i++)
+                {
+                    string cur = frontier[i];
+                    placed.Add(cur);
+                    var nexts = waveRev[cur];
+                    for (int n = 0; n < nexts.Count; n++)
+                    {
+                        string nxt = nexts[n];
+                        waveInDeg[nxt]--;
+                        if (waveInDeg[nxt] == 0) nextFrontier.Add(nxt);
+                    }
+                }
+                frontier = nextFrontier;
+            }
+            plan.WaveCount = plan.Waves.Count;
+            for (int i = 0; i < stagedIds.Count; i++)
+                if (!placed.Contains(stagedIds[i])) plan.BlockedPackIds.Add(stagedIds[i]);
+
+            // 4. Critical path across placed waves
+            var bestLen = new Dictionary<string, int>(StringComparer.Ordinal);
+            var bestPrev = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int w = 0; w < plan.Waves.Count; w++)
+            {
+                var wPacks = plan.Waves[w].PackIds;
+                for (int p = 0; p < wPacks.Count; p++)
+                {
+                    string pid = wPacks[p];
+                    int maxPrevLen = 0;
+                    string chosenPrev = null;
+                    var depsSorted = new List<string>(waveDeps[pid]);
+                    depsSorted.Sort(StringComparer.Ordinal);
+                    for (int d = 0; d < depsSorted.Count; d++)
+                    {
+                        string depId = depsSorted[d];
+                        if (!placed.Contains(depId)) continue;
+                        int dLen = bestLen.TryGetValue(depId, out int l) ? l : 0;
+                        if (dLen > maxPrevLen)
+                        {
+                            maxPrevLen = dLen;
+                            chosenPrev = depId;
+                        }
+                    }
+                    bestLen[pid] = maxPrevLen + 1;
+                    bestPrev[pid] = chosenPrev;
+                }
+            }
+            string bestEnd = null;
+            int bestEndLen = 0;
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string pid = stagedIds[i];
+                if (!placed.Contains(pid)) continue;
+                int l = bestLen.TryGetValue(pid, out int bl) ? bl : 0;
+                if (l > bestEndLen)
+                {
+                    bestEndLen = l;
+                    bestEnd = pid;
+                }
+            }
+            string cursor = bestEnd;
+            while (!string.IsNullOrEmpty(cursor))
+            {
+                plan.CriticalPath.Add(cursor);
+                bestPrev.TryGetValue(cursor, out cursor);
+            }
+            plan.CriticalPath.Reverse();
+
+            // 5. Canonical requires order check
+            for (int i = 0; i < stagedIds.Count; i++)
+            {
+                string sid = stagedIds[i];
+                var meta = stagedById[sid];
+                if (meta.Requires.Count < 2) continue;
+                for (int r = 1; r < meta.Requires.Count; r++)
+                {
+                    if (string.CompareOrdinal(meta.Requires[r - 1].id, meta.Requires[r].id) > 0)
+                    {
+                        plan.UnsortedRequiresPackIds.Add(sid);
+                        break;
+                    }
+                }
+            }
+
+            // 6. Score & grade
+            int penalty = 0;
+            penalty += Math.Min(35, dag.CyclePackIds.Count * 15 + dag.SelfCycleCount * 15);
+            penalty += Math.Min(25, dag.MissingCount * 15);
+            penalty += Math.Min(20, dag.DriftCount * 6);
+            penalty += Math.Min(15, plan.DiamondConflicts.Count * 10);
+            penalty += Math.Min(5, dag.DuplicateRequiresCount * 5);
+
+            plan.ReleaseReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            plan.ReleaseReadinessGrade = plan.ReleaseReadinessScore >= 90
+                ? "A"
+                : plan.ReleaseReadinessScore >= 75
+                    ? "B"
+                    : plan.ReleaseReadinessScore >= 60
+                        ? "C"
+                        : plan.ReleaseReadinessScore >= 40
+                            ? "D"
+                            : "F";
+            plan.NeedsHealing =
+                dag.DriftCount > 0 ||
+                dag.SelfCycleCount > 0 ||
+                dag.DuplicateRequiresCount > 0 ||
+                plan.CycleBackEdges.Count > 0 ||
+                plan.DiamondConflicts.Count > 0 ||
+                dag.MissingCount > 0 ||
+                plan.UnsortedRequiresPackIds.Count > 0;
+            return plan;
+        }
+
+        public static int HealReleaseGraph(
+            ContentWorkspaceChangeSet workspace,
+            IReadOnlyList<StudioPackSummary> catalogPacks,
+            out StudioPackReleaseHealResult result,
+            bool pruneMissing = true)
+        {
+            result = new StudioPackReleaseHealResult();
+            if (workspace == null) return 0;
+
+            var all = workspace.GetAllFiles();
+            var before = PlanReleaseWaves(all, catalogPacks);
+            result.ScoreBefore = before.ReleaseReadinessScore;
+            result.ScoreAfter = before.ReleaseReadinessScore;
+            result.WaveCountBefore = before.WaveCount;
+            result.WaveCountAfter = before.WaveCount;
+
+            var backEdgeSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < before.CycleBackEdges.Count; i++)
+                backEdgeSet.Add(before.CycleBackEdges[i].FromPackId + "->" + before.CycleBackEdges[i].ToPackId);
+
+            var versionMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (catalogPacks != null)
+            {
+                for (int i = 0; i < catalogPacks.Count; i++)
+                    versionMap[catalogPacks[i].Id] = catalogPacks[i].Version;
+            }
+            for (int i = 0; i < all.Count; i++)
+            {
+                var meta = ExtractMeta(all[i]);
+                if (meta.Version.HasValue) versionMap[meta.PackId] = meta.Version.Value;
+            }
+
+            var ordered = new List<StagedContentFile>(all);
+            ordered.Sort((a, b) => string.CompareOrdinal(ExtractMeta(a).PackId, ExtractMeta(b).PackId));
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var file = ordered[i];
+                var effective = ResolveEffectiveDoc(file);
+                if (effective == null || !effective.IsObject) continue;
+                var root = effective.Clone();
+                if (!root["manifest"].IsObject) continue;
+                string packId = root["manifest"].Str("id", file.Id);
+                var reqs = root["manifest"]["requires"].AsArray();
+                if (reqs == null) continue;
+
+                bool touched = false;
+                var keptObjs = new List<(string id, JsonNode node)>();
+                var passthrough = new List<JsonNode>();
+                var seenIds = new HashSet<string>(StringComparer.Ordinal);
+
+                for (int j = 0; j < reqs.Count; j++)
+                {
+                    var req = reqs[j];
+                    if (!req.IsObject)
+                    {
+                        passthrough.Add(req.Clone());
+                        continue;
+                    }
+                    string rid = req.Str("id", string.Empty);
+                    if (string.IsNullOrEmpty(rid))
+                    {
+                        passthrough.Add(req.Clone());
+                        continue;
+                    }
+                    if (string.Equals(rid, packId, StringComparison.Ordinal))
+                    {
+                        touched = true;
+                        result.SelfCyclesRemoved++;
+                        continue;
+                    }
+                    if (seenIds.Contains(rid))
+                    {
+                        touched = true;
+                        result.DuplicatesRemoved++;
+                        continue;
+                    }
+                    if (backEdgeSet.Contains(packId + "->" + rid))
+                    {
+                        touched = true;
+                        result.CyclesBroken++;
+                        continue;
+                    }
+                    if (!versionMap.TryGetValue(rid, out int actual))
+                    {
+                        if (pruneMissing)
+                        {
+                            touched = true;
+                            result.MissingPruned++;
+                            continue;
+                        }
+                        seenIds.Add(rid);
+                        keptObjs.Add((rid, req));
+                        continue;
+                    }
+                    seenIds.Add(rid);
+                    if (req.Int("version", 0) != actual)
+                    {
+                        req["version"] = JsonNode.FromLong(actual);
+                        touched = true;
+                        result.PinsSynced++;
+                    }
+                    keptObjs.Add((rid, req));
+                }
+
+                bool outOfOrder = false;
+                for (int k = 1; k < keptObjs.Count; k++)
+                {
+                    if (string.CompareOrdinal(keptObjs[k - 1].id, keptObjs[k].id) > 0)
+                    {
+                        outOfOrder = true;
+                        break;
+                    }
+                }
+                if (outOfOrder)
+                {
+                    keptObjs.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
+                    touched = true;
+                    result.ReorderedPacks++;
+                }
+
+                if (touched)
+                {
+                    var nextReqs = JsonNode.NewArray();
+                    for (int k = 0; k < keptObjs.Count; k++) nextReqs.Add(keptObjs[k].node);
+                    for (int k = 0; k < passthrough.Count; k++) nextReqs.Add(passthrough[k]);
+                    root["manifest"]["requires"] = nextReqs;
+                    JsonNode baseline = !string.IsNullOrEmpty(file.BaselinePrettyJson)
+                        ? JsonNode.Parse(file.BaselinePrettyJson)
+                        : null;
+                    workspace.StageEdit(file.Id, file.RepoPath, baseline, root);
+                    result.FilesTouched++;
+                }
+            }
+
+            result.Healed = result.FilesTouched > 0;
+            var after = result.Healed ? PlanReleaseWaves(workspace.GetAllFiles(), catalogPacks) : before;
+            result.ScoreAfter = after.ReleaseReadinessScore;
+            result.WaveCountAfter = after.WaveCount;
+            result.Summary = result.Healed
+                ? $"Healed release graph across {result.FilesTouched} pack(s) (cycles -{result.CyclesBroken + result.SelfCyclesRemoved}, pins {result.PinsSynced}, dups -{result.DuplicatesRemoved}, missing -{result.MissingPruned}, sorted {result.ReorderedPacks}; score {result.ScoreBefore}% -> {result.ScoreAfter}%)."
+                : "Staged pack release graph is already clean and canonically ordered.";
+            return result.FilesTouched;
+        }
+
+        public static string FormatReleaseWaveChecklist(StudioPackReleaseWavePlan plan)
+        {
+            if (plan == null) return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine($"### Staged Release Wave Plan (Grade {plan.ReleaseReadinessGrade} · {plan.ReleaseReadinessScore}%)");
+            sb.AppendLine($"- **Waves**: {plan.WaveCount} · **Max Parallelism**: {plan.MaxParallelism} · **Blocked**: {plan.BlockedPackIds.Count} · **Diamond Conflicts**: {plan.DiamondConflicts.Count}");
+            if (plan.CriticalPath.Count > 0)
+            {
+                sb.Append("- **Critical Path (").Append(plan.CriticalPath.Count).Append(")**: ");
+                for (int i = 0; i < plan.CriticalPath.Count; i++)
+                {
+                    if (i > 0) sb.Append(" -> ");
+                    sb.Append('`').Append(plan.CriticalPath[i]).Append('`');
+                }
+                sb.AppendLine();
+            }
+            for (int w = 0; w < plan.Waves.Count; w++)
+            {
+                var wave = plan.Waves[w];
+                sb.Append($"- [ ] **Wave {wave.WaveIndex + 1}**: ");
+                for (int p = 0; p < wave.PackIds.Count; p++)
+                {
+                    if (p > 0) sb.Append(", ");
+                    sb.Append('`').Append(wave.PackIds[p]).Append('`');
+                }
+                sb.AppendLine();
+            }
+            if (plan.DiamondConflicts.Count > 0)
+            {
+                sb.AppendLine("- **Diamond Version Conflicts**:");
+                for (int i = 0; i < plan.DiamondConflicts.Count; i++)
+                {
+                    var c = plan.DiamondConflicts[i];
+                    string actual = c.ActualVersion.HasValue ? "v" + c.ActualVersion.Value : "missing";
+                    sb.Append($"  - `{c.TargetPackId}`: requested v{string.Join("/v", c.RequiredVersions)} (actual {actual}) by ");
+                    for (int r = 0; r < c.Requesters.Count; r++)
+                    {
+                        if (r > 0) sb.Append(", ");
+                        sb.Append('`').Append(c.Requesters[r]).Append('`');
+                    }
+                    sb.AppendLine();
+                }
+            }
+            if (plan.CycleBackEdges.Count > 0)
+            {
+                sb.AppendLine("- **Cycle Back-Edges to Break**:");
+                for (int i = 0; i < plan.CycleBackEdges.Count; i++)
+                {
+                    var e = plan.CycleBackEdges[i];
+                    sb.AppendLine($"  - `{e.FromPackId}` -> `{e.ToPackId}`");
+                }
+            }
+            return sb.ToString();
+        }
     }
 }

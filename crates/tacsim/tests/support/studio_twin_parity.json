@@ -2342,5 +2342,75 @@
       "opsReadinessGradeAfter": "A",
       "secondRunHealed": false
     }
+  },
+  "packReleaseWavePlannerAndCycleBreaker": {
+    "beforeHeal": {
+      "waveCount": 3,
+      "maxParallelism": 1,
+      "wave0": [
+        "tacsim.pack.alpha"
+      ],
+      "wave1": [
+        "tacsim.pack.beta"
+      ],
+      "wave2": [
+        "tacsim.pack.omega"
+      ],
+      "criticalPath": [
+        "tacsim.pack.alpha",
+        "tacsim.pack.beta",
+        "tacsim.pack.omega"
+      ],
+      "blockedPackIds": [
+        "tacsim.pack.delta",
+        "tacsim.pack.gamma"
+      ],
+      "diamondConflictTargets": [
+        "tacsim.pack.alpha",
+        "tacsim.pack.ext_core"
+      ],
+      "cycleBackEdgeFrom": "tacsim.pack.gamma",
+      "cycleBackEdgeTo": "tacsim.pack.delta",
+      "unsortedRequiresPackIds": [
+        "tacsim.pack.beta",
+        "tacsim.pack.delta"
+      ],
+      "releaseReadinessScore": 12,
+      "releaseReadinessGrade": "F"
+    },
+    "afterHeal": {
+      "filesTouched": 5,
+      "selfCyclesRemoved": 1,
+      "cyclesBroken": 1,
+      "duplicatesRemoved": 1,
+      "missingPruned": 1,
+      "pinsSynced": 3,
+      "reorderedPacks": 1,
+      "waveCount": 3,
+      "maxParallelism": 2,
+      "wave0": [
+        "tacsim.pack.alpha"
+      ],
+      "wave1": [
+        "tacsim.pack.beta",
+        "tacsim.pack.gamma"
+      ],
+      "wave2": [
+        "tacsim.pack.delta",
+        "tacsim.pack.omega"
+      ],
+      "criticalPath": [
+        "tacsim.pack.alpha",
+        "tacsim.pack.gamma",
+        "tacsim.pack.delta"
+      ],
+      "blockedPackCount": 0,
+      "diamondConflictCount": 0,
+      "cycleBackEdgeCount": 0,
+      "unsortedRequiresCount": 0,
+      "releaseReadinessScore": 100,
+      "releaseReadinessGrade": "A",
+      "secondRunHealed": false
+    }
   }
 }

@@ -976,6 +976,35 @@ namespace TacSim.UI
             return TacSimPackDependencyDagModel.FormatDagSummary(AnalyzeWorkspaceDependencyDag());
         }
 
+        public TacSimPackDependencyDagModel.StudioPackReleaseWavePlan LastPackReleaseWavePlan { get; private set; }
+
+        public TacSimPackDependencyDagModel.StudioPackReleaseWavePlan PlanWorkspaceReleaseWaves()
+        {
+            LastPackReleaseWavePlan = TacSimPackDependencyDagModel.PlanReleaseWaves(Workspace.GetAllFiles(), Catalog?.Packs);
+            return LastPackReleaseWavePlan;
+        }
+
+        public string ExportWorkspaceReleaseChecklist()
+        {
+            return TacSimPackDependencyDagModel.FormatReleaseWaveChecklist(PlanWorkspaceReleaseWaves());
+        }
+
+        public int HealWorkspaceReleaseGraph(
+            out TacSimPackDependencyDagModel.StudioPackReleaseHealResult result,
+            bool pruneMissing = true)
+        {
+            int count = TacSimPackDependencyDagModel.HealReleaseGraph(Workspace, Catalog?.Packs, out result, pruneMissing);
+            LastPackReleaseWavePlan = TacSimPackDependencyDagModel.PlanReleaseWaves(Workspace.GetAllFiles(), Catalog?.Packs);
+            if (count > 0)
+            {
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                StatusMessage = result.Summary;
+                RefreshAllViews();
+            }
+            return count;
+        }
+
         public StudioPrReadinessReport EvaluateWorkspacePrReadiness()
         {
             var cb = CollectCodeBoundNpcIds();
