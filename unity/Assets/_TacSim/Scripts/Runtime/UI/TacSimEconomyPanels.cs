@@ -1644,6 +1644,15 @@ namespace TacSim.UI
         private Button _retrievalJobTvBtn;
         public SurfaceFieldTowRulesPlan LatestSurfaceFieldTowRules { get; private set; }
         public RetrievalContractRulesPlan LatestRetrievalContractRules { get; private set; }
+        // Wave ST (PR 129): Occator Rig Pool Shed & Armed Console + Surface Salvage Scan & 32-Slot Custody
+        private Button _occatorPoolTvBtn;
+        private Button _occatorPoolCoopBtn;
+        private Button _occatorPoolChartBtn;
+        private Button _salvageScanSalvageBtn;
+        private Button _salvageScanTvBtn;
+        private Button _salvageScanChartBtn;
+        public OccatorRigPoolRulesPlan LatestOccatorRigPoolRules { get; private set; }
+        public SalvageScanCustodyRulesPlan LatestSalvageScanCustodyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3484,6 +3493,12 @@ namespace TacSim.UI
                 "retrieval_job_salvage" => _retrievalJobSalvageBtn,
                 "retrieval_job_market" => _retrievalJobMarketBtn,
                 "retrieval_job_tv" => _retrievalJobTvBtn,
+                "occator_pool_tv" => _occatorPoolTvBtn,
+                "occator_pool_coop" => _occatorPoolCoopBtn,
+                "occator_pool_chart" => _occatorPoolChartBtn,
+                "salvage_scan_salvage" => _salvageScanSalvageBtn,
+                "salvage_scan_tv" => _salvageScanTvBtn,
+                "salvage_scan_chart" => _salvageScanChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5683,6 +5698,14 @@ namespace TacSim.UI
             _retrievalJobSalvageBtn = null;
             _retrievalJobMarketBtn = null;
             _retrievalJobTvBtn = null;
+            LatestOccatorRigPoolRules = null;
+            LatestSalvageScanCustodyRules = null;
+            _occatorPoolTvBtn = null;
+            _occatorPoolCoopBtn = null;
+            _occatorPoolChartBtn = null;
+            _salvageScanSalvageBtn = null;
+            _salvageScanTvBtn = null;
+            _salvageScanChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11409,6 +11432,14 @@ namespace TacSim.UI
             _retrievalJobSalvageBtn = null;
             _retrievalJobMarketBtn = null;
             _retrievalJobTvBtn = null;
+            LatestOccatorRigPoolRules = null;
+            LatestSalvageScanCustodyRules = null;
+            _occatorPoolTvBtn = null;
+            _occatorPoolCoopBtn = null;
+            _occatorPoolChartBtn = null;
+            _salvageScanSalvageBtn = null;
+            _salvageScanTvBtn = null;
+            _salvageScanChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17037,6 +17068,37 @@ namespace TacSim.UI
                 SetRect(_retrievalJobMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _retrievalJobTvBtn = CreateButton(rcrcSs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcrTvCmdSs));
                 SetRect(_retrievalJobTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave ST (PR 129): Occator Rig Pool Shed & Armed Console + Surface Salvage Scan & 32-Slot Custody
+                LatestOccatorRigPoolRules = TacSimEconomyParsers.BuildOccatorRigPoolRulesAdvisor(tradeForIndustry);
+                var orpSt = LatestOccatorRigPoolRules;
+                var orpcSt = CreateCardRow(_industryOrderCardsRoot, "OccatorRigPoolCard", new Color(0.16f, 0.24f, 0.22f, 0.96f), 40f);
+                var orplSt = CreateText(orpcSt.transform, $"[RIG POOL: {orpSt.StatusLabel}] {orpSt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(orplSt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string orpTvCmdSt = orpSt.CheckTvCommand;
+                string orpCoopCmdSt = orpSt.CheckCoopCommand;
+                string orpChartCmdSt = orpSt.CheckGroundChartCommand;
+                _occatorPoolTvBtn = CreateButton(orpcSt.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(orpTvCmdSt));
+                SetRect(_occatorPoolTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _occatorPoolCoopBtn = CreateButton(orpcSt.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(orpCoopCmdSt));
+                SetRect(_occatorPoolCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _occatorPoolChartBtn = CreateButton(orpcSt.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(orpChartCmdSt));
+                SetRect(_occatorPoolChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSalvageScanCustodyRules = TacSimEconomyParsers.BuildSalvageScanCustodyRulesAdvisor(tradeForIndustry);
+                var sscSt = LatestSalvageScanCustodyRules;
+                var ssccSt = CreateCardRow(_industryOrderCardsRoot, "SalvageScanCustodyCard", new Color(0.24f, 0.18f, 0.22f, 0.96f), 40f);
+                var ssclSt = CreateText(ssccSt.transform, $"[SALVAGE SCAN: {sscSt.StatusLabel}] {sscSt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ssclSt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sscSalvageCmdSt = sscSt.CheckSalvageCommand;
+                string sscTvCmdSt = sscSt.CheckTvCommand;
+                string sscChartCmdSt = sscSt.CheckGroundChartCommand;
+                _salvageScanSalvageBtn = CreateButton(ssccSt.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sscSalvageCmdSt));
+                SetRect(_salvageScanSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _salvageScanTvBtn = CreateButton(ssccSt.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sscTvCmdSt));
+                SetRect(_salvageScanTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _salvageScanChartBtn = CreateButton(ssccSt.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sscChartCmdSt));
+                SetRect(_salvageScanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

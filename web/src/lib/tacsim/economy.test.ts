@@ -279,6 +279,8 @@ import {
   buildSpaceThinkPoolRulesAdvisor,
   buildSurfaceFieldTowRulesAdvisor,
   buildRetrievalContractRulesAdvisor,
+  buildOccatorRigPoolRulesAdvisor,
+  buildSalvageScanCustodyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8212,5 +8214,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ret.checkSalvageCommand).toBe("+salvage");
     expect(ret.checkMarketCommand).toBe("+market");
     expect(ret.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave ST: computes Occator rig pool shed/console rules and surface salvage scan/custody rules", () => {
+    // 1. Occator Rig Pool Shed, System Hopper Vault & Armed Pilot Console
+    const pool = buildOccatorRigPoolRulesAdvisor({});
+    expect(pool.status).toBe("occator_pool_rules_ready");
+    expect(pool.occatorPoolRigsCount).toBe(8);
+    expect(pool.rigRoomsPerVehicleCount).toBe(2);
+    expect(pool.hopperOwnedBySystemNoPlayerTake).toBe(true);
+    expect(pool.armedRigConsoleAddsSensorsAndFire).toBe(true);
+    expect(pool.rigsNeverRetiredByPortUpdate).toBe(true);
+    expect(pool.rules).toHaveLength(3);
+    expect(pool.checkTvCommand).toBe("+tv");
+    expect(pool.checkCoopCommand).toBe("+coop");
+    expect(pool.checkGroundChartCommand).toBe("+chart/ground");
+
+    // 2. Surface Salvage Scan Reach, 32-Slot Custody Eviction & Ground Crate Pickup
+    const scan = buildSalvageScanCustodyRulesAdvisor({});
+    expect(scan.status).toBe("salvage_scan_rules_ready");
+    expect(scan.pickupReachCells).toBe(1);
+    expect(scan.maxCustodySlotsPerSite).toBe(32);
+    expect(scan.filedClaimsNeverEvicted).toBe(true);
+    expect(scan.writtenOffLeaseRigVoidsCustody).toBe(true);
+    expect(scan.cratePickupMovesFromSpoilNotMinted).toBe(true);
+    expect(scan.rules).toHaveLength(3);
+    expect(scan.checkSalvageCommand).toBe("+salvage");
+    expect(scan.checkTvCommand).toBe("+tv");
+    expect(scan.checkGroundChartCommand).toBe("+chart/ground");
   });
 });

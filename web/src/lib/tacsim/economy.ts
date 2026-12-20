@@ -38796,3 +38796,127 @@ export function buildRetrievalContractRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface OccatorRigPoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OccatorRigPoolRulesPlan {
+  occatorPoolRigsCount: number;
+  rigRoomsPerVehicleCount: number;
+  hopperOwnedBySystemNoPlayerTake: boolean;
+  armedRigConsoleAddsSensorsAndFire: boolean;
+  rigsNeverRetiredByPortUpdate: boolean;
+  rules: OccatorRigPoolRuleRow[];
+  status: "occator_pool_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkCoopCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildOccatorRigPoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OccatorRigPoolRulesPlan {
+  const rules: OccatorRigPoolRuleRow[] = [
+    {
+      id: "eight_rigs_shed_and_two_rooms",
+      label: "8 Occator Lease Rigs, Unanchored Shed & 2 Moving Interior Rooms",
+      valueText: "8 rigs (OWP-TV-01..08) in unanchored shed · cab + hopper rooms · never retired on update",
+      detail: "Each leased rig is titled to Occator in an exit-free unanchored shed so leasing and returning are clean re-placements, port updates never retire recorded rigs, and vehicle pool status never gates Co-op enrollment.",
+    },
+    {
+      id: "system_owned_hopper_vault",
+      label: "System-Principal Hopper Vault — Protected From Direct Withdrawal",
+      valueText: "Owned by tacsim.vehicles (unscoped) · moves only via rig unload/dump acts",
+      detail: "Because every rig hopper vault belongs to the unscoped system principal tacsim.vehicles rather than the lessee, players cannot manually raid hopper ore outside official bay unload or surface dump acts.",
+    },
+    {
+      id: "armed_console_full_cockpit",
+      label: "Armed vs Unarmed Cab Pilot Console Channel Escalation",
+      valueText: "Unarmed = helm only · armed unit = full cockpit (helm + sensors + fire)",
+      detail: "Boot and apply console wiring inspects each rig's mounted weapons: unarmed prospectors expose only helm on the cab pilot station, while armed hulls unlock sensors and fire on the same single cab seat.",
+    },
+  ];
+  return {
+    occatorPoolRigsCount: 8,
+    rigRoomsPerVehicleCount: 2,
+    hopperOwnedBySystemNoPlayerTake: true,
+    armedRigConsoleAddsSensorsAndFire: true,
+    rigsNeverRetiredByPortUpdate: true,
+    rules,
+    status: "occator_pool_rules_ready",
+    statusLabel: "8 Occator Rigs (OWP-TV-01..08) · System Hopper Vault · Armed Console = Full Cockpit",
+    advisoryNote:
+      "Occator's Ceres pool maintains 8 terrain vehicles (OWP-TV-01..08) in an exit-free unanchored shed, each with 2 moving interior rooms (cab and system-owned hopper vault players cannot withdraw from directly). Unarmed rig pilot consoles carry helm only, while armed rigs unlock sensors and fire channels from the same cab seat.",
+    checkTvCommand: "+tv",
+    checkCoopCommand: "+coop",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}
+
+export interface SalvageScanCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SalvageScanCustodyRulesPlan {
+  pickupReachCells: number;
+  maxCustodySlotsPerSite: number;
+  filedClaimsNeverEvicted: boolean;
+  writtenOffLeaseRigVoidsCustody: boolean;
+  cratePickupMovesFromSpoilNotMinted: boolean;
+  rules: SalvageScanCustodyRuleRow[];
+  status: "salvage_scan_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildSalvageScanCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SalvageScanCustodyRulesPlan {
+  const rules: SalvageScanCustodyRuleRow[] = [
+    {
+      id: "scan_forgets_missing_in_reach",
+      label: "Visual-Range Salvage Scan & Stale-Item Forgetting",
+      valueText: "No LOS trace · records casualties, wrecks, remains & crates · forgets missing",
+      detail: "Each completed rig scan updates the operator's known site salvage within visual sight range without tracing combat LOS and forgets any previously remembered item in reach that is no longer there.",
+    },
+    {
+      id: "thirty_two_custody_filed_protected",
+      label: "32 Custody Slots/Site — Active Filed Claims Never Evicted",
+      valueText: "Max 32 rows · evicts oldest unfiled Owed only · Occator write-off voids custody",
+      detail: "Foreign custody never grants title; at the 32-slot cap only the oldest unfiled Owed row evicts, active Filed claims refuse overwrite or eviction cleanly, and written-off Occator lease rigs void custody with no claim.",
+    },
+    {
+      id: "one_cell_spoil_crate_pickup",
+      label: "1-Cell Crate Pickup From Site Spoil & Owned-Ground Evidence",
+      valueText: "1-cell reach · transfers from spoil (never minted) · double-checked hopper room",
+      detail: "Picking up a crate within 1 cell queues an inventory transfer from site spoil into the rig hopper (refusing empty manifests or tight hoppers at command and prepare) and logs unlawful evidence rather than blocking on owned blocks.",
+    },
+  ];
+  return {
+    pickupReachCells: 1,
+    maxCustodySlotsPerSite: 32,
+    filedClaimsNeverEvicted: true,
+    writtenOffLeaseRigVoidsCustody: true,
+    cratePickupMovesFromSpoilNotMinted: true,
+    rules,
+    status: "salvage_scan_rules_ready",
+    statusLabel: "1-Cell Crate Pickup · 32 Custody Slots/Site · Filed Claims Protected · Spoil-Backed Crates",
+    advisoryNote:
+      "Rig scans refresh known casualties, wrecks, remains, and crates within visual range (forgetting missing items in reach), while foreign bay loads occupy up to 32 site custody slots that never overwrite or evict active filed claims. Ground crates pick up within 1 cell strictly from site spoil (never minted), logging unlawful pickups on owned blocks.",
+    checkSalvageCommand: "+salvage",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}

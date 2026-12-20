@@ -354,6 +354,8 @@
     buildSpaceThinkPoolRulesAdvisor,
     buildSurfaceFieldTowRulesAdvisor,
     buildRetrievalContractRulesAdvisor,
+    buildOccatorRigPoolRulesAdvisor,
+    buildSalvageScanCustodyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3328,6 +3330,12 @@
   );
   const liveRetrievalContractRules = $derived(
     buildRetrievalContractRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOccatorRigPoolRules = $derived(
+    buildOccatorRigPoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSalvageScanCustodyRules = $derived(
+    buildSalvageScanCustodyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17031,6 +17039,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRetrievalContractRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Occator Rig Pool Shed, System Hopper Vault &amp; Armed Pilot Console</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOccatorRigPoolRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOccatorRigPoolRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOccatorRigPoolRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="occator rig pool shed system hopper vault and armed pilot console">
+                  <div class="order-card-head">
+                    <strong>Occator Rig Pool &amp; Console</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOccatorRigPoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOccatorRigPoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Salvage Scan Reach, 32-Slot Custody &amp; Crate Pickup Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSalvageScanCustodyRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageScanCustodyRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageScanCustodyRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface salvage scan reach custody slots and crate pickup rules">
+                  <div class="order-card-head">
+                    <strong>Salvage Scan &amp; Custody Cap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSalvageScanCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSalvageScanCustodyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
