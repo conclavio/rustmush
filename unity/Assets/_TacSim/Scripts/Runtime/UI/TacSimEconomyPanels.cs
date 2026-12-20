@@ -1680,6 +1680,15 @@ namespace TacSim.UI
         private Button _profRuleBayBtn;
         public DoctrineRoleRulesPlan LatestDoctrineRoleRules { get; private set; }
         public BoundProfileRulesPlan LatestBoundProfileRules { get; private set; }
+        // Wave SX (PR 133): Space Mind Intent Applier & Seat Rules + Ship Voyage Seal Epoch Lifecycle
+        private Button _spaceAppShipBtn;
+        private Button _spaceAppMindsBtn;
+        private Button _spaceAppCoreBtn;
+        private Button _shipEpShipBtn;
+        private Button _shipEpChartBtn;
+        private Button _shipEpMindsBtn;
+        public SpaceIntentApplierRulesPlan LatestSpaceIntentApplierRules { get; private set; }
+        public ShipVoyageEpochRulesPlan LatestShipVoyageEpochRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3544,6 +3553,12 @@ namespace TacSim.UI
                 "prof_rule_minds" => _profRuleMindsBtn,
                 "prof_rule_core" => _profRuleCoreBtn,
                 "prof_rule_bay" => _profRuleBayBtn,
+                "space_app_ship" => _spaceAppShipBtn,
+                "space_app_minds" => _spaceAppMindsBtn,
+                "space_app_core" => _spaceAppCoreBtn,
+                "ship_ep_ship" => _shipEpShipBtn,
+                "ship_ep_chart" => _shipEpChartBtn,
+                "ship_ep_minds" => _shipEpMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5775,6 +5790,14 @@ namespace TacSim.UI
             _profRuleMindsBtn = null;
             _profRuleCoreBtn = null;
             _profRuleBayBtn = null;
+            LatestSpaceIntentApplierRules = null;
+            LatestShipVoyageEpochRules = null;
+            _spaceAppShipBtn = null;
+            _spaceAppMindsBtn = null;
+            _spaceAppCoreBtn = null;
+            _shipEpShipBtn = null;
+            _shipEpChartBtn = null;
+            _shipEpMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11533,6 +11556,14 @@ namespace TacSim.UI
             _profRuleMindsBtn = null;
             _profRuleCoreBtn = null;
             _profRuleBayBtn = null;
+            LatestSpaceIntentApplierRules = null;
+            LatestShipVoyageEpochRules = null;
+            _spaceAppShipBtn = null;
+            _spaceAppMindsBtn = null;
+            _spaceAppCoreBtn = null;
+            _shipEpShipBtn = null;
+            _shipEpChartBtn = null;
+            _shipEpMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17285,6 +17316,37 @@ namespace TacSim.UI
                 SetRect(_profRuleCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _profRuleBayBtn = CreateButton(bprcSw.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bprBayCmdSw));
                 SetRect(_profRuleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SX (PR 133): Space Mind Intent Applier & Seat Rules + Ship Voyage Seal Epoch Lifecycle
+                LatestSpaceIntentApplierRules = TacSimEconomyParsers.BuildSpaceIntentApplierRulesAdvisor(tradeForIndustry);
+                var siaSx = LatestSpaceIntentApplierRules;
+                var siacSx = CreateCardRow(_industryOrderCardsRoot, "SpaceIntentApplierCard", new Color(0.18f, 0.18f, 0.26f, 0.96f), 40f);
+                var sialSx = CreateText(siacSx.transform, $"[SPACE APPLIER: {siaSx.StatusLabel}] {siaSx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sialSx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string siaShipCmdSx = siaSx.CheckShipCommand;
+                string siaMindsCmdSx = siaSx.CheckMindsCommand;
+                string siaCoreCmdSx = siaSx.CheckCoreCommand;
+                _spaceAppShipBtn = CreateButton(siacSx.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(siaShipCmdSx));
+                SetRect(_spaceAppShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceAppMindsBtn = CreateButton(siacSx.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(siaMindsCmdSx));
+                SetRect(_spaceAppMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceAppCoreBtn = CreateButton(siacSx.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(siaCoreCmdSx));
+                SetRect(_spaceAppCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestShipVoyageEpochRules = TacSimEconomyParsers.BuildShipVoyageEpochRulesAdvisor(tradeForIndustry);
+                var sveSx = LatestShipVoyageEpochRules;
+                var svecSx = CreateCardRow(_industryOrderCardsRoot, "ShipVoyageEpochCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var svelSx = CreateText(svecSx.transform, $"[VOYAGE EPOCH: {sveSx.StatusLabel}] {sveSx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(svelSx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sveShipCmdSx = sveSx.CheckShipCommand;
+                string sveChartCmdSx = sveSx.CheckChartCommand;
+                string sveMindsCmdSx = sveSx.CheckMindsCommand;
+                _shipEpShipBtn = CreateButton(svecSx.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sveShipCmdSx));
+                SetRect(_shipEpShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shipEpChartBtn = CreateButton(svecSx.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sveChartCmdSx));
+                SetRect(_shipEpChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shipEpMindsBtn = CreateButton(svecSx.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sveMindsCmdSx));
+                SetRect(_shipEpMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

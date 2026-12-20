@@ -287,6 +287,8 @@ import {
   buildRuntimeCardCatalogRulesAdvisor,
   buildDoctrineRoleRulesAdvisor,
   buildBoundProfileRulesAdvisor,
+  buildSpaceIntentApplierRulesAdvisor,
+  buildShipVoyageEpochRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8345,5 +8347,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bound.checkMindsCommand).toBe("+minds");
     expect(bound.checkCoreCommand).toBe("+core");
     expect(bound.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave SX: computes space mind intent applier rules and ship voyage seal epoch lifecycle", () => {
+    // 1. Space Mind Intent Applier, 65% Heat Blowdown, 8-Torp Salvo & Seat Caps
+    const app = buildSpaceIntentApplierRulesAdvisor({});
+    expect(app.status).toBe("space_applier_rules_ready");
+    expect(app.blowdownHeatPermille).toBe(650);
+    expect(app.maxTorpedoesPerSalvo).toBe(8);
+    expect(app.cuttingDriveAlwaysAllowed).toBe(true);
+    expect(app.shotWithoutLockDropped).toBe(true);
+    expect(app.absentDroneKeepsHelmDropsCollector).toBe(true);
+    expect(app.sealedBackupLocksNoFireHouseAnswers).toBe(true);
+    expect(app.rules).toHaveLength(3);
+    expect(app.checkShipCommand).toBe("+ship");
+    expect(app.checkMindsCommand).toBe("+minds");
+    expect(app.checkCoreCommand).toBe("+core");
+
+    // 2. Ship Voyage Seal Epoch Lifecycle & Black-Box Reconciliation
+    const ep = buildShipVoyageEpochRulesAdvisor({});
+    expect(ep.status).toBe("ship_epoch_rules_ready");
+    expect(ep.maxEpochAttemptsPerBoot).toBe(3);
+    expect(ep.epochFamilyName).toBe("tacsim.ship_epoch");
+    expect(ep.opensOnDepartClosesAtHangarPort).toBe(true);
+    expect(ep.instantUsesDepartedAtNeverFireTime).toBe(true);
+    expect(ep.writesBlackBoxMindSealedAndSortieClosed).toBe(true);
+    expect(ep.rules).toHaveLength(3);
+    expect(ep.checkShipCommand).toBe("+ship");
+    expect(ep.checkChartCommand).toBe("+chart");
+    expect(ep.checkMindsCommand).toBe("+minds");
   });
 });
