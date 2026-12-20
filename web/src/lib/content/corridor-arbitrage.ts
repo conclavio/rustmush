@@ -519,3 +519,652 @@ export function computeClaimBlockHeat(block: SiteBlockDraft): ClaimBlockHeat {
     borderColor: "#3fb950",
   };
 }
+
+export type CorridorArbitrageFindingCode =
+  | "INTRA_PORT_ARBITRAGE_LOOP"
+  | "NON_POSITIVE_PRICE"
+  | "RUNAWAY_MARGIN_SPREAD"
+  | "ZERO_INTAKE_BID"
+  | "INVERTED_CORRIDOR_SPREAD"
+  | "NO_PROFITABLE_TRADE_LANES"
+  | "LOCKED_MINING_SITE"
+  | "DEPLETED_MINING_SITE";
+
+export interface CorridorArbitrageStabilityOptions {
+  maxMarginPct?: number;
+  minSpreadReservePct?: number;
+  maxDepletionPermille?: number;
+  defaultBidIntake?: number;
+}
+
+export interface CorridorArbitrageStabilityFinding {
+  code: CorridorArbitrageFindingCode;
+  severity: "error" | "warn";
+  autoFixable: boolean;
+  portId: string;
+  goodId: string;
+  message: string;
+}
+
+export interface CorridorArbitrageStabilityReport {
+  portCount: number;
+  commercialPortCount: number;
+  miningSiteCount: number;
+  pricedCommodityCount: number;
+  profitableCommodityCount: number;
+  intraPortLoopCount: number;
+  runawaySpreadCount: number;
+  invertedSpreadCount: number;
+  zeroIntakeBidCount: number;
+  nonPositivePriceCount: number;
+  lockedMiningSiteCount: number;
+  depletedMiningSiteCount: number;
+  maxMarginPctObserved: number;
+  totalPositiveHoldProfitCr: number;
+  topGoodId: string | null;
+  topProfitSharePct: number;
+  errorCount: number;
+  warnCount: number;
+  autoFixableCount: number;
+  score: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  ready: boolean;
+  findings: CorridorArbitrageStabilityFinding[];
+  summary: string;
+}
+
+export interface CorridorArbitrageStabilizeResult {
+  doc: JsonValue;
+  changed: boolean;
+  fixesApplied: number;
+  adjustedPrices: number;
+  seededIntakes: number;
+  repairedMiningBlocks: number;
+  actions: string[];
+  beforeReport: CorridorArbitrageStabilityReport;
+  afterReport: CorridorArbitrageStabilityReport;
+}
+
+const CLAIM_BLOCK_LETTERS = [
+  "A", "B", "C", "D", "E", "F", "G", "H",
+  "I", "J", "K", "L", "M", "N", "O", "P",
+] as const;
+
+function cmpOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function resolveStabilityOptions(
+  options?: CorridorArbitrageStabilityOptions,
+): Required<CorridorArbitrageStabilityOptions> {
+  const maxMarginPct =
+    options?.maxMarginPct !== undefined && Number.isFinite(options.maxMarginPct)
+      ? Math.max(10, Math.min(1000, Math.round(options.maxMarginPct)))
+      : 250;
+  const minSpreadReservePct =
+    options?.minSpreadReservePct !== undefined && Number.isFinite(options.minSpreadReservePct)
+      ? Math.max(1, Math.min(50, Math.round(options.minSpreadReservePct)))
+      : 5;
+  const maxDepletionPermille =
+    options?.maxDepletionPermille !== undefined && Number.isFinite(options.maxDepletionPermille)
+      ? Math.max(100, Math.min(1000, Math.round(options.maxDepletionPermille)))
+      : 800;
+  const defaultBidIntake =
+    options?.defaultBidIntake !== undefined && Number.isFinite(options.defaultBidIntake)
+      ? Math.max(1, Math.round(options.defaultBidIntake))
+      : 100;
+  return { maxMarginPct, minSpreadReservePct, maxDepletionPermille, defaultBidIntake };
+}
+
+function gradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+/**
+ * Audit a Solar Corridor pack for market arbitrage exploits (including hidden
+ * same-port vendor loops), runaway cross-port spreads, inverted trade margins,
+ * non-positive quotes, zero-intake dead bids, and locked/depleted mining sites.
+ */
+export function auditCorridorArbitrageStability(
+  doc: JsonValue | null,
+  goodsCatalog: readonly GoodCatalogEntry[] = [],
+  options?: CorridorArbitrageStabilityOptions,
+): CorridorArbitrageStabilityReport {
+  const opts = resolveStabilityOptions(options);
+  const root = asRecord(doc);
+  const entries = asRecord(root.entries);
+  const portIds = Object.keys(entries)
+    .filter((id) => asRecord(entries[id]).kind === "port")
+    .sort(cmpOrdinal);
+
+  let portCount = 0;
+  let commercialPortCount = 0;
+  let miningSiteCount = 0;
+  let intraPortLoopCount = 0;
+  let zeroIntakeBidCount = 0;
+  let nonPositivePriceCount = 0;
+  let lockedMiningSiteCount = 0;
+  let depletedMiningSiteCount = 0;
+  const findings: CorridorArbitrageStabilityFinding[] = [];
+
+  for (const portId of portIds) {
+    const entry = asRecord(entries[portId]);
+    const def = asRecord(entry.def);
+    portCount++;
+
+    const rawSite = def.site;
+    const isSite = Boolean(rawSite && typeof rawSite === "object" && !Array.isArray(rawSite));
+    if (isSite) {
+      miningSiteCount++;
+      const site = asRecord(rawSite);
+      const tenureObj = asRecord(site.tenure);
+      const defTenure = String(tenureObj.default ?? "open") || "open";
+      const blocksObj = asRecord(site.blocks);
+      let openOrCommons = 0;
+      let sumWorked = 0;
+      for (const letter of CLAIM_BLOCK_LETTERS) {
+        const blk = asRecord(blocksObj[letter]);
+        const tenure = String(blk.tenure ?? defTenure) || defTenure;
+        if (tenure !== "held") openOrCommons++;
+        const rawW = Number(blk.worked_permille ?? 0);
+        const w = Number.isFinite(rawW) ? Math.max(0, Math.min(1000, Math.round(rawW))) : 0;
+        sumWorked += w;
+      }
+      const avgWorked = Math.round(sumWorked / CLAIM_BLOCK_LETTERS.length);
+      if (openOrCommons === 0) {
+        lockedMiningSiteCount++;
+        findings.push({
+          code: "LOCKED_MINING_SITE",
+          severity: "error",
+          autoFixable: true,
+          portId,
+          goodId: "",
+          message: `Mining site '${portId}' has all 16 claim blocks held and zero open or commons blocks.`,
+        });
+      }
+      if (avgWorked >= opts.maxDepletionPermille) {
+        depletedMiningSiteCount++;
+        findings.push({
+          code: "DEPLETED_MINING_SITE",
+          severity: "warn",
+          autoFixable: true,
+          portId,
+          goodId: "",
+          message: `Mining site '${portId}' average depletion is ${avgWorked} permille (ceiling ${opts.maxDepletionPermille}).`,
+        });
+      }
+    }
+
+    const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+    if (!isSite && vendors.length > 0) commercialPortCount++;
+
+    const localMinAsk = new Map<string, number>();
+    const localMaxBid = new Map<string, number>();
+
+    for (const rawVendor of vendors) {
+      const vendor = asRecord(rawVendor);
+      const asks = Array.isArray(vendor.asks) ? vendor.asks : [];
+      for (const rawAsk of asks) {
+        const ask = asRecord(rawAsk);
+        const good = String(ask.good ?? "").trim();
+        if (!good) continue;
+        const price = Number(ask.price_major ?? 0);
+        if (!Number.isFinite(price) || price <= 0) {
+          nonPositivePriceCount++;
+          findings.push({
+            code: "NON_POSITIVE_PRICE",
+            severity: "error",
+            autoFixable: true,
+            portId,
+            goodId: good,
+            message: `Vendor ask for '${good}' at '${portId}' has non-positive price (${Number.isFinite(price) ? price : 0} cr).`,
+          });
+        } else {
+          const prev = localMinAsk.get(good);
+          if (prev === undefined || price < prev) localMinAsk.set(good, price);
+        }
+      }
+
+      const bids = Array.isArray(vendor.bids) ? vendor.bids : [];
+      for (const rawBid of bids) {
+        const bid = asRecord(rawBid);
+        const good = String(bid.good ?? "").trim();
+        if (!good) continue;
+        const price = Number(bid.price_major ?? 0);
+        const intake = Number(bid.intake ?? 0);
+        if (!Number.isFinite(price) || price <= 0) {
+          nonPositivePriceCount++;
+          findings.push({
+            code: "NON_POSITIVE_PRICE",
+            severity: "error",
+            autoFixable: true,
+            portId,
+            goodId: good,
+            message: `Vendor bid for '${good}' at '${portId}' has non-positive price (${Number.isFinite(price) ? price : 0} cr).`,
+          });
+        } else {
+          const prev = localMaxBid.get(good);
+          if (prev === undefined || price > prev) localMaxBid.set(good, price);
+        }
+        if (!Number.isFinite(intake) || intake <= 0) {
+          zeroIntakeBidCount++;
+          findings.push({
+            code: "ZERO_INTAKE_BID",
+            severity: "warn",
+            autoFixable: true,
+            portId,
+            goodId: good,
+            message: `Vendor bid for '${good}' at '${portId}' has non-positive intake (${Number.isFinite(intake) ? intake : 0}).`,
+          });
+        }
+      }
+    }
+
+    const localGoods = [...localMinAsk.keys()].sort(cmpOrdinal);
+    for (const good of localGoods) {
+      const minAsk = localMinAsk.get(good)!;
+      const maxBid = localMaxBid.get(good);
+      if (maxBid !== undefined && maxBid > minAsk) {
+        intraPortLoopCount++;
+        findings.push({
+          code: "INTRA_PORT_ARBITRAGE_LOOP",
+          severity: "error",
+          autoFixable: true,
+          portId,
+          goodId: good,
+          message: `Same-port arbitrage loop at '${portId}' for '${good}': local ask ${minAsk} cr < local bid ${maxBid} cr.`,
+        });
+      }
+    }
+  }
+
+  const rows = computeCorridorArbitrage(doc, goodsCatalog);
+  const pricedCommodityCount = rows.length;
+  let profitableCommodityCount = 0;
+  let runawaySpreadCount = 0;
+  let invertedSpreadCount = 0;
+  let maxMarginPctObserved = 0;
+  let totalPositiveHoldProfitCr = 0;
+  let topGoodId: string | null = null;
+  let topGoodProfit = -1;
+
+  for (const row of rows) {
+    if (row.marginPct > maxMarginPctObserved) maxMarginPctObserved = row.marginPct;
+    if (row.unitMarginCr > 0 && !row.isSamePortLoop) {
+      profitableCommodityCount++;
+      const posProfit = Math.max(0, row.fullHoldProfitCr);
+      totalPositiveHoldProfitCr += posProfit;
+      if (
+        posProfit > topGoodProfit ||
+        (posProfit === topGoodProfit &&
+          topGoodId !== null &&
+          cmpOrdinal(row.goodId, topGoodId) < 0)
+      ) {
+        topGoodProfit = posProfit;
+        topGoodId = row.goodId;
+      }
+    }
+    if (row.marginPct > opts.maxMarginPct) {
+      runawaySpreadCount++;
+      findings.push({
+        code: "RUNAWAY_MARGIN_SPREAD",
+        severity: "warn",
+        autoFixable: true,
+        portId: row.sellPortId,
+        goodId: row.goodId,
+        message: `Runaway margin on '${row.goodId}' (${row.buyPortId} ${row.askPriceCr} cr -> ${row.sellPortId} ${row.bidPriceCr} cr, ${row.marginPct}% > ${opts.maxMarginPct}% cap).`,
+      });
+    }
+    if (row.unitMarginCr <= 0) {
+      invertedSpreadCount++;
+      findings.push({
+        code: "INVERTED_CORRIDOR_SPREAD",
+        severity: "warn",
+        autoFixable: false,
+        portId: row.sellPortId,
+        goodId: row.goodId,
+        message: `Non-profitable corridor spread on '${row.goodId}' (${row.buyPortId} ${row.askPriceCr} cr -> ${row.sellPortId} ${row.bidPriceCr} cr, ${row.marginPct}%).`,
+      });
+    }
+  }
+
+  if (commercialPortCount >= 2 && profitableCommodityCount === 0) {
+    findings.push({
+      code: "NO_PROFITABLE_TRADE_LANES",
+      severity: "error",
+      autoFixable: false,
+      portId: "",
+      goodId: "",
+      message: `Corridor has ${commercialPortCount} commercial ports but zero profitable cross-port commodities.`,
+    });
+  }
+
+  findings.sort((a, b) => {
+    const sa = a.severity === "error" ? 0 : 1;
+    const sb = b.severity === "error" ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    const cc = cmpOrdinal(a.code, b.code);
+    if (cc !== 0) return cc;
+    const pc = cmpOrdinal(a.portId, b.portId);
+    if (pc !== 0) return pc;
+    return cmpOrdinal(a.goodId, b.goodId);
+  });
+
+  let errorCount = 0;
+  let warnCount = 0;
+  let autoFixableCount = 0;
+  let penalty = 0;
+  for (const f of findings) {
+    if (f.severity === "error") errorCount++;
+    else warnCount++;
+    if (f.autoFixable) autoFixableCount++;
+    if (f.code === "INTRA_PORT_ARBITRAGE_LOOP") penalty += 22;
+    else if (f.code === "NON_POSITIVE_PRICE") penalty += 18;
+    else if (f.code === "NO_PROFITABLE_TRADE_LANES") penalty += 30;
+    else if (f.code === "LOCKED_MINING_SITE") penalty += 15;
+    else if (f.code === "RUNAWAY_MARGIN_SPREAD") penalty += 8;
+    else if (f.code === "ZERO_INTAKE_BID") penalty += 6;
+    else if (f.code === "DEPLETED_MINING_SITE") penalty += 7;
+    else if (f.code === "INVERTED_CORRIDOR_SPREAD") penalty += 3;
+  }
+
+  const score = Math.max(0, 100 - Math.min(100, penalty));
+  const grade = gradeFromScore(score);
+  const ready = errorCount === 0;
+  const topProfitSharePct =
+    totalPositiveHoldProfitCr > 0 && topGoodProfit > 0
+      ? Math.round((topGoodProfit / totalPositiveHoldProfitCr) * 1000) / 10
+      : 0;
+  const summary = `Grade ${grade} (${score}%): ${profitableCommodityCount}/${pricedCommodityCount} profitable goods, ${intraPortLoopCount} same-port loops, ${runawaySpreadCount} runaway spreads (${errorCount} errors, ${warnCount} warnings)`;
+
+  return {
+    portCount,
+    commercialPortCount,
+    miningSiteCount,
+    pricedCommodityCount,
+    profitableCommodityCount,
+    intraPortLoopCount,
+    runawaySpreadCount,
+    invertedSpreadCount,
+    zeroIntakeBidCount,
+    nonPositivePriceCount,
+    lockedMiningSiteCount,
+    depletedMiningSiteCount,
+    maxMarginPctObserved,
+    totalPositiveHoldProfitCr,
+    topGoodId,
+    topProfitSharePct,
+    errorCount,
+    warnCount,
+    autoFixableCount,
+    score,
+    grade,
+    ready,
+    findings,
+    summary,
+  };
+}
+
+/**
+ * 1-click strictly idempotent Solar Corridor market stabilizer: repairs
+ * non-positive quotes, seeds missing bid intakes, closes intra-port arbitrage
+ * loops, clamps runaway cross-port spreads to `maxMarginPct`, and reopens or
+ * rejuvenates locked/depleted mining sites.
+ */
+export function stabilizeCorridorArbitrage(
+  doc: JsonValue,
+  goodsCatalog: readonly GoodCatalogEntry[] = [],
+  options?: CorridorArbitrageStabilityOptions,
+): CorridorArbitrageStabilizeResult {
+  const opts = resolveStabilityOptions(options);
+  const beforeReport = auditCorridorArbitrageStability(doc, goodsCatalog, opts);
+  const cloned = JSON.parse(JSON.stringify(doc)) as JsonValue;
+  const root = asRecord(cloned);
+  const entries = asRecord(root.entries);
+  const portIds = Object.keys(entries)
+    .filter((id) => asRecord(entries[id]).kind === "port")
+    .sort(cmpOrdinal);
+
+  let adjustedPrices = 0;
+  let seededIntakes = 0;
+  let repairedMiningBlocks = 0;
+  const actions: string[] = [];
+
+  // Pass 1 & Pass 2: Repair non-positive prices (ask -> 10, bid -> 9) and zero-intake bids
+  for (const portId of portIds) {
+    const def = asRecord(asRecord(entries[portId]).def);
+    const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+    for (const rawVendor of vendors) {
+      const vendor = asRecord(rawVendor);
+      const asks = Array.isArray(vendor.asks) ? vendor.asks : [];
+      for (const rawAsk of asks) {
+        const ask = asRecord(rawAsk);
+        const good = String(ask.good ?? "").trim();
+        if (!good) continue;
+        const price = Number(ask.price_major ?? 0);
+        if (!Number.isFinite(price) || price <= 0) {
+          ask.price_major = 10;
+          adjustedPrices++;
+          actions.push(`Raised non-positive ask for '${good}' at '${portId}' to 10 cr.`);
+        }
+      }
+      const bids = Array.isArray(vendor.bids) ? vendor.bids : [];
+      for (const rawBid of bids) {
+        const bid = asRecord(rawBid);
+        const good = String(bid.good ?? "").trim();
+        if (!good) continue;
+        const price = Number(bid.price_major ?? 0);
+        if (!Number.isFinite(price) || price <= 0) {
+          bid.price_major = 9;
+          adjustedPrices++;
+          actions.push(`Raised non-positive bid for '${good}' at '${portId}' to 9 cr.`);
+        }
+        const intake = Number(bid.intake ?? 0);
+        if (!Number.isFinite(intake) || intake <= 0) {
+          bid.intake = opts.defaultBidIntake;
+          seededIntakes++;
+          actions.push(`Seeded bid intake for '${good}' at '${portId}' to ${opts.defaultBidIntake}.`);
+        }
+      }
+    }
+  }
+
+  // Pass 3: Close intra-port arbitrage loops (bid > local min ask)
+  for (const portId of portIds) {
+    const def = asRecord(asRecord(entries[portId]).def);
+    const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+    const localMinAsk = new Map<string, number>();
+    for (const rawVendor of vendors) {
+      const asks = Array.isArray(asRecord(rawVendor).asks) ? (asRecord(rawVendor).asks as unknown[]) : [];
+      for (const rawAsk of asks) {
+        const ask = asRecord(rawAsk);
+        const good = String(ask.good ?? "").trim();
+        const price = Number(ask.price_major ?? 0);
+        if (!good || !Number.isFinite(price) || price <= 0) continue;
+        const prev = localMinAsk.get(good);
+        if (prev === undefined || price < prev) localMinAsk.set(good, price);
+      }
+    }
+
+    const sortedGoods = [...localMinAsk.keys()].sort(cmpOrdinal);
+    for (const good of sortedGoods) {
+      let minAsk = localMinAsk.get(good)!;
+      let hasLoop = false;
+      for (const rawVendor of vendors) {
+        const bids = Array.isArray(asRecord(rawVendor).bids) ? (asRecord(rawVendor).bids as unknown[]) : [];
+        for (const rawBid of bids) {
+          const bid = asRecord(rawBid);
+          if (String(bid.good ?? "").trim() === good && Number(bid.price_major ?? 0) > minAsk) {
+            hasLoop = true;
+            break;
+          }
+        }
+        if (hasLoop) break;
+      }
+      if (!hasLoop) continue;
+
+      let safeBid: number;
+      if (minAsk <= 1) {
+        for (const rawVendor of vendors) {
+          const asks = Array.isArray(asRecord(rawVendor).asks) ? (asRecord(rawVendor).asks as unknown[]) : [];
+          for (const rawAsk of asks) {
+            const ask = asRecord(rawAsk);
+            if (String(ask.good ?? "").trim() === good && Number(ask.price_major ?? 0) <= 1) {
+              ask.price_major = 2;
+              adjustedPrices++;
+            }
+          }
+        }
+        minAsk = 2;
+        safeBid = 1;
+      } else {
+        safeBid = Math.max(
+          1,
+          Math.floor((minAsk * (100 - opts.minSpreadReservePct) + 1e-9) / 100),
+        );
+        if (safeBid >= minAsk) safeBid = Math.max(1, Math.floor(minAsk) - 1);
+      }
+
+      for (const rawVendor of vendors) {
+        const bids = Array.isArray(asRecord(rawVendor).bids) ? (asRecord(rawVendor).bids as unknown[]) : [];
+        for (const rawBid of bids) {
+          const bid = asRecord(rawBid);
+          if (String(bid.good ?? "").trim() === good && Number(bid.price_major ?? 0) > safeBid) {
+            bid.price_major = safeBid;
+            adjustedPrices++;
+            actions.push(
+              `Closed intra-port loop on '${good}' at '${portId}': capped local bid to ${safeBid} cr (ask ${minAsk} cr).`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 4: Clamp runaway cross-port spreads to maxMarginPct over lowest global ask
+  const globalMinAsk = new Map<string, number>();
+  for (const portId of portIds) {
+    const def = asRecord(asRecord(entries[portId]).def);
+    const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+    for (const rawVendor of vendors) {
+      const asks = Array.isArray(asRecord(rawVendor).asks) ? (asRecord(rawVendor).asks as unknown[]) : [];
+      for (const rawAsk of asks) {
+        const ask = asRecord(rawAsk);
+        const good = String(ask.good ?? "").trim();
+        const price = Number(ask.price_major ?? 0);
+        if (!good || !Number.isFinite(price) || price <= 0) continue;
+        const prev = globalMinAsk.get(good);
+        if (prev === undefined || price < prev) globalMinAsk.set(good, price);
+      }
+    }
+  }
+
+  const allAskGoods = [...globalMinAsk.keys()].sort(cmpOrdinal);
+  for (const good of allAskGoods) {
+    const minAsk = globalMinAsk.get(good)!;
+    const capBid = Math.max(
+      1,
+      Math.floor((minAsk * (100 + opts.maxMarginPct) + 1e-9) / 100),
+    );
+    for (const portId of portIds) {
+      const def = asRecord(asRecord(entries[portId]).def);
+      const vendors = Array.isArray(def.vendors) ? def.vendors : [];
+      for (const rawVendor of vendors) {
+        const bids = Array.isArray(asRecord(rawVendor).bids) ? (asRecord(rawVendor).bids as unknown[]) : [];
+        for (const rawBid of bids) {
+          const bid = asRecord(rawBid);
+          if (String(bid.good ?? "").trim() === good && Number(bid.price_major ?? 0) > capBid) {
+            bid.price_major = capBid;
+            adjustedPrices++;
+            actions.push(
+              `Clamped runaway spread on '${good}' at '${portId}': capped bid to ${capBid} cr (${opts.maxMarginPct}% ceiling over ${minAsk} cr ask).`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 5: Reopen locked mining sites & rejuvenate over-depleted sites
+  for (const portId of portIds) {
+    const def = asRecord(asRecord(entries[portId]).def);
+    const rawSite = def.site;
+    if (!rawSite || typeof rawSite !== "object" || Array.isArray(rawSite)) continue;
+    const site = asRecord(rawSite);
+    const tenureObj = asRecord(site.tenure);
+    const defTenure = String(tenureObj.default ?? "open") || "open";
+    const blocksObj =
+      site.blocks && typeof site.blocks === "object" && !Array.isArray(site.blocks)
+        ? (site.blocks as Record<string, unknown>)
+        : {};
+
+    let openOrCommons = 0;
+    let sumWorked = 0;
+    for (const letter of CLAIM_BLOCK_LETTERS) {
+      const blk = asRecord(blocksObj[letter]);
+      const tenure = String(blk.tenure ?? defTenure) || defTenure;
+      if (tenure !== "held") openOrCommons++;
+      const rawW = Number(blk.worked_permille ?? 0);
+      sumWorked += Number.isFinite(rawW) ? Math.max(0, Math.min(1000, Math.round(rawW))) : 0;
+    }
+    const avgWorked = Math.round(sumWorked / CLAIM_BLOCK_LETTERS.length);
+
+    if (openOrCommons === 0) {
+      site.blocks = blocksObj;
+      for (const letter of ["A", "B", "C", "D"] as const) {
+        const blk =
+          blocksObj[letter] && typeof blocksObj[letter] === "object" && !Array.isArray(blocksObj[letter])
+            ? (blocksObj[letter] as Record<string, unknown>)
+            : {};
+        blk.tenure = "open";
+        delete blk.holder;
+        blocksObj[letter] = blk;
+        repairedMiningBlocks++;
+      }
+      actions.push(`Reopened claim blocks A-D at locked mining site '${portId}'.`);
+    }
+
+    if (avgWorked >= opts.maxDepletionPermille) {
+      site.blocks = blocksObj;
+      const targetWorked = Math.max(0, Math.min(400, opts.maxDepletionPermille - 200));
+      let touched = 0;
+      for (const letter of CLAIM_BLOCK_LETTERS) {
+        const rawBlk = blocksObj[letter];
+        if (!rawBlk || typeof rawBlk !== "object" || Array.isArray(rawBlk)) continue;
+        const blk = rawBlk as Record<string, unknown>;
+        const curW = Number(blk.worked_permille ?? 0);
+        if (Number.isFinite(curW) && curW > targetWorked) {
+          blk.worked_permille = targetWorked;
+          repairedMiningBlocks++;
+          touched++;
+        }
+      }
+      if (touched > 0) {
+        actions.push(
+          `Rejuvenated ${touched} depleted claim blocks at '${portId}' to ${targetWorked} permille.`,
+        );
+      }
+    }
+  }
+
+  const fixesApplied = adjustedPrices + seededIntakes + repairedMiningBlocks;
+  const changed = fixesApplied > 0;
+  const finalDoc = changed ? cloned : doc;
+  const afterReport = auditCorridorArbitrageStability(finalDoc, goodsCatalog, opts);
+
+  return {
+    doc: finalDoc,
+    changed,
+    fixesApplied,
+    adjustedPrices,
+    seededIntakes,
+    repairedMiningBlocks,
+    actions,
+    beforeReport,
+    afterReport,
+  };
+}

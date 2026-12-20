@@ -43,9 +43,11 @@
     upsertRoomDetail,
   } from "$lib/content/corridor-editor";
   import {
+    auditCorridorArbitrageStability,
     buildCorridorMapLayout,
     computeClaimBlockHeat,
     computeCorridorArbitrage,
+    stabilizeCorridorArbitrage,
   } from "$lib/content/corridor-arbitrage";
   import {
     analyzeCorridorServiceReadiness,
@@ -114,6 +116,11 @@
     hasCorridorNetwork
       ? computeCorridorArbitrage(documentJson, catalog?.goods ?? [])
       : [],
+  );
+  const arbitrageStability = $derived(
+    hasCorridorNetwork
+      ? auditCorridorArbitrageStability(documentJson, catalog?.goods ?? [])
+      : null,
   );
   const networkAudit = $derived(
     hasCorridorNetwork ? auditCorridorNetwork(documentJson) : null,
@@ -426,6 +433,46 @@
         <strong>Cross-Port Trade Arbitrage Spread Matrix ({arbitrageRows.length} priced commodities)</strong>
         <span class="vis-hint">Live spreads across port vendor asks &amp; bids (Dray / Dray-P full hold)</span>
       </div>
+      {#if arbitrageStability}
+        <div
+          class="arb-stability-card"
+          class:is-blocked={!arbitrageStability.ready}
+          data-testid="corridor-arbitrage-stability"
+        >
+          <div class="arb-stability-head">
+            <span class="arb-grade-pill">
+              Grade {arbitrageStability.grade} ({arbitrageStability.score}%)
+            </span>
+            <span class="arb-stability-summary">{arbitrageStability.summary}</span>
+            {#if arbitrageStability.autoFixableCount > 0 && documentJson}
+              <button
+                type="button"
+                class="mini-btn"
+                data-testid="corridor-stabilize-arbitrage-btn"
+                onclick={() => {
+                  if (!documentJson) return;
+                  const res = stabilizeCorridorArbitrage(
+                    documentJson,
+                    catalog?.goods ?? [],
+                  );
+                  if (res.changed) onChange(res.doc);
+                }}
+              >
+                Auto-Stabilize Spreads ({arbitrageStability.autoFixableCount})
+              </button>
+            {/if}
+          </div>
+          {#if arbitrageStability.findings.length > 0}
+            <ul class="arb-stability-findings">
+              {#each arbitrageStability.findings.slice(0, 5) as finding, idx (`${finding.code}-${finding.portId}-${finding.goodId}-${idx}`)}
+                <li class:is-err={finding.severity === "error"}>
+                  <strong>{finding.code}</strong>: {finding.message}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
       {#if arbitrageRows.length === 0}
         <div class="vis-hint">No overlapping vendor asks and bids found in this pack.</div>
       {:else}
@@ -2443,5 +2490,62 @@
   .relay-warn-row {
     font-size: 11px;
     color: #d29922;
+  }
+
+  .arb-stability-card {
+    background: rgba(63, 185, 80, 0.08);
+    border: 1px solid rgba(63, 185, 80, 0.35);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .arb-stability-card.is-blocked {
+    background: rgba(248, 81, 73, 0.08);
+    border-color: rgba(248, 81, 73, 0.4);
+  }
+
+  .arb-stability-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .arb-grade-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 139, 253, 0.18);
+    color: #79c0ff;
+  }
+
+  .arb-stability-card.is-blocked .arb-grade-pill {
+    background: rgba(248, 81, 73, 0.22);
+    color: #ffa198;
+  }
+
+  .arb-stability-summary {
+    font-size: 11.5px;
+    color: #c9d1d9;
+    flex: 1;
+  }
+
+  .arb-stability-findings {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    color: #d29922;
+  }
+
+  .arb-stability-findings li.is-err {
+    color: #ff7b72;
   }
 </style>

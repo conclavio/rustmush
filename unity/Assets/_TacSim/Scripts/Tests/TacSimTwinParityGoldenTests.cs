@@ -9129,6 +9129,65 @@ namespace TacSim.Tests
                 Assert.AreEqual(cdqHExp.Str("summary", ""), cdqHeal1.Summary);
                 Assert.AreEqual(cdqSec.Bool("expectedHeal2Changed", true), cdqHeal2.Changed);
             }
+
+            // Corridor Arbitrage Exploit & Stability Gate + 1-Click Auto-Stabilizer (engine #114)
+            {
+                var casSec = fx["corridorArbitrageStabilityGate"];
+                var casBExp = casSec["expectedBefore"];
+                var casBefore = TacSimCorridorArbitrageModel.AuditArbitrageStability(casSec["brokenDoc"]);
+                Assert.AreEqual(casBExp.Int("portCount", -1), casBefore.PortCount);
+                Assert.AreEqual(casBExp.Int("commercialPortCount", -1), casBefore.CommercialPortCount);
+                Assert.AreEqual(casBExp.Int("miningSiteCount", -1), casBefore.MiningSiteCount);
+                Assert.AreEqual(casBExp.Int("pricedCommodityCount", -1), casBefore.PricedCommodityCount);
+                Assert.AreEqual(casBExp.Int("profitableCommodityCount", -1), casBefore.ProfitableCommodityCount);
+                Assert.AreEqual(casBExp.Int("intraPortLoopCount", -1), casBefore.IntraPortLoopCount);
+                Assert.AreEqual(casBExp.Int("runawaySpreadCount", -1), casBefore.RunawaySpreadCount);
+                Assert.AreEqual(casBExp.Int("invertedSpreadCount", -1), casBefore.InvertedSpreadCount);
+                Assert.AreEqual(casBExp.Int("zeroIntakeBidCount", -1), casBefore.ZeroIntakeBidCount);
+                Assert.AreEqual(casBExp.Int("nonPositivePriceCount", -1), casBefore.NonPositivePriceCount);
+                Assert.AreEqual(casBExp.Int("lockedMiningSiteCount", -1), casBefore.LockedMiningSiteCount);
+                Assert.AreEqual(casBExp.Int("depletedMiningSiteCount", -1), casBefore.DepletedMiningSiteCount);
+                Assert.AreEqual(casBExp.Double("maxMarginPctObserved", -1), casBefore.MaxMarginPctObserved, 1e-6);
+                Assert.AreEqual(casBExp.Int("totalPositiveHoldProfitCr", -1), casBefore.TotalPositiveHoldProfitCr);
+                Assert.AreEqual(casBExp.Str("topGoodId", ""), casBefore.TopGoodId ?? string.Empty);
+                Assert.AreEqual(casBExp.Double("topProfitSharePct", -1), casBefore.TopProfitSharePct, 1e-6);
+                Assert.AreEqual(casBExp.Int("errorCount", -1), casBefore.ErrorCount);
+                Assert.AreEqual(casBExp.Int("warnCount", -1), casBefore.WarnCount);
+                Assert.AreEqual(casBExp.Int("autoFixableCount", -1), casBefore.AutoFixableCount);
+                Assert.AreEqual(casBExp.Int("score", -1), casBefore.Score);
+                Assert.AreEqual(casBExp.Str("grade", ""), casBefore.Grade);
+                Assert.AreEqual(casBExp.Bool("ready", true), casBefore.Ready);
+                Assert.AreEqual(casBExp.Str("summary", ""), casBefore.Summary);
+                var casBFindings = casBExp["findings"].AsArray();
+                Assert.AreEqual(casBFindings.Count, casBefore.Findings.Count);
+                for (int casFi = 0; casFi < casBFindings.Count; casFi++)
+                {
+                    Assert.AreEqual(casBFindings[casFi].Str("code", ""), casBefore.Findings[casFi].Code);
+                    Assert.AreEqual(casBFindings[casFi].Str("severity", ""), casBefore.Findings[casFi].Severity);
+                    Assert.AreEqual(casBFindings[casFi].Str("portId", ""), casBefore.Findings[casFi].PortId);
+                    Assert.AreEqual(casBFindings[casFi].Str("goodId", ""), casBefore.Findings[casFi].GoodId);
+                }
+
+                var casSExp = casSec["expectedStabilize1"];
+                var casStab1 = TacSimCorridorArbitrageModel.StabilizeArbitrage(casSec["brokenDoc"]);
+                var casStab2 = TacSimCorridorArbitrageModel.StabilizeArbitrage(casStab1.Doc);
+                Assert.AreEqual(casSExp.Bool("changed", false), casStab1.Changed);
+                Assert.AreEqual(casSExp.Int("fixesApplied", -1), casStab1.FixesApplied);
+                Assert.AreEqual(casSExp.Int("adjustedPrices", -1), casStab1.AdjustedPrices);
+                Assert.AreEqual(casSExp.Int("seededIntakes", -1), casStab1.SeededIntakes);
+                Assert.AreEqual(casSExp.Int("repairedMiningBlocks", -1), casStab1.RepairedMiningBlocks);
+                Assert.AreEqual(casSExp.Int("actionsCount", -1), casStab1.Actions.Count);
+                var casAExp = casSExp["afterReport"];
+                Assert.AreEqual(casAExp.Int("score", -1), casStab1.AfterReport.Score);
+                Assert.AreEqual(casAExp.Str("grade", ""), casStab1.AfterReport.Grade);
+                Assert.AreEqual(casAExp.Bool("ready", false), casStab1.AfterReport.Ready);
+                Assert.AreEqual(casAExp.Int("errorCount", -1), casStab1.AfterReport.ErrorCount);
+                Assert.AreEqual(casAExp.Int("warnCount", -1), casStab1.AfterReport.WarnCount);
+                Assert.AreEqual(casAExp.Int("intraPortLoopCount", -1), casStab1.AfterReport.IntraPortLoopCount);
+                Assert.AreEqual(casAExp.Int("runawaySpreadCount", -1), casStab1.AfterReport.RunawaySpreadCount);
+                Assert.AreEqual(casAExp.Str("summary", ""), casStab1.AfterReport.Summary);
+                Assert.AreEqual(casSec.Bool("expectedStabilize2Changed", true), casStab2.Changed);
+            }
         }
     }
 }

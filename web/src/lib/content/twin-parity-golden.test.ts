@@ -58,7 +58,11 @@ import {
   simulateUnitDuel,
   sweepDuelAcrossRanges,
 } from "./combat-duel-sim";
-import { computeCorridorArbitrage } from "./corridor-arbitrage";
+import {
+  auditCorridorArbitrageStability,
+  computeCorridorArbitrage,
+  stabilizeCorridorArbitrage,
+} from "./corridor-arbitrage";
 import {
   analyzeCorridorServiceReadiness,
   auditCorridorNetwork,
@@ -10271,6 +10275,24 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cdqHeal1.afterReport).toEqual(cdqSec.expectedHeal1.afterReport);
       expect(cdqHeal1.summary).toBe(cdqSec.expectedHeal1.summary);
       expect(cdqHeal2.changed).toBe(cdqSec.expectedHeal2Changed);
+    }
+
+    // Corridor Arbitrage Exploit & Stability Gate + 1-Click Auto-Stabilizer (engine #114)
+    {
+      const casSec = FIXTURE.corridorArbitrageStabilityGate;
+      const casBefore = auditCorridorArbitrageStability(casSec.brokenDoc);
+      expect(casBefore).toEqual(casSec.expectedBefore);
+
+      const casStab1 = stabilizeCorridorArbitrage(casSec.brokenDoc);
+      const casStab2 = stabilizeCorridorArbitrage(casStab1.doc);
+      expect(casStab1.changed).toBe(casSec.expectedStabilize1.changed);
+      expect(casStab1.fixesApplied).toBe(casSec.expectedStabilize1.fixesApplied);
+      expect(casStab1.adjustedPrices).toBe(casSec.expectedStabilize1.adjustedPrices);
+      expect(casStab1.seededIntakes).toBe(casSec.expectedStabilize1.seededIntakes);
+      expect(casStab1.repairedMiningBlocks).toBe(casSec.expectedStabilize1.repairedMiningBlocks);
+      expect(casStab1.actions.length).toBe(casSec.expectedStabilize1.actionsCount);
+      expect(casStab1.afterReport).toEqual(casSec.expectedStabilize1.afterReport);
+      expect(casStab2.changed).toBe(casSec.expectedStabilize2Changed);
     }
   });
 });
