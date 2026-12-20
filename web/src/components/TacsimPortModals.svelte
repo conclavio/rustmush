@@ -340,12 +340,14 @@
     buildSixPortCastDirectory,
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
+    buildSpaceRcsAndMagazineAtlas,
     buildSpacecraftHullComparisonMatrix,
     buildStockAiDoctrineMatrix,
     buildSurfaceFieldTerrainAndRaidAtlas,
     buildSystemExportSinksAtlas,
     buildTychoRecoveryAndRelayRiskAdvisor,
     buildWorkshopLaborTariffSchedule,
+    buildWorks28RecipeCatalog,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2960,6 +2962,12 @@
   );
   const liveGovernedCoresAndSlipway = $derived(
     buildGovernedCoresAndHeavySlipwayAtlas(app.tacsim.trade),
+  );
+  const liveSpaceRcsAndMagazines = $derived(
+    buildSpaceRcsAndMagazineAtlas(app.tacsim.trade),
+  );
+  const liveWorks28Recipes = $derived(
+    buildWorks28RecipeCatalog(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14455,6 +14463,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoresAndSlipway.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>6-DOF Space RCS Maneuvering &amp; Ordnance Magazine Budget Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="6-dof space rcs maneuvering and ordnance magazine budget atlas">
+                  <div class="order-card-head">
+                    <strong>Space RCS &amp; Magazines</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceRcsAndMagazines.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceRcsAndMagazines.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Works 28-Recipe Complete Manufacturing &amp; Work-Unit Catalog</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorks28Recipes.quoteAlloysCommand)}>
+                      Quote Alloys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorks28Recipes.quoteTorpedoCommand)}>
+                      Quote Torpedo
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorks28Recipes.quoteHaulerPlantCommand)}>
+                      Hauler Plant
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="works 28-recipe complete manufacturing and work-unit catalog">
+                  <div class="order-card-head">
+                    <strong>Works 28-Recipe Catalog</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorks28Recipes.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorks28Recipes.advisoryNote}</p>
                 </div>
               </section>
             {/if}

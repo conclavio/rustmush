@@ -244,12 +244,14 @@ import {
   buildSixPortCastDirectory,
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
+  buildSpaceRcsAndMagazineAtlas,
   buildSpacecraftHullComparisonMatrix,
   buildStockAiDoctrineMatrix,
   buildSurfaceFieldTerrainAndRaidAtlas,
   buildSystemExportSinksAtlas,
   buildTychoRecoveryAndRelayRiskAdvisor,
   buildWorkshopLaborTariffSchedule,
+  buildWorks28RecipeCatalog,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -6599,5 +6601,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cores.checkCoreCommand).toBe("+core");
     expect(cores.quoteLineTankCommand).toBe("+yard/quote line_tank");
     expect(cores.quoteDrayCommand).toBe("+yard/quote dray");
+  });
+
+  it("Wave QZ: compares 6 space RCS/magazine fits and catalogs all 28 tacsim.works recipes across 6 tiers", () => {
+    // 1. 6-DOF Space RCS & Magazine Budget Atlas
+    const halcyon = buildSpaceRcsAndMagazineAtlas({ hullClass: "halcyon" });
+    expect(halcyon.status).toBe("warship_ordnance_fit");
+    expect(halcyon.spaceFitCount).toBe(6);
+    expect(halcyon.mostAgileFitId).toBe("corvette");
+    expect(halcyon.halcyonSpinalMag).toBe(32);
+    expect(halcyon.halcyonTorpedoMag).toBe(16);
+    expect(halcyon.halcyonPdRoundsTotal).toBe(16000);
+    expect(halcyon.activeEntry.kgPerPulseBatch).toBe(2);
+    expect(halcyon.checkShipCommand).toBe("+ship");
+    expect(halcyon.checkBayCommand).toBe("+bay ship");
+    expect(halcyon.checkMarketCommand).toBe("+market");
+
+    const drayP = buildSpaceRcsAndMagazineAtlas({ hullClass: "dray_p" });
+    expect(drayP.status).toBe("hauler_defense_fit");
+    expect(drayP.activeEntry.transMmpsPerFrame).toBe(32);
+    expect(drayP.drayPTransAdvantageMmps).toBe(2);
+
+    // 2. Works 28-Recipe Complete Manufacturing Catalog
+    const works = buildWorks28RecipeCatalog({});
+    expect(works.status).toBe("works_catalog_ready");
+    expect(works.totalRecipeCount).toBe(28);
+    expect(works.categoryCount).toBe(6);
+    expect(works.refiningCount).toBe(5);
+    expect(works.munitionsCount).toBe(7);
+    expect(works.mountsCount).toBe(5);
+    expect(works.sensorsCount).toBe(4);
+    expect(works.plantsCount).toBe(4);
+    expect(works.coresCount).toBe(3);
+    expect(works.fastestWorkUnits).toBe(2);
+    expect(works.longestRecipeId).toBe("plant_hauler");
+    expect(works.longestWorkUnits).toBe(480);
+    expect(works.quoteAlloysCommand).toBe("+works/quote structural_alloys");
+    expect(works.quoteTorpedoCommand).toBe("+works/quote torpedo");
+    expect(works.quoteHaulerPlantCommand).toBe("+works/quote plant_hauler");
   });
 });

@@ -32550,3 +32550,143 @@ export function buildGovernedCoresAndHeavySlipwayAtlas(
     quoteDrayCommand: "+yard/quote dray",
   };
 }
+
+// ── Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas + Works 28-Recipe Complete Manufacturing Catalog ──
+
+export interface SpaceRcsFitRow {
+  readonly fitId: string;
+  readonly label: string;
+  readonly decoys: number;
+  readonly transMmpsPerFrame: number;
+  readonly closureMmpsPerFrame: number;
+  readonly attitudeMdegPerFrame: number;
+  readonly rollMdegPerFrame: number;
+  readonly kgPerPulseBatch: number;
+  readonly torpedoMag: number;
+  readonly spinalMag: number;
+  readonly pdRoundsTotal: number;
+  readonly fitNote: string;
+}
+
+export interface SpaceRcsAndMagazinePlan {
+  readonly activeHullClass: string;
+  readonly spaceFitCount: number;
+  readonly mostAgileFitId: string;
+  readonly halcyonSpinalMag: number;
+  readonly halcyonTorpedoMag: number;
+  readonly halcyonPdRoundsTotal: number;
+  readonly drayPTransAdvantageMmps: number;
+  readonly activeEntry: SpaceRcsFitRow;
+  readonly fits: readonly SpaceRcsFitRow[];
+  readonly status: "warship_ordnance_fit" | "hauler_defense_fit";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkShipCommand: string;
+  readonly checkBayCommand: string;
+  readonly checkMarketCommand: string;
+}
+
+export function buildSpaceRcsAndMagazineAtlas(
+  trade?: (TradeAnalyzerSnapshotLike & { ship?: { hullClass?: string | null; hull_class?: string | null } | null }) | null,
+): SpaceRcsAndMagazinePlan {
+  const activeHullClass = String(trade?.hullClass ?? trade?.ship?.hullClass ?? trade?.ship?.hull_class ?? "dray").trim().toLowerCase() || "dray";
+
+  const fits: readonly SpaceRcsFitRow[] = [
+    { fitId: "dray", label: "Dray Bulk Hauler", decoys: 4, transMmpsPerFrame: 30, closureMmpsPerFrame: 25, attitudeMdegPerFrame: 180, rollMdegPerFrame: 240, kgPerPulseBatch: 1, torpedoMag: 0, spinalMag: 0, pdRoundsTotal: 4000, fitNote: "4 decoys, 2x2,000 PD rotaries, 2 dual-mode lasers; 30 mm/s trans RCS." },
+    { fitId: "dray_p", label: "Dray-P Prospector", decoys: 4, transMmpsPerFrame: 32, closureMmpsPerFrame: 28, attitudeMdegPerFrame: 195, rollMdegPerFrame: 260, kgPerPulseBatch: 1, torpedoMag: 0, spinalMag: 0, pdRoundsTotal: 4000, fitNote: "Quicker RCS than base Dray (+2 mm/s trans, +15 mdeg/s pitch/yaw), 4 decoys, 4,000 PD rds." },
+    { fitId: "corvette", label: "Republic Customs Corvette", decoys: 6, transMmpsPerFrame: 40, closureMmpsPerFrame: 35, attitudeMdegPerFrame: 240, rollMdegPerFrame: 320, kgPerPulseBatch: 1, torpedoMag: 8, spinalMag: 24, pdRoundsTotal: 6000, fitNote: "Most agile space hull (40 mm/s trans, 240 mdeg/s att); 8 torps, 24 spinal (20 km/s), 6,000 PD rds." },
+    { fitId: "corvette_interdictor", label: "Interdictor Picket", decoys: 6, transMmpsPerFrame: 40, closureMmpsPerFrame: 35, attitudeMdegPerFrame: 240, rollMdegPerFrame: 320, kgPerPulseBatch: 1, torpedoMag: 8, spinalMag: 24, pdRoundsTotal: 6000, fitNote: "Corvette RCS + dual standard turret lasers, 8 torps, 24 spinal, 6,000 PD rds." },
+    { fitId: "raider_heavy", label: "Belt Raider", decoys: 6, transMmpsPerFrame: 35, closureMmpsPerFrame: 30, attitudeMdegPerFrame: 210, rollMdegPerFrame: 280, kgPerPulseBatch: 1, torpedoMag: 8, spinalMag: 24, pdRoundsTotal: 6000, fitNote: "Mid-agility 35 mm/s RCS, 6 decoys, 8 torps, 24 slow 12 km/s spinal rounds, 6,000 PD rds." },
+    { fitId: "halcyon", label: "Halcyon Cruiser", decoys: 8, transMmpsPerFrame: 18, closureMmpsPerFrame: 15, attitudeMdegPerFrame: 100, rollMdegPerFrame: 140, kgPerPulseBatch: 2, torpedoMag: 16, spinalMag: 32, pdRoundsTotal: 16000, fitNote: "Heavy 2 kg/pulse RCS (18 mm/s trans), 8 decoys, 16 torps, 32 spinal, 4x4,000 (16,000) PD rds." },
+  ];
+
+  const activeEntry =
+    fits.find((f) => activeHullClass === f.fitId) ??
+    fits.find((f) => activeHullClass.includes(f.fitId)) ??
+    fits[0]!;
+  const isWarship = activeEntry.spinalMag > 0;
+
+  return {
+    activeHullClass,
+    spaceFitCount: fits.length,
+    mostAgileFitId: "corvette",
+    halcyonSpinalMag: 32,
+    halcyonTorpedoMag: 16,
+    halcyonPdRoundsTotal: 16000,
+    drayPTransAdvantageMmps: 2,
+    activeEntry,
+    fits,
+    status: isWarship ? "warship_ordnance_fit" : "hauler_defense_fit",
+    statusLabel: `${activeEntry.label} · ${activeEntry.transMmpsPerFrame} mm/s RCS · ${activeEntry.decoys} Decoys / ${activeEntry.pdRoundsTotal} PD`,
+    advisoryNote: `${activeEntry.label}: ${activeEntry.fitNote} Fleet comparison: Corvette leads agility (40 mm/s trans, 240 mdeg/s att); Dray-P edges base Dray by +2 mm/s RCS; Halcyon spends 2 kg/pulse but carries 8 decoys, 16 torpedoes, 32 spinal rounds, and 16,000 PD rounds.`,
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface WorksRecipeCategoryRow {
+  readonly categoryId: string;
+  readonly label: string;
+  readonly recipeCount: number;
+  readonly minWorkUnits: number;
+  readonly maxWorkUnits: number;
+  readonly highlights: string;
+}
+
+export interface Works28RecipeCatalogPlan {
+  readonly totalRecipeCount: number;
+  readonly categoryCount: number;
+  readonly refiningCount: number;
+  readonly munitionsCount: number;
+  readonly mountsCount: number;
+  readonly sensorsCount: number;
+  readonly plantsCount: number;
+  readonly coresCount: number;
+  readonly fastestWorkUnits: number;
+  readonly longestRecipeId: string;
+  readonly longestWorkUnits: number;
+  readonly categories: readonly WorksRecipeCategoryRow[];
+  readonly status: "works_catalog_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly quoteAlloysCommand: string;
+  readonly quoteTorpedoCommand: string;
+  readonly quoteHaulerPlantCommand: string;
+}
+
+export function buildWorks28RecipeCatalog(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): Works28RecipeCatalogPlan {
+  const categories: readonly WorksRecipeCategoryRow[] = [
+    { categoryId: "refining", label: "Bulk Refining", recipeCount: 5, minWorkUnits: 2, maxWorkUnits: 9, highlights: "metals (2 WU), volatiles (2 WU), carbon_feedstock (4 WU), fittings (6 WU), structural_alloys (9 WU)." },
+    { categoryId: "munitions", label: "Ground & Space Munitions", recipeCount: 7, minWorkUnits: 122, maxWorkUnits: 168, highlights: "6 batches at 122 WU (ap_30, ball_762, he_105, missile, pd_box, spinal_round) + torpedo (168 WU for 2)." },
+    { categoryId: "mounts", label: "Weapon Mounts", recipeCount: 5, minWorkUnits: 24, maxWorkUnits: 160, highlights: "mount_mg (24 WU), mount_30 (60), rack_lr (72), mount_105 (120), mount_laser (160)." },
+    { categoryId: "sensors", label: "Sights & EW Pods", recipeCount: 4, minWorkUnits: 60, maxWorkUnits: 120, highlights: "sight_visual (60 WU), sight_thermal (120), pod_ecm (120), pod_eccm (120)." },
+    { categoryId: "plants", label: "Power Plants", recipeCount: 4, minWorkUnits: 60, maxWorkUnits: 480, highlights: "plant_light (60 WU), plant_vehicle (96), plant_walker (120), plant_hauler (480 WU = 20 d)." },
+    { categoryId: "cores", label: "Core Modules", recipeCount: 3, minWorkUnits: 24, maxWorkUnits: 96, highlights: "module_doctrine (24 WU), module_line (48 WU), module_command (96 WU)." },
+  ];
+
+  const totalRecipeCount = categories.reduce((s, c) => s + c.recipeCount, 0); // 28
+  return {
+    totalRecipeCount,
+    categoryCount: categories.length,
+    refiningCount: 5,
+    munitionsCount: 7,
+    mountsCount: 5,
+    sensorsCount: 4,
+    plantsCount: 4,
+    coresCount: 3,
+    fastestWorkUnits: 2,
+    longestRecipeId: "plant_hauler",
+    longestWorkUnits: 480,
+    categories,
+    status: "works_catalog_ready",
+    statusLabel: "28 Works Recipes / 6 Tiers · 2 WU Refining to 480 WU Hauler Plant",
+    advisoryNote:
+      "All 28 tacsim.works recipes span 6 tiers: 5 bulk refining (2-9 WU), 7 munitions (122 WU shared 1 alloy+1 carbon+1 volatiles BOM; torpedo 168 WU), 5 weapon mounts (24-160 WU), 4 sights/EW pods (60-120 WU), 4 power plants (60-480 WU; plant_hauler takes 480 WU = 25 alloys + 8 fittings + 2 carbon_ore), and 3 core modules (24/48/96 WU).",
+    quoteAlloysCommand: "+works/quote structural_alloys",
+    quoteTorpedoCommand: "+works/quote torpedo",
+    quoteHaulerPlantCommand: "+works/quote plant_hauler",
+  };
+}
