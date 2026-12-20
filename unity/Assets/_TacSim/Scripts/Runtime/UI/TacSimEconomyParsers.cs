@@ -27629,6 +27629,50 @@ namespace TacSim.UI
             plan.Rules.Add(new RetrievalContractRuleRow { Id = "twenty_eight_day_debt_grace", Label = "28-IC-Day One-Term Debt Grace & Organization Acceptance", ValueText = "28 IC days before tacsim.debt delinquency · supports +salvage/accept as=<org>", Detail = "Every one-term debt opened by this layer grants 28 IC days of grace before delinquency or port quarantine, while retrieval jobs accept personal or organization principals (requiring a credit account to receive payout)." });
             return plan;
         }
+
+        public static OccatorRigPoolRulesPlan BuildOccatorRigPoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OccatorRigPoolRulesPlan
+            {
+                OccatorPoolRigsCount = 8,
+                RigRoomsPerVehicleCount = 2,
+                HopperOwnedBySystemNoPlayerTake = true,
+                ArmedRigConsoleAddsSensorsAndFire = true,
+                RigsNeverRetiredByPortUpdate = true,
+                Status = "occator_pool_rules_ready",
+                StatusLabel = "8 Occator Rigs (OWP-TV-01..08) · System Hopper Vault · Armed Console = Full Cockpit",
+                AdvisoryNote = "Occator's Ceres pool maintains 8 terrain vehicles (OWP-TV-01..08) in an exit-free unanchored shed, each with 2 moving interior rooms (cab and system-owned hopper vault players cannot withdraw from directly). Unarmed rig pilot consoles carry helm only, while armed rigs unlock sensors and fire channels from the same cab seat.",
+                CheckTvCommand = "+tv",
+                CheckCoopCommand = "+coop",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new OccatorRigPoolRuleRow { Id = "eight_rigs_shed_and_two_rooms", Label = "8 Occator Lease Rigs, Unanchored Shed & 2 Moving Interior Rooms", ValueText = "8 rigs (OWP-TV-01..08) in unanchored shed · cab + hopper rooms · never retired on update", Detail = "Each leased rig is titled to Occator in an exit-free unanchored shed so leasing and returning are clean re-placements, port updates never retire recorded rigs, and vehicle pool status never gates Co-op enrollment." });
+            plan.Rules.Add(new OccatorRigPoolRuleRow { Id = "system_owned_hopper_vault", Label = "System-Principal Hopper Vault — Protected From Direct Withdrawal", ValueText = "Owned by tacsim.vehicles (unscoped) · moves only via rig unload/dump acts", Detail = "Because every rig hopper vault belongs to the unscoped system principal tacsim.vehicles rather than the lessee, players cannot manually raid hopper ore outside official bay unload or surface dump acts." });
+            plan.Rules.Add(new OccatorRigPoolRuleRow { Id = "armed_console_full_cockpit", Label = "Armed vs Unarmed Cab Pilot Console Channel Escalation", ValueText = "Unarmed = helm only · armed unit = full cockpit (helm + sensors + fire)", Detail = "Boot and apply console wiring inspects each rig's mounted weapons: unarmed prospectors expose only helm on the cab pilot station, while armed hulls unlock sensors and fire on the same single cab seat." });
+            return plan;
+        }
+
+        public static SalvageScanCustodyRulesPlan BuildSalvageScanCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SalvageScanCustodyRulesPlan
+            {
+                PickupReachCells = 1,
+                MaxCustodySlotsPerSite = 32,
+                FiledClaimsNeverEvicted = true,
+                WrittenOffLeaseRigVoidsCustody = true,
+                CratePickupMovesFromSpoilNotMinted = true,
+                Status = "salvage_scan_rules_ready",
+                StatusLabel = "1-Cell Crate Pickup · 32 Custody Slots/Site · Filed Claims Protected · Spoil-Backed Crates",
+                AdvisoryNote = "Rig scans refresh known casualties, wrecks, remains, and crates within visual range (forgetting missing items in reach), while foreign bay loads occupy up to 32 site custody slots that never overwrite or evict active filed claims. Ground crates pick up within 1 cell strictly from site spoil (never minted), logging unlawful pickups on owned blocks.",
+                CheckSalvageCommand = "+salvage",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new SalvageScanCustodyRuleRow { Id = "scan_forgets_missing_in_reach", Label = "Visual-Range Salvage Scan & Stale-Item Forgetting", ValueText = "No LOS trace · records casualties, wrecks, remains & crates · forgets missing", Detail = "Each completed rig scan updates the operator's known site salvage within visual sight range without tracing combat LOS and forgets any previously remembered item in reach that is no longer there." });
+            plan.Rules.Add(new SalvageScanCustodyRuleRow { Id = "thirty_two_custody_filed_protected", Label = "32 Custody Slots/Site — Active Filed Claims Never Evicted", ValueText = "Max 32 rows · evicts oldest unfiled Owed only · Occator write-off voids custody", Detail = "Foreign custody never grants title; at the 32-slot cap only the oldest unfiled Owed row evicts, active Filed claims refuse overwrite or eviction cleanly, and written-off Occator lease rigs void custody with no claim." });
+            plan.Rules.Add(new SalvageScanCustodyRuleRow { Id = "one_cell_spoil_crate_pickup", Label = "1-Cell Crate Pickup From Site Spoil & Owned-Ground Evidence", ValueText = "1-cell reach · transfers from spoil (never minted) · double-checked hopper room", Detail = "Picking up a crate within 1 cell queues an inventory transfer from site spoil into the rig hopper (refusing empty manifests or tight hoppers at command and prepare) and logs unlawful evidence rather than blocking on owned blocks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35195,5 +35239,53 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckMarketCommand = "+market";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class OccatorRigPoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OccatorRigPoolRulesPlan
+    {
+        public int OccatorPoolRigsCount = 8;
+        public int RigRoomsPerVehicleCount = 2;
+        public bool HopperOwnedBySystemNoPlayerTake = true;
+        public bool ArmedRigConsoleAddsSensorsAndFire = true;
+        public bool RigsNeverRetiredByPortUpdate = true;
+        public List<OccatorRigPoolRuleRow> Rules { get; } = new List<OccatorRigPoolRuleRow>();
+        public string Status = "occator_pool_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckCoopCommand = "+coop";
+        public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class SalvageScanCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SalvageScanCustodyRulesPlan
+    {
+        public int PickupReachCells = 1;
+        public int MaxCustodySlotsPerSite = 32;
+        public bool FiledClaimsNeverEvicted = true;
+        public bool WrittenOffLeaseRigVoidsCustody = true;
+        public bool CratePickupMovesFromSpoilNotMinted = true;
+        public List<SalvageScanCustodyRuleRow> Rules { get; } = new List<SalvageScanCustodyRuleRow>();
+        public string Status = "salvage_scan_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }
