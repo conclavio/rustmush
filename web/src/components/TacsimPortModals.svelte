@@ -327,6 +327,7 @@
     buildPortFacilityCapabilitiesAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
+    buildPublicTrafficAndWalletRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -334,6 +335,7 @@
     buildRigLoanCapabilitiesAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
     buildShipMindSealRulesAdvisor,
+    buildShipRoomGaugesRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceAsteroidMiningRulesAdvisor,
     buildSpaceBackupMindSeatRulesAdvisor,
@@ -3216,6 +3218,12 @@
   );
   const liveStorefrontHaulSquaring = $derived(
     buildStorefrontHaulSquaringAdvisor(app.tacsim.trade),
+  );
+  const liveShipRoomGaugesRules = $derived(
+    buildShipRoomGaugesRulesAdvisor(app.tacsim.trade),
+  );
+  const livePublicTrafficAndWalletRules = $derived(
+    buildPublicTrafficAndWalletRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16247,6 +16255,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveStorefrontHaulSquaring.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ship Room Gauges &amp; Truncated Capacity Display Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipRoomGaugesRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipRoomGaugesRules.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipRoomGaugesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ship room gauges and truncated capacity display rules">
+                  <div class="order-card-head">
+                    <strong>Hull Instruments &amp; Truncation</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveShipRoomGaugesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipRoomGaugesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Public Berth/Departure Boards &amp; Pilot Wallet Semantics</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePublicTrafficAndWalletRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePublicTrafficAndWalletRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePublicTrafficAndWalletRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="public berth departure boards and pilot wallet semantics">
+                  <div class="order-card-head">
+                    <strong>Traffic Privacy &amp; +credit Wallet</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePublicTrafficAndWalletRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePublicTrafficAndWalletRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -26976,6 +26976,51 @@ namespace TacSim.UI
             plan.Rules.Add(new StorefrontHaulRuleRow { Id = "unsettled_draw_quote_wait", Label = "Waits for Unsettled Draw Quotes & Lapsed Sweep Deletion", ValueText = "Defers while Draw quote unsettled · as_listed formula prevents false alarms", Detail = "While a buyer's Draw quote on the pool is unsettled or a lapsed listing awaits sweep deletion, squaring defers safely while drift checks use net + out - back so normal transit never raises false alerts." });
             return plan;
         }
+
+        // ── Wave SF (PR 115): Ship Room Gauges & Truncated Capacity + Public Berth Boards & Pilot Wallet Semantics ──
+
+        public static ShipRoomGaugesRulesPlan BuildShipRoomGaugesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ShipRoomGaugesRulesPlan
+            {
+                NamedRoomInstrumentsCount = 5,
+                NamedCompartmentCount = 3,
+                TruncatesNeverRoundsUp = true,
+                DarkReadOnCapacityError = true,
+                FullFlagsEveryBindingMeasure = true,
+                Status = "ship_gauges_ready",
+                StatusLabel = "5 Room Instruments · 3 Compartments · Truncated Loads (Never Rounded Up) · Dark on Error",
+                AdvisoryNote = "Ship room gauges read live vault contents across 5 room instruments (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) and 3 compartments (multi-good cargo hold; single-good tank and stores locker). Loads truncate to whole tonnes and 0.1 m3 (never rounded up), flag every binding measure on FULL, and fail closed as dark on read error.",
+                CheckShipCommand = "+ship",
+                CheckShipPlanCommand = "+ship/plan ceres",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new ShipGaugesRuleRow { Id = "five_room_instruments", Label = "5 Live Room Instruments & 3 Stowage Compartment Classes", ValueText = "Hold/Load cells · Passage/Manifest · Bridge/Displays · Crew/Locker · Eng/Tank", Detail = "Each hull room renders live vault loads directly under its instrument (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) across multi-good cargo hold and single-good propellant tank and provisions locker." });
+            plan.Rules.Add(new ShipGaugesRuleRow { Id = "truncated_never_rounded_up", Label = "Conservative Truncation — Whole Tonnes & Tenth Cubic Meters", ValueText = "Whole tonnes truncated · m3 to 0.1 truncated (never rounded up)", Detail = "Mass loads render as truncated whole tonnes and volumes as truncated tenths of a cubic meter (limits as whole units), ensuring room gauges never round up or over-promise remaining hold slack." });
+            plan.Rules.Add(new ShipGaugesRuleRow { Id = "binding_full_and_dark_read", Label = "Binding-Measure FULL Callout & Fail-Closed Dark Read", ValueText = "Names every binding ceiling (mass, packed volume) · error -> dark.", Detail = "When a compartment hits a limit, FULL names every limited measure that reached its cap (such as mass or packed volume); any capacity read failure renders '{Instrument}: dark.' rather than stale prose." });
+            return plan;
+        }
+
+        public static PublicTrafficAndWalletRulesPlan BuildPublicTrafficAndWalletRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PublicTrafficAndWalletRulesPlan
+            {
+                WalletFieldsCount = 3,
+                OnlyActiveHeadDeparturePublic = true,
+                HiddenOrgShownAsPrivateRegistry = true,
+                CreditReadsAnywhereNoDebtColumn = true,
+                Status = "public_traffic_wallet_ready",
+                StatusLabel = "Head Departure Only Public · Hidden Org Masked · 3-Balance Self-Only +credit",
+                AdvisoryNote = "Public berth and departure boards expose only placement, public title, runnable head departure, and filed clearance—never private queued orders, cargo, passengers, prices, or hold reasons (masking hidden organizations as private registry). +credit reads your own posted, held, and available balances anywhere with zero arguments.",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PublicTrafficRuleRow { Id = "head_departure_only_public", Label = "Public Berth & Departure Boards — Active Head Departure Only", ValueText = "Shows placement, public title & runnable head departure · hides private plan", Detail = "Station traffic boards display only hull placement, public legal title, an active runnable head departure, filed clearance, and carrier journey—never leaking later queued departures, paused/held plans, cargo, passengers, prices, or hold reasons." });
+            plan.Rules.Add(new PublicTrafficRuleRow { Id = "hidden_org_private_registry", Label = "Hidden Organizations & Dark Owners Masked as Private Registry", ValueText = "Hidden org or dark owner -> private registry · zero store writes", Detail = "Traffic board lookups are strictly read-only projections that mask hidden organizations and dark or going owners as 'private registry', preserving operational secrecy without leaking identities." });
+            plan.Rules.Add(new PublicTrafficRuleRow { Id = "self_only_credit_wallet", Label = "Anywhere Self-Only +credit Wallet (Posted, Held & Available)", ValueText = "3 balances (posted/held/available) · reads anywhere · no existence oracle", Detail = "The +credit wallet reads your own lowest-ID active unscoped tacsim.credit account from any room (Limbo, station, or hull) showing posted, held, and available credits—taking zero arguments so it can never probe other accounts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33835,5 +33880,52 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ShipGaugesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ShipRoomGaugesRulesPlan
+    {
+        public int NamedRoomInstrumentsCount = 5;
+        public int NamedCompartmentCount = 3;
+        public bool TruncatesNeverRoundsUp = true;
+        public bool DarkReadOnCapacityError = true;
+        public bool FullFlagsEveryBindingMeasure = true;
+        public List<ShipGaugesRuleRow> Rules { get; } = new List<ShipGaugesRuleRow>();
+        public string Status = "ship_gauges_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckShipPlanCommand = "+ship/plan ceres";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PublicTrafficRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PublicTrafficAndWalletRulesPlan
+    {
+        public int WalletFieldsCount = 3;
+        public bool OnlyActiveHeadDeparturePublic = true;
+        public bool HiddenOrgShownAsPrivateRegistry = true;
+        public bool CreditReadsAnywhereNoDebtColumn = true;
+        public List<PublicTrafficRuleRow> Rules { get; } = new List<PublicTrafficRuleRow>();
+        public string Status = "public_traffic_wallet_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }
