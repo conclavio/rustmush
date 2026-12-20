@@ -82,6 +82,11 @@
     formatUnitComparisonMarkdown,
     resolveComparisonOpponent,
   } from "$lib/content/unit-compare";
+  import {
+    analyzeUnitReleaseGate,
+    healUnitReleaseGateFull,
+    type UnitReleaseGateReport,
+  } from "$lib/content/unit-release-gate";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
   type EditorSection =
@@ -155,6 +160,10 @@
   );
   const hardpointAudit = $derived(loadoutReadiness?.audit ?? null);
   let missionProfileId = $state<ShipMissionProfileId>("inner_corridor");
+  let showUnitReleaseGate = $state<boolean>(false);
+  const unitReleaseGate = $derived<UnitReleaseGateReport | null>(
+    documentJson ? analyzeUnitReleaseGate(documentJson, missionProfileId) : null,
+  );
   const flightReadiness = $derived(
     documentJson ? analyzeShipFlightReadiness(documentJson, missionProfileId) : null,
   );
@@ -427,8 +436,49 @@
             </span>
           {/if}
         {/if}
+        {#if unitReleaseGate && unitReleaseGate.hasUnit}
+          <button
+            type="button"
+            class="chip"
+            data-testid="unit-release-gate-pill"
+            onclick={() => (showUnitReleaseGate = !showUnitReleaseGate)}
+          >
+            Release Gate {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.errorCount} err · {unitReleaseGate.warningCount} warn)
+          </button>
+          {#if unitReleaseGate.autoFixableCount > 0 && documentJson}
+            <button
+              type="button"
+              class="chip accent"
+              data-testid="unit-heal-full-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = healUnitReleaseGateFull(documentJson, missionProfileId);
+                if (res.healed) {
+                  onChange(res.doc);
+                  onStatus?.(res.summary);
+                }
+              }}
+            >
+              Heal Unit Full ({unitReleaseGate.autoFixableCount})
+            </button>
+          {/if}
+        {/if}
       </div>
     </div>
+
+    {#if showUnitReleaseGate && unitReleaseGate && unitReleaseGate.hasUnit}
+      <div class="diag-bar" data-testid="unit-release-gate-drawer" role="region" aria-label="Unified unit and ship release gate scorecard">
+        <strong>
+          Unit Release Gate: Grade {unitReleaseGate.grade} ({unitReleaseGate.readinessScore}% · {unitReleaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Loadout {unitReleaseGate.loadoutScore}% · Survivability {unitReleaseGate.survivabilityScore}%{unitReleaseGate.hasInterior ? ` · Interior ${unitReleaseGate.interiorScore}%` : ""}{unitReleaseGate.hasLogistics ? ` · Flight ${unitReleaseGate.flightScore}%` : ""}
+        </strong>
+        <span>Next: {unitReleaseGate.nextPriorityAction}</span>
+        {#each unitReleaseGate.findings as f (`${f.code}-${f.pillar}`)}
+          <span class="diag-tag" class:err={f.severity === "error"}>
+            [{f.pillar}] {f.message}
+          </span>
+        {/each}
+      </div>
+    {/if}
 
     {#if issues.length > 0}
       <div class="diag-bar" role="status">

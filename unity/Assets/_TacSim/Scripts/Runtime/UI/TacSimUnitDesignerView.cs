@@ -60,6 +60,7 @@ namespace TacSim.UI
         public string MissionProfileId { get; private set; } = "inner_corridor";
         public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport LastFlightReadiness { get; private set; }
+        public StudioUnitReleaseGateReport LastReleaseGateReport { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
         public bool IsDriveBoostEnabled => _driveBoostBtn != null && _driveBoostBtn.interactable;
         public bool IsAddShipRoomEnabled => _addShipRoomBtn != null && _addShipRoomBtn.interactable;
@@ -528,6 +529,21 @@ namespace TacSim.UI
             return res;
         }
 
+        public StudioUnitReleaseGateHealResult TriggerHealUnitReleaseGateFull(string targetId = "")
+        {
+            if (_doc == null)
+            {
+                return new StudioUnitReleaseGateHealResult
+                {
+                    Summary = "No active unit or ship document to heal.",
+                };
+            }
+            string effTarget = string.IsNullOrEmpty(targetId) ? MissionProfileId : targetId;
+            var res = TacSimUnitReleaseGateModel.HealUnitFull(_doc, effTarget);
+            if (res.Healed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
         private void BuildUi()
         {
             _headerText = CreateText(_root.transform, "Ship & Combat Unit Designer", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
@@ -657,6 +673,11 @@ namespace TacSim.UI
             LastFlightReadiness = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(_doc, MissionProfileId);
             LastLogisticsRailAudit = LastFlightReadiness.Rail;
             LastMissionEnvelope = LastFlightReadiness.Envelope;
+            LastReleaseGateReport = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(_doc, MissionProfileId);
+            if (LastReleaseGateReport != null && LastReleaseGateReport.HasUnit)
+            {
+                sb.AppendLine($"Unit Release Gate: Grade {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
+            }
             if (LastLogisticsRailAudit.HasLogistics)
             {
                 sb.AppendLine($"Flight Readiness ({LastFlightReadiness.TargetId}): Grade {LastFlightReadiness.Grade} ({LastFlightReadiness.ReadinessScore}%)  |  Payload Rail: {LastLogisticsRailAudit.RailHealthScore}%  |  Floor {LastLogisticsRailAudit.PayloadFloorKg} kg / Ceiling {LastLogisticsRailAudit.PayloadCeilingKg} kg ({LastLogisticsRailAudit.PayloadHeadroomKg:+#;-#;0} kg)  |  Landing: {LastLogisticsRailAudit.ClearedBodyCount}/{LastLogisticsRailAudit.LandingMatrix.Count} bodies @ {LastLogisticsRailAudit.EffectiveLandingMg} mg");

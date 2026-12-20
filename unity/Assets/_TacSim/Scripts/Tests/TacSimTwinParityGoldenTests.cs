@@ -7671,6 +7671,151 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(wqrAExp.Bool("secondRunHealed", true), TacSimWorkspaceQualityRollupModel.HealStagedPacks(wqrNextFiles, null).Healed);
             }
+
+            // Unified Combat Unit & Ship Design Release Gate & 4-Stage Full Healer (engine #101)
+            {
+                var urgSec = fx["unitShipReleaseGateAndFullHealer"];
+                var urgShipDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.broken_ship"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.unit.broken_ship"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Broken Freighter"", ""class"": ""hauler"",
+                                ""sections"": [{
+                                    ""id"": ""hull"", ""internals"": 120,
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 60 },
+                                        { ""id"": ""left"", ""armor"": 50 },
+                                        { ""id"": ""right"", ""armor"": 50 },
+                                        { ""id"": ""rear"", ""armor"": 40 }
+                                    ],
+                                    ""consequences"": []
+                                }],
+                                ""components"": [
+                                    { ""id"": ""laser_a"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                    { ""id"": ""laser_a"", ""section"": ""ghost_section"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } }
+                                ],
+                                ""silhouettes"": [
+                                    { ""band"": ""front"", ""width_cm"": 1200, ""height_cm"": 600, ""weights"": [{ ""section"": ""hull"", ""facet"": ""front"", ""weight"": 50 }] }
+                                ],
+                                ""logistics"": {
+                                    ""dry_mass_t"": 0, ""berths"": 4, ""occupant_allowance_kg"": 1500, ""payload_ceiling_kg"": 90000,
+                                    ""stowage"": {
+                                        ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 100000, ""si.volume_l"": 120000 } },
+                                        ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 5000 } },
+                                        ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 10, ""si.volume_l"": 25 } }
+                                    },
+                                    ""drive"": { ""class"": ""coast_hauler"", ""law"": { ""flip"": { ""accel_mg"": 1000, ""exhaust_kms"": 26833, ""landing_accel_mg"": 20 } } }
+                                },
+                                ""interior"": {
+                                    ""airlock"": ""room.airlock"",
+                                    ""berths_slot"": { ""room"": ""room.airlock"", ""maximum_items"": 1 },
+                                    ""rooms"": [
+                                        { ""id"": ""room.airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"", ""desc"": ""Main ship airlock."" },
+                                        { ""id"": ""room.bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"", ""desc"": ""Flight bridge."" },
+                                        { ""id"": ""room.isolated"", ""name"": ""Isolated Bay"", ""kind"": ""walkable"", ""desc"": ""Sealed bay."" }
+                                    ],
+                                    ""exits"": [{ ""from"": ""room.airlock"", ""to"": ""room.bridge"", ""name"": ""bridge"" }]
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                var urgSbExp = urgSec["shipBefore"];
+                var urgSB = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(urgShipDoc, "inner_corridor");
+                Assert.AreEqual(urgSbExp.Bool("isShip", false), urgSB.IsShip);
+                Assert.AreEqual(urgSbExp.Bool("hasInterior", false), urgSB.HasInterior);
+                Assert.AreEqual(urgSbExp.Bool("hasLogistics", false), urgSB.HasLogistics);
+                Assert.AreEqual(urgSbExp.Int("loadoutScore", -1), urgSB.LoadoutScore);
+                Assert.AreEqual(urgSbExp.Int("survivabilityScore", -1), urgSB.SurvivabilityScore);
+                Assert.AreEqual(urgSbExp.Int("interiorScore", -1), urgSB.InteriorScore);
+                Assert.AreEqual(urgSbExp.Int("flightScore", -1), urgSB.FlightScore);
+                Assert.AreEqual(urgSbExp.Int("errorCount", -1), urgSB.ErrorCount);
+                Assert.AreEqual(urgSbExp.Int("warningCount", -1), urgSB.WarningCount);
+                Assert.AreEqual(urgSbExp.Int("autoFixableCount", -1), urgSB.AutoFixableCount);
+                Assert.AreEqual(urgSbExp.Int("readinessScore", -1), urgSB.ReadinessScore);
+                Assert.AreEqual(urgSbExp.Str("grade", ""), urgSB.Grade);
+                Assert.AreEqual(urgSbExp.Bool("readyForRelease", true), urgSB.ReadyForRelease);
+
+                var urgSaExp = urgSec["shipAfter"];
+                var urgSH = TacSimUnitReleaseGateModel.HealUnitFull(urgShipDoc, "inner_corridor");
+                Assert.AreEqual(urgSaExp.Bool("healed", false), urgSH.Healed);
+                Assert.AreEqual(urgSaExp.Int("loadoutFixes", -1), urgSH.LoadoutFixes);
+                Assert.AreEqual(urgSaExp.Int("survivabilityFixes", -1), urgSH.SurvivabilityFixes);
+                Assert.AreEqual(urgSaExp.Int("flightFixes", -1), urgSH.FlightFixes);
+                Assert.AreEqual(urgSaExp.Int("interiorFixes", -1), urgSH.InteriorFixes);
+                Assert.AreEqual(urgSaExp.Int("totalActions", -1), urgSH.TotalActions);
+                Assert.AreEqual(urgSaExp.Int("loadoutScoreAfter", -1), urgSH.ReportAfter.LoadoutScore);
+                Assert.AreEqual(urgSaExp.Int("survivabilityScoreAfter", -1), urgSH.ReportAfter.SurvivabilityScore);
+                Assert.AreEqual(urgSaExp.Int("interiorScoreAfter", -1), urgSH.ReportAfter.InteriorScore);
+                Assert.AreEqual(urgSaExp.Int("flightScoreAfter", -1), urgSH.ReportAfter.FlightScore);
+                Assert.AreEqual(urgSaExp.Int("errorCountAfter", -1), urgSH.ReportAfter.ErrorCount);
+                Assert.AreEqual(urgSaExp.Int("warningCountAfter", -1), urgSH.ReportAfter.WarningCount);
+                Assert.AreEqual(urgSaExp.Int("autoFixableCountAfter", -1), urgSH.ReportAfter.AutoFixableCount);
+                Assert.AreEqual(urgSaExp.Int("readinessScoreAfter", -1), urgSH.ReportAfter.ReadinessScore);
+                Assert.AreEqual(urgSaExp.Str("gradeAfter", ""), urgSH.ReportAfter.Grade);
+                Assert.AreEqual(urgSaExp.Bool("readyForReleaseAfter", false), urgSH.ReportAfter.ReadyForRelease);
+                Assert.AreEqual(urgSaExp.Bool("secondRunHealed", true), TacSimUnitReleaseGateModel.HealUnitFull(urgSH.Doc, "inner_corridor").Healed);
+
+                var urgTankDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.broken_tank"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.unit.broken_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Broken Line Tank"", ""class"": ""armour"",
+                                ""sections"": [{
+                                    ""id"": ""hull"", ""internals"": 200,
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 400 },
+                                        { ""id"": ""left"", ""armor"": 250 },
+                                        { ""id"": ""right"", ""armor"": 250 },
+                                        { ""id"": ""rear"", ""armor"": 150 },
+                                        { ""id"": ""top"", ""armor"": 100 }
+                                    ],
+                                    ""consequences"": []
+                                }],
+                                ""components"": [
+                                    { ""id"": ""gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                    { ""id"": ""gun"", ""section"": ""missing_turret"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } }
+                                ],
+                                ""silhouettes"": [
+                                    { ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240, ""weights"": [{ ""section"": ""hull"", ""facet"": ""front"", ""weight"": 50 }] }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                var urgTbExp = urgSec["tankBefore"];
+                var urgTB = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(urgTankDoc);
+                Assert.AreEqual(urgTbExp.Bool("isShip", true), urgTB.IsShip);
+                Assert.AreEqual(urgTbExp.Bool("hasInterior", true), urgTB.HasInterior);
+                Assert.AreEqual(urgTbExp.Bool("hasLogistics", true), urgTB.HasLogistics);
+                Assert.AreEqual(urgTbExp.Int("loadoutScore", -1), urgTB.LoadoutScore);
+                Assert.AreEqual(urgTbExp.Int("survivabilityScore", -1), urgTB.SurvivabilityScore);
+                Assert.AreEqual(urgTbExp.Int("errorCount", -1), urgTB.ErrorCount);
+                Assert.AreEqual(urgTbExp.Int("warningCount", -1), urgTB.WarningCount);
+                Assert.AreEqual(urgTbExp.Int("autoFixableCount", -1), urgTB.AutoFixableCount);
+                Assert.AreEqual(urgTbExp.Int("readinessScore", -1), urgTB.ReadinessScore);
+                Assert.AreEqual(urgTbExp.Str("grade", ""), urgTB.Grade);
+                Assert.AreEqual(urgTbExp.Bool("readyForRelease", true), urgTB.ReadyForRelease);
+
+                var urgTaExp = urgSec["tankAfter"];
+                var urgTH = TacSimUnitReleaseGateModel.HealUnitFull(urgTankDoc);
+                Assert.AreEqual(urgTaExp.Bool("healed", false), urgTH.Healed);
+                Assert.AreEqual(urgTaExp.Int("loadoutFixes", -1), urgTH.LoadoutFixes);
+                Assert.AreEqual(urgTaExp.Int("survivabilityFixes", -1), urgTH.SurvivabilityFixes);
+                Assert.AreEqual(urgTaExp.Int("flightFixes", -1), urgTH.FlightFixes);
+                Assert.AreEqual(urgTaExp.Int("interiorFixes", -1), urgTH.InteriorFixes);
+                Assert.AreEqual(urgTaExp.Int("totalActions", -1), urgTH.TotalActions);
+                Assert.AreEqual(urgTaExp.Int("readinessScoreAfter", -1), urgTH.ReportAfter.ReadinessScore);
+                Assert.AreEqual(urgTaExp.Str("gradeAfter", ""), urgTH.ReportAfter.Grade);
+                Assert.AreEqual(urgTaExp.Bool("readyForReleaseAfter", false), urgTH.ReportAfter.ReadyForRelease);
+                Assert.AreEqual(urgTaExp.Bool("secondRunHealed", true), TacSimUnitReleaseGateModel.HealUnitFull(urgTH.Doc).Healed);
+            }
         }
     }
 }
