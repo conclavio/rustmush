@@ -26929,6 +26929,53 @@ namespace TacSim.UI
             plan.Rules.Add(new RigLoanCapRuleRow { Id = "static_lessor_policy_no_auto_repair", Label = "Delegable Root Lessor Grants & Zero Auto-Repair on Revocation", ValueText = "Delegable lessor root grants · revoked grants stay revoked", Detail = "Occator's signatory NPC holds delegable root grants over its exact root scope for the 4 capabilities; if staff or policy revoke a grant, recorded references are never silently self-repaired." });
             return plan;
         }
+
+        // ── Wave SE (PR 114): Conservation-of-Matter Census + Organization Haul Storefront Ask Squaring ──
+
+        public static MatterCensusConservationPlan BuildMatterCensusConservationAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MatterCensusConservationPlan
+            {
+                ChainBulkGoodsCount = 9,
+                ExtraCountedBulkCount = 2,
+                SourceTermsCount = 5,
+                HoldingAndSinkTermsCount = 14,
+                ScanPageSize = 256,
+                MaxScanPages = 4096,
+                ZeroDriftWindowInvariant = true,
+                Status = "matter_census_ready",
+                StatusLabel = "19 Conservation Terms (5 Sources / 14 Sinks) · 9 Chain + 2 Ice Bulk · Zero-Drift Mass",
+                AdvisoryNote = "The world matter census enforces exact kilogram conservation across 5 sources (stock, opened, scrapped, rerolled, opening) and 14 holdings/sinks (in_ground, pools, lots, bales, worked, milled, built, fitted, repaired, burned, loaded, seized, consumed, cored) covering 9 chain bulk goods, ice_ore/volatiles, parts, consumables, and munitions (256-row pages, max 4,096).",
+                CheckMarketCommand = "+market",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard"
+            };
+            plan.Rules.Add(new MatterCensusRuleRow { Id = "nineteen_term_conservation", Label = "19-Term Kilogram Conservation Balance (5 Sources vs 14 Holdings/Sinks)", ValueText = "5 sources (stock/opened/scrapped/rerolled/opening) vs 14 holdings & sinks", Detail = "World kilogram conservation checks stock + opened + scrapped + rerolled + opening minus in_ground, pools, lots, bales, worked, milled, built, fitted, repaired, burned, loaded, seized, consumed, and cored across every window." });
+            plan.Rules.Add(new MatterCensusRuleRow { Id = "counted_chain_and_consumables", Label = "9 Chain Bulk Goods, 2 Ice/Volatile Goods & All Parts/Consumables/Ammo", ValueText = "9 chain bulk + ice_ore & volatiles + parts + consumables + munitions", Detail = "Matter audits track all 9 chain bulk goods (ores, refined metals/alloys/parts/boards/feedstock, relay_blank), ice_ore and volatiles, every part good, and all consumables and munitions by definition flags." });
+            plan.Rules.Add(new MatterCensusRuleRow { Id = "bounded_scan_and_build_identity", Label = "Bounded Family Scans (256 x 4,096 Pages) & Hull Build Mass Identity", ValueText = "256-row pages (max 4,096) · partial=1 on truncation · inputs = hull + waste", Detail = "Scans page at 256 rows up to 4,096 pages (flagging partial=1 if truncated or unreadable), and every yard commission logs inputs = hull dry mass + declared waste with zero phantom mass." });
+            return plan;
+        }
+
+        public static StorefrontHaulSquaringPlan BuildStorefrontHaulSquaringAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StorefrontHaulSquaringPlan
+            {
+                MinStandingListingUnits = 1,
+                SquaredInSameOutboxAsListing = true,
+                WaitsForUnsettledDrawQuotes = true,
+                AdjustsBothLoadAndDeliveryLegs = true,
+                Status = "haul_square_ready",
+                StatusLabel = "Auto-Squares Load & Delivery Legs · >=1 Unit Ask Floor · Atomic Outbox · Quote-Safe",
+                AdvisoryNote = "When organization vault-to-vault hauls load out of or deliver into a house storefront pool, the stock clerk squares the standing ask in the exact same outbox (shrinking on loads while leaving >=1 unit standing, restocking on deliveries/returns). Squaring uses zero RAM state and defers cleanly while Draw quotes remain unsettled.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new StorefrontHaulRuleRow { Id = "load_and_delivery_ask_squaring", Label = "Automatic Ask Lowering on Haul Loads & Raising on Deliveries/Returns", ValueText = "Loads shrink ask (keeping >=1 unit) · deliveries/returns restock ask", Detail = "When an organization haul loads out of or delivers into a house's storefront vault, the stock clerk automatically shrinks or restocks the standing drawn ask by the net deficit/surplus while leaving at least 1 unit standing on lowered asks." });
+            plan.Rules.Add(new StorefrontHaulRuleRow { Id = "atomic_outbox_durable_squaring", Label = "Durable Outbox Squaring Without RAM Drift Across Restarts", ValueText = "Marked in same outbox as ask update · zero RAM state · squares once", Detail = "Unsquared haul legs are derived purely from durable state every tick and marked squared in the exact same outbox bundle as the listing mutation, ensuring restarts square each leg once and never twice." });
+            plan.Rules.Add(new StorefrontHaulRuleRow { Id = "unsettled_draw_quote_wait", Label = "Waits for Unsettled Draw Quotes & Lapsed Sweep Deletion", ValueText = "Defers while Draw quote unsettled · as_listed formula prevents false alarms", Detail = "While a buyer's Draw quote on the pool is unsettled or a lapsed listing awaits sweep deletion, squaring defers safely while drift checks use net + out - back so normal transit never raises false alerts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33739,5 +33786,54 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class MatterCensusRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MatterCensusConservationPlan
+    {
+        public int ChainBulkGoodsCount = 9;
+        public int ExtraCountedBulkCount = 2;
+        public int SourceTermsCount = 5;
+        public int HoldingAndSinkTermsCount = 14;
+        public int ScanPageSize = 256;
+        public int MaxScanPages = 4096;
+        public bool ZeroDriftWindowInvariant = true;
+        public List<MatterCensusRuleRow> Rules { get; } = new List<MatterCensusRuleRow>();
+        public string Status = "matter_census_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+    }
+
+    public sealed class StorefrontHaulRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StorefrontHaulSquaringPlan
+    {
+        public int MinStandingListingUnits = 1;
+        public bool SquaredInSameOutboxAsListing = true;
+        public bool WaitsForUnsettledDrawQuotes = true;
+        public bool AdjustsBothLoadAndDeliveryLegs = true;
+        public List<StorefrontHaulRuleRow> Rules { get; } = new List<StorefrontHaulRuleRow>();
+        public string Status = "haul_square_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckShipCommand = "+ship";
     }
 }

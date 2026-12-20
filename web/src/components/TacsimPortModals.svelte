@@ -345,12 +345,14 @@
     buildDetachmentPreflightRulesAdvisor,
     buildHaulerHouseDispatchRulesAdvisor,
     buildKirkwoodPicketTriadRulesAdvisor,
+    buildMatterCensusConservationAdvisor,
     buildNpcConsumptionAndExportFaucetAdvisor,
     buildOrderWatchAttributionRulesAdvisor,
     buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
     buildSortieSeatingAndConsoleRulesAdvisor,
     buildSpaceMagazineRearmAdvisor,
+    buildStorefrontHaulSquaringAdvisor,
     buildSurfaceDrivePlannerRulesAdvisor,
     buildSurfaceFillPlanBoundsAdvisor,
     buildSurfaceMiningCyclesAdvisor,
@@ -3208,6 +3210,12 @@
   );
   const liveRigLoanCapabilities = $derived(
     buildRigLoanCapabilitiesAdvisor(app.tacsim.trade),
+  );
+  const liveMatterCensusConservation = $derived(
+    buildMatterCensusConservationAdvisor(app.tacsim.trade),
+  );
+  const liveStorefrontHaulSquaring = $derived(
+    buildStorefrontHaulSquaringAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16191,6 +16199,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRigLoanCapabilities.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Conservation-of-Matter Census &amp; Kilogram Ledger</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatterCensusConservation.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatterCensusConservation.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatterCensusConservation.checkYardCommand)}>
+                      Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="conservation-of-matter census and kilogram ledger">
+                  <div class="order-card-head">
+                    <strong>19-Term Kilogram Balance</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatterCensusConservation.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatterCensusConservation.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Organization Haul Storefront Ask Squaring &amp; Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStorefrontHaulSquaring.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStorefrontHaulSquaring.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStorefrontHaulSquaring.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="organization haul storefront ask squaring and floor">
+                  <div class="order-card-head">
+                    <strong>Storefront Haul Ask Sync</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStorefrontHaulSquaring.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStorefrontHaulSquaring.advisoryNote}</p>
                 </div>
               </section>
             {/if}
