@@ -2454,5 +2454,50 @@
       "survivabilityGrade": "A",
       "secondRunHealed": false
     }
+  },
+  "questPackCampaignReadinessAndHealer": {
+    "packId": "tacsim.quests.golden_ops",
+    "beforeHeal": {
+      "questCount": 4,
+      "rootQuestCount": 1,
+      "chainedQuestCount": 3,
+      "choiceQuestCount": 0,
+      "totalCheckpoints": 4,
+      "avgCheckpointsPerQuest": 1.0,
+      "distinctObjectiveKinds": [
+        "contact",
+        "observation",
+        "ship_refit",
+        "trade"
+      ],
+      "cycleQuestIds": [
+        "quest.alpha",
+        "quest.beta"
+      ],
+      "missingPrereqCount": 1,
+      "unqualifiedPrereqCount": 1,
+      "brokenRefCount": 4,
+      "byteOverflowCount": 1,
+      "errorCount": 12,
+      "campaignReadinessScore": 10,
+      "campaignReadinessGrade": "F"
+    },
+    "afterHeal": {
+      "questsTouched": 3,
+      "structuralFixes": 4,
+      "refsRepaired": 3,
+      "proseClamped": 1,
+      "prereqsRepaired": 2,
+      "cyclesBroken": 1,
+      "giversRebalanced": 0,
+      "totalFixes": 11,
+      "rootQuestCount": 3,
+      "chainedQuestCount": 1,
+      "errorCount": 0,
+      "warningCount": 0,
+      "campaignReadinessScore": 100,
+      "campaignReadinessGrade": "A",
+      "secondRunHealed": false
+    }
   }
 }

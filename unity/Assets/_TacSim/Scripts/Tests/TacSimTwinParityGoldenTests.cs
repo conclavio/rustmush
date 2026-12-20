@@ -4183,6 +4183,145 @@ namespace TacSim.Tests
                 TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(uvHealedDoc, out var uvHeal2);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), uvHeal2.Healed);
             }
+
+            // Quest Pack Campaign Readiness Auditor & 1-Click Prerequisite Cycle/Ref Healer (engine #72)
+            {
+                var qpSec = fx["questPackCampaignReadinessAndHealer"];
+                string qpPackId = qpSec.Str("packId", "tacsim.quests.golden_ops");
+                var qpCat = ContentStudioCatalog.Empty();
+                var qpSt = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+                var qpRm = new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry Desk" };
+                qpRm.Details.Add("registry board");
+                qpSt.Rooms.Add(qpRm);
+                qpCat.Stations.Add(qpSt);
+                var qpN1 = new StudioNpcCatalogEntry { EntryId = "npc.oduya", Name = "Oduya" };
+                qpN1.Interfaces.Add("quest");
+                var qpN2 = new StudioNpcCatalogEntry { EntryId = "npc.sien", Name = "Sien" };
+                qpN2.Interfaces.Add("quest");
+                qpCat.Npcs.Add(qpN1);
+                qpCat.Npcs.Add(qpN2);
+                qpCat.Goods.Add(new StudioGoodEntry { Id = "metals", Label = "Metals", ReferenceMajor = 200 });
+                qpCat.Goods.Add(new StudioGoodEntry { Id = "propellant", Label = "Propellant", ReferenceMajor = 45 });
+                qpCat.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray_p", Label = "Dray-P", IsShip = true });
+
+                string longComp = new string('x', 530);
+                var dirtyQuestDoc = JsonNode.Parse($@"{{
+                    ""manifest"": {{ ""id"": ""{qpPackId}"", ""version"": 1, ""kind"": ""campaign_seed"" }},
+                    ""entries"": {{
+                        ""quest.alpha"": {{
+                            ""kind"": ""quest"",
+                            ""def"": {{
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": {{ ""completed"": {{ ""quest"": ""{qpPackId}/quest.beta"" }} }},
+                                ""title"": ""Alpha"", ""destination"": ""ceres"",
+                                ""introduction"": ""Inspect the board."", ""completion"": ""{longComp}"",
+                                ""checkpoints"": [{{
+                                    ""id"": ""step_1"", ""title"": ""Observe"",
+                                    ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.deleted"",
+                                    ""detail"": """", ""instructions"": ""Look closely."",
+                                    ""objective"": {{ ""kind"": ""observation"" }}
+                                }}]
+                            }}
+                        }},
+                        ""quest.beta"": {{
+                            ""kind"": ""quest"",
+                            ""def"": {{
+                                ""npc"": ""npc.ghost"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": {{ ""completed"": {{ ""quest"": ""quest.alpha"" }} }},
+                                ""title"": ""Beta"", ""destination"": ""ceres"",
+                                ""introduction"": ""Deliver metals."", ""completion"": ""Done."",
+                                ""checkpoints"": [{{
+                                    ""id"": ""step_1"", ""title"": ""Deliver"",
+                                    ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"",
+                                    ""instructions"": ""Haul freight."",
+                                    ""objective"": {{ ""kind"": ""trade"", ""origin"": ""ceres"", ""destination"": ""ceres"", ""commodity"": ""unobtanium"", ""quantity"": 0 }}
+                                }}]
+                            }}
+                        }},
+                        ""quest.gamma"": {{
+                            ""kind"": ""quest"",
+                            ""def"": {{
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": {{ ""completed"": {{ ""quest"": ""{qpPackId}/quest.missing"" }} }},
+                                ""title"": ""Gamma"", ""destination"": ""ceres"",
+                                ""introduction"": ""Refit hull."", ""completion"": ""Refit done."",
+                                ""checkpoints"": [{{
+                                    ""id"": ""step_1"", ""title"": ""Refit"",
+                                    ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"",
+                                    ""instructions"": ""Upgrade ship."",
+                                    ""objective"": {{ ""kind"": ""ship_refit"", ""unit"": ""tacsim.unit.missing_hull"" }}
+                                }}]
+                            }}
+                        }},
+                        ""quest.delta"": {{
+                            ""kind"": ""quest"",
+                            ""def"": {{
+                                ""npc"": ""npc.sien"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": ""open"",
+                                ""title"": ""Delta"", ""destination"": ""ceres"",
+                                ""introduction"": ""Talk to Oduya."", ""completion"": ""Reported."",
+                                ""checkpoints"": [{{
+                                    ""id"": ""step_1"", ""title"": ""Meet"",
+                                    ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"",
+                                    ""instructions"": ""Speak with Oduya."",
+                                    ""objective"": {{ ""kind"": ""contact"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""npc"": ""npc.oduya"" }}
+                                }}]
+                            }}
+                        }}
+                    }}
+                }}");
+
+                void AssertStrList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var qpBefore = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(
+                    TacSimContentStudioModel.ExtractQuestModels(dirtyQuestDoc), qpCat, qpPackId);
+                var expB = qpSec["beforeHeal"];
+                Assert.AreEqual(expB.Int("questCount", -1), qpBefore.QuestCount);
+                Assert.AreEqual(expB.Int("rootQuestCount", -1), qpBefore.RootQuestCount);
+                Assert.AreEqual(expB.Int("chainedQuestCount", -1), qpBefore.ChainedQuestCount);
+                Assert.AreEqual(expB.Int("choiceQuestCount", -1), qpBefore.ChoiceQuestCount);
+                Assert.AreEqual(expB.Int("totalCheckpoints", -1), qpBefore.TotalCheckpoints);
+                Assert.AreEqual(expB.Double("avgCheckpointsPerQuest", -1), qpBefore.AvgCheckpointsPerQuest, 0.01);
+                AssertStrList(expB["distinctObjectiveKinds"], qpBefore.DistinctObjectiveKinds);
+                AssertStrList(expB["cycleQuestIds"], qpBefore.CycleQuestIds);
+                Assert.AreEqual(expB.Int("missingPrereqCount", -1), qpBefore.MissingPrereqCount);
+                Assert.AreEqual(expB.Int("unqualifiedPrereqCount", -1), qpBefore.UnqualifiedPrereqCount);
+                Assert.AreEqual(expB.Int("brokenRefCount", -1), qpBefore.BrokenRefCount);
+                Assert.AreEqual(expB.Int("byteOverflowCount", -1), qpBefore.ByteOverflowCount);
+                Assert.AreEqual(expB.Int("errorCount", -1), qpBefore.Audit.ErrorCount);
+                Assert.AreEqual(expB.Int("campaignReadinessScore", -1), qpBefore.CampaignReadinessScore);
+                Assert.AreEqual(expB.Str("campaignReadinessGrade", ""), qpBefore.CampaignReadinessGrade);
+
+                var qpHealedDoc = TacSimQuestIntegrityModel.HealPackIntegrity(dirtyQuestDoc, qpCat, qpPackId, out var qpHeal);
+                var expA = qpSec["afterHeal"];
+                Assert.IsTrue(qpHeal.Healed);
+                Assert.AreEqual(expA.Int("questsTouched", -1), qpHeal.QuestsTouched);
+                Assert.AreEqual(expA.Int("structuralFixes", -1), qpHeal.StructuralFixes);
+                Assert.AreEqual(expA.Int("refsRepaired", -1), qpHeal.RefsRepaired);
+                Assert.AreEqual(expA.Int("proseClamped", -1), qpHeal.ProseClamped);
+                Assert.AreEqual(expA.Int("prereqsRepaired", -1), qpHeal.PrereqsRepaired);
+                Assert.AreEqual(expA.Int("cyclesBroken", -1), qpHeal.CyclesBroken);
+                Assert.AreEqual(expA.Int("giversRebalanced", -1), qpHeal.GiversRebalanced);
+                Assert.AreEqual(expA.Int("totalFixes", -1), qpHeal.TotalFixes);
+
+                var qpAfter = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(
+                    TacSimContentStudioModel.ExtractQuestModels(qpHealedDoc), qpCat, qpPackId);
+                Assert.AreEqual(expA.Int("rootQuestCount", -1), qpAfter.RootQuestCount);
+                Assert.AreEqual(expA.Int("chainedQuestCount", -1), qpAfter.ChainedQuestCount);
+                Assert.AreEqual(expA.Int("errorCount", -1), qpAfter.Audit.ErrorCount);
+                Assert.AreEqual(expA.Int("warningCount", -1), qpAfter.Audit.WarningCount);
+                Assert.AreEqual(expA.Int("campaignReadinessScore", -1), qpAfter.CampaignReadinessScore);
+                Assert.AreEqual(expA.Str("campaignReadinessGrade", ""), qpAfter.CampaignReadinessGrade);
+
+                TacSimQuestIntegrityModel.HealPackIntegrity(qpHealedDoc, qpCat, qpPackId, out var qpHeal2);
+                Assert.AreEqual(expA.Bool("secondRunHealed", true), qpHeal2.Healed);
+            }
         }
     }
 }

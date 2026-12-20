@@ -116,7 +116,7 @@ function parseObjective(raw: unknown): QuestObjectiveModel {
       typeof obj.commodity === "string" ? obj.commodity : "industrial_parts",
     quantity:
       typeof obj.quantity === "number" && Number.isFinite(obj.quantity)
-        ? Math.max(1, Math.round(obj.quantity))
+        ? Math.round(obj.quantity)
         : 1,
     npcPack:
       typeof obj.npc_pack === "string"
