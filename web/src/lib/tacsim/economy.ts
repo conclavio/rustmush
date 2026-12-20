@@ -39188,3 +39188,139 @@ export function buildRuntimeCardCatalogRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave SW (PR 132): Ground Doctrine Role Constants & Exposure Weights + Bound Profile Rules & Think Lease ──
+
+export interface DoctrineRoleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DoctrineRoleRulesPlan {
+  machineStatesCount: number;
+  corneredWithdrawStandTicks: number;
+  screenHalfArcDeg: number;
+  supportLeashCells: number;
+  supportStationCells: number;
+  exposureFrontPermille: number;
+  exposureFlankPermille: number;
+  exposureRearPermille: number;
+  nonStandardMindReportsUnknownState: boolean;
+  rules: DoctrineRoleRuleRow[];
+  status: "doctrine_role_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+}
+
+export function buildDoctrineRoleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DoctrineRoleRulesPlan {
+  const rules: DoctrineRoleRuleRow[] = [
+    {
+      id: "seven_states_and_three_tick_cornered_stand",
+      label: "7 Doctrine States (Unknown = Non-Standard Mind) & 3-Tick Cornered Stand",
+      valueText: "7 states (startup..disabled + unknown) · cornered withdraw fights 3 decide ticks",
+      detail: "Standard Doctrine tracks 6 states (startup, patrol, approach, engage, withdraw, disabled) plus code-6 unknown for custom minds whose seal keeps no doctrine state. A cornered withdrawing unit stands and fights for 3 decide cycles before re-checking line of sight so flickering treeline traces never spin tanks around.",
+    },
+    {
+      id: "screen_sector_and_support_leash_station",
+      label: "120° Frontal Screen Arc & 15-Cell Support Leash / 5-Cell Station",
+      valueText: "Screen ±60° (120° arc, parked in patrol) · Support 15-cell leash (150 m), 5-cell station (50 m)",
+      detail: "Objective Screen parks facing its bearing in patrol state and engages classified hostiles strictly inside a ±60° (120°) frontal sector so screens retain real flanks. Support units hold station 5 cells (50 m) off their charge and break off chases past a 15-cell (150 m) leash to fight alongside their charge.",
+    },
+    {
+      id: "facet_exposure_utility_weights",
+      label: "Target Facet Exposure Weights — Rear & Flank Draw Priority Closing",
+      valueText: "Front 1,000‰ · Flank 600‰ · Rear 200‰ (lower weight = higher target priority)",
+      detail: "Utility scoring weights candidate target facets at 1,000‰ front, 600‰ flank, and 200‰ rear (lower is better), so doctrine favors closing on exposed flanks and rears over charging frontal armor.",
+    },
+  ];
+  return {
+    machineStatesCount: 7,
+    corneredWithdrawStandTicks: 3,
+    screenHalfArcDeg: 60,
+    supportLeashCells: 15,
+    supportStationCells: 5,
+    exposureFrontPermille: 1000,
+    exposureFlankPermille: 600,
+    exposureRearPermille: 200,
+    nonStandardMindReportsUnknownState: true,
+    rules,
+    status: "doctrine_role_rules_ready",
+    statusLabel: "7 States (+Unknown) · 3-Tick Stand · ±60° Screen · 15/5-Cell Support · 1000/600/200 Facets",
+    advisoryNote:
+      "Ground combat doctrine runs 6 standard states plus unknown for non-Standard minds, stands and fights 3 decide cycles when cornered during withdrawal, screens a ±60° (120°) arc from patrol, holds support within a 15-cell leash / 5-cell station, and weights front/flank/rear target exposure 1000/600/200‰ (lower wins).",
+    checkMindsCommand: "+minds",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+  };
+}
+
+export interface BoundProfileRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BoundProfileRulesPlan {
+  maxBoundRuleRows: number;
+  maxAndPredicatesPerRule: number;
+  boundRulesDigestMaxBytes: number;
+  allWeaponFireStationOnly: boolean;
+  absentStationInertNeverFailsAdmission: boolean;
+  thinkPredicatesNeverStrippedNeedLiveLease: boolean;
+  rules: BoundProfileRuleRow[];
+  status: "bound_profile_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildBoundProfileRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BoundProfileRulesPlan {
+  const rules: BoundProfileRuleRow[] = [
+    {
+      id: "six_rows_four_predicates_atomic_all",
+      label: "Max 6 Bound Rows, 4 Combined Predicates & Atomic ALL Weapon Expansion",
+      valueText: "Max 6 rows · max 4 native+think AND predicates · ALL expands fire-station only",
+      detail: "Binding resolves symbolic weapon names in carried-weapon order into at most 6 concrete rows with at most 4 combined native and think AND predicates; fire-station ALL expansion refuses the whole selection atomically before any ConditionTable write if slots or Compact odds floors fail.",
+    },
+    {
+      id: "absent_station_inert_not_admission_error",
+      label: "Absent Stations Stay Readable & Inert — Never an Admission Failure",
+      valueText: "Missing channel marks row inert · excluded from live ConditionTable · stable indices",
+      detail: "When a hull lacks a rule's station channel (such as an unarmed hull with a fire rule), binding keeps the row at its stable index marked inert so profiles stay readable without failing admission or entering the live evaluator.",
+    },
+    {
+      id: "sealed_think_gates_and_digest_verify",
+      label: "Complete Sealed Think Gates, RuleLease Verification & 64 KiB Digest",
+      valueText: "tacsim.bound-rules.v1 (64 KiB cap) · think terms never stripped · live lease required",
+      detail: "Every think predicate stays sealed in the tacsim.bound-rules.v1 digest (65,536-byte limit) and requires a live validated RuleLease sample before firing or holding; tampered, reordered, or omitted rows fail verification.",
+    },
+  ];
+  return {
+    maxBoundRuleRows: 6,
+    maxAndPredicatesPerRule: 4,
+    boundRulesDigestMaxBytes: 65536,
+    allWeaponFireStationOnly: true,
+    absentStationInertNeverFailsAdmission: true,
+    thinkPredicatesNeverStrippedNeedLiveLease: true,
+    rules,
+    status: "bound_profile_rules_ready",
+    statusLabel: "Max 6 Rows · 4 AND Predicates · Atomic ALL Expansion · Inert Absent Stations · Live Lease",
+    advisoryNote:
+      "Profile rule binding expands fire-station ALL across carried weapons atomically (max 6 rows, 4 combined native+think AND predicates, Compact odds floor enforced) under a 64 KiB tacsim.bound-rules.v1 digest. Absent stations stay readable and inert rather than failing admission, and think predicates stay attached and gated by live RuleLease samples.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+  };
+}

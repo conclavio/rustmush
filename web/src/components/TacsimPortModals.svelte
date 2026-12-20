@@ -360,6 +360,8 @@
     buildSiteRecordBoundsRulesAdvisor,
     buildWorksHouseSupplyRulesAdvisor,
     buildRuntimeCardCatalogRulesAdvisor,
+    buildDoctrineRoleRulesAdvisor,
+    buildBoundProfileRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3352,6 +3354,12 @@
   );
   const liveRuntimeCardCatalogRules = $derived(
     buildRuntimeCardCatalogRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDoctrineRoleRules = $derived(
+    buildDoctrineRoleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBoundProfileRules = $derived(
+    buildBoundProfileRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17199,6 +17207,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRuntimeCardCatalogRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Doctrine 7-State Machine, Screen Arc &amp; Support Leash Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDoctrineRoleRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDoctrineRoleRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDoctrineRoleRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground doctrine state machine screen arc and support leash rules">
+                  <div class="order-card-head">
+                    <strong>Doctrine States, Screen &amp; Support</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDoctrineRoleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDoctrineRoleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bound Profile Rules, 4-Predicate Cap &amp; Think-Predicate Lease</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBoundProfileRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBoundProfileRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBoundProfileRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bound profile rules predicate cap and think lease rules">
+                  <div class="order-card-head">
+                    <strong>Bound Profile Rules &amp; Think Lease</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBoundProfileRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBoundProfileRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

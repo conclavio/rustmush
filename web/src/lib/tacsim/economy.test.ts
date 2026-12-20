@@ -285,6 +285,8 @@ import {
   buildSiteRecordBoundsRulesAdvisor,
   buildWorksHouseSupplyRulesAdvisor,
   buildRuntimeCardCatalogRulesAdvisor,
+  buildDoctrineRoleRulesAdvisor,
+  buildBoundProfileRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8310,5 +8312,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cat.checkMindsCommand).toBe("+minds");
     expect(cat.checkCoreCommand).toBe("+core");
     expect(cat.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave SW: computes ground doctrine role constants and bound profile rule lease constraints", () => {
+    // 1. Ground Doctrine 7-State Machine, Cornered Stand, Screen Arc & Support Leash
+    const doc = buildDoctrineRoleRulesAdvisor({});
+    expect(doc.status).toBe("doctrine_role_rules_ready");
+    expect(doc.machineStatesCount).toBe(7);
+    expect(doc.corneredWithdrawStandTicks).toBe(3);
+    expect(doc.screenHalfArcDeg).toBe(60);
+    expect(doc.supportLeashCells).toBe(15);
+    expect(doc.supportStationCells).toBe(5);
+    expect(doc.exposureFrontPermille).toBe(1000);
+    expect(doc.exposureFlankPermille).toBe(600);
+    expect(doc.exposureRearPermille).toBe(200);
+    expect(doc.nonStandardMindReportsUnknownState).toBe(true);
+    expect(doc.rules).toHaveLength(3);
+    expect(doc.checkMindsCommand).toBe("+minds");
+    expect(doc.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(doc.checkSortieCrewCommand).toBe("+sortie/crew");
+
+    // 2. Bound Profile Rules, 4-Predicate Cap, Atomic ALL Expansion & Think Lease
+    const bound = buildBoundProfileRulesAdvisor({});
+    expect(bound.status).toBe("bound_profile_rules_ready");
+    expect(bound.maxBoundRuleRows).toBe(6);
+    expect(bound.maxAndPredicatesPerRule).toBe(4);
+    expect(bound.boundRulesDigestMaxBytes).toBe(65536);
+    expect(bound.allWeaponFireStationOnly).toBe(true);
+    expect(bound.absentStationInertNeverFailsAdmission).toBe(true);
+    expect(bound.thinkPredicatesNeverStrippedNeedLiveLease).toBe(true);
+    expect(bound.rules).toHaveLength(3);
+    expect(bound.checkMindsCommand).toBe("+minds");
+    expect(bound.checkCoreCommand).toBe("+core");
+    expect(bound.checkBayCommand).toBe("+bay ship");
   });
 });
