@@ -272,6 +272,7 @@
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
     buildCoopBuyoutForecast,
+    buildDebtSolvencyPlan,
     buildIndustryQueueTracker,
     buildLockerEconomicsAdvisor,
     buildMarketMakerSpreadAdvisor,
@@ -280,6 +281,7 @@
     buildOreHaulPipelinePlan,
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
+    buildVoyagePreflightChecklist,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
@@ -579,6 +581,10 @@
   let armedCargoSellKey = $state<string | null>(null);
   // Wave OW: Active Industry Order Queue Aggregator & Market-Maker Spread Advisor
   let armedQueuePriorityConfirm = $state<boolean>(false);
+  // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
+  let preflightDestDraft = $state<string>("stickney");
+  let preflightRoundTripDraft = $state<boolean>(true);
+  let armedPayDebtId = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1480,6 +1486,28 @@
       return;
     }
     armedQueuePriorityConfirm = false;
+    onCmd(cmd);
+  }
+  const liveVoyagePreflight = $derived(
+    buildVoyagePreflightChecklist(
+      app.tacsim.trade,
+      preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
+      parsedBayReport,
+      1 + (parsedActiveRoster.crew?.length ?? 0),
+      preflightRoundTripDraft,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  const liveDebtSolvency = $derived(
+    buildDebtSolvencyPlan(parsedDebtLedger.debts, app.tacsim.trade, liveRoundTripCircuits),
+  );
+  function triggerArmedPayDebt(debtId: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedPayDebtId !== debtId) {
+      armedPayDebtId = debtId;
+      return;
+    }
+    armedPayDebtId = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -10312,6 +10340,118 @@
                     No two-sided local bid/ask spreads currently open at this port.
                   </p>
                 {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Voyage Pre-Flight Fuel, Stores &amp; Hull Readiness</h4>
+                  <div class="act-row">
+                    <select class="mini-input" aria-label="Preflight destination" bind:value={preflightDestDraft}>
+                      <option value="stickney">Stickney Yards</option>
+                      <option value="ceres">Ceres Freeport</option>
+                      <option value="luna">Luna Aitken</option>
+                      <option value="deimos">Deimos Voltaire</option>
+                      <option value="titan">Titan Ligeia</option>
+                      <option value="rheasilvia">Vesta Rheasilvia</option>
+                      <option value="commons">Freeport Commons</option>
+                      <option value="occator">Occator Rim</option>
+                    </select>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => (preflightRoundTripDraft = !preflightRoundTripDraft)}
+                    >
+                      {preflightRoundTripDraft ? "Round-Trip Reserve" : "One-Way Reserve"}
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="voyage preflight supply checklist">
+                  <div class="order-card-head">
+                    <strong>{liveVoyagePreflight.destPortName} ({liveVoyagePreflight.estTransitDays}d, {liveVoyagePreflight.crewCount} crew)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveVoyagePreflight.status === "ready" ? "ok" : "warn"}
+                    >
+                      {liveVoyagePreflight.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Fuel {liveVoyagePreflight.havePropellantTonnes}/{liveVoyagePreflight.requiredPropellantTonnes}t ·
+                      Stores {liveVoyagePreflight.haveProvisionsDays}/{liveVoyagePreflight.requiredProvisionsDays}d
+                      {#if liveVoyagePreflight.totalTopUpCostMinor > 0}
+                        {" "}· Top-up est. <strong>{formatMinorCreditsCompact(liveVoyagePreflight.totalTopUpCostMinor)}</strong>
+                        {#if !liveVoyagePreflight.affordable}
+                          {" "}(short {formatMinorCreditsCompact(liveVoyagePreflight.creditShortfallMinor)})
+                        {/if}
+                      {/if}
+                    </span>
+                    {#if liveVoyagePreflight.propellantQuoteCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.propellantQuoteCommand!)}>
+                        Quote Fuel ×{liveVoyagePreflight.missingPropellantTonnes}t
+                      </button>
+                    {/if}
+                    {#if liveVoyagePreflight.provisionsQuoteCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.provisionsQuoteCommand!)}>
+                        Quote Stores ×{liveVoyagePreflight.missingProvisionsDays}d
+                      </button>
+                    {/if}
+                    {#if liveVoyagePreflight.inspectBayCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.inspectBayCommand!)}>
+                        Inspect Bay
+                      </button>
+                    {/if}
+                    {#if liveVoyagePreflight.rearmBayCommand}
+                      <button type="button" class="ghost sm" onclick={() => onCmd(liveVoyagePreflight.rearmBayCommand!)}>
+                        Rearm
+                      </button>
+                    {/if}
+                    {#if liveVoyagePreflight.plotRouteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveVoyagePreflight.plotRouteCommand!)}>
+                        Plot Departure
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Debt &amp; Credit Solvency Paydown Planner</h4>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(liveDebtSolvency.refreshDebtsCommand)}>
+                    Refresh Debts
+                  </button>
+                </div>
+                <div class="order-card" aria-label="debt solvency paydown planner">
+                  <div class="order-card-head">
+                    <strong>Obligations ({liveDebtSolvency.debtCount} note(s))</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveDebtSolvency.status === "debt_free" || liveDebtSolvency.status === "clearable_now" ? "ok" : "warn"}
+                    >
+                      {liveDebtSolvency.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Total {formatMinorCreditsCompact(liveDebtSolvency.totalObligationsMinor)}
+                      {#if liveDebtSolvency.delinquentCount > 0}
+                        {" "}· <strong>{liveDebtSolvency.delinquentCount} delinquent ({formatMinorCreditsCompact(liveDebtSolvency.delinquentTotalMinor)})</strong>
+                      {/if}
+                      {#if liveDebtSolvency.lockerArrearsMinor > 0}
+                        {" "}· Locker arrears {formatMinorCreditsCompact(liveDebtSolvency.lockerArrearsMinor)}
+                      {/if}
+                      {#if liveDebtSolvency.tripsToDebtFree !== null && liveDebtSolvency.tripsToDebtFree > 0}
+                        {" "}· Est. <strong>{liveDebtSolvency.tripsToDebtFree} circuit(s)</strong> (~{liveDebtSolvency.estIcDaysToDebtFree ?? 0}d)
+                      {:else if liveDebtSolvency.canClearAllNow && liveDebtSolvency.totalObligationsMinor > 0}
+                        {" "}· Post-pay cash {formatMinorCreditsCompact(liveDebtSolvency.postClearanceCashMinor)}
+                      {/if}
+                    </span>
+                    {#if liveDebtSolvency.priorityDebt}
+                      <button
+                        type="button"
+                        class={armedPayDebtId === liveDebtSolvency.priorityDebt.id ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedPayDebt(liveDebtSolvency.priorityDebt!.id, liveDebtSolvency.priorityDebt!.payCommand)}
+                      >
+                        {armedPayDebtId === liveDebtSolvency.priorityDebt.id
+                          ? `Confirm Pay #${liveDebtSolvency.priorityDebt.id}`
+                          : `Pay Priority #${liveDebtSolvency.priorityDebt.id} (${liveDebtSolvency.priorityDebt.amountText})`}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
               </section>
             {/if}
 

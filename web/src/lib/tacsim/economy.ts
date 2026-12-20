@@ -13364,6 +13364,10 @@ export interface TradeAnalyzerSnapshotLike {
     cargoMaxKg?: number;
     cargoL?: number;
     cargoMaxL?: number;
+    propellantKg?: number;
+    propellantMaxKg?: number;
+    provisionsCrewDays?: number;
+    provisionsMaxCrewDays?: number;
     cargoLines?: readonly TradeAnalyzerCargoLike[];
     supplyLines?: readonly TradeAnalyzerCargoLike[];
   } | null;
@@ -16301,4 +16305,299 @@ export function buildMarketMakerSpreadAdvisor(
 
   rows.sort((a, b) => b.netFlipRoiPct - a.netFlipRoiPct || b.estFlipProfitMinor - a.estFlipProfitMinor);
   return rows.slice(0, Math.max(1, maxRows));
+}
+
+// ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
+
+export type VoyagePreflightStatus = "ready" | "needs_supplies" | "needs_repair" | "short_credits";
+
+export interface VoyagePreflightChecklist {
+  originPortId: string;
+  destPortId: string;
+  destPortName: string;
+  roundTripReserve: boolean;
+  crewCount: number;
+  estTransitDays: number;
+  havePropellantTonnes: number;
+  maxPropellantTonnes: number;
+  requiredPropellantTonnes: number;
+  missingPropellantTonnes: number;
+  propellantAskListingId: number | null;
+  propellantTopUpCostMinor: number;
+  propellantQuoteCommand: string | null;
+  haveProvisionsDays: number;
+  maxProvisionsDays: number;
+  requiredProvisionsDays: number;
+  missingProvisionsDays: number;
+  provisionsAskListingId: number | null;
+  provisionsTopUpCostMinor: number;
+  provisionsQuoteCommand: string | null;
+  totalTopUpCostMinor: number;
+  creditsMinor: number;
+  affordable: boolean;
+  creditShortfallMinor: number;
+  hullDamaged: boolean;
+  ordnanceShort: boolean;
+  status: VoyagePreflightStatus;
+  statusLabel: string;
+  plotRouteCommand: string | null;
+  inspectBayCommand: string | null;
+  rearmBayCommand: string | null;
+}
+
+export interface DebtPaydownItem {
+  id: string;
+  creditor: string;
+  amountText: string;
+  amountMinor: number;
+  delinquent: boolean;
+  affordableNow: boolean;
+  payCommand: string;
+}
+
+export type SolvencyStatus = "debt_free" | "clearable_now" | "delinquent_urgent" | "servicing";
+
+export interface DebtSolvencyPlan {
+  debtCount: number;
+  delinquentCount: number;
+  totalDebtMinor: number;
+  delinquentTotalMinor: number;
+  lockerArrearsMinor: number;
+  totalObligationsMinor: number;
+  creditsMinor: number;
+  canClearDelinquentNow: boolean;
+  canClearAllNow: boolean;
+  shortfallToDebtFreeMinor: number;
+  postClearanceCashMinor: number;
+  tripsToDebtFree: number | null;
+  estIcDaysToDebtFree: number | null;
+  status: SolvencyStatus;
+  statusLabel: string;
+  priorityDebt: DebtPaydownItem | null;
+  orderedDebts: DebtPaydownItem[];
+  refreshDebtsCommand: string;
+}
+
+const PREFLIGHT_DEST_LABELS: Readonly<Record<string, string>> = {
+  ceres: "Ceres Freeport",
+  stickney: "Stickney Yards",
+  luna: "Luna Aitken",
+  deimos: "Deimos Voltaire",
+  titan: "Titan Ligeia",
+  rheasilvia: "Vesta Rheasilvia",
+  commons: "Freeport Commons",
+  occator: "Occator Rim",
+  isidis: "Isidis Drop",
+};
+
+export function buildVoyagePreflightChecklist(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  destPortId: string | null | undefined,
+  bay?: ParsedBayReport | null,
+  crewCount = 1,
+  roundTripReserve = true,
+  fallbackHullRef?: string | null,
+): VoyagePreflightChecklist {
+  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
+  const rawDest = normalizeCorridorHubId(destPortId);
+  const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
+  const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
+  const safeCrew = Math.max(1, Math.min(16, Math.trunc(crewCount || 1)));
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  const profile = estimateRoundTripFlightProfile(originHub, destHub);
+  const estTransitDays = roundTripReserve
+    ? profile.roundTripDays
+    : Math.max(1, Math.ceil(profile.roundTripDays / 2));
+  const requiredPropellantTonnes = roundTripReserve
+    ? profile.propTonnes
+    : Math.max(1, Math.ceil(profile.propTonnes / 2));
+  const requiredProvisionsDays = estTransitDays * safeCrew;
+
+  const havePropellantTonnes = Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000));
+  const maxPropellantTonnes = Math.max(1, Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000));
+  const missingPropellantTonnes = Math.max(0, requiredPropellantTonnes - havePropellantTonnes);
+
+  const haveProvisionsDays = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
+  const maxProvisionsDays = Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120));
+  const missingProvisionsDays = Math.max(0, requiredProvisionsDays - haveProvisionsDays);
+
+  const bestAskFor = (goodSlug: string) => {
+    const asks = (trade?.asks ?? [])
+      .filter((a) => normalizeGoodSlug(a.goodId) === goodSlug && a.quantity > 0 && a.unitPriceMinor > 0)
+      .slice()
+      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
+    return asks[0] ?? null;
+  };
+
+  const propAsk = bestAskFor("propellant");
+  const propUnitMinor = propAsk ? propAsk.unitPriceMinor : DEFAULT_PROPELLANT_UNIT_MINOR;
+  const propellantTopUpCostMinor = missingPropellantTonnes * propUnitMinor;
+  const propListingId = propAsk?.listingId && propAsk.listingId > 0 ? propAsk.listingId : null;
+  const propQuoteQty =
+    missingPropellantTonnes > 0 && propAsk
+      ? Math.max(1, Math.min(missingPropellantTonnes, Math.trunc(propAsk.quantity)))
+      : 0;
+  const propellantQuoteCommand =
+    propListingId !== null && propQuoteQty > 0 ? `+market/quote ${propListingId}=${propQuoteQty}` : null;
+
+  const provAsk = bestAskFor("provisions");
+  const provUnitMinor = provAsk ? provAsk.unitPriceMinor : DEFAULT_PROVISIONS_UNIT_MINOR;
+  const provisionsTopUpCostMinor = missingProvisionsDays * provUnitMinor;
+  const provListingId = provAsk?.listingId && provAsk.listingId > 0 ? provAsk.listingId : null;
+  const provQuoteQty =
+    missingProvisionsDays > 0 && provAsk
+      ? Math.max(1, Math.min(missingProvisionsDays, Math.trunc(provAsk.quantity)))
+      : 0;
+  const provisionsQuoteCommand =
+    provListingId !== null && provQuoteQty > 0 ? `+market/quote ${provListingId}=${provQuoteQty}` : null;
+
+  const totalTopUpCostMinor = propellantTopUpCostMinor + provisionsTopUpCostMinor;
+  const creditShortfallMinor = Math.max(0, totalTopUpCostMinor - creditsMinor);
+  const affordable = creditShortfallMinor === 0;
+
+  const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
+  const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
+  const hullRef = bay?.hullRef || fallbackHullRef || null;
+
+  let status: VoyagePreflightStatus = "ready";
+  let statusLabel = "Cleared to Depart";
+  if (totalTopUpCostMinor > 0 && !affordable) {
+    status = "short_credits";
+    statusLabel = "Short Credits";
+  } else if (missingPropellantTonnes > 0 || missingProvisionsDays > 0) {
+    status = "needs_supplies";
+    statusLabel = "Top Up Supplies";
+  } else if (hullDamaged || ordnanceShort) {
+    status = "needs_repair";
+    statusLabel = "Repair Recommended";
+  }
+
+  return {
+    originPortId: originHub,
+    destPortId: destHub,
+    destPortName,
+    roundTripReserve,
+    crewCount: safeCrew,
+    estTransitDays,
+    havePropellantTonnes,
+    maxPropellantTonnes,
+    requiredPropellantTonnes,
+    missingPropellantTonnes,
+    propellantAskListingId: propListingId,
+    propellantTopUpCostMinor,
+    propellantQuoteCommand,
+    haveProvisionsDays,
+    maxProvisionsDays,
+    requiredProvisionsDays,
+    missingProvisionsDays,
+    provisionsAskListingId: provListingId,
+    provisionsTopUpCostMinor,
+    provisionsQuoteCommand,
+    totalTopUpCostMinor,
+    creditsMinor,
+    affordable,
+    creditShortfallMinor,
+    hullDamaged,
+    ordnanceShort,
+    status,
+    statusLabel,
+    plotRouteCommand: CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null,
+    inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
+    rearmBayCommand: ordnanceShort && hullRef ? `+bay/order ${hullRef}=rearm` : null,
+  };
+}
+
+export function buildDebtSolvencyPlan(
+  debts: readonly ParsedDebtCard[] | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  circuits?: readonly RoundTripCircuitRow[],
+): DebtSolvencyPlan {
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const lockerArrearsMinor = trade?.locker?.open ? Math.max(0, Math.trunc(trade.locker.arrearsMinor ?? 0)) : 0;
+
+  const items: DebtPaydownItem[] = [];
+  let totalDebtMinor = 0;
+  let delinquentCount = 0;
+  let delinquentTotalMinor = 0;
+
+  for (const d of debts ?? []) {
+    const amt = parseBayQuoteCreditsMinor(d.amountText);
+    const delinquent = d.state === "delinquent";
+    totalDebtMinor += amt;
+    if (delinquent) {
+      delinquentCount += 1;
+      delinquentTotalMinor += amt;
+    }
+    items.push({
+      id: d.id,
+      creditor: d.creditor,
+      amountText: d.amountText,
+      amountMinor: amt,
+      delinquent,
+      affordableNow: creditsMinor >= amt,
+      payCommand: d.payCommand,
+    });
+  }
+
+  // Delinquent debts first, then smallest balance (snowball) to eliminate line items fastest.
+  items.sort((a, b) => {
+    if (a.delinquent !== b.delinquent) return a.delinquent ? -1 : 1;
+    return a.amountMinor - b.amountMinor;
+  });
+
+  const totalObligationsMinor = totalDebtMinor + lockerArrearsMinor;
+  const canClearDelinquentNow = creditsMinor >= delinquentTotalMinor;
+  const canClearAllNow = creditsMinor >= totalObligationsMinor;
+  const shortfallToDebtFreeMinor = Math.max(0, totalObligationsMinor - creditsMinor);
+  const postClearanceCashMinor = Math.max(0, creditsMinor - totalObligationsMinor);
+
+  const topCircuit = circuits && circuits.length > 0 && circuits[0]!.netTakeHomeMinor > 0 ? circuits[0]! : null;
+  let tripsToDebtFree: number | null = null;
+  let estIcDaysToDebtFree: number | null = null;
+  if (totalObligationsMinor > 0) {
+    if (shortfallToDebtFreeMinor === 0) {
+      tripsToDebtFree = 0;
+      estIcDaysToDebtFree = 0;
+    } else if (topCircuit && topCircuit.netTakeHomeMinor > 0) {
+      tripsToDebtFree = Math.ceil(shortfallToDebtFreeMinor / topCircuit.netTakeHomeMinor);
+      estIcDaysToDebtFree = tripsToDebtFree * topCircuit.roundTripIcDays;
+    }
+  }
+
+  let status: SolvencyStatus = "debt_free";
+  let statusLabel = "Debt Free";
+  if (totalObligationsMinor > 0) {
+    if (delinquentCount > 0 && !canClearDelinquentNow) {
+      status = "delinquent_urgent";
+      statusLabel = "Delinquent Hold Risk";
+    } else if (canClearAllNow) {
+      status = "clearable_now";
+      statusLabel = "Clearable Now";
+    } else {
+      status = "servicing";
+      statusLabel = "Servicing Debt";
+    }
+  }
+
+  return {
+    debtCount: items.length,
+    delinquentCount,
+    totalDebtMinor,
+    delinquentTotalMinor,
+    lockerArrearsMinor,
+    totalObligationsMinor,
+    creditsMinor,
+    canClearDelinquentNow,
+    canClearAllNow,
+    shortfallToDebtFreeMinor,
+    postClearanceCashMinor,
+    tripsToDebtFree,
+    estIcDaysToDebtFree,
+    status,
+    statusLabel,
+    priorityDebt: items[0] ?? null,
+    orderedDebts: items,
+    refreshDebtsCommand: "+debts",
+  };
 }

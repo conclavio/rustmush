@@ -722,6 +722,19 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _mmSpreadHistoryBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public IndustryQueueTrackerPlan LatestIndustryQueueTracker { get; private set; }
         public List<MarketMakerSpreadRow> LatestMarketMakerSpreads { get; private set; } = new List<MarketMakerSpreadRow>();
+        // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
+        private string _preflightDestPortId = "stickney";
+        private bool _preflightRoundTripReserve = true;
+        private Button _preflightQuoteFuelBtn;
+        private Button _preflightQuoteStoresBtn;
+        private Button _preflightInspectBayBtn;
+        private Button _preflightRearmBtn;
+        private Button _preflightPlotBtn;
+        private Button _solvencyRefreshDebtsBtn;
+        private Button _solvencyPayPriorityBtn;
+        private readonly List<ParsedDebtCard> _lastParsedDebts = new List<ParsedDebtCard>();
+        public VoyagePreflightChecklist LatestVoyagePreflight { get; private set; }
+        public DebtSolvencyPlan LatestDebtSolvency { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1891,6 +1904,13 @@ namespace TacSim.UI
             RebuildIndustryOrderCards(_lastIndustryEchoLines);
         }
 
+        public void SetPreflightTargetForTests(string destPortId, bool roundTripReserve = true)
+        {
+            if (!string.IsNullOrWhiteSpace(destPortId)) _preflightDestPortId = destPortId.Trim();
+            _preflightRoundTripReserve = roundTripReserve;
+            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+        }
+
         public bool TriggerProfitAdvisorActionForTests(string action, string key)
         {
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
@@ -1937,6 +1957,13 @@ namespace TacSim.UI
                 "queue_shortfall_quote" => _queueShortfallQuoteBtns.TryGetValue(k, out var qsq) ? qsq : null,
                 "mm_depth" => _mmSpreadDepthBtns.TryGetValue(k, out var mmd) ? mmd : null,
                 "mm_history" => _mmSpreadHistoryBtns.TryGetValue(k, out var mmh) ? mmh : null,
+                "preflight_fuel" => _preflightQuoteFuelBtn,
+                "preflight_stores" => _preflightQuoteStoresBtn,
+                "preflight_bay" => _preflightInspectBayBtn,
+                "preflight_rearm" => _preflightRearmBtn,
+                "preflight_plot" => _preflightPlotBtn,
+                "solvency_refresh" => _solvencyRefreshDebtsBtn,
+                "solvency_pay_priority" => _solvencyPayPriorityBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3315,6 +3342,18 @@ namespace TacSim.UI
             _queueShortfallQuoteBtns.Clear();
             _mmSpreadDepthBtns.Clear();
             _mmSpreadHistoryBtns.Clear();
+            _preflightDestPortId = "stickney";
+            _preflightRoundTripReserve = true;
+            LatestVoyagePreflight = null;
+            LatestDebtSolvency = null;
+            _preflightQuoteFuelBtn = null;
+            _preflightQuoteStoresBtn = null;
+            _preflightInspectBayBtn = null;
+            _preflightRearmBtn = null;
+            _preflightPlotBtn = null;
+            _solvencyRefreshDebtsBtn = null;
+            _solvencyPayPriorityBtn = null;
+            _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
@@ -6964,6 +7003,8 @@ namespace TacSim.UI
             var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ParsedDebtCount = debts.Count;
+            _lastParsedDebts.Clear();
+            for (int di = 0; di < debts.Count; di++) _lastParsedDebts.Add(debts[di]);
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
             PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
@@ -8281,6 +8322,13 @@ namespace TacSim.UI
             _queueShortfallQuoteBtns.Clear();
             _mmSpreadDepthBtns.Clear();
             _mmSpreadHistoryBtns.Clear();
+            _preflightQuoteFuelBtn = null;
+            _preflightQuoteStoresBtn = null;
+            _preflightInspectBayBtn = null;
+            _preflightRearmBtn = null;
+            _preflightPlotBtn = null;
+            _solvencyRefreshDebtsBtn = null;
+            _solvencyPayPriorityBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10263,6 +10311,72 @@ namespace TacSim.UI
                     var hsBtn = CreateButton(mmc.transform, "HISTORY", new Color(0.24f, 0.34f, 0.50f), () => _emitCommand?.Invoke(hsCmd));
                     SetRect(hsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
                     _mmSpreadHistoryBtns[mg] = hsBtn;
+                }
+
+                // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
+                string pfDest = !string.IsNullOrEmpty(_preflightDestPortId)
+                    ? _preflightDestPortId
+                    : (LatestRoundTripCircuits.Count > 0 ? LatestRoundTripCircuits[0].DestPortId : "stickney");
+                LatestVoyagePreflight = TacSimEconomyParsers.BuildVoyagePreflightChecklist(
+                    tradeForIndustry, pfDest, bay, _circuitCrewCount, _preflightRoundTripReserve, refitHull);
+                var pf = LatestVoyagePreflight;
+                string pfTopUpTxt = pf.TotalTopUpCostMinor > 0L
+                    ? $" · Top-up {TacSimEconomyParsers.FormatMinorCreditsCompact(pf.TotalTopUpCostMinor)}" +
+                      (!pf.Affordable ? $" (short {TacSimEconomyParsers.FormatMinorCreditsCompact(pf.CreditShortfallMinor)})" : string.Empty)
+                    : string.Empty;
+                var pfc = CreateCardRow(_industryOrderCardsRoot, "VoyagePreflightCard", pf.Status == "ready" ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
+                var pfl = CreateText(pfc.transform, $"[PREFLIGHT: {pf.StatusLabel}] {pf.DestPortName} ({pf.EstTransitDays}d, {pf.CrewCount}c) · Fuel {pf.HavePropellantTonnes}/{pf.RequiredPropellantTonnes}t · Stores {pf.HaveProvisionsDays}/{pf.RequiredProvisionsDays}d{pfTopUpTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-370f, -2f));
+                if (!string.IsNullOrEmpty(pf.PropellantQuoteCommand))
+                {
+                    string fqCmd = pf.PropellantQuoteCommand;
+                    _preflightQuoteFuelBtn = CreateButton(pfc.transform, $"FUEL x{pf.MissingPropellantTonnes}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(fqCmd));
+                    SetRect(_preflightQuoteFuelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-364f, 4f), new Vector2(-280f, -4f));
+                }
+                if (!string.IsNullOrEmpty(pf.ProvisionsQuoteCommand))
+                {
+                    string sqCmd = pf.ProvisionsQuoteCommand;
+                    _preflightQuoteStoresBtn = CreateButton(pfc.transform, $"STORES x{pf.MissingProvisionsDays}", new Color(0.22f, 0.38f, 0.52f), () => _emitCommand?.Invoke(sqCmd));
+                    SetRect(_preflightQuoteStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-274f, 4f), new Vector2(-180f, -4f));
+                }
+                if (!string.IsNullOrEmpty(pf.InspectBayCommand))
+                {
+                    string ibCmd = pf.InspectBayCommand;
+                    _preflightInspectBayBtn = CreateButton(pfc.transform, "BAY", new Color(0.36f, 0.26f, 0.18f), () => _emitCommand?.Invoke(ibCmd));
+                    SetRect(_preflightInspectBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 4f), new Vector2(-132f, -4f));
+                }
+                if (!string.IsNullOrEmpty(pf.RearmBayCommand))
+                {
+                    string raCmd = pf.RearmBayCommand;
+                    _preflightRearmBtn = CreateButton(pfc.transform, "REARM", new Color(0.32f, 0.28f, 0.18f), () => _emitCommand?.Invoke(raCmd));
+                    SetRect(_preflightRearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-72f, -4f));
+                }
+                if (!string.IsNullOrEmpty(pf.PlotRouteCommand))
+                {
+                    string prCmd = pf.PlotRouteCommand;
+                    _preflightPlotBtn = CreateButton(pfc.transform, "PLOT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prCmd));
+                    SetRect(_preflightPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-66f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestDebtSolvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(_lastParsedDebts, tradeForIndustry, LatestRoundTripCircuits);
+                var ds = LatestDebtSolvency;
+                string dsExtra = ds.TripsToDebtFree.HasValue && ds.TripsToDebtFree.Value > 0
+                    ? $" · Est. {ds.TripsToDebtFree.Value} trip(s) (~{ds.EstIcDaysToDebtFree ?? 0}d)"
+                    : (ds.CanClearAllNow && ds.TotalObligationsMinor > 0L ? $" · Post-pay {TacSimEconomyParsers.FormatMinorCreditsCompact(ds.PostClearanceCashMinor)}" : string.Empty);
+                var dsc = CreateCardRow(_industryOrderCardsRoot, "DebtSolvencyCard", (ds.Status == "debt_free" || ds.Status == "clearable_now") ? new Color(0.08f, 0.26f, 0.22f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
+                var dsl = CreateText(dsc.transform, $"[SOLVENCY: {ds.StatusLabel}] {ds.DebtCount} debt(s) · Total {TacSimEconomyParsers.FormatMinorCreditsCompact(ds.TotalObligationsMinor)} (Delinq {ds.DelinquentCount}){dsExtra}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-236f, -2f));
+                string rdCmd = ds.RefreshDebtsCommand;
+                _solvencyRefreshDebtsBtn = CreateButton(dsc.transform, "DEBTS", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(rdCmd));
+                SetRect(_solvencyRefreshDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-150f, -4f));
+                if (ds.PriorityDebt != null && !string.IsNullOrEmpty(ds.PriorityDebt.PayCommand))
+                {
+                    string pdCmd = ds.PriorityDebt.PayCommand;
+                    string pdId = ds.PriorityDebt.Id;
+                    _solvencyPayPriorityBtn = CreateConfirmButton(dsc.transform, $"solvency_pay_{pdId}", $"PAY #{pdId}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                        () => NotifyIndustryConfirm(pdCmd),
+                        () => _emitCommand?.Invoke(pdCmd));
+                    SetRect(_solvencyPayPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
