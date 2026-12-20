@@ -1752,6 +1752,15 @@ namespace TacSim.UI
         private Button _bubSaveMindsBtn;
         public SnapshotCapacityBudgetRulesPlan LatestSnapshotCapacityBudgetRules { get; private set; }
         public BubbleIncrementalSaveRulesPlan LatestBubbleIncrementalSaveRules { get; private set; }
+        // Wave TF (PR 141): Bounded Mind Author Trace Diagnostics + Multi-Party Field Alphabet & Relations Book
+        private Button _authTrMindsBtn;
+        private Button _authTrCoreBtn;
+        private Button _authTrPlansBtn;
+        private Button _ptyRelPlansBtn;
+        private Button _ptyRelCrewBtn;
+        private Button _ptyRelMindsBtn;
+        public AuthorTraceBoundsRulesPlan LatestAuthorTraceBoundsRules { get; private set; }
+        public FieldPartyRelationsRulesPlan LatestFieldPartyRelationsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3664,6 +3673,12 @@ namespace TacSim.UI
                 "bub_save_ship" => _bubSaveShipBtn,
                 "bub_save_chart" => _bubSaveChartBtn,
                 "bub_save_minds" => _bubSaveMindsBtn,
+                "auth_tr_minds" => _authTrMindsBtn,
+                "auth_tr_core" => _authTrCoreBtn,
+                "auth_tr_plans" => _authTrPlansBtn,
+                "pty_rel_plans" => _ptyRelPlansBtn,
+                "pty_rel_crew" => _ptyRelCrewBtn,
+                "pty_rel_minds" => _ptyRelMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5959,6 +5974,14 @@ namespace TacSim.UI
             _bubSaveShipBtn = null;
             _bubSaveChartBtn = null;
             _bubSaveMindsBtn = null;
+            LatestAuthorTraceBoundsRules = null;
+            LatestFieldPartyRelationsRules = null;
+            _authTrMindsBtn = null;
+            _authTrCoreBtn = null;
+            _authTrPlansBtn = null;
+            _ptyRelPlansBtn = null;
+            _ptyRelCrewBtn = null;
+            _ptyRelMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11781,6 +11804,14 @@ namespace TacSim.UI
             _bubSaveShipBtn = null;
             _bubSaveChartBtn = null;
             _bubSaveMindsBtn = null;
+            LatestAuthorTraceBoundsRules = null;
+            LatestFieldPartyRelationsRules = null;
+            _authTrMindsBtn = null;
+            _authTrCoreBtn = null;
+            _authTrPlansBtn = null;
+            _ptyRelPlansBtn = null;
+            _ptyRelCrewBtn = null;
+            _ptyRelMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17781,6 +17812,37 @@ namespace TacSim.UI
                 SetRect(_bubSaveChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bubSaveMindsBtn = CreateButton(biscTe.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bisMindsCmdTe));
                 SetRect(_bubSaveMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TF (PR 141): Bounded Mind Author Trace Diagnostics + Multi-Party Field Alphabet & Relations Book
+                LatestAuthorTraceBoundsRules = TacSimEconomyParsers.BuildAuthorTraceBoundsRulesAdvisor(tradeForIndustry);
+                var atbTf = LatestAuthorTraceBoundsRules;
+                var atbcTf = CreateCardRow(_industryOrderCardsRoot, "AuthorTraceBoundsCard", new Color(0.18f, 0.22f, 0.26f, 0.96f), 40f);
+                var atblTf = CreateText(atbcTf.transform, $"[AUTHOR TRACE: {atbTf.StatusLabel}] {atbTf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(atblTf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string atbMindsCmdTf = atbTf.CheckMindsCommand;
+                string atbCoreCmdTf = atbTf.CheckCoreCommand;
+                string atbPlansCmdTf = atbTf.CheckSortiePlansCommand;
+                _authTrMindsBtn = CreateButton(atbcTf.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(atbMindsCmdTf));
+                SetRect(_authTrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _authTrCoreBtn = CreateButton(atbcTf.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(atbCoreCmdTf));
+                SetRect(_authTrCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _authTrPlansBtn = CreateButton(atbcTf.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(atbPlansCmdTf));
+                SetRect(_authTrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldPartyRelationsRules = TacSimEconomyParsers.BuildFieldPartyRelationsRulesAdvisor(tradeForIndustry);
+                var fprTf = LatestFieldPartyRelationsRules;
+                var fprcTf = CreateCardRow(_industryOrderCardsRoot, "FieldPartyRelationsCard", new Color(0.24f, 0.18f, 0.22f, 0.96f), 40f);
+                var fprlTf = CreateText(fprcTf.transform, $"[FIELD PARTIES: {fprTf.StatusLabel}] {fprTf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fprlTf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fprPlansCmdTf = fprTf.CheckSortiePlansCommand;
+                string fprCrewCmdTf = fprTf.CheckSortieCrewCommand;
+                string fprMindsCmdTf = fprTf.CheckMindsCommand;
+                _ptyRelPlansBtn = CreateButton(fprcTf.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fprPlansCmdTf));
+                SetRect(_ptyRelPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ptyRelCrewBtn = CreateButton(fprcTf.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fprCrewCmdTf));
+                SetRect(_ptyRelCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ptyRelMindsBtn = CreateButton(fprcTf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fprMindsCmdTf));
+                SetRect(_ptyRelMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

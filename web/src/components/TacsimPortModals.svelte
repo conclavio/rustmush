@@ -378,6 +378,8 @@
     buildHopperUnloadSplitRulesAdvisor,
     buildSnapshotCapacityBudgetRulesAdvisor,
     buildBubbleIncrementalSaveRulesAdvisor,
+    buildAuthorTraceBoundsRulesAdvisor,
+    buildFieldPartyRelationsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3424,6 +3426,12 @@
   );
   const liveBubbleIncrementalSaveRules = $derived(
     buildBubbleIncrementalSaveRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthorTraceBoundsRules = $derived(
+    buildAuthorTraceBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldPartyRelationsRules = $derived(
+    buildFieldPartyRelationsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17703,6 +17711,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBubbleIncrementalSaveRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bounded Mind Author Trace Diagnostics &amp; Zero-Sim-Impact Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthorTraceBoundsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthorTraceBoundsRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthorTraceBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bounded mind author trace diagnostics and zero simulation impact">
+                  <div class="order-card-head">
+                    <strong>Mind Author Trace Diagnostics</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthorTraceBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthorTraceBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multi-Party Field 23-Letter Alphabet &amp; Per-Party Relations Book</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldPartyRelationsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldPartyRelationsRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldPartyRelationsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="multi party field alphabet and per party relations book">
+                  <div class="order-card-head">
+                    <strong>Field Parties &amp; Relations Book</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldPartyRelationsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldPartyRelationsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
