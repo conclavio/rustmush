@@ -33750,3 +33750,149 @@ export function buildProspectingLicenseGraceAdvisor(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+// ── Wave RH: Co-op Charter Dormancy Recall & Release + Automated Sailing-Plan Orders Queue ──
+
+export interface CoopRecallRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CoopDormancyRecallPlan {
+  dormancyIcDays: number;
+  dormancyTicketScanDepth: number;
+  recallRecheckFires: number;
+  forfeitsFuelAndStoresOnRecall: boolean;
+  pilotKeepsInitialStake: boolean;
+  revokedPilotCanRecharter: boolean;
+  dormancyRequiresCeresEmptyHold: boolean;
+  rules: CoopRecallRuleRow[];
+  status: "coop_recall_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildCoopDormancyRecallAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CoopDormancyRecallPlan {
+  const rules: CoopRecallRuleRow[] = [
+    {
+      id: "dormancy_clock",
+      label: "168 IC-Day Durable-Departure Clock",
+      valueText: "168 IC d (1 real wk) · scans 16 burned tickets",
+      detail: "Dormancy reads durable departures only (last 16 burned tickets, completed departs, and lease date—never RAM); blocked recalls recheck every 24 port fires.",
+    },
+    {
+      id: "return_conditions",
+      label: "Ceres Dock, Empty Hold & Bay Prerequisites",
+      valueText: "Docked Ceres · empty hold · no open bay work",
+      detail: "Voluntary release and dormancy recall both require the hull docked at Ceres with empty cargo hold and nothing in flight; anyone aboard is escorted ashore.",
+    },
+    {
+      id: "fuel_forfeit_stake",
+      label: "Fuel/Stores Forfeit & Stake Retention",
+      valueText: "Propellant & rations stay · 25,000 cr stake kept",
+      detail: "Returning a chartered Dray re-homes the hold vault to the Trust with remaining fuel and crew-days forfeit aboard; the pilot keeps the 25,000 cr stake and may re-enroll without a second stake.",
+    },
+    {
+      id: "staff_revocation",
+      label: "Permanent Staff Revocation Bar",
+      valueText: "Revoked pilot is not re-chartered",
+      detail: "A dormancy recall or voluntary release allows re-chartering the next free Dray, whereas a staff revocation permanently bars re-chartering.",
+    },
+  ];
+  return {
+    dormancyIcDays: 168,
+    dormancyTicketScanDepth: 16,
+    recallRecheckFires: 24,
+    forfeitsFuelAndStoresOnRecall: true,
+    pilotKeepsInitialStake: true,
+    revokedPilotCanRecharter: false,
+    dormancyRequiresCeresEmptyHold: true,
+    rules,
+    status: "coop_recall_rules_ready",
+    statusLabel: "168 IC d Dormancy · Fuel/Stores Forfeit · Keep 25k Stake · Revoke Final",
+    advisoryNote:
+      "A chartered Co-op Dray without a durable departure for 168 IC days (1 real week; scanning 16 burned tickets and rechecking every 24 fires) recalls to the pool once docked at Ceres with an empty hold. Returning re-homes the hold vault with remaining fuel and crew-days forfeit; the pilot keeps the 25,000 cr stake and may re-enroll (no second stake), while staff revocation is final.",
+    checkCoopCommand: "+coop",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface SailingOrdersRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SailingOrdersQueueRulesPlan {
+  maxOrdersPerPlan: number;
+  maxLogLines: number;
+  maxLogLineBytes: number;
+  shownLogLines: number;
+  maxDepartCrew: number;
+  maxLimitPriceCr: number;
+  holdShapeCount: number;
+  orderVerbCount: number;
+  stoppedHoldRequiresManualResume: boolean;
+  editsWriteLogLines: boolean;
+  rules: SailingOrdersRuleRow[];
+  status: "orders_queue_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildSailingOrdersQueueRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SailingOrdersQueueRulesPlan {
+  const rules: SailingOrdersRuleRow[] = [
+    {
+      id: "queue_bounds",
+      label: "Queue Depth, Log Ring & Price Cap",
+      valueText: "16 orders · 32 log lines (240 B) · 1,000,000 cr max",
+      detail: "Each hull plan holds up to 16 queued orders (buy, sell, depart, stop), keeps a 32-line FIFO execution log (8 shown, 240 B/line), and caps limit prices at 1,000,000 cr.",
+    },
+    {
+      id: "four_hold_shapes",
+      label: "4 Hold Shapes: Waiting vs Stopped",
+      valueText: "Waiting auto-clears · Stopped requires manual resume",
+      detail: "Four validated hold shapes govern execution: Waiting and Waiting-over-Inflight auto-recheck every port fire, while Stopped and Stopped-over-Inflight pause until manually resumed.",
+    },
+    {
+      id: "depart_crew_auth",
+      label: "Passenger Manifest Cap & Signatory Binding",
+      valueText: "Max 15 depart passengers · author-bound executor",
+      detail: "Automated depart orders carry up to 15 listed passengers; edits bump revision without writing log lines and the executor acts only while the author's charter stands.",
+    },
+  ];
+  return {
+    maxOrdersPerPlan: 16,
+    maxLogLines: 32,
+    maxLogLineBytes: 240,
+    shownLogLines: 8,
+    maxDepartCrew: 15,
+    maxLimitPriceCr: 1000000,
+    holdShapeCount: 4,
+    orderVerbCount: 4,
+    stoppedHoldRequiresManualResume: true,
+    editsWriteLogLines: false,
+    rules,
+    status: "orders_queue_rules_ready",
+    statusLabel: "16 Orders · 32 Log Lines (240 B) · 4 Hold Shapes · Max 15 Depart Crew",
+    advisoryNote:
+      "Automated sailing plans hold up to 16 orders across 4 verbs (buy, sell, depart, stop), 32 execution log lines (240 B max, 8 shown; edits never write log lines), max 15 listed passengers per depart, and a 1,000,000 cr price ceiling. Four hold shapes split cleanly: Waiting holds auto-clear on port fires, whereas Stopped holds stay paused until manually resumed.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}

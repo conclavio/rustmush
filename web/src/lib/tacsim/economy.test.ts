@@ -229,6 +229,7 @@ import {
   buildHouseMindEnvelopesCatalog,
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
+  buildCoopDormancyRecallAdvisor,
   buildCrewWagesAndSynodicReachAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
   buildEscortContractPresenceAndGraceAdvisor,
@@ -238,6 +239,7 @@ import {
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
   buildProspectingLicenseGraceAdvisor,
+  buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildLineTankVariantRefitAdvisor,
@@ -6930,5 +6932,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lic.checkSurveyCommand).toBe("+survey");
     expect(lic.checkTvCommand).toBe("+tv");
     expect(lic.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave RH: computes Co-op dormancy recall terms and sailing-plan orders queue bounds and hold shapes", () => {
+    // 1. Co-op Charter Dormancy Recall & Release Rulebook
+    const recall = buildCoopDormancyRecallAdvisor({});
+    expect(recall.status).toBe("coop_recall_rules_ready");
+    expect(recall.dormancyIcDays).toBe(168);
+    expect(recall.dormancyTicketScanDepth).toBe(16);
+    expect(recall.recallRecheckFires).toBe(24);
+    expect(recall.forfeitsFuelAndStoresOnRecall).toBe(true);
+    expect(recall.pilotKeepsInitialStake).toBe(true);
+    expect(recall.revokedPilotCanRecharter).toBe(false);
+    expect(recall.dormancyRequiresCeresEmptyHold).toBe(true);
+    expect(recall.rules).toHaveLength(4);
+    expect(recall.checkCoopCommand).toBe("+coop");
+    expect(recall.checkShipCommand).toBe("+ship");
+    expect(recall.checkMarketCommand).toBe("+market");
+
+    // 2. Automated Sailing-Plan Orders Queue & Hold Shapes
+    const queue = buildSailingOrdersQueueRulesAdvisor({});
+    expect(queue.status).toBe("orders_queue_rules_ready");
+    expect(queue.maxOrdersPerPlan).toBe(16);
+    expect(queue.maxLogLines).toBe(32);
+    expect(queue.maxLogLineBytes).toBe(240);
+    expect(queue.shownLogLines).toBe(8);
+    expect(queue.maxDepartCrew).toBe(15);
+    expect(queue.maxLimitPriceCr).toBe(1000000);
+    expect(queue.holdShapeCount).toBe(4);
+    expect(queue.orderVerbCount).toBe(4);
+    expect(queue.stoppedHoldRequiresManualResume).toBe(true);
+    expect(queue.editsWriteLogLines).toBe(false);
+    expect(queue.rules).toHaveLength(3);
+    expect(queue.checkShipCommand).toBe("+ship");
+    expect(queue.checkChartCommand).toBe("+chart");
+    expect(queue.checkMarketCommand).toBe("+market");
   });
 });

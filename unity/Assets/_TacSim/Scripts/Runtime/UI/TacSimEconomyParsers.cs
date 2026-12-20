@@ -25765,6 +25765,60 @@ namespace TacSim.UI
             plan.Rules.Add(new ProspectingLicenseRuleRow { Id = "pure_read_gate", Label = "Pure-Read Lapse & Frozen Unpaid Residue Guard", ValueText = "Account stays open · Frozen until fee activates", Detail = "Entitlement accounts open Frozen and activate only after fee contract activation (3,600 s window, forfeit on stall); refused buys leave reusable Frozen residue that is never active without payment." });
             return plan;
         }
+
+        // ── Wave RH: Co-op Charter Dormancy Recall & Release + Automated Sailing-Plan Orders Queue ──
+
+        public static CoopDormancyRecallPlan BuildCoopDormancyRecallAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoopDormancyRecallPlan
+            {
+                DormancyIcDays = 168,
+                DormancyTicketScanDepth = 16,
+                RecallRecheckFires = 24,
+                ForfeitsFuelAndStoresOnRecall = true,
+                PilotKeepsInitialStake = true,
+                RevokedPilotCanRecharter = false,
+                DormancyRequiresCeresEmptyHold = true,
+                Status = "coop_recall_rules_ready",
+                StatusLabel = "168 IC d Dormancy · Fuel/Stores Forfeit · Keep 25k Stake · Revoke Final",
+                AdvisoryNote = "A chartered Co-op Dray without a durable departure for 168 IC days (1 real week; scanning 16 burned tickets and rechecking every 24 fires) recalls to the pool once docked at Ceres with an empty hold. Returning re-homes the hold vault with remaining fuel and crew-days forfeit; the pilot keeps the 25,000 cr stake and may re-enroll (no second stake), while staff revocation is final.",
+                CheckCoopCommand = "+coop",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new CoopRecallRuleRow { Id = "dormancy_clock", Label = "168 IC-Day Durable-Departure Clock", ValueText = "168 IC d (1 real wk) · scans 16 burned tickets", Detail = "Dormancy reads durable departures only (last 16 burned tickets, completed departs, and lease date—never RAM); blocked recalls recheck every 24 port fires." });
+            plan.Rules.Add(new CoopRecallRuleRow { Id = "return_conditions", Label = "Ceres Dock, Empty Hold & Bay Prerequisites", ValueText = "Docked Ceres · empty hold · no open bay work", Detail = "Voluntary release and dormancy recall both require the hull docked at Ceres with empty cargo hold and nothing in flight; anyone aboard is escorted ashore." });
+            plan.Rules.Add(new CoopRecallRuleRow { Id = "fuel_forfeit_stake", Label = "Fuel/Stores Forfeit & Stake Retention", ValueText = "Propellant & rations stay · 25,000 cr stake kept", Detail = "Returning a chartered Dray re-homes the hold vault to the Trust with remaining fuel and crew-days forfeit aboard; the pilot keeps the 25,000 cr stake and may re-enroll without a second stake." });
+            plan.Rules.Add(new CoopRecallRuleRow { Id = "staff_revocation", Label = "Permanent Staff Revocation Bar", ValueText = "Revoked pilot is not re-chartered", Detail = "A dormancy recall or voluntary release allows re-chartering the next free Dray, whereas a staff revocation permanently bars re-chartering." });
+            return plan;
+        }
+
+        public static SailingOrdersQueueRulesPlan BuildSailingOrdersQueueRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SailingOrdersQueueRulesPlan
+            {
+                MaxOrdersPerPlan = 16,
+                MaxLogLines = 32,
+                MaxLogLineBytes = 240,
+                ShownLogLines = 8,
+                MaxDepartCrew = 15,
+                MaxLimitPriceCr = 1000000,
+                HoldShapeCount = 4,
+                OrderVerbCount = 4,
+                StoppedHoldRequiresManualResume = true,
+                EditsWriteLogLines = false,
+                Status = "orders_queue_rules_ready",
+                StatusLabel = "16 Orders · 32 Log Lines (240 B) · 4 Hold Shapes · Max 15 Depart Crew",
+                AdvisoryNote = "Automated sailing plans hold up to 16 orders across 4 verbs (buy, sell, depart, stop), 32 execution log lines (240 B max, 8 shown; edits never write log lines), max 15 listed passengers per depart, and a 1,000,000 cr price ceiling. Four hold shapes split cleanly: Waiting holds auto-clear on port fires, whereas Stopped holds stay paused until manually resumed.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new SailingOrdersRuleRow { Id = "queue_bounds", Label = "Queue Depth, Log Ring & Price Cap", ValueText = "16 orders · 32 log lines (240 B) · 1,000,000 cr max", Detail = "Each hull plan holds up to 16 queued orders (buy, sell, depart, stop), keeps a 32-line FIFO execution log (8 shown, 240 B/line), and caps limit prices at 1,000,000 cr." });
+            plan.Rules.Add(new SailingOrdersRuleRow { Id = "four_hold_shapes", Label = "4 Hold Shapes: Waiting vs Stopped", ValueText = "Waiting auto-clears · Stopped requires manual resume", Detail = "Four validated hold shapes govern execution: Waiting and Waiting-over-Inflight auto-recheck every port fire, while Stopped and Stopped-over-Inflight pause until manually resumed." });
+            plan.Rules.Add(new SailingOrdersRuleRow { Id = "depart_crew_auth", Label = "Passenger Manifest Cap & Signatory Binding", ValueText = "Max 15 depart passengers · author-bound executor", Detail = "Automated depart orders carry up to 15 listed passengers; edits bump revision without writing log lines and the executor acts only while the author's charter stands." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31367,5 +31421,60 @@ namespace TacSim.UI
         public string CheckSurveyCommand = "+survey";
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class CoopRecallRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoopDormancyRecallPlan
+    {
+        public int DormancyIcDays = 168;
+        public int DormancyTicketScanDepth = 16;
+        public int RecallRecheckFires = 24;
+        public bool ForfeitsFuelAndStoresOnRecall = true;
+        public bool PilotKeepsInitialStake = true;
+        public bool RevokedPilotCanRecharter;
+        public bool DormancyRequiresCeresEmptyHold = true;
+        public List<CoopRecallRuleRow> Rules { get; } = new List<CoopRecallRuleRow>();
+        public string Status = "coop_recall_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SailingOrdersRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SailingOrdersQueueRulesPlan
+    {
+        public int MaxOrdersPerPlan = 16;
+        public int MaxLogLines = 32;
+        public int MaxLogLineBytes = 240;
+        public int ShownLogLines = 8;
+        public int MaxDepartCrew = 15;
+        public int MaxLimitPriceCr = 1000000;
+        public int HoldShapeCount = 4;
+        public int OrderVerbCount = 4;
+        public bool StoppedHoldRequiresManualResume = true;
+        public bool EditsWriteLogLines;
+        public List<SailingOrdersRuleRow> Rules { get; } = new List<SailingOrdersRuleRow>();
+        public string Status = "orders_queue_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
     }
 }

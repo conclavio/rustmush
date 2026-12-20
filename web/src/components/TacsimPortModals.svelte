@@ -304,6 +304,7 @@
     buildGroundWeaponMountCraftAdvisor,
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
+    buildCoopDormancyRecallAdvisor,
     buildCrewWagesAndSynodicReachAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
     buildEscortContractPresenceAndGraceAdvisor,
@@ -313,6 +314,7 @@
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildProspectingLicenseGraceAdvisor,
+    buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildHistoryPriceSignalAdvisor,
@@ -3024,6 +3026,12 @@
   );
   const liveProspectingLicenseGrace = $derived(
     buildProspectingLicenseGraceAdvisor(app.tacsim.trade),
+  );
+  const liveCoopDormancyRecall = $derived(
+    buildCoopDormancyRecallAdvisor(app.tacsim.trade),
+  );
+  const liveSailingOrdersQueue = $derived(
+    buildSailingOrdersQueueRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14903,6 +14911,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveProspectingLicenseGrace.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op Charter Dormancy Recall &amp; Release Rulebook</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoopDormancyRecall.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDormancyRecall.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDormancyRecall.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="co-op charter dormancy recall and release rulebook">
+                  <div class="order-card-head">
+                    <strong>Dormancy Recall &amp; Stake Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoopDormancyRecall.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopDormancyRecall.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Automated Sailing-Plan Orders Queue &amp; Hold Shapes</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSailingOrdersQueue.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSailingOrdersQueue.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSailingOrdersQueue.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="automated sailing-plan orders queue and hold shapes">
+                  <div class="order-card-head">
+                    <strong>Orders Queue Bounds &amp; Holds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSailingOrdersQueue.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSailingOrdersQueue.advisoryNote}</p>
                 </div>
               </section>
             {/if}

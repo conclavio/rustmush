@@ -1302,6 +1302,15 @@ namespace TacSim.UI
         private Button _licenceGateChartBtn;
         public FacilitySaleEligibilityPlan LatestFacilitySaleEligibility { get; private set; }
         public ProspectingLicenseGracePlan LatestProspectingLicenseGrace { get; private set; }
+        // Wave RH: Co-op Charter Dormancy Recall & Release + Automated Sailing-Plan Orders Queue
+        private Button _coopRecallCoopBtn;
+        private Button _coopRecallShipBtn;
+        private Button _coopRecallMarketBtn;
+        private Button _ordersQueueShipBtn;
+        private Button _ordersQueueChartBtn;
+        private Button _ordersQueueMarketBtn;
+        public CoopDormancyRecallPlan LatestCoopDormancyRecall { get; private set; }
+        public SailingOrdersQueueRulesPlan LatestSailingOrdersQueue { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2914,6 +2923,12 @@ namespace TacSim.UI
                 "licence_gate_survey" => _licenceGateSurveyBtn,
                 "licence_gate_tv" => _licenceGateTvBtn,
                 "licence_gate_chart" => _licenceGateChartBtn,
+                "coop_recall_coop" => _coopRecallCoopBtn,
+                "coop_recall_ship" => _coopRecallShipBtn,
+                "coop_recall_market" => _coopRecallMarketBtn,
+                "orders_queue_ship" => _ordersQueueShipBtn,
+                "orders_queue_chart" => _ordersQueueChartBtn,
+                "orders_queue_market" => _ordersQueueMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4809,6 +4824,14 @@ namespace TacSim.UI
             _licenceGateSurveyBtn = null;
             _licenceGateTvBtn = null;
             _licenceGateChartBtn = null;
+            LatestCoopDormancyRecall = null;
+            LatestSailingOrdersQueue = null;
+            _coopRecallCoopBtn = null;
+            _coopRecallShipBtn = null;
+            _coopRecallMarketBtn = null;
+            _ordersQueueShipBtn = null;
+            _ordersQueueChartBtn = null;
+            _ordersQueueMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10231,6 +10254,14 @@ namespace TacSim.UI
             _licenceGateSurveyBtn = null;
             _licenceGateTvBtn = null;
             _licenceGateChartBtn = null;
+            LatestCoopDormancyRecall = null;
+            LatestSailingOrdersQueue = null;
+            _coopRecallCoopBtn = null;
+            _coopRecallShipBtn = null;
+            _coopRecallMarketBtn = null;
+            _ordersQueueShipBtn = null;
+            _ordersQueueChartBtn = null;
+            _ordersQueueMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14681,6 +14712,37 @@ namespace TacSim.UI
                 SetRect(_licenceGateTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _licenceGateChartBtn = CreateButton(lgrcRg.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lgrChartCmdRg));
                 SetRect(_licenceGateChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RH: Co-op Charter Dormancy Recall & Release + Automated Sailing-Plan Orders Queue
+                LatestCoopDormancyRecall = TacSimEconomyParsers.BuildCoopDormancyRecallAdvisor(tradeForIndustry);
+                var cdrRh = LatestCoopDormancyRecall;
+                var cdrcRh = CreateCardRow(_industryOrderCardsRoot, "CoopDormancyRecallCard", new Color(0.24f, 0.18f, 0.14f, 0.96f), 40f);
+                var cdrlRh = CreateText(cdrcRh.transform, $"[CO-OP RECALL: {cdrRh.StatusLabel}] {cdrRh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdrlRh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdrCoopCmdRh = cdrRh.CheckCoopCommand;
+                string cdrShipCmdRh = cdrRh.CheckShipCommand;
+                string cdrMarketCmdRh = cdrRh.CheckMarketCommand;
+                _coopRecallCoopBtn = CreateButton(cdrcRh.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdrCoopCmdRh));
+                SetRect(_coopRecallCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _coopRecallShipBtn = CreateButton(cdrcRh.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdrShipCmdRh));
+                SetRect(_coopRecallShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _coopRecallMarketBtn = CreateButton(cdrcRh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdrMarketCmdRh));
+                SetRect(_coopRecallMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSailingOrdersQueue = TacSimEconomyParsers.BuildSailingOrdersQueueRulesAdvisor(tradeForIndustry);
+                var soqRh = LatestSailingOrdersQueue;
+                var soqcRh = CreateCardRow(_industryOrderCardsRoot, "SailingOrdersQueueCard", new Color(0.14f, 0.22f, 0.30f, 0.96f), 40f);
+                var soqlRh = CreateText(soqcRh.transform, $"[ORDERS QUEUE: {soqRh.StatusLabel}] {soqRh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(soqlRh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string soqShipCmdRh = soqRh.CheckShipCommand;
+                string soqChartCmdRh = soqRh.CheckChartCommand;
+                string soqMarketCmdRh = soqRh.CheckMarketCommand;
+                _ordersQueueShipBtn = CreateButton(soqcRh.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(soqShipCmdRh));
+                SetRect(_ordersQueueShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ordersQueueChartBtn = CreateButton(soqcRh.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(soqChartCmdRh));
+                SetRect(_ordersQueueChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ordersQueueMarketBtn = CreateButton(soqcRh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(soqMarketCmdRh));
+                SetRect(_ordersQueueMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
