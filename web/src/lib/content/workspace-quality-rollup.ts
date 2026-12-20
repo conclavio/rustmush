@@ -113,6 +113,10 @@ import {
   healCastPackFull,
 } from "./cast-pack-audit";
 import {
+  analyzeRegionBiomeReadiness,
+  healRegionBiomePack,
+} from "./region-biome-audit";
+import {
   analyzeRelayCoverageReadiness,
   extractRelayNetworkEntry,
   healRelayNetworkPack,
@@ -133,6 +137,7 @@ export type WorkspaceQualityDomain =
   | "hull_layup"
   | "charter"
   | "cast"
+  | "region"
   | "relay_network"
   | "relay_service"
   | "proving_conduct"
@@ -321,6 +326,9 @@ export function detectWorkspacePackDomain(
   }
   if (kinds.has("port") || kinds.has("route") || pathLower.includes("lane/")) {
     return "corridor";
+  }
+  if (kinds.has("region") || kinds.has("locality") || pathLower.includes("atlas/region.")) {
+    return "region";
   }
   if (kinds.has("weapon")) {
     return "ground_weapon";
@@ -882,6 +890,22 @@ function evaluateSingleWorkspaceFile(
         nextAction: r.nextPriorityAction,
       };
     }
+    case "region": {
+      const r = analyzeRegionBiomeReadiness(file.currentDoc);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.errorCount,
+        warningCount: r.warningCount,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
     case "relay_network": {
       const found = extractRelayNetworkEntry(file.currentDoc);
       if (!found) {
@@ -1056,6 +1080,10 @@ function healSingleWorkspaceFile(
     }
     case "cast": {
       const r = healCastPackFull(file.currentDoc, catalog);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "region": {
+      const r = healRegionBiomePack(file.currentDoc);
       return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
     }
     case "relay_network": {

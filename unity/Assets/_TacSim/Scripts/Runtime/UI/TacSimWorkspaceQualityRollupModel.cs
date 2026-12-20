@@ -139,6 +139,8 @@ namespace TacSim.UI
                 return "cast";
             if (kinds.Contains("port") || kinds.Contains("route") || pathLower.Contains("lane/"))
                 return "corridor";
+            if (kinds.Contains("region") || kinds.Contains("locality") || pathLower.Contains("atlas/region."))
+                return "region";
             if (kinds.Contains("weapon"))
                 return "ground_weapon";
             if (kinds.Contains("space_mount"))
@@ -615,6 +617,21 @@ namespace TacSim.UI
                         NextAction = r.NextPriorityAction,
                     };
                 }
+                case "region":
+                {
+                    var r = TacSimRegionBiomeAuditModel.AnalyzeReadiness(doc);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.ErrorCount,
+                        WarningCount = r.WarningCount,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
                 case "relay_network":
                 {
                     var netDef = TacSimRelayCoverageAuditModel.ExtractNetworkDef(doc, out _);
@@ -854,6 +871,13 @@ namespace TacSim.UI
                 case "cast":
                 {
                     var r = TacSimCastPackAuditModel.HealPackFull(doc, catalog);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "region":
+                {
+                    var r = TacSimRegionBiomeAuditModel.HealPack(doc);
                     actionsCount = r.TotalActions;
                     healed = r.Changed && actionsCount > 0;
                     return r.Doc;

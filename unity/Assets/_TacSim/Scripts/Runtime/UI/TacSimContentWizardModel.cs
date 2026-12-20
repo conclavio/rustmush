@@ -1157,6 +1157,62 @@ namespace TacSim.UI
             return r;
         }
 
+        public sealed class WizardDraftQualityPreview
+        {
+            public int FileCount;
+            public int AuditedCount;
+            public StudioWorkspaceQualityRollupReport Rollup;
+            public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport CrossPack;
+            public bool ReadyToStage;
+            public string Summary = string.Empty;
+        }
+
+        public static WizardDraftQualityPreview PreviewDraftQuality(
+            WizardResult result,
+            ContentStudioCatalog catalog = null)
+        {
+            var previewFiles = new List<StagedContentFile>();
+            if (result != null)
+            {
+                if (result.Primary != null)
+                {
+                    previewFiles.Add(new StagedContentFile
+                    {
+                        Id = result.Primary.Id,
+                        RepoPath = result.Primary.RepoPath,
+                        CurrentDoc = result.Primary.Doc,
+                    });
+                }
+                if (result.Companions != null)
+                {
+                    for (int i = 0; i < result.Companions.Count; i++)
+                    {
+                        var comp = result.Companions[i];
+                        if (comp == null) continue;
+                        previewFiles.Add(new StagedContentFile
+                        {
+                            Id = comp.Id,
+                            RepoPath = comp.RepoPath,
+                            CurrentDoc = comp.Doc,
+                        });
+                    }
+                }
+            }
+
+            var rollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(previewFiles, catalog);
+            var crossPack = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(previewFiles, catalog);
+            bool readyToStage = rollup.TotalErrors == 0 && crossPack.BrokenLinksCount == 0;
+            return new WizardDraftQualityPreview
+            {
+                FileCount = previewFiles.Count,
+                AuditedCount = rollup.AuditedFiles,
+                Rollup = rollup,
+                CrossPack = crossPack,
+                ReadyToStage = readyToStage,
+                Summary = $"Quality {rollup.OverallGrade} {rollup.OverallScore}% ({rollup.AuditedFiles}/{previewFiles.Count} audited, {rollup.TotalErrors} err, {rollup.TotalWarnings} warn) · Refs {crossPack.Grade} {crossPack.ConsistencyScore}%",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

@@ -3,31 +3,100 @@
   "description": "Shared cross-client twin parity golden fixture consumed by both Web (twin-parity-golden.test.ts) and Unity (TacSimTwinParityGoldenTests.cs).",
   "hitCurve": {
     "permilleCases": [
-      { "xPermille": -100, "expected": 10 },
-      { "xPermille": 0, "expected": 10 },
-      { "xPermille": 500, "expected": 150 },
-      { "xPermille": 1000, "expected": 350 },
-      { "xPermille": 3500, "expected": 765 },
-      { "xPermille": 10000, "expected": 950 },
-      { "xPermille": 16000, "expected": 950 }
+      {
+        "xPermille": -100,
+        "expected": 10
+      },
+      {
+        "xPermille": 0,
+        "expected": 10
+      },
+      {
+        "xPermille": 500,
+        "expected": 150
+      },
+      {
+        "xPermille": 1000,
+        "expected": 350
+      },
+      {
+        "xPermille": 3500,
+        "expected": 765
+      },
+      {
+        "xPermille": 10000,
+        "expected": 950
+      },
+      {
+        "xPermille": 16000,
+        "expected": 950
+      }
     ],
     "probCases": [
-      { "rangeM": 1000, "dispersionMrad": 3.0, "targetWidthM": 3.5, "expectedPct": 30 },
-      { "rangeM": 2500, "dispersionMrad": 2.5, "targetWidthM": 4.2, "expectedPct": 14 },
-      { "rangeM": 100, "dispersionMrad": 1.0, "targetWidthM": 6.0, "expectedPct": 95 }
+      {
+        "rangeM": 1000,
+        "dispersionMrad": 3,
+        "targetWidthM": 3.5,
+        "expectedPct": 30
+      },
+      {
+        "rangeM": 2500,
+        "dispersionMrad": 2.5,
+        "targetWidthM": 4.2,
+        "expectedPct": 14
+      },
+      {
+        "rangeM": 100,
+        "dispersionMrad": 1,
+        "targetWidthM": 6,
+        "expectedPct": 95
+      }
     ]
   },
   "beamDamage": [
-    { "armor": 100, "damage": 120, "isBeam": true, "armorSpent": 24, "internalOverflow": 0 },
-    { "armor": 10, "damage": 120, "isBeam": true, "armorSpent": 10, "internalOverflow": 70 },
-    { "armor": 10, "damage": 120, "isBeam": false, "armorSpent": 10, "internalOverflow": 110 },
-    { "armor": 0, "damage": 85, "isBeam": true, "armorSpent": 0, "internalOverflow": 85 },
-    { "armor": 1, "damage": 6, "isBeam": true, "armorSpent": 1, "internalOverflow": 1 }
+    {
+      "armor": 100,
+      "damage": 120,
+      "isBeam": true,
+      "armorSpent": 24,
+      "internalOverflow": 0
+    },
+    {
+      "armor": 10,
+      "damage": 120,
+      "isBeam": true,
+      "armorSpent": 10,
+      "internalOverflow": 70
+    },
+    {
+      "armor": 10,
+      "damage": 120,
+      "isBeam": false,
+      "armorSpent": 10,
+      "internalOverflow": 110
+    },
+    {
+      "armor": 0,
+      "damage": 85,
+      "isBeam": true,
+      "armorSpent": 0,
+      "internalOverflow": 85
+    },
+    {
+      "armor": 1,
+      "damage": 6,
+      "isBeam": true,
+      "armorSpent": 1,
+      "internalOverflow": 1
+    }
   ],
   "duelSim": {
     "rangeM": 1000,
     "facet": "side",
-    "attackerWeaponIds": ["tacsim.weapon.cannon_105", "tacsim.weapon.laser_mk1"],
+    "attackerWeaponIds": [
+      "tacsim.weapon.cannon_105",
+      "tacsim.weapon.laser_mk1"
+    ],
     "target": {
       "unitId": "custom_hull",
       "label": "Custom Twin Hull",
@@ -49,7 +118,11 @@
   "sensorEw": {
     "jammerDef": {
       "label": "Mk1 Jammer",
-      "jamming": { "radius_cells": 6, "attenuation_cost": 25, "signature_permille": 150 }
+      "jamming": {
+        "radius_cells": 6,
+        "attenuation_cost": 25,
+        "signature_permille": 150
+      }
     },
     "expected": {
       "burnThroughSinglePodRangeM": 121,
@@ -69,41 +142,97 @@
           "defence_range_m": 50000,
           "heat_per_shot_permille": 140,
           "modes": {
-            "offence": { "cycle_ms": 5000 },
-            "defence": { "cycle_ms": 5000 }
+            "offence": {
+              "cycle_ms": 5000
+            },
+            "defence": {
+              "cycle_ms": 5000
+            }
           }
         }
       }
     },
     "expectedPoints": [
-      { "rangeKm": 0, "damage": 30 },
-      { "rangeKm": 25, "damage": 15 },
-      { "rangeKm": 50, "damage": 6 },
-      { "rangeKm": 100, "damage": 1 }
+      {
+        "rangeKm": 0,
+        "damage": 30
+      },
+      {
+        "rangeKm": 25,
+        "damage": 15
+      },
+      {
+        "rangeKm": 50,
+        "damage": 6
+      },
+      {
+        "rangeKm": 100,
+        "damage": 1
+      }
     ]
   },
   "corridorEconomy": {
     "laneDoc": {
       "entries": {
-        "ceres": { "kind": "body", "def": { "orbit_au": 2.77, "phase_deg_at_epoch": 320 } },
-        "phobos": { "kind": "body", "def": { "orbit_au": 1.54, "phase_deg_at_epoch": 110 } },
-        "ceres_freeport": { "kind": "location", "def": { "label": "Ceres", "body": "ceres" } },
-        "stickney_yards": { "kind": "location", "def": { "label": "Stickney", "body": "phobos" } },
+        "ceres": {
+          "kind": "body",
+          "def": {
+            "orbit_au": 2.77,
+            "phase_deg_at_epoch": 320
+          }
+        },
+        "phobos": {
+          "kind": "body",
+          "def": {
+            "orbit_au": 1.54,
+            "phase_deg_at_epoch": 110
+          }
+        },
+        "ceres_freeport": {
+          "kind": "location",
+          "def": {
+            "label": "Ceres",
+            "body": "ceres"
+          }
+        },
+        "stickney_yards": {
+          "kind": "location",
+          "def": {
+            "label": "Stickney",
+            "body": "phobos"
+          }
+        },
         "p_c": {
           "kind": "port",
           "def": {
             "location": "ceres_freeport",
             "venue": "ceres",
-            "orgs": [{ "id": "o", "capital_major": 200000 }],
-            "vendors": [{
-              "org": "o",
-              "asks": [
-                { "good": "propellant", "price_major": 40 },
-                { "good": "provisions", "price_major": 10 },
-                { "good": "metals", "price_major": 100 }
-              ],
-              "bids": []
-            }]
+            "orgs": [
+              {
+                "id": "o",
+                "capital_major": 200000
+              }
+            ],
+            "vendors": [
+              {
+                "org": "o",
+                "asks": [
+                  {
+                    "good": "propellant",
+                    "price_major": 40
+                  },
+                  {
+                    "good": "provisions",
+                    "price_major": 10
+                  },
+                  {
+                    "good": "metals",
+                    "price_major": 100
+                  }
+                ],
+                "bids": []
+              }
+            ]
           }
         },
         "p_s": {
@@ -111,15 +240,34 @@
           "def": {
             "location": "stickney_yards",
             "venue": "stickney",
-            "orgs": [{ "id": "o", "capital_major": 200000 }],
-            "vendors": [{
-              "org": "o",
-              "asks": [
-                { "good": "propellant", "price_major": 40 },
-                { "good": "provisions", "price_major": 10 }
-              ],
-              "bids": [{ "good": "metals", "price_major": 200, "intake": 30 }]
-            }]
+            "orgs": [
+              {
+                "id": "o",
+                "capital_major": 200000
+              }
+            ],
+            "vendors": [
+              {
+                "org": "o",
+                "asks": [
+                  {
+                    "good": "propellant",
+                    "price_major": 40
+                  },
+                  {
+                    "good": "provisions",
+                    "price_major": 10
+                  }
+                ],
+                "bids": [
+                  {
+                    "good": "metals",
+                    "price_major": 200,
+                    "intake": 30
+                  }
+                ]
+              }
+            ]
           }
         },
         "r_fwd": {
@@ -127,7 +275,12 @@
           "def": {
             "from": "ceres_freeport",
             "to": "stickney_yards",
-            "legs": [{ "to": "stickney_yards", "base_s": 100000 }],
+            "legs": [
+              {
+                "to": "stickney_yards",
+                "base_s": 100000
+              }
+            ],
             "propellant": 0
           }
         },
@@ -136,7 +289,12 @@
           "def": {
             "from": "stickney_yards",
             "to": "ceres_freeport",
-            "legs": [{ "to": "ceres_freeport", "base_s": 300000 }],
+            "legs": [
+              {
+                "to": "ceres_freeport",
+                "base_s": 300000
+              }
+            ],
             "propellant": 0
           }
         }
@@ -147,8 +305,8 @@
       "arbitrageCount": 1,
       "fullHoldProfitCr": 3000,
       "bestLegUnitsLoaded": 30,
-      "routeDaysMin": 5.0,
-      "routeDaysMax": 7.0
+      "routeDaysMin": 5,
+      "routeDaysMax": 7
     }
   },
   "npcDialogue": {
@@ -161,23 +319,55 @@
     "persona": "Dry, methodical port factor who keeps manifests to the kilogram.",
     "background": "Twenty years on the Ceres slips.",
     "speechStyle": "Short clipped sentences with manifest references.",
-    "goals": ["Clear incoming alloy bills on schedule."],
-    "knows": ["Berth fees at Ceres Freeport."],
-    "doesNotKnow": ["Fleet orders outside the belt."],
-    "tags": ["ceres"],
-    "interfaces": ["hire"],
-    "commandRefs": ["+sortie"],
+    "goals": [
+      "Clear incoming alloy bills on schedule."
+    ],
+    "knows": [
+      "Berth fees at Ceres Freeport."
+    ],
+    "doesNotKnow": [
+      "Fleet orders outside the belt."
+    ],
+    "tags": [
+      "ceres"
+    ],
+    "interfaces": [
+      "hire"
+    ],
+    "commandRefs": [
+      "+sortie"
+    ],
     "lore": [
-      { "subject": "berth_fee", "fact": "Berths clear at sunrise shift.", "tier": "public" },
-      { "subject": "smuggler", "fact": "Hidden locker under bay 4.", "tier": "secret" },
-      { "subject": "rumor_x", "fact": "Word on the concourse.", "tier": "rumor" }
+      {
+        "subject": "berth_fee",
+        "fact": "Berths clear at sunrise shift.",
+        "tier": "public"
+      },
+      {
+        "subject": "smuggler",
+        "fact": "Hidden locker under bay 4.",
+        "tier": "secret"
+      },
+      {
+        "subject": "rumor_x",
+        "fact": "Word on the concourse.",
+        "tier": "rumor"
+      }
     ],
     "pools": [
       {
         "tag": "ceres",
         "entries": [
-          { "subject": "exchange", "fact": "Ceres Exchange clears ore bids.", "tier": "public" },
-          { "subject": "vault_key", "fact": "Director vault cipher.", "tier": "private" }
+          {
+            "subject": "exchange",
+            "fact": "Ceres Exchange clears ore bids.",
+            "tier": "public"
+          },
+          {
+            "subject": "vault_key",
+            "fact": "Director vault cipher.",
+            "tier": "private"
+          }
         ]
       }
     ],
@@ -186,15 +376,23 @@
       "overBudget": false,
       "missingCommandCount": 0,
       "mustContain": "Out of scope (do not invent):",
-      "mustNotContain": ["Hidden locker under bay 4.", "Director vault cipher."]
+      "mustNotContain": [
+        "Hidden locker under bay 4.",
+        "Director vault cipher."
+      ]
     }
   },
   "mindScript": {
     "source": "fn think(v, c) {\n    move_to(1, 2);\n    bogus_call();\n    lock(v.lock);\n    let x = abs(-3);\n    stock::think(v, c, #{});\n}\n",
     "expected": {
       "hasThinkFn": true,
-      "apiCalls": ["lock"],
-      "unknownCalls": ["bogus_call", "move_to"]
+      "apiCalls": [
+        "lock"
+      ],
+      "unknownCalls": [
+        "bogus_call",
+        "move_to"
+      ]
     }
   },
   "relayServiceSla": {
@@ -228,7 +426,11 @@
           "quote_secs": 600
         },
         "governments": [
-          { "port": "luna_port", "institution": "orbital_access", "government": "Concord" }
+          {
+            "port": "luna_port",
+            "institution": "orbital_access",
+            "government": "Concord"
+          }
         ]
       }
     },
@@ -238,56 +440,132 @@
   },
   "industryAndSupplyChain": {
     "goods": [
-      { "id": "metal_ore", "label": "Metal Ore", "class": "trade", "stowage": "stow.ore", "reference_major": 70 },
-      { "id": "metals", "label": "Metals", "class": "trade", "stowage": "stow.bulk", "reference_major": 200 },
-      { "id": "structural_alloys", "label": "Structural Alloys", "class": "trade", "stowage": "stow.bulk", "reference_major": 400 },
-      { "id": "tacsim.hull_kit.dray", "label": "Dray Hull Kit", "class": "kit", "stowage": "stow.kit", "reference_major": 1 }
+      {
+        "id": "metal_ore",
+        "label": "Metal Ore",
+        "class": "trade",
+        "stowage": "stow.ore",
+        "reference_major": 70
+      },
+      {
+        "id": "metals",
+        "label": "Metals",
+        "class": "trade",
+        "stowage": "stow.bulk",
+        "reference_major": 200
+      },
+      {
+        "id": "structural_alloys",
+        "label": "Structural Alloys",
+        "class": "trade",
+        "stowage": "stow.bulk",
+        "reference_major": 400
+      },
+      {
+        "id": "tacsim.hull_kit.dray",
+        "label": "Dray Hull Kit",
+        "class": "kit",
+        "stowage": "stow.kit",
+        "reference_major": 1
+      }
     ],
     "pack": {
-      "manifest": { "id": "tacsim.industry.twin_test", "version": 1, "kind": "rules_definition" },
+      "manifest": {
+        "id": "tacsim.industry.twin_test",
+        "version": 1,
+        "kind": "rules_definition"
+      },
       "entries": {
         "mill_metals": {
           "kind": "recipe",
           "def": {
             "label": "Mill Metals",
-            "requires": ["tacsim.works"],
+            "requires": [
+              "tacsim.works"
+            ],
             "work_units": 2,
             "output_lots": "pooled",
-            "inputs": [{ "commodity": "metal_ore", "units": 10 }],
-            "outputs": [{ "commodity": "metals", "units": 4 }]
+            "inputs": [
+              {
+                "commodity": "metal_ore",
+                "units": 10
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "metals",
+                "units": 4
+              }
+            ]
           }
         },
         "refine_alloys": {
           "kind": "recipe",
           "def": {
             "label": "Refine Alloys",
-            "requires": ["tacsim.works"],
+            "requires": [
+              "tacsim.works"
+            ],
             "work_units": 9,
             "output_lots": "pooled",
-            "inputs": [{ "commodity": "metals", "units": 5 }],
-            "outputs": [{ "commodity": "structural_alloys", "units": 4 }]
+            "inputs": [
+              {
+                "commodity": "metals",
+                "units": 5
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "structural_alloys",
+                "units": 4
+              }
+            ]
           }
         },
         "lay_dray_hull": {
           "kind": "recipe",
           "def": {
             "label": "Dray Hull",
-            "requires": ["tacsim.yard"],
+            "requires": [
+              "tacsim.yard"
+            ],
             "work_units": 288,
             "output_lots": "each",
-            "inputs": [{ "commodity": "structural_alloys", "units": 163 }],
-            "outputs": [{ "commodity": "tacsim.hull_kit.dray", "units": 1 }]
+            "inputs": [
+              {
+                "commodity": "structural_alloys",
+                "units": 163
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "tacsim.hull_kit.dray",
+                "units": 1
+              }
+            ]
           }
         },
         "bad_work_and_lot": {
           "kind": "recipe",
           "def": {
             "label": "Invalid Bounds",
-            "requires": ["tacsim.works"],
+            "requires": [
+              "tacsim.works"
+            ],
             "work_units": 2000000000,
             "output_lots": "bogus",
-            "inputs": [{ "commodity": "metals", "units": 5 }],
-            "outputs": [{ "commodity": "structural_alloys", "units": 4 }]
+            "inputs": [
+              {
+                "commodity": "metals",
+                "units": 5
+              }
+            ],
+            "outputs": [
+              {
+                "commodity": "structural_alloys",
+                "units": 4
+              }
+            ]
           }
         }
       }
@@ -296,7 +574,10 @@
       "recipeCount": 4,
       "underwaterCount": 0,
       "errorCount": 2,
-      "errorCodes": ["INVALID_OUTPUT_LOTS", "WORK_UNITS_EXCEEDS_MAX"],
+      "errorCodes": [
+        "INVALID_OUTPUT_LOTS",
+        "WORK_UNITS_EXCEEDS_MAX"
+      ],
       "dagUnderwaterCount": 0,
       "dagCommodityCount": 4,
       "dagBestMarginRecipeId": "bad_work_and_lot"
@@ -334,14 +615,49 @@
       "version": 2,
       "templates": {
         "armour_cab": {
-          "applies": ["tacsim.unit.line_tank", "tacsim.unit.biped_mk1"],
-          "logistics": { "berths": 1, "occupant_allowance_kg": 100, "payload_ceiling_kg": 220 },
-          "interior": { "space": "cab", "store": "locker", "rooms": [{ "id": "cab" }, { "id": "locker" }] }
+          "applies": [
+            "tacsim.unit.line_tank",
+            "tacsim.unit.biped_mk1"
+          ],
+          "logistics": {
+            "berths": 1,
+            "occupant_allowance_kg": 100,
+            "payload_ceiling_kg": 220
+          },
+          "interior": {
+            "space": "cab",
+            "store": "locker",
+            "rooms": [
+              {
+                "id": "cab"
+              },
+              {
+                "id": "locker"
+              }
+            ]
+          }
         },
         "custom_cab": {
-          "applies": ["tacsim.unit.biped_mk1"],
-          "logistics": { "berths": 1, "occupant_allowance_kg": 100, "payload_ceiling_kg": 220 },
-          "interior": { "space": "cab", "store": "locker", "rooms": [{ "id": "cab" }, { "id": "locker" }] }
+          "applies": [
+            "tacsim.unit.biped_mk1"
+          ],
+          "logistics": {
+            "berths": 1,
+            "occupant_allowance_kg": 100,
+            "payload_ceiling_kg": 220
+          },
+          "interior": {
+            "space": "cab",
+            "store": "locker",
+            "rooms": [
+              {
+                "id": "cab"
+              },
+              {
+                "id": "locker"
+              }
+            ]
+          }
         }
       }
     },
@@ -349,14 +665,32 @@
       "templateCount": 2,
       "coveredUnitCount": 2,
       "errorCount": 3,
-      "duplicateUnits": ["tacsim.unit.biped_mk1"],
-      "errorCodes": ["DUPLICATE_UNIT_ASSIGNMENT", "INVALID_TEMPLATE_VERSION", "UNKNOWN_TEMPLATE_CLASS"]
+      "duplicateUnits": [
+        "tacsim.unit.biped_mk1"
+      ],
+      "errorCodes": [
+        "DUPLICATE_UNIT_ASSIGNMENT",
+        "INVALID_TEMPLATE_VERSION",
+        "UNKNOWN_TEMPLATE_CLASS"
+      ]
     }
   },
   "governedHardware": {
     "goods": [
-      { "id": "instrument_boards", "label": "Instrument Boards", "class": "trade", "stowage": "stow.bulk", "reference_major": 900 },
-      { "id": "strategic_ore", "label": "Strategic Ore", "class": "trade", "stowage": "stow.ore", "reference_major": 600 }
+      {
+        "id": "instrument_boards",
+        "label": "Instrument Boards",
+        "class": "trade",
+        "stowage": "stow.bulk",
+        "reference_major": 900
+      },
+      {
+        "id": "strategic_ore",
+        "label": "Strategic Ore",
+        "class": "trade",
+        "stowage": "stow.ore",
+        "reference_major": 600
+      }
     ],
     "catalogueDef": {
       "scale": 2,
@@ -364,47 +698,134 @@
       "tank_minor": 10000000,
       "fitting_minor": 10000,
       "ungovern_minor": 10000,
-      "core_minor": [300009, 800000, 2500000],
+      "core_minor": [
+        300009,
+        800000,
+        2500000
+      ],
       "integration_permille": 100,
-      "monthly_dies": [64, 16, 4],
+      "monthly_dies": [
+        64,
+        16,
+        4
+      ],
       "die_chain": [
-        [{ "good": "instrument_boards", "units": 1 }, { "good": "strategic_ore", "units": 1 }],
-        [{ "good": "instrument_boards", "units": 2 }, { "good": "strategic_ore", "units": 1 }],
-        [{ "good": "instrument_boards", "units": 4 }, { "good": "strategic_ore", "units": 2 }]
+        [
+          {
+            "good": "instrument_boards",
+            "units": 1
+          },
+          {
+            "good": "strategic_ore",
+            "units": 1
+          }
+        ],
+        [
+          {
+            "good": "instrument_boards",
+            "units": 2
+          },
+          {
+            "good": "strategic_ore",
+            "units": 1
+          }
+        ],
+        [
+          {
+            "good": "instrument_boards",
+            "units": 4
+          },
+          {
+            "good": "strategic_ore",
+            "units": 2
+          }
+        ]
       ]
     },
     "expected": {
       "warningCount": 0,
-      "tier0IntegrationFeeCr": 300.0,
-      "tier0MaterialCostCr": 1500.0,
+      "tier0IntegrationFeeCr": 300,
+      "tier0MaterialCostCr": 1500,
       "tier0GrossMarginCr": 1500.09,
-      "tier2MonthlyCapValueCr": 100000.0
+      "tier2MonthlyCapValueCr": 100000
     }
   },
   "lookContrast": {
     "doc": {
-      "units": ["tacsim.unit.twin_test"],
+      "units": [
+        "tacsim.unit.twin_test"
+      ],
       "label": "Twin Test",
       "short": "TWN",
-      "size_cm": [400, 400],
+      "size_cm": [
+        400,
+        400
+      ],
       "doll": {
         "view": "top",
-        "legend": { "H": ["hull", "front"] },
-        "rows": ["..HH..", ".HHHH.", "..HH.."]
+        "legend": {
+          "H": [
+            "hull",
+            "front"
+          ]
+        },
+        "rows": [
+          "..HH..",
+          ".HHHH.",
+          "..HH.."
+        ]
       },
       "sprites": {
-        "size": [4, 4],
-        "anchor": [2, 3],
+        "size": [
+          4,
+          4
+        ],
+        "anchor": [
+          2,
+          3
+        ],
         "palette": {
           "s": "steel",
           "d": "steel-dark",
           "t": "team"
         },
         "facings": {
-          "front": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
-          "rear": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
-          "left": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] },
-          "right": { "still": [".ss.", "stts", "sdds", ".ss."], "moving": [] }
+          "front": {
+            "still": [
+              ".ss.",
+              "stts",
+              "sdds",
+              ".ss."
+            ],
+            "moving": []
+          },
+          "rear": {
+            "still": [
+              ".ss.",
+              "stts",
+              "sdds",
+              ".ss."
+            ],
+            "moving": []
+          },
+          "left": {
+            "still": [
+              ".ss.",
+              "stts",
+              "sdds",
+              ".ss."
+            ],
+            "moving": []
+          },
+          "right": {
+            "still": [
+              ".ss.",
+              "stts",
+              "sdds",
+              ".ss."
+            ],
+            "moving": []
+          }
         }
       }
     },
@@ -436,8 +857,14 @@
       "muzzle_speed_cms": 240000,
       "heat_per_shot": 28,
       "bands": [
-        { "max_range_cm": 100000, "dispersion_mrad": 1 },
-        { "max_range_cm": 320000, "dispersion_mrad": 4 }
+        {
+          "max_range_cm": 100000,
+          "dispersion_mrad": 1
+        },
+        {
+          "max_range_cm": 320000,
+          "dispersion_mrad": 4
+        }
       ]
     },
     "compareTargetId": "tacsim.weapon.cannon_105",
@@ -454,14 +881,28 @@
   },
   "stationWalkRoute": {
     "doc": {
-      "manifest": { "id": "neighborhood.twin_station", "kind": "neighborhood", "version": 1 },
+      "manifest": {
+        "id": "neighborhood.twin_station",
+        "kind": "neighborhood",
+        "version": 1
+      },
       "entries": {
         "structure.hub": {
           "kind": "structure",
           "def": {
             "floors": [
-              { "index": 0, "name": "Freight Deck", "height_m": 6, "z_offset_m": 0 },
-              { "index": 1, "name": "Public Deck", "height_m": 4.5, "z_offset_m": 6 }
+              {
+                "index": 0,
+                "name": "Freight Deck",
+                "height_m": 6,
+                "z_offset_m": 0
+              },
+              {
+                "index": 1,
+                "name": "Public Deck",
+                "height_m": 4.5,
+                "z_offset_m": 6
+              }
             ]
           }
         },
@@ -472,9 +913,27 @@
             "short_desc": "Berth",
             "desc": "Berth",
             "kind": "indoor",
-            "markers": ["port.dock"],
-            "surface": { "floor": ["structure.hub", 1] },
-            "footprint": { "rect": [[110, 110], [210, 125]] }
+            "markers": [
+              "port.dock"
+            ],
+            "surface": {
+              "floor": [
+                "structure.hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  110,
+                  110
+                ],
+                [
+                  210,
+                  125
+                ]
+              ]
+            }
           }
         },
         "room.arrivals": {
@@ -484,8 +943,24 @@
             "short_desc": "Arrivals",
             "desc": "Arrivals",
             "kind": "indoor",
-            "surface": { "floor": ["structure.hub", 1] },
-            "footprint": { "rect": [[110, 125], [140, 150]] }
+            "surface": {
+              "floor": [
+                "structure.hub",
+                1
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  110,
+                  125
+                ],
+                [
+                  140,
+                  150
+                ]
+              ]
+            }
           }
         },
         "room.cargo": {
@@ -495,8 +970,24 @@
             "short_desc": "Vault",
             "desc": "Vault",
             "kind": "indoor",
-            "surface": { "floor": ["structure.hub", 0] },
-            "footprint": { "rect": [[110, 110], [160, 130]] }
+            "surface": {
+              "floor": [
+                "structure.hub",
+                0
+              ]
+            },
+            "footprint": {
+              "rect": [
+                [
+                  110,
+                  110
+                ],
+                [
+                  160,
+                  130
+                ]
+              ]
+            }
           }
         },
         "exit.berth_arrivals": {
@@ -504,8 +995,13 @@
           "def": {
             "from": "room.berth",
             "to": "room.arrivals",
-            "names": ["Arrivals <N>;n", "Berth <S>;s"],
-            "portal": { "mode": "door" }
+            "names": [
+              "Arrivals <N>;n",
+              "Berth <S>;s"
+            ],
+            "portal": {
+              "mode": "door"
+            }
           }
         },
         "exit.arrivals_cargo": {
@@ -513,8 +1009,14 @@
           "def": {
             "from": "room.arrivals",
             "to": "room.cargo",
-            "names": ["Down <D>;down", "Up <U>;up"],
-            "portal": { "mode": "stair", "dz_m": -6 }
+            "names": [
+              "Down <D>;down",
+              "Up <U>;up"
+            ],
+            "portal": {
+              "mode": "stair",
+              "dz_m": -6
+            }
           }
         }
       }
@@ -544,15 +1046,27 @@
       "role": "station",
       "roomPack": "neighborhood.ceres_freeport",
       "room": "room.c05_registry",
-      "knows": ["Wholesale bids, storage demurrage, bonded storefront hours."],
-      "doesNotKnow": ["Classified fleet cipher keys; syndicate ledgers."],
-      "fallback": ["Check the counter board while I reconcile this invoice."],
-      "tags": ["belt_history"],
+      "knows": [
+        "Wholesale bids, storage demurrage, bonded storefront hours."
+      ],
+      "doesNotKnow": [
+        "Classified fleet cipher keys; syndicate ledgers."
+      ],
+      "fallback": [
+        "Check the counter board while I reconcile this invoice."
+      ],
+      "tags": [
+        "belt_history"
+      ],
       "pools": [
         {
           "tag": "belt_history",
           "entries": [
-            { "tier": "public", "subject": "Vesta Foundry", "fact": "Vesta smelters cast the original hub rings." }
+            {
+              "tier": "public",
+              "subject": "Vesta Foundry",
+              "fact": "Vesta smelters cast the original hub rings."
+            }
           ]
         }
       ],
@@ -560,7 +1074,12 @@
         "totalCount": 4,
         "passedCount": 4,
         "groundingScorePct": 100,
-        "verdicts": ["grounded_fact", "guardrail_refusal", "lore_recall", "fallback"]
+        "verdicts": [
+          "grounded_fact",
+          "guardrail_refusal",
+          "lore_recall",
+          "fallback"
+        ]
       }
     },
     "presetIds": [
@@ -573,10 +1092,30 @@
   },
   "questTemplatesAndAutoWire": {
     "templates": [
-      { "id": "port_trade_run", "checkpoints": 3, "estimatedMinutes": 9.5, "pacingScore": 100 },
-      { "id": "station_inspection", "checkpoints": 3, "estimatedMinutes": 7.0, "pacingScore": 100 },
-      { "id": "passenger_charter", "checkpoints": 2, "estimatedMinutes": 8.0, "pacingScore": 100 },
-      { "id": "surface_survey", "checkpoints": 3, "estimatedMinutes": 19.0, "pacingScore": 100 }
+      {
+        "id": "port_trade_run",
+        "checkpoints": 3,
+        "estimatedMinutes": 9.5,
+        "pacingScore": 100
+      },
+      {
+        "id": "station_inspection",
+        "checkpoints": 3,
+        "estimatedMinutes": 7,
+        "pacingScore": 100
+      },
+      {
+        "id": "passenger_charter",
+        "checkpoints": 2,
+        "estimatedMinutes": 8,
+        "pacingScore": 100
+      },
+      {
+        "id": "surface_survey",
+        "checkpoints": 3,
+        "estimatedMinutes": 19,
+        "pacingScore": 100
+      }
     ]
   },
   "corridorVoyageSensitivity": {
@@ -590,8 +1129,18 @@
             "vendors": [
               {
                 "org": "ceres_ex",
-                "stock": [{ "good": "metals", "qty": 200 }],
-                "asks": [{ "good": "metals", "price_major": 100 }],
+                "stock": [
+                  {
+                    "good": "metals",
+                    "qty": 200
+                  }
+                ],
+                "asks": [
+                  {
+                    "good": "metals",
+                    "price_major": 100
+                  }
+                ],
                 "bids": []
               }
             ]
@@ -607,14 +1156,24 @@
                 "org": "stickney_ex",
                 "stock": [],
                 "asks": [],
-                "bids": [{ "good": "metals", "price_major": 200, "intake": 90 }]
+                "bids": [
+                  {
+                    "good": "metals",
+                    "price_major": 200,
+                    "intake": 90
+                  }
+                ]
               }
             ]
           }
         },
         "route_c_s": {
           "kind": "route",
-          "def": { "from": "ceres_freeport", "to": "stickney_yards", "duration_days": 4.0 }
+          "def": {
+            "from": "ceres_freeport",
+            "to": "stickney_yards",
+            "duration_days": 4
+          }
         }
       }
     },
@@ -625,7 +1184,7 @@
       "operatingCostCr": 4800,
       "netProfitCr": 1200,
       "capitalRequiredCr": 6000,
-      "roiPct": 20.0,
+      "roiPct": 20,
       "breakEvenFillPct": 48,
       "afterUpsertLegCount": 2,
       "afterUpsertProfitableCount": 1
@@ -633,35 +1192,125 @@
   },
   "lookDollStampsAndSymmetry": {
     "stamps": [
-      { "id": "line_tank", "filledCells": 96, "semanticSymmetryPct": 100 },
-      { "id": "heavy_walker", "filledCells": 62, "semanticSymmetryPct": 100 },
-      { "id": "freighter_hull", "filledCells": 80, "semanticSymmetryPct": 100 },
-      { "id": "gunship_corvette", "filledCells": 68, "semanticSymmetryPct": 100 },
-      { "id": "fixed_turret", "filledCells": 68, "semanticSymmetryPct": 100 }
+      {
+        "id": "line_tank",
+        "filledCells": 96,
+        "semanticSymmetryPct": 100
+      },
+      {
+        "id": "heavy_walker",
+        "filledCells": 62,
+        "semanticSymmetryPct": 100
+      },
+      {
+        "id": "freighter_hull",
+        "filledCells": 80,
+        "semanticSymmetryPct": 100
+      },
+      {
+        "id": "gunship_corvette",
+        "filledCells": 68,
+        "semanticSymmetryPct": 100
+      },
+      {
+        "id": "fixed_turret",
+        "filledCells": 68,
+        "semanticSymmetryPct": 100
+      }
     ]
   },
   "stationWingStamps": {
     "wings": [
-      { "kind": "market_wing", "rooms": 3, "exits": 3, "hasManifold": true },
-      { "kind": "dock_airlock", "rooms": 3, "exits": 3, "hasManifold": false },
-      { "kind": "repair_bay", "rooms": 3, "exits": 3, "hasManifold": false },
-      { "kind": "hab_quarters", "rooms": 3, "exits": 3, "hasManifold": false },
-      { "kind": "mining_outpost", "rooms": 3, "exits": 3, "hasManifold": true },
-      { "kind": "relay_ops", "rooms": 3, "exits": 3, "hasManifold": false },
-      { "kind": "medical_triage", "rooms": 3, "exits": 3, "hasManifold": false },
-      { "kind": "vertical_core", "rooms": 3, "exits": 3, "hasManifold": false }
+      {
+        "kind": "market_wing",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": true
+      },
+      {
+        "kind": "dock_airlock",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      },
+      {
+        "kind": "repair_bay",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      },
+      {
+        "kind": "hab_quarters",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      },
+      {
+        "kind": "mining_outpost",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": true
+      },
+      {
+        "kind": "relay_ops",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      },
+      {
+        "kind": "medical_triage",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      },
+      {
+        "kind": "vertical_core",
+        "rooms": 3,
+        "exits": 3,
+        "hasManifold": false
+      }
     ]
   },
   "arenaScenarioPresets": {
     "presets": [
-      { "id": "crossroads_basin", "nodes": 5, "edges": 6, "redCount": 3, "blueCount": 3, "modes": 1 },
-      { "id": "twin_ridge_corridor", "nodes": 6, "edges": 7, "redCount": 4, "blueCount": 4, "modes": 2 },
-      { "id": "citadel_siege", "nodes": 7, "edges": 10, "redCount": 5, "blueCount": 5, "modes": 1 },
-      { "id": "recon_skirmish", "nodes": 5, "edges": 6, "redCount": 2, "blueCount": 2, "modes": 1 }
+      {
+        "id": "crossroads_basin",
+        "nodes": 5,
+        "edges": 6,
+        "redCount": 3,
+        "blueCount": 3,
+        "modes": 1
+      },
+      {
+        "id": "twin_ridge_corridor",
+        "nodes": 6,
+        "edges": 7,
+        "redCount": 4,
+        "blueCount": 4,
+        "modes": 2
+      },
+      {
+        "id": "citadel_siege",
+        "nodes": 7,
+        "edges": 10,
+        "redCount": 5,
+        "blueCount": 5,
+        "modes": 1
+      },
+      {
+        "id": "recon_skirmish",
+        "nodes": 5,
+        "edges": 6,
+        "redCount": 2,
+        "blueCount": 2,
+        "modes": 1
+      }
     ]
   },
   "prReadiness": {
-    "codeBoundIds": ["npc.qureshi"],
+    "codeBoundIds": [
+      "npc.qureshi"
+    ],
     "expectedNoPreflight": {
       "verdict": "needs_review",
       "highestRisk": "high",
@@ -670,7 +1319,9 @@
       "warnCount": 3,
       "payloadFileCount": 4,
       "historicalSnapshotCount": 1,
-      "unchangedFileIds": ["tacsim.pack.noop"],
+      "unchangedFileIds": [
+        "tacsim.pack.noop"
+      ],
       "suggestedTitle": "feat(content): update line_tank and 2 other files",
       "suggestedBranchSlug": "line-tank-unit-cast"
     },
@@ -691,30 +1342,109 @@
   "batchRebalance": {
     "passengerDeltaPct": 25,
     "passengerFilter": "stickney",
-    "expectedNadia": { "opening": 37500, "max": 62500, "funding": 62500, "fieldsChanged": 3 },
+    "expectedNadia": {
+      "opening": 37500,
+      "max": 62500,
+      "funding": 62500,
+      "fieldsChanged": 3
+    },
     "edgeDeltaPct": 10,
     "edgeFilter": "vesta",
-    "expectedEdge": { "opening": 55, "max": 55, "funding": 55, "fieldsChanged": 3 },
+    "expectedEdge": {
+      "opening": 55,
+      "max": 55,
+      "funding": 55,
+      "fieldsChanged": 3
+    },
     "orgDeltaPct": -20,
     "orgFilter": "freeport",
-    "expectedOrg": { "coopCapital": 2480000, "tychoCapital": 50000, "fieldsChanged": 1 }
+    "expectedOrg": {
+      "coopCapital": 2480000,
+      "tychoCapital": 50000,
+      "fieldsChanged": 1
+    }
   },
   "encounterPresetsAndBudget": {
     "raiderWaves": [
-      { "id": "scout_probe", "hulls": 2, "heavy": 0, "armor": 1600, "internals": 360, "moralePct": 45, "budget": 835, "tier": "low" },
-      { "id": "armored_picket", "hulls": 4, "heavy": 1, "armor": 4000, "internals": 860, "moralePct": 65, "budget": 2336, "tier": "moderate" },
-      { "id": "convoy_ambush", "hulls": 5, "heavy": 1, "armor": 4800, "internals": 1040, "moralePct": 70, "budget": 2897, "tier": "high" },
-      { "id": "heavy_siege_line", "hulls": 6, "heavy": 3, "armor": 7200, "internals": 1500, "moralePct": 90, "budget": 4788, "tier": "extreme" }
+      {
+        "id": "scout_probe",
+        "hulls": 2,
+        "heavy": 0,
+        "armor": 1600,
+        "internals": 360,
+        "moralePct": 45,
+        "budget": 835,
+        "tier": "low"
+      },
+      {
+        "id": "armored_picket",
+        "hulls": 4,
+        "heavy": 1,
+        "armor": 4000,
+        "internals": 860,
+        "moralePct": 65,
+        "budget": 2336,
+        "tier": "moderate"
+      },
+      {
+        "id": "convoy_ambush",
+        "hulls": 5,
+        "heavy": 1,
+        "armor": 4800,
+        "internals": 1040,
+        "moralePct": 70,
+        "budget": 2897,
+        "tier": "high"
+      },
+      {
+        "id": "heavy_siege_line",
+        "hulls": 6,
+        "heavy": 3,
+        "armor": 7200,
+        "internals": 1500,
+        "moralePct": 90,
+        "budget": 4788,
+        "tier": "extreme"
+      }
     ],
     "provingFormations": [
-      { "id": "line_abreast", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 490 },
-      { "id": "echelon_flank", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 580 },
-      { "id": "ridge_hold", "mode": "hold", "redCount": 6, "blueCount": 6, "engagementDistanceM": 560 },
-      { "id": "close_brawl", "mode": "skirmish", "redCount": 6, "blueCount": 6, "engagementDistanceM": 260 }
+      {
+        "id": "line_abreast",
+        "mode": "skirmish",
+        "redCount": 6,
+        "blueCount": 6,
+        "engagementDistanceM": 490
+      },
+      {
+        "id": "echelon_flank",
+        "mode": "skirmish",
+        "redCount": 6,
+        "blueCount": 6,
+        "engagementDistanceM": 580
+      },
+      {
+        "id": "ridge_hold",
+        "mode": "hold",
+        "redCount": 6,
+        "blueCount": 6,
+        "engagementDistanceM": 560
+      },
+      {
+        "id": "close_brawl",
+        "mode": "skirmish",
+        "redCount": 6,
+        "blueCount": 6,
+        "engagementDistanceM": 260
+      }
     ]
   },
   "outerBodiesPresetsAndMatrix": {
-    "presets": ["main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "kuiper_dwarf_world"],
+    "presets": [
+      "main_belt_metallic",
+      "trojan_ice_cluster",
+      "jovian_ice_moon",
+      "kuiper_dwarf_world"
+    ],
     "originId": "main_belt_metallic",
     "dayOffset": 0,
     "accelMg": 500,
@@ -729,20 +1459,77 @@
       "farthestBodyId": "kuiper_dwarf_world",
       "farthestDurationDays": 26.17,
       "rows": [
-        { "toId": "trojan_ice_cluster", "distanceAu": 5.52, "durationDays": 9.5, "totalDeltaVKms": 4024.6, "drayPropellantNeedT": 55.0, "exceedsDrayTankage": false },
-        { "toId": "jovian_ice_moon", "distanceAu": 7.478, "durationDays": 11.06, "totalDeltaVKms": 4684.2, "drayPropellantNeedT": 64.8, "exceedsDrayTankage": false },
-        { "toId": "kuiper_dwarf_world", "distanceAu": 41.897, "durationDays": 26.17, "totalDeltaVKms": 11087.4, "drayPropellantNeedT": 174.0, "exceedsDrayTankage": true }
+        {
+          "toId": "trojan_ice_cluster",
+          "distanceAu": 5.52,
+          "durationDays": 9.5,
+          "totalDeltaVKms": 4024.6,
+          "drayPropellantNeedT": 55,
+          "exceedsDrayTankage": false
+        },
+        {
+          "toId": "jovian_ice_moon",
+          "distanceAu": 7.478,
+          "durationDays": 11.06,
+          "totalDeltaVKms": 4684.2,
+          "drayPropellantNeedT": 64.8,
+          "exceedsDrayTankage": false
+        },
+        {
+          "toId": "kuiper_dwarf_world",
+          "distanceAu": 41.897,
+          "durationDays": 26.17,
+          "totalDeltaVKms": 11087.4,
+          "drayPropellantNeedT": 174,
+          "exceedsDrayTankage": true
+        }
       ]
     }
   },
   "spriteSheetArchetypesAndContrast": {
     "starters": [
-      { "kind": "vehicle", "filledPixels": 118, "luminanceSpan": 190, "teamPixelPct": 34, "contrastScore": 100 },
-      { "kind": "walker", "filledPixels": 98, "luminanceSpan": 190, "teamPixelPct": 35, "contrastScore": 100 },
-      { "kind": "drone", "filledPixels": 72, "luminanceSpan": 190, "teamPixelPct": 28, "contrastScore": 100 },
-      { "kind": "corvette", "filledPixels": 108, "luminanceSpan": 190, "teamPixelPct": 46, "contrastScore": 100 },
-      { "kind": "freighter", "filledPixels": 136, "luminanceSpan": 190, "teamPixelPct": 34, "contrastScore": 100 },
-      { "kind": "turret", "filledPixels": 118, "luminanceSpan": 190, "teamPixelPct": 36, "contrastScore": 100 }
+      {
+        "kind": "vehicle",
+        "filledPixels": 118,
+        "luminanceSpan": 190,
+        "teamPixelPct": 34,
+        "contrastScore": 100
+      },
+      {
+        "kind": "walker",
+        "filledPixels": 98,
+        "luminanceSpan": 190,
+        "teamPixelPct": 35,
+        "contrastScore": 100
+      },
+      {
+        "kind": "drone",
+        "filledPixels": 72,
+        "luminanceSpan": 190,
+        "teamPixelPct": 28,
+        "contrastScore": 100
+      },
+      {
+        "kind": "corvette",
+        "filledPixels": 108,
+        "luminanceSpan": 190,
+        "teamPixelPct": 46,
+        "contrastScore": 100
+      },
+      {
+        "kind": "freighter",
+        "filledPixels": 136,
+        "luminanceSpan": 190,
+        "teamPixelPct": 34,
+        "contrastScore": 100
+      },
+      {
+        "kind": "turret",
+        "filledPixels": 118,
+        "luminanceSpan": 190,
+        "teamPixelPct": 36,
+        "contrastScore": 100
+      }
     ],
     "flatBoost": {
       "beforeScore": 0,
@@ -755,21 +1542,80 @@
   },
   "mindTemplatesAndEnvelopePostures": {
     "templates": [
-      { "kind": "picket", "ops": 370, "recommendedClass": "I", "apis": 4, "memKeys": 0, "cardParams": 0 },
-      { "kind": "escort", "ops": 778, "recommendedClass": "I", "apis": 4, "memKeys": 0, "cardParams": 0 },
-      { "kind": "miner", "ops": 263, "recommendedClass": "I", "apis": 2, "memKeys": 0, "cardParams": 0 },
-      { "kind": "flanker", "ops": 474, "recommendedClass": "I", "apis": 10, "memKeys": 1, "cardParams": 2 },
-      { "kind": "heavy_anchor", "ops": 438, "recommendedClass": "I", "apis": 10, "memKeys": 1, "cardParams": 2 },
-      { "kind": "brawler_kiter", "ops": 523, "recommendedClass": "I", "apis": 11, "memKeys": 1, "cardParams": 2 }
+      {
+        "kind": "picket",
+        "ops": 370,
+        "recommendedClass": "I",
+        "apis": 4,
+        "memKeys": 0,
+        "cardParams": 0
+      },
+      {
+        "kind": "escort",
+        "ops": 778,
+        "recommendedClass": "I",
+        "apis": 4,
+        "memKeys": 0,
+        "cardParams": 0
+      },
+      {
+        "kind": "miner",
+        "ops": 263,
+        "recommendedClass": "I",
+        "apis": 2,
+        "memKeys": 0,
+        "cardParams": 0
+      },
+      {
+        "kind": "flanker",
+        "ops": 474,
+        "recommendedClass": "I",
+        "apis": 10,
+        "memKeys": 1,
+        "cardParams": 2
+      },
+      {
+        "kind": "heavy_anchor",
+        "ops": 438,
+        "recommendedClass": "I",
+        "apis": 10,
+        "memKeys": 1,
+        "cardParams": 2
+      },
+      {
+        "kind": "brawler_kiter",
+        "ops": 523,
+        "recommendedClass": "I",
+        "apis": 11,
+        "memKeys": 1,
+        "cardParams": 2
+      }
     ],
     "postures": {
-      "aggressive": { "stand_off_m": 800, "doctrine_mode": "assault", "emcon_auto": true },
-      "balanced": { "stand_off_m": 600, "doctrine_mode": "screen", "emcon_auto": true },
-      "defensive": { "stand_off_m": 400, "doctrine_mode": "hold", "emcon_auto": false }
+      "aggressive": {
+        "stand_off_m": 800,
+        "doctrine_mode": "assault",
+        "emcon_auto": true
+      },
+      "balanced": {
+        "stand_off_m": 600,
+        "doctrine_mode": "screen",
+        "emcon_auto": true
+      },
+      "defensive": {
+        "stand_off_m": 400,
+        "doctrine_mode": "hold",
+        "emcon_auto": false
+      }
     }
   },
   "storefrontPresetsAndSolvency": {
-    "presets": ["water_chandlery", "ore_smelter", "alloy_foundry", "munitions_commissary"],
+    "presets": [
+      "water_chandlery",
+      "ore_smelter",
+      "alloy_foundry",
+      "munitions_commissary"
+    ],
     "expectedAllFour": {
       "vendorCount": 4,
       "totalWarnings": 0,
@@ -797,8 +1643,14 @@
       "at100ChandleryEndingCapitalCr": 616000,
       "at100ChandleryNetDailyCr": 12200,
       "at100ChandleryStockouts": [
-        { "good": "propellant", "stockoutDay": 20 },
-        { "good": "volatiles", "stockoutDay": 24 }
+        {
+          "good": "propellant",
+          "stockoutDay": 20
+        },
+        {
+          "good": "volatiles",
+          "stockoutDay": 24
+        }
       ],
       "at100TotalNetDailyCashflowCr": 7200,
       "at100TotalProjectedEndingCapitalCr": 476000
@@ -811,54 +1663,172 @@
         "isBeam": false,
         "effectiveArmorDamage": 120,
         "totalLoadDamage": 2880,
-        "drone": { "breach": 1, "kill": 1, "killsPerLoad": 24, "killLoadPct": 4 },
-        "tankFront": { "breach": 4, "kill": 5, "killsPerLoad": 4, "killLoadPct": 21 },
-        "heavyFront": { "breach": 6, "kill": 9, "killsPerLoad": 2, "killLoadPct": 38 }
+        "drone": {
+          "breach": 1,
+          "kill": 1,
+          "killsPerLoad": 24,
+          "killLoadPct": 4
+        },
+        "tankFront": {
+          "breach": 4,
+          "kill": 5,
+          "killsPerLoad": 4,
+          "killLoadPct": 21
+        },
+        "heavyFront": {
+          "breach": 6,
+          "kill": 9,
+          "killsPerLoad": 2,
+          "killLoadPct": 38
+        }
       },
       {
         "id": "laser_charge",
         "isBeam": true,
         "effectiveArmorDamage": 24,
         "totalLoadDamage": 60000,
-        "drone": { "breach": 3, "kill": 3, "killsPerLoad": 166, "killLoadPct": 1 },
-        "tankFront": { "breach": 17, "kill": 19, "killsPerLoad": 26, "killLoadPct": 4 },
-        "heavyFront": { "breach": 30, "kill": 32, "killsPerLoad": 15, "killLoadPct": 6 }
+        "drone": {
+          "breach": 3,
+          "kill": 3,
+          "killsPerLoad": 166,
+          "killLoadPct": 1
+        },
+        "tankFront": {
+          "breach": 17,
+          "kill": 19,
+          "killsPerLoad": 26,
+          "killLoadPct": 4
+        },
+        "heavyFront": {
+          "breach": 30,
+          "kill": 32,
+          "killsPerLoad": 15,
+          "killLoadPct": 6
+        }
       },
       {
         "id": "missile_round",
         "isBeam": false,
         "effectiveArmorDamage": 350,
         "totalLoadDamage": 1400,
-        "drone": { "breach": 1, "kill": 1, "killsPerLoad": 4, "killLoadPct": 25 },
-        "tankFront": { "breach": 2, "kill": 2, "killsPerLoad": 2, "killLoadPct": 50 },
-        "heavyFront": { "breach": 2, "kill": 3, "killsPerLoad": 1, "killLoadPct": 75 }
+        "drone": {
+          "breach": 1,
+          "kill": 1,
+          "killsPerLoad": 4,
+          "killLoadPct": 25
+        },
+        "tankFront": {
+          "breach": 2,
+          "kill": 2,
+          "killsPerLoad": 2,
+          "killLoadPct": 50
+        },
+        "heavyFront": {
+          "breach": 2,
+          "kill": 3,
+          "killsPerLoad": 1,
+          "killLoadPct": 75
+        }
       },
       {
         "id": "ap_30",
         "isBeam": false,
         "effectiveArmorDamage": 20,
         "totalLoadDamage": 2400,
-        "drone": { "breach": 3, "kill": 6, "killsPerLoad": 20, "killLoadPct": 5 },
-        "tankFront": { "breach": 20, "kill": 30, "killsPerLoad": 4, "killLoadPct": 25 },
-        "heavyFront": { "breach": 35, "kill": 51, "killsPerLoad": 2, "killLoadPct": 43 }
+        "drone": {
+          "breach": 3,
+          "kill": 6,
+          "killsPerLoad": 20,
+          "killLoadPct": 5
+        },
+        "tankFront": {
+          "breach": 20,
+          "kill": 30,
+          "killsPerLoad": 4,
+          "killLoadPct": 25
+        },
+        "heavyFront": {
+          "breach": 35,
+          "kill": 51,
+          "killsPerLoad": 2,
+          "killLoadPct": 43
+        }
       }
     ],
-    "weakBeam": { "damage": 4, "effectiveArmorDamage": 0, "cannotBreach": true, "warningCount": 1 },
+    "weakBeam": {
+      "damage": 4,
+      "effectiveArmorDamage": 0,
+      "cannotBreach": true,
+      "warningCount": 1
+    },
     "plantPresets": [
-      { "id": "light_mk1", "massKg": 300, "sizeTier": "Light / Drone", "fittingHullCount": 6, "dronePct": 20.0, "tankPct": 1.1 },
-      { "id": "vehicle_mk1", "massKg": 1800, "sizeTier": "Armored Vehicle", "fittingHullCount": 4, "dronePct": 120.0, "tankPct": 6.4 },
-      { "id": "hauler_mk1", "massKg": 30000, "sizeTier": "Orbital Hauler", "fittingHullCount": 2, "dronePct": 2000.0, "tankPct": 107.1 },
-      { "id": "capital_mk1", "massKg": 60000, "sizeTier": "Capital Ship", "fittingHullCount": 1, "dronePct": 4000.0, "tankPct": 214.3 }
+      {
+        "id": "light_mk1",
+        "massKg": 300,
+        "sizeTier": "Light / Drone",
+        "fittingHullCount": 6,
+        "dronePct": 20,
+        "tankPct": 1.1
+      },
+      {
+        "id": "vehicle_mk1",
+        "massKg": 1800,
+        "sizeTier": "Armored Vehicle",
+        "fittingHullCount": 4,
+        "dronePct": 120,
+        "tankPct": 6.4
+      },
+      {
+        "id": "hauler_mk1",
+        "massKg": 30000,
+        "sizeTier": "Orbital Hauler",
+        "fittingHullCount": 2,
+        "dronePct": 2000,
+        "tankPct": 107.1
+      },
+      {
+        "id": "capital_mk1",
+        "massKg": 60000,
+        "sizeTier": "Capital Ship",
+        "fittingHullCount": 1,
+        "dronePct": 4000,
+        "tankPct": 214.3
+      }
     ],
     "corePresets": [
-      { "id": "doctrine", "coreClass": "I", "governed": true, "opsPerThink": 1500 },
-      { "id": "line", "coreClass": "II", "governed": true, "opsPerThink": 3000 },
-      { "id": "command", "coreClass": "III", "governed": true, "opsPerThink": 4500 },
-      { "id": "command_ungoverned", "coreClass": "III", "governed": false, "opsPerThink": 4500 }
+      {
+        "id": "doctrine",
+        "coreClass": "I",
+        "governed": true,
+        "opsPerThink": 1500
+      },
+      {
+        "id": "line",
+        "coreClass": "II",
+        "governed": true,
+        "opsPerThink": 3000
+      },
+      {
+        "id": "command",
+        "coreClass": "III",
+        "governed": true,
+        "opsPerThink": 4500
+      },
+      {
+        "id": "command_ungoverned",
+        "coreClass": "III",
+        "governed": false,
+        "opsPerThink": 4500
+      }
     ]
   },
   "industryPresetsAndSupplyBalancer": {
-    "presets": ["ore_milling", "alloy_smelting", "munitions_run", "cannon_assembly"],
+    "presets": [
+      "ore_milling",
+      "alloy_smelting",
+      "munitions_run",
+      "cannon_assembly"
+    ],
     "expectedAllFour": {
       "recipeCount": 4,
       "balanceScore": 100,
@@ -883,19 +1853,39 @@
   },
   "workshopTariffPresetsAndRefitEstimator": {
     "tariffPresets": [
-      { "id": "freeport_standard", "refitMaxCr": 800, "tankBaseBillCr": 1130, "tankDurationHours": 11.7 },
-      { "id": "coop_subsidized", "refitMaxCr": 450, "tankBaseBillCr": 848, "tankDurationHours": 8.8 },
-      { "id": "frontier_emergency", "refitMaxCr": 1000, "tankBaseBillCr": 1496, "tankDurationHours": 15.3 },
-      { "id": "rapid_combat_bay", "refitMaxCr": 900, "tankBaseBillCr": 1312, "tankDurationHours": 5.9 }
+      {
+        "id": "freeport_standard",
+        "refitMaxCr": 800,
+        "tankBaseBillCr": 1130,
+        "tankDurationHours": 11.7
+      },
+      {
+        "id": "coop_subsidized",
+        "refitMaxCr": 450,
+        "tankBaseBillCr": 848,
+        "tankDurationHours": 8.8
+      },
+      {
+        "id": "frontier_emergency",
+        "refitMaxCr": 1000,
+        "tankBaseBillCr": 1496,
+        "tankDurationHours": 15.3
+      },
+      {
+        "id": "rapid_combat_bay",
+        "refitMaxCr": 900,
+        "tankBaseBillCr": 1312,
+        "tankDurationHours": 5.9
+      }
     ],
     "lanceEstimate": {
       "baseUnitBillCr": 1560,
       "scaledUnitBillCr": 1872,
       "clampedMultiplierPermille": 1200,
       "wasClamped": false,
-      "unitDurationHours": 16.0,
+      "unitDurationHours": 16,
       "fleetTotalBillCr": 7488,
-      "fleetWallHours": 32.0,
+      "fleetWallHours": 32,
       "clampedOverMaxUnitBillCr": 3120,
       "clampedOverMaxFleetBillCr": 12480
     },
@@ -908,53 +1898,182 @@
     }
   },
   "sensorEwPresetsAndEnvelope": {
-    "presets": ["visual_mk1", "thermal_mk1", "ecm_mk1", "eccm_mk1"],
-    "visualClear": { "effectiveSigPermille": 1000, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 540, "heavyWoodsStoppedM": 300 },
-    "visualJam1": { "effectiveSigPermille": 150, "attenuationBudget": 15, "piercedCoverCount": 4, "groundStoppedM": 81, "lightWoodsPierced": false },
-    "visualJam1Filter": { "effectiveSigPermille": 225, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 121, "lightWoodsPierced": true },
-    "thermalClear": { "effectiveSigPermille": 1000, "attenuationBudget": 30, "piercedCoverCount": 5, "groundStoppedM": 441, "heavyWoodsStoppedM": 396 },
-    "thermalJam1": { "effectiveSigPermille": 150, "attenuationBudget": 5, "piercedCoverCount": 3, "groundStoppedM": 66, "rubblePierced": false },
-    "ecmJam2Filter": { "effectiveSigPermille": 97, "attenuationBudget": 15, "piercedCoverCount": 4, "groundStoppedM": 52 },
-    "eccmJam1Filter": { "effectiveSigPermille": 225, "attenuationBudget": 40, "piercedCoverCount": 5, "groundStoppedM": 121 }
+    "presets": [
+      "visual_mk1",
+      "thermal_mk1",
+      "ecm_mk1",
+      "eccm_mk1"
+    ],
+    "visualClear": {
+      "effectiveSigPermille": 1000,
+      "attenuationBudget": 40,
+      "piercedCoverCount": 5,
+      "groundStoppedM": 540,
+      "heavyWoodsStoppedM": 300
+    },
+    "visualJam1": {
+      "effectiveSigPermille": 150,
+      "attenuationBudget": 15,
+      "piercedCoverCount": 4,
+      "groundStoppedM": 81,
+      "lightWoodsPierced": false
+    },
+    "visualJam1Filter": {
+      "effectiveSigPermille": 225,
+      "attenuationBudget": 40,
+      "piercedCoverCount": 5,
+      "groundStoppedM": 121,
+      "lightWoodsPierced": true
+    },
+    "thermalClear": {
+      "effectiveSigPermille": 1000,
+      "attenuationBudget": 30,
+      "piercedCoverCount": 5,
+      "groundStoppedM": 441,
+      "heavyWoodsStoppedM": 396
+    },
+    "thermalJam1": {
+      "effectiveSigPermille": 150,
+      "attenuationBudget": 5,
+      "piercedCoverCount": 3,
+      "groundStoppedM": 66,
+      "rubblePierced": false
+    },
+    "ecmJam2Filter": {
+      "effectiveSigPermille": 97,
+      "attenuationBudget": 15,
+      "piercedCoverCount": 4,
+      "groundStoppedM": 52
+    },
+    "eccmJam1Filter": {
+      "effectiveSigPermille": 225,
+      "attenuationBudget": 40,
+      "piercedCoverCount": 5,
+      "groundStoppedM": 121
+    }
   },
   "spaceMountFitPresetsAndSalvoSim": {
     "mountPresets": [
-      { "id": "twin_tubes", "familyKind": "tubes", "sustainedDpm": 2700, "maxRangeKm": 250 },
-      { "id": "turret_laser", "familyKind": "laser", "sustainedDpm": 360, "maxRangeKm": 150 },
-      { "id": "spinal_gun", "familyKind": "spinal", "sustainedDpm": 1450, "maxRangeKm": 250 },
-      { "id": "rotary_pd", "familyKind": "point_defence", "sustainedDpm": 6000, "maxRangeKm": 4 }
+      {
+        "id": "twin_tubes",
+        "familyKind": "tubes",
+        "sustainedDpm": 2700,
+        "maxRangeKm": 250
+      },
+      {
+        "id": "turret_laser",
+        "familyKind": "laser",
+        "sustainedDpm": 360,
+        "maxRangeKm": 150
+      },
+      {
+        "id": "spinal_gun",
+        "familyKind": "spinal",
+        "sustainedDpm": 1450,
+        "maxRangeKm": 250
+      },
+      {
+        "id": "rotary_pd",
+        "familyKind": "point_defence",
+        "sustainedDpm": 6000,
+        "maxRangeKm": 4
+      }
     ],
     "fitPresets": [
-      { "id": "dray_hauler", "mountCount": 4, "screenRating": "hauler", "screenCapacity": 1.0, "readinessScore": 100 },
-      { "id": "corvette_escort", "mountCount": 6, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 },
-      { "id": "raider_heavy", "mountCount": 6, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 },
-      { "id": "halcyon_cruiser", "mountCount": 8, "screenRating": "warship", "screenCapacity": 2.0, "readinessScore": 100 }
+      {
+        "id": "dray_hauler",
+        "mountCount": 4,
+        "screenRating": "hauler",
+        "screenCapacity": 1,
+        "readinessScore": 100
+      },
+      {
+        "id": "corvette_escort",
+        "mountCount": 6,
+        "screenRating": "warship",
+        "screenCapacity": 2,
+        "readinessScore": 100
+      },
+      {
+        "id": "raider_heavy",
+        "mountCount": 6,
+        "screenRating": "warship",
+        "screenCapacity": 2,
+        "readinessScore": 100
+      },
+      {
+        "id": "halcyon_cruiser",
+        "mountCount": 8,
+        "screenRating": "warship",
+        "screenCapacity": 2,
+        "readinessScore": 100
+      }
     ],
     "salvoChecks": [
-      { "fitId": "dray_hauler", "incoming": 2, "useDecoy": false, "leakers": 1, "leakerDamage": 180, "interceptPct": 50, "verdict": "partial_leak" },
-      { "fitId": "dray_hauler", "incoming": 2, "useDecoy": true, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" },
-      { "fitId": "corvette_escort", "incoming": 2, "useDecoy": false, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" },
-      { "fitId": "corvette_escort", "incoming": 4, "useDecoy": true, "leakers": 1, "leakerDamage": 180, "interceptPct": 75, "verdict": "partial_leak" },
-      { "fitId": "halcyon_cruiser", "incoming": 2, "useDecoy": false, "leakers": 0, "leakerDamage": 0, "interceptPct": 100, "verdict": "clean_stop" }
+      {
+        "fitId": "dray_hauler",
+        "incoming": 2,
+        "useDecoy": false,
+        "leakers": 1,
+        "leakerDamage": 180,
+        "interceptPct": 50,
+        "verdict": "partial_leak"
+      },
+      {
+        "fitId": "dray_hauler",
+        "incoming": 2,
+        "useDecoy": true,
+        "leakers": 0,
+        "leakerDamage": 0,
+        "interceptPct": 100,
+        "verdict": "clean_stop"
+      },
+      {
+        "fitId": "corvette_escort",
+        "incoming": 2,
+        "useDecoy": false,
+        "leakers": 0,
+        "leakerDamage": 0,
+        "interceptPct": 100,
+        "verdict": "clean_stop"
+      },
+      {
+        "fitId": "corvette_escort",
+        "incoming": 4,
+        "useDecoy": true,
+        "leakers": 1,
+        "leakerDamage": 180,
+        "interceptPct": 75,
+        "verdict": "partial_leak"
+      },
+      {
+        "fitId": "halcyon_cruiser",
+        "incoming": 2,
+        "useDecoy": false,
+        "leakers": 0,
+        "leakerDamage": 0,
+        "interceptPct": 100,
+        "verdict": "clean_stop"
+      }
     ]
   },
   "relayFailoverAndServicePresets": {
     "starBefore": {
       "worstCaseNodeId": "malapert",
-      "worstPairRetentionPct": 0.0,
-      "worstBandwidthRetentionPct": 0.0,
+      "worstPairRetentionPct": 0,
+      "worstBandwidthRetentionPct": 0,
       "resilienceScore": 0,
       "grade": "FRAGILE",
       "malapertIsolatedSurvivors": 4,
-      "ceresPairRetentionPct": 100.0,
-      "ceresBandwidthRetentionPct": 75.0
+      "ceresPairRetentionPct": 100,
+      "ceresBandwidthRetentionPct": 75
     },
     "starHardened": {
       "addedPairs": 4,
       "totalBandwidth": 64,
       "worstCaseNodeId": "malapert",
-      "worstPairRetentionPct": 100.0,
-      "worstBandwidthRetentionPct": 50.0,
+      "worstPairRetentionPct": 100,
+      "worstBandwidthRetentionPct": 50,
       "resilienceScore": 85,
       "grade": "RESILIENT",
       "ceresBandwidthRetentionPct": 62.5
@@ -967,7 +2086,7 @@
         "utilizationPct": 166.7,
         "backlogUnits": 320,
         "congested": true,
-        "dailyRetailRevenueCr": 1600.0
+        "dailyRetailRevenueCr": 1600
       },
       {
         "id": "priority_express",
@@ -976,7 +2095,7 @@
         "utilizationPct": 4.6,
         "backlogUnits": 0,
         "congested": false,
-        "dailyRetailRevenueCr": 2500.0
+        "dailyRetailRevenueCr": 2500
       },
       {
         "id": "high_traffic_clearing",
@@ -985,7 +2104,7 @@
         "utilizationPct": 0.7,
         "backlogUnits": 0,
         "congested": false,
-        "dailyRetailRevenueCr": 3600.0
+        "dailyRetailRevenueCr": 3600
       }
     ]
   },
@@ -1005,7 +2124,7 @@
       {
         "presetId": "drill_mk1_core",
         "shiftHours": 8,
-        "siteDistanceKm": 2.0,
+        "siteDistanceKm": 2,
         "richness": "fair",
         "reachable": true,
         "cyclesPerSortie": 6,
@@ -1020,7 +2139,7 @@
       {
         "presetId": "drill_fast_auger",
         "shiftHours": 8,
-        "siteDistanceKm": 2.0,
+        "siteDistanceKm": 2,
         "richness": "rich",
         "reachable": true,
         "cyclesPerSortie": 3,
@@ -1035,7 +2154,7 @@
       {
         "presetId": "drill_deep_bore",
         "shiftHours": 8,
-        "siteDistanceKm": 2.0,
+        "siteDistanceKm": 2,
         "richness": "fair",
         "reachable": true,
         "cyclesPerSortie": 3,
@@ -1043,29 +2162,29 @@
         "sortieCycleMin": 192.6,
         "sortiesPerShift": 2,
         "totalTonnes": 24,
-        "tonnesPerHour": 3.0,
+        "tonnesPerHour": 3,
         "grossRevenueCr": 1680,
         "limitingFactor": "hopper"
       },
       {
         "presetId": "battery_rapid_bay",
         "shiftHours": 8,
-        "siteDistanceKm": 20.0,
+        "siteDistanceKm": 20,
         "richness": "fair",
         "reachable": false,
         "cyclesPerSortie": 0,
-        "bayTurnaroundMin": 10.0,
+        "bayTurnaroundMin": 10,
         "sortieCycleMin": 206.7,
         "sortiesPerShift": 0,
         "totalTonnes": 0,
-        "tonnesPerHour": 0.0,
+        "tonnesPerHour": 0,
         "grossRevenueCr": 0,
         "limitingFactor": "range"
       },
       {
         "presetId": "battery_long_haul",
         "shiftHours": 12,
-        "siteDistanceKm": 20.0,
+        "siteDistanceKm": 20,
         "richness": "fair",
         "reachable": true,
         "cyclesPerSortie": 6,
@@ -1073,40 +2192,71 @@
         "sortieCycleMin": 507.2,
         "sortiesPerShift": 1,
         "totalTonnes": 12,
-        "tonnesPerHour": 1.0,
+        "tonnesPerHour": 1,
         "grossRevenueCr": 840,
         "limitingFactor": "hopper"
       },
       {
         "presetId": "scanner_quiet_probe",
         "shiftHours": 8,
-        "siteDistanceKm": 2.0,
+        "siteDistanceKm": 2,
         "richness": "rich",
         "reachable": true,
         "cyclesPerSortie": 4,
-        "bayTurnaroundMin": 23.0,
+        "bayTurnaroundMin": 23,
         "sortieCycleMin": 182.2,
         "sortiesPerShift": 2,
         "totalTonnes": 24,
-        "tonnesPerHour": 3.0,
+        "tonnesPerHour": 3,
         "grossRevenueCr": 1680,
         "limitingFactor": "hopper"
       }
     ],
     "resourceStampSequence": [
-      { "presetId": "raw_ore", "expectedId": "tacsim.raw_ore", "expectedCode": "ORE" },
-      { "presetId": "refined_alloy", "expectedId": "tacsim.alloy_billet", "expectedCode": "BIL" },
-      { "presetId": "operational_spares", "expectedId": "tacsim.field_spares", "expectedCode": "SPR" },
-      { "presetId": "raw_ore", "expectedId": "tacsim.raw_ore_2", "expectedCode": "ORE2" }
+      {
+        "presetId": "raw_ore",
+        "expectedId": "tacsim.raw_ore",
+        "expectedCode": "ORE"
+      },
+      {
+        "presetId": "refined_alloy",
+        "expectedId": "tacsim.alloy_billet",
+        "expectedCode": "BIL"
+      },
+      {
+        "presetId": "operational_spares",
+        "expectedId": "tacsim.field_spares",
+        "expectedCode": "SPR"
+      },
+      {
+        "presetId": "raw_ore",
+        "expectedId": "tacsim.raw_ore_2",
+        "expectedCode": "ORE2"
+      }
     ]
   },
   "goodsPresetsAndHoldPlanner": {
     "stampSequence": [
-      { "presetId": "dense_bulk_trade", "expectedId": "alloy_ingot" },
-      { "presetId": "bulky_crated_trade", "expectedId": "crated_machinery" },
-      { "presetId": "raw_hopper_ore", "expectedId": "cobalt_ore" },
-      { "presetId": "munitions_crate", "expectedId": "ammo_crate" },
-      { "presetId": "dense_bulk_trade", "expectedId": "alloy_ingot_2" }
+      {
+        "presetId": "dense_bulk_trade",
+        "expectedId": "alloy_ingot"
+      },
+      {
+        "presetId": "bulky_crated_trade",
+        "expectedId": "crated_machinery"
+      },
+      {
+        "presetId": "raw_hopper_ore",
+        "expectedId": "cobalt_ore"
+      },
+      {
+        "presetId": "munitions_crate",
+        "expectedId": "ammo_crate"
+      },
+      {
+        "presetId": "dense_bulk_trade",
+        "expectedId": "alloy_ingot_2"
+      }
     ],
     "drayPlan": {
       "eligibleCount": 4,
@@ -1115,15 +2265,15 @@
       "bestSingleGoodId": "instrument_boards",
       "bestSingleUnits": 47,
       "bestSingleHoldValueCr": 42300,
-      "bestSingleMassFillPct": 47.0,
+      "bestSingleMassFillPct": 47,
       "bestSingleVolumeFillPct": 99.9,
       "coDenseGoodId": "structural_alloys",
       "coDenseUnits": 60,
       "coBulkyGoodId": "instrument_boards",
       "coBulkyUnits": 40,
       "coTotalValueCr": 60000,
-      "coMassFillPct": 100.0,
-      "coVolumeFillPct": 100.0,
+      "coMassFillPct": 100,
+      "coVolumeFillPct": 100,
       "coValueLiftCr": 17700,
       "coValueLiftPct": 41.8
     },
@@ -1141,7 +2291,7 @@
       "coBulkyGoodId": "instrument_boards",
       "coBulkyUnits": 34,
       "coTotalValueCr": 51400,
-      "coMassFillPct": 100.0,
+      "coMassFillPct": 100,
       "coVolumeFillPct": 99.1,
       "coValueLiftCr": 15400,
       "coValueLiftPct": 42.8
@@ -1149,39 +2299,72 @@
   },
   "hullLayupQueueAndResolutionPresets": {
     "hullStampSequence": [
-      { "presetId": "dray_hauler", "expectedId": "dray" },
-      { "presetId": "prospector_rig", "expectedId": "tv_prospector" },
-      { "presetId": "line_tank", "expectedId": "line_tank" },
-      { "presetId": "biped_walker", "expectedId": "biped_mk1" },
-      { "presetId": "dray_hauler", "expectedId": "dray_2" }
+      {
+        "presetId": "dray_hauler",
+        "expectedId": "dray"
+      },
+      {
+        "presetId": "prospector_rig",
+        "expectedId": "tv_prospector"
+      },
+      {
+        "presetId": "line_tank",
+        "expectedId": "line_tank"
+      },
+      {
+        "presetId": "biped_walker",
+        "expectedId": "biped_mk1"
+      },
+      {
+        "presetId": "dray_hauler",
+        "expectedId": "dray_2"
+      }
     ],
     "queue2Std1Hvy": {
       "totalHulls": 5,
       "standardHulls": 2,
       "heavyHulls": 3,
       "standardMakespanHours": 288,
-      "standardMakespanDays": 12.0,
+      "standardMakespanDays": 12,
       "heavyMakespanHours": 408,
-      "heavyMakespanDays": 17.0,
+      "heavyMakespanDays": 17,
       "fleetMakespanHours": 408,
-      "fleetMakespanDays": 17.0,
+      "fleetMakespanDays": 17,
       "bottleneckTier": "heavy",
       "totalAlloysT": 385,
       "totalFittingsT": 134
     },
     "queue1Std2Hvy": {
       "standardMakespanHours": 336,
-      "standardMakespanDays": 14.0,
+      "standardMakespanDays": 14,
       "heavyMakespanHours": 288,
-      "heavyMakespanDays": 12.0,
+      "heavyMakespanDays": 12,
       "fleetMakespanHours": 336,
-      "fleetMakespanDays": 14.0,
+      "fleetMakespanDays": 14,
       "bottleneckTier": "standard"
     },
     "resolutionPresets": [
-      { "id": "stock_direct_fire", "pMin": 10, "pMax": 950, "tank1KmHitPct": 39.2, "tank2KmHitPct": 6.7 },
-      { "id": "precision_optics", "pMin": 15, "pMax": 970, "tank1KmHitPct": 52.3, "tank2KmHitPct": 10.3 },
-      { "id": "suppression_heavy", "pMin": 5, "pMax": 900, "tank1KmHitPct": 28.0, "tank2KmHitPct": 4.0 }
+      {
+        "id": "stock_direct_fire",
+        "pMin": 10,
+        "pMax": 950,
+        "tank1KmHitPct": 39.2,
+        "tank2KmHitPct": 6.7
+      },
+      {
+        "id": "precision_optics",
+        "pMin": 15,
+        "pMax": 970,
+        "tank1KmHitPct": 52.3,
+        "tank2KmHitPct": 10.3
+      },
+      {
+        "id": "suppression_heavy",
+        "pMin": 5,
+        "pMax": 900,
+        "tank1KmHitPct": 28,
+        "tank2KmHitPct": 4
+      }
     ]
   },
   "governedHardwareAndConductPresets": {
@@ -1234,96 +2417,200 @@
         "materialSpendCr": 76800,
         "integrationFeesCr": 38400,
         "netFabProfitCr": 179200,
-        "blendedMarginPct": 70.0,
+        "blendedMarginPct": 70,
         "boardsUnits": 56,
         "oreUnits": 44
       }
     ],
     "recipePresets": [
-      { "id": "integrate", "process": "integrate", "workUnits": [24, 48, 96], "scaleClass2": 2.0, "scaleClass3": 4.0 },
-      { "id": "refit", "process": "refit", "workUnits": [1, 2, 4], "scaleClass2": 2.0, "scaleClass3": 4.0 },
-      { "id": "ungovern", "process": "ungovern", "workUnits": [1, 2, 4], "scaleClass2": 2.0, "scaleClass3": 4.0 }
+      {
+        "id": "integrate",
+        "process": "integrate",
+        "workUnits": [
+          24,
+          48,
+          96
+        ],
+        "scaleClass2": 2,
+        "scaleClass3": 4
+      },
+      {
+        "id": "refit",
+        "process": "refit",
+        "workUnits": [
+          1,
+          2,
+          4
+        ],
+        "scaleClass2": 2,
+        "scaleClass3": 4
+      },
+      {
+        "id": "ungovern",
+        "process": "ungovern",
+        "workUnits": [
+          1,
+          2,
+          4
+        ],
+        "scaleClass2": 2,
+        "scaleClass3": 4
+      }
     ],
     "conductPresets": [
-      { "id": "standard_convoy", "escortCount": 6, "transitCount": 6, "seedCount": 5, "maximumS": 120, "conductScore": 100 },
-      { "id": "heavy_escort", "escortCount": 7, "transitCount": 6, "seedCount": 5, "maximumS": 180, "conductScore": 100 },
-      { "id": "contested_corridor", "escortCount": 8, "transitCount": 8, "seedCount": 7, "maximumS": 240, "conductScore": 100 }
+      {
+        "id": "standard_convoy",
+        "escortCount": 6,
+        "transitCount": 6,
+        "seedCount": 5,
+        "maximumS": 120,
+        "conductScore": 100
+      },
+      {
+        "id": "heavy_escort",
+        "escortCount": 7,
+        "transitCount": 6,
+        "seedCount": 5,
+        "maximumS": 180,
+        "conductScore": 100
+      },
+      {
+        "id": "contested_corridor",
+        "escortCount": 8,
+        "transitCount": 8,
+        "seedCount": 7,
+        "maximumS": 240,
+        "conductScore": 100
+      }
     ]
   },
   "picketEngagementAndManifestClassPresets": {
     "picketPresets": [
       {
         "id": "close_patrol",
-        "initialRangeKm": 126.0,
+        "initialRangeKm": 126,
         "closingSpeedMs": 33.8,
         "closestApproachKm": 0.4,
         "timeToClosestApproachS": 3728,
-        "timeToTorpedoS": 0.0,
-        "timeToLaserS": 0.0,
+        "timeToTorpedoS": 0,
+        "timeToLaserS": 0,
         "timeToPdS": 3610.1,
         "verdict": "point_blank_merge"
       },
       {
         "id": "long_intercept",
         "initialRangeKm": 300.2,
-        "closingSpeedMs": 40.0,
-        "closestApproachKm": 12.0,
+        "closingSpeedMs": 40,
+        "closestApproachKm": 12,
         "timeToClosestApproachS": 7500,
         "timeToTorpedoS": 1257.2,
-        "timeToLaserS": 3762.0,
-        "timeToPdS": -1.0,
+        "timeToLaserS": 3762,
+        "timeToPdS": -1,
         "verdict": "laser_brawl"
       },
       {
         "id": "escort_screen",
         "initialRangeKm": 201.4,
         "closingSpeedMs": 39.7,
-        "closestApproachKm": 24.0,
+        "closestApproachKm": 24,
         "timeToClosestApproachS": 5000,
-        "timeToTorpedoS": 0.0,
+        "timeToTorpedoS": 0,
         "timeToLaserS": 1298.3,
-        "timeToPdS": -1.0,
+        "timeToPdS": -1,
         "verdict": "laser_brawl"
       }
     ],
     "torpedoDuelCheck": {
       "initialRangeKm": 360.6,
       "closingSpeedMs": 41.6,
-      "closestApproachKm": 200.0,
+      "closestApproachKm": 200,
       "timeToClosestApproachS": 6000,
-      "timeToTorpedoS": 3000.0,
-      "timeToLaserS": -1.0,
-      "timeToPdS": -1.0,
+      "timeToTorpedoS": 3000,
+      "timeToLaserS": -1,
+      "timeToPdS": -1,
       "verdict": "torpedo_duel"
     },
     "noInterceptCheck": {
-      "initialRangeKm": 300.0,
-      "closingSpeedMs": -20.0,
-      "closestApproachKm": 300.0,
+      "initialRangeKm": 300,
+      "closingSpeedMs": -20,
+      "closestApproachKm": 300,
       "timeToClosestApproachS": 0,
-      "timeToTorpedoS": -1.0,
-      "timeToLaserS": -1.0,
-      "timeToPdS": -1.0,
+      "timeToTorpedoS": -1,
+      "timeToLaserS": -1,
+      "timeToPdS": -1,
       "verdict": "no_intercept"
     },
     "manifestClassPresets": [
-      { "id": "class_1_doctrine", "declaredClass": "I", "opsCeiling": 1500, "functionCount": 2, "memoryKeyCount": 2, "profileCount": 2 },
-      { "id": "class_2_line", "declaredClass": "II", "opsCeiling": 3000, "functionCount": 4, "memoryKeyCount": 4, "profileCount": 3 },
-      { "id": "class_3_command", "declaredClass": "III", "opsCeiling": 4500, "functionCount": 6, "memoryKeyCount": 6, "profileCount": 4 }
+      {
+        "id": "class_1_doctrine",
+        "declaredClass": "I",
+        "opsCeiling": 1500,
+        "functionCount": 2,
+        "memoryKeyCount": 2,
+        "profileCount": 2
+      },
+      {
+        "id": "class_2_line",
+        "declaredClass": "II",
+        "opsCeiling": 3000,
+        "functionCount": 4,
+        "memoryKeyCount": 4,
+        "profileCount": 3
+      },
+      {
+        "id": "class_3_command",
+        "declaredClass": "III",
+        "opsCeiling": 4500,
+        "functionCount": 6,
+        "memoryKeyCount": 6,
+        "profileCount": 4
+      }
     ]
   },
   "unitRangeSweepAndArmorProfiles": {
     "armorProfiles": [
-      { "id": "frontal_assault", "total": 1150, "front": 519, "left": 195, "right": 195, "rear": 126, "top": 115 },
-      { "id": "balanced_line", "total": 1150, "front": 368, "left": 230, "right": 230, "rear": 184, "top": 138 },
-      { "id": "flank_escort", "total": 1150, "front": 276, "left": 299, "right": 299, "rear": 161, "top": 115 },
-      { "id": "all_round_brawler", "total": 1150, "front": 250, "left": 250, "right": 250, "rear": 250, "top": 150 }
+      {
+        "id": "frontal_assault",
+        "total": 1150,
+        "front": 519,
+        "left": 195,
+        "right": 195,
+        "rear": 126,
+        "top": 115
+      },
+      {
+        "id": "balanced_line",
+        "total": 1150,
+        "front": 368,
+        "left": 230,
+        "right": 230,
+        "rear": 184,
+        "top": 138
+      },
+      {
+        "id": "flank_escort",
+        "total": 1150,
+        "front": 276,
+        "left": 299,
+        "right": 299,
+        "rear": 161,
+        "top": 115
+      },
+      {
+        "id": "all_round_brawler",
+        "total": 1150,
+        "front": 250,
+        "left": 250,
+        "right": 250,
+        "rear": 250,
+        "top": 150
+      }
     ],
     "sweepBeforeFrontal": {
       "engagedRangeCount": 5,
       "favorableRangeCount": 0,
       "bestTtkRangeM": 250,
-      "bestTtkS": 66.0,
+      "bestTtkS": 66,
       "optimalStandOffRangeM": 250,
       "maxEffectiveRangeM": 2000,
       "envelopeVerdict": "outmatched",
@@ -1334,7 +2621,7 @@
       "engagedRangeCount": 5,
       "favorableRangeCount": 2,
       "bestTtkRangeM": 250,
-      "bestTtkS": 66.0,
+      "bestTtkS": 66,
       "optimalStandOffRangeM": 250,
       "maxEffectiveRangeM": 2000,
       "envelopeVerdict": "close_brawler",
@@ -1364,7 +2651,7 @@
       "averageEvacuationS": 21.5,
       "bottleneckRoomId": "room.concourse",
       "bottleneckTrafficCount": 3,
-      "bottleneckSharePct": 75.0,
+      "bottleneckSharePct": 75,
       "safetyScore": 65,
       "safetyGrade": "C"
     },
@@ -1377,16 +2664,31 @@
       "averageEvacuationS": 24.1,
       "bottleneckRoomId": "room.concourse",
       "bottleneckTrafficCount": 3,
-      "bottleneckSharePct": 60.0,
+      "bottleneckSharePct": 60,
       "safetyScore": 100,
       "safetyGrade": "A"
     }
   },
   "spriteLiveryAndFacingConsistency": {
     "liverySchemes": [
-      { "id": "faction_parade", "changedEntries": 4, "teamPixelPct": 41, "contrastScore": 100 },
-      { "id": "gunmetal_stealth", "changedEntries": 5, "teamPixelPct": 14, "contrastScore": 100 },
-      { "id": "high_vis_industrial", "changedEntries": 6, "teamPixelPct": 34, "contrastScore": 100 }
+      {
+        "id": "faction_parade",
+        "changedEntries": 4,
+        "teamPixelPct": 41,
+        "contrastScore": 100
+      },
+      {
+        "id": "gunmetal_stealth",
+        "changedEntries": 5,
+        "teamPixelPct": 14,
+        "contrastScore": 100
+      },
+      {
+        "id": "high_vis_industrial",
+        "changedEntries": 6,
+        "teamPixelPct": 34,
+        "contrastScore": 100
+      }
     ],
     "restoreStandardChangedEntries": 4,
     "restoreStandardTeamPixelPct": 34,
@@ -1401,7 +2703,9 @@
       "totalMuzzleCount": 2,
       "staticCount": 0,
       "consistencyScore": 85,
-      "findingCodes": ["INCOMPLETE_8_FACINGS"]
+      "findingCodes": [
+        "INCOMPLETE_8_FACINGS"
+      ]
     },
     "upgradedEightFacing": {
       "authoredFacingCount": 8,
@@ -1414,7 +2718,9 @@
     "withStaticFront": {
       "staticCount": 1,
       "consistencyScore": 90,
-      "findingCodes": ["STATIC_MOVING_ANIMATION"]
+      "findingCodes": [
+        "STATIC_MOVING_ANIMATION"
+      ]
     },
     "afterAutoAnimate": {
       "animatedFacingsCount": 1,
@@ -1427,10 +2733,30 @@
   "prReleaseImpactAndRemediation": {
     "beforeAutoFix": {
       "domains": [
-        { "domain": "mind", "fileCount": 1, "newFileCount": 1, "highRiskCount": 1 },
-        { "domain": "quest", "fileCount": 1, "newFileCount": 0, "highRiskCount": 0 },
-        { "domain": "station", "fileCount": 1, "newFileCount": 0, "highRiskCount": 0 },
-        { "domain": "unit", "fileCount": 1, "newFileCount": 1, "highRiskCount": 0 }
+        {
+          "domain": "mind",
+          "fileCount": 1,
+          "newFileCount": 1,
+          "highRiskCount": 1
+        },
+        {
+          "domain": "quest",
+          "fileCount": 1,
+          "newFileCount": 0,
+          "highRiskCount": 0
+        },
+        {
+          "domain": "station",
+          "fileCount": 1,
+          "newFileCount": 0,
+          "highRiskCount": 0
+        },
+        {
+          "domain": "unit",
+          "fileCount": 1,
+          "newFileCount": 1,
+          "highRiskCount": 0
+        }
       ],
       "companionWarningCodes": [
         "LATCHED_VERSION_NO_SNAPSHOT",
@@ -1453,15 +2779,23 @@
       ],
       "blockerStepCount": 0,
       "autoFixableStepCount": 3,
-      "latchedMissingSnapshotIds": ["neighborhood.ceres_freeport"]
+      "latchedMissingSnapshotIds": [
+        "neighborhood.ceres_freeport"
+      ]
     },
     "afterRemediation": {
-      "domainNames": ["mind", "station", "unit"],
+      "domainNames": [
+        "mind",
+        "station",
+        "unit"
+      ],
       "companionWarningCodes": [
         "MISSING_COMPANION_LOOK",
         "MISSING_COMPANION_MANIFEST"
       ],
-      "remediationActionIds": ["review_companions"],
+      "remediationActionIds": [
+        "review_companions"
+      ],
       "blockerStepCount": 0,
       "autoFixableStepCount": 0,
       "readinessVerdict": "ready",
@@ -1474,10 +2808,14 @@
       "totalQuests": 4,
       "rootQuestCount": 1,
       "maxChainDepth": 3,
-      "criticalPathQuestIds": ["quest.intro", "quest.survey_branch", "quest.finale"],
-      "criticalPathMinutes": 21.0,
+      "criticalPathQuestIds": [
+        "quest.intro",
+        "quest.survey_branch",
+        "quest.finale"
+      ],
+      "criticalPathMinutes": 21,
       "totalPackMinutes": 31.5,
-      "effectiveCampaignMinutes": 21.0,
+      "effectiveCampaignMinutes": 21,
       "choiceGroupCount": 1,
       "maxQuestsPerGiver": 3,
       "busiestGiverNpc": "npc.oduya",
@@ -1494,8 +2832,8 @@
       "qualifiedCount": 2,
       "unqualifiedCount": 0,
       "campaignHealthScore": 100,
-      "criticalPathMinutes": 21.0,
-      "effectiveCampaignMinutes": 21.0
+      "criticalPathMinutes": 21,
+      "effectiveCampaignMinutes": 21
     }
   },
   "corridorMultiHopTradeLoops": {
@@ -1505,13 +2843,16 @@
       "deadheadCount": 1,
       "twoWayBalanceScore": 80,
       "bestLoopKind": "round_trip",
-      "bestLoopPorts": ["ceres_port", "mars_port"],
-      "bestLoopTotalDays": 8.0,
+      "bestLoopPorts": [
+        "ceres_port",
+        "mars_port"
+      ],
+      "bestLoopTotalDays": 8,
       "bestLoopTotalNetCr": 11600,
       "bestLoopNetPerDayCr": 1450,
       "bestLoopRiskAdjPerDayCr": 1250,
       "bestLoopPeakCapitalCr": 30000,
-      "triangularTotalDays": 12.0,
+      "triangularTotalDays": 12,
       "triangularTotalNetCr": 16400,
       "triangularNetPerDayCr": 1367,
       "triangularRiskAdjPerDayCr": 1102,
@@ -1567,11 +2908,51 @@
       "releaseGateStatus": "blocked",
       "estimatedTriageMinutes": 16,
       "hotspots": [
-        { "packId": "neighborhood.ceres_freeport", "pillarId": "stations", "errorCount": 1, "warningCount": 1, "driftCount": 0, "urgencyScore": 40, "severityTier": "blocker" },
-        { "packId": "market/goods.json", "pillarId": "economy", "errorCount": 1, "warningCount": 0, "driftCount": 0, "urgencyScore": 30, "severityTier": "blocker" },
-        { "packId": "tacsim.lane.ceres_phobos", "pillarId": "workspace", "errorCount": 0, "warningCount": 0, "driftCount": 1, "urgencyScore": 15, "severityTier": "high" },
-        { "packId": "tacsim.industry.recipes", "pillarId": "economy", "errorCount": 0, "warningCount": 1, "driftCount": 0, "urgencyScore": 10, "severityTier": "low" },
-        { "packId": "tacsim.pack.scout_orphan", "pillarId": "units", "errorCount": 0, "warningCount": 1, "driftCount": 0, "urgencyScore": 10, "severityTier": "low" }
+        {
+          "packId": "neighborhood.ceres_freeport",
+          "pillarId": "stations",
+          "errorCount": 1,
+          "warningCount": 1,
+          "driftCount": 0,
+          "urgencyScore": 40,
+          "severityTier": "blocker"
+        },
+        {
+          "packId": "market/goods.json",
+          "pillarId": "economy",
+          "errorCount": 1,
+          "warningCount": 0,
+          "driftCount": 0,
+          "urgencyScore": 30,
+          "severityTier": "blocker"
+        },
+        {
+          "packId": "tacsim.lane.ceres_phobos",
+          "pillarId": "workspace",
+          "errorCount": 0,
+          "warningCount": 0,
+          "driftCount": 1,
+          "urgencyScore": 15,
+          "severityTier": "high"
+        },
+        {
+          "packId": "tacsim.industry.recipes",
+          "pillarId": "economy",
+          "errorCount": 0,
+          "warningCount": 1,
+          "driftCount": 0,
+          "urgencyScore": 10,
+          "severityTier": "low"
+        },
+        {
+          "packId": "tacsim.pack.scout_orphan",
+          "pillarId": "units",
+          "errorCount": 0,
+          "warningCount": 1,
+          "driftCount": 0,
+          "urgencyScore": 10,
+          "severityTier": "low"
+        }
       ]
     },
     "needsTriageScenario": {
@@ -1603,12 +2984,36 @@
       "totalModelBytesWasted": 1200000,
       "cleanlinessScore": 43,
       "items": [
-        { "category": "orphan_npc", "severity": "error", "entityId": "tacsim.cast.ceres/npc.ghost" },
-        { "category": "unassigned_look", "severity": "error", "entityId": "look.broken_ref" },
-        { "category": "unlinked_port_area", "severity": "error", "entityId": "ghost_port" },
-        { "category": "empty_station_room", "severity": "warning", "entityId": "neighborhood.ceres_freeport::room.c09_empty_bay" },
-        { "category": "unassigned_look", "severity": "warning", "entityId": "look.orphan_empty" },
-        { "category": "unused_model", "severity": "warning", "entityId": "model.unused_hull" }
+        {
+          "category": "orphan_npc",
+          "severity": "error",
+          "entityId": "tacsim.cast.ceres/npc.ghost"
+        },
+        {
+          "category": "unassigned_look",
+          "severity": "error",
+          "entityId": "look.broken_ref"
+        },
+        {
+          "category": "unlinked_port_area",
+          "severity": "error",
+          "entityId": "ghost_port"
+        },
+        {
+          "category": "empty_station_room",
+          "severity": "warning",
+          "entityId": "neighborhood.ceres_freeport::room.c09_empty_bay"
+        },
+        {
+          "category": "unassigned_look",
+          "severity": "warning",
+          "entityId": "look.orphan_empty"
+        },
+        {
+          "category": "unused_model",
+          "severity": "warning",
+          "entityId": "model.unused_hull"
+        }
       ]
     },
     "cleanScenario": {
@@ -1637,7 +3042,10 @@
       "totalFieldsChanged": 2,
       "activeStepCount": 1,
       "maxFileChanges": 2,
-      "guardrailCodes": ["PARTIAL_BUNDLE_COVERAGE", "ASYMMETRIC_ECONOMY_SHIFT"],
+      "guardrailCodes": [
+        "PARTIAL_BUNDLE_COVERAGE",
+        "ASYMMETRIC_ECONOMY_SHIFT"
+      ],
       "safetyGrade": "caution"
     },
     "durableBrawlerFull": {
@@ -1655,7 +3063,9 @@
       "affectedFileCount": 0,
       "totalFieldsChanged": 0,
       "activeStepCount": 0,
-      "guardrailCodes": ["EMPTY_BUNDLE_NOOP"],
+      "guardrailCodes": [
+        "EMPTY_BUNDLE_NOOP"
+      ],
       "safetyGrade": "noop"
     }
   },
@@ -1672,8 +3082,18 @@
     "pinnedCodeBoundCount": 1,
     "unresolvedCrowdedRooms": 0,
     "moves": [
-      { "npcEntryId": "npc.lost", "fromRoomId": "room.deleted_wing", "toRoomId": "room.market", "reason": "staff_storefront_from_orphan" },
-      { "npcEntryId": "npc.c1", "fromRoomId": "room.concourse", "toRoomId": "room.med_bay", "reason": "relieve_crowding" }
+      {
+        "npcEntryId": "npc.lost",
+        "fromRoomId": "room.deleted_wing",
+        "toRoomId": "room.market",
+        "reason": "staff_storefront_from_orphan"
+      },
+      {
+        "npcEntryId": "npc.c1",
+        "fromRoomId": "room.concourse",
+        "toRoomId": "room.med_bay",
+        "reason": "relieve_crowding"
+      }
     ],
     "appliedCastMoves": 2
   },
@@ -1683,8 +3103,12 @@
       "armourMedianInternals": 250,
       "armourMedianEhp": 1450,
       "armourSpreadRatio": 4.27,
-      "armourOvertunedIds": ["tacsim.unit.super_tank"],
-      "armourUndertunedIds": ["tacsim.unit.scout_tank"],
+      "armourOvertunedIds": [
+        "tacsim.unit.super_tank"
+      ],
+      "armourUndertunedIds": [
+        "tacsim.unit.scout_tank"
+      ],
       "armourGrade": "D",
       "haulerGrade": "A",
       "peerMedianArmor": 1000,
@@ -1731,19 +3155,30 @@
   },
   "outerExpeditionAndMiningCircuit": {
     "circuit500Mg": {
-      "waypoints": ["main_belt_metallic", "trojan_ice_cluster", "main_belt_metallic"],
+      "waypoints": [
+        "main_belt_metallic",
+        "trojan_ice_cluster",
+        "main_belt_metallic"
+      ],
       "legCount": 2,
       "totalDistanceAu": 11.11,
       "totalFlightDays": 19.1,
-      "totalDwellDays": 1.0,
+      "totalDwellDays": 1,
       "totalMissionDays": 20.1,
       "totalDeltaVKms": 8073.1,
       "totalPropellantT": 110.4,
       "refuelStopCount": 1,
-      "refuelStopIds": ["trojan_ice_cluster"],
+      "refuelStopIds": [
+        "trojan_ice_cluster"
+      ],
       "strandedLegCount": 0,
       "exceedsTankLegCount": 0,
-      "oresSampled": ["carbon_ore", "ice_ore", "metal_ore", "strategic_ore"],
+      "oresSampled": [
+        "carbon_ore",
+        "ice_ore",
+        "metal_ore",
+        "strategic_ore"
+      ],
       "feasibilityVerdict": "refuel_viable",
       "expeditionScore": 92
     },
@@ -1781,24 +3216,28 @@
   },
   "supplyChainBomAndUnderwaterRebalancer": {
     "beforeFix": {
-      "underwaterIds": ["rec.alloy"],
+      "underwaterIds": [
+        "rec.alloy"
+      ],
       "chainDepth": 3,
       "hasCycle": false,
-      "rawOreUnits": 5.0,
-      "totalRawCostCr": 500.0,
-      "targetValueCr": 800.0,
-      "endToEndMarginCr": 300.0,
-      "endToEndMarginPct": 60.0,
-      "totalChainWorkUnits": 11.0,
+      "rawOreUnits": 5,
+      "totalRawCostCr": 500,
+      "targetValueCr": 800,
+      "endToEndMarginCr": 300,
+      "endToEndMarginPct": 60,
+      "totalChainWorkUnits": 11,
       "endToEndCrPerHour": 27.3
     },
     "afterFix": {
-      "fixedRecipeIds": ["rec.alloy"],
+      "fixedRecipeIds": [
+        "rec.alloy"
+      ],
       "underwaterCount": 0,
       "alloyOutUnitsAfter": 2,
-      "rawOreUnits": 3.0,
-      "totalRawCostCr": 300.0,
-      "endToEndMarginCr": 500.0,
+      "rawOreUnits": 3,
+      "totalRawCostCr": 300,
+      "endToEndMarginCr": 500,
       "endToEndMarginPct": 166.7,
       "totalChainWorkUnits": 7.5,
       "endToEndCrPerHour": 66.7
@@ -1816,7 +3255,11 @@
       "duplicateGateCount": 1,
       "campaignCurveScore": 48,
       "curveGrade": "D",
-      "orderedWaveIds": ["raider_scout", "raider_heavy", "raider_mid"],
+      "orderedWaveIds": [
+        "raider_scout",
+        "raider_heavy",
+        "raider_mid"
+      ],
       "findingCodes": [
         "COOLDOWN_STARVATION",
         "DIFFICULTY_SPIKE",
@@ -1834,10 +3277,29 @@
       "duplicateGateCount": 0,
       "campaignCurveScore": 100,
       "curveGrade": "A",
-      "orderedWaveIds": ["raider_scout", "raider_mid", "raider_heavy"],
-      "scoutGate": [2, 600, 28800, 2],
-      "midGate": [3, 1200, 36000, 3],
-      "heavyGate": [4, 1800, 43200, 4]
+      "orderedWaveIds": [
+        "raider_scout",
+        "raider_mid",
+        "raider_heavy"
+      ],
+      "scoutGate": [
+        2,
+        600,
+        28800,
+        2
+      ],
+      "midGate": [
+        3,
+        1200,
+        36000,
+        3
+      ],
+      "heavyGate": [
+        4,
+        1800,
+        43200,
+        4
+      ]
     }
   },
   "charterCoverageAndYield": {
@@ -1846,9 +3308,15 @@
       "passengerCount": 2,
       "coveredDutyCount": 2,
       "dutyCoveragePct": 50,
-      "missingDuties": ["combat", "technician"],
+      "missingDuties": [
+        "combat",
+        "technician"
+      ],
       "distinctDirectedRouteCount": 2,
-      "outboundOnlyRoutes": ["ceres->stickney", "ceres->vesta"],
+      "outboundOnlyRoutes": [
+        "ceres->stickney",
+        "ceres->vesta"
+      ],
       "returnCoveragePct": 0,
       "totalOpeningFarePoolCr": 700,
       "totalMaxFarePoolCr": 1050,
@@ -1865,8 +3333,14 @@
       "readinessGrade": "C"
     },
     "afterSeed": {
-      "seededCrewDuties": ["combat", "technician"],
-      "seededReturnRoutes": ["stickney->ceres", "vesta->ceres"],
+      "seededCrewDuties": [
+        "combat",
+        "technician"
+      ],
+      "seededReturnRoutes": [
+        "stickney->ceres",
+        "vesta->ceres"
+      ],
       "totalSeeded": 4,
       "secondSeedTotal": 0,
       "crewCount": 3,
@@ -1924,12 +3398,36 @@
     "groundTournament": {
       "combatantCount": 4,
       "matchCount": 6,
-      "orderedUnitIds": ["heavy_mk1", "line_tank", "biped_mk1", "scout_mk1"],
-      "winRates": [100, 67, 33, 0],
-      "avgOutgoingTtks": [140.3, 233.7, 230.1, 464.4],
-      "avgTtkDeltas": [288.1, 34.2, -16.9, -305.4],
-      "overtunedIds": ["heavy_mk1"],
-      "underpoweredIds": ["scout_mk1"],
+      "orderedUnitIds": [
+        "heavy_mk1",
+        "line_tank",
+        "biped_mk1",
+        "scout_mk1"
+      ],
+      "winRates": [
+        100,
+        67,
+        33,
+        0
+      ],
+      "avgOutgoingTtks": [
+        140.3,
+        233.7,
+        230.1,
+        464.4
+      ],
+      "avgTtkDeltas": [
+        288.1,
+        34.2,
+        -16.9,
+        -305.4
+      ],
+      "overtunedIds": [
+        "heavy_mk1"
+      ],
+      "underpoweredIds": [
+        "scout_mk1"
+      ],
       "winRateSpreadPct": 100,
       "metaBalanceScore": 37,
       "metaGrade": "D"
@@ -1943,8 +3441,16 @@
       "peakShiftRevenueCr": 840,
       "bestCellLabel": "1km rich",
       "dominantBottleneck": "hopper",
-      "presetOrder": ["drill_fast_auger", "drill_deep_bore", "drill_mk1_core"],
-      "presetAvgRevenues": [1680, 1587, 1027],
+      "presetOrder": [
+        "drill_fast_auger",
+        "drill_deep_bore",
+        "drill_mk1_core"
+      ],
+      "presetAvgRevenues": [
+        1680,
+        1587,
+        1027
+      ],
       "bestPresetId": "drill_fast_auger",
       "revenueDeltaVsBestPresetCr": -1493,
       "currentRank": 4,
@@ -1954,7 +3460,7 @@
     "drillAfter": {
       "appliedPresetId": "drill_fast_auger",
       "expectedGainCr": 1493,
-      "avgTonnesPerHour": 3.0,
+      "avgTonnesPerHour": 3,
       "avgShiftRevenueCr": 1680,
       "peakShiftRevenueCr": 3360,
       "currentRank": 1,
@@ -1969,8 +3475,16 @@
       "rangeLimitedCount": 6,
       "batteryLimitedCount": 3,
       "dominantBottleneck": "range",
-      "presetOrder": ["battery_rapid_bay", "battery_long_haul", "battery_mk1_pack"],
-      "presetAvgRevenues": [1213, 1027, 1027],
+      "presetOrder": [
+        "battery_rapid_bay",
+        "battery_long_haul",
+        "battery_mk1_pack"
+      ],
+      "presetAvgRevenues": [
+        1213,
+        1027,
+        1027
+      ],
       "bestPresetId": "battery_rapid_bay",
       "revenueDeltaVsBestPresetCr": -933,
       "currentRank": 4,
@@ -2008,22 +3522,46 @@
   },
   "mindScriptCallGraphAndPruner": {
     "beforePrune": {
-      "definedFunctions": ["helper_live", "dead_legacy_scan", "dead_helper_chain", "think"],
-      "reachableFunctions": ["think", "helper_live"],
-      "deadFunctions": ["dead_legacy_scan", "dead_helper_chain"],
+      "definedFunctions": [
+        "helper_live",
+        "dead_legacy_scan",
+        "dead_helper_chain",
+        "think"
+      ],
+      "reachableFunctions": [
+        "think",
+        "helper_live"
+      ],
+      "deadFunctions": [
+        "dead_legacy_scan",
+        "dead_helper_chain"
+      ],
       "callEdgeCount": 2,
       "maxCallDepth": 1,
       "hasRecursion": false,
-      "writtenMemoryKeys": ["last_target", "unused_debug"],
-      "readMemoryKeys": ["last_target", "never_set"],
-      "writeOnlyMemoryKeys": ["unused_debug"],
-      "uninitializedMemoryReads": ["never_set"],
+      "writtenMemoryKeys": [
+        "last_target",
+        "unused_debug"
+      ],
+      "readMemoryKeys": [
+        "last_target",
+        "never_set"
+      ],
+      "writeOnlyMemoryKeys": [
+        "unused_debug"
+      ],
+      "uninitializedMemoryReads": [
+        "never_set"
+      ],
       "cyclomaticComplexity": 2,
       "qualityScore": 66,
       "qualityGrade": "C"
     },
     "afterPrune": {
-      "prunedFunctions": ["dead_legacy_scan", "dead_helper_chain"],
+      "prunedFunctions": [
+        "dead_legacy_scan",
+        "dead_helper_chain"
+      ],
       "bytesSaved": 131,
       "secondPruneCount": 0,
       "qualityScore": 86,
@@ -2040,26 +3578,48 @@
       "publicRoomCount": 6,
       "reachablePublicCount": 6,
       "singleEgressRisk": true,
-      "articulationRoomIds": ["room.concourse", "room.market"],
-      "articulationIsolatedCounts": [4, 2],
-      "bridgeExitIds": ["exit.e1", "exit.e2", "exit.e3", "exit.e4", "exit.e5"],
+      "articulationRoomIds": [
+        "room.concourse",
+        "room.market"
+      ],
+      "articulationIsolatedCounts": [
+        4,
+        2
+      ],
+      "bridgeExitIds": [
+        "exit.e1",
+        "exit.e2",
+        "exit.e3",
+        "exit.e4",
+        "exit.e5"
+      ],
       "vulnerableRoomCount": 5,
       "redundantRoomCount": 0,
-      "redundancyPct": 0.0,
+      "redundancyPct": 0,
       "resilienceScore": 32,
       "resilienceGrade": "F",
       "recFromRoomId": "room.market",
       "recToRoomId": "room.airlock",
       "recTargetChokeId": "room.concourse",
       "recSameDeck": true,
-      "recDistanceM": 40.0
+      "recDistanceM": 40
     },
     "afterFirstBypass": {
-      "articulationRoomIds": ["room.market", "room.concourse"],
-      "articulationIsolatedCounts": [2, 1],
-      "bridgeExitIds": ["exit.e3", "exit.e4", "exit.e5"],
+      "articulationRoomIds": [
+        "room.market",
+        "room.concourse"
+      ],
+      "articulationIsolatedCounts": [
+        2,
+        1
+      ],
+      "bridgeExitIds": [
+        "exit.e3",
+        "exit.e4",
+        "exit.e5"
+      ],
       "redundantRoomCount": 2,
-      "redundancyPct": 40.0,
+      "redundancyPct": 40,
       "resilienceScore": 38,
       "resilienceGrade": "F",
       "nextRecFromRoomId": "room.clinic",
@@ -2071,7 +3631,7 @@
       "articulationCount": 2,
       "bridgeCount": 2,
       "redundantRoomCount": 3,
-      "redundancyPct": 60.0,
+      "redundancyPct": 60,
       "resilienceScore": 46,
       "resilienceGrade": "D"
     },
@@ -2080,7 +3640,7 @@
       "articulationCount": 0,
       "bridgeCount": 0,
       "redundantRoomCount": 2,
-      "redundancyPct": 100.0,
+      "redundancyPct": 100,
       "resilienceScore": 100,
       "resilienceGrade": "A"
     }
@@ -2092,12 +3652,12 @@
       "sustainedRoundsPerMin": 8,
       "thermalDutyCyclePct": 66.7,
       "overheatLockoutsPerMin": 4,
-      "peakHeat": 60.0,
+      "peakHeat": 60,
       "thermalStatus": "throttled",
       "optimalRangeM": 500,
       "compositeEffectiveHitsPerMin": 3.3,
       "closestBenchmarkId": "tacsim.weapon.laser_mk1",
-      "throughputRatioVsPeerPct": 100.0,
+      "throughputRatioVsPeerPct": 100,
       "balanceScore": 83,
       "balanceGrade": "B"
     },
@@ -2105,9 +3665,9 @@
       "nextHeatPerShot": 10,
       "nextCycleMs": 5000,
       "sustainedPullsPerMin": 12,
-      "thermalDutyCyclePct": 100.0,
+      "thermalDutyCyclePct": 100,
       "overheatLockoutsPerMin": 0,
-      "peakHeat": 10.0,
+      "peakHeat": 10,
       "compositeEffectiveHitsPerMin": 5.1,
       "throughputRatioVsPeerPct": 154.5,
       "balanceScore": 100,
@@ -2117,9 +3677,9 @@
       "nextHeatPerShot": 20,
       "nextCycleMs": 10000,
       "sustainedPullsPerMin": 6,
-      "thermalDutyCyclePct": 100.0,
+      "thermalDutyCyclePct": 100,
       "overheatLockoutsPerMin": 0,
-      "peakHeat": 20.0,
+      "peakHeat": 20,
       "compositeEffectiveHitsPerMin": 2.5,
       "throughputRatioVsPeerPct": 75.8,
       "balanceScore": 100,
@@ -2130,8 +3690,8 @@
       "thermalStatus": "lockout",
       "theoreticalPullsPerMin": 15,
       "sustainedPullsPerMin": 0,
-      "thermalDutyCyclePct": 0.0,
-      "compositeEffectiveHitsPerMin": 0.0,
+      "thermalDutyCyclePct": 0,
+      "compositeEffectiveHitsPerMin": 0,
       "closestBenchmarkId": "tacsim.weapon.autocannon_30",
       "balanceScore": 5,
       "balanceGrade": "F"
@@ -2140,9 +3700,9 @@
       "nextHeatPerShot": 2,
       "nextCycleMs": 5000,
       "sustainedRoundsPerMin": 48,
-      "thermalDutyCyclePct": 100.0,
+      "thermalDutyCyclePct": 100,
       "overheatLockoutsPerMin": 0,
-      "compositeEffectiveHitsPerMin": 11.0,
+      "compositeEffectiveHitsPerMin": 11,
       "closestBenchmarkId": "tacsim.weapon.autocannon_30",
       "throughputRatioVsPeerPct": 177.4,
       "balanceScore": 85,
@@ -2152,11 +3712,11 @@
       "nextHeatPerShot": 15,
       "nextCycleMs": 30000,
       "sustainedRoundsPerMin": 8,
-      "thermalDutyCyclePct": 100.0,
+      "thermalDutyCyclePct": 100,
       "overheatLockoutsPerMin": 0,
       "compositeEffectiveHitsPerMin": 1.8,
       "closestBenchmarkId": "tacsim.weapon.missile_lr",
-      "throughputRatioVsPeerPct": 360.0,
+      "throughputRatioVsPeerPct": 360,
       "balanceScore": 80,
       "balanceGrade": "B"
     }
@@ -2173,14 +3733,14 @@
       "oneWayClearedCount": 3,
       "roundTripClearedCount": 1,
       "requiredPropellantT": 55,
-      "propellantDeficitT": 25.0,
+      "propellantDeficitT": 25,
       "requiredProvisionsKg": 100,
       "provisionsDeficitKg": 40,
       "enduranceScore": 55,
       "enduranceGrade": "D"
     },
     "innerAfter": {
-      "nextPropellantT": 55.0,
+      "nextPropellantT": 55,
       "nextProvisionsKg": 100,
       "nextPayloadCeilingKg": 156000,
       "wetToDryMassRatio": 1.16,
@@ -2195,12 +3755,12 @@
     },
     "deepBefore": {
       "requiredPropellantT": 117,
-      "propellantDeficitT": 62.0,
+      "propellantDeficitT": 62,
       "enduranceScore": 71,
       "enduranceGrade": "C"
     },
     "deepAfter": {
-      "nextPropellantT": 117.0,
+      "nextPropellantT": 117,
       "nextPayloadCeilingKg": 218000,
       "wetToDryMassRatio": 1.34,
       "propellantMassFractionPct": 25.6,
@@ -2227,7 +3787,7 @@
       "underBreakEvenCount": 1,
       "invertedLinkCount": 1,
       "holdOutlierCount": 1,
-      "metalsLinkRatio": 2.0,
+      "metalsLinkRatio": 2,
       "metalsLinkStatus": "under_break_even",
       "metalsRecommendedMajor": 200,
       "volatilesLinkRatio": 0.8,
@@ -2240,7 +3800,11 @@
     },
     "afterNormalize": {
       "adjustedCount": 3,
-      "adjustedGoodIds": ["metals", "rare_ingot", "volatiles"],
+      "adjustedGoodIds": [
+        "metals",
+        "rare_ingot",
+        "volatiles"
+      ],
       "metalsPriceAfter": 200,
       "volatilesPriceAfter": 145,
       "rareIngotPriceAfter": 2500,
@@ -2272,9 +3836,18 @@
       "uniqueUndirectedPairs": 3,
       "bidirectionalPairs": 2,
       "oneWayCount": 1,
-      "hubsMissingPropellant": ["phobos_port", "vesta_port"],
-      "hubsMissingProvisions": ["phobos_port", "vesta_port"],
-      "thinCapitalHubs": ["phobos_port", "vesta_port"],
+      "hubsMissingPropellant": [
+        "phobos_port",
+        "vesta_port"
+      ],
+      "hubsMissingProvisions": [
+        "phobos_port",
+        "vesta_port"
+      ],
+      "thinCapitalHubs": [
+        "phobos_port",
+        "vesta_port"
+      ],
       "asymmetricPairCount": 1,
       "networkErrorCount": 1,
       "fuelCoveragePct": 33.3,
@@ -2290,9 +3863,9 @@
       "hubsRecapitalized": 2,
       "routeCount": 6,
       "bidirectionalPairs": 3,
-      "routeSymmetryPct": 100.0,
-      "fuelCoveragePct": 100.0,
-      "provisionsCoveragePct": 100.0,
+      "routeSymmetryPct": 100,
+      "fuelCoveragePct": 100,
+      "provisionsCoveragePct": 100,
       "networkErrorCount": 0,
       "stronglyConnected": true,
       "totalCorridorCapitalCr": 400000,
@@ -2308,7 +3881,7 @@
       "minorTokens": 2400,
       "extraTokens": 800,
       "totalDailyTokens": 7200,
-      "budgetUtilizationPct": 120.0,
+      "budgetUtilizationPct": 120,
       "overBudgetTokens": 1200,
       "isOverBudget": true,
       "missingFallbackNpcIds": [
@@ -2319,7 +3892,7 @@
       "orphanPoolTags": [
         "belt_smugglers"
       ],
-      "loreCoveragePct": 50.0,
+      "loreCoveragePct": 50,
       "danglingTagCount": 1,
       "driftedCommandCount": 2,
       "opsReadinessScore": 55,
@@ -2336,8 +3909,8 @@
       "porterTokensAfter": 650,
       "totalDailyTokensAfter": 5900,
       "budgetUtilizationPctAfter": 98.3,
-      "fallbackCoveragePctAfter": 100.0,
-      "loreCoveragePctAfter": 100.0,
+      "fallbackCoveragePctAfter": 100,
+      "loreCoveragePctAfter": 100,
       "opsReadinessScoreAfter": 100,
       "opsReadinessGradeAfter": "A",
       "secondRunHealed": false
@@ -2424,7 +3997,7 @@
       "brokenRefCount": 4,
       "zeroArmorExposureCount": 1,
       "hasKillCondition": false,
-      "bilateralLeftRightDeltaArmor": 0.0,
+      "bilateralLeftRightDeltaArmor": 0,
       "avgWeightedEffectiveArmor": 154.7,
       "avgWeightedEffectiveHp": 301.9,
       "integrityErrorCount": 4,
@@ -2445,10 +4018,10 @@
       "unnormalizedBandCount": 0,
       "zeroArmorExposureCount": 0,
       "hasKillCondition": true,
-      "bilateralLeftRightDeltaArmor": 0.0,
+      "bilateralLeftRightDeltaArmor": 0,
       "avgWeightedEffectiveArmor": 161.6,
       "avgWeightedEffectiveHp": 319.1,
-      "maxCatastrophicExposurePct": 59.0,
+      "maxCatastrophicExposurePct": 59,
       "highestRiskBand": "top",
       "survivabilityScore": 100,
       "survivabilityGrade": "A",
@@ -2463,7 +4036,7 @@
       "chainedQuestCount": 3,
       "choiceQuestCount": 0,
       "totalCheckpoints": 4,
-      "avgCheckpointsPerQuest": 1.0,
+      "avgCheckpointsPerQuest": 1,
       "distinctObjectiveKinds": [
         "contact",
         "observation",
@@ -2506,12 +4079,12 @@
       "duplicateIdCount": 1,
       "orphanSectionCount": 1,
       "emptyRefCount": 1,
-      "totalHeatPerS": 8.0,
+      "totalHeatPerS": 8,
       "salvoHeat": 40,
-      "sustainedThermalMarginPerS": -8.0,
+      "sustainedThermalMarginPerS": -8,
       "recommendedHeatMax": 120,
       "recommendedDissipationPerS": 8,
-      "sensorSightCoveragePct": 0.0,
+      "sensorSightCoveragePct": 0,
       "ewProtectionTier": "ecm_only",
       "missingRequiresCount": 2,
       "unusedRequiresCount": 1,
@@ -2530,9 +4103,9 @@
       "componentCountAfter": 6,
       "heatMaxAfter": 120,
       "heatDissipationPerSAfter": 8,
-      "sustainedThermalMarginPerSAfter": 0.0,
+      "sustainedThermalMarginPerSAfter": 0,
       "sustainableDutyPctAfter": 100,
-      "sensorSightCoveragePctAfter": 25.0,
+      "sensorSightCoveragePctAfter": 25,
       "errorCountAfter": 0,
       "warningCountAfter": 0,
       "loadoutReadinessScoreAfter": 100,
@@ -2550,7 +4123,7 @@
       "stationCoveragePct": 66.7,
       "totalAuditedRooms": 5,
       "coveredAuditedRooms": 3,
-      "roomCoveragePct": 60.0,
+      "roomCoveragePct": 60,
       "orphanPlaceNodeIds": [
         "ceres"
       ],
@@ -2584,7 +4157,7 @@
       "darkStationPackIdsAfter": [
         "neighborhood.vesta_outpost"
       ],
-      "roomCoveragePctAfter": 100.0,
+      "roomCoveragePctAfter": 100,
       "orphanPlaceNodeCountAfter": 0,
       "multiNodeStationCountAfter": 0,
       "errorCountAfter": 0,
@@ -2630,7 +4203,7 @@
       "totalFixes": 9,
       "totalDetailsAfter": 7,
       "coveragePctAfter": 100,
-      "uniquenessPctAfter": 100.0,
+      "uniquenessPctAfter": 100,
       "emptyRoomCountAfter": 0,
       "findingCountAfter": 0,
       "crossRoomDuplicateCountAfter": 0,
@@ -2717,7 +4290,7 @@
         "dockmaster"
       ],
       "maxHopsFromBerth": 0,
-      "avgHopsFromBerth": 0.0,
+      "avgHopsFromBerth": 0,
       "farthestRole": "",
       "crossDeckRoleCount": 1,
       "crossDeckDoorExitIds": [
@@ -2888,7 +4461,7 @@
         "duration_ic_rearm_component"
       ],
       "errorCount": 4,
-      "bayCeilingHeadroomCr": -250.0,
+      "bayCeilingHeadroomCr": -250,
       "bayCeilingUtilizationPct": 125,
       "autoFixableCount": 6,
       "readinessScore": 0,
@@ -2904,7 +4477,7 @@
       "multiplierBandFixed": true,
       "bayCeilingClamped": true,
       "maxMultAfter": 2000,
-      "bayCeilingHeadroomCrAfter": 0.0,
+      "bayCeilingHeadroomCrAfter": 0,
       "bayCeilingUtilizationPctAfter": 100,
       "readinessScoreAfter": 100,
       "gradeAfter": "A",
@@ -3890,7 +5463,10 @@
       "secondRunChanged": false
     },
     "cyclePack": {
-      "bomCycleCommodities": ["metals", "structural_alloys"],
+      "bomCycleCommodities": [
+        "metals",
+        "structural_alloys"
+      ],
       "totalErrors": 2,
       "autoFixableCount": 0,
       "readyForRelease": false
@@ -4192,7 +5768,12 @@
         "tacsim.market.workshop_tariff",
         "tacsim.relays.service"
       ],
-      "perFileActions": [8, 5, 3, 10],
+      "perFileActions": [
+        8,
+        5,
+        3,
+        10
+      ],
       "passingFilesAfter": 4,
       "blockedFilesAfter": 0,
       "totalErrorsAfter": 0,
@@ -4301,7 +5882,13 @@
         "tacsim.tool.broken_drill",
         "tacsim.unit.broken_tank"
       ],
-      "perFileActions": [7, 3, 2, 3, 14],
+      "perFileActions": [
+        7,
+        3,
+        2,
+        3,
+        14
+      ],
       "blockedFilesAfter": 0,
       "passingFilesAfter": 5,
       "totalErrorsAfter": 0,
@@ -4320,7 +5907,12 @@
       "errorCount": 5,
       "warningCount": 11,
       "autoFixableCount": 15,
-      "pillarScores": [0, 60, 40, 40],
+      "pillarScores": [
+        0,
+        60,
+        40,
+        40
+      ],
       "nextPriorityAction": "Lore pool 'lore.blank_tag' has a blank tag."
     },
     "gateAfter": {
@@ -4557,6 +6149,299 @@
       "scoreAfter": 100,
       "scoreDelta": 0,
       "regressedCount": 0
+    }
+  },
+  "regionBiomeReadinessAnd31DomainRollup": {
+    "brokenRegionDoc": {
+      "manifest": {
+        "id": "region.broken_frontier",
+        "kind": "atlas_region",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {
+        "region.broken_frontier": {
+          "kind": "region",
+          "def": {
+            "name": "   ",
+            "kind": "nebula",
+            "body": "broken_frontier",
+            "extent": [
+              [
+                100,
+                100
+              ],
+              [
+                50,
+                50
+              ]
+            ],
+            "ground_resolution_cm": 12,
+            "background": {
+              "surface": "",
+              "relief_period_cm": 0,
+              "seed": 0
+            },
+            "theme": {
+              "name": "",
+              "banned": [
+                "  warp  ",
+                "WARP",
+                "custom_ban"
+              ],
+              "pov_rules": ""
+            }
+          }
+        },
+        "locality.bad_port": {
+          "kind": "locality",
+          "def": {
+            "name": "",
+            "kind": "bazaar",
+            "region": "region.missing_parent",
+            "footprint": [
+              [
+                0,
+                0
+              ],
+              [
+                999,
+                0
+              ],
+              [
+                999,
+                999
+              ]
+            ]
+          }
+        }
+      }
+    },
+    "emptyRegionDoc": {
+      "manifest": {
+        "id": "region.empty_belt",
+        "kind": "atlas_region",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {}
+    },
+    "corridorWithRegionDoc": {
+      "manifest": {
+        "id": "tacsim.lane.test_lane",
+        "kind": "rules_definition",
+        "version": 1,
+        "requires": []
+      },
+      "entries": {
+        "sol": {
+          "kind": "region",
+          "def": {
+            "name": "Sol System",
+            "kind": "system"
+          }
+        },
+        "port_a": {
+          "kind": "port",
+          "def": {
+            "name": "Port A",
+            "location": "a",
+            "venue": "a",
+            "area": "neighborhood.a"
+          }
+        }
+      }
+    },
+    "expectedBrokenBefore": {
+      "regionCount": 1,
+      "localityCount": 1,
+      "totalAreaKm2": 0,
+      "bannedTermCount": 2,
+      "has2350ThemeGuardrails": false,
+      "errorCount": 6,
+      "warningCount": 3,
+      "autoFixableCount": 9,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false,
+      "findings": [
+        {
+          "severity": "error",
+          "code": "BLANK_REGION_NAME",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' has a blank display name."
+        },
+        {
+          "severity": "error",
+          "code": "INVALID_GROUND_RESOLUTION",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' ground_resolution_cm must be an integer between 50 and 10000."
+        },
+        {
+          "severity": "error",
+          "code": "INVALID_REGION_EXTENT",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' has missing or degenerate extent bounds."
+        },
+        {
+          "severity": "error",
+          "code": "INVALID_REGION_KIND",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' has invalid kind 'nebula'."
+        },
+        {
+          "severity": "error",
+          "code": "LOCALITY_BLANK_NAME",
+          "entryId": "locality.bad_port",
+          "autoFixable": true,
+          "message": "Locality 'locality.bad_port' has a blank display name."
+        },
+        {
+          "severity": "error",
+          "code": "LOCALITY_ORPHAN_REGION_REF",
+          "entryId": "locality.bad_port",
+          "autoFixable": true,
+          "message": "Locality 'locality.bad_port' references missing region 'region.missing_parent'."
+        },
+        {
+          "severity": "warning",
+          "code": "LOCALITY_INVALID_KIND",
+          "entryId": "locality.bad_port",
+          "autoFixable": true,
+          "message": "Locality 'locality.bad_port' has unrecognized kind 'bazaar'."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_2350_THEME_GUARDRAILS",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' is missing canonical TacSim 2350 theme prose guardrails."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_OR_INVALID_BACKGROUND",
+          "entryId": "region.broken_frontier",
+          "autoFixable": true,
+          "message": "Region 'region.broken_frontier' is missing valid surface background relief/seed metadata."
+        }
+      ],
+      "nextPriorityAction": "Region 'region.broken_frontier' has a blank display name."
+    },
+    "expectedBrokenHeal": {
+      "changed": true,
+      "synthesizedRegions": 0,
+      "repairedRegions": 5,
+      "repairedThemes": 1,
+      "repairedLocalities": 4,
+      "totalActions": 10,
+      "afterReadiness": {
+        "regionCount": 1,
+        "localityCount": 1,
+        "totalAreaKm2": 0.16,
+        "bannedTermCount": 9,
+        "has2350ThemeGuardrails": true,
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "readinessScore": 100,
+        "grade": "A",
+        "readyForRelease": true,
+        "findings": [],
+        "nextPriorityAction": "Region biome and locality pack passes all schema and 2350 theme checks."
+      },
+      "summary": "Healed region biome pack (10 action(s): Grade F 0% -> Grade A 100%).",
+      "idempotentSecondChanged": false
+    },
+    "expectedEmptyBefore": {
+      "regionCount": 0,
+      "localityCount": 0,
+      "totalAreaKm2": 0,
+      "bannedTermCount": 0,
+      "has2350ThemeGuardrails": false,
+      "errorCount": 1,
+      "warningCount": 0,
+      "autoFixableCount": 1,
+      "readinessScore": 74,
+      "grade": "C",
+      "readyForRelease": false,
+      "findings": [
+        {
+          "severity": "error",
+          "code": "MISSING_REGION_ENTRY",
+          "entryId": "pack",
+          "autoFixable": true,
+          "message": "Region pack contains no region entry."
+        }
+      ],
+      "nextPriorityAction": "Region pack contains no region entry."
+    },
+    "expectedEmptyHeal": {
+      "changed": true,
+      "synthesizedRegions": 1,
+      "repairedRegions": 0,
+      "repairedThemes": 0,
+      "repairedLocalities": 0,
+      "totalActions": 1,
+      "afterReadiness": {
+        "regionCount": 1,
+        "localityCount": 0,
+        "totalAreaKm2": 0.16,
+        "bannedTermCount": 8,
+        "has2350ThemeGuardrails": true,
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "readinessScore": 100,
+        "grade": "A",
+        "readyForRelease": true,
+        "findings": [],
+        "nextPriorityAction": "Region biome and locality pack passes all schema and 2350 theme checks."
+      },
+      "summary": "Healed region biome pack (1 action(s): Grade C 74% -> Grade A 100%).",
+      "idempotentSecondChanged": false
+    },
+    "expectedWizardPreview": {
+      "fileCount": 3,
+      "auditedCount": 3,
+      "overallGrade": "A",
+      "overallScore": 99,
+      "totalErrors": 0,
+      "totalWarnings": 1,
+      "domains": [
+        "station",
+        "region",
+        "cast"
+      ],
+      "crossPackGrade": "A",
+      "crossPackScore": 100,
+      "readyToStage": true,
+      "summary": "Quality A 99% (3/3 audited, 0 err, 1 warn) · Refs A 100%"
+    },
+    "expectedMultiBatch": {
+      "domains": [
+        {
+          "id": "region.broken_frontier",
+          "domain": "region",
+          "grade": "F",
+          "score": 0
+        },
+        {
+          "id": "tacsim.lane.test_lane",
+          "domain": "corridor",
+          "grade": "C",
+          "score": 74
+        }
+      ],
+      "overallGradeBefore": "F",
+      "overallScoreBefore": 26,
+      "healedFilesCount": 2,
+      "totalActions": 13,
+      "overallGradeAfter": "A",
+      "overallScoreAfter": 100
     }
   }
 }

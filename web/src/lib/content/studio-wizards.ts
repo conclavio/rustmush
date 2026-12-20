@@ -3,7 +3,15 @@
 // Generates engine-valid JSON ready to edit visually, pass every Content Studio auditor
 // at 100%, and stage into a source-tree PR.
 import type { JsonValue } from "../proto";
-import { newPackRegistrationSnippet, type StudioSubTab } from "./store";
+import { newPackRegistrationSnippet, type CatalogData, type StudioSubTab } from "./store";
+import {
+  analyzeWorkspaceQualityRollup,
+  type WorkspaceQualityRollupReport,
+} from "./workspace-quality-rollup";
+import {
+  auditWorkspaceCrossPackRefs,
+  type WorkspaceCrossPackAuditReport,
+} from "./staged-catalog-overlay";
 import {
   applyUnitLookToDoc,
   buildUnitFittedDoll,
@@ -1202,5 +1210,42 @@ export function buildNewLookDraft(opts: {
     },
     companions: [],
     summary: `Generated ${spriteKind} unit look ${label} (${repoPath}).`,
+  };
+}
+
+export interface WizardDraftQualityPreview {
+  fileCount: number;
+  auditedCount: number;
+  rollup: WorkspaceQualityRollupReport;
+  crossPack: WorkspaceCrossPackAuditReport;
+  readyToStage: boolean;
+  summary: string;
+}
+
+/**
+ * Evaluate a generated wizard draft bundle (primary + companions) against the
+ * 31-domain Workspace Quality Rollup and Cross-Pack Staged Reference Auditor
+ * before staging it into the workspace.
+ */
+export function previewWizardDraftQuality(
+  result: WizardResult,
+  catalog?: CatalogData | null,
+): WizardDraftQualityPreview {
+  const previewFiles = [result.primary, ...result.companions].map((f) => ({
+    id: f.id,
+    repoPath: f.repoPath,
+    baselineDoc: null,
+    currentDoc: f.doc,
+  }));
+  const rollup = analyzeWorkspaceQualityRollup(previewFiles, catalog ?? null);
+  const crossPack = auditWorkspaceCrossPackRefs(previewFiles, catalog ?? null);
+  const readyToStage = rollup.totalErrors === 0 && crossPack.brokenLinksCount === 0;
+  return {
+    fileCount: previewFiles.length,
+    auditedCount: rollup.auditedFiles,
+    rollup,
+    crossPack,
+    readyToStage,
+    summary: `Quality ${rollup.overallGrade} ${rollup.overallScore}% (${rollup.auditedFiles}/${previewFiles.length} audited, ${rollup.totalErrors} err, ${rollup.totalWarnings} warn) · Refs ${crossPack.grade} ${crossPack.consistencyScore}%`,
   };
 }
