@@ -291,6 +291,8 @@ import {
   buildShipVoyageEpochRulesAdvisor,
   buildSpaceMindViewRulesAdvisor,
   buildQueuedDepartureTimingRulesAdvisor,
+  buildSurfaceActProtocolRulesAdvisor,
+  buildRigBoardingConsoleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8406,5 +8408,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(when.checkShipCommand).toBe("+ship");
     expect(when.checkChartCommand).toBe("+chart");
     expect(when.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave SZ: computes two-action surface act protocol rules and physical rig boarding console gates", () => {
+    // 1. Two-Action Surface Act Protocol, Implied Bay Launch & 5% Reserve
+    const act = buildSurfaceActProtocolRulesAdvisor({});
+    expect(act.status).toBe("surface_act_protocol_rules_ready");
+    expect(act.surfaceActionPairCount).toBe(2);
+    expect(act.batteryReserveFloorPercent).toBe(5);
+    expect(act.scanOrSoundFromBayPrependsLaunch).toBe(true);
+    expect(act.onlyMiningReadsLicenseAndTenure).toBe(true);
+    expect(act.livePlanBlocksHandStart).toBe(true);
+    expect(act.unloadReadsNoLicenseTenureOrBattery).toBe(true);
+    expect(act.rules).toHaveLength(3);
+    expect(act.checkTvCommand).toBe("+tv");
+    expect(act.checkGroundChartCommand).toBe("+chart/ground");
+    expect(act.checkSurveyCommand).toBe("+survey");
+
+    // 2. Physical Rig Boarding, Single Helm Console & Open-Flight Release Gate
+    const brd = buildRigBoardingConsoleRulesAdvisor({});
+    expect(brd.status).toBe("rig_boarding_console_rules_ready");
+    expect(brd.requiredAuthoredHelmConsoles).toBe(1);
+    expect(brd.armedRigConsoleAddsSensorsAndFire).toBe(true);
+    expect(brd.mustBeInSelectedCarrierBay).toBe(true);
+    expect(brd.refusesIfAnotherOccupiesHelm).toBe(true);
+    expect(brd.leavingBlocksOnOpenFlightOrHeldControl).toBe(true);
+    expect(brd.rules).toHaveLength(3);
+    expect(brd.checkTvCommand).toBe("+tv");
+    expect(brd.checkBayCommand).toBe("+bay ship");
+    expect(brd.checkSortieCrewCommand).toBe("+sortie/crew");
   });
 });

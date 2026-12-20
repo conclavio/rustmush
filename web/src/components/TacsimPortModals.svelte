@@ -366,6 +366,8 @@
     buildShipVoyageEpochRulesAdvisor,
     buildSpaceMindViewRulesAdvisor,
     buildQueuedDepartureTimingRulesAdvisor,
+    buildSurfaceActProtocolRulesAdvisor,
+    buildRigBoardingConsoleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3376,6 +3378,12 @@
   );
   const liveQueuedDepartureTimingRules = $derived(
     buildQueuedDepartureTimingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceActProtocolRules = $derived(
+    buildSurfaceActProtocolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigBoardingConsoleRules = $derived(
+    buildRigBoardingConsoleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17367,6 +17375,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveQueuedDepartureTimingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Two-Action Surface Act Protocol, Implied Bay Launch &amp; 5% Reserve</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceActProtocolRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceActProtocolRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceActProtocolRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface act protocol implied bay launch and battery reserve">
+                  <div class="order-card-head">
+                    <strong>Surface Act Protocol &amp; Reserve</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceActProtocolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceActProtocolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Physical Rig Boarding, Single Helm Console &amp; Leave Release Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigBoardingConsoleRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBoardingConsoleRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBoardingConsoleRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="physical rig boarding helm console and leave release gate">
+                  <div class="order-card-head">
+                    <strong>Rig Boarding &amp; Console Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigBoardingConsoleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBoardingConsoleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
