@@ -1626,6 +1626,15 @@ namespace TacSim.UI
         private Button _arenaIntentCoreBtn;
         public SensorEcmMeshRulesPlan LatestSensorEcmMeshRules { get; private set; }
         public ArenaControlIntentRulesPlan LatestArenaControlIntentRules { get; private set; }
+        // Wave SR (PR 127): Isidis Operation Carrier Sides + Space Mind Think-Pool Fallback & Determinism
+        private Button _opSidesChartBtn;
+        private Button _opSidesShipBtn;
+        private Button _opSidesMarketBtn;
+        private Button _spaceThinksMindsBtn;
+        private Button _spaceThinksCoreBtn;
+        private Button _spaceThinksShipBtn;
+        public IsidisOpSidesRulesPlan LatestIsidisOpSidesRules { get; private set; }
+        public SpaceThinkPoolRulesPlan LatestSpaceThinkPoolRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3454,6 +3463,12 @@ namespace TacSim.UI
                 "arena_intent_minds" => _arenaIntentMindsBtn,
                 "arena_intent_bay" => _arenaIntentBayBtn,
                 "arena_intent_core" => _arenaIntentCoreBtn,
+                "op_sides_chart" => _opSidesChartBtn,
+                "op_sides_ship" => _opSidesShipBtn,
+                "op_sides_market" => _opSidesMarketBtn,
+                "space_thinks_minds" => _spaceThinksMindsBtn,
+                "space_thinks_core" => _spaceThinksCoreBtn,
+                "space_thinks_ship" => _spaceThinksShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5637,6 +5652,14 @@ namespace TacSim.UI
             _arenaIntentMindsBtn = null;
             _arenaIntentBayBtn = null;
             _arenaIntentCoreBtn = null;
+            LatestIsidisOpSidesRules = null;
+            LatestSpaceThinkPoolRules = null;
+            _opSidesChartBtn = null;
+            _opSidesShipBtn = null;
+            _opSidesMarketBtn = null;
+            _spaceThinksMindsBtn = null;
+            _spaceThinksCoreBtn = null;
+            _spaceThinksShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11347,6 +11370,14 @@ namespace TacSim.UI
             _arenaIntentMindsBtn = null;
             _arenaIntentBayBtn = null;
             _arenaIntentCoreBtn = null;
+            LatestIsidisOpSidesRules = null;
+            LatestSpaceThinkPoolRules = null;
+            _opSidesChartBtn = null;
+            _opSidesShipBtn = null;
+            _opSidesMarketBtn = null;
+            _spaceThinksMindsBtn = null;
+            _spaceThinksCoreBtn = null;
+            _spaceThinksShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16913,6 +16944,37 @@ namespace TacSim.UI
                 SetRect(_arenaIntentBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arenaIntentCoreBtn = CreateButton(acicSq.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aciCoreCmdSq));
                 SetRect(_arenaIntentCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SR (PR 127): Isidis Operation Carrier Sides + Space Mind Think-Pool Fallback & Determinism
+                LatestIsidisOpSidesRules = TacSimEconomyParsers.BuildIsidisOpSidesRulesAdvisor(tradeForIndustry);
+                var iosSr = LatestIsidisOpSidesRules;
+                var ioscSr = CreateCardRow(_industryOrderCardsRoot, "IsidisOpSidesCard", new Color(0.24f, 0.16f, 0.22f, 0.96f), 40f);
+                var ioslSr = CreateText(ioscSr.transform, $"[OP SIDES: {iosSr.StatusLabel}] {iosSr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ioslSr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string iosChartCmdSr = iosSr.CheckChartCommand;
+                string iosShipCmdSr = iosSr.CheckShipCommand;
+                string iosMarketCmdSr = iosSr.CheckMarketCommand;
+                _opSidesChartBtn = CreateButton(ioscSr.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(iosChartCmdSr));
+                SetRect(_opSidesChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _opSidesShipBtn = CreateButton(ioscSr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(iosShipCmdSr));
+                SetRect(_opSidesShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _opSidesMarketBtn = CreateButton(ioscSr.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(iosMarketCmdSr));
+                SetRect(_opSidesMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSpaceThinkPoolRules = TacSimEconomyParsers.BuildSpaceThinkPoolRulesAdvisor(tradeForIndustry);
+                var stpSr = LatestSpaceThinkPoolRules;
+                var stpcSr = CreateCardRow(_industryOrderCardsRoot, "SpaceThinkPoolCard", new Color(0.16f, 0.20f, 0.28f, 0.96f), 40f);
+                var stplSr = CreateText(stpcSr.transform, $"[SPACE THINKS: {stpSr.StatusLabel}] {stpSr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stplSr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stpMindsCmdSr = stpSr.CheckMindsCommand;
+                string stpCoreCmdSr = stpSr.CheckCoreCommand;
+                string stpShipCmdSr = stpSr.CheckShipCommand;
+                _spaceThinksMindsBtn = CreateButton(stpcSr.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stpMindsCmdSr));
+                SetRect(_spaceThinksMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceThinksCoreBtn = CreateButton(stpcSr.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stpCoreCmdSr));
+                SetRect(_spaceThinksCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceThinksShipBtn = CreateButton(stpcSr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stpShipCmdSr));
+                SetRect(_spaceThinksShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

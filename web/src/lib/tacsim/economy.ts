@@ -38540,3 +38540,129 @@ export function buildArenaControlIntentRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+export interface IsidisOpSidesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IsidisOpSidesRulesPlan {
+  sideAttributionPathsCount: number;
+  requiresRunningPhaseAndCarrierTarget: boolean;
+  dualSideHullFliesForNone: boolean;
+  opposingSidesHostileWithBreakOff: boolean;
+  rules: IsidisOpSidesRuleRow[];
+  status: "op_sides_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildIsidisOpSidesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IsidisOpSidesRulesPlan {
+  const rules: IsidisOpSidesRuleRow[] = [
+    {
+      id: "running_window_and_carrier_target",
+      label: "Running Window & Carrier Legal-Target Gate",
+      valueText: "Running phase + 'carrier' target -> foes · outside window all carriers friendly",
+      detail: "Carrier-vs-carrier hostility activates strictly during an active Running operation whose legal-target list names carriers; outside that window, every carrier remains friendly to every other.",
+    },
+    {
+      id: "flag_and_freeport_arm_job_paths",
+      label: "2 Side-Attribution Paths — Title Polity Flag or Live Arm Job",
+      valueText: "Org title polity flag OR taken/aboard haul or taken/watching escort",
+      detail: "A carrier aligns with a side either through its title-holding organization's polity flag or by carrying an active Freeport arm haul (Taken/Aboard) or escort (Taken/Watching), enabling hostility and break-off rules in space bubbles.",
+    },
+    {
+      id: "dual_side_neutrality_guard",
+      label: "Conflicting Dual-Side Neutrality Guard",
+      valueText: "Flag side != job side -> flies for none (neither side hostile)",
+      detail: "When a hull's polity flag and live arm contract point to different sides, attribution resolves to none rather than picking arbitrarily, preventing accidental cross-side hostility.",
+    },
+  ];
+  return {
+    sideAttributionPathsCount: 2,
+    requiresRunningPhaseAndCarrierTarget: true,
+    dualSideHullFliesForNone: true,
+    opposingSidesHostileWithBreakOff: true,
+    rules,
+    status: "op_sides_rules_ready",
+    statusLabel: "Running + Carrier Target · 2 Side Paths (Flag/Arm Job) · Dual-Side = Neutral",
+    advisoryNote:
+      "Carriers become operation foes only while the Isidis operation is Running with 'carrier' in legal_targets (otherwise all carriers stay friendly). A hull flies for a side via its title organization's polity flag or a live Freeport arm haul/escort job—hulls matching two opposing sides default to neutral.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface SpaceThinkPoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceThinkPoolRulesPlan {
+  ownerClassesCount: number;
+  thinkerSeatRolesCount: number;
+  backupFallbackSourcesCount: number;
+  heldWarnTicks: number;
+  maxCachedRunners: number;
+  maxCachedSealedMinds: number;
+  lateStepHeldDeterministic: boolean;
+  rules: SpaceThinkPoolRuleRow[];
+  status: "space_thinks_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildSpaceThinkPoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceThinkPoolRulesPlan {
+  const rules: SpaceThinkPoolRuleRow[] = [
+    {
+      id: "three_owners_five_thinkers",
+      label: "3 Off-Thread Think Owners & 5 Space Seat Roles",
+      valueText: "Bubble, Adrift, Cluster · Corvette, Raider, Interdictor, Backup, Drone · 1 batch/owner",
+      detail: "Each space owner keeps at most one think batch in flight across picket corvettes, raiders, interdictors, linkdead backup minds, and cluster collector drones—dropping stale bubble marks unread and skipping thinks entirely on tape replays.",
+    },
+    {
+      id: "backup_three_source_fallback",
+      label: "3-Tier Backup Mind Fallback & Parallel House Fire Channel",
+      valueText: "Sealed mind -> house default -> compiled default · house fire channel preserved",
+      detail: "Linkdead backup minds try sealed source, house default, and compiled default in order on the same snapshot; when a sealed mind answers cleanly, the house default still runs beside it so the backup seat keeps defensive fire authority.",
+    },
+    {
+      id: "step_hold_isolation_and_caches",
+      label: "Held-Step Determinism, Per-Actor Panic Isolation & LRU Caches",
+      valueText: "Late steps hold due dt · 1 batch/actor · 5/60 tick warn · 256 runners / 512 sealed",
+      detail: "Late worker responses hold the owner's step at its original due timestamp (warning at 5 and every 60 held ticks), separate actor batches prevent a panicking script from taking down other minds in the bubble, and lazy compilation memoizes up to 256 runners and 512 sealed minds.",
+    },
+  ];
+  return {
+    ownerClassesCount: 3,
+    thinkerSeatRolesCount: 5,
+    backupFallbackSourcesCount: 3,
+    heldWarnTicks: 5,
+    maxCachedRunners: 256,
+    maxCachedSealedMinds: 512,
+    lateStepHeldDeterministic: true,
+    rules,
+    status: "space_thinks_rules_ready",
+    statusLabel: "3 Owners · 5 Seat Roles · 3-Step Backup Fallback · Held Deterministic Steps · 256/512 LRU",
+    advisoryNote:
+      "Space thinks run off-thread across 3 owners (Bubble, Adrift, Cluster) and 5 seat roles (Corvette, Raider, Interdictor, Backup, Drone), holding late steps deterministically without simulating wait time and isolating per-actor batches from panics. Backup seats cascade 3 sources (sealed -> house -> compiled) with 256-runner / 512-sealed LRU caches.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+  };
+}

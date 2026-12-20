@@ -27537,6 +27537,51 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaControlIntentRuleRow { Id = "linkdead_motion_and_machine_orders", Label = "Linkdead Rolling Motion, Power-Independent Emcon & Machine-Only Orders", ValueText = "Linkdead keeps rolling & blocks fire · Emcon flips cold · Orders refuse piloted hulls", Detail = "A disconnected tank keeps its last heading and speed while refusing all discrete fire/lock intents; emcon flips regardless of reactor power, squad orders refuse piloted hulls as NotMachine, and every refusal reports a named reason." });
             return plan;
         }
+
+        public static IsidisOpSidesRulesPlan BuildIsidisOpSidesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IsidisOpSidesRulesPlan
+            {
+                SideAttributionPathsCount = 2,
+                RequiresRunningPhaseAndCarrierTarget = true,
+                DualSideHullFliesForNone = true,
+                OpposingSidesHostileWithBreakOff = true,
+                Status = "op_sides_rules_ready",
+                StatusLabel = "Running + Carrier Target · 2 Side Paths (Flag/Arm Job) · Dual-Side = Neutral",
+                AdvisoryNote = "Carriers become operation foes only while the Isidis operation is Running with 'carrier' in legal_targets (otherwise all carriers stay friendly). A hull flies for a side via its title organization's polity flag or a live Freeport arm haul/escort job—hulls matching two opposing sides default to neutral.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new IsidisOpSidesRuleRow { Id = "running_window_and_carrier_target", Label = "Running Window & Carrier Legal-Target Gate", ValueText = "Running phase + 'carrier' target -> foes · outside window all carriers friendly", Detail = "Carrier-vs-carrier hostility activates strictly during an active Running operation whose legal-target list names carriers; outside that window, every carrier remains friendly to every other." });
+            plan.Rules.Add(new IsidisOpSidesRuleRow { Id = "flag_and_freeport_arm_job_paths", Label = "2 Side-Attribution Paths — Title Polity Flag or Live Arm Job", ValueText = "Org title polity flag OR taken/aboard haul or taken/watching escort", Detail = "A carrier aligns with a side either through its title-holding organization's polity flag or by carrying an active Freeport arm haul (Taken/Aboard) or escort (Taken/Watching), enabling hostility and break-off rules in space bubbles." });
+            plan.Rules.Add(new IsidisOpSidesRuleRow { Id = "dual_side_neutrality_guard", Label = "Conflicting Dual-Side Neutrality Guard", ValueText = "Flag side != job side -> flies for none (neither side hostile)", Detail = "When a hull's polity flag and live arm contract point to different sides, attribution resolves to none rather than picking arbitrarily, preventing accidental cross-side hostility." });
+            return plan;
+        }
+
+        public static SpaceThinkPoolRulesPlan BuildSpaceThinkPoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceThinkPoolRulesPlan
+            {
+                OwnerClassesCount = 3,
+                ThinkerSeatRolesCount = 5,
+                BackupFallbackSourcesCount = 3,
+                HeldWarnTicks = 5,
+                MaxCachedRunners = 256,
+                MaxCachedSealedMinds = 512,
+                LateStepHeldDeterministic = true,
+                Status = "space_thinks_rules_ready",
+                StatusLabel = "3 Owners · 5 Seat Roles · 3-Step Backup Fallback · Held Deterministic Steps · 256/512 LRU",
+                AdvisoryNote = "Space thinks run off-thread across 3 owners (Bubble, Adrift, Cluster) and 5 seat roles (Corvette, Raider, Interdictor, Backup, Drone), holding late steps deterministically without simulating wait time and isolating per-actor batches from panics. Backup seats cascade 3 sources (sealed -> house -> compiled) with 256-runner / 512-sealed LRU caches.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new SpaceThinkPoolRuleRow { Id = "three_owners_five_thinkers", Label = "3 Off-Thread Think Owners & 5 Space Seat Roles", ValueText = "Bubble, Adrift, Cluster · Corvette, Raider, Interdictor, Backup, Drone · 1 batch/owner", Detail = "Each space owner keeps at most one think batch in flight across picket corvettes, raiders, interdictors, linkdead backup minds, and cluster collector drones—dropping stale bubble marks unread and skipping thinks entirely on tape replays." });
+            plan.Rules.Add(new SpaceThinkPoolRuleRow { Id = "backup_three_source_fallback", Label = "3-Tier Backup Mind Fallback & Parallel House Fire Channel", ValueText = "Sealed mind -> house default -> compiled default · house fire channel preserved", Detail = "Linkdead backup minds try sealed source, house default, and compiled default in order on the same snapshot; when a sealed mind answers cleanly, the house default still runs beside it so the backup seat keeps defensive fire authority." });
+            plan.Rules.Add(new SpaceThinkPoolRuleRow { Id = "step_hold_isolation_and_caches", Label = "Held-Step Determinism, Per-Actor Panic Isolation & LRU Caches", ValueText = "Late steps hold due dt · 1 batch/actor · 5/60 tick warn · 256 runners / 512 sealed", Detail = "Late worker responses hold the owner's step at its original due timestamp (warning at 5 and every 60 held ticks), separate actor batches prevent a panicking script from taking down other minds in the bubble, and lazy compilation memoizes up to 256 runners and 512 sealed minds." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35003,5 +35048,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckBayCommand = "+bay ship";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class IsidisOpSidesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IsidisOpSidesRulesPlan
+    {
+        public int SideAttributionPathsCount = 2;
+        public bool RequiresRunningPhaseAndCarrierTarget = true;
+        public bool DualSideHullFliesForNone = true;
+        public bool OpposingSidesHostileWithBreakOff = true;
+        public List<IsidisOpSidesRuleRow> Rules { get; } = new List<IsidisOpSidesRuleRow>();
+        public string Status = "op_sides_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SpaceThinkPoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceThinkPoolRulesPlan
+    {
+        public int OwnerClassesCount = 3;
+        public int ThinkerSeatRolesCount = 5;
+        public int BackupFallbackSourcesCount = 3;
+        public int HeldWarnTicks = 5;
+        public int MaxCachedRunners = 256;
+        public int MaxCachedSealedMinds = 512;
+        public bool LateStepHeldDeterministic = true;
+        public List<SpaceThinkPoolRuleRow> Rules { get; } = new List<SpaceThinkPoolRuleRow>();
+        public string Status = "space_thinks_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckShipCommand = "+ship";
     }
 }
