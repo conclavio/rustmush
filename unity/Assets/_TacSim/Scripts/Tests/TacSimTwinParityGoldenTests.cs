@@ -11446,6 +11446,107 @@ namespace TacSim.Tests
                     epmSec["expectedDegraded"],
                     TacSimEncounterStudioModel.AuditEncounterCatalogMatrix(ParseEpmPacks(epmSec["degradedPortfolio"]), null));
             }
+
+            // Dependency-Safe Multi-PR Workspace Wave Splitter & Stacked PR Batch Planner (engine #148)
+            {
+                var wpwSec = fx["workspacePrWavePlanner"];
+                List<StagedContentFile> ParseWpwFiles(JsonNode arrNode)
+                {
+                    var list = new List<StagedContentFile>();
+                    var arr = arrNode.AsArray();
+                    for (int fi = 0; fi < arr.Count; fi++)
+                    {
+                        var fn = arr[fi];
+                        var sf = new StagedContentFile
+                        {
+                            Id = fn.Str("id", ""),
+                            RepoPath = fn.Str("repoPath", ""),
+                            CurrentDoc = fn["currentDoc"],
+                            IsChecked = fn.Bool("checked", true),
+                        };
+                        var refs = fn["refusals"].AsArray();
+                        if (refs != null)
+                        {
+                            for (int ri = 0; ri < refs.Count; ri++)
+                                sf.Refusals.Add(refs[ri].AsString(""));
+                        }
+                        list.Add(sf);
+                    }
+                    return list;
+                }
+                void AssertWpwStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertWpwReport(JsonNode expWpw, TacSimPrReadinessModel.StudioWorkspacePrWavePlanReport actWpw)
+                {
+                    Assert.AreEqual(expWpw.Str("baseBranch", ""), actWpw.BaseBranch);
+                    Assert.AreEqual(expWpw.Int("maxFilesPerWave", -1), actWpw.MaxFilesPerWave);
+                    Assert.AreEqual(expWpw.Int("maxBytesPerWave", -1), actWpw.MaxBytesPerWave);
+                    Assert.AreEqual(expWpw.Bool("splitByDomain", false), actWpw.SplitByDomain);
+                    Assert.AreEqual(expWpw.Int("totalFiles", -1), actWpw.TotalFiles);
+                    Assert.AreEqual(expWpw.Int("totalBytes", -1), actWpw.TotalBytes);
+                    Assert.AreEqual(expWpw.Int("totalWaves", -1), actWpw.TotalWaves);
+                    Assert.AreEqual(expWpw.Int("independentWaveCount", -1), actWpw.IndependentWaveCount);
+                    Assert.AreEqual(expWpw.Int("stackedWaveCount", -1), actWpw.StackedWaveCount);
+                    Assert.AreEqual(expWpw.Int("readyWaveCount", -1), actWpw.ReadyWaveCount);
+                    Assert.AreEqual(expWpw.Int("blockedWaveCount", -1), actWpw.BlockedWaveCount);
+                    Assert.AreEqual(expWpw.Int("maxDependencyDepth", -1), actWpw.MaxDependencyDepth);
+                    Assert.AreEqual(expWpw.Int("mindTriadGroupsKeptAtomic", -1), actWpw.MindTriadGroupsKeptAtomic);
+                    Assert.AreEqual(expWpw.Int("cycleGroupCount", -1), actWpw.CycleGroupCount);
+                    Assert.AreEqual(expWpw.Int("errorCount", -1), actWpw.ErrorCount);
+                    Assert.AreEqual(expWpw.Int("warningCount", -1), actWpw.WarningCount);
+                    Assert.AreEqual(expWpw.Int("planScore", -1), actWpw.PlanScore);
+                    Assert.AreEqual(expWpw.Str("grade", ""), actWpw.Grade);
+                    Assert.AreEqual(expWpw.Str("summary", ""), actWpw.Summary);
+                    Assert.AreEqual(expWpw.Str("markdownPlan", ""), actWpw.MarkdownPlan);
+
+                    var expWaves = expWpw["waves"].AsArray();
+                    Assert.AreEqual(expWaves.Count, actWpw.Waves.Count);
+                    for (int wi = 0; wi < expWaves.Count; wi++)
+                    {
+                        var ew = expWaves[wi];
+                        var aw = actWpw.Waves[wi];
+                        Assert.AreEqual(ew.Int("waveIndex", -1), aw.WaveIndex);
+                        Assert.AreEqual(ew.Str("waveId", ""), aw.WaveId);
+                        Assert.AreEqual(ew.Int("tier", -1), aw.Tier);
+                        Assert.AreEqual(ew.Str("suggestedBranch", ""), aw.SuggestedBranch);
+                        Assert.AreEqual(ew.Str("baseBranch", ""), aw.BaseBranch);
+                        Assert.AreEqual(ew.Str("suggestedTitle", ""), aw.SuggestedTitle);
+                        AssertWpwStringList(ew["domains"], aw.Domains);
+                        AssertWpwStringList(ew["fileIds"], aw.FileIds);
+                        AssertWpwStringList(ew["repoPaths"], aw.RepoPaths);
+                        Assert.AreEqual(ew.Int("fileCount", -1), aw.FileCount);
+                        Assert.AreEqual(ew.Int("totalBytes", -1), aw.TotalBytes);
+                        AssertWpwStringList(ew["requiresWaveIds"], aw.RequiresWaveIds);
+                        Assert.AreEqual(ew.Bool("hasMindTriad", false), aw.HasMindTriad);
+                        Assert.AreEqual(ew.Bool("hasCycle", false), aw.HasCycle);
+                        Assert.AreEqual(ew.Bool("oversized", false), aw.Oversized);
+                        AssertWpwStringList(ew["refusedFileIds"], aw.RefusedFileIds);
+                        Assert.AreEqual(ew.Bool("readyToOpen", false), aw.ReadyToOpen);
+                    }
+
+                    var expFinds = expWpw["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actWpw.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actWpw.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actWpw.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actWpw.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actWpw.Findings[fi].Message);
+                    }
+                }
+
+                AssertWpwReport(
+                    wpwSec["expectedStacked"],
+                    TacSimPrReadinessModel.PlanWorkspacePrWaves(ParseWpwFiles(wpwSec["stackedMultiDomainFiles"]), maxFilesPerWave: 4, splitByDomain: true));
+                AssertWpwReport(
+                    wpwSec["expectedCyclic"],
+                    TacSimPrReadinessModel.PlanWorkspacePrWaves(ParseWpwFiles(wpwSec["cyclicRefusedOversizedFiles"]), maxFilesPerWave: 2, splitByDomain: true));
+            }
         }
     }
 }

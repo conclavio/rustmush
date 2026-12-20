@@ -38,6 +38,7 @@
     analyzePrReleaseImpact,
     analyzeWorkspaceReleasePrep,
     composeStructuredPrBody,
+    planWorkspacePrWaves,
     prepareWorkspaceForPr,
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
@@ -126,12 +127,35 @@
   let showQualityRollup = $state<boolean>(false);
   let showCrossPackRefs = $state<boolean>(false);
   let showReleaseDossier = $state<boolean>(false);
+  let showPrWavePlanner = $state<boolean>(false);
+  let waveMaxFiles = $state<number>(4);
+  let waveSplitByDomain = $state<boolean>(true);
+  let waveCopyNote = $state<string>("");
   let pinnedBaselineDossier = $state<ReleaseDossierSnapshot | null>(null);
   const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
   const qualityDelta = $derived(analyzeWorkspaceQualityDelta(stagedFiles, catalog));
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+  const prWavePlan = $derived(
+    planWorkspacePrWaves(stagedFiles, {
+      maxFilesPerWave: waveMaxFiles,
+      splitByDomain: waveSplitByDomain,
+    }),
+  );
+
+  async function copyPrWavePlanMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(prWavePlan.markdownPlan);
+        waveCopyNote = "Copied PR Wave Plan (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    waveCopyNote = "Generated PR Wave Plan (.md)";
+  }
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
@@ -836,6 +860,13 @@
         >
           {showReleaseDossier ? "Hide Dossier" : "Release Dossier"}
         </button>
+        <button
+          type="button"
+          data-testid="workspace-pr-waves-btn"
+          onclick={() => (showPrWavePlanner = !showPrWavePlanner)}
+        >
+          {showPrWavePlanner ? "Hide PR Waves" : `PR Waves (${prWavePlan.totalWaves})`}
+        </button>
       {/if}
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
@@ -1119,6 +1150,66 @@
             <span>{row.supported ? (row.readyForRelease ? "Ready" : "Blocked") : "Generic"}</span>
             <span>{row.errorCount}e / {row.warningCount}w</span>
             <span>{row.nextAction}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
+  {#if showPrWavePlanner && stagedFiles.length > 0}
+    <div class="batch-box" data-testid="workspace-pr-waves-panel">
+      <div class="batch-controls">
+        <strong>
+          PR Wave Planner: Grade {prWavePlan.grade} ({prWavePlan.planScore}%)
+        </strong>
+        <span>
+          {prWavePlan.totalFiles} file(s) -> {prWavePlan.totalWaves} wave(s) ({prWavePlan.independentWaveCount} parallel, {prWavePlan.stackedWaveCount} stacked · {prWavePlan.readyWaveCount}/{prWavePlan.totalWaves} ready)
+        </span>
+        <label class="batch-field pct-field">
+          <span>Max/Wave</span>
+          <input
+            type="number"
+            min="1"
+            max="32"
+            aria-label="Max files per PR wave"
+            bind:value={waveMaxFiles}
+          />
+        </label>
+        <label class="batch-field">
+          <input type="checkbox" bind:checked={waveSplitByDomain} />
+          <span>Split by domain</span>
+        </label>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          data-testid="copy-pr-wave-plan-btn"
+          onclick={copyPrWavePlanMarkdown}
+        >
+          Copy PR Wave Plan (.md)
+        </button>
+        {#if waveCopyNote}
+          <span data-testid="pr-wave-copy-note">{waveCopyNote}</span>
+        {/if}
+      </div>
+      <div class="batch-presets">
+        {#each prWavePlan.waves as wave (wave.waveId)}
+          <div class="stage-filter-pills" data-testid="pr-wave-row">
+            <strong>Wave {wave.waveIndex}</strong>
+            <code>{wave.suggestedBranch}</code>
+            <span>base <code>{wave.baseBranch}</code></span>
+            <span>{wave.domains.join(", ")} · {wave.fileCount} file(s)</span>
+            <span>{wave.readyToOpen ? "Ready" : "Blocked"}</span>
+            <button
+              type="button"
+              class="mini-auto-btn"
+              onclick={() => {
+                branchSlug = wave.suggestedBranch.replace(/^content\//, "");
+                prTitle = wave.suggestedTitle;
+                localNotice = `Loaded Wave ${wave.waveIndex} metadata (${wave.suggestedBranch}).`;
+              }}
+            >
+              Use Wave Meta
+            </button>
           </div>
         {/each}
       </div>

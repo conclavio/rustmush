@@ -232,6 +232,7 @@ import {
   analyzeWorkspaceReleasePrep,
   composePrVerificationMarkdown,
   evaluatePrReadiness,
+  planWorkspacePrWaves,
   prepareWorkspaceForPr,
   suggestPrMetadata,
 } from "./pr-readiness";
@@ -11252,6 +11253,17 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const epmSec = FIXTURE.encounterPortfolioMatrix;
       expect(auditEncounterCatalogMatrix(epmSec.healthyPortfolio, null)).toEqual(epmSec.expectedHealthy);
       expect(auditEncounterCatalogMatrix(epmSec.degradedPortfolio, null)).toEqual(epmSec.expectedDegraded);
+    }
+
+    // Dependency-Safe Multi-PR Workspace Wave Splitter & Stacked PR Batch Planner (engine #148)
+    {
+      const wpwSec = FIXTURE.workspacePrWavePlanner;
+      expect(
+        planWorkspacePrWaves(wpwSec.stackedMultiDomainFiles, { maxFilesPerWave: 4, splitByDomain: true }),
+      ).toEqual(wpwSec.expectedStacked);
+      expect(
+        planWorkspacePrWaves(wpwSec.cyclicRefusedOversizedFiles, { maxFilesPerWave: 2, splitByDomain: true }),
+      ).toEqual(wpwSec.expectedCyclic);
     }
   });
 });

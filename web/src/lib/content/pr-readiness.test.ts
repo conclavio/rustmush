@@ -4,6 +4,7 @@ import {
   analyzeWorkspaceReleasePrep,
   composeStructuredPrBody,
   evaluatePrReadiness,
+  planWorkspacePrWaves,
   prepareWorkspaceForPr,
   suggestPrMetadata,
 } from "./pr-readiness";
@@ -334,5 +335,59 @@ describe("pr-readiness", () => {
     expect(res.pinsSyncedFileIds).toEqual(["tacsim.cast.alpha", "tacsim.quests.alpha"]);
     expect(res.scoreAfter).toBe(100);
     expect(prepareWorkspaceForPr(res.files, []).prepared).toBe(false);
+  });
+
+  it("splits multi-domain staged files into dependency-safe parallel + stacked PR waves while keeping Mind triads atomic", () => {
+    const empty = planWorkspacePrWaves([]);
+    expect(empty.totalWaves).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.findings[0]?.code).toBe("EMPTY_WORKSPACE");
+
+    const reg = makeStaged({
+      id: "region.vesta_ridge",
+      repoPath: "atlas/region.vesta_ridge.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "region.vesta_ridge", version: 1, requires: [] }, entries: {} },
+    });
+    const hub = makeStaged({
+      id: "neighborhood.vesta_ridge",
+      repoPath: "atlas/neighborhood.vesta_ridge.json",
+      baselineDoc: null,
+      currentDoc: {
+        manifest: { id: "neighborhood.vesta_ridge", version: 1, requires: [{ id: "region.vesta_ridge", version: 1 }] },
+        entries: {},
+      },
+    });
+    const mMan = makeStaged({
+      id: "mind.a.manifest",
+      repoPath: "minds/house/a.manifest.json",
+      baselineDoc: null,
+      currentDoc: { name: "A" },
+    });
+    const mEnv = makeStaged({
+      id: "mind.a.envelope",
+      repoPath: "minds/house/a.envelope.json",
+      baselineDoc: null,
+      currentDoc: { presets: {} },
+    });
+    const mScr = makeStaged({
+      id: "mind.a.script",
+      repoPath: "minds/house/a.rhai",
+      baselineDoc: null,
+      currentDoc: { source: "fn think(v, c) { hold(); }\n" },
+    });
+
+    const plan = planWorkspacePrWaves([hub, mScr, reg, mMan, mEnv], { maxFilesPerWave: 4 });
+    expect(plan.totalFiles).toBe(5);
+    expect(plan.totalWaves).toBe(3);
+    expect(plan.independentWaveCount).toBe(2);
+    expect(plan.stackedWaveCount).toBe(1);
+    expect(plan.mindTriadGroupsKeptAtomic).toBe(1);
+    expect(plan.grade).toBe("A");
+    expect(plan.planScore).toBe(100);
+    expect(plan.waves[0]?.hasMindTriad).toBe(true);
+    expect(plan.waves[0]?.fileCount).toBe(3);
+    expect(plan.waves[2]?.baseBranch).toBe("content/wave-2-region");
+    expect(plan.markdownPlan).toContain("## Dependency-Safe Multi-PR Workspace Wave Plan");
   });
 });
