@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -128,6 +129,84 @@ namespace TacSim.Tests
             Assert.AreEqual(60L, hMax);
             Assert.AreEqual(3L, diss);
             Assert.AreSame(unit, tunedOut);
+        }
+
+        [Test]
+        public void UnitDesignerView_LoadoutReadinessAndHealer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": {
+                    ""id"": ""tacsim.pack.view_laser"",
+                    ""version"": 1,
+                    ""kind"": ""rules_definition"",
+                    ""requires"": [{ ""id"": ""tacsim.pack.missile_lr"", ""version"": 1 }]
+                },
+                ""entries"": {
+                    ""tacsim.unit.view_laser"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""View Laser Tank"",
+                            ""class"": ""armour"",
+                            ""sections"": [
+                                { ""id"": ""hull"", ""internals"": 200, ""facets"": [{ ""id"": ""front"", ""armor"": 300 }] },
+                                { ""id"": ""turret"", ""internals"": 150, ""facets"": [{ ""id"": ""front"", ""armor"": 250 }] }
+                            ],
+                            ""components"": [
+                                { ""id"": ""beam"", ""section"": ""turret"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                { ""id"": ""beam"", ""section"": ""ghost_bay"", ""role"": { ""kind"": ""core"", ""core"": """" } }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("LoadoutHealViewHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimUnitDesignerView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    });
+                view.Refresh(doc, null);
+
+                Assert.IsNotNull(view.LastLoadoutReadiness);
+                Assert.IsTrue(view.LastLoadoutReadiness.NeedsHealing);
+                Assert.AreEqual(1, view.LastLoadoutReadiness.DuplicateIdCount);
+                Assert.AreEqual(1, view.LastLoadoutReadiness.OrphanSectionCount);
+                Assert.AreEqual(1, view.LastLoadoutReadiness.EmptyRefCount);
+                StringAssert.Contains("Hardpoints (F", view.TelemetryText);
+                StringAssert.Contains("EW unprotected", view.TelemetryText);
+
+                var res = view.TriggerHealHardpointLoadout();
+                Assert.IsTrue(res.Healed);
+                Assert.AreEqual(1, res.IdsFixed);
+                Assert.AreEqual(1, res.SectionsRebound);
+                Assert.AreEqual(1, res.EmptyRefsFixed);
+                Assert.AreEqual(2, res.EssentialsAdded);
+                Assert.IsTrue(res.ThermalSinkTuned);
+                Assert.AreEqual(1, res.RequiresRemoved);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed unit hardpoint loadout", committedMsg);
+
+                view.Refresh(committedDoc, null);
+                Assert.IsFalse(view.LastLoadoutReadiness.NeedsHealing);
+                Assert.AreEqual(100, view.LastLoadoutReadiness.LoadoutReadinessScore);
+                Assert.AreEqual("A", view.LastLoadoutReadiness.LoadoutReadinessGrade);
+                Assert.AreEqual(100, view.LastLoadoutReadiness.Audit.SustainableDutyPct);
+
+                var second = view.TriggerHealHardpointLoadout();
+                Assert.IsFalse(second.Healed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

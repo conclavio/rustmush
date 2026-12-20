@@ -2499,5 +2499,45 @@
       "campaignReadinessGrade": "A",
       "secondRunHealed": false
     }
+  },
+  "unitHardpointLoadoutOptimizer": {
+    "beforeHeal": {
+      "componentCount": 4,
+      "duplicateIdCount": 1,
+      "orphanSectionCount": 1,
+      "emptyRefCount": 1,
+      "totalHeatPerS": 8.0,
+      "salvoHeat": 40,
+      "sustainedThermalMarginPerS": -8.0,
+      "recommendedHeatMax": 120,
+      "recommendedDissipationPerS": 8,
+      "sensorSightCoveragePct": 0.0,
+      "ewProtectionTier": "ecm_only",
+      "missingRequiresCount": 2,
+      "unusedRequiresCount": 1,
+      "loadoutReadinessScore": 3,
+      "loadoutReadinessGrade": "F"
+    },
+    "afterHeal": {
+      "idsFixed": 1,
+      "sectionsRebound": 1,
+      "emptyRefsFixed": 1,
+      "essentialsAdded": 2,
+      "thermalSinkTuned": true,
+      "requiresAdded": 5,
+      "requiresRemoved": 1,
+      "totalFixes": 12,
+      "componentCountAfter": 6,
+      "heatMaxAfter": 120,
+      "heatDissipationPerSAfter": 8,
+      "sustainedThermalMarginPerSAfter": 0.0,
+      "sustainableDutyPctAfter": 100,
+      "sensorSightCoveragePctAfter": 25.0,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "loadoutReadinessScoreAfter": 100,
+      "loadoutReadinessGradeAfter": "A",
+      "secondRunHealed": false
+    }
   }
 }

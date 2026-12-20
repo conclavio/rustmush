@@ -63,8 +63,9 @@
     syncShipBerthSlotCapacity,
   } from "$lib/content/ship-interior-audit";
   import {
-    analyzeUnitHardpoints,
+    analyzeUnitLoadoutReadiness,
     autoTuneUnitThermalSink,
+    healUnitHardpointLoadout,
     syncUnitManifestRequires,
   } from "$lib/content/unit-hardpoint-audit";
   import {
@@ -147,9 +148,10 @@
   const interiorAudit = $derived(
     documentJson ? analyzeShipInterior(documentJson) : null,
   );
-  const hardpointAudit = $derived(
-    documentJson ? analyzeUnitHardpoints(documentJson) : null,
+  const loadoutReadiness = $derived(
+    documentJson ? analyzeUnitLoadoutReadiness(documentJson) : null,
   );
+  const hardpointAudit = $derived(loadoutReadiness?.audit ?? null);
   const logisticsRail = $derived(
     documentJson ? auditShipLogisticsRail(documentJson) : null,
   );
@@ -785,13 +787,30 @@
               </label>
             </div>
 
-            {#if hardpointAudit}
-              <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit">
+            {#if hardpointAudit && loadoutReadiness}
+              <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit" data-testid="unit-loadout-readiness-bar">
                 <div class="hp-audit-head">
                   <strong>
-                    Hardpoint Readiness: {hardpointAudit.readinessScore}% · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
+                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessGrade} · {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
                   </strong>
                   <div class="hp-audit-btns">
+                    {#if loadoutReadiness.needsHealing && documentJson}
+                      <button
+                        type="button"
+                        class="hp-fix-btn"
+                        data-testid="unit-heal-loadout-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = healUnitHardpointLoadout(documentJson);
+                          if (res.healed) {
+                            onChange(res.doc);
+                            onStatus?.(res.summary);
+                          }
+                        }}
+                      >
+                        Optimize &amp; Heal Loadout
+                      </button>
+                    {/if}
                     {#if hardpointAudit.findings.some((f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK") && documentJson}
                       <button
                         type="button"
@@ -808,28 +827,30 @@
                         Auto-Tune Thermal Sink
                       </button>
                     {/if}
-                    {#if hardpointAudit.missingRequires.length > 0 && documentJson}
+                    {#if (hardpointAudit.missingRequires.length > 0 || hardpointAudit.unusedRequires.length > 0) && documentJson}
                       <button
                         type="button"
                         class="hp-fix-btn"
                         onclick={() => {
                           if (!documentJson) return;
                           const res = syncUnitManifestRequires(documentJson);
-                          if (res.addedCount > 0) {
+                          if (res.addedCount > 0 || res.removedCount > 0) {
                             onChange(res.updated);
                             onStatus?.(
-                              `Added ${res.addedCount} missing component pack(s) to manifest.requires.`,
+                              res.removedCount > 0
+                                ? `Synced manifest.requires (+${res.addedCount}/-${res.removedCount}).`
+                                : `Added ${res.addedCount} missing component pack(s) to manifest.requires.`,
                             );
                           }
                         }}
                       >
-                        Sync Manifest Requires ({hardpointAudit.missingRequires.length})
+                        Sync Manifest Requires ({hardpointAudit.missingRequires.length + hardpointAudit.unusedRequires.length})
                       </button>
                     {/if}
                   </div>
                 </div>
                 <div class="hp-meta">
-                  Max Weapon Reach: {hardpointAudit.maxWeaponRangeM} m · Primary Sight: {hardpointAudit.maxSightRangeM} m · Overheat: {hardpointAudit.secondsToOverheat === null ? "Sustainable" : `${hardpointAudit.secondsToOverheat}s`}
+                  Max Weapon Reach: {hardpointAudit.maxWeaponRangeM} m · Primary Sight: {hardpointAudit.maxSightRangeM} m ({loadoutReadiness.sensorSightCoveragePct}%) · EW: {loadoutReadiness.ewProtectionTier} · Overheat: {hardpointAudit.secondsToOverheat === null ? "Sustainable" : `${hardpointAudit.secondsToOverheat}s`}
                 </div>
                 {#if hardpointAudit.findings.length > 0}
                   <div class="hp-findings">

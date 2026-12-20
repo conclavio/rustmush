@@ -247,6 +247,10 @@ import {
 } from "./station-walkability";
 import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
 import {
+  analyzeUnitLoadoutReadiness,
+  healUnitHardpointLoadout,
+} from "./unit-hardpoint-audit";
+import {
   applyArmorDistributionProfile,
   extractUnitShipModel,
   type UnitShipModel,
@@ -5156,6 +5160,113 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(qpAfter.campaignReadinessGrade).toBe(qpSec.afterHeal.campaignReadinessGrade);
       expect(healQuestPackIntegrity(qpHeal.doc, qpCat, qpPackId).healed).toBe(
         qpSec.afterHeal.secondRunHealed,
+      );
+    }
+
+    // Unit Combat Hardpoint Loadout Readiness Auditor & 1-Click Optimizer/Healer (engine #73)
+    {
+      const hpSec = FIXTURE.unitHardpointLoadoutOptimizer;
+      const dirtyLaserTank: JsonValue = {
+        manifest: {
+          id: "tacsim.pack.golden_laser_tank",
+          version: 1,
+          kind: "rules_definition",
+          requires: [{ id: "tacsim.pack.missile_lr", version: 1 }],
+        },
+        entries: {
+          "tacsim.unit.golden_laser_tank": {
+            kind: "unit",
+            def: {
+              label: "Golden Laser Tank",
+              class: "armour",
+              sections: [
+                { id: "hull", internals: 200, facets: [] },
+                { id: "turret", internals: 150, facets: [] },
+              ],
+              components: [
+                {
+                  id: "main_beam",
+                  section: "turret",
+                  role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" },
+                },
+                {
+                  id: "main_beam",
+                  section: "ghost_pod",
+                  role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" },
+                },
+                {
+                  id: "aux_core",
+                  section: "hull",
+                  role: { kind: "core", core: "" },
+                },
+                {
+                  id: "ecm_suite",
+                  section: "hull",
+                  role: { kind: "sensor", sensor: "tacsim.sensor.ecm_mk1" },
+                },
+              ],
+            },
+          },
+        },
+      };
+
+      const hpBefore = analyzeUnitLoadoutReadiness(dirtyLaserTank);
+      expect(hpBefore.componentCount).toBe(hpSec.beforeHeal.componentCount);
+      expect(hpBefore.duplicateIdCount).toBe(hpSec.beforeHeal.duplicateIdCount);
+      expect(hpBefore.orphanSectionCount).toBe(hpSec.beforeHeal.orphanSectionCount);
+      expect(hpBefore.emptyRefCount).toBe(hpSec.beforeHeal.emptyRefCount);
+      expect(hpBefore.audit.totalHeatPerS).toBe(hpSec.beforeHeal.totalHeatPerS);
+      expect(hpBefore.audit.salvoHeat).toBe(hpSec.beforeHeal.salvoHeat);
+      expect(hpBefore.sustainedThermalMarginPerS).toBe(
+        hpSec.beforeHeal.sustainedThermalMarginPerS,
+      );
+      expect(hpBefore.recommendedHeatMax).toBe(hpSec.beforeHeal.recommendedHeatMax);
+      expect(hpBefore.recommendedDissipationPerS).toBe(
+        hpSec.beforeHeal.recommendedDissipationPerS,
+      );
+      expect(hpBefore.sensorSightCoveragePct).toBe(hpSec.beforeHeal.sensorSightCoveragePct);
+      expect(hpBefore.ewProtectionTier).toBe(hpSec.beforeHeal.ewProtectionTier);
+      expect(hpBefore.audit.missingRequires).toHaveLength(
+        hpSec.beforeHeal.missingRequiresCount,
+      );
+      expect(hpBefore.audit.unusedRequires).toHaveLength(
+        hpSec.beforeHeal.unusedRequiresCount,
+      );
+      expect(hpBefore.loadoutReadinessScore).toBe(hpSec.beforeHeal.loadoutReadinessScore);
+      expect(hpBefore.loadoutReadinessGrade).toBe(hpSec.beforeHeal.loadoutReadinessGrade);
+
+      const hpHeal = healUnitHardpointLoadout(dirtyLaserTank);
+      expect(hpHeal.healed).toBe(true);
+      expect(hpHeal.idsFixed).toBe(hpSec.afterHeal.idsFixed);
+      expect(hpHeal.sectionsRebound).toBe(hpSec.afterHeal.sectionsRebound);
+      expect(hpHeal.emptyRefsFixed).toBe(hpSec.afterHeal.emptyRefsFixed);
+      expect(hpHeal.essentialsAdded).toBe(hpSec.afterHeal.essentialsAdded);
+      expect(hpHeal.thermalSinkTuned).toBe(hpSec.afterHeal.thermalSinkTuned);
+      expect(hpHeal.requiresAdded).toBe(hpSec.afterHeal.requiresAdded);
+      expect(hpHeal.requiresRemoved).toBe(hpSec.afterHeal.requiresRemoved);
+      expect(hpHeal.totalFixes).toBe(hpSec.afterHeal.totalFixes);
+
+      const hpAfter = analyzeUnitLoadoutReadiness(hpHeal.doc);
+      expect(hpAfter.componentCount).toBe(hpSec.afterHeal.componentCountAfter);
+      expect(hpAfter.audit.heatMax).toBe(hpSec.afterHeal.heatMaxAfter);
+      expect(hpAfter.audit.heatDissipationPerS).toBe(
+        hpSec.afterHeal.heatDissipationPerSAfter,
+      );
+      expect(hpAfter.sustainedThermalMarginPerS).toBe(
+        hpSec.afterHeal.sustainedThermalMarginPerSAfter,
+      );
+      expect(hpAfter.audit.sustainableDutyPct).toBe(
+        hpSec.afterHeal.sustainableDutyPctAfter,
+      );
+      expect(hpAfter.sensorSightCoveragePct).toBe(
+        hpSec.afterHeal.sensorSightCoveragePctAfter,
+      );
+      expect(hpAfter.audit.errorCount).toBe(hpSec.afterHeal.errorCountAfter);
+      expect(hpAfter.audit.warningCount).toBe(hpSec.afterHeal.warningCountAfter);
+      expect(hpAfter.loadoutReadinessScore).toBe(hpSec.afterHeal.loadoutReadinessScoreAfter);
+      expect(hpAfter.loadoutReadinessGrade).toBe(hpSec.afterHeal.loadoutReadinessGradeAfter);
+      expect(healUnitHardpointLoadout(hpHeal.doc).healed).toBe(
+        hpSec.afterHeal.secondRunHealed,
       );
     }
   });
