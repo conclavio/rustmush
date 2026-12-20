@@ -384,6 +384,8 @@
     buildArenaTempoClockRulesAdvisor,
     buildSurfaceRaidDirectorRulesAdvisor,
     buildBenchInputTapeRulesAdvisor,
+    buildRunningFieldJoinRulesAdvisor,
+    buildLabelKeyedRngRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3448,6 +3450,12 @@
   );
   const liveBenchInputTapeRules = $derived(
     buildBenchInputTapeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRunningFieldJoinRules = $derived(
+    buildRunningFieldJoinRulesAdvisor(app.tacsim.trade),
+  );
+  const liveLabelKeyedRngRules = $derived(
+    buildLabelKeyedRngRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17871,6 +17879,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBenchInputTapeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Running-Field Unit Join, Ring Placement &amp; Atomic Copy-Swap</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRunningFieldJoinRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRunningFieldJoinRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRunningFieldJoinRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="running field unit join ring placement and atomic copy swap">
+                  <div class="order-card-head">
+                    <strong>Running-Field Join &amp; Swap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRunningFieldJoinRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRunningFieldJoinRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Label-Keyed Deterministic Arena RNG &amp; 7 Pinned Draw Labels</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLabelKeyedRngRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLabelKeyedRngRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLabelKeyedRngRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="label keyed deterministic arena rng and seven pinned draw labels">
+                  <div class="order-card-head">
+                    <strong>Label-Keyed Combat RNG</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveLabelKeyedRngRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveLabelKeyedRngRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
