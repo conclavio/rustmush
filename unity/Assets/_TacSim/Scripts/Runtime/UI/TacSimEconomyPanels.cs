@@ -1950,6 +1950,15 @@ namespace TacSim.UI
         private Button _fldEjcShipBtn;
         public FieldDemotionVoidRulesPlan LatestFieldDemotionVoidRules { get; private set; }
         public FieldEjectionCaptureRulesPlan LatestFieldEjectionCaptureRules { get; private set; }
+        // Wave UB (PR 163): Fixture Raider Lifecycle & Auto Lift + Detachment Chat Gate & Captive Gag
+        private Button _fldRdrPlansBtn;
+        private Button _fldRdrChartBtn;
+        private Button _fldRdrTvBtn;
+        private Button _dtChtPlansBtn;
+        private Button _dtChtCrewBtn;
+        private Button _dtChtTvBtn;
+        public FixtureRaiderLifecycleRulesPlan LatestFixtureRaiderLifecycleRules { get; private set; }
+        public DetachmentChatGateRulesPlan LatestDetachmentChatGateRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3994,6 +4003,12 @@ namespace TacSim.UI
                 "fld_ejc_plans" => _fldEjcPlansBtn,
                 "fld_ejc_crew" => _fldEjcCrewBtn,
                 "fld_ejc_ship" => _fldEjcShipBtn,
+                "fld_rdr_plans" => _fldRdrPlansBtn,
+                "fld_rdr_chart" => _fldRdrChartBtn,
+                "fld_rdr_tv" => _fldRdrTvBtn,
+                "dt_cht_plans" => _dtChtPlansBtn,
+                "dt_cht_crew" => _dtChtCrewBtn,
+                "dt_cht_tv" => _dtChtTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6465,6 +6480,14 @@ namespace TacSim.UI
             _fldEjcPlansBtn = null;
             _fldEjcCrewBtn = null;
             _fldEjcShipBtn = null;
+            LatestFixtureRaiderLifecycleRules = null;
+            LatestDetachmentChatGateRules = null;
+            _fldRdrPlansBtn = null;
+            _fldRdrChartBtn = null;
+            _fldRdrTvBtn = null;
+            _dtChtPlansBtn = null;
+            _dtChtCrewBtn = null;
+            _dtChtTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12463,6 +12486,14 @@ namespace TacSim.UI
             _fldEjcPlansBtn = null;
             _fldEjcCrewBtn = null;
             _fldEjcShipBtn = null;
+            LatestFixtureRaiderLifecycleRules = null;
+            LatestDetachmentChatGateRules = null;
+            _fldRdrPlansBtn = null;
+            _fldRdrChartBtn = null;
+            _fldRdrTvBtn = null;
+            _dtChtPlansBtn = null;
+            _dtChtCrewBtn = null;
+            _dtChtTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19136,6 +19167,36 @@ namespace TacSim.UI
                 SetRect(_fldEjcCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldEjcShipBtn = CreateButton(ejccUa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ejcShipCmdUa));
                 SetRect(_fldEjcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFixtureRaiderLifecycleRules = TacSimEconomyParsers.BuildFixtureRaiderLifecycleRulesAdvisor(tradeForIndustry);
+                var rdrUb = LatestFixtureRaiderLifecycleRules;
+                var rdrcUb = CreateCardRow(_industryOrderCardsRoot, "FixtureRaiderLifecycleCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var rdrlUb = CreateText(rdrcUb.transform, $"[RAIDER LIFECYCLE: {rdrUb.StatusLabel}] {rdrUb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rdrlUb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rdrPlansCmdUb = rdrUb.CheckSortiePlansCommand;
+                string rdrChartCmdUb = rdrUb.CheckGroundChartCommand;
+                string rdrTvCmdUb = rdrUb.CheckTvCommand;
+                _fldRdrPlansBtn = CreateButton(rdrcUb.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rdrPlansCmdUb));
+                SetRect(_fldRdrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldRdrChartBtn = CreateButton(rdrcUb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rdrChartCmdUb));
+                SetRect(_fldRdrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldRdrTvBtn = CreateButton(rdrcUb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rdrTvCmdUb));
+                SetRect(_fldRdrTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestDetachmentChatGateRules = TacSimEconomyParsers.BuildDetachmentChatGateRulesAdvisor(tradeForIndustry);
+                var chtUb = LatestDetachmentChatGateRules;
+                var chtcUb = CreateCardRow(_industryOrderCardsRoot, "DetachmentChatGateCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var chtlUb = CreateText(chtcUb.transform, $"[DETACH CHAT: {chtUb.StatusLabel}] {chtUb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(chtlUb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string chtPlansCmdUb = chtUb.CheckSortiePlansCommand;
+                string chtCrewCmdUb = chtUb.CheckSortieCrewCommand;
+                string chtTvCmdUb = chtUb.CheckTvCommand;
+                _dtChtPlansBtn = CreateButton(chtcUb.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(chtPlansCmdUb));
+                SetRect(_dtChtPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dtChtCrewBtn = CreateButton(chtcUb.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chtCrewCmdUb));
+                SetRect(_dtChtCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dtChtTvBtn = CreateButton(chtcUb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(chtTvCmdUb));
+                SetRect(_dtChtTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

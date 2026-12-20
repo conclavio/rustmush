@@ -29162,6 +29162,50 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldEjectionCaptureRuleRow { Id = "immediate_seat_release_cockpit_hold_and_ram_pending_clear", Label = "Immediate Seat Release, Cockpit Pickup Hold & Clean Restart Purge", ValueText = "Releases all channels -> Stranded + forced pickup timer · body held in cockpit · RAM request resets cleanly", Detail = "Ejection releases every arena channel immediately, writes Stranded with a forced extraction timer preserving crew condition, holds the pilot in the cockpit room until pickup lands (friendly or captive), and purges RAM-only pending requests cleanly on restart or field close." });
             return plan;
         }
+
+        public static FixtureRaiderLifecycleRulesPlan BuildFixtureRaiderLifecycleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FixtureRaiderLifecycleRulesPlan
+            {
+                LaunchSpreadCellsChebyshev = 4,
+                RampReachCellsChebyshev = 4,
+                NoRespawnWhileAnyHullStands = true,
+                DoctrineNeverOpensFieldWithoutExplicitMark = true,
+                CarrierAutoLiftsOnceAllLaunchedUnitsAboardOrDown = true,
+                Status = "fixture_raider_lifecycle_rules_ready",
+                StatusLabel = "4-Cell Ramp/Launch Spread · No Respawn · Explicit Hostile Mark · Auto Carrier Lift",
+                AdvisoryNote = "Authored frontier raiders never respawn while any hull stands, fly standard kernel ROM doctrine without opening fields until explicitly marked Hostile, deploy within 4 Chebyshev cells of their carrier ramp, and auto-lift their unarmed carrier once all launched hulls are aboard or down.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new FixtureRaiderLifecycleRuleRow { Id = "authored_non_respawning_raiders_and_standard_rom_seal", Label = "Authored Non-Respawning Raiders & Standard Kernel ROM Doctrine", ValueText = "No respawn while any raider hull stands · flies kernel ROM seal · explicit leader Hostile mark opens field", Detail = "Frontier fixture raiders come strictly from authored content (never generated or auto-respawned while any hull remains), fly the standard kernel ROM seal, and sit quiet until their leader issues an explicit Hostile mark to open a field." });
+            plan.Rules.Add(new FixtureRaiderLifecycleRuleRow { Id = "four_cell_ramp_launch_spread_and_withdrawal_fence", Label = "4-Cell Ramp Reach & Launch Spread — Persistent Withdraw Fence Across Restarts", ValueText = "LAUNCH_SPREAD_CELLS = 4 · RAMP_REACH_CELLS = 4 · launch refused mid-field · withdraw persists on attr", Detail = "Raider hulls launch nearest-ring-first within 4 Chebyshev cells of their carrier's ramp (max 4 cells from carrier, refused during running fields), and ordered withdrawals drive back to the ramp under an isolated raider fence persisted across restarts." });
+            plan.Rules.Add(new FixtureRaiderLifecycleRuleRow { Id = "unarmed_carrier_auto_lift_settles_quiet_field", Label = "Unarmed Raider Carrier Auto-Lifts Once Every Launched Hull Is Aboard or Down", ValueText = "All launched hulls aboard/casualty/wreck -> carrier lifts off site so field settles cleanly", Detail = "Once every hull a raider carrier launched is back aboard, disabled as a casualty, or wrecked, the host automatically lifts the unarmed stationary carrier out of the field and off the site so quiet fields demote cleanly." });
+            return plan;
+        }
+
+        public static DetachmentChatGateRulesPlan BuildDetachmentChatGateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DetachmentChatGateRulesPlan
+            {
+                RosterChannelPrefix = "dt:",
+                CaptiveGaggedOnDetachmentRadioWithoutLosingMembership = true,
+                SlotHoldersOnlyOrganizerWithoutSlotRefused = true,
+                FirstCallRequestsChannelSetupBeforeSending = true,
+                OrdersAndWilcoRemainSeparateCommands = true,
+                Status = "detachment_chat_gate_rules_ready",
+                StatusLabel = "dt: Managed IC Radio · Slot Holders Only · Captive Gag (Keeps Membership) · Open-First",
+                AdvisoryNote = "Detachment chat runs over managed dt: IC comsys channels restricted to roster slot holders (excluding unslotted organizers), gags captives on both +sortie/chat and aliases without dropping membership so release restores radio immediately, and keeps orders and acknowledgements separate.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new DetachmentChatGateRuleRow { Id = "managed_dt_ic_channel_and_slot_holder_only_membership", Label = "Roster-Scoped IC Comsys Channel (dt:) — Slot Holders Only", ValueText = "Channel key dt:<organizer>:<draft>:<rev> · organizer without a roster slot is refused membership", Detail = "Detachment chat rides a managed IC comsys channel (dt:<organizer>:<draft>:<revision>) restricted strictly to roster slot holders—even the organizer who holds no slot is refused before channel setup." });
+            plan.Rules.Add(new DetachmentChatGateRuleRow { Id = "captive_radio_gag_preserves_membership_for_instant_restore", Label = "Captive Radio Gag on dt: Channels — Membership Preserved for Release", ValueText = "DetachmentChatGate checks crew Gate::Chat on both +sortie/chat & alias · release restores instantly", Detail = "Comsys consults DetachmentChatGate before every line on dt: channels so captured crew are gagged across both +sortie/chat and channel aliases without removing membership, restoring radio access immediately upon release." });
+            plan.Rules.Add(new DetachmentChatGateRuleRow { Id = "open_before_speak_and_separate_fenced_order_commands", Label = "Open Channel Before Speaking & Separate Fenced Orders / Acknowledgements", ValueText = "First call sets up channel before sending · IC transit queued != received · orders/WILCO stay separate", Detail = "Opening a detachment chat requests managed channel setup before any message may be sent; lines ride real IC transit where queued does not guarantee receipt, and tactical orders plus acknowledgements remain separate fenced commands." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38390,5 +38434,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class FixtureRaiderLifecycleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FixtureRaiderLifecycleRulesPlan
+    {
+        public int LaunchSpreadCellsChebyshev = 4;
+        public int RampReachCellsChebyshev = 4;
+        public bool NoRespawnWhileAnyHullStands = true;
+        public bool DoctrineNeverOpensFieldWithoutExplicitMark = true;
+        public bool CarrierAutoLiftsOnceAllLaunchedUnitsAboardOrDown = true;
+        public List<FixtureRaiderLifecycleRuleRow> Rules { get; } = new List<FixtureRaiderLifecycleRuleRow>();
+        public string Status = "fixture_raider_lifecycle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class DetachmentChatGateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DetachmentChatGateRulesPlan
+    {
+        public string RosterChannelPrefix = "dt:";
+        public bool CaptiveGaggedOnDetachmentRadioWithoutLosingMembership = true;
+        public bool SlotHoldersOnlyOrganizerWithoutSlotRefused = true;
+        public bool FirstCallRequestsChannelSetupBeforeSending = true;
+        public bool OrdersAndWilcoRemainSeparateCommands = true;
+        public List<DetachmentChatGateRuleRow> Rules { get; } = new List<DetachmentChatGateRuleRow>();
+        public string Status = "detachment_chat_gate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
     }
 }

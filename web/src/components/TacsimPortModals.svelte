@@ -422,6 +422,8 @@
     buildFieldAdmissionAbsentRulesAdvisor,
     buildFieldDemotionVoidRulesAdvisor,
     buildFieldEjectionCaptureRulesAdvisor,
+    buildFixtureRaiderLifecycleRulesAdvisor,
+    buildDetachmentChatGateRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3600,6 +3602,12 @@
   );
   const liveFieldEjectionCaptureRules = $derived(
     buildFieldEjectionCaptureRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFixtureRaiderLifecycleRules = $derived(
+    buildFixtureRaiderLifecycleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDetachmentChatGateRules = $derived(
+    buildDetachmentChatGateRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18935,6 +18943,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldEjectionCaptureRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fixture Raider Lifecycle, 4-Cell Ramp Spread &amp; Auto Carrier Lift</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFixtureRaiderLifecycleRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFixtureRaiderLifecycleRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFixtureRaiderLifecycleRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="fixture raider lifecycle four cell ramp launch spread no respawn explicit mark and auto carrier lift rules">
+                  <div class="order-card-head">
+                    <strong>Fixture Raider Lifecycle &amp; Lift</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFixtureRaiderLifecycleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFixtureRaiderLifecycleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Roster Chat Gate, Slot Membership &amp; Captive Gag</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDetachmentChatGateRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentChatGateRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentChatGateRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="detachment chat gate dt managed radio slot holders only captive gag and separate orders rules">
+                  <div class="order-card-head">
+                    <strong>Detachment Chat Gate &amp; Captive Gag</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDetachmentChatGateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentChatGateRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

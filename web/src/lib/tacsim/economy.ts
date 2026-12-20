@@ -43120,3 +43120,127 @@ export function buildFieldEjectionCaptureRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface FixtureRaiderLifecycleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FixtureRaiderLifecycleRulesPlan {
+  launchSpreadCellsChebyshev: number;
+  rampReachCellsChebyshev: number;
+  noRespawnWhileAnyHullStands: boolean;
+  doctrineNeverOpensFieldWithoutExplicitMark: boolean;
+  carrierAutoLiftsOnceAllLaunchedUnitsAboardOrDown: boolean;
+  rules: FixtureRaiderLifecycleRuleRow[];
+  status: "fixture_raider_lifecycle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildFixtureRaiderLifecycleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FixtureRaiderLifecycleRulesPlan {
+  const rules: FixtureRaiderLifecycleRuleRow[] = [
+    {
+      id: "authored_non_respawning_raiders_and_standard_rom_seal",
+      label: "Authored Non-Respawning Raiders & Standard Kernel ROM Doctrine",
+      valueText: "No respawn while any raider hull stands · flies kernel ROM seal · explicit leader Hostile mark opens field",
+      detail: "Frontier fixture raiders come strictly from authored content (never generated or auto-respawned while any hull remains), fly the standard kernel ROM seal, and sit quiet until their leader issues an explicit Hostile mark to open a field.",
+    },
+    {
+      id: "four_cell_ramp_launch_spread_and_withdrawal_fence",
+      label: "4-Cell Ramp Reach & Launch Spread — Persistent Withdraw Fence Across Restarts",
+      valueText: "LAUNCH_SPREAD_CELLS = 4 · RAMP_REACH_CELLS = 4 · launch refused mid-field · withdraw persists on attr",
+      detail: "Raider hulls launch nearest-ring-first within 4 Chebyshev cells of their carrier's ramp (max 4 cells from carrier, refused during running fields), and ordered withdrawals drive back to the ramp under an isolated raider fence persisted across restarts.",
+    },
+    {
+      id: "unarmed_carrier_auto_lift_settles_quiet_field",
+      label: "Unarmed Raider Carrier Auto-Lifts Once Every Launched Hull Is Aboard or Down",
+      valueText: "All launched hulls aboard/casualty/wreck -> carrier lifts off site so field settles cleanly",
+      detail: "Once every hull a raider carrier launched is back aboard, disabled as a casualty, or wrecked, the host automatically lifts the unarmed stationary carrier out of the field and off the site so quiet fields demote cleanly.",
+    },
+  ];
+  return {
+    launchSpreadCellsChebyshev: 4,
+    rampReachCellsChebyshev: 4,
+    noRespawnWhileAnyHullStands: true,
+    doctrineNeverOpensFieldWithoutExplicitMark: true,
+    carrierAutoLiftsOnceAllLaunchedUnitsAboardOrDown: true,
+    rules,
+    status: "fixture_raider_lifecycle_rules_ready",
+    statusLabel: "4-Cell Ramp/Launch Spread · No Respawn · Explicit Hostile Mark · Auto Carrier Lift",
+    advisoryNote:
+      "Authored frontier raiders never respawn while any hull stands, fly standard kernel ROM doctrine without opening fields until explicitly marked Hostile, deploy within 4 Chebyshev cells of their carrier ramp, and auto-lift their unarmed carrier once all launched hulls are aboard or down.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface DetachmentChatGateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DetachmentChatGateRulesPlan {
+  rosterChannelPrefix: string;
+  captiveGaggedOnDetachmentRadioWithoutLosingMembership: boolean;
+  slotHoldersOnlyOrganizerWithoutSlotRefused: boolean;
+  firstCallRequestsChannelSetupBeforeSending: boolean;
+  ordersAndWilcoRemainSeparateCommands: boolean;
+  rules: DetachmentChatGateRuleRow[];
+  status: "detachment_chat_gate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildDetachmentChatGateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DetachmentChatGateRulesPlan {
+  const rules: DetachmentChatGateRuleRow[] = [
+    {
+      id: "managed_dt_ic_channel_and_slot_holder_only_membership",
+      label: "Roster-Scoped IC Comsys Channel (dt:) — Slot Holders Only",
+      valueText: "Channel key dt:<organizer>:<draft>:<rev> · organizer without a roster slot is refused membership",
+      detail: "Detachment chat rides a managed IC comsys channel (dt:<organizer>:<draft>:<revision>) restricted strictly to roster slot holders—even the organizer who holds no slot is refused before channel setup.",
+    },
+    {
+      id: "captive_radio_gag_preserves_membership_for_instant_restore",
+      label: "Captive Radio Gag on dt: Channels — Membership Preserved for Release",
+      valueText: "DetachmentChatGate checks crew Gate::Chat on both +sortie/chat & alias · release restores instantly",
+      detail: "Comsys consults DetachmentChatGate before every line on dt: channels so captured crew are gagged across both +sortie/chat and channel aliases without removing membership, restoring radio access immediately upon release.",
+    },
+    {
+      id: "open_before_speak_and_separate_fenced_order_commands",
+      label: "Open Channel Before Speaking & Separate Fenced Orders / Acknowledgements",
+      valueText: "First call sets up channel before sending · IC transit queued != received · orders/WILCO stay separate",
+      detail: "Opening a detachment chat requests managed channel setup before any message may be sent; lines ride real IC transit where queued does not guarantee receipt, and tactical orders plus acknowledgements remain separate fenced commands.",
+    },
+  ];
+  return {
+    rosterChannelPrefix: "dt:",
+    captiveGaggedOnDetachmentRadioWithoutLosingMembership: true,
+    slotHoldersOnlyOrganizerWithoutSlotRefused: true,
+    firstCallRequestsChannelSetupBeforeSending: true,
+    ordersAndWilcoRemainSeparateCommands: true,
+    rules,
+    status: "detachment_chat_gate_rules_ready",
+    statusLabel: "dt: Managed IC Radio · Slot Holders Only · Captive Gag (Keeps Membership) · Open-First",
+    advisoryNote:
+      "Detachment chat runs over managed dt: IC comsys channels restricted to roster slot holders (excluding unslotted organizers), gags captives on both +sortie/chat and aliases without dropping membership so release restores radio immediately, and keeps orders and acknowledgements separate.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}
