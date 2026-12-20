@@ -716,3 +716,412 @@ export function analyzeQuestPacing(quest: QuestEditorModel | null): QuestPacingR
     warnings,
   };
 }
+
+export type QuestActivityBucket = "trade" | "exploration" | "combat_ops" | "social";
+
+export interface QuestCampaignNodeReport {
+  entryId: string;
+  title: string;
+  npc: string;
+  choiceGroup: string;
+  choicePath: string;
+  chainDepth: number;
+  estimatedMinutes: number;
+  cumulativeMinutes: number;
+  pacingScore: number;
+  dominantActivity: QuestActivityBucket;
+  unqualifiedPrerequisite: boolean;
+}
+
+export interface QuestCampaignActivityMix {
+  trade: number;
+  exploration: number;
+  combatOps: number;
+  social: number;
+}
+
+export interface QuestCampaignReport {
+  totalQuests: number;
+  rootQuestCount: number;
+  maxChainDepth: number;
+  criticalPathQuestIds: string[];
+  criticalPathMinutes: number;
+  totalPackMinutes: number;
+  effectiveCampaignMinutes: number;
+  choiceGroupCount: number;
+  maxQuestsPerGiver: number;
+  busiestGiverNpc: string;
+  averagePacingScore: number;
+  hasCycle: boolean;
+  unqualifiedPrereqIds: string[];
+  activityMix: QuestCampaignActivityMix;
+  campaignHealthScore: number;
+  nodes: QuestCampaignNodeReport[];
+  warnings: string[];
+}
+
+function classifyObjectiveActivity(kind: string): QuestActivityBucket {
+  switch (kind) {
+    case "trade":
+    case "market_purchase":
+    case "market_sale":
+    case "passenger":
+    case "paid_passage":
+      return "trade";
+    case "survey":
+    case "survey_commission":
+    case "surface_mine":
+      return "exploration";
+    case "ship_refit":
+      return "combat_ops";
+    default:
+      return "social";
+  }
+}
+
+function round1Away(val: number): number {
+  const scaled = val * 10;
+  return (scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5)) / 10;
+}
+
+function roundIntAway(val: number): number {
+  return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
+}
+
+/**
+ * Simulate an entire quest pack's progression DAG: critical-path playtime, choice-group
+ * effective campaign duration, NPC giver workload, objective activity mix, and health score.
+ */
+export function simulateQuestCampaign(
+  packId: string,
+  quests: ReadonlyArray<QuestEditorModel>,
+): QuestCampaignReport {
+  const normPack = packId.trim();
+  if (quests.length === 0) {
+    return {
+      totalQuests: 0,
+      rootQuestCount: 0,
+      maxChainDepth: 0,
+      criticalPathQuestIds: [],
+      criticalPathMinutes: 0,
+      totalPackMinutes: 0,
+      effectiveCampaignMinutes: 0,
+      choiceGroupCount: 0,
+      maxQuestsPerGiver: 0,
+      busiestGiverNpc: "",
+      averagePacingScore: 0,
+      hasCycle: false,
+      unqualifiedPrereqIds: [],
+      activityMix: { trade: 0, exploration: 0, combatOps: 0, social: 0 },
+      campaignHealthScore: 100,
+      nodes: [],
+      warnings: [],
+    };
+  }
+
+  const byId = new Map<string, QuestEditorModel>();
+  const pacingById = new Map<string, QuestPacingReport>();
+  for (const q of quests) {
+    byId.set(q.entryId, q);
+    pacingById.set(q.entryId, analyzeQuestPacing(q));
+  }
+
+  const parentOf = new Map<string, string>();
+  const unqualifiedPrereqIds: string[] = [];
+  const unqualifiedSet = new Set<string>();
+  const giverCounts = new Map<string, number>();
+
+  for (const q of quests) {
+    const giver = q.npc.trim();
+    if (giver) giverCounts.set(giver, (giverCounts.get(giver) ?? 0) + 1);
+    if (q.prerequisiteKind === "completed") {
+      const pre = q.prerequisiteQuest.trim();
+      if (pre) {
+        const slash = pre.indexOf("/");
+        if (slash < 0) {
+          unqualifiedPrereqIds.push(q.entryId);
+          unqualifiedSet.add(q.entryId);
+          if (byId.has(pre)) parentOf.set(q.entryId, pre);
+        } else {
+          const pPack = pre.slice(0, slash);
+          const pEntry = pre.slice(slash + 1);
+          if ((!normPack || pPack === normPack) && byId.has(pEntry)) {
+            parentOf.set(q.entryId, pEntry);
+          }
+        }
+      }
+    }
+  }
+
+  let hasCycle = false;
+  const memoPath = new Map<string, { depth: number; minutes: number; path: string[] }>();
+
+  const traceChain = (
+    id: string,
+    visiting: Set<string>,
+  ): { depth: number; minutes: number; path: string[] } => {
+    const cached = memoPath.get(id);
+    if (cached) return cached;
+    const ownMin = pacingById.get(id)?.estimatedMinutes ?? 0;
+    if (visiting.has(id)) {
+      hasCycle = true;
+      return { depth: 1, minutes: ownMin, path: [id] };
+    }
+    const parent = parentOf.get(id);
+    if (!parent) {
+      const res = { depth: 1, minutes: ownMin, path: [id] };
+      memoPath.set(id, res);
+      return res;
+    }
+    visiting.add(id);
+    const parentRes = traceChain(parent, visiting);
+    visiting.delete(id);
+    if (parentRes.path.includes(id)) {
+      hasCycle = true;
+      const cycRes = { depth: 1, minutes: ownMin, path: [id] };
+      memoPath.set(id, cycRes);
+      return cycRes;
+    }
+    const res = {
+      depth: parentRes.depth + 1,
+      minutes: round1Away(parentRes.minutes + ownMin),
+      path: [...parentRes.path, id],
+    };
+    memoPath.set(id, res);
+    return res;
+  };
+
+  const nodes: QuestCampaignNodeReport[] = [];
+  const activityMix: QuestCampaignActivityMix = {
+    trade: 0,
+    exploration: 0,
+    combatOps: 0,
+    social: 0,
+  };
+  const choiceGroupMax = new Map<string, number>();
+  let ungroupedMinutes = 0;
+  let totalPackMinutesRaw = 0;
+  let sumPacing = 0;
+  let rootQuestCount = 0;
+
+  let bestCritMinutes = -1;
+  let bestCritDepth = -1;
+  let bestCritId = "";
+  let criticalPathQuestIds: string[] = [];
+
+  for (const q of quests) {
+    const pacing = pacingById.get(q.entryId)!;
+    const chain = traceChain(q.entryId, new Set<string>());
+    if (!parentOf.has(q.entryId)) rootQuestCount++;
+
+    let qTrade = 0;
+    let qExplore = 0;
+    let qOps = 0;
+    let qSocial = 0;
+    for (const cp of q.checkpoints) {
+      const bucket = classifyObjectiveActivity(cp.objective.kind);
+      if (bucket === "trade") {
+        qTrade++;
+        activityMix.trade++;
+      } else if (bucket === "exploration") {
+        qExplore++;
+        activityMix.exploration++;
+      } else if (bucket === "combat_ops") {
+        qOps++;
+        activityMix.combatOps++;
+      } else {
+        qSocial++;
+        activityMix.social++;
+      }
+    }
+
+    let dominant: QuestActivityBucket = "social";
+    let bestCount = -1;
+    const candidates: Array<[QuestActivityBucket, number]> = [
+      ["trade", qTrade],
+      ["exploration", qExplore],
+      ["combat_ops", qOps],
+      ["social", qSocial],
+    ];
+    for (const [b, c] of candidates) {
+      if (c > bestCount) {
+        bestCount = c;
+        dominant = b;
+      }
+    }
+    if (q.checkpoints.length === 0) dominant = "social";
+
+    totalPackMinutesRaw += pacing.estimatedMinutes;
+    sumPacing += pacing.pacingScore;
+
+    const cg = q.choiceGroup.trim();
+    if (cg) {
+      const prev = choiceGroupMax.get(cg) ?? 0;
+      if (pacing.estimatedMinutes > prev) choiceGroupMax.set(cg, pacing.estimatedMinutes);
+    } else {
+      ungroupedMinutes += pacing.estimatedMinutes;
+    }
+
+    if (
+      chain.minutes > bestCritMinutes ||
+      (chain.minutes === bestCritMinutes && chain.depth > bestCritDepth) ||
+      (chain.minutes === bestCritMinutes &&
+        chain.depth === bestCritDepth &&
+        (bestCritId === "" || q.entryId < bestCritId))
+    ) {
+      bestCritMinutes = chain.minutes;
+      bestCritDepth = chain.depth;
+      bestCritId = q.entryId;
+      criticalPathQuestIds = [...chain.path];
+    }
+
+    nodes.push({
+      entryId: q.entryId,
+      title: q.title,
+      npc: q.npc,
+      choiceGroup: cg,
+      choicePath: q.choicePath.trim(),
+      chainDepth: chain.depth,
+      estimatedMinutes: pacing.estimatedMinutes,
+      cumulativeMinutes: chain.minutes,
+      pacingScore: pacing.pacingScore,
+      dominantActivity: dominant,
+      unqualifiedPrerequisite: unqualifiedSet.has(q.entryId),
+    });
+  }
+
+  let effectiveRaw = ungroupedMinutes;
+  for (const branchMax of choiceGroupMax.values()) effectiveRaw += branchMax;
+
+  let maxChainDepth = 0;
+  for (const n of nodes) {
+    if (n.chainDepth > maxChainDepth) maxChainDepth = n.chainDepth;
+  }
+
+  let maxQuestsPerGiver = 0;
+  let busiestGiverNpc = "";
+  for (const [npc, cnt] of giverCounts.entries()) {
+    if (cnt > maxQuestsPerGiver || (cnt === maxQuestsPerGiver && (busiestGiverNpc === "" || npc < busiestGiverNpc))) {
+      maxQuestsPerGiver = cnt;
+      busiestGiverNpc = npc;
+    }
+  }
+
+  const averagePacingScore = roundIntAway(sumPacing / quests.length);
+  const activeBuckets =
+    (activityMix.trade > 0 ? 1 : 0) +
+    (activityMix.exploration > 0 ? 1 : 0) +
+    (activityMix.combatOps > 0 ? 1 : 0) +
+    (activityMix.social > 0 ? 1 : 0);
+
+  const warnings: string[] = [];
+  let health = 100;
+  if (hasCycle) {
+    health -= 20;
+    warnings.push("Prerequisite cycle detected in campaign progression graph.");
+  }
+  if (unqualifiedPrereqIds.length > 0) {
+    health -= 15;
+    warnings.push(
+      `${unqualifiedPrereqIds.length} quest(s) use unqualified bare prerequisite IDs (must use pack_id/entry_id).`,
+    );
+  }
+  if (maxQuestsPerGiver > 8) {
+    health -= 15;
+    warnings.push(
+      `Giver '${busiestGiverNpc}' exceeds the 8-quest NPC cap (${maxQuestsPerGiver} quests).`,
+    );
+  }
+  if (quests.length >= 3 && activeBuckets < 2) {
+    health -= 10;
+    warnings.push(
+      `Campaign uses only one activity type across ${quests.length} quests; mix trade, exploration, and social objectives.`,
+    );
+  }
+  if (averagePacingScore < 80) {
+    health -= 10;
+    warnings.push(`Average quest pacing score is ${averagePacingScore}% (target >= 80%).`);
+  }
+
+  return {
+    totalQuests: quests.length,
+    rootQuestCount,
+    maxChainDepth,
+    criticalPathQuestIds,
+    criticalPathMinutes: round1Away(Math.max(0, bestCritMinutes)),
+    totalPackMinutes: round1Away(totalPackMinutesRaw),
+    effectiveCampaignMinutes: round1Away(effectiveRaw),
+    choiceGroupCount: choiceGroupMax.size,
+    maxQuestsPerGiver,
+    busiestGiverNpc,
+    averagePacingScore,
+    hasCycle,
+    unqualifiedPrereqIds,
+    activityMix,
+    campaignHealthScore: Math.max(0, health),
+    nodes,
+    warnings,
+  };
+}
+
+/**
+ * 1-click pack auto-fix: rewrites any bare `prerequisite.completed.quest` entry IDs
+ * without a `pack_id/` prefix to `${packId}/${bareId}`.
+ */
+export function qualifyBareQuestPrerequisites(
+  doc: JsonValue,
+  packId: string,
+): { doc: JsonValue; qualifiedCount: number; qualifiedQuestIds: string[] } {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return { doc, qualifiedCount: 0, qualifiedQuestIds: [] };
+  }
+  const cloned = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const manifest =
+    cloned.manifest && typeof cloned.manifest === "object" && !Array.isArray(cloned.manifest)
+      ? (cloned.manifest as Record<string, unknown>)
+      : null;
+  const resolvedPack =
+    packId.trim() || (typeof manifest?.id === "string" ? manifest.id.trim() : "");
+  if (!resolvedPack) {
+    return { doc, qualifiedCount: 0, qualifiedQuestIds: [] };
+  }
+  const entries =
+    cloned.entries && typeof cloned.entries === "object" && !Array.isArray(cloned.entries)
+      ? (cloned.entries as Record<string, unknown>)
+      : null;
+  if (!entries) {
+    return { doc, qualifiedCount: 0, qualifiedQuestIds: [] };
+  }
+
+  const qualifiedQuestIds: string[] = [];
+  for (const [entryId, rawEntry] of Object.entries(entries)) {
+    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) continue;
+    const entry = rawEntry as Record<string, unknown>;
+    if (entry.kind !== "quest") continue;
+    const def =
+      entry.def && typeof entry.def === "object" && !Array.isArray(entry.def)
+        ? (entry.def as Record<string, unknown>)
+        : null;
+    if (!def) continue;
+    const pre =
+      def.prerequisite && typeof def.prerequisite === "object" && !Array.isArray(def.prerequisite)
+        ? (def.prerequisite as Record<string, unknown>)
+        : null;
+    const comp =
+      pre?.completed && typeof pre.completed === "object" && !Array.isArray(pre.completed)
+        ? (pre.completed as Record<string, unknown>)
+        : null;
+    if (!comp || typeof comp.quest !== "string") continue;
+    const rawTarget = comp.quest.trim();
+    if (rawTarget && !rawTarget.includes("/")) {
+      comp.quest = `${resolvedPack}/${rawTarget}`;
+      qualifiedQuestIds.push(entryId);
+    }
+  }
+
+  return {
+    doc: qualifiedQuestIds.length > 0 ? (cloned as JsonValue) : doc,
+    qualifiedCount: qualifiedQuestIds.length,
+    qualifiedQuestIds,
+  };
+}

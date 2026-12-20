@@ -32,7 +32,11 @@
     buildCheckpointFlow,
     buildQuestDagLayout,
   } from "$lib/content/quest-npc-graph";
-  import { analyzeQuestPacing } from "$lib/content/npc-dialogue-sim";
+  import {
+    analyzeQuestPacing,
+    qualifyBareQuestPrerequisites,
+    simulateQuestCampaign,
+  } from "$lib/content/npc-dialogue-sim";
   import {
     auditQuestPack,
     repairQuestBrokenRooms,
@@ -74,6 +78,7 @@
   );
   const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
   const questPacing = $derived(analyzeQuestPacing(activeQuest));
+  const campaignSim = $derived(simulateQuestCampaign(packId, quests));
   const integrityAudit = $derived(auditQuestPack(quests, catalog, packId));
 
   const giverMeta = $derived(
@@ -304,6 +309,32 @@
         <span class="dag-ok-pill">DAG Valid</span>
       {/if}
     </div>
+
+    {#if quests.length > 0}
+      <div class="dag-head" data-testid="quest-campaign-sim">
+        <span class="pacing-pill">
+          Campaign {campaignSim.campaignHealthScore}% · Effective ~{campaignSim.effectiveCampaignMinutes} min · Critical Path {campaignSim.maxChainDepth} quests ({campaignSim.criticalPathMinutes} min)
+        </span>
+        <span class="pacing-pill">
+          Mix: Trade {campaignSim.activityMix.trade} · Explore {campaignSim.activityMix.exploration} · Ops {campaignSim.activityMix.combatOps} · Social {campaignSim.activityMix.social}
+        </span>
+        {#if campaignSim.unqualifiedPrereqIds.length > 0 && documentJson}
+          <button
+            type="button"
+            class="integrity-fix-btn"
+            onclick={() => {
+              const res = qualifyBareQuestPrerequisites(documentJson, packId);
+              if (res.qualifiedCount > 0) {
+                onChange(res.doc);
+                onStatus(`Qualified ${res.qualifiedCount} bare prerequisite(s) with '${packId}/' prefix.`);
+              }
+            }}
+          >
+            Qualify Bare Prereqs ({campaignSim.unqualifiedPrereqIds.length})
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     {#if dagLayout.nodes.length > 0}
       <div class="dag-canvas-scroll">

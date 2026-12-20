@@ -1718,5 +1718,56 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void QuestNpcView_CampaignProgressionSimAndQualifyBarePrereqs_WorksEndToEnd()
+        {
+            var host = new GameObject("QuestCampaignHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimQuestNpcView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.ceres_arc"", ""version"": 1, ""kind"": ""quests"" },
+                    ""entries"": {
+                        ""quest.intro"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""title"": ""Intro"", ""destination"": ""ceres"",
+                                ""introduction"": ""Start here."", ""completion"": ""Done."",
+                                ""checkpoints"": [{ ""id"": ""s1"", ""title"": ""Inspect"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""detail"": ""board"", ""instructions"": ""Inspect board."" }]
+                            }
+                        },
+                        ""quest.followup"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": { ""completed"": { ""quest"": ""quest.intro"" } },
+                                ""title"": ""Follow-up"", ""destination"": ""ceres"",
+                                ""introduction"": ""Trade goods."", ""completion"": ""Done."",
+                                ""checkpoints"": [{ ""id"": ""s2"", ""title"": ""Trade"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c06_exchange"", ""instructions"": ""Trade parts."", ""objective"": { ""kind"": ""trade"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""commodity"": ""industrial_parts"", ""quantity"": 1 } }]
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.ceres_arc", doc, "quest.intro", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastQuestCampaignReport);
+                Assert.AreEqual(85, view.LastQuestCampaignReport.CampaignHealthScore);
+                Assert.AreEqual(2, view.LastQuestCampaignReport.MaxChainDepth);
+                Assert.AreEqual(1, view.LastQuestCampaignReport.UnqualifiedPrereqIds.Count);
+
+                Assert.AreEqual(1, view.TriggerQualifyBarePrerequisites());
+                Assert.IsNotNull(committed);
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.ceres_arc", committed, "quest.intro", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastQuestCampaignReport.CampaignHealthScore);
+                Assert.AreEqual(0, view.LastQuestCampaignReport.UnqualifiedPrereqIds.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

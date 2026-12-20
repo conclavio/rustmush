@@ -395,4 +395,65 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
       "room.s01_berth",
     );
   });
+
+  it("displays Campaign Progression & Playtime telemetry and qualifies bare prerequisites in one click", async () => {
+    const catalog = emptyCatalog();
+    const doc = {
+      manifest: { id: "tacsim.quests.ceres_arc", version: 1, kind: "quests" },
+      entries: {
+        "quest.intro": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            title: "Intro",
+            destination: "ceres",
+            introduction: "Start here.",
+            completion: "Done.",
+            checkpoints: [
+              { id: "s1", title: "Inspect", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c05_registry", detail: "board", instructions: "Inspect board." },
+            ],
+          },
+        },
+        "quest.followup": {
+          kind: "quest",
+          def: {
+            npc: "npc.oduya",
+            npc_pack: "neighborhood.ceres_freeport",
+            prerequisite: { completed: { quest: "quest.intro" } },
+            title: "Follow-up",
+            destination: "ceres",
+            introduction: "Trade goods.",
+            completion: "Done.",
+            checkpoints: [
+              { id: "s2", title: "Trade", room_pack: "neighborhood.ceres_freeport", room_entry: "room.c06_exchange", instructions: "Trade parts.", objective: { kind: "trade", origin: "ceres", destination: "stickney", commodity: "industrial_parts", quantity: 1 } },
+            ],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(QuestStudio, {
+      packId: "tacsim.quests.ceres_arc",
+      latchedVersion: null,
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange,
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const simBar = screen.getByTestId("quest-campaign-sim");
+    expect(simBar.textContent).toContain("Campaign 85%");
+    expect(simBar.textContent).toContain("Critical Path 2 quests");
+    await fireEvent.click(screen.getByRole("button", { name: "Qualify Bare Prereqs (1)" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const fixed = onChange.mock.calls[0]![0] as {
+      entries: { "quest.followup": { def: { prerequisite: { completed: { quest: string } } } } };
+    };
+    expect(fixed.entries["quest.followup"].def.prerequisite.completed.quest).toBe(
+      "tacsim.quests.ceres_arc/quest.intro",
+    );
+  });
 });

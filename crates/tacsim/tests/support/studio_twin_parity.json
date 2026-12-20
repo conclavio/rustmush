@@ -1468,5 +1468,34 @@
       "readinessScore": 100,
       "historicalSnapshotCount": 1
     }
+  },
+  "questCampaignProgressionSim": {
+    "beforeQualify": {
+      "totalQuests": 4,
+      "rootQuestCount": 1,
+      "maxChainDepth": 3,
+      "criticalPathQuestIds": ["quest.intro", "quest.survey_branch", "quest.finale"],
+      "criticalPathMinutes": 21.0,
+      "totalPackMinutes": 31.5,
+      "effectiveCampaignMinutes": 21.0,
+      "choiceGroupCount": 1,
+      "maxQuestsPerGiver": 3,
+      "busiestGiverNpc": "npc.oduya",
+      "averagePacingScore": 100,
+      "hasCycle": false,
+      "unqualifiedCount": 2,
+      "tradeCheckpoints": 2,
+      "explorationCheckpoints": 2,
+      "combatOpsCheckpoints": 1,
+      "socialCheckpoints": 2,
+      "campaignHealthScore": 85
+    },
+    "afterQualify": {
+      "qualifiedCount": 2,
+      "unqualifiedCount": 0,
+      "campaignHealthScore": 100,
+      "criticalPathMinutes": 21.0,
+      "effectiveCampaignMinutes": 21.0
+    }
   }
 }

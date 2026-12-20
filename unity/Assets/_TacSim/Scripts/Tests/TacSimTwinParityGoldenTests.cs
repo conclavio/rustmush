@@ -2031,6 +2031,106 @@ namespace TacSim.Tests
                 Assert.AreEqual(expAft.Int("readinessScore", -1), impAfter.Readiness.Score);
                 Assert.AreEqual(expAft.Int("historicalSnapshotCount", -1), impAfter.Readiness.HistoricalSnapshotCount);
             }
+
+            // Quest Pack Campaign Progression & Playtime Simulator + Bare Prereq Qualifier (engine #47)
+            {
+                var qcSec = fx["questCampaignProgressionSim"];
+                var campDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.ceres_arc"", ""version"": 1, ""kind"": ""quests"" },
+                    ""entries"": {
+                        ""quest.intro"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""title"": ""Freeport Orientation"", ""destination"": ""ceres"",
+                                ""introduction"": ""Walk the concourse and inspect the registry board."",
+                                ""completion"": ""Well done."",
+                                ""checkpoints"": [
+                                    { ""id"": ""s1"", ""title"": ""Registry"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""detail"": ""board"", ""instructions"": ""Inspect the board."" },
+                                    { ""id"": ""s2"", ""title"": ""Harbor Master"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c04_concourse"", ""instructions"": ""Meet the harbor master."", ""objective"": { ""kind"": ""contact"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""npc"": ""npc.oduya"" } }
+                                ]
+                            }
+                        },
+                        ""quest.trade_branch"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.akintola"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": { ""completed"": { ""quest"": ""quest.intro"" } },
+                                ""choice"": { ""group"": ""career"", ""path"": ""hauler"" },
+                                ""title"": ""Stickney Cargo Run"", ""destination"": ""stickney"",
+                                ""introduction"": ""Haul parts to Stickney."", ""completion"": ""Ledger cleared."",
+                                ""checkpoints"": [
+                                    { ""id"": ""t1"", ""title"": ""Load Parts"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c06_exchange"", ""instructions"": ""Buy parts."", ""objective"": { ""kind"": ""trade"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""commodity"": ""industrial_parts"", ""quantity"": 2 } },
+                                    { ""id"": ""t2"", ""title"": ""Sell Parts"", ""room_pack"": ""neighborhood.stickney_yards"", ""room_entry"": ""room.s02_market"", ""instructions"": ""Sell at Stickney."", ""objective"": { ""kind"": ""market_sale"", ""market"": ""stickney"", ""commodity"": ""industrial_parts"", ""quantity"": 2 } }
+                                ]
+                            }
+                        },
+                        ""quest.survey_branch"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": { ""completed"": { ""quest"": ""tacsim.quests.ceres_arc/quest.intro"" } },
+                                ""choice"": { ""group"": ""career"", ""path"": ""prospector"" },
+                                ""title"": ""Belt Ore Survey"", ""destination"": ""ceres"",
+                                ""introduction"": ""Survey and extract belt ore."", ""completion"": ""Core samples logged."",
+                                ""checkpoints"": [
+                                    { ""id"": ""e1"", ""title"": ""Scan"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""instructions"": ""Scan asteroid."", ""objective"": { ""kind"": ""survey"", ""mode"": ""scan"" } },
+                                    { ""id"": ""e2"", ""title"": ""Mine"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""instructions"": ""Mine ore."", ""objective"": { ""kind"": ""surface_mine"", ""commodity"": ""ore"", ""quantity"": 2 } }
+                                ]
+                            }
+                        },
+                        ""quest.finale"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                                ""prerequisite"": { ""completed"": { ""quest"": ""quest.survey_branch"" } },
+                                ""title"": ""Refit For Escort"", ""destination"": ""ceres"",
+                                ""introduction"": ""Refit your hull for escort duty."", ""completion"": ""Ready for launch."",
+                                ""checkpoints"": [
+                                    { ""id"": ""f1"", ""title"": ""Refit"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c01_berth"", ""instructions"": ""Refit ship."", ""objective"": { ""kind"": ""ship_refit"", ""unit"": ""tacsim.unit.corvette"" } }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                var campBefore = TacSimNpcDialogueSimModel.SimulateQuestCampaign(
+                    "tacsim.quests.ceres_arc",
+                    TacSimContentStudioModel.ExtractQuestModels(campDoc));
+                var expB = qcSec["beforeQualify"];
+                Assert.AreEqual(expB.Int("totalQuests", -1), campBefore.TotalQuests);
+                Assert.AreEqual(expB.Int("rootQuestCount", -1), campBefore.RootQuestCount);
+                Assert.AreEqual(expB.Int("maxChainDepth", -1), campBefore.MaxChainDepth);
+                var expCrit = expB["criticalPathQuestIds"].AsArray();
+                Assert.AreEqual(expCrit.Count, campBefore.CriticalPathQuestIds.Count);
+                for (int i = 0; i < expCrit.Count; i++)
+                    Assert.AreEqual(expCrit[i].AsString(""), campBefore.CriticalPathQuestIds[i]);
+                Assert.AreEqual(expB.Double("criticalPathMinutes", -1), campBefore.CriticalPathMinutes, 0.01);
+                Assert.AreEqual(expB.Double("totalPackMinutes", -1), campBefore.TotalPackMinutes, 0.01);
+                Assert.AreEqual(expB.Double("effectiveCampaignMinutes", -1), campBefore.EffectiveCampaignMinutes, 0.01);
+                Assert.AreEqual(expB.Int("choiceGroupCount", -1), campBefore.ChoiceGroupCount);
+                Assert.AreEqual(expB.Int("maxQuestsPerGiver", -1), campBefore.MaxQuestsPerGiver);
+                Assert.AreEqual(expB.Str("busiestGiverNpc", ""), campBefore.BusiestGiverNpc);
+                Assert.AreEqual(expB.Int("averagePacingScore", -1), campBefore.AveragePacingScore);
+                Assert.AreEqual(expB.Bool("hasCycle", true), campBefore.HasCycle);
+                Assert.AreEqual(expB.Int("unqualifiedCount", -1), campBefore.UnqualifiedPrereqIds.Count);
+                Assert.AreEqual(expB.Int("tradeCheckpoints", -1), campBefore.TradeCheckpoints);
+                Assert.AreEqual(expB.Int("explorationCheckpoints", -1), campBefore.ExplorationCheckpoints);
+                Assert.AreEqual(expB.Int("combatOpsCheckpoints", -1), campBefore.CombatOpsCheckpoints);
+                Assert.AreEqual(expB.Int("socialCheckpoints", -1), campBefore.SocialCheckpoints);
+                Assert.AreEqual(expB.Int("campaignHealthScore", -1), campBefore.CampaignHealthScore);
+
+                var qualDoc = TacSimNpcDialogueSimModel.QualifyBareQuestPrerequisites(
+                    campDoc, "tacsim.quests.ceres_arc", out int qualCount);
+                var expA = qcSec["afterQualify"];
+                Assert.AreEqual(expA.Int("qualifiedCount", -1), qualCount);
+                var campAfter = TacSimNpcDialogueSimModel.SimulateQuestCampaign(
+                    "tacsim.quests.ceres_arc",
+                    TacSimContentStudioModel.ExtractQuestModels(qualDoc));
+                Assert.AreEqual(expA.Int("unqualifiedCount", -1), campAfter.UnqualifiedPrereqIds.Count);
+                Assert.AreEqual(expA.Int("campaignHealthScore", -1), campAfter.CampaignHealthScore);
+                Assert.AreEqual(expA.Double("criticalPathMinutes", -1), campAfter.CriticalPathMinutes, 0.01);
+                Assert.AreEqual(expA.Double("effectiveCampaignMinutes", -1), campAfter.EffectiveCampaignMinutes, 0.01);
+            }
         }
     }
 }
