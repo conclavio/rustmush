@@ -97,4 +97,41 @@ describe("WorkspacePrDrawer Dependency Graph panel", () => {
     await fireEvent.click(getByRole("button", { name: "Copy Graph Summary" }));
     expect(getByText(/Copied graph summary|Clipboard unavailable/)).toBeTruthy();
   });
+
+  it("displays release-wave readiness bar and breaks cycles and conflicts in one click", async () => {
+    const onApplyBatchEdits = vi.fn();
+    const stagedFiles: StagedWorkspaceFile[] = [
+      makeStagedFile("pack.alpha", "packs/alpha.json", 2, []),
+      makeStagedFile("pack.beta", "packs/beta.json", 1, [
+        { id: "pack.gamma", version: 1 },
+        { id: "pack.alpha", version: 1 },
+      ]),
+      makeStagedFile("pack.gamma", "packs/gamma.json", 1, [
+        { id: "pack.beta", version: 1 },
+        { id: "pack.alpha", version: 2 },
+      ]),
+    ];
+
+    const { getByRole, getByTestId, getByText } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits,
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /^Dependency Graph$/i }));
+    expect(getByTestId("pack-release-wave-bar")).toBeTruthy();
+    expect(getByText(/1 diamond conflict\(s\)/i)).toBeTruthy();
+    expect(getByText(/1 cycle back-edge\(s\)/i)).toBeTruthy();
+
+    await fireEvent.click(getByTestId("pack-heal-release-btn"));
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const [updates, summary] = onApplyBatchEdits.mock.calls[0]!;
+    expect(updates.length).toBeGreaterThanOrEqual(2);
+    expect(summary).toContain("Healed release graph");
+  });
 });

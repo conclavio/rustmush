@@ -153,6 +153,10 @@ import {
   evaluatePrReadiness,
   suggestPrMetadata,
 } from "./pr-readiness";
+import {
+  healPackReleaseGraph,
+  planPackReleaseWaves,
+} from "./pack-dependency-dag";
 import { emptyCatalog, type CatalogData, type GoodCatalogEntry } from "./store";
 import {
   extractLorePools,
@@ -4648,6 +4652,113 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(
         healCastPackHygieneAndBudget(cpHeal.doc, npcsAfter, poolsAfter, null, cpCap).healed,
       ).toBe(cpSec.afterHeal.secondRunHealed);
+    }
+
+    // Pack Release-Wave Planner, Diamond Conflict & Multi-Pack Cycle-Breaker (engine #70)
+    {
+      const prwSec = FIXTURE.packReleaseWavePlannerAndCycleBreaker;
+      const makePackDoc = (
+        id: string,
+        version: number,
+        requires: Array<{ id: string; version: number }>,
+      ): JsonValue => ({
+        manifest: { id, version, kind: "rules_definition", requires },
+        entries: {},
+      });
+      const dirtyStaged = [
+        {
+          id: "tacsim.pack.alpha",
+          repoPath: "packs/alpha.json",
+          currentDoc: makePackDoc("tacsim.pack.alpha", 2, [
+            { id: "tacsim.pack.ext_core", version: 1 },
+          ]),
+        },
+        {
+          id: "tacsim.pack.beta",
+          repoPath: "packs/beta.json",
+          currentDoc: makePackDoc("tacsim.pack.beta", 2, [
+            { id: "tacsim.pack.ext_core", version: 2 },
+            { id: "tacsim.pack.alpha", version: 1 },
+          ]),
+        },
+        {
+          id: "tacsim.pack.gamma",
+          repoPath: "packs/gamma.json",
+          currentDoc: makePackDoc("tacsim.pack.gamma", 1, [
+            { id: "tacsim.pack.alpha", version: 2 },
+            { id: "tacsim.pack.delta", version: 1 },
+          ]),
+        },
+        {
+          id: "tacsim.pack.delta",
+          repoPath: "packs/delta.json",
+          currentDoc: makePackDoc("tacsim.pack.delta", 1, [
+            { id: "tacsim.pack.gamma", version: 1 },
+            { id: "tacsim.pack.delta", version: 1 },
+            { id: "tacsim.pack.ghost", version: 1 },
+          ]),
+        },
+        {
+          id: "tacsim.pack.omega",
+          repoPath: "packs/omega.json",
+          currentDoc: makePackDoc("tacsim.pack.omega", 1, [
+            { id: "tacsim.pack.beta", version: 2 },
+            { id: "tacsim.pack.beta", version: 2 },
+          ]),
+        },
+      ];
+      const catPacks = [
+        { id: "tacsim.pack.ext_core", repo_path: "packs/ext_core.json", version: 3 },
+      ];
+
+      const beforePlan = planPackReleaseWaves(dirtyStaged, catPacks);
+      expect(beforePlan.waveCount).toBe(prwSec.beforeHeal.waveCount);
+      expect(beforePlan.maxParallelism).toBe(prwSec.beforeHeal.maxParallelism);
+      expect(beforePlan.waves[0]?.packIds).toEqual(prwSec.beforeHeal.wave0);
+      expect(beforePlan.waves[1]?.packIds).toEqual(prwSec.beforeHeal.wave1);
+      expect(beforePlan.waves[2]?.packIds).toEqual(prwSec.beforeHeal.wave2);
+      expect(beforePlan.criticalPath).toEqual(prwSec.beforeHeal.criticalPath);
+      expect(beforePlan.blockedPackIds).toEqual(prwSec.beforeHeal.blockedPackIds);
+      expect(beforePlan.diamondConflicts.map((c) => c.targetPackId)).toEqual(
+        prwSec.beforeHeal.diamondConflictTargets,
+      );
+      expect(beforePlan.cycleBackEdges).toHaveLength(1);
+      expect(beforePlan.cycleBackEdges[0]?.fromPackId).toBe(prwSec.beforeHeal.cycleBackEdgeFrom);
+      expect(beforePlan.cycleBackEdges[0]?.toPackId).toBe(prwSec.beforeHeal.cycleBackEdgeTo);
+      expect(beforePlan.unsortedRequiresPackIds).toEqual(prwSec.beforeHeal.unsortedRequiresPackIds);
+      expect(beforePlan.releaseReadinessScore).toBe(prwSec.beforeHeal.releaseReadinessScore);
+      expect(beforePlan.releaseReadinessGrade).toBe(prwSec.beforeHeal.releaseReadinessGrade);
+
+      const healRes = healPackReleaseGraph(dirtyStaged, catPacks, true);
+      expect(healRes.healed).toBe(true);
+      expect(healRes.updates).toHaveLength(prwSec.afterHeal.filesTouched);
+      expect(healRes.selfCyclesRemoved).toBe(prwSec.afterHeal.selfCyclesRemoved);
+      expect(healRes.cyclesBroken).toBe(prwSec.afterHeal.cyclesBroken);
+      expect(healRes.duplicatesRemoved).toBe(prwSec.afterHeal.duplicatesRemoved);
+      expect(healRes.missingPruned).toBe(prwSec.afterHeal.missingPruned);
+      expect(healRes.pinsSynced).toBe(prwSec.afterHeal.pinsSynced);
+      expect(healRes.reorderedPacks).toBe(prwSec.afterHeal.reorderedPacks);
+
+      const healedStaged = dirtyStaged.map((f) => {
+        const upd = healRes.updates.find((u) => u.id === f.id);
+        return upd ? { ...f, currentDoc: upd.nextDoc } : f;
+      });
+      const afterPlan = planPackReleaseWaves(healedStaged, catPacks);
+      expect(afterPlan.waveCount).toBe(prwSec.afterHeal.waveCount);
+      expect(afterPlan.maxParallelism).toBe(prwSec.afterHeal.maxParallelism);
+      expect(afterPlan.waves[0]?.packIds).toEqual(prwSec.afterHeal.wave0);
+      expect(afterPlan.waves[1]?.packIds).toEqual(prwSec.afterHeal.wave1);
+      expect(afterPlan.waves[2]?.packIds).toEqual(prwSec.afterHeal.wave2);
+      expect(afterPlan.criticalPath).toEqual(prwSec.afterHeal.criticalPath);
+      expect(afterPlan.blockedPackIds).toHaveLength(prwSec.afterHeal.blockedPackCount);
+      expect(afterPlan.diamondConflicts).toHaveLength(prwSec.afterHeal.diamondConflictCount);
+      expect(afterPlan.cycleBackEdges).toHaveLength(prwSec.afterHeal.cycleBackEdgeCount);
+      expect(afterPlan.unsortedRequiresPackIds).toHaveLength(prwSec.afterHeal.unsortedRequiresCount);
+      expect(afterPlan.releaseReadinessScore).toBe(prwSec.afterHeal.releaseReadinessScore);
+      expect(afterPlan.releaseReadinessGrade).toBe(prwSec.afterHeal.releaseReadinessGrade);
+      expect(healPackReleaseGraph(healedStaged, catPacks, true).healed).toBe(
+        prwSec.afterHeal.secondRunHealed,
+      );
     }
   });
 });

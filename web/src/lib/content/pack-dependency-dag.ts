@@ -496,3 +496,539 @@ export function formatPackDagSummary(dag: PackDependencyDagReport): string {
   }
   return `${lines.join("\n")}\n`;
 }
+
+export type PackReleaseReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface PackReleaseWave {
+  waveIndex: number;
+  packIds: string[];
+}
+
+export interface PackDiamondConflict {
+  targetPackId: string;
+  requiredVersions: number[];
+  actualVersion: number | null;
+  requesters: string[];
+}
+
+export interface PackCycleBackEdge {
+  fromPackId: string;
+  toPackId: string;
+}
+
+export interface PackReleaseWavePlan {
+  dag: PackDependencyDagReport;
+  waves: PackReleaseWave[];
+  waveCount: number;
+  maxParallelism: number;
+  criticalPath: string[];
+  blockedPackIds: string[];
+  diamondConflicts: PackDiamondConflict[];
+  cycleBackEdges: PackCycleBackEdge[];
+  unsortedRequiresPackIds: string[];
+  releaseReadinessScore: number;
+  releaseReadinessGrade: PackReleaseReadinessGrade;
+  needsHealing: boolean;
+}
+
+export interface PackReleaseHealResult {
+  updates: Array<{ id: string; nextDoc: JsonValue }>;
+  healed: boolean;
+  selfCyclesRemoved: number;
+  cyclesBroken: number;
+  duplicatesRemoved: number;
+  missingPruned: number;
+  pinsSynced: number;
+  reorderedPacks: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  waveCountBefore: number;
+  waveCountAfter: number;
+  summary: string;
+}
+
+function compareOrdinalDag(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Plan parallelizable staged release waves, critical-path pack chain, diamond dependency
+ * version conflicts, multi-pack cycle back-edges, and canonical requires ordering.
+ */
+export function planPackReleaseWaves(
+  stagedFiles: ReadonlyArray<{
+    id: string;
+    repoPath: string;
+    currentDoc: JsonValue;
+  }>,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+): PackReleaseWavePlan {
+  const dag = buildPackDependencyDag(stagedFiles, catalogPacks);
+
+  const stagedById = new Map<
+    string,
+    { id: string; packId: string; requires: Array<{ id: string; version: number }> }
+  >();
+  for (const f of stagedFiles) {
+    const meta = extractManifestMeta(f);
+    stagedById.set(meta.packId, {
+      id: f.id,
+      packId: meta.packId,
+      requires: meta.requires,
+    });
+  }
+  const stagedIds = [...stagedById.keys()].sort(compareOrdinalDag);
+  const stagedSet = new Set<string>(stagedIds);
+
+  // 1. Diamond dependency version conflicts across non-self edges
+  const reqVersionsByTarget = new Map<
+    string,
+    { versions: Set<number>; actual: number | null; requesters: Set<string> }
+  >();
+  for (const e of dag.edges) {
+    if (e.status === "self_cycle") continue;
+    let bucket = reqVersionsByTarget.get(e.toPackId);
+    if (!bucket) {
+      bucket = {
+        versions: new Set<number>(),
+        actual: e.actualVersion,
+        requesters: new Set<string>(),
+      };
+      reqVersionsByTarget.set(e.toPackId, bucket);
+    }
+    bucket.versions.add(e.requiredVersion);
+    bucket.requesters.add(e.fromPackId);
+  }
+  const diamondConflicts: PackDiamondConflict[] = [];
+  for (const [targetPackId, bucket] of reqVersionsByTarget.entries()) {
+    if (bucket.versions.size >= 2) {
+      diamondConflicts.push({
+        targetPackId,
+        requiredVersions: [...bucket.versions].sort((a, b) => a - b),
+        actualVersion: bucket.actual,
+        requesters: [...bucket.requesters].sort(compareOrdinalDag),
+      });
+    }
+  }
+  diamondConflicts.sort((a, b) => compareOrdinalDag(a.targetPackId, b.targetPackId));
+
+  // 2. Deterministic multi-pack cycle back-edges (staged-only non-self edges)
+  const workDeps = new Map<string, Set<string>>();
+  for (const sid of stagedIds) {
+    const depSet = new Set<string>();
+    const meta = stagedById.get(sid);
+    if (meta) {
+      for (const req of meta.requires) {
+        if (req.id !== sid && stagedSet.has(req.id)) {
+          depSet.add(req.id);
+        }
+      }
+    }
+    workDeps.set(sid, depSet);
+  }
+
+  const canReachSelfWork = (startId: string): boolean => {
+    const visited = new Set<string>();
+    const q: string[] = [];
+    for (const d of workDeps.get(startId) ?? []) {
+      if (d === startId) return true;
+      if (!visited.has(d)) {
+        visited.add(d);
+        q.push(d);
+      }
+    }
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const nxt of workDeps.get(cur) ?? []) {
+        if (nxt === startId) return true;
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          q.push(nxt);
+        }
+      }
+    }
+    return false;
+  };
+
+  const cycleBackEdges: PackCycleBackEdge[] = [];
+  for (let guard = 0; guard < stagedIds.length * stagedIds.length + 1; guard++) {
+    const inDeg = new Map<string, number>();
+    const rev = new Map<string, string[]>();
+    for (const sid of stagedIds) {
+      inDeg.set(sid, (workDeps.get(sid) ?? new Set()).size);
+      rev.set(sid, []);
+    }
+    for (const sid of stagedIds) {
+      for (const d of workDeps.get(sid) ?? []) {
+        rev.get(d)?.push(sid);
+      }
+    }
+    const q: string[] = stagedIds.filter((sid) => (inDeg.get(sid) ?? 0) === 0);
+    const resolved = new Set<string>();
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      resolved.add(cur);
+      for (const nxt of rev.get(cur) ?? []) {
+        const rem = (inDeg.get(nxt) ?? 1) - 1;
+        inDeg.set(nxt, rem);
+        if (rem === 0) q.push(nxt);
+      }
+    }
+    if (resolved.size === stagedIds.length) break;
+
+    const inCycle = new Set<string>();
+    for (const sid of stagedIds) {
+      if (!resolved.has(sid) && canReachSelfWork(sid)) {
+        inCycle.add(sid);
+      }
+    }
+    if (inCycle.size === 0) break;
+
+    let bestFrom = "";
+    let bestTo = "";
+    for (const u of inCycle) {
+      for (const v of workDeps.get(u) ?? []) {
+        if (!inCycle.has(v)) continue;
+        if (
+          !bestFrom ||
+          compareOrdinalDag(u, bestFrom) > 0 ||
+          (u === bestFrom && compareOrdinalDag(v, bestTo) < 0)
+        ) {
+          bestFrom = u;
+          bestTo = v;
+        }
+      }
+    }
+    if (!bestFrom || !bestTo) break;
+    cycleBackEdges.push({ fromPackId: bestFrom, toPackId: bestTo });
+    workDeps.get(bestFrom)?.delete(bestTo);
+  }
+  cycleBackEdges.sort(
+    (a, b) =>
+      compareOrdinalDag(a.fromPackId, b.fromPackId) ||
+      compareOrdinalDag(a.toPackId, b.toPackId),
+  );
+
+  // 3. Wave-by-wave Kahn leveling over staged packs (respecting self-cycles)
+  const waveInDeg = new Map<string, number>();
+  const waveDeps = new Map<string, Set<string>>();
+  const waveRev = new Map<string, string[]>();
+  for (const sid of stagedIds) {
+    waveInDeg.set(sid, 0);
+    waveDeps.set(sid, new Set<string>());
+    waveRev.set(sid, []);
+  }
+  for (const sid of stagedIds) {
+    const seen = new Set<string>();
+    const meta = stagedById.get(sid);
+    if (!meta) continue;
+    for (const req of meta.requires) {
+      if (seen.has(req.id)) continue;
+      seen.add(req.id);
+      if (req.id === sid) {
+        waveInDeg.set(sid, (waveInDeg.get(sid) ?? 0) + 1);
+      } else if (stagedSet.has(req.id)) {
+        waveInDeg.set(sid, (waveInDeg.get(sid) ?? 0) + 1);
+        waveDeps.get(sid)?.add(req.id);
+        waveRev.get(req.id)?.push(sid);
+      }
+    }
+  }
+
+  const waves: PackReleaseWave[] = [];
+  const placed = new Set<string>();
+  let frontier = stagedIds.filter((sid) => (waveInDeg.get(sid) ?? 0) === 0);
+  while (frontier.length > 0) {
+    frontier.sort(compareOrdinalDag);
+    waves.push({ waveIndex: waves.length, packIds: frontier });
+    const nextFrontier: string[] = [];
+    for (const cur of frontier) {
+      placed.add(cur);
+      for (const nxt of waveRev.get(cur) ?? []) {
+        const rem = (waveInDeg.get(nxt) ?? 1) - 1;
+        waveInDeg.set(nxt, rem);
+        if (rem === 0) nextFrontier.push(nxt);
+      }
+    }
+    frontier = nextFrontier;
+  }
+
+  const blockedPackIds = stagedIds.filter((sid) => !placed.has(sid));
+  const maxParallelism = waves.reduce((m, w) => Math.max(m, w.packIds.length), 0);
+
+  // 4. Critical-path chain across placed waves
+  const bestLen = new Map<string, number>();
+  const bestPrev = new Map<string, string | null>();
+  for (const w of waves) {
+    for (const pid of w.packIds) {
+      let maxPrevLen = 0;
+      let chosenPrev: string | null = null;
+      const depsSorted = [...(waveDeps.get(pid) ?? [])].sort(compareOrdinalDag);
+      for (const d of depsSorted) {
+        if (!placed.has(d)) continue;
+        const dLen = bestLen.get(d) ?? 0;
+        if (dLen > maxPrevLen) {
+          maxPrevLen = dLen;
+          chosenPrev = d;
+        }
+      }
+      bestLen.set(pid, maxPrevLen + 1);
+      bestPrev.set(pid, chosenPrev);
+    }
+  }
+
+  let bestEnd: string | null = null;
+  let bestEndLen = 0;
+  for (const pid of stagedIds) {
+    if (!placed.has(pid)) continue;
+    const l = bestLen.get(pid) ?? 0;
+    if (l > bestEndLen) {
+      bestEndLen = l;
+      bestEnd = pid;
+    }
+  }
+  const criticalPath: string[] = [];
+  let cursor = bestEnd;
+  while (cursor) {
+    criticalPath.push(cursor);
+    cursor = bestPrev.get(cursor) ?? null;
+  }
+  criticalPath.reverse();
+
+  // 5. Canonical requires order check
+  const unsortedRequiresPackIds: string[] = [];
+  for (const sid of stagedIds) {
+    const meta = stagedById.get(sid);
+    if (!meta || meta.requires.length < 2) continue;
+    for (let i = 1; i < meta.requires.length; i++) {
+      if (compareOrdinalDag(meta.requires[i - 1]!.id, meta.requires[i]!.id) > 0) {
+        unsortedRequiresPackIds.push(sid);
+        break;
+      }
+    }
+  }
+
+  // 6. Release readiness score & grade
+  let penalty = 0;
+  penalty += Math.min(35, dag.cyclePackIds.length * 15 + dag.selfCycleCount * 15);
+  penalty += Math.min(25, dag.missingCount * 15);
+  penalty += Math.min(20, dag.driftCount * 6);
+  penalty += Math.min(15, diamondConflicts.length * 10);
+  penalty += Math.min(5, dag.duplicateRequiresCount * 5);
+
+  const releaseReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const releaseReadinessGrade: PackReleaseReadinessGrade =
+    releaseReadinessScore >= 90
+      ? "A"
+      : releaseReadinessScore >= 75
+        ? "B"
+        : releaseReadinessScore >= 60
+          ? "C"
+          : releaseReadinessScore >= 40
+            ? "D"
+            : "F";
+
+  const needsHealing =
+    dag.driftCount > 0 ||
+    dag.selfCycleCount > 0 ||
+    dag.duplicateRequiresCount > 0 ||
+    cycleBackEdges.length > 0 ||
+    diamondConflicts.length > 0 ||
+    dag.missingCount > 0 ||
+    unsortedRequiresPackIds.length > 0;
+
+  return {
+    dag,
+    waves,
+    waveCount: waves.length,
+    maxParallelism,
+    criticalPath,
+    blockedPackIds,
+    diamondConflicts,
+    cycleBackEdges,
+    unsortedRequiresPackIds,
+    releaseReadinessScore,
+    releaseReadinessGrade,
+    needsHealing,
+  };
+}
+
+/**
+ * 1-click idempotent release-graph healer: strips self-cycles, breaks multi-pack dependency
+ * cycles deterministically, deduplicates requires, optionally prunes unresolvable missing refs,
+ * synchronizes all version pins (eliminating diamond conflicts), and sorts manifest.requires
+ * canonically by pack id for clean PR diffs.
+ */
+export function healPackReleaseGraph(
+  stagedFiles: ReadonlyArray<{
+    id: string;
+    repoPath: string;
+    currentDoc: JsonValue;
+  }>,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+  pruneMissing = true,
+): PackReleaseHealResult {
+  const before = planPackReleaseWaves(stagedFiles, catalogPacks);
+  const backEdgeSet = new Set<string>(
+    before.cycleBackEdges.map((e) => `${e.fromPackId}->${e.toPackId}`),
+  );
+
+  const versionMap = new Map<string, number>();
+  for (const cp of catalogPacks) {
+    versionMap.set(cp.id, cp.version);
+  }
+  for (const f of stagedFiles) {
+    const meta = extractManifestMeta(f);
+    if (meta.version !== null) {
+      versionMap.set(meta.packId, meta.version);
+    }
+  }
+
+  let selfCyclesRemoved = 0;
+  let cyclesBroken = 0;
+  let duplicatesRemoved = 0;
+  let missingPruned = 0;
+  let pinsSynced = 0;
+  let reorderedPacks = 0;
+
+  const updates: Array<{ id: string; nextDoc: JsonValue }> = [];
+  const nextDocById = new Map<string, JsonValue>();
+
+  const orderedFiles = [...stagedFiles].sort((a, b) =>
+    compareOrdinalDag(extractManifestMeta(a).packId, extractManifestMeta(b).packId),
+  );
+
+  for (const f of orderedFiles) {
+    const next = cloneJson(f.currentDoc);
+    const root = asObject(next);
+    const manifest = asObject(root?.manifest);
+    const packId = asString(manifest?.id, f.id);
+    if (!manifest || !Array.isArray(manifest.requires)) continue;
+
+    let touched = false;
+    const keptObjs: Array<{ id: string; node: JsonObject }> = [];
+    const passthrough: JsonValue[] = [];
+    const seenIds = new Set<string>();
+
+    for (const raw of manifest.requires) {
+      const req = asObject(raw);
+      const reqId = asString(req?.id);
+      if (!req || !reqId) {
+        passthrough.push(raw);
+        continue;
+      }
+      if (reqId === packId) {
+        touched = true;
+        selfCyclesRemoved += 1;
+        continue;
+      }
+      if (seenIds.has(reqId)) {
+        touched = true;
+        duplicatesRemoved += 1;
+        continue;
+      }
+      if (backEdgeSet.has(`${packId}->${reqId}`)) {
+        touched = true;
+        cyclesBroken += 1;
+        continue;
+      }
+      const actual = versionMap.get(reqId);
+      if (actual === undefined) {
+        if (pruneMissing) {
+          touched = true;
+          missingPruned += 1;
+          continue;
+        }
+        seenIds.add(reqId);
+        keptObjs.push({ id: reqId, node: req });
+        continue;
+      }
+      seenIds.add(reqId);
+      if (Math.round(asNumber(req.version, 0)) !== actual) {
+        req.version = actual;
+        touched = true;
+        pinsSynced += 1;
+      }
+      keptObjs.push({ id: reqId, node: req });
+    }
+
+    let outOfOrder = false;
+    for (let i = 1; i < keptObjs.length; i++) {
+      if (compareOrdinalDag(keptObjs[i - 1]!.id, keptObjs[i]!.id) > 0) {
+        outOfOrder = true;
+        break;
+      }
+    }
+    if (outOfOrder) {
+      keptObjs.sort((a, b) => compareOrdinalDag(a.id, b.id));
+      touched = true;
+      reorderedPacks += 1;
+    }
+
+    if (touched) {
+      manifest.requires = [...keptObjs.map((k) => k.node), ...passthrough];
+      updates.push({ id: f.id, nextDoc: next });
+      nextDocById.set(f.id, next);
+    }
+  }
+
+  const healed = updates.length > 0;
+  const nextStaged = stagedFiles.map((f) => {
+    const upd = nextDocById.get(f.id);
+    return upd ? { ...f, currentDoc: upd } : f;
+  });
+  const after = healed ? planPackReleaseWaves(nextStaged, catalogPacks) : before;
+
+  const summary = healed
+    ? `Healed release graph across ${updates.length} pack(s) (cycles -${cyclesBroken + selfCyclesRemoved}, pins ${pinsSynced}, dups -${duplicatesRemoved}, missing -${missingPruned}, sorted ${reorderedPacks}; score ${before.releaseReadinessScore}% -> ${after.releaseReadinessScore}%).`
+    : "Staged pack release graph is already clean and canonically ordered.";
+
+  return {
+    updates,
+    healed,
+    selfCyclesRemoved,
+    cyclesBroken,
+    duplicatesRemoved,
+    missingPruned,
+    pinsSynced,
+    reorderedPacks,
+    scoreBefore: before.releaseReadinessScore,
+    scoreAfter: after.releaseReadinessScore,
+    waveCountBefore: before.waveCount,
+    waveCountAfter: after.waveCount,
+    summary,
+  };
+}
+
+/** Format a PR-ready Markdown release-wave checklist with critical path and conflict notes. */
+export function formatReleaseWaveChecklist(plan: PackReleaseWavePlan): string {
+  const lines: string[] = [
+    `### Staged Release Wave Plan (Grade ${plan.releaseReadinessGrade} · ${plan.releaseReadinessScore}%)`,
+    `- **Waves**: ${plan.waveCount} · **Max Parallelism**: ${plan.maxParallelism} · **Blocked**: ${plan.blockedPackIds.length} · **Diamond Conflicts**: ${plan.diamondConflicts.length}`,
+  ];
+  if (plan.criticalPath.length > 0) {
+    lines.push(
+      `- **Critical Path (${plan.criticalPath.length})**: ${plan.criticalPath.map((id) => `\`${id}\``).join(" -> ")}`,
+    );
+  }
+  for (const w of plan.waves) {
+    lines.push(
+      `- [ ] **Wave ${w.waveIndex + 1}**: ${w.packIds.map((id) => `\`${id}\``).join(", ")}`,
+    );
+  }
+  if (plan.diamondConflicts.length > 0) {
+    lines.push("- **Diamond Version Conflicts**:");
+    for (const c of plan.diamondConflicts) {
+      lines.push(
+        `  - \`${c.targetPackId}\`: requested v${c.requiredVersions.join("/v")} (actual ${c.actualVersion === null ? "missing" : `v${c.actualVersion}`}) by ${c.requesters.map((r) => `\`${r}\``).join(", ")}`,
+      );
+    }
+  }
+  if (plan.cycleBackEdges.length > 0) {
+    lines.push("- **Cycle Back-Edges to Break**:");
+    for (const e of plan.cycleBackEdges) {
+      lines.push(`  - \`${e.fromPackId}\` -> \`${e.toPackId}\``);
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}

@@ -4,9 +4,11 @@
   import type { JsonValue } from "../lib/proto";
   import type { PackSummary } from "../lib/content/store";
   import {
-    buildPackDependencyDag,
     formatPackDagSummary,
+    formatReleaseWaveChecklist,
+    healPackReleaseGraph,
     inspectPackNodeImpact,
+    planPackReleaseWaves,
     syncStagedRequiresVersions,
     type DependencyEdgeStatus,
   } from "../lib/content/pack-dependency-dag";
@@ -30,7 +32,8 @@
     ) => void;
   } = $props();
 
-  const dag = $derived(buildPackDependencyDag(stagedFiles, catalogPacks));
+  const releasePlan = $derived(planPackReleaseWaves(stagedFiles, catalogPacks));
+  const dag = $derived(releasePlan.dag);
   const nodeById = $derived(new Map(dag.nodes.map((n) => [n.id, n])));
 
   let selectedNodeId = $state<string | null>(null);
@@ -72,8 +75,16 @@
     }
   }
 
+  function handleHealReleaseGraph() {
+    if (!onApplyUpdates) return;
+    const res = healPackReleaseGraph(stagedFiles, catalogPacks, true);
+    if (res.healed && res.updates.length > 0) {
+      onApplyUpdates(res.updates, res.summary);
+    }
+  }
+
   async function handleCopySummary() {
-    const md = formatPackDagSummary(dag);
+    const md = `${formatPackDagSummary(dag)}\n${formatReleaseWaveChecklist(releasePlan)}`;
     try {
       await navigator.clipboard?.writeText(md);
       copyFeedback = "Copied graph summary to clipboard.";
@@ -115,6 +126,47 @@
   </div>
   {#if copyFeedback}
     <div class="copy-status">{copyFeedback}</div>
+  {/if}
+
+  {#if stagedFiles.length > 0}
+    <div class="wave-bar" data-testid="pack-release-wave-bar">
+      <span
+        class="chip"
+        class:ok={releasePlan.releaseReadinessScore >= 90}
+        class:warn={releasePlan.releaseReadinessScore >= 60 && releasePlan.releaseReadinessScore < 90}
+        class:err={releasePlan.releaseReadinessScore < 60}
+      >
+        Release Plan: {releasePlan.releaseReadinessGrade} ({releasePlan.releaseReadinessScore}%)
+      </span>
+      <span class="chip">
+        Waves: {releasePlan.waveCount} · Parallel: {releasePlan.maxParallelism}
+      </span>
+      {#if releasePlan.diamondConflicts.length > 0}
+        <span class="chip err">
+          {releasePlan.diamondConflicts.length} diamond conflict(s)
+        </span>
+      {/if}
+      {#if releasePlan.cycleBackEdges.length > 0}
+        <span class="chip err">
+          {releasePlan.cycleBackEdges.length} cycle back-edge(s)
+        </span>
+      {/if}
+      {#if releasePlan.criticalPath.length > 0}
+        <span class="muted">
+          Critical Path: {releasePlan.criticalPath.map((id) => id.replace(/^tacsim\.pack\./, "")).join(" -> ")}
+        </span>
+      {/if}
+      {#if onApplyUpdates && releasePlan.needsHealing}
+        <button
+          type="button"
+          class="sync-btn"
+          data-testid="pack-heal-release-btn"
+          onclick={handleHealReleaseGraph}
+        >
+          Heal Release Graph
+        </button>
+      {/if}
+    </div>
   {/if}
 
   {#if dag.publishOrder.length > 0}
@@ -298,7 +350,8 @@
   }
   .dag-head,
   .dag-badges,
-  .publish-strip {
+  .publish-strip,
+  .wave-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

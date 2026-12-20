@@ -4023,6 +4023,82 @@ namespace TacSim.Tests
                 TacSimCastPackAuditModel.HealPackHygieneAndBudget(cpHealedDoc, null, out var cpHeal2, cpCap);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), cpHeal2.Healed);
             }
+
+            // Pack Release-Wave Planner, Diamond Conflict & Multi-Pack Cycle-Breaker (engine #70)
+            {
+                var prwSec = fx["packReleaseWavePlannerAndCycleBreaker"];
+                var ws = new ContentWorkspaceChangeSet();
+                var dAlpha = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.alpha"",""version"":2,""kind"":""rules_definition"",""requires"":[{""id"":""tacsim.pack.ext_core"",""version"":1}]},""entries"":{}}");
+                var dBeta = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.beta"",""version"":2,""kind"":""rules_definition"",""requires"":[{""id"":""tacsim.pack.ext_core"",""version"":2},{""id"":""tacsim.pack.alpha"",""version"":1}]},""entries"":{}}");
+                var dGamma = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.gamma"",""version"":1,""kind"":""rules_definition"",""requires"":[{""id"":""tacsim.pack.alpha"",""version"":2},{""id"":""tacsim.pack.delta"",""version"":1}]},""entries"":{}}");
+                var dDelta = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.delta"",""version"":1,""kind"":""rules_definition"",""requires"":[{""id"":""tacsim.pack.gamma"",""version"":1},{""id"":""tacsim.pack.delta"",""version"":1},{""id"":""tacsim.pack.ghost"",""version"":1}]},""entries"":{}}");
+                var dOmega = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.omega"",""version"":1,""kind"":""rules_definition"",""requires"":[{""id"":""tacsim.pack.beta"",""version"":2},{""id"":""tacsim.pack.beta"",""version"":2}]},""entries"":{}}");
+                ws.StageEdit("tacsim.pack.alpha", "packs/alpha.json", dAlpha, dAlpha);
+                ws.StageEdit("tacsim.pack.beta", "packs/beta.json", dBeta, dBeta);
+                ws.StageEdit("tacsim.pack.gamma", "packs/gamma.json", dGamma, dGamma);
+                ws.StageEdit("tacsim.pack.delta", "packs/delta.json", dDelta, dDelta);
+                ws.StageEdit("tacsim.pack.omega", "packs/omega.json", dOmega, dOmega);
+                var catPacks = new List<StudioPackSummary>
+                {
+                    new StudioPackSummary { Id = "tacsim.pack.ext_core", RepoPath = "packs/ext_core.json", Version = 3 },
+                };
+
+                void AssertStrList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var beforePlan = TacSimPackDependencyDagModel.PlanReleaseWaves(ws.GetAllFiles(), catPacks);
+                var expB = prwSec["beforeHeal"];
+                Assert.AreEqual(expB.Int("waveCount", -1), beforePlan.WaveCount);
+                Assert.AreEqual(expB.Int("maxParallelism", -1), beforePlan.MaxParallelism);
+                AssertStrList(expB["wave0"], beforePlan.Waves[0].PackIds);
+                AssertStrList(expB["wave1"], beforePlan.Waves[1].PackIds);
+                AssertStrList(expB["wave2"], beforePlan.Waves[2].PackIds);
+                AssertStrList(expB["criticalPath"], beforePlan.CriticalPath);
+                AssertStrList(expB["blockedPackIds"], beforePlan.BlockedPackIds);
+                var diamondTargets = new List<string>();
+                for (int i = 0; i < beforePlan.DiamondConflicts.Count; i++)
+                    diamondTargets.Add(beforePlan.DiamondConflicts[i].TargetPackId);
+                AssertStrList(expB["diamondConflictTargets"], diamondTargets);
+                Assert.AreEqual(1, beforePlan.CycleBackEdges.Count);
+                Assert.AreEqual(expB.Str("cycleBackEdgeFrom", ""), beforePlan.CycleBackEdges[0].FromPackId);
+                Assert.AreEqual(expB.Str("cycleBackEdgeTo", ""), beforePlan.CycleBackEdges[0].ToPackId);
+                AssertStrList(expB["unsortedRequiresPackIds"], beforePlan.UnsortedRequiresPackIds);
+                Assert.AreEqual(expB.Int("releaseReadinessScore", -1), beforePlan.ReleaseReadinessScore);
+                Assert.AreEqual(expB.Str("releaseReadinessGrade", ""), beforePlan.ReleaseReadinessGrade);
+
+                int touched = TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes, true);
+                var expA = prwSec["afterHeal"];
+                Assert.IsTrue(healRes.Healed);
+                Assert.AreEqual(expA.Int("filesTouched", -1), touched);
+                Assert.AreEqual(expA.Int("selfCyclesRemoved", -1), healRes.SelfCyclesRemoved);
+                Assert.AreEqual(expA.Int("cyclesBroken", -1), healRes.CyclesBroken);
+                Assert.AreEqual(expA.Int("duplicatesRemoved", -1), healRes.DuplicatesRemoved);
+                Assert.AreEqual(expA.Int("missingPruned", -1), healRes.MissingPruned);
+                Assert.AreEqual(expA.Int("pinsSynced", -1), healRes.PinsSynced);
+                Assert.AreEqual(expA.Int("reorderedPacks", -1), healRes.ReorderedPacks);
+
+                var afterPlan = TacSimPackDependencyDagModel.PlanReleaseWaves(ws.GetAllFiles(), catPacks);
+                Assert.AreEqual(expA.Int("waveCount", -1), afterPlan.WaveCount);
+                Assert.AreEqual(expA.Int("maxParallelism", -1), afterPlan.MaxParallelism);
+                AssertStrList(expA["wave0"], afterPlan.Waves[0].PackIds);
+                AssertStrList(expA["wave1"], afterPlan.Waves[1].PackIds);
+                AssertStrList(expA["wave2"], afterPlan.Waves[2].PackIds);
+                AssertStrList(expA["criticalPath"], afterPlan.CriticalPath);
+                Assert.AreEqual(expA.Int("blockedPackCount", -1), afterPlan.BlockedPackIds.Count);
+                Assert.AreEqual(expA.Int("diamondConflictCount", -1), afterPlan.DiamondConflicts.Count);
+                Assert.AreEqual(expA.Int("cycleBackEdgeCount", -1), afterPlan.CycleBackEdges.Count);
+                Assert.AreEqual(expA.Int("unsortedRequiresCount", -1), afterPlan.UnsortedRequiresPackIds.Count);
+                Assert.AreEqual(expA.Int("releaseReadinessScore", -1), afterPlan.ReleaseReadinessScore);
+                Assert.AreEqual(expA.Str("releaseReadinessGrade", ""), afterPlan.ReleaseReadinessGrade);
+
+                TacSimPackDependencyDagModel.HealReleaseGraph(ws, catPacks, out var healRes2, true);
+                Assert.AreEqual(expA.Bool("secondRunHealed", true), healRes2.Healed);
+            }
         }
     }
 }
