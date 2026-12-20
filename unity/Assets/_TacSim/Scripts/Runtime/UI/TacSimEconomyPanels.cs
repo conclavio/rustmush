@@ -704,6 +704,15 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _munitionsCraftBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public MiningYieldAdvisorPlan LatestMiningYieldAdvisor { get; private set; }
         public MunitionsRestockPlan LatestMunitionsRestock { get; private set; }
+        // Wave OV: Cargo Portfolio Liquidation & Cross-Port Arbitrage + Port Locker Rent Advisor
+        private readonly Dictionary<string, Button> _cargoSellLocalBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _cargoRefineBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _cargoPlotHaulBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _lockerCheckBtn;
+        private Button _lockerOpenBtn;
+        private Button _lockerDebtsBtn;
+        public CargoLiquidationPlan LatestCargoLiquidation { get; private set; }
+        public LockerEconomicsAdvisor LatestLockerEconomics { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1907,6 +1916,12 @@ namespace TacSim.UI
                 "munitions_rearm" => _munitionsBayRearmBtn,
                 "munitions_buy" => _munitionsBuyBtns.TryGetValue(k, out var mub) ? mub : null,
                 "munitions_craft" => _munitionsCraftBtns.TryGetValue(k, out var muc) ? muc : null,
+                "cargo_sell_local" => _cargoSellLocalBtns.TryGetValue(k, out var csl) ? csl : null,
+                "cargo_refine" => _cargoRefineBtns.TryGetValue(k, out var crf) ? crf : null,
+                "cargo_plot_haul" => _cargoPlotHaulBtns.TryGetValue(k, out var cph) ? cph : null,
+                "locker_check" => _lockerCheckBtn,
+                "locker_open" => _lockerOpenBtn,
+                "locker_debts" => _lockerDebtsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3269,6 +3284,14 @@ namespace TacSim.UI
             _munitionsBayRearmBtn = null;
             _munitionsBuyBtns.Clear();
             _munitionsCraftBtns.Clear();
+            LatestCargoLiquidation = null;
+            LatestLockerEconomics = null;
+            _cargoSellLocalBtns.Clear();
+            _cargoRefineBtns.Clear();
+            _cargoPlotHaulBtns.Clear();
+            _lockerCheckBtn = null;
+            _lockerOpenBtn = null;
+            _lockerDebtsBtn = null;
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opTermFieldIndex = 13;
@@ -8223,6 +8246,12 @@ namespace TacSim.UI
             _munitionsBayRearmBtn = null;
             _munitionsBuyBtns.Clear();
             _munitionsCraftBtns.Clear();
+            _cargoSellLocalBtns.Clear();
+            _cargoRefineBtns.Clear();
+            _cargoPlotHaulBtns.Clear();
+            _lockerCheckBtn = null;
+            _lockerOpenBtn = null;
+            _lockerDebtsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10078,6 +10107,70 @@ namespace TacSim.UI
                     var mwBtn = CreateButton(mc.transform, $"CRAFT x{mun.WorksBatchesNeeded}", new Color(0.26f, 0.34f, 0.52f), () => _emitCommand?.Invoke(mwCmd));
                     SetRect(mwBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 4f), new Vector2(-6f, -4f));
                     _munitionsCraftBtns[mg] = mwBtn;
+                }
+
+                // Wave OV: Cargo Portfolio Liquidation & Cross-Port Arbitrage + Port Locker Rent Break-Even Advisor
+                LatestCargoLiquidation = TacSimEconomyParsers.BuildCargoLiquidationPlan(tradeForIndustry);
+                for (int li = 0; li < LatestCargoLiquidation.Rows.Count; li++)
+                {
+                    var cr = LatestCargoLiquidation.Rows[li];
+                    string cg = cr.GoodId;
+                    string srcTxt = cr.LockerQty > 0 ? $"{cr.HoldQty}h+{cr.LockerQty}lk" : $"{cr.HoldQty}h";
+                    string remTxt = (!string.IsNullOrEmpty(cr.RemoteBestPortName) && cr.RemoteValueMinor.HasValue)
+                        ? $" · {cr.RemoteBestPortName} {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.RemoteValueMinor.Value)}"
+                        : string.Empty;
+                    var lc = CreateCardRow(_industryOrderCardsRoot, $"CargoLiqCard_{cg}", (cr.BestAction == "refine_first" || cr.BestAction == "haul_remote") ? new Color(0.08f, 0.25f, 0.22f, 0.95f) : new Color(0.12f, 0.18f, 0.26f, 0.95f), 38f);
+                    var ll = CreateText(lc.transform, $"[{cr.BestActionLabel}] {cr.Label} ({srcTxt}) · Best {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.BestValueMinor)} (Local {TacSimEconomyParsers.FormatMinorCreditsCompact(cr.LocalValueMinor)}){remTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-296f, -2f));
+                    if (!string.IsNullOrEmpty(cr.SellLocalCommand))
+                    {
+                        string slCmd = cr.SellLocalCommand;
+                        var slBtn = CreateConfirmButton(lc.transform, $"cargo_sell_{cg}", $"SELL x{cr.LocalSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
+                            () => NotifyIndustryConfirm(slCmd),
+                            () => _emitCommand?.Invoke(slCmd));
+                        SetRect(slBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-290f, 4f), new Vector2(-196f, -4f));
+                        _cargoSellLocalBtns[cg] = slBtn;
+                    }
+                    if (!string.IsNullOrEmpty(cr.RefineQuoteCommand))
+                    {
+                        string rfCmd = cr.RefineQuoteCommand;
+                        var rfBtn = CreateButton(lc.transform, $"SMELT x{cr.RefineBatches}", new Color(0.24f, 0.36f, 0.54f), () => _emitCommand?.Invoke(rfCmd));
+                        SetRect(rfBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-100f, -4f));
+                        _cargoRefineBtns[cg] = rfBtn;
+                    }
+                    if (!string.IsNullOrEmpty(cr.PlotHaulCommand))
+                    {
+                        string phCmd = cr.PlotHaulCommand;
+                        var phBtn = CreateButton(lc.transform, "PLOT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(phCmd));
+                        SetRect(phBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
+                        _cargoPlotHaulBtns[cg] = phBtn;
+                    }
+                }
+
+                LatestLockerEconomics = TacSimEconomyParsers.BuildLockerEconomicsAdvisor(tradeForIndustry, LatestCargoLiquidation);
+                var lk = LatestLockerEconomics;
+                string lkDetail = lk.IsOpen
+                    ? $"{lk.UtilizationPct}% ({lk.BindingConstraint}) · Rent {TacSimEconomyParsers.FormatMinorCreditsCompact(lk.DailyRentMinor)}/d" +
+                      (lk.ArrearsMinor > 0L ? $" · Arrears {TacSimEconomyParsers.FormatMinorCreditsCompact(lk.ArrearsMinor)}" : string.Empty) +
+                      (lk.BreakEvenHoldDays.HasValue ? $" · Break-even {lk.BreakEvenHoldDays.Value}d" : string.Empty)
+                    : "Closed at current venue";
+                var lkc = CreateCardRow(_industryOrderCardsRoot, "LockerEconomicsCard", (lk.Status == "arrears" || lk.Status == "high_drag") ? new Color(0.32f, 0.18f, 0.14f, 0.96f) : new Color(0.10f, 0.22f, 0.28f, 0.96f), 38f);
+                var lkl = CreateText(lkc.transform, $"[LOCKER: {lk.StatusLabel}] {lkDetail}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lkl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-284f, -2f));
+                string lChkCmd = lk.CheckLockerCommand;
+                _lockerCheckBtn = CreateButton(lkc.transform, "LOCKER", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(lChkCmd));
+                SetRect(_lockerCheckBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 4f), new Vector2(-190f, -4f));
+                if (!string.IsNullOrEmpty(lk.OpenLockerCommand))
+                {
+                    string lOpCmd = lk.OpenLockerCommand;
+                    _lockerOpenBtn = CreateButton(lkc.transform, "OPEN", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lOpCmd));
+                    SetRect(_lockerOpenBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-98f, -4f));
+                }
+                if (!string.IsNullOrEmpty(lk.CheckDebtsCommand))
+                {
+                    string lDbCmd = lk.CheckDebtsCommand;
+                    _lockerDebtsBtn = CreateButton(lkc.transform, "DEBTS", new Color(0.42f, 0.24f, 0.16f), () => _emitCommand?.Invoke(lDbCmd));
+                    SetRect(_lockerDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
                 }
             }
 
