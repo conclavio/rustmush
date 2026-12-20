@@ -29516,6 +29516,50 @@ namespace TacSim.UI
             plan.Rules.Add(new RelayBillingGraceRuleRow { Id = "cure_with_approval_fallback_and_orphan_obligation_boot_refusal", Label = "Missed-Period Cure (With Approval Fallback) & Orphan-Obligation Boot Refusal", ValueText = "cure_service_obligation supports NeedsApproval #id retry · boot refuses > MAX_SUBSCRIPTIONS or orphans", Detail = "Missed billing periods can be cured via cure_service_obligation (returning an approval ID when dual-control approval is required), while boot audits every relay.billing service obligation against MAX_SUBSCRIPTIONS and refuses startup if any orphan exists." });
             return plan;
         }
+
+        public static UnderwritingPrecommitFenceRulesPlan BuildUnderwritingPrecommitFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingPrecommitFenceRulesPlan
+            {
+                CheckedIntentVariantsCount = 3,
+                RefusalOnlyReturnsStaleOnDrift = true,
+                RechecksDepartureOrCloseLiveAtPrecommit = true,
+                VerifiesIssuerReferencesAndPayerAccountsFresh = true,
+                RechecksCurrentConductTrialProofWhenPresent = true,
+                Status = "underwriting_precommit_fence_rules_ready",
+                StatusLabel = "3 Intents (Quote/Bind/Terminal) · Refusal-Only Stale Gate · Live Departure/Close & Issuer Recheck",
+                AdvisoryNote = "Underwriting installs a refusal-only HostCheck fence inside Roll owner preparation that rejects stale action/token/intent drift across Quote, Bind, and Terminal transitions, re-checks live departure or close custody, and re-verifies issuer readiness, hull/zone definitions, payer accounts, and active conduct trial proofs.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingPrecommitFenceRuleRow { Id = "refusal_only_precommit_intent_and_token_match", Label = "Refusal-Only HostCheck Verifies Action, Commit Token, Actor & 3 Intent Variants", ValueText = "3 intents (Quote, Bind, Terminal) · exact host.lookup pointer & fields · returns Stale on any drift", Detail = "Captured privately inside Roll owner preparation, HostCheck verifies that the prepared action, commit_token, actor, and live host lookup still match the captured Quote, Bind, or Terminal intent identically—returning PublicationError::Stale on any drift." });
+            plan.Rules.Add(new UnderwritingPrecommitFenceRuleRow { Id = "live_departure_and_close_custody_recheck_at_precommit", Label = "Live Departure & Close Custody Recheck Before Commit Lands", ValueText = "Quote/Bind -> departure.recheck(world) · Terminal -> close.recheck(world) · stale transitions blocked", Detail = "At precommit, Quote and Bind intents re-verify live departure custody against the world while Terminal intents re-verify the audited close proof so superseded or invalidated transitions can never commit." });
+            plan.Rules.Add(new UnderwritingPrecommitFenceRuleRow { Id = "fresh_issuer_references_payer_account_and_conduct_proof_check", Label = "Fresh Issuer Readiness, Hull/Zone References, Payer Account & Conduct Proof", ValueText = "Re-validates issuer, hull/zone defs, payer accounts, and proof.check_current(ctx) atomically", Detail = "Before clearing precommit, HostCheck re-validates current issuer readiness, referenced hull and zone definitions, live payer account standing, and any attached ConductTrialProof against the current context." });
+            return plan;
+        }
+
+        public static UnderwritingConductQualificationRulesPlan BuildUnderwritingConductQualificationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingConductQualificationRulesPlan
+            {
+                MaxProductSelectionsAndApprovalsPerProduct = 16,
+                SafeConductRolesCount = 2,
+                RequiresSingleSelectedGovernedScriptedProfile = true,
+                DecodedApprovalAloneNeverPublishesWithoutRollProof = true,
+                MultiProfileCatalogPresenceInsufficient = true,
+                Status = "underwriting_conduct_qualification_rules_ready",
+                StatusLabel = "Max 16 Selectors · 2 Roles (Escort/Transit) · Real Roll Proof · Single Governed Scripted Profile",
+                AdvisoryNote = "Underwriting conduct qualification caps selectors at 16 products and 16 unique trials per product across Escort and Transit roles, refuses decoded approvals lacking real Roll ConductReader proofs, and requires a governed Scripted departure seal with exactly 1 selected matching profile (multi-profile catalogs do not qualify).",
+                CheckMindsCommand = "+minds",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingConductQualificationRuleRow { Id = "bounded_sixteen_product_and_trial_selectors_with_roll_proof", Label = "Bounded 1..=16 Product & Trial Selectors Requiring Real Roll ConductReader Proof", ValueText = "Max 16 products & 16 unique trials/product · exact 1:1 keys · decoded approvals alone cannot publish", Detail = "Conduct qualification caps configurations at 16 approved products and 16 distinct trial tokens per product with exact 1:1 product digest keys; decoded approval records are inert data until backed by opaque historical/current proofs from ConductReader." });
+            plan.Rules.Add(new UnderwritingConductQualificationRuleRow { Id = "full_approved_identity_and_two_safe_conduct_roles", Label = "Full Approved Identity Verification Across 2 Safe-Conduct Roles (Escort & Transit)", ValueText = "Matches charter, line, filed, revision, certification receipt, trial digest, profile, manifest & role", Detail = "Both publication and retained boot checks verify charter, line, filed, revision, certification receipt digest, role trial digest, profile name, manifest, and safe-conduct role (Escort or Transit) identically." });
+            plan.Rules.Add(new UnderwritingConductQualificationRuleRow { Id = "single_selected_governed_scripted_profile_execution_proof", Label = "Single Selected Governed Scripted Profile Required — Multi-Profile Catalog Rejected", ValueText = "governed && SealEngine::Scripted && identity == requested && cards.selected.len() == 1", Detail = "Launch qualification inspects the actual departure seal and demands a governed Scripted mind whose identity matches the requested mind with exactly 1 selected profile matching the approval—a matching profile sitting inside a multi-profile catalog never qualifies." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39130,5 +39174,53 @@ namespace TacSim.UI
         public string CheckRelayFleetCommand = "+relayfleet";
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class UnderwritingPrecommitFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingPrecommitFenceRulesPlan
+    {
+        public int CheckedIntentVariantsCount = 3;
+        public bool RefusalOnlyReturnsStaleOnDrift = true;
+        public bool RechecksDepartureOrCloseLiveAtPrecommit = true;
+        public bool VerifiesIssuerReferencesAndPayerAccountsFresh = true;
+        public bool RechecksCurrentConductTrialProofWhenPresent = true;
+        public List<UnderwritingPrecommitFenceRuleRow> Rules { get; } = new List<UnderwritingPrecommitFenceRuleRow>();
+        public string Status = "underwriting_precommit_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class UnderwritingConductQualificationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingConductQualificationRulesPlan
+    {
+        public int MaxProductSelectionsAndApprovalsPerProduct = 16;
+        public int SafeConductRolesCount = 2;
+        public bool RequiresSingleSelectedGovernedScriptedProfile = true;
+        public bool DecodedApprovalAloneNeverPublishesWithoutRollProof = true;
+        public bool MultiProfileCatalogPresenceInsufficient = true;
+        public List<UnderwritingConductQualificationRuleRow> Rules { get; } = new List<UnderwritingConductQualificationRuleRow>();
+        public string Status = "underwriting_conduct_qualification_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
     }
 }

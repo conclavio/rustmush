@@ -363,6 +363,8 @@ import {
   buildUnderwritingPolicyChainRulesAdvisor,
   buildUnderwritingPreMoneyCapacityRulesAdvisor,
   buildRelayBillingGraceRulesAdvisor,
+  buildUnderwritingPrecommitFenceRulesAdvisor,
+  buildUnderwritingConductQualificationRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9504,5 +9506,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bil.checkRelayFleetCommand).toBe("+relayfleet");
     expect(bil.checkCreditCommand).toBe("+credit");
     expect(bil.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave UJ: computes underwriting precommit custody fence rules and conduct qualification rules", () => {
+    // 1. Underwriting Precommit Custody & Current-Issuer Fence
+    const fnc = buildUnderwritingPrecommitFenceRulesAdvisor({});
+    expect(fnc.status).toBe("underwriting_precommit_fence_rules_ready");
+    expect(fnc.checkedIntentVariantsCount).toBe(3);
+    expect(fnc.refusalOnlyReturnsStaleOnDrift).toBe(true);
+    expect(fnc.rechecksDepartureOrCloseLiveAtPrecommit).toBe(true);
+    expect(fnc.verifiesIssuerReferencesAndPayerAccountsFresh).toBe(true);
+    expect(fnc.rechecksCurrentConductTrialProofWhenPresent).toBe(true);
+    expect(fnc.rules).toHaveLength(3);
+    expect(fnc.checkShipCommand).toBe("+ship");
+    expect(fnc.checkCreditCommand).toBe("+credit");
+    expect(fnc.checkMarketCommand).toBe("+market");
+
+    // 2. Underwriting Conduct Qualification Selectors & Single-Profile Proof
+    const qlf = buildUnderwritingConductQualificationRulesAdvisor({});
+    expect(qlf.status).toBe("underwriting_conduct_qualification_rules_ready");
+    expect(qlf.maxProductSelectionsAndApprovalsPerProduct).toBe(16);
+    expect(qlf.safeConductRolesCount).toBe(2);
+    expect(qlf.requiresSingleSelectedGovernedScriptedProfile).toBe(true);
+    expect(qlf.decodedApprovalAloneNeverPublishesWithoutRollProof).toBe(true);
+    expect(qlf.multiProfileCatalogPresenceInsufficient).toBe(true);
+    expect(qlf.rules).toHaveLength(3);
+    expect(qlf.checkMindsCommand).toBe("+minds");
+    expect(qlf.checkShipCommand).toBe("+ship");
+    expect(qlf.checkMarketCommand).toBe("+market");
   });
 });
