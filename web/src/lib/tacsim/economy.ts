@@ -47512,3 +47512,133 @@ export function buildBootMatchResumeRulesAdvisor(
     checkSortieCrewCommand: "+sortie/crew",
   };
 }
+
+// ── Wave VK (PR 198): Atomic Profile Runtime Switch + Closed 6-Objective Squad Order Semantics Rules ──
+
+export interface ProfileRuntimeSwitchRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ProfileRuntimeSwitchRulesPlan {
+  switchCooldownMs: number;
+  manualOverrideSlotMaskBits: number;
+  bindsCatalogBeforeMutatingLiveState: boolean;
+  preservesMemoryByteIdenticalAcrossSwitch: boolean;
+  separateCardsAndRomFloorsSupported: boolean;
+  rules: ProfileRuntimeSwitchRuleRow[];
+  status: "profile_runtime_switch_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildProfileRuntimeSwitchRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ProfileRuntimeSwitchRulesPlan {
+  const rules: ProfileRuntimeSwitchRuleRow[] = [
+    {
+      id: "atomic_profile_switch_ten_second_cooldown_and_token_generation",
+      label: "Atomic Profile Runtime Switch, 10 s Cooldown & ProfileToken Generation Fence",
+      valueText: "10,000 ms (10 s) cooldown · generation + exact card key token · stale thinks rejected",
+      detail: "Profile switches enforce a 10,000 ms (10 s) arena-clock cooldown, reject switching to the same, missing, or dropped-ROM profile, and fence every in-flight think answer with a ProfileToken (unit, generation, card key) so pre-switch replies cannot land after commit.",
+    },
+    {
+      id: "fallible_catalog_bind_byte_identical_memory_and_six_bit_slot_clear",
+      label: "Fallible CardCatalog Pre-Bind, Byte-Identical Memory & 6-Bit Slot Override Clear",
+      valueText: "Binds catalog before touching live state · memory byte-identical · clears 6-bit slot mask & diagnostic override",
+      detail: "Switch preparation binds the target profile against the immutable CardCatalog before mutating live card or slots, preserves mind memory byte-identically across switches, increments checked generation, clears the 6-bit manual slot override mask and diagnostic override, and commits synchronously with a full native ConditionTable.",
+    },
+    {
+      id: "separate_cards_and_rom_floors_for_ungoverned_cores",
+      label: "Separate Cards vs Captured-ROM Floors for Ungoverned Cores",
+      valueText: "cards_floor vs rom_floor · ungoverned cores lift cards floor to 0 while holding ROM at Compact floor",
+      detail: "Runtime profiles track separate cards_floor and rom_floor bounds so ungoverned cores can lift authored card floors down to 0 while continuing to enforce the Compact floor on captured ROM minds.",
+    },
+  ];
+  return {
+    switchCooldownMs: 10000,
+    manualOverrideSlotMaskBits: 6,
+    bindsCatalogBeforeMutatingLiveState: true,
+    preservesMemoryByteIdenticalAcrossSwitch: true,
+    separateCardsAndRomFloorsSupported: true,
+    rules,
+    status: "profile_runtime_switch_rules_ready",
+    statusLabel: "10 s Switch Cooldown · ProfileToken Fence · Byte-Identical Memory · 6-Bit Override Clear · Split Floors",
+    advisoryNote:
+      "Runtime profile switches enforce a 10 s (10,000 ms) cooldown, bind against the immutable CardCatalog before touching live state, keep mind memory byte-identical while clearing the 6-bit manual slot override mask, fence stale think replies by generation and card key, and support separate card vs Compact ROM floors.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface SquadOrderSemanticsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SquadOrderSemanticsRulesPlan {
+  closedObjectivesCount: number;
+  closedRangeBandsCount: number;
+  minTtlMs: number;
+  maxTtlMs: number;
+  maxHorizonMs: number;
+  screenArcExclusiveMdeg: number;
+  doubleValidatedNoIoOrWallClock: boolean;
+  rules: SquadOrderSemanticsRuleRow[];
+  status: "squad_order_semantics_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildSquadOrderSemanticsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SquadOrderSemanticsRulesPlan {
+  const rules: SquadOrderSemanticsRuleRow[] = [
+    {
+      id: "double_validated_arena_clock_ttl_and_horizon_split",
+      label: "Double-Validated Plain Record, Arena-Clock TTL (1 s–600 s) & Horizon Split",
+      valueText: "Validated at parse & arena apply · 1,000–600,000 ms TTL · up to 600,000 ms horizon · zero I/O or wall clock",
+      detail: "Each squad order is a pure data record validated twice (at structured parse and at arena apply) with no I/O or wall clock; TTL (1,000–600,000 ms) expires strictly on arena time while optional horizon (up to 600,000 ms) records commander intent separately from enforcement.",
+    },
+    {
+      id: "six_closed_objectives_with_unreachable_advance_and_self_support_guards",
+      label: "6 Closed Squad Objectives — Unreachable Advance Expiry & Self-Support Guard",
+      valueText: "Hold · Advance · Engage · Withdraw · Screen (< 360,000 mdeg) · Support · observer contact law",
+      detail: "Orders select from 6 closed objectives (Hold, Advance, Engage, Withdraw, Screen under 360,000 mdeg, Support): an unreachable Advance expires immediately instead of repathing forever, self-Support fights under Engage doctrine rather than going passive, and Engage target hints obey each unit's own contact book.",
+    },
+    {
+      id: "three_closed_fire_cap_range_bands_matching_cockpit_contacts",
+      label: "3 Closed Fire-Cap Range Bands Matching Cockpit Contacts",
+      valueText: "Close · Effective · Far (unrestricted) · beyond excluded",
+      detail: "Fire-cap ceilings select strictly from 3 closed RangeBand steps (Close, Effective, Far) matching cockpit contact distance labels; beyond-range is never an order cap and Far leaves fire range unrestricted.",
+    },
+  ];
+  return {
+    closedObjectivesCount: 6,
+    closedRangeBandsCount: 3,
+    minTtlMs: 1000,
+    maxTtlMs: 600000,
+    maxHorizonMs: 600000,
+    screenArcExclusiveMdeg: 360000,
+    doubleValidatedNoIoOrWallClock: true,
+    rules,
+    status: "squad_order_semantics_rules_ready",
+    statusLabel: "6 Closed Objectives · 1–600 s Arena-Clock TTL · Horizon Split · 3 Fire-Cap Range Bands · Observer Law",
+    advisoryNote:
+      "Squad deliberation orders are double-validated pure records with 6 closed objectives (Hold, Advance, Engage, Withdraw, Screen under 360,000 mdeg, Support), 1,000–600,000 ms arena-clock TTL separate from intent horizon, and 3 closed fire-cap range bands (Close, Effective, Far) obeying each unit's own contact book.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}

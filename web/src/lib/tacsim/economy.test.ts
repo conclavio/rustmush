@@ -417,6 +417,8 @@ import {
   buildPolityOffenseLedgerRulesAdvisor,
   buildFirstTimeTutorialHintsRulesAdvisor,
   buildBootMatchResumeRulesAdvisor,
+  buildProfileRuntimeSwitchRulesAdvisor,
+  buildSquadOrderSemanticsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10338,5 +10340,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rsm.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rsm.checkMindsCommand).toBe("+minds");
     expect(rsm.checkSortieCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave VK: exposes atomic profile runtime switch (10 s cooldown, 6-bit override, split floors) and closed 6-objective squad order semantics rules", () => {
+    // 1. Atomic Profile Runtime Switch & Split Floors
+    const prf = buildProfileRuntimeSwitchRulesAdvisor({});
+    expect(prf.status).toBe("profile_runtime_switch_rules_ready");
+    expect(prf.switchCooldownMs).toBe(10000);
+    expect(prf.manualOverrideSlotMaskBits).toBe(6);
+    expect(prf.bindsCatalogBeforeMutatingLiveState).toBe(true);
+    expect(prf.preservesMemoryByteIdenticalAcrossSwitch).toBe(true);
+    expect(prf.separateCardsAndRomFloorsSupported).toBe(true);
+    expect(prf.rules).toHaveLength(3);
+    expect(prf.checkMindsCommand).toBe("+minds");
+    expect(prf.checkCoreCommand).toBe("+core");
+    expect(prf.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Closed 6-Objective Squad Order Semantics & 3 Fire-Cap Range Bands
+    const ord = buildSquadOrderSemanticsRulesAdvisor({});
+    expect(ord.status).toBe("squad_order_semantics_rules_ready");
+    expect(ord.closedObjectivesCount).toBe(6);
+    expect(ord.closedRangeBandsCount).toBe(3);
+    expect(ord.minTtlMs).toBe(1000);
+    expect(ord.maxTtlMs).toBe(600000);
+    expect(ord.maxHorizonMs).toBe(600000);
+    expect(ord.screenArcExclusiveMdeg).toBe(360000);
+    expect(ord.doubleValidatedNoIoOrWallClock).toBe(true);
+    expect(ord.rules).toHaveLength(3);
+    expect(ord.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(ord.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(ord.checkMindsCommand).toBe("+minds");
   });
 });

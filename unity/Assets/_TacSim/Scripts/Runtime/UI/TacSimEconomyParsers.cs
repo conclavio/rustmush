@@ -30728,6 +30728,52 @@ namespace TacSim.UI
             plan.Rules.Add(new BootMatchResumeRuleRow { Id = "snapshot_rewind_abandoned_chunk_truncation_and_mind_release", Label = "Snapshot Rewind, Abandoned Tape Truncation & Sealed-Mind Seat Release", ValueText = "Rewinds up to snapshot_ms · appends resumed truncation marker · releases seats to sealed minds", Detail = "Resuming rewinds arena state to the last durable snapshot—appending a resumed marker so tape readers truncate abandoned post-snapshot chunks—and releases every cockpit seat to its sealed mind while notifying returning pilots clearly." });
             return plan;
         }
+
+        public static ProfileRuntimeSwitchRulesPlan BuildProfileRuntimeSwitchRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ProfileRuntimeSwitchRulesPlan
+            {
+                SwitchCooldownMs = 10000,
+                ManualOverrideSlotMaskBits = 6,
+                BindsCatalogBeforeMutatingLiveState = true,
+                PreservesMemoryByteIdenticalAcrossSwitch = true,
+                SeparateCardsAndRomFloorsSupported = true,
+                Status = "profile_runtime_switch_rules_ready",
+                StatusLabel = "10 s Switch Cooldown · ProfileToken Fence · Byte-Identical Memory · 6-Bit Override Clear · Split Floors",
+                AdvisoryNote = "Runtime profile switches enforce a 10 s (10,000 ms) cooldown, bind against the immutable CardCatalog before touching live state, keep mind memory byte-identical while clearing the 6-bit manual slot override mask, fence stale think replies by generation and card key, and support separate card vs Compact ROM floors.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new ProfileRuntimeSwitchRuleRow { Id = "atomic_profile_switch_ten_second_cooldown_and_token_generation", Label = "Atomic Profile Runtime Switch, 10 s Cooldown & ProfileToken Generation Fence", ValueText = "10,000 ms (10 s) cooldown · generation + exact card key token · stale thinks rejected", Detail = "Profile switches enforce a 10,000 ms (10 s) arena-clock cooldown, reject switching to the same, missing, or dropped-ROM profile, and fence every in-flight think answer with a ProfileToken (unit, generation, card key) so pre-switch replies cannot land after commit." });
+            plan.Rules.Add(new ProfileRuntimeSwitchRuleRow { Id = "fallible_catalog_bind_byte_identical_memory_and_six_bit_slot_clear", Label = "Fallible CardCatalog Pre-Bind, Byte-Identical Memory & 6-Bit Slot Override Clear", ValueText = "Binds catalog before touching live state · memory byte-identical · clears 6-bit slot mask & diagnostic override", Detail = "Switch preparation binds the target profile against the immutable CardCatalog before mutating live card or slots, preserves mind memory byte-identically across switches, increments checked generation, clears the 6-bit manual slot override mask and diagnostic override, and commits synchronously with a full native ConditionTable." });
+            plan.Rules.Add(new ProfileRuntimeSwitchRuleRow { Id = "separate_cards_and_rom_floors_for_ungoverned_cores", Label = "Separate Cards vs Captured-ROM Floors for Ungoverned Cores", ValueText = "cards_floor vs rom_floor · ungoverned cores lift cards floor to 0 while holding ROM at Compact floor", Detail = "Runtime profiles track separate cards_floor and rom_floor bounds so ungoverned cores can lift authored card floors down to 0 while continuing to enforce the Compact floor on captured ROM minds." });
+            return plan;
+        }
+
+        public static SquadOrderSemanticsRulesPlan BuildSquadOrderSemanticsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SquadOrderSemanticsRulesPlan
+            {
+                ClosedObjectivesCount = 6,
+                ClosedRangeBandsCount = 3,
+                MinTtlMs = 1000,
+                MaxTtlMs = 600000,
+                MaxHorizonMs = 600000,
+                ScreenArcExclusiveMdeg = 360000,
+                DoubleValidatedNoIoOrWallClock = true,
+                Status = "squad_order_semantics_rules_ready",
+                StatusLabel = "6 Closed Objectives · 1–600 s Arena-Clock TTL · Horizon Split · 3 Fire-Cap Range Bands · Observer Law",
+                AdvisoryNote = "Squad deliberation orders are double-validated pure records with 6 closed objectives (Hold, Advance, Engage, Withdraw, Screen under 360,000 mdeg, Support), 1,000–600,000 ms arena-clock TTL separate from intent horizon, and 3 closed fire-cap range bands (Close, Effective, Far) obeying each unit's own contact book.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new SquadOrderSemanticsRuleRow { Id = "double_validated_arena_clock_ttl_and_horizon_split", Label = "Double-Validated Plain Record, Arena-Clock TTL (1 s–600 s) & Horizon Split", ValueText = "Validated at parse & arena apply · 1,000–600,000 ms TTL · up to 600,000 ms horizon · zero I/O or wall clock", Detail = "Each squad order is a pure data record validated twice (at structured parse and at arena apply) with no I/O or wall clock; TTL (1,000–600,000 ms) expires strictly on arena time while optional horizon (up to 600,000 ms) records commander intent separately from enforcement." });
+            plan.Rules.Add(new SquadOrderSemanticsRuleRow { Id = "six_closed_objectives_with_unreachable_advance_and_self_support_guards", Label = "6 Closed Squad Objectives — Unreachable Advance Expiry & Self-Support Guard", ValueText = "Hold · Advance · Engage · Withdraw · Screen (< 360,000 mdeg) · Support · observer contact law", Detail = "Orders select from 6 closed objectives (Hold, Advance, Engage, Withdraw, Screen under 360,000 mdeg, Support): an unreachable Advance expires immediately instead of repathing forever, self-Support fights under Engage doctrine rather than going passive, and Engage target hints obey each unit's own contact book." });
+            plan.Rules.Add(new SquadOrderSemanticsRuleRow { Id = "three_closed_fire_cap_range_bands_matching_cockpit_contacts", Label = "3 Closed Fire-Cap Range Bands Matching Cockpit Contacts", ValueText = "Close · Effective · Far (unrestricted) · beyond excluded", Detail = "Fire-cap ceilings select strictly from 3 closed RangeBand steps (Close, Effective, Far) matching cockpit contact distance labels; beyond-range is never an order cap and Far leaves fire range unrestricted." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41662,5 +41708,55 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckSortieCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class ProfileRuntimeSwitchRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ProfileRuntimeSwitchRulesPlan
+    {
+        public int SwitchCooldownMs = 10000;
+        public int ManualOverrideSlotMaskBits = 6;
+        public bool BindsCatalogBeforeMutatingLiveState = true;
+        public bool PreservesMemoryByteIdenticalAcrossSwitch = true;
+        public bool SeparateCardsAndRomFloorsSupported = true;
+        public List<ProfileRuntimeSwitchRuleRow> Rules { get; } = new List<ProfileRuntimeSwitchRuleRow>();
+        public string Status = "profile_runtime_switch_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SquadOrderSemanticsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SquadOrderSemanticsRulesPlan
+    {
+        public int ClosedObjectivesCount = 6;
+        public int ClosedRangeBandsCount = 3;
+        public int MinTtlMs = 1000;
+        public int MaxTtlMs = 600000;
+        public int MaxHorizonMs = 600000;
+        public int ScreenArcExclusiveMdeg = 360000;
+        public bool DoubleValidatedNoIoOrWallClock = true;
+        public List<SquadOrderSemanticsRuleRow> Rules { get; } = new List<SquadOrderSemanticsRuleRow>();
+        public string Status = "squad_order_semantics_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
     }
 }
