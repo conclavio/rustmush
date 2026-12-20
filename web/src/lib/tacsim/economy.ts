@@ -18145,3 +18145,254 @@ export function buildCoreUpgradePlanner(
     tiers,
   };
 }
+
+// ── Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor ──
+
+export const PROSPECTOR_HOPPER_MAX_KG = 12_000; // crates/tacsim/content/units/tv_prospector.json
+export const PROSPECTOR_HOPPER_MAX_L = 13_200; // crates/tacsim/content/units/tv_prospector.json
+
+export interface MiningRigOreCycleRow {
+  oreGood: string;
+  label: string;
+  volumeLPerTonne: number;
+  rigHopperTonnes: number;
+  hopperConstraint: "mass" | "volume";
+  hopperConstraintLabel: string;
+  liveBidUnitMinor: number;
+  isLiveQuote: boolean;
+  rigTripRevenueMinor: number;
+  carrierCapacityTonnes: number;
+  tripsToFillCarrier: number;
+  carrierFillRevenueMinor: number;
+  matchingDepositId: string | null;
+  surveyCommand: string | null;
+  cycleCommand: string | null;
+}
+
+export interface MiningRigCyclePlannerPlan {
+  carrierFreeMassTonnes: number;
+  carrierFreeVolumeL: number;
+  trackedRigCount: number;
+  jammedRigCount: number;
+  activeRigLoanCount: number;
+  pendingLoanOfferCommand: string | null;
+  bestOreGood: string;
+  bestOreLabel: string;
+  bestRigTripRevenueMinor: number;
+  bayAccessOutCommand: string;
+  refreshDepositsCommand: string;
+  refreshClaimsCommand: string;
+  ores: MiningRigOreCycleRow[];
+}
+
+export function buildMiningRigCyclePlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  extractionDesk?: ParsedExtractionDesk | null,
+  autonomyDesk?: ParsedAutonomyAndCaptivesDesk | null,
+): MiningRigCyclePlannerPlan {
+  const freeKg = Math.max(
+    1_000,
+    Math.trunc((trade?.stowage?.cargoMaxKg ?? 100_000) - (trade?.stowage?.cargoKg ?? 0)),
+  );
+  const freeMassT = Math.max(1, Math.floor(freeKg / 1_000));
+  const freeVolL = Math.max(
+    1_000,
+    Math.trunc((trade?.stowage?.cargoMaxL ?? 120_000) - (trade?.stowage?.cargoL ?? 0)),
+  );
+
+  const deposits = extractionDesk?.deposits ?? [];
+  const ores: MiningRigOreCycleRow[] = [];
+
+  for (const spec of SHIPPED_MINING_ORES) {
+    const byMass = Math.floor(PROSPECTOR_HOPPER_MAX_KG / 1_000);
+    const byVol = Math.floor(PROSPECTOR_HOPPER_MAX_L / Math.max(1, spec.volumeLPerTonne));
+    const rigHopperTonnes = Math.max(1, Math.min(byMass, byVol));
+    const hopperConstraint: "mass" | "volume" = byVol < byMass ? "volume" : "mass";
+    const hopperConstraintLabel =
+      hopperConstraint === "volume" ? "Volume 13.2m3" : "Mass 12t";
+
+    const liveQuote = bestBidQuoteForGood(trade, spec.oreGood);
+    const liveBidUnitMinor = liveQuote ? liveQuote.unitMinor : spec.referenceMinor;
+    const isLiveQuote = liveQuote !== null;
+
+    const carrierCapByVol = Math.floor(freeVolL / Math.max(1, spec.volumeLPerTonne));
+    const carrierCapacityTonnes = Math.max(1, Math.min(freeMassT, carrierCapByVol));
+    const tripsToFillCarrier = Math.max(1, Math.ceil(carrierCapacityTonnes / rigHopperTonnes));
+    const rigTripRevenueMinor = rigHopperTonnes * liveBidUnitMinor;
+    const carrierFillRevenueMinor = carrierCapacityTonnes * liveBidUnitMinor;
+
+    const matchDep =
+      deposits.find((d) => normalizeGoodSlug(d.commodity) === spec.oreGood) ?? null;
+
+    ores.push({
+      oreGood: spec.oreGood,
+      label: spec.label,
+      volumeLPerTonne: spec.volumeLPerTonne,
+      rigHopperTonnes,
+      hopperConstraint,
+      hopperConstraintLabel,
+      liveBidUnitMinor,
+      isLiveQuote,
+      rigTripRevenueMinor,
+      carrierCapacityTonnes,
+      tripsToFillCarrier,
+      carrierFillRevenueMinor,
+      matchingDepositId: matchDep?.id ?? null,
+      surveyCommand: matchDep ? `@survey ${matchDep.id}` : null,
+      cycleCommand: matchDep ? `@extract/cycle ${matchDep.id}` : null,
+    });
+  }
+
+  ores.sort((a, b) => {
+    if (b.rigTripRevenueMinor !== a.rigTripRevenueMinor) {
+      return b.rigTripRevenueMinor - a.rigTripRevenueMinor;
+    }
+    return b.carrierFillRevenueMinor - a.carrierFillRevenueMinor;
+  });
+
+  const rigPostures = autonomyDesk?.rigPostures ?? [];
+  const jammedRigCount = rigPostures.filter((r) => r.delivery === "jammed").length;
+  const activeRigLoanCount = (autonomyDesk?.rigLoans ?? []).filter((l) => l.allowed).length;
+  const best = ores[0]!;
+
+  return {
+    carrierFreeMassTonnes: freeMassT,
+    carrierFreeVolumeL: freeVolL,
+    trackedRigCount: rigPostures.length,
+    jammedRigCount,
+    activeRigLoanCount,
+    pendingLoanOfferCommand: autonomyDesk?.pendingLoanOffer?.acceptCommand ?? null,
+    bestOreGood: best.oreGood,
+    bestOreLabel: best.label,
+    bestRigTripRevenueMinor: best.rigTripRevenueMinor,
+    bayAccessOutCommand: "+tv/bay out",
+    refreshDepositsCommand: "@deposit/list",
+    refreshClaimsCommand: "+claim/list",
+    ores,
+  };
+}
+
+export type FleetBayReadinessVerdict =
+  | "fleet_ready"
+  | "needs_maintenance"
+  | "refit_locked"
+  | "asset_frozen";
+
+export interface FleetBayReadinessPlan {
+  hullRef: string;
+  totalAssets: number;
+  frozenAssetCount: number;
+  activeVaultCount: number;
+  activeGrantCount: number;
+  bayInspected: boolean;
+  hullDamaged: boolean;
+  ordnanceShort: boolean;
+  pendingBayJobCount: number;
+  shipMindSealed: boolean;
+  shipMindSummary: string;
+  activeRecoveryLoanerId: string | null;
+  readinessScorePct: number;
+  verdict: FleetBayReadinessVerdict;
+  verdictLabel: string;
+  blockers: string[];
+  refreshAssetsCommand: string;
+  inspectBayCommand: string;
+  checkMindCommand: string;
+  unsealMindPreviewCommand: string | null;
+  unsealMindConfirmCommand: string | null;
+  returnLoanerCommand: string | null;
+  rearmBayCommand: string | null;
+}
+
+export function buildFleetBayReadinessAdvisor(
+  custodyDesk: ParsedFleetCustodyDesk | null | undefined,
+  bayReport: ParsedBayReport | null | undefined,
+  wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
+  recoveryDesk: ParsedRecoveryAndContactsDesk | null | undefined,
+  fallbackHullRef = "ship",
+): FleetBayReadinessPlan {
+  const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
+  const assets = custodyDesk?.assets ?? [];
+  const vaults = custodyDesk?.vaults ?? [];
+  const grants = custodyDesk?.unitGrants ?? [];
+
+  const totalAssets = assets.length;
+  const frozenAssetCount = assets.filter((a) => a.frozen).length;
+  const activeVaultCount = vaults.filter((v) => v.isActive).length;
+  const activeGrantCount = grants.filter((g) => g.isActive).length;
+
+  const bayInspected = Boolean(bayReport?.hasReport);
+  const hullDamaged = Boolean(bayReport?.hasReport && bayReport?.hasDamage);
+  const ordnanceShort = Boolean(bayReport?.hasReport && bayReport?.hasShortAmmo);
+  const pendingBayJobCount = bayReport?.quotedJobs?.length ?? 0;
+
+  const shipMind = wreckDesk?.shipMind ?? null;
+  const shipMindSealed = Boolean(shipMind?.refitBlocked);
+  const shipMindSummary =
+    shipMind && shipMind.state !== "unknown" ? shipMind.summaryText : "Mind berth not checked";
+
+  const activeRecoveryLoanerId = recoveryDesk?.activeLoaner?.loanerId ?? null;
+
+  let score = 100;
+  const blockers: string[] = [];
+  if (frozenAssetCount > 0) {
+    score -= 20;
+    blockers.push(`${frozenAssetCount} frozen fleet asset(s)`);
+  }
+  if (shipMindSealed) {
+    score -= 25;
+    blockers.push("Ship mind sealed (blocks hull refit)");
+  }
+  if (activeRecoveryLoanerId) {
+    score -= 20;
+    blockers.push(`Active recovery loaner #${activeRecoveryLoanerId} (blocks fleet assignment)`);
+  }
+  if (hullDamaged) {
+    score -= 35;
+    blockers.push("Hull/system battle damage in bay");
+  }
+  if (ordnanceShort) {
+    score -= 20;
+    blockers.push("Bay ordnance magazines below full load");
+  }
+  const readinessScorePct = Math.max(0, Math.min(100, score));
+
+  let verdict: FleetBayReadinessVerdict = "fleet_ready";
+  let verdictLabel = "Fleet Ready";
+  if (frozenAssetCount > 0) {
+    verdict = "asset_frozen";
+    verdictLabel = "Asset Frozen";
+  } else if (shipMindSealed || activeRecoveryLoanerId) {
+    verdict = "refit_locked";
+    verdictLabel = "Refit / Loaner Lock";
+  } else if (hullDamaged || ordnanceShort) {
+    verdict = "needs_maintenance";
+    verdictLabel = "Bay Work Needed";
+  }
+
+  return {
+    hullRef,
+    totalAssets,
+    frozenAssetCount,
+    activeVaultCount,
+    activeGrantCount,
+    bayInspected,
+    hullDamaged,
+    ordnanceShort,
+    pendingBayJobCount,
+    shipMindSealed,
+    shipMindSummary,
+    activeRecoveryLoanerId,
+    readinessScorePct,
+    verdict,
+    verdictLabel,
+    blockers,
+    refreshAssetsCommand: "@asset/list",
+    inspectBayCommand: `+bay ${hullRef}`,
+    checkMindCommand: "+ship/mind",
+    unsealMindPreviewCommand: shipMindSealed ? "+ship/mind off" : null,
+    unsealMindConfirmCommand: shipMindSealed ? "+ship/mind off go" : null,
+    returnLoanerCommand: activeRecoveryLoanerId ? "@recovery/return" : null,
+    rearmBayCommand: ordnanceShort ? `+bay/order ${hullRef}=rearm` : null,
+  };
+}

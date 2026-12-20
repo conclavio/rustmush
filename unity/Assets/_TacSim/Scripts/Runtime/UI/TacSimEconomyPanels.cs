@@ -782,6 +782,22 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _coreUpgradeTierOrderBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public CrewPayrollBurnPlan LatestCrewPayrollBurn { get; private set; }
         public CoreUpgradePlannerPlan LatestCoreUpgradePlanner { get; private set; }
+        // Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor
+        private Button _rigCycleDepositsBtn;
+        private Button _rigCycleClaimsBtn;
+        private Button _rigCycleBayOutBtn;
+        private Button _rigCycleAcceptLoanBtn;
+        private readonly Dictionary<string, Button> _rigCycleSurveyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _rigCycleRunBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _fleetReadinessAssetsBtn;
+        private Button _fleetReadinessBayBtn;
+        private Button _fleetReadinessMindBtn;
+        private Button _fleetReadinessRearmBtn;
+        private Button _fleetReadinessUnsealPreviewBtn;
+        private Button _fleetReadinessUnsealConfirmBtn;
+        private Button _fleetReadinessReturnLoanerBtn;
+        public MiningRigCyclePlannerPlan LatestMiningRigCyclePlanner { get; private set; }
+        public FleetBayReadinessPlan LatestFleetBayReadiness { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2046,6 +2062,19 @@ namespace TacSim.UI
                 "core_preview_fit" => _coreUpgradePreviewFitBtn,
                 "core_tier_quote" => _coreUpgradeTierQuoteBtns.TryGetValue(k, out var ctq) ? ctq : null,
                 "core_tier_order" => _coreUpgradeTierOrderBtns.TryGetValue(k, out var cto) ? cto : null,
+                "rig_cycle_deposits" => _rigCycleDepositsBtn,
+                "rig_cycle_claims" => _rigCycleClaimsBtn,
+                "rig_cycle_bay_out" => _rigCycleBayOutBtn,
+                "rig_cycle_accept_loan" => _rigCycleAcceptLoanBtn,
+                "rig_cycle_survey" => _rigCycleSurveyBtns.TryGetValue(k, out var rcs) ? rcs : null,
+                "rig_cycle_run" => _rigCycleRunBtns.TryGetValue(k, out var rcr) ? rcr : null,
+                "fleet_assets" => _fleetReadinessAssetsBtn,
+                "fleet_bay" => _fleetReadinessBayBtn,
+                "fleet_mind" => _fleetReadinessMindBtn,
+                "fleet_rearm" => _fleetReadinessRearmBtn,
+                "fleet_unseal_preview" => _fleetReadinessUnsealPreviewBtn,
+                "fleet_unseal_confirm" => _fleetReadinessUnsealConfirmBtn,
+                "fleet_return_loaner" => _fleetReadinessReturnLoanerBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3478,6 +3507,21 @@ namespace TacSim.UI
             _coreUpgradePreviewFitBtn = null;
             _coreUpgradeTierQuoteBtns.Clear();
             _coreUpgradeTierOrderBtns.Clear();
+            LatestMiningRigCyclePlanner = null;
+            LatestFleetBayReadiness = null;
+            _rigCycleDepositsBtn = null;
+            _rigCycleClaimsBtn = null;
+            _rigCycleBayOutBtn = null;
+            _rigCycleAcceptLoanBtn = null;
+            _rigCycleSurveyBtns.Clear();
+            _rigCycleRunBtns.Clear();
+            _fleetReadinessAssetsBtn = null;
+            _fleetReadinessBayBtn = null;
+            _fleetReadinessMindBtn = null;
+            _fleetReadinessRearmBtn = null;
+            _fleetReadinessUnsealPreviewBtn = null;
+            _fleetReadinessUnsealConfirmBtn = null;
+            _fleetReadinessReturnLoanerBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8489,6 +8533,19 @@ namespace TacSim.UI
             _coreUpgradePreviewFitBtn = null;
             _coreUpgradeTierQuoteBtns.Clear();
             _coreUpgradeTierOrderBtns.Clear();
+            _rigCycleDepositsBtn = null;
+            _rigCycleClaimsBtn = null;
+            _rigCycleBayOutBtn = null;
+            _rigCycleAcceptLoanBtn = null;
+            _rigCycleSurveyBtns.Clear();
+            _rigCycleRunBtns.Clear();
+            _fleetReadinessAssetsBtn = null;
+            _fleetReadinessBayBtn = null;
+            _fleetReadinessMindBtn = null;
+            _fleetReadinessRearmBtn = null;
+            _fleetReadinessUnsealPreviewBtn = null;
+            _fleetReadinessUnsealConfirmBtn = null;
+            _fleetReadinessReturnLoanerBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10885,6 +10942,96 @@ namespace TacSim.UI
                         SetRect(obBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-6f, -3f));
                         _coreUpgradeTierOrderBtns[cls] = obBtn;
                     }
+                }
+
+                // Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor
+                LatestMiningRigCyclePlanner = TacSimEconomyParsers.BuildMiningRigCyclePlanner(tradeForIndustry, extDesk, autoDesk);
+                var mrc = LatestMiningRigCyclePlanner;
+                var mrcc = CreateCardRow(_industryOrderCardsRoot, "MiningRigCycleHeadCard", new Color(0.08f, 0.24f, 0.26f, 0.96f), 40f);
+                var mrcl = CreateText(mrcc.transform, $"[RIG CYCLES] Top: {mrc.BestOreLabel} ({TacSimEconomyParsers.FormatMinorCreditsCompact(mrc.BestRigTripRevenueMinor)}/trip) · Hold {mrc.CarrierFreeMassTonnes}t · Rigs {mrc.TrackedRigCount} ({mrc.JammedRigCount} jam)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mrcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-346f, -2f));
+                string mDepCmd = mrc.RefreshDepositsCommand;
+                string mClmCmd = mrc.RefreshClaimsCommand;
+                string mBayCmd = mrc.BayAccessOutCommand;
+                _rigCycleDepositsBtn = CreateButton(mrcc.transform, "DEPOSITS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mDepCmd));
+                SetRect(_rigCycleDepositsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-340f, 4f), new Vector2(-262f, -4f));
+                _rigCycleClaimsBtn = CreateButton(mrcc.transform, "CLAIMS", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mClmCmd));
+                SetRect(_rigCycleClaimsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-256f, 4f), new Vector2(-190f, -4f));
+                _rigCycleBayOutBtn = CreateButton(mrcc.transform, "BAY OUT", new Color(0.16f, 0.44f, 0.36f), () => _emitCommand?.Invoke(mBayCmd));
+                SetRect(_rigCycleBayOutBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-106f, -4f));
+                if (!string.IsNullOrEmpty(mrc.PendingLoanOfferCommand))
+                {
+                    string lnCmd = mrc.PendingLoanOfferCommand;
+                    _rigCycleAcceptLoanBtn = CreateConfirmButton(mrcc.transform, "rig_cycle_loan_accept", "LOANS", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(lnCmd),
+                        () => _emitCommand?.Invoke(lnCmd));
+                    SetRect(_rigCycleAcceptLoanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int ri = 0; ri < mrc.Ores.Count; ri++)
+                {
+                    var ro = mrc.Ores[ri];
+                    string og = ro.OreGood;
+                    var roc = CreateCardRow(_industryOrderCardsRoot, $"MiningRigOreRow_{og}", ro.HopperConstraint == "volume" ? new Color(0.24f, 0.18f, 0.16f, 0.94f) : new Color(0.12f, 0.18f, 0.26f, 0.94f), 30f);
+                    var rol = CreateText(roc.transform, $"  {ro.Label}: {ro.RigHopperTonnes}t/trip ({ro.HopperConstraintLabel}) · {TacSimEconomyParsers.FormatMinorCreditsCompact(ro.RigTripRevenueMinor)}/trip · {ro.TripsToFillCarrier} trips", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-180f, -2f));
+                    if (!string.IsNullOrEmpty(ro.SurveyCommand))
+                    {
+                        string svCmd = ro.SurveyCommand;
+                        var svBtn = CreateButton(roc.transform, "SURVEY", new Color(0.20f, 0.38f, 0.52f), () => _emitCommand?.Invoke(svCmd));
+                        SetRect(svBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 3f), new Vector2(-94f, -3f));
+                        _rigCycleSurveyBtns[og] = svBtn;
+                    }
+                    if (!string.IsNullOrEmpty(ro.CycleCommand))
+                    {
+                        string cyCmd = ro.CycleCommand;
+                        var cyBtn = CreateButton(roc.transform, "CYCLE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cyCmd));
+                        SetRect(cyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-6f, -3f));
+                        _rigCycleRunBtns[og] = cyBtn;
+                    }
+                }
+
+                LatestFleetBayReadiness = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(
+                    LatestFleetCustody, bay, wrkDesk, recoveryDesk, refitHull);
+                var fbr = LatestFleetBayReadiness;
+                var fbrc = CreateCardRow(_industryOrderCardsRoot, "FleetBayReadinessCard", fbr.Verdict == "fleet_ready" ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
+                var fbrl = CreateText(fbrc.transform, $"[FLEET {fbr.ReadinessScorePct}% · {fbr.VerdictLabel}] Assets {fbr.TotalAssets} ({fbr.FrozenAssetCount} frz) · Vaults {fbr.ActiveVaultCount} · {fbr.ShipMindSummary}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fbrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-396f, -2f));
+                string fAssCmd = fbr.RefreshAssetsCommand;
+                string fBayCmd = fbr.InspectBayCommand;
+                string fMndCmd = fbr.CheckMindCommand;
+                _fleetReadinessAssetsBtn = CreateButton(fbrc.transform, "ASSETS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fAssCmd));
+                SetRect(_fleetReadinessAssetsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-390f, 4f), new Vector2(-328f, -4f));
+                _fleetReadinessBayBtn = CreateButton(fbrc.transform, "BAY", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fBayCmd));
+                SetRect(_fleetReadinessBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-322f, 4f), new Vector2(-276f, -4f));
+                _fleetReadinessMindBtn = CreateButton(fbrc.transform, "MIND", new Color(0.24f, 0.32f, 0.50f), () => _emitCommand?.Invoke(fMndCmd));
+                SetRect(_fleetReadinessMindBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-270f, 4f), new Vector2(-218f, -4f));
+                if (!string.IsNullOrEmpty(fbr.RearmBayCommand))
+                {
+                    string rrmCmd = fbr.RearmBayCommand;
+                    _fleetReadinessRearmBtn = CreateButton(fbrc.transform, "REARM", new Color(0.36f, 0.26f, 0.16f), () => _emitCommand?.Invoke(rrmCmd));
+                    SetRect(_fleetReadinessRearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-150f, -4f));
+                }
+                if (!string.IsNullOrEmpty(fbr.UnsealMindPreviewCommand))
+                {
+                    string upCmd = fbr.UnsealMindPreviewCommand;
+                    string ucCmd = fbr.UnsealMindConfirmCommand;
+                    var uRow = CreateCardRow(_industryOrderCardsRoot, "FleetReadinessUnsealRow", new Color(0.26f, 0.18f, 0.14f, 0.94f), 30f);
+                    var uLbl = CreateText(uRow.transform, "  Ship mind sealed — unseal to unlock bay refits", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(uLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
+                    _fleetReadinessUnsealPreviewBtn = CreateButton(uRow.transform, "PRE UNSEAL", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(upCmd));
+                    SetRect(_fleetReadinessUnsealPreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 3f), new Vector2(-104f, -3f));
+                    _fleetReadinessUnsealConfirmBtn = CreateConfirmButton(uRow.transform, "fleet_unseal_mind", "UNSEAL", "CONFIRM", new Color(0.46f, 0.22f, 0.18f),
+                        () => NotifyIndustryConfirm(ucCmd),
+                        () => _emitCommand?.Invoke(ucCmd));
+                    SetRect(_fleetReadinessUnsealConfirmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-6f, -3f));
+                }
+                if (!string.IsNullOrEmpty(fbr.ReturnLoanerCommand))
+                {
+                    string rlCmd = fbr.ReturnLoanerCommand;
+                    _fleetReadinessReturnLoanerBtn = CreateConfirmButton(fbrc.transform, "fleet_return_loaner", "RET LOANER", "CONFIRM", new Color(0.44f, 0.24f, 0.16f),
+                        () => NotifyIndustryConfirm(rlCmd),
+                        () => _emitCommand?.Invoke(rlCmd));
+                    SetRect(_fleetReadinessReturnLoanerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

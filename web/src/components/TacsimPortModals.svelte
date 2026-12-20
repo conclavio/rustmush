@@ -276,11 +276,13 @@
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildFacilityWorkOrderRouter,
+    buildFleetBayReadinessAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
     buildMarketMakerSpreadAdvisor,
+    buildMiningRigCyclePlanner,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
     buildOptimalCargoMixPlan,
@@ -600,6 +602,9 @@
   let armedCoreTierBuyClass = $state<string | null>(null);
   let armedCoreTradeInConfirm = $state<boolean>(false);
   let armedEndUserApplyConfirm = $state<boolean>(false);
+  let armedRigLoanAcceptConfirm = $state<boolean>(false);
+  let armedFleetUnsealConfirm = $state<boolean>(false);
+  let armedFleetReturnLoanerConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1586,6 +1591,45 @@
       return;
     }
     armedEndUserApplyConfirm = false;
+    onCmd(cmd);
+  }
+  const liveMiningRigCycles = $derived(
+    buildMiningRigCyclePlanner(app.tacsim.trade, parsedExtractionDesk, parsedAutonomyDesk),
+  );
+  const liveFleetBayReadiness = $derived(
+    buildFleetBayReadinessAdvisor(
+      parsedFleetCustody,
+      parsedBayReport,
+      parsedWreckAndLedger,
+      parsedRecoveryContacts,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  function triggerArmedRigLoanAccept(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedRigLoanAcceptConfirm) {
+      armedRigLoanAcceptConfirm = true;
+      return;
+    }
+    armedRigLoanAcceptConfirm = false;
+    onCmd(cmd);
+  }
+  function triggerArmedFleetUnseal(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedFleetUnsealConfirm) {
+      armedFleetUnsealConfirm = true;
+      return;
+    }
+    armedFleetUnsealConfirm = false;
+    onCmd(cmd);
+  }
+  function triggerArmedFleetReturnLoaner(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedFleetReturnLoanerConfirm) {
+      armedFleetReturnLoanerConfirm = true;
+      return;
+    }
+    armedFleetReturnLoanerConfirm = false;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -11008,6 +11052,128 @@
                         {/if}
                       </div>
                     {/each}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prospector Rig Hopper &amp; Carrier Fill Cycle Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshDepositsCommand)}>
+                      Deposits
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshClaimsCommand)}>
+                      Claims
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.bayAccessOutCommand)}>
+                      Deploy Bay
+                    </button>
+                    {#if liveMiningRigCycles.pendingLoanOfferCommand}
+                      <button
+                        type="button"
+                        class={armedRigLoanAcceptConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedRigLoanAccept(liveMiningRigCycles.pendingLoanOfferCommand)}
+                      >
+                        {armedRigLoanAcceptConfirm ? "Confirm Rig Loans" : "Accept Rig Loans"}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mining rig hopper cycle planner">
+                  <div class="order-card-head">
+                    <strong>Best Per-Trip Ore: {liveMiningRigCycles.bestOreLabel}</strong>
+                    <span class="badge" data-tone="ok">
+                      {formatMinorCreditsCompact(liveMiningRigCycles.bestRigTripRevenueMinor)}/trip
+                    </span>
+                    <span class="muted">
+                      Free Hold {liveMiningRigCycles.carrierFreeMassTonnes}t / {(liveMiningRigCycles.carrierFreeVolumeL / 1000).toFixed(1)} m3 · Rigs {liveMiningRigCycles.trackedRigCount}
+                      {#if liveMiningRigCycles.jammedRigCount > 0}
+                        {" "}({liveMiningRigCycles.jammedRigCount} jammed)
+                      {/if}
+                      {#if liveMiningRigCycles.activeRigLoanCount > 0}
+                        {" "}· {liveMiningRigCycles.activeRigLoanCount} loan(s)
+                      {/if}
+                    </span>
+                  </div>
+                  <div class="order-cards" style="margin-top: 0.35rem;">
+                    {#each liveMiningRigCycles.ores as ore (`rigore-${ore.oreGood}`)}
+                      <div class="act-row muted">
+                        <strong>{ore.label}</strong>: {ore.rigHopperTonnes}t/trip ({ore.hopperConstraintLabel}) · {formatMinorCreditsCompact(ore.rigTripRevenueMinor)}/trip · {ore.tripsToFillCarrier} trips to fill ({formatMinorCreditsCompact(ore.carrierFillRevenueMinor)})
+                        {#if ore.surveyCommand}
+                          <button type="button" class="ghost sm" onclick={() => runQuery(ore.surveyCommand!)}>
+                            Survey
+                          </button>
+                        {/if}
+                        {#if ore.cycleCommand}
+                          <button type="button" class="buybtn sm" onclick={() => runQuery(ore.cycleCommand!)}>
+                            Cycle
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fleet Custody &amp; Carrier Bay Readiness</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.refreshAssetsCommand)}>
+                      Fleet Assets
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.checkMindCommand)}>
+                      Ship Mind
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="fleet custody and carrier bay readiness">
+                  <div class="order-card-head">
+                    <strong>Readiness {liveFleetBayReadiness.readinessScorePct}%</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
+                    >
+                      {liveFleetBayReadiness.verdictLabel}
+                    </span>
+                    <span class="muted">
+                      Assets {liveFleetBayReadiness.totalAssets} ({liveFleetBayReadiness.frozenAssetCount} frozen) · Vaults {liveFleetBayReadiness.activeVaultCount} · Grants {liveFleetBayReadiness.activeGrantCount} · {liveFleetBayReadiness.shipMindSummary}
+                    </span>
+                  </div>
+                  {#if liveFleetBayReadiness.blockers.length > 0}
+                    <p class="muted" style="margin: 0.25rem 0 0;">
+                      Blockers: {liveFleetBayReadiness.blockers.join(" · ")}
+                    </p>
+                  {/if}
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveFleetBayReadiness.rearmBayCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFleetBayReadiness.rearmBayCommand!)}>
+                        Rearm Bay
+                      </button>
+                    {/if}
+                    {#if liveFleetBayReadiness.unsealMindPreviewCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.unsealMindPreviewCommand!)}>
+                        Preview Unseal
+                      </button>
+                    {/if}
+                    {#if liveFleetBayReadiness.unsealMindConfirmCommand}
+                      <button
+                        type="button"
+                        class={armedFleetUnsealConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedFleetUnseal(liveFleetBayReadiness.unsealMindConfirmCommand)}
+                      >
+                        {armedFleetUnsealConfirm ? "Confirm Unseal Mind" : "Unseal Mind"}
+                      </button>
+                    {/if}
+                    {#if liveFleetBayReadiness.returnLoanerCommand}
+                      <button
+                        type="button"
+                        class={armedFleetReturnLoanerConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedFleetReturnLoaner(liveFleetBayReadiness.returnLoanerCommand)}
+                      >
+                        {armedFleetReturnLoanerConfirm ? "Confirm Return Loaner" : "Return Loaner"}
+                      </button>
+                    {/if}
                   </div>
                 </div>
               </section>
