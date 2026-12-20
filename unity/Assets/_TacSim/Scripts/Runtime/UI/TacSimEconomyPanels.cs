@@ -613,6 +613,41 @@ namespace TacSim.UI
         public bool HasActiveRecoveryLoaner => LatestRecoveryAndContacts?.ActiveLoaner != null;
         public int ParsedSensorContactCount => LatestRecoveryAndContacts != null ? LatestRecoveryAndContacts.Contacts.Count : 0;
         public int ParsedPropEnvelopeCount => LatestRecoveryAndContacts != null ? LatestRecoveryAndContacts.Envelopes.Count : 0;
+        // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+        private GameObject _campaignForcesOpsPanel;
+        private InputField _forceKindInput;
+        private InputField _forceScopeInput;
+        private InputField _forceIdInput;
+        private InputField _forceParentInput;
+        private InputField _forceUnitInput;
+        private InputField _opObjectiveInput;
+        private InputField _opIdInput;
+        private InputField _opTermValueInput;
+        private InputField _opJoinTargetInput;
+        private InputField _opWithdrawUnitInput;
+        private int _opTermFieldIndex = 13; // visibility
+        private Text _opTermFieldBtnLbl;
+        private Button _formationListBtn;
+        private Button _forceCreateBtn;
+        private Button _forceAttachBtn;
+        private Button _forceDetachBtn;
+        private Button _forceAssignBtn;
+        private Button _forceReleaseBtn;
+        private Button _opListBtn;
+        private Button _opDeclareBtn;
+        private Button _opSetTermBtn;
+        private Button _opActivateBtn;
+        private Button _opJoinBtn;
+        private Button _opWithdrawBtn;
+        private Button _opConcedeBtn;
+        private readonly Dictionary<string, Button> _opCardActivateBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _opCardConcedeBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _formationCardDetachBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public ParsedCampaignForcesAndOpsDesk LatestCampaignForcesOps { get; private set; } = new ParsedCampaignForcesAndOpsDesk();
+        public string CampaignForcesOpsSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsCampaignForcesOpsOpen => _campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf;
+        public int ParsedFormationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Formations.Count : 0;
+        public int ParsedCampaignOperationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Operations.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1659,6 +1694,90 @@ namespace TacSim.UI
                 return _contactIdInput.text.Trim();
             if (LatestRecoveryAndContacts != null && LatestRecoveryAndContacts.Contacts.Count > 0)
                 return LatestRecoveryAndContacts.Contacts[0].Id;
+            return string.Empty;
+        }
+
+        public void SetCampaignForcesOpsOpen(bool open)
+        {
+            if (_campaignForcesOpsPanel == null) return;
+            _campaignForcesOpsPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetCampaignForcesOpsInputsForTests(
+            string forceKind = "lance",
+            string forceScope = "1",
+            string forceId = "",
+            string forceParent = "",
+            string forceUnit = "",
+            string opObjective = "",
+            string opId = "",
+            int opTermFieldIndex = 13,
+            string opTermValue = "public",
+            string opJoinTarget = "",
+            string opWithdrawUnit = "")
+        {
+            if (_forceKindInput != null) _forceKindInput.text = forceKind ?? string.Empty;
+            if (_forceScopeInput != null) _forceScopeInput.text = forceScope ?? string.Empty;
+            if (_forceIdInput != null) _forceIdInput.text = forceId ?? string.Empty;
+            if (_forceParentInput != null) _forceParentInput.text = forceParent ?? string.Empty;
+            if (_forceUnitInput != null) _forceUnitInput.text = forceUnit ?? string.Empty;
+            if (_opObjectiveInput != null) _opObjectiveInput.text = opObjective ?? string.Empty;
+            if (_opIdInput != null) _opIdInput.text = opId ?? string.Empty;
+            _opTermFieldIndex = Mathf.Clamp(opTermFieldIndex, 0, TacSimEconomyParsers.OperationTermFields.Length - 1);
+            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
+            if (_opTermValueInput != null) _opTermValueInput.text = opTermValue ?? string.Empty;
+            if (_opJoinTargetInput != null) _opJoinTargetInput.text = opJoinTarget ?? string.Empty;
+            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = opWithdrawUnit ?? string.Empty;
+        }
+
+        public bool TriggerCampaignForcesOpsActionForTests(string action, string subjectId = "")
+        {
+            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
+            Button btn = key switch
+            {
+                "formation_list" => _formationListBtn,
+                "force_create" => _forceCreateBtn,
+                "force_attach" => _forceAttachBtn,
+                "force_detach" => _forceDetachBtn,
+                "force_assign" => _forceAssignBtn,
+                "force_release" => _forceReleaseBtn,
+                "op_list" => _opListBtn,
+                "op_declare" => _opDeclareBtn,
+                "op_set_term" => _opSetTermBtn,
+                "op_activate" => _opActivateBtn,
+                "op_join" => _opJoinBtn,
+                "op_withdraw" => _opWithdrawBtn,
+                "op_concede" => _opConcedeBtn,
+                "op_card_activate" => _opCardActivateBtns.TryGetValue(subjectId ?? string.Empty, out var ab) ? ab : null,
+                "op_card_concede" => _opCardConcedeBtns.TryGetValue(subjectId ?? string.Empty, out var cb) ? cb : null,
+                "formation_card_detach" => _formationCardDetachBtns.TryGetValue(subjectId ?? string.Empty, out var db) ? db : null,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private string ResolveEffectiveFormationId()
+        {
+            if (_forceIdInput != null && !string.IsNullOrWhiteSpace(_forceIdInput.text))
+                return _forceIdInput.text.Trim();
+            if (LatestCampaignForcesOps != null && !string.IsNullOrEmpty(LatestCampaignForcesOps.LatestCreatedFormationId))
+                return LatestCampaignForcesOps.LatestCreatedFormationId;
+            if (LatestCampaignForcesOps != null && LatestCampaignForcesOps.Formations.Count > 0)
+                return LatestCampaignForcesOps.Formations[0].Id;
+            return string.Empty;
+        }
+
+        private string ResolveEffectiveOpId()
+        {
+            if (_opIdInput != null && !string.IsNullOrWhiteSpace(_opIdInput.text))
+                return _opIdInput.text.Trim();
+            if (LatestCampaignForcesOps != null && !string.IsNullOrEmpty(LatestCampaignForcesOps.LatestDeclaredOpId))
+                return LatestCampaignForcesOps.LatestDeclaredOpId;
+            if (LatestCampaignForcesOps != null && LatestCampaignForcesOps.Operations.Count > 0)
+                return LatestCampaignForcesOps.Operations[0].Id;
             return string.Empty;
         }
 
@@ -2965,6 +3084,24 @@ namespace TacSim.UI
             LatestJourneyWorkshop = new ParsedJourneyAndMindWorkshopDesk();
             if (_recoveryContactsPanel != null) _recoveryContactsPanel.SetActive(false);
             LatestRecoveryAndContacts = new ParsedRecoveryAndContactsDesk();
+            if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
+            LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
+            CampaignForcesOpsSummarySnapshot = string.Empty;
+            _opTermFieldIndex = 13;
+            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
+            if (_forceKindInput != null) _forceKindInput.text = "lance";
+            if (_forceScopeInput != null) _forceScopeInput.text = "1";
+            if (_forceIdInput != null) _forceIdInput.text = string.Empty;
+            if (_forceParentInput != null) _forceParentInput.text = string.Empty;
+            if (_forceUnitInput != null) _forceUnitInput.text = string.Empty;
+            if (_opObjectiveInput != null) _opObjectiveInput.text = string.Empty;
+            if (_opIdInput != null) _opIdInput.text = string.Empty;
+            if (_opTermValueInput != null) _opTermValueInput.text = "public";
+            if (_opJoinTargetInput != null) _opJoinTargetInput.text = string.Empty;
+            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = string.Empty;
+            _opCardActivateBtns.Clear();
+            _opCardConcedeBtns.Clear();
+            _formationCardDetachBtns.Clear();
             RecoveryAndContactsSummarySnapshot = string.Empty;
             if (_recoveryTierInput != null) _recoveryTierInput.text = string.Empty;
             if (_contactIdInput != null) _contactIdInput.text = string.Empty;
@@ -3613,6 +3750,12 @@ namespace TacSim.UI
                 var rt = _recoveryContactsPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
+            }
+            if (_campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf)
+            {
+                var rt = _campaignForcesOpsPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
+                y -= 108f;
             }
             if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
             {
@@ -4966,6 +5109,16 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(envCmd)) _emitCommand?.Invoke(envCmd);
                 }
             });
+            CreateButton(topRow, "Forces/Ops", new Color(0.26f, 0.30f, 0.48f), () =>
+            {
+                bool open = !IsCampaignForcesOpsOpen;
+                SetCampaignForcesOpsOpen(open);
+                if (open)
+                {
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatFormationListCommand());
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand());
+                }
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -5868,6 +6021,144 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
             _recoveryContactsPanel.SetActive(false);
+
+            // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+            _campaignForcesOpsPanel = CreatePanel(IndustryTabBody.transform, "CampaignForcesAndOpsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -236f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.24f, 0.96f));
+            var foRow1 = CreateRow(_campaignForcesOpsPanel.transform, "FormationControlRow", -32f, -4f);
+            _formationListBtn = CreateButton(foRow1, "Formations", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatFormationListCommand()));
+            _forceKindInput = CreateMiniInput(foRow1, "Kind", "lance");
+            _forceScopeInput = CreateMiniInput(foRow1, "Scope #", "1");
+            _forceCreateBtn = CreateConfirmButton(
+                foRow1,
+                "force_create",
+                "Create",
+                "CONFIRM NEW",
+                new Color(0.16f, 0.46f, 0.36f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceCreateCommand(_forceKindInput != null ? _forceKindInput.text : string.Empty, _forceScopeInput != null ? _forceScopeInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatForceCreateCommand(_forceKindInput != null ? _forceKindInput.text : string.Empty, _forceScopeInput != null ? _forceScopeInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _forceIdInput = CreateMiniInput(foRow1, "fm1", string.Empty);
+            _forceParentInput = CreateMiniInput(foRow1, "Parent fm", string.Empty);
+            _forceUnitInput = CreateMiniInput(foRow1, "Unit #", string.Empty);
+            _forceAttachBtn = CreateConfirmButton(
+                foRow1,
+                "force_attach",
+                "Attach",
+                "CONFIRM ATT",
+                new Color(0.20f, 0.40f, 0.50f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceAttachCommand(ResolveEffectiveFormationId(), _forceParentInput != null ? _forceParentInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatForceAttachCommand(ResolveEffectiveFormationId(), _forceParentInput != null ? _forceParentInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _forceDetachBtn = CreateConfirmButton(
+                foRow1,
+                "force_detach",
+                "Detach",
+                "CONFIRM DET",
+                new Color(0.46f, 0.28f, 0.16f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceDetachCommand(ResolveEffectiveFormationId())),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatForceDetachCommand(ResolveEffectiveFormationId());
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _forceAssignBtn = CreateButton(foRow1, "Assign", new Color(0.16f, 0.44f, 0.38f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, false);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _forceReleaseBtn = CreateConfirmButton(
+                foRow1,
+                "force_release",
+                "Release",
+                "CONFIRM REL",
+                new Color(0.52f, 0.20f, 0.22f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, true)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatForceAssignCommand(ResolveEffectiveFormationId(), _forceUnitInput != null ? _forceUnitInput.text : string.Empty, true);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var foRow2 = CreateRow(_campaignForcesOpsPanel.transform, "OpDeclareRow", -66f, -36f);
+            _opListBtn = CreateButton(foRow2, "Ops", new Color(0.20f, 0.34f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand()));
+            _opObjectiveInput = CreateMiniInput(foRow2, "Objective", string.Empty);
+            _opDeclareBtn = CreateConfirmButton(
+                foRow2,
+                "op_declare",
+                "Declare",
+                "CONFIRM OP",
+                new Color(0.16f, 0.46f, 0.36f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _opIdInput = CreateMiniInput(foRow2, "op1", string.Empty);
+            _opActivateBtn = CreateConfirmButton(
+                foRow2,
+                "op_activate",
+                "Activate",
+                "CONFIRM ACT",
+                new Color(0.18f, 0.46f, 0.34f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId())),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId());
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _opConcedeBtn = CreateConfirmButton(
+                foRow2,
+                "op_concede",
+                "Concede",
+                "CONFIRM FAIL",
+                new Color(0.54f, 0.20f, 0.22f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId())),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId());
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var foRow3 = CreateRow(_campaignForcesOpsPanel.transform, "OpTermsRosterRow", -100f, -70f);
+            var termBtn = CreateButton(foRow3, "visibility", new Color(0.24f, 0.32f, 0.48f), () =>
+            {
+                _opTermFieldIndex = (_opTermFieldIndex + 1) % TacSimEconomyParsers.OperationTermFields.Length;
+                if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
+            });
+            _opTermFieldBtnLbl = termBtn.GetComponentInChildren<Text>();
+            _opTermValueInput = CreateMiniInput(foRow3, "Value", "public");
+            _opSetTermBtn = CreateButton(foRow3, "Set Term", new Color(0.18f, 0.40f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatOpTermsCommand(ResolveEffectiveOpId(), TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex], _opTermValueInput != null ? _opTermValueInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _opJoinTargetInput = CreateMiniInput(foRow3, "#unit/fm", string.Empty);
+            _opJoinBtn = CreateButton(foRow3, "Join", new Color(0.16f, 0.46f, 0.38f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatOpJoinCommand(ResolveEffectiveOpId(), _opJoinTargetInput != null ? _opJoinTargetInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _opWithdrawUnitInput = CreateMiniInput(foRow3, "Wd #unit", string.Empty);
+            _opWithdrawBtn = CreateConfirmButton(
+                foRow3,
+                "op_withdraw",
+                "Withdraw",
+                "CONFIRM WD",
+                new Color(0.52f, 0.22f, 0.20f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty)),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _campaignForcesOpsPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -7633,6 +7924,7 @@ namespace TacSim.UI
             var sortiePlanDesk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(echoLines);
             var recoveryDesk = TacSimEconomyParsers.ParseRecoveryAndContactsLines(echoLines);
+            var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -7665,6 +7957,11 @@ namespace TacSim.UI
             _recoveryLoanerLeaseBtn = null;
             _recoveryLoanerReturnBtn = null;
             _envelopeAckBtns.Clear();
+            LatestCampaignForcesOps = campaignDesk;
+            CampaignForcesOpsSummarySnapshot = string.Empty;
+            _opCardActivateBtns.Clear();
+            _opCardConcedeBtns.Clear();
+            _formationCardDetachBtns.Clear();
             _sortieConsentAcceptBtn = null;
             _sortieConsentReadyBtn = null;
             _sortieConsentDeclineBtn = null;
@@ -7719,7 +8016,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData && !recoveryDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData && !recoveryDesk.HasData && !campaignDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -9064,6 +9361,75 @@ namespace TacSim.UI
                         var ackBtn = CreateButton(ec.transform, "ACK", new Color(0.16f, 0.48f, 0.36f), () => _emitCommand?.Invoke(ackCmd));
                         SetRect(ackBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
                         _envelopeAckBtns[eid] = ackBtn;
+                    }
+                }
+            }
+
+            // Wave OP: Fleet Order of Battle & Declared Operations cards
+            if (campaignDesk.HasData)
+            {
+                var foParts = new List<string>();
+                if (campaignDesk.Formations.Count > 0) foParts.Add($"Formations: {campaignDesk.Formations.Count}");
+                if (campaignDesk.Operations.Count > 0) foParts.Add($"Ops: {campaignDesk.Operations.Count}");
+                CampaignForcesOpsSummarySnapshot = string.Join(" | ", foParts);
+
+                for (int fi = 0; fi < campaignDesk.Formations.Count; fi++)
+                {
+                    var fm = campaignDesk.Formations[fi];
+                    string fid = fm.Id;
+                    string parTxt = !string.IsNullOrEmpty(fm.ParentId) ? $" · parent {fm.ParentId}" : string.Empty;
+                    var fc = CreateCardRow(_industryOrderCardsRoot, $"FormationCard_{fid}", new Color(0.08f, 0.22f, 0.32f, 0.95f), 38f);
+                    var fl = CreateText(fc.transform, $"[{fid.ToUpperInvariant()}] {fm.Kind} · scope {fm.ScopeId} · {fm.MemberCount} member(s){parTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(fl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
+                    var showBtn = CreateButton(fc.transform, "SHOW", new Color(0.18f, 0.38f, 0.50f), () =>
+                    {
+                        if (_forceIdInput != null) _forceIdInput.text = fid;
+                        _emitCommand?.Invoke(fm.ShowCommand);
+                    });
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-104f, -4f));
+                    if (!string.IsNullOrEmpty(fm.DetachCommand))
+                    {
+                        string detCmd = fm.DetachCommand;
+                        var detBtn = CreateConfirmButton(fc.transform, $"fm_det_{fid}", "DETACH", "CONFIRM", new Color(0.50f, 0.24f, 0.18f),
+                            () => NotifyIndustryConfirm(detCmd),
+                            () => _emitCommand?.Invoke(detCmd));
+                        SetRect(detBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 4f), new Vector2(-6f, -4f));
+                        _formationCardDetachBtns[fid] = detBtn;
+                    }
+                }
+
+                for (int oi = 0; oi < campaignDesk.Operations.Count; oi++)
+                {
+                    var op = campaignDesk.Operations[oi];
+                    string oid = op.Id;
+                    string stTag = !string.IsNullOrEmpty(op.State) ? op.State.ToUpperInvariant() : (op.NoticeOnly ? "DEFENDER NOTICE" : "DECLARED");
+                    string objPart = !string.IsNullOrEmpty(op.Objective) ? $" · {op.Objective}" : string.Empty;
+                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CampaignOpCard_{oid}", new Color(0.14f, 0.18f, 0.30f, 0.95f), 40f);
+                    var ol = CreateText(oc.transform, $"[{oid.ToUpperInvariant()} {stTag}] win {op.WindowOpen}-{op.WindowClose}{objPart}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
+                    var fullBtn = CreateButton(oc.transform, "PLAN", new Color(0.18f, 0.38f, 0.50f), () =>
+                    {
+                        if (_opIdInput != null) _opIdInput.text = oid;
+                        _emitCommand?.Invoke(op.ShowFullCommand);
+                    });
+                    SetRect(fullBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-120f, -4f));
+                    if (!string.IsNullOrEmpty(op.ActivateCommand))
+                    {
+                        string actCmd = op.ActivateCommand;
+                        var actBtn = CreateConfirmButton(oc.transform, $"op_act_{oid}", "ACTIVATE", "CONFIRM", new Color(0.16f, 0.48f, 0.36f),
+                            () => NotifyIndustryConfirm(actCmd),
+                            () => _emitCommand?.Invoke(actCmd));
+                        SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                        _opCardActivateBtns[oid] = actBtn;
+                    }
+                    else if (!string.IsNullOrEmpty(op.ConcedeCommand))
+                    {
+                        string conCmd = op.ConcedeCommand;
+                        var conBtn = CreateConfirmButton(oc.transform, $"op_con_{oid}", "CONCEDE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
+                            () => NotifyIndustryConfirm(conCmd),
+                            () => _emitCommand?.Invoke(conCmd));
+                        SetRect(conBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                        _opCardConcedeBtns[oid] = conBtn;
                     }
                 }
             }

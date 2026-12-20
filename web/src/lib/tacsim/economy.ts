@@ -12860,3 +12860,465 @@ export function parseRecoveryAndContactsLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+// ---------------------------------------------------------------------------
+
+export type OperationTermField =
+  | "objective"
+  | "objective.kind"
+  | "target"
+  | "targets"
+  | "stake.front"
+  | "stake.outcome"
+  | "stakes"
+  | "bond"
+  | "bond.forfeit"
+  | "side"
+  | "sides"
+  | "defender"
+  | "defenders"
+  | "visibility"
+  | "notice"
+  | "window";
+
+export const OPERATION_TERM_FIELDS: readonly OperationTermField[] = [
+  "objective",
+  "objective.kind",
+  "target",
+  "targets",
+  "stake.front",
+  "stake.outcome",
+  "stakes",
+  "bond",
+  "bond.forfeit",
+  "side",
+  "sides",
+  "defender",
+  "defenders",
+  "visibility",
+  "notice",
+  "window",
+];
+
+export interface ParsedFormationRow {
+  id: string;
+  kind: string;
+  scopeId: string;
+  memberCount: number;
+  parentId: string | null;
+  qualifications: Array<{ scope: string; status: string }>;
+  showCommand: string;
+  detachCommand: string | null;
+}
+
+export interface ParsedCampaignOperationRow {
+  id: string;
+  declaredBy: string | null;
+  windowOpen: string;
+  windowClose: string;
+  noticeAt: string;
+  noticeOnly: boolean;
+  state: string | null;
+  objective: string | null;
+  participantsText: string | null;
+  legalTargetsText: string | null;
+  stakesCount: number | null;
+  bondText: string | null;
+  resolvingText: string | null;
+  showFullCommand: string;
+  activateCommand: string | null;
+  concedeCommand: string | null;
+}
+
+export interface ParsedCampaignForcesAndOpsDesk {
+  formations: ParsedFormationRow[];
+  formationsEmpty: boolean;
+  operations: ParsedCampaignOperationRow[];
+  operationsEmpty: boolean;
+  latestCreatedFormationId: string | null;
+  latestDeclaredOpId: string | null;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+function normalizeFormationId(raw: string | number | null | undefined): string | null {
+  const s = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^fm/, "")
+    .replace(/^#/, "");
+  return /^[1-9]\d*$/.test(s) ? `fm${s}` : null;
+}
+
+function normalizeOperationId(raw: string | number | null | undefined): string | null {
+  const s = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^op/, "")
+    .replace(/^#/, "");
+  return /^[1-9]\d*$/.test(s) ? `op${s}` : null;
+}
+
+export function formatFormationListCommand(): string {
+  return "@formation/list";
+}
+
+export function formatFormationShowCommand(formationId: string | number): string | null {
+  const fm = normalizeFormationId(formationId);
+  return fm ? `@formation/show ${fm}` : null;
+}
+
+export function formatForceCreateCommand(
+  kind: string,
+  scopeId: string | number,
+): string | null {
+  const k = cleanSingleLineToken(kind, 48);
+  const sc = cleanPositiveIntStr(scopeId);
+  if (!k || !sc || /[=\s]/.test(k)) return null;
+  return `@force/create ${k}=${sc}`;
+}
+
+export function formatForceAttachCommand(
+  childFormationId: string | number,
+  parentFormationId: string | number,
+): string | null {
+  const child = normalizeFormationId(childFormationId);
+  const parent = normalizeFormationId(parentFormationId);
+  if (!child || !parent || child === parent) return null;
+  return `@force/attach ${child}=${parent}`;
+}
+
+export function formatForceDetachCommand(formationId: string | number): string | null {
+  const fm = normalizeFormationId(formationId);
+  return fm ? `@force/detach ${fm}` : null;
+}
+
+export function formatForceAssignCommand(
+  formationId: string | number,
+  unitId: string | number,
+  remove = false,
+): string | null {
+  const fm = normalizeFormationId(formationId);
+  const u = cleanPositiveIntStr(unitId);
+  if (!fm || !u) return null;
+  return remove ? `@force/assign ${fm}=-#${u}` : `@force/assign ${fm}=#${u}`;
+}
+
+export function formatOpListCommand(): string {
+  return "@op/list";
+}
+
+export function formatOpShowCommand(
+  opId: string | number,
+  verbosity: "brief" | "normal" | "full" = "full",
+): string | null {
+  const op = normalizeOperationId(opId);
+  if (!op) return null;
+  if (verbosity === "brief") return `@op/brief ${op}`;
+  if (verbosity === "normal") return `@op/show ${op}`;
+  return `@op/full ${op}`;
+}
+
+export function formatOpDeclareCommand(objectiveSummary: string): string | null {
+  const obj = cleanSingleLineToken(objectiveSummary, 160);
+  if (!obj || /[=]/.test(obj)) return null;
+  return `@op/declare ${obj}`;
+}
+
+export function formatOpTermsCommand(
+  opId: string | number,
+  field: OperationTermField,
+  value: string,
+): string | null {
+  const op = normalizeOperationId(opId);
+  const val = cleanSingleLineToken(value, 160);
+  if (!op || !val || !OPERATION_TERM_FIELDS.includes(field)) return null;
+  return `@op/terms ${op}/${field}=${val}`;
+}
+
+export function formatOpActivateCommand(opId: string | number): string | null {
+  const op = normalizeOperationId(opId);
+  return op ? `@op/activate ${op}` : null;
+}
+
+export function formatOpJoinCommand(
+  opId: string | number,
+  unitOrFormation: string,
+): string | null {
+  const op = normalizeOperationId(opId);
+  const raw = (unitOrFormation ?? "").trim();
+  if (!op || !raw) return null;
+  if (/^fm[1-9]\d*$/i.test(raw)) {
+    return `@op/join ${op}=${raw.toLowerCase()}`;
+  }
+  const u = cleanPositiveIntStr(raw);
+  return u ? `@op/join ${op}=#${u}` : null;
+}
+
+export function formatOpWithdrawCommand(
+  opId: string | number,
+  unitId: string | number,
+): string | null {
+  const op = normalizeOperationId(opId);
+  const u = cleanPositiveIntStr(unitId);
+  if (!op || !u) return null;
+  return `@op/withdraw ${op}=#${u}`;
+}
+
+export function formatOpConcedeFailureCommand(opId: string | number): string | null {
+  const op = normalizeOperationId(opId);
+  return op ? `@op/resolve ${op}=failure` : null;
+}
+
+const FORMATION_SHOW_ROW_RE =
+  /^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$/i;
+const FORMATION_QUAL_ROW_RE = /^(creation|doctrine|operation):\s+(.+)$/i;
+const FORMATION_CREATED_RE =
+  /^Formation\s+(fm\d+)\s+created as a\s+([^\s.(]+)/i;
+const FORMATION_MUTATION_RE =
+  /^Formation\s+(fm\d+)(?:\s+(?:attached|detached)|:\s+#\d+\s+(?:assigned|released))\.$/i;
+
+const OP_HEAD_ROW_RE =
+  /^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$/i;
+const OP_DECLARED_RECEIPT_RE =
+  /^Operation\s+(op\d+)\s+declared\.\s+Set its terms with\s+\x60@op\/terms\s+op\d+\/<field>=<value>\x60\.$/i;
+const OP_STATE_ROW_RE = /^State:\s+(.+?)\.$/i;
+const OP_OBJECTIVE_ROW_RE = /^Objective:\s+(.+?)\.$/i;
+const OP_PARTICIPANTS_ROW_RE = /^Participants:\s+(.+?)\.$/i;
+const OP_LEGAL_TARGETS_ROW_RE = /^Legal targets:\s+(.+?)\.$/i;
+const OP_STAKES_ROW_RE = /^Stakes:\s+(\d+)\.$/i;
+const OP_BOND_ROW_RE = /^Bond:\s+(.+?)\.$/i;
+const OP_RESOLVING_ROW_RE = /^Resolving:\s+(.+?)\.$/i;
+const OP_NOTICE_ONLY_RE =
+  /^You are entitled to defend within that window\. No further detail is disclosed\.$/i;
+
+const CAMPAIGN_FORCES_OPS_NOTICE_RE =
+  /^(?:No formations exist\.|No such formation\.|No such formation kind is authored here\.|No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Cannot assign an operational hull while its owner holds a live recovery loaner|A wrecked or quarantined unit cannot be assigned|A formation can only attach to a parent|A formation cannot be its own parent\.|That attachment would make a cycle\.|That tree is already \d+ deep\.|Permission denied\.)/i;
+
+export function foldCampaignForcesAndOpsLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const matched =
+    FORMATION_SHOW_ROW_RE.test(s) ||
+    FORMATION_QUAL_ROW_RE.test(s) ||
+    FORMATION_CREATED_RE.test(s) ||
+    FORMATION_MUTATION_RE.test(s) ||
+    OP_HEAD_ROW_RE.test(s) ||
+    OP_DECLARED_RECEIPT_RE.test(s) ||
+    OP_STATE_ROW_RE.test(s) ||
+    OP_OBJECTIVE_ROW_RE.test(s) ||
+    OP_PARTICIPANTS_ROW_RE.test(s) ||
+    OP_LEGAL_TARGETS_ROW_RE.test(s) ||
+    OP_STAKES_ROW_RE.test(s) ||
+    OP_BOND_ROW_RE.test(s) ||
+    OP_RESOLVING_ROW_RE.test(s) ||
+    OP_NOTICE_ONLY_RE.test(s) ||
+    CAMPAIGN_FORCES_OPS_NOTICE_RE.test(s);
+  if (!matched) return null;
+  const next = prev.slice(-119);
+  next.push(rawLine);
+  return next;
+}
+
+export function parseCampaignForcesAndOpsLines(
+  lines: readonly string[],
+): ParsedCampaignForcesAndOpsDesk {
+  const fmMap = new Map<string, ParsedFormationRow>();
+  let formationsEmpty = false;
+  let activeFm: ParsedFormationRow | null = null;
+  const opMap = new Map<string, ParsedCampaignOperationRow>();
+  let operationsEmpty = false;
+  let activeOp: ParsedCampaignOperationRow | null = null;
+  let latestCreatedFormationId: string | null = null;
+  let latestDeclaredOpId: string | null = null;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No formations exist\.$/i.test(s)) {
+      fmMap.clear();
+      formationsEmpty = true;
+      activeFm = null;
+      latestNotice = s;
+      continue;
+    }
+
+    if (/^No operations are declared\.$/i.test(s)) {
+      opMap.clear();
+      operationsEmpty = true;
+      activeOp = null;
+      latestNotice = s;
+      continue;
+    }
+
+    const mFm = s.match(FORMATION_SHOW_ROW_RE);
+    if (mFm) {
+      formationsEmpty = false;
+      activeOp = null;
+      const id = mFm[1]!.toLowerCase();
+      const parentRaw = mFm[5]?.toLowerCase() ?? null;
+      const parentId = parentRaw && parentRaw !== "none" ? parentRaw : null;
+      const existing = fmMap.get(id);
+      const row: ParsedFormationRow = {
+        id,
+        kind: mFm[2]!,
+        scopeId: mFm[3]!,
+        memberCount: Number.parseInt(mFm[4]!, 10) || 0,
+        parentId: mFm[5] !== undefined ? parentId : (existing?.parentId ?? null),
+        qualifications: mFm[5] !== undefined ? [] : (existing?.qualifications ?? []),
+        showCommand: `@formation/show ${id}`,
+        detachCommand:
+          (mFm[5] !== undefined ? parentId : existing?.parentId) ? `@force/detach ${id}` : null,
+      };
+      fmMap.set(id, row);
+      activeFm = row;
+      continue;
+    }
+
+    const mQual = s.match(FORMATION_QUAL_ROW_RE);
+    if (mQual && activeFm) {
+      activeFm.qualifications.push({
+        scope: mQual[1]!.toLowerCase(),
+        status: mQual[2]!.trim(),
+      });
+      continue;
+    }
+
+    const mFmCreate = s.match(FORMATION_CREATED_RE);
+    if (mFmCreate) {
+      latestCreatedFormationId = mFmCreate[1]!.toLowerCase();
+      latestNotice = s;
+      continue;
+    }
+
+    if (FORMATION_MUTATION_RE.test(s)) {
+      latestNotice = s;
+      continue;
+    }
+
+    const mOpHead = s.match(OP_HEAD_ROW_RE);
+    if (mOpHead) {
+      operationsEmpty = false;
+      activeFm = null;
+      const id = mOpHead[1]!.toLowerCase();
+      const existing = opMap.get(id);
+      const row: ParsedCampaignOperationRow = {
+        id,
+        declaredBy: mOpHead[2] ?? existing?.declaredBy ?? null,
+        windowOpen: mOpHead[3]!,
+        windowClose: mOpHead[4]!,
+        noticeAt: mOpHead[5]!,
+        noticeOnly: false,
+        state: existing?.state ?? null,
+        objective: existing?.objective ?? null,
+        participantsText: existing?.participantsText ?? null,
+        legalTargetsText: existing?.legalTargetsText ?? null,
+        stakesCount: existing?.stakesCount ?? null,
+        bondText: existing?.bondText ?? null,
+        resolvingText: existing?.resolvingText ?? null,
+        showFullCommand: `@op/full ${id}`,
+        activateCommand:
+          existing?.state && /^declared$/i.test(existing.state) ? `@op/activate ${id}` : null,
+        concedeCommand:
+          existing?.state && /^(?:activated|running)$/i.test(existing.state)
+            ? `@op/resolve ${id}=failure`
+            : null,
+      };
+      opMap.set(id, row);
+      activeOp = row;
+      continue;
+    }
+
+    const mOpDecl = s.match(OP_DECLARED_RECEIPT_RE);
+    if (mOpDecl) {
+      latestDeclaredOpId = mOpDecl[1]!.toLowerCase();
+      latestNotice = s;
+      continue;
+    }
+
+    if (OP_NOTICE_ONLY_RE.test(s) && activeOp) {
+      activeOp.noticeOnly = true;
+      continue;
+    }
+
+    const mOpState = s.match(OP_STATE_ROW_RE);
+    if (mOpState && activeOp) {
+      const st = mOpState[1]!.trim();
+      activeOp.state = st;
+      activeOp.activateCommand = /^declared\b/i.test(st) ? `@op/activate ${activeOp.id}` : null;
+      activeOp.concedeCommand = /^(?:activated|running)\b/i.test(st)
+        ? `@op/resolve ${activeOp.id}=failure`
+        : null;
+      continue;
+    }
+
+    const mOpObj = s.match(OP_OBJECTIVE_ROW_RE);
+    if (mOpObj && activeOp) {
+      activeOp.objective = mOpObj[1]!.trim();
+      continue;
+    }
+
+    const mOpPart = s.match(OP_PARTICIPANTS_ROW_RE);
+    if (mOpPart && activeOp) {
+      activeOp.participantsText = mOpPart[1]!.trim();
+      continue;
+    }
+
+    const mOpTgt = s.match(OP_LEGAL_TARGETS_ROW_RE);
+    if (mOpTgt && activeOp) {
+      activeOp.legalTargetsText = mOpTgt[1]!.trim();
+      continue;
+    }
+
+    const mOpStakes = s.match(OP_STAKES_ROW_RE);
+    if (mOpStakes && activeOp) {
+      activeOp.stakesCount = Number.parseInt(mOpStakes[1]!, 10) || 0;
+      continue;
+    }
+
+    const mOpBond = s.match(OP_BOND_ROW_RE);
+    if (mOpBond && activeOp) {
+      activeOp.bondText = mOpBond[1]!.trim();
+      continue;
+    }
+
+    const mOpRes = s.match(OP_RESOLVING_ROW_RE);
+    if (mOpRes && activeOp) {
+      activeOp.resolvingText = mOpRes[1]!.trim();
+      continue;
+    }
+
+    if (CAMPAIGN_FORCES_OPS_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const formations = [...fmMap.values()];
+  const operations = [...opMap.values()];
+  const hasData =
+    formations.length > 0 ||
+    formationsEmpty ||
+    operations.length > 0 ||
+    operationsEmpty ||
+    latestCreatedFormationId !== null ||
+    latestDeclaredOpId !== null ||
+    latestNotice !== null;
+
+  return {
+    formations,
+    formationsEmpty,
+    operations,
+    operationsEmpty,
+    latestCreatedFormationId,
+    latestDeclaredOpId,
+    latestNotice,
+    hasData,
+  };
+}
