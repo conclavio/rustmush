@@ -289,6 +289,7 @@
     buildDrayPBayPairingPlanner,
     buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
+    buildFivePortPriceAtlas,
     buildFleetBayReadinessAdvisor,
     buildEmergencyReachPremiumAdvisor,
     buildExportFaucetDemandSinkAdvisor,
@@ -314,6 +315,7 @@
     buildMarketMakerSpreadAdvisor,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
+    buildOuterSystemArbitragePlanner,
     buildSensorEcmConcealmentCalculator,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2832,6 +2834,12 @@
   );
   const liveDirectFireBallistics = $derived(
     buildDirectFireBallisticsCalculator(app.tacsim.trade),
+  );
+  const liveOuterSystemArbitrage = $derived(
+    buildOuterSystemArbitragePlanner(app.tacsim.trade),
+  );
+  const liveFivePortPriceAtlas = $derived(
+    buildFivePortPriceAtlas(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13559,6 +13567,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDirectFireBallistics.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Outer-System Grand Arbitrage &amp; Concord Relief Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.planTopRunCommand)}>
+                      Plan Top Leg
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkDepthBoardsCommand)}>
+                      Boards Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="outer-system grand arbitrage and concord relief planner">
+                  <div class="order-card-head">
+                    <strong>Outer-System Arbitrage</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOuterSystemArbitrage.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOuterSystemArbitrage.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Five-Port Bunkering, Provisions &amp; Emergency Scarcity Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkMarketVendorsCommand)}>
+                      Port Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkPropellantDepthCommand)}>
+                      Fuel Depth
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkProvisionsDepthCommand)}>
+                      Stores Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="five-port bunkering provisions and emergency scarcity atlas">
+                  <div class="order-card-head">
+                    <strong>Port Price Atlas</strong>
+                    <span class="badge" data-tone={liveFivePortPriceAtlas.status === "titan_provisions_premium" ? "warn" : "ok"}>
+                      {liveFivePortPriceAtlas.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFivePortPriceAtlas.advisoryNote}</p>
                 </div>
               </section>
             {/if}
