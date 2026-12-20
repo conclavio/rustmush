@@ -241,9 +241,11 @@ import {
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildMindProcurementRankingAdvisor,
   buildOwnStockMillCadenceAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
+  buildRelayLossAndConcordReliefAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
@@ -7084,5 +7086,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mill.checkMarketCommand).toBe("+market");
     expect(mill.checkVendorsCommand).toBe("+market/vendors");
     expect(mill.checkDepthPropellantCommand).toBe("+market/depth tacsim:propellant");
+  });
+
+  it("Wave RL: computes relay destruction anathema / Concord relief milestones and mind procurement ranking rules", () => {
+    // 1. Relay Node Destruction Anathema & Concord Relief Program
+    const relay = buildRelayLossAndConcordReliefAdvisor({});
+    expect(relay.status).toBe("relay_loss_concord_ready");
+    expect(relay.concordMonthlyPaymentCr).toBe(10000);
+    expect(relay.concordMonthIcDays).toBe(30);
+    expect(relay.concordPaymentCount).toBe(6);
+    expect(relay.concordTotalPaymentsCr).toBe(60000);
+    expect(relay.concordLaunchMilestones).toBe(8);
+    expect(relay.concordHullClass).toBe("halcyon");
+    expect(relay.destroyingRelayOrphansRemoteHalves).toBe(true);
+    expect(relay.exchangeDeclaresPermanentAnathema).toBe(true);
+    expect(relay.tychoVoidsInsuranceCover).toBe(true);
+    expect(relay.rules).toHaveLength(3);
+    expect(relay.checkRelayPairCommand).toBe("+relaypair");
+    expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(relay.checkRelayStockCommand).toBe("+relaypair/stock");
+
+    // 2. House Mind Procurement Ranking & Fleet Diversity Cap
+    const proc = buildMindProcurementRankingAdvisor({});
+    expect(proc.status).toBe("mind_procurement_ready");
+    expect(proc.scoreCacheScanBound).toBe(256);
+    expect(proc.exampleDiversityCapPermille).toBe(400);
+    expect(proc.listingFormCount).toBe(3);
+    expect(proc.ranksByExactScorePerCredit).toBe(true);
+    expect(proc.countsFundedRowsTowardCap).toBe(true);
+    expect(proc.closesMonthWhenLedgerFull).toBe(true);
+    expect(proc.rules).toHaveLength(3);
+    expect(proc.checkMindsCommand).toBe("+minds");
+    expect(proc.checkCoreCommand).toBe("+core");
+    expect(proc.checkMarketCommand).toBe("+market");
   });
 });

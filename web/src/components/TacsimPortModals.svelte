@@ -316,9 +316,11 @@
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildMindProcurementRankingAdvisor,
     buildOwnStockMillCadenceAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
+    buildRelayLossAndConcordReliefAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
@@ -3056,6 +3058,12 @@
   );
   const liveOwnStockMill = $derived(
     buildOwnStockMillCadenceAdvisor(app.tacsim.trade),
+  );
+  const liveRelayLossConcord = $derived(
+    buildRelayLossAndConcordReliefAdvisor(app.tacsim.trade),
+  );
+  const liveMindProcurementRank = $derived(
+    buildMindProcurementRankingAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15127,6 +15135,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOwnStockMill.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Node Destruction Anathema &amp; Concord Relief Program</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayLossConcord.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayLossConcord.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayLossConcord.checkRelayStockCommand)}>
+                      Relay Stock
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay node destruction anathema and concord relief program">
+                  <div class="order-card-head">
+                    <strong>Relay Loss &amp; Mobile Halcyon</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRelayLossConcord.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayLossConcord.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Mind Procurement Ranking &amp; Fleet Diversity Cap</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindProcurementRank.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindProcurementRank.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindProcurementRank.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house mind procurement ranking and fleet diversity cap">
+                  <div class="order-card-head">
+                    <strong>Mind Procurement &amp; Cap Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindProcurementRank.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindProcurementRank.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -34324,3 +34324,139 @@ export function buildOwnStockMillCadenceAdvisor(
     checkDepthPropellantCommand: "+market/depth tacsim:propellant",
   };
 }
+
+// ── Wave RL: Relay Node Destruction Anathema & Concord Relief + House Mind Procurement Ranking ──
+
+export interface RelayLossConcordRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RelayLossAndConcordReliefPlan {
+  concordMonthlyPaymentCr: number;
+  concordMonthIcDays: number;
+  concordPaymentCount: number;
+  concordTotalPaymentsCr: number;
+  concordLaunchMilestones: number;
+  concordHullClass: string;
+  destroyingRelayOrphansRemoteHalves: boolean;
+  exchangeDeclaresPermanentAnathema: boolean;
+  tychoVoidsInsuranceCover: boolean;
+  rules: RelayLossConcordRuleRow[];
+  status: "relay_loss_concord_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayFleetCommand: string;
+  checkRelayStockCommand: string;
+}
+
+export function buildRelayLossAndConcordReliefAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RelayLossAndConcordReliefPlan {
+  const rules: RelayLossConcordRuleRow[] = [
+    {
+      id: "relay_destruction_anathema",
+      label: "Relay Station Destruction, Orphaning & Anathema",
+      valueText: "Orphans remote halves · permanent anathema · Tycho cover void",
+      detail: "Destroying a persistent relay station orphans every remote paired half, records public canon, condemns the responsible actor with permanent Exchange anathema, and voids Tycho Mutual insurance cover.",
+    },
+    {
+      id: "concord_relief_milestones",
+      label: "Concord Mobile Relief Halcyon Milestones",
+      valueText: "6 x 10,000 cr / 30 IC d + consent + refit = 8 steps",
+      detail: "The Concord relief program commissions a Halcyon capital hull carrying a moving relay half after 6 monthly 10,000 cr payments (60,000 cr total), consent, and refit (8 verified milestones before launch).",
+    },
+    {
+      id: "commander_assignment_gate",
+      label: "Active Fleet Commander Assignment Gate",
+      valueText: "Active trust title · unfrozen · non-expired assignment",
+      detail: "Only the assigned commander of the unfrozen, Trust-titled Halcyon may operate the mobile relay program; expired or frozen assignments lose command authority automatically.",
+    },
+  ];
+  return {
+    concordMonthlyPaymentCr: 10000,
+    concordMonthIcDays: 30,
+    concordPaymentCount: 6,
+    concordTotalPaymentsCr: 60000,
+    concordLaunchMilestones: 8,
+    concordHullClass: "halcyon",
+    destroyingRelayOrphansRemoteHalves: true,
+    exchangeDeclaresPermanentAnathema: true,
+    tychoVoidsInsuranceCover: true,
+    rules,
+    status: "relay_loss_concord_ready",
+    statusLabel: "Relay Loss = Orphaned Halves & Void Cover · Concord Halcyon 8 Steps (60k cr)",
+    advisoryNote:
+      "Destroying a relay station orphans its remote halves permanently, condemns the culprit with permanent Exchange anathema, and voids Tycho Mutual insurance cover. The Concord mobile relief program launches a moving relay half aboard a Halcyon capital hull after 8 verified milestones: 6 monthly 10,000 cr payments (30 IC d cadence, 60,000 cr total), consent, and refit.",
+    checkRelayPairCommand: "+relaypair",
+    checkRelayFleetCommand: "+relayfleet",
+    checkRelayStockCommand: "+relaypair/stock",
+  };
+}
+
+export interface MindProcurementRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindProcurementRankingPlan {
+  scoreCacheScanBound: number;
+  exampleDiversityCapPermille: number;
+  listingFormCount: number;
+  ranksByExactScorePerCredit: boolean;
+  countsFundedRowsTowardCap: boolean;
+  closesMonthWhenLedgerFull: boolean;
+  rules: MindProcurementRuleRow[];
+  status: "mind_procurement_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildMindProcurementRankingAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindProcurementRankingPlan {
+  const rules: MindProcurementRuleRow[] = [
+    {
+      id: "exact_score_per_credit",
+      label: "Exact Score-Per-Credit Cross-Multiplied Ranking",
+      valueText: "Exact score/cr -> higher score -> cheaper -> token",
+      detail: "Monthly house procurement scans up to 256 listings across 3 forms (Sealed, Open, OpenResale) and ranks candidates by exact cross-multiplied score per credit so low-budget tiers never tie on truncation.",
+    },
+    {
+      id: "charter_diversity_cap",
+      label: "Fleet Charter Diversity Cap",
+      valueText: "floor(cap_permille x titled_hulls / 1,000) (e.g., 400 permille = 4/10)",
+      detail: "Organizations cap licenses per mind charter against their titled fleet size, counting both active Roll holdings and paid Funded ledger rows so parallel purchases never overshoot.",
+    },
+    {
+      id: "monthly_budget_closure",
+      label: "Monthly Spend Accounting & Full-Ledger Closure",
+      valueText: "Excludes refunded rows · closes month at ledger limit",
+      detail: "Monthly spend sums only non-refunded rows and closes the buying window cleanly when the monthly ledger limit is reached rather than risking double-spend or ordinal reuse.",
+    },
+  ];
+  return {
+    scoreCacheScanBound: 256,
+    exampleDiversityCapPermille: 400,
+    listingFormCount: 3,
+    ranksByExactScorePerCredit: true,
+    countsFundedRowsTowardCap: true,
+    closesMonthWhenLedgerFull: true,
+    rules,
+    status: "mind_procurement_ready",
+    statusLabel: "256-Listing Monthly Scan · Exact Score/Credit Rank · Fleet Diversity Cap",
+    advisoryNote:
+      "Automated house mind procurement scans up to 256 listings per month across Sealed, Open, and OpenResale forms, ranking offers by exact cross-multiplied score per credit (then score, cheaper price, token). Fleet diversity caps licenses per charter at floor(cap_permille x titled_hulls / 1,000)—counting both active Roll seats and paid Funded rows—and closes the month cleanly if the ledger fills.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkMarketCommand: "+market",
+  };
+}
