@@ -404,6 +404,8 @@
     buildPortReadinessBindingsRulesAdvisor,
     buildNpcDetachmentCommanderRulesAdvisor,
     buildFieldRampWithdrawalRulesAdvisor,
+    buildAbsentPlayerRoeRulesAdvisor,
+    buildCoupledFieldTowRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3528,6 +3530,12 @@
   );
   const liveFieldRampWithdrawalRules = $derived(
     buildFieldRampWithdrawalRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAbsentPlayerRoeRules = $derived(
+    buildAbsentPlayerRoeRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCoupledFieldTowRules = $derived(
+    buildCoupledFieldTowRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18431,6 +18439,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRampWithdrawalRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Absent-Player ROE &amp; 10-Cell Guard Leash</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAbsentPlayerRoeRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAbsentPlayerRoeRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAbsentPlayerRoeRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="absent player roe ten cell guard leash four refusals and zero leak rules">
+                  <div class="order-card-head">
+                    <strong>Absent-Player ROE &amp; Guard Leash</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAbsentPlayerRoeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAbsentPlayerRoeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Coupled Field Tow &amp; Casualty-First Ramp Exit</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoupledFieldTowRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoupledFieldTowRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoupledFieldTowRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="coupled field tow eight cell unstack vacated cell trailer and casualty first ramp exit rules">
+                  <div class="order-card-head">
+                    <strong>Coupled Field Tow &amp; Ramp Exit</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoupledFieldTowRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoupledFieldTowRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

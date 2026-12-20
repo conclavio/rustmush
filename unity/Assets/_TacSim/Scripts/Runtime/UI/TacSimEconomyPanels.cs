@@ -1869,6 +1869,15 @@ namespace TacSim.UI
         private Button _fldWthBayBtn;
         public NpcDetachmentCommanderRulesPlan LatestNpcDetachmentCommanderRules { get; private set; }
         public FieldRampWithdrawalRulesPlan LatestFieldRampWithdrawalRules { get; private set; }
+        // Wave TS (PR 154): Absent-Player ROE & 10-Cell Guard Leash + Coupled Field Tow & Ramp Exit
+        private Button _absRoePlansBtn;
+        private Button _absRoeMindsBtn;
+        private Button _absRoeTvBtn;
+        private Button _cplTowTvBtn;
+        private Button _cplTowSalvageBtn;
+        private Button _cplTowBayBtn;
+        public AbsentPlayerRoeRulesPlan LatestAbsentPlayerRoeRules { get; private set; }
+        public CoupledFieldTowRulesPlan LatestCoupledFieldTowRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3859,6 +3868,12 @@ namespace TacSim.UI
                 "fld_wth_tv" => _fldWthTvBtn,
                 "fld_wth_plans" => _fldWthPlansBtn,
                 "fld_wth_bay" => _fldWthBayBtn,
+                "abs_roe_plans" => _absRoePlansBtn,
+                "abs_roe_minds" => _absRoeMindsBtn,
+                "abs_roe_tv" => _absRoeTvBtn,
+                "cpl_tow_tv" => _cplTowTvBtn,
+                "cpl_tow_salvage" => _cplTowSalvageBtn,
+                "cpl_tow_bay" => _cplTowBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6258,6 +6273,14 @@ namespace TacSim.UI
             _fldWthTvBtn = null;
             _fldWthPlansBtn = null;
             _fldWthBayBtn = null;
+            LatestAbsentPlayerRoeRules = null;
+            LatestCoupledFieldTowRules = null;
+            _absRoePlansBtn = null;
+            _absRoeMindsBtn = null;
+            _absRoeTvBtn = null;
+            _cplTowTvBtn = null;
+            _cplTowSalvageBtn = null;
+            _cplTowBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12184,6 +12207,14 @@ namespace TacSim.UI
             _fldWthTvBtn = null;
             _fldWthPlansBtn = null;
             _fldWthBayBtn = null;
+            LatestAbsentPlayerRoeRules = null;
+            LatestCoupledFieldTowRules = null;
+            _absRoePlansBtn = null;
+            _absRoeMindsBtn = null;
+            _absRoeTvBtn = null;
+            _cplTowTvBtn = null;
+            _cplTowSalvageBtn = null;
+            _cplTowBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18587,6 +18618,36 @@ namespace TacSim.UI
                 SetRect(_fldWthPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldWthBayBtn = CreateButton(wthcTr.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wthBayCmdTr));
                 SetRect(_fldWthBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestAbsentPlayerRoeRules = TacSimEconomyParsers.BuildAbsentPlayerRoeRulesAdvisor(tradeForIndustry);
+                var absTs = LatestAbsentPlayerRoeRules;
+                var abscTs = CreateCardRow(_industryOrderCardsRoot, "AbsentPlayerRoeCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var abslTs = CreateText(abscTs.transform, $"[ABSENT ROE: {absTs.StatusLabel}] {absTs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(abslTs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string absPlansCmdTs = absTs.CheckSortiePlansCommand;
+                string absMindsCmdTs = absTs.CheckMindsCommand;
+                string absTvCmdTs = absTs.CheckTvCommand;
+                _absRoePlansBtn = CreateButton(abscTs.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(absPlansCmdTs));
+                SetRect(_absRoePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _absRoeMindsBtn = CreateButton(abscTs.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(absMindsCmdTs));
+                SetRect(_absRoeMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _absRoeTvBtn = CreateButton(abscTs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(absTvCmdTs));
+                SetRect(_absRoeTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoupledFieldTowRules = TacSimEconomyParsers.BuildCoupledFieldTowRulesAdvisor(tradeForIndustry);
+                var towTs = LatestCoupledFieldTowRules;
+                var towcTs = CreateCardRow(_industryOrderCardsRoot, "CoupledFieldTowCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var towlTs = CreateText(towcTs.transform, $"[COUPLED TOW: {towTs.StatusLabel}] {towTs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(towlTs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string towTvCmdTs = towTs.CheckTvCommand;
+                string towSalvageCmdTs = towTs.CheckSalvageCommand;
+                string towBayCmdTs = towTs.CheckBayCommand;
+                _cplTowTvBtn = CreateButton(towcTs.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(towTvCmdTs));
+                SetRect(_cplTowTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cplTowSalvageBtn = CreateButton(towcTs.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(towSalvageCmdTs));
+                SetRect(_cplTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cplTowBayBtn = CreateButton(towcTs.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(towBayCmdTs));
+                SetRect(_cplTowBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

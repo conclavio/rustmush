@@ -329,6 +329,8 @@ import {
   buildPortReadinessBindingsRulesAdvisor,
   buildNpcDetachmentCommanderRulesAdvisor,
   buildFieldRampWithdrawalRulesAdvisor,
+  buildAbsentPlayerRoeRulesAdvisor,
+  buildCoupledFieldTowRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8991,5 +8993,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wth.checkTvCommand).toBe("+tv");
     expect(wth.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(wth.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave TS: computes absent-player ROE guard leash rules and coupled field tow rules", () => {
+    // 1. Absent-Player ROE & 10-Cell Guard Leash
+    const abs = buildAbsentPlayerRoeRulesAdvisor({});
+    expect(abs.status).toBe("absent_player_roe_rules_ready");
+    expect(abs.guardLeashCellsChebyshev).toBe(10);
+    expect(abs.deniedKindsCount).toBe(4);
+    expect(abs.seatFireHoldNeverBindsAbsentMind).toBe(true);
+    expect(abs.unarmedGuardFliesHoldNotReturn).toBe(true);
+    expect(abs.zeroAttackerLeak).toBe(true);
+    expect(abs.rules).toHaveLength(3);
+    expect(abs.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(abs.checkMindsCommand).toBe("+minds");
+    expect(abs.checkTvCommand).toBe("+tv");
+
+    // 2. Coupled Casualty Tow in Running Fields
+    const tow = buildCoupledFieldTowRulesAdvisor({});
+    expect(tow.status).toBe("coupled_field_tow_rules_ready");
+    expect(tow.towSpreadCellsChebyshev).toBe(8);
+    expect(tow.coupleEndCausesCount).toBe(3);
+    expect(tow.casualtyZeroSpeedAndNoFireWhileCoupled).toBe(true);
+    expect(tow.trailsVacatedTugCellOnTugHeading).toBe(true);
+    expect(tow.coupledRampWithdrawClearsCasualtyBeforeTug).toBe(true);
+    expect(tow.rules).toHaveLength(3);
+    expect(tow.checkTvCommand).toBe("+tv");
+    expect(tow.checkSalvageCommand).toBe("+salvage");
+    expect(tow.checkBayCommand).toBe("+bay ship");
   });
 });
