@@ -29250,6 +29250,50 @@ namespace TacSim.UI
             plan.Rules.Add(new SiteGroundCacheRuleRow { Id = "unserialized_geology_truth_and_body_install_invalidation", Label = "Unserialized Geology Truth & Body-Wide Cache Drop on Geology Reinstall", ValueText = "SiteGeology & SiteGround derive zero serde traits · installing body geology evicts all body sites", Detail = "Site geology truth (2 bytes per pocket-family encoding class and tonnes) never serializes to disk, and replacing a body's geology table immediately evicts every cached site on that body." });
             return plan;
         }
+
+        public static ScopedSurveyFactsRulesPlan BuildScopedSurveyFactsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ScopedSurveyFactsRulesPlan
+            {
+                ProviderNamespace = "tacsim.survey",
+                FactKindsCount = 2,
+                AlwaysRequiresExactContractScope = true,
+                ZeroChartDataExposedInFactDescriptor = true,
+                ProducerAndEconomyReaderHandlesIsolated = true,
+                Status = "scoped_survey_facts_rules_ready",
+                StatusLabel = "tacsim.survey · Exact Contract Scope Only · 2 Receipt Facts · Zero Chart Leak · Isolated Handles",
+                AdvisoryNote = "Private survey commission facts (tacsim.survey) require exact contract scope for every query (always refusing unscoped or guessed reads), publish only 2 committed receipt truths (completion or cancellation with zero chart data exposed), and isolate Economy and TacSim attach handles.",
+                CheckSurveyCommand = "+survey",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ScopedSurveyFactsRuleRow { Id = "exact_contract_scope_required_for_every_survey_fact_query", Label = "Exact Contract-Scoped Evidence Only — Unscoped & Guessed Reads Always Empty", ValueText = "Provider tacsim.survey · requires_scope = true always · unscoped resolve returns None", Detail = "Private survey commission facts answer strictly for an exact contract and its current attempt; unscoped queries, other contracts, and guessed references always receive nothing even for malformed or future spellings." });
+            plan.Rules.Add(new ScopedSurveyFactsRuleRow { Id = "two_receipt_truth_facts_with_zero_chart_data_leak", Label = "2 Committed Receipt Facts (logged / cancelled) & Zero Chart Data Exposure", ValueText = "tacsim.survey.logged & tacsim.survey.cancelled · chart_data: false · proves outcome only", Detail = "SurveyFactProvider exposes only 2 committed receipt outcomes—completion (tacsim.survey.logged) and contractor cancellation returning reserved reward (tacsim.survey.cancelled)—with chart_data explicitly false so ore pocket data never leaks." });
+            plan.Rules.Add(new ScopedSurveyFactsRuleRow { Id = "isolated_economy_reader_and_tacsim_attach_handles", Label = "Composition-Bound Economy Registration & Isolated Producer Attach Handle", ValueText = "Economy-only registration · AttachmentReader limited to Attach purpose · third owners refused", Detail = "Survey facts register exclusively under the Economy module with an opaque composition-bound owner-read handle, while TacSim's separate AttachmentReader handle answers only Attach checks and blocks any third-owner dispatch." });
+            return plan;
+        }
+
+        public static PilotMindViewParityRulesPlan BuildPilotMindViewParityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PilotMindViewParityRulesPlan
+            {
+                ViewGlyphsCount = 4,
+                SingleFormatterSharedByPilotAndMind = true,
+                SeparateRangeHysteresisCadencesPerReader = true,
+                HidesTargetObjIdNameAndUnknownTeam = true,
+                IncludesAspectWordAndDefaultWeaponOdds = true,
+                Status = "pilot_mind_view_parity_rules_ready",
+                StatusLabel = "1 Shared Pilot/Mind Formatter · 4 Glyphs (@/?/+/x) · Separate Hysteresis Cadence · Plot-Only",
+                AdvisoryNote = "Pilot contacts and mind MindView read through one pure arena formatter (4 glyphs: @, ?, +, x) with shared range hysteresis settled per frame for pilots and per think for minds, exposing aspect and main-gun odds off plot-stamped sightings without leaking raw IDs, names, or unknown teams.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new PilotMindViewParityRuleRow { Id = "single_pure_arena_formatter_for_cockpit_and_mind_view", Label = "Single Pure Arena Formatter Shared by Pilot Cockpit & MindView (Zero Drift)", ValueText = "1 pure function over Frame + range memory · 4 tactical glyphs: @ (self), ? (unknown), + (friend), x (hostile)", Detail = "Pilot contacts, panel rows, and a mind's MindView all project through the exact same pure arena formatter (with 4 tactical map glyphs: @ self, ? unknown, + friendly, x hostile) so pilot prose and mind inputs can never drift apart." });
+            plan.Rules.Add(new PilotMindViewParityRuleRow { Id = "shared_hysteresis_rounding_over_separate_pilot_and_mind_memories", Label = "Shared Range Hysteresis Function Over Independent Pilot & Mind Cadences", ValueText = "held_range_m shared · pilot settles per sent frame · mind settles per think · includes aspect & main-gun odds", Detail = "Range quantization applies the same held_range_m hysteresis rule against two independent reader memories—settling per sent frame for a pilot and per think for a mind—while attaching target aspect word and default main-weapon odds." });
+            plan.Rules.Add(new PilotMindViewParityRuleRow { Id = "observer_rule_plot_age_and_masked_identity_on_unknown_contacts", Label = "Observer Rule — Plot-Stamped Sightings & Zero Raw ID, Name, or Unknown Team", ValueText = "Reads last sighting plot + age_ms (never live truth) · masks raw object ID, name & unknown team", Detail = "Every bearing, range in meters, band, and last-seen cell reflects the last sighting plot stamped with age_ms rather than live enemy truth, deliberately hiding target object IDs, names, and team affiliation on unresolved contacts." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38574,5 +38618,53 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class ScopedSurveyFactsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ScopedSurveyFactsRulesPlan
+    {
+        public string ProviderNamespace = "tacsim.survey";
+        public int FactKindsCount = 2;
+        public bool AlwaysRequiresExactContractScope = true;
+        public bool ZeroChartDataExposedInFactDescriptor = true;
+        public bool ProducerAndEconomyReaderHandlesIsolated = true;
+        public List<ScopedSurveyFactsRuleRow> Rules { get; } = new List<ScopedSurveyFactsRuleRow>();
+        public string Status = "scoped_survey_facts_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class PilotMindViewParityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PilotMindViewParityRulesPlan
+    {
+        public int ViewGlyphsCount = 4;
+        public bool SingleFormatterSharedByPilotAndMind = true;
+        public bool SeparateRangeHysteresisCadencesPerReader = true;
+        public bool HidesTargetObjIdNameAndUnknownTeam = true;
+        public bool IncludesAspectWordAndDefaultWeaponOdds = true;
+        public List<PilotMindViewParityRuleRow> Rules { get; } = new List<PilotMindViewParityRuleRow>();
+        public string Status = "pilot_mind_view_parity_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
     }
 }

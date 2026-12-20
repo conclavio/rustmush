@@ -43368,3 +43368,127 @@ export function buildSiteGroundCacheRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+export interface ScopedSurveyFactsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ScopedSurveyFactsRulesPlan {
+  providerNamespace: string;
+  factKindsCount: number;
+  alwaysRequiresExactContractScope: boolean;
+  zeroChartDataExposedInFactDescriptor: boolean;
+  producerAndEconomyReaderHandlesIsolated: boolean;
+  rules: ScopedSurveyFactsRuleRow[];
+  status: "scoped_survey_facts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildScopedSurveyFactsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ScopedSurveyFactsRulesPlan {
+  const rules: ScopedSurveyFactsRuleRow[] = [
+    {
+      id: "exact_contract_scope_required_for_every_survey_fact_query",
+      label: "Exact Contract-Scoped Evidence Only — Unscoped & Guessed Reads Always Empty",
+      valueText: "Provider tacsim.survey · requires_scope = true always · unscoped resolve returns None",
+      detail: "Private survey commission facts answer strictly for an exact contract and its current attempt; unscoped queries, other contracts, and guessed references always receive nothing even for malformed or future spellings.",
+    },
+    {
+      id: "two_receipt_truth_facts_with_zero_chart_data_leak",
+      label: "2 Committed Receipt Facts (logged / cancelled) & Zero Chart Data Exposure",
+      valueText: "tacsim.survey.logged & tacsim.survey.cancelled · chart_data: false · proves outcome only",
+      detail: "SurveyFactProvider exposes only 2 committed receipt outcomes—completion (tacsim.survey.logged) and contractor cancellation returning reserved reward (tacsim.survey.cancelled)—with chart_data explicitly false so ore pocket data never leaks.",
+    },
+    {
+      id: "isolated_economy_reader_and_tacsim_attach_handles",
+      label: "Composition-Bound Economy Registration & Isolated Producer Attach Handle",
+      valueText: "Economy-only registration · AttachmentReader limited to Attach purpose · third owners refused",
+      detail: "Survey facts register exclusively under the Economy module with an opaque composition-bound owner-read handle, while TacSim's separate AttachmentReader handle answers only Attach checks and blocks any third-owner dispatch.",
+    },
+  ];
+  return {
+    providerNamespace: "tacsim.survey",
+    factKindsCount: 2,
+    alwaysRequiresExactContractScope: true,
+    zeroChartDataExposedInFactDescriptor: true,
+    producerAndEconomyReaderHandlesIsolated: true,
+    rules,
+    status: "scoped_survey_facts_rules_ready",
+    statusLabel: "tacsim.survey · Exact Contract Scope Only · 2 Receipt Facts · Zero Chart Leak · Isolated Handles",
+    advisoryNote:
+      "Private survey commission facts (tacsim.survey) require exact contract scope for every query (always refusing unscoped or guessed reads), publish only 2 committed receipt truths (completion or cancellation with zero chart data exposed), and isolate Economy and TacSim attach handles.",
+    checkSurveyCommand: "+survey",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface PilotMindViewParityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PilotMindViewParityRulesPlan {
+  viewGlyphsCount: number;
+  singleFormatterSharedByPilotAndMind: boolean;
+  separateRangeHysteresisCadencesPerReader: boolean;
+  hidesTargetObjIdNameAndUnknownTeam: boolean;
+  includesAspectWordAndDefaultWeaponOdds: boolean;
+  rules: PilotMindViewParityRuleRow[];
+  status: "pilot_mind_view_parity_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildPilotMindViewParityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PilotMindViewParityRulesPlan {
+  const rules: PilotMindViewParityRuleRow[] = [
+    {
+      id: "single_pure_arena_formatter_for_cockpit_and_mind_view",
+      label: "Single Pure Arena Formatter Shared by Pilot Cockpit & MindView (Zero Drift)",
+      valueText: "1 pure function over Frame + range memory · 4 tactical glyphs: @ (self), ? (unknown), + (friend), x (hostile)",
+      detail: "Pilot contacts, panel rows, and a mind's MindView all project through the exact same pure arena formatter (with 4 tactical map glyphs: @ self, ? unknown, + friendly, x hostile) so pilot prose and mind inputs can never drift apart.",
+    },
+    {
+      id: "shared_hysteresis_rounding_over_separate_pilot_and_mind_memories",
+      label: "Shared Range Hysteresis Function Over Independent Pilot & Mind Cadences",
+      valueText: "held_range_m shared · pilot settles per sent frame · mind settles per think · includes aspect & main-gun odds",
+      detail: "Range quantization applies the same held_range_m hysteresis rule against two independent reader memories—settling per sent frame for a pilot and per think for a mind—while attaching target aspect word and default main-weapon odds.",
+    },
+    {
+      id: "observer_rule_plot_age_and_masked_identity_on_unknown_contacts",
+      label: "Observer Rule — Plot-Stamped Sightings & Zero Raw ID, Name, or Unknown Team",
+      valueText: "Reads last sighting plot + age_ms (never live truth) · masks raw object ID, name & unknown team",
+      detail: "Every bearing, range in meters, band, and last-seen cell reflects the last sighting plot stamped with age_ms rather than live enemy truth, deliberately hiding target object IDs, names, and team affiliation on unresolved contacts.",
+    },
+  ];
+  return {
+    viewGlyphsCount: 4,
+    singleFormatterSharedByPilotAndMind: true,
+    separateRangeHysteresisCadencesPerReader: true,
+    hidesTargetObjIdNameAndUnknownTeam: true,
+    includesAspectWordAndDefaultWeaponOdds: true,
+    rules,
+    status: "pilot_mind_view_parity_rules_ready",
+    statusLabel: "1 Shared Pilot/Mind Formatter · 4 Glyphs (@/?/+/x) · Separate Hysteresis Cadence · Plot-Only",
+    advisoryNote:
+      "Pilot contacts and mind MindView read through one pure arena formatter (4 glyphs: @, ?, +, x) with shared range hysteresis settled per frame for pilots and per think for minds, exposing aspect and main-gun odds off plot-stamped sightings without leaking raw IDs, names, or unknown teams.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}

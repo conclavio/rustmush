@@ -426,6 +426,8 @@
     buildDetachmentChatGateRulesAdvisor,
     buildPracticeDetachmentHostRulesAdvisor,
     buildSiteGroundCacheRulesAdvisor,
+    buildScopedSurveyFactsRulesAdvisor,
+    buildPilotMindViewParityRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3616,6 +3618,12 @@
   );
   const liveSiteGroundCacheRules = $derived(
     buildSiteGroundCacheRulesAdvisor(app.tacsim.trade),
+  );
+  const liveScopedSurveyFactsRules = $derived(
+    buildScopedSurveyFactsRulesAdvisor(app.tacsim.trade),
+  );
+  const livePilotMindViewParityRules = $derived(
+    buildPilotMindViewParityRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19047,6 +19055,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteGroundCacheRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Scoped Survey Commission Facts &amp; Zero-Chart-Leak Provider</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveScopedSurveyFactsRules.checkSurveyCommand)}>
+                      Survey Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveScopedSurveyFactsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveScopedSurveyFactsRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="scoped survey facts exact contract scope two receipt facts zero chart leak and isolated handles rules">
+                  <div class="order-card-head">
+                    <strong>Scoped Survey Facts &amp; Privacy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveScopedSurveyFactsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveScopedSurveyFactsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pilot/Mind Single-Formatter Parity &amp; Hysteresis Range View</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePilotMindViewParityRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePilotMindViewParityRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePilotMindViewParityRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pilot mind view parity single formatter four glyphs separate hysteresis cadence and observer plot rules">
+                  <div class="order-card-head">
+                    <strong>Pilot/Mind View Parity &amp; Glyphs</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePilotMindViewParityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePilotMindViewParityRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

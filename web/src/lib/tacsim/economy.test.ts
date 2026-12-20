@@ -351,6 +351,8 @@ import {
   buildDetachmentChatGateRulesAdvisor,
   buildPracticeDetachmentHostRulesAdvisor,
   buildSiteGroundCacheRulesAdvisor,
+  buildScopedSurveyFactsRulesAdvisor,
+  buildPilotMindViewParityRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9322,5 +9324,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(gnd.checkGroundChartCommand).toBe("+chart/ground");
     expect(gnd.checkTvCommand).toBe("+tv");
     expect(gnd.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave UD: computes scoped survey commission facts privacy and pilot/mind view parity rules", () => {
+    // 1. Scoped Survey Commission Facts & Zero-Chart-Leak Provider
+    const fct = buildScopedSurveyFactsRulesAdvisor({});
+    expect(fct.status).toBe("scoped_survey_facts_rules_ready");
+    expect(fct.providerNamespace).toBe("tacsim.survey");
+    expect(fct.factKindsCount).toBe(2);
+    expect(fct.alwaysRequiresExactContractScope).toBe(true);
+    expect(fct.zeroChartDataExposedInFactDescriptor).toBe(true);
+    expect(fct.producerAndEconomyReaderHandlesIsolated).toBe(true);
+    expect(fct.rules).toHaveLength(3);
+    expect(fct.checkSurveyCommand).toBe("+survey");
+    expect(fct.checkGroundChartCommand).toBe("+chart/ground");
+    expect(fct.checkTvCommand).toBe("+tv");
+
+    // 2. Pilot/Mind Single-Formatter Parity & Hysteresis Range View
+    const vw = buildPilotMindViewParityRulesAdvisor({});
+    expect(vw.status).toBe("pilot_mind_view_parity_rules_ready");
+    expect(vw.viewGlyphsCount).toBe(4);
+    expect(vw.singleFormatterSharedByPilotAndMind).toBe(true);
+    expect(vw.separateRangeHysteresisCadencesPerReader).toBe(true);
+    expect(vw.hidesTargetObjIdNameAndUnknownTeam).toBe(true);
+    expect(vw.includesAspectWordAndDefaultWeaponOdds).toBe(true);
+    expect(vw.rules).toHaveLength(3);
+    expect(vw.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(vw.checkMindsCommand).toBe("+minds");
+    expect(vw.checkTvCommand).toBe("+tv");
   });
 });
