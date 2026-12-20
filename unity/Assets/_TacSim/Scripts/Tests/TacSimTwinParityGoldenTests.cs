@@ -2597,6 +2597,78 @@ namespace TacSim.Tests
                 Assert.AreEqual(expEmp["guardrailCodes"].AsArray()[0].AsString(""), bbEmpty.Guardrails[0].Code);
                 Assert.AreEqual(expEmp.Str("safetyGrade", ""), bbEmpty.SafetyGrade);
             }
+
+            // Station Occupancy Auto-Rebalancer & Storefront Staffing Planner (engine #53)
+            {
+                var occSec = fx["stationOccupancyAutoRebalance"];
+                var occStDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.rebalance_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": {
+                            ""kind"": ""structure"",
+                            ""def"": {
+                                ""name"": ""Rebalance Hub"",
+                                ""floors"": [
+                                    { ""index"": 0, ""name"": ""Dock Deck"", ""z_offset_m"": 0, ""height_m"": 4.5 },
+                                    { ""index"": 1, ""name"": ""Ops Deck"", ""z_offset_m"": 4.5, ""height_m"": 4.5 }
+                                ]
+                            }
+                        },
+                        ""room.concourse"": { ""kind"": ""room"", ""def"": { ""name"": ""Concourse"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                        ""room.market"": { ""kind"": ""room"", ""def"": { ""name"": ""Market"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""room.lounge"": { ""kind"": ""room"", ""def"": { ""name"": ""Lounge"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[40, 0], [50, 10]] } } },
+                        ""room.ops_hall"": { ""kind"": ""room"", ""def"": { ""name"": ""Ops Hall"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                        ""room.med_bay"": { ""kind"": ""room"", ""def"": { ""name"": ""Med Bay"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""item.kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Exchange Kiosk"", ""room"": ""room.market"" } }
+                    }
+                }");
+                var occBp = TacSimStationLayoutModel.ParseBlueprint(occStDoc);
+                var occCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""npcs"": [
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.boss"", ""name"": ""Harbor Boss"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.concourse"", ""code_bound"": true },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.c1"", ""name"": ""Clerk One"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.concourse"", ""code_bound"": false },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.c2"", ""name"": ""Clerk Two"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.concourse"", ""code_bound"": false },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.c3"", ""name"": ""Clerk Three"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.concourse"", ""code_bound"": false },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.c4"", ""name"": ""Clerk Four"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.concourse"", ""code_bound"": false },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.lost"", ""name"": ""Lost Broker"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.deleted_wing"", ""code_bound"": false }
+                    ]
+                }"));
+                var occPlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(occBp, occCat);
+                Assert.AreEqual(occSec.Int("beforeLivelinessScore", -1), occPlan.BeforeLivelinessScore);
+                Assert.AreEqual(occSec.Int("afterLivelinessScore", -1), occPlan.AfterLivelinessScore);
+                Assert.AreEqual(occSec.Int("livelinessGain", -1), occPlan.LivelinessGain);
+                Assert.AreEqual(occSec.Int("beforeCrowdedCount", -1), occPlan.BeforeCrowdedCount);
+                Assert.AreEqual(occSec.Int("afterCrowdedCount", -1), occPlan.AfterCrowdedCount);
+                Assert.AreEqual(occSec.Int("beforeUnstaffedCount", -1), occPlan.BeforeUnstaffedCount);
+                Assert.AreEqual(occSec.Int("afterUnstaffedCount", -1), occPlan.AfterUnstaffedCount);
+                Assert.AreEqual(occSec.Int("beforeOrphanCount", -1), occPlan.BeforeOrphanCount);
+                Assert.AreEqual(occSec.Int("afterOrphanCount", -1), occPlan.AfterOrphanCount);
+                Assert.AreEqual(occSec.Int("pinnedCodeBoundCount", -1), occPlan.PinnedCodeBoundCount);
+                Assert.AreEqual(occSec.Int("unresolvedCrowdedRooms", -1), occPlan.UnresolvedCrowdedRooms);
+                var expMvs = occSec["moves"].AsArray();
+                Assert.AreEqual(expMvs.Count, occPlan.Moves.Count);
+                for (int mi = 0; mi < expMvs.Count; mi++)
+                {
+                    Assert.AreEqual(expMvs[mi].Str("npcEntryId", ""), occPlan.Moves[mi].NpcEntryId);
+                    Assert.AreEqual(expMvs[mi].Str("fromRoomId", ""), occPlan.Moves[mi].FromRoomId);
+                    Assert.AreEqual(expMvs[mi].Str("toRoomId", ""), occPlan.Moves[mi].ToRoomId);
+                    Assert.AreEqual(expMvs[mi].Str("reason", ""), occPlan.Moves[mi].Reason);
+                }
+
+                var occCastDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.rebalance_hub"", ""version"": 1 },
+                    ""entries"": {
+                        ""npc.boss"": { ""kind"": ""npc"", ""def"": { ""name"": ""Harbor Boss"", ""room"": ""room.concourse"" } },
+                        ""npc.c1"": { ""kind"": ""npc"", ""def"": { ""name"": ""Clerk One"", ""room"": ""room.concourse"" } },
+                        ""npc.lost"": { ""kind"": ""npc"", ""def"": { ""name"": ""Lost Broker"", ""room"": ""room.deleted_wing"" } }
+                    }
+                }");
+                var occAppliedDoc = TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(occCastDoc, occPlan, out int occAppliedCnt);
+                Assert.AreEqual(occSec.Int("appliedCastMoves", -1), occAppliedCnt);
+                Assert.AreEqual("room.concourse", occAppliedDoc["entries"]["npc.boss"]["def"].Str("room", ""));
+                Assert.AreEqual("room.market", occAppliedDoc["entries"]["npc.lost"]["def"].Str("room", ""));
+                Assert.AreEqual("room.med_bay", occAppliedDoc["entries"]["npc.c1"]["def"].Str("room", ""));
+            }
         }
     }
 }

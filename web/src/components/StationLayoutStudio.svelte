@@ -65,6 +65,9 @@
   } from "$lib/content/station-autolayout";
   import {
     analyzeStationOccupancy,
+    applyOccupancyRebalanceToCastDoc,
+    planOccupancyRebalance,
+    type StationOccupancyRebalancePlan,
     type StationOccupancyReport,
   } from "$lib/content/station-occupancy";
   import {
@@ -178,6 +181,9 @@
   );
   const occupancy = $derived<StationOccupancyReport>(
     analyzeStationOccupancy(blueprint, overlays),
+  );
+  const occupancyRebalance = $derived<StationOccupancyRebalancePlan>(
+    planOccupancyRebalance(blueprint, overlays),
   );
   const occupancyByRoom = $derived(
     new Map(occupancy.rooms.map((r) => [r.roomId, r])),
@@ -658,6 +664,23 @@
       nextCast,
     );
     onStatus?.(`Relocated ${entryId} to ${targetRoomId} in ${cId}.`);
+  }
+
+  function handleAutoRebalanceOccupancy(): void {
+    if (!blueprint || !castDoc || occupancyRebalance.moves.length === 0) return;
+    const res = applyOccupancyRebalanceToCastDoc(castDoc, occupancyRebalance);
+    if (res.appliedCount === 0) return;
+    castDoc = res.doc;
+    castDirty = true;
+    const cId = castPackIdForStation(blueprint.packId);
+    onCompanionChange?.(
+      cId,
+      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
+      res.doc,
+    );
+    onStatus?.(
+      `Rebalanced ${res.appliedCount} NPC(s) in ${cId} (${occupancyRebalance.beforeLivelinessScore}% -> ${occupancyRebalance.afterLivelinessScore}%).`,
+    );
   }
 
   function handleRemoveStationNpc(entryId: string): void {
@@ -1503,7 +1526,26 @@
           <strong>
             Station Occupancy Audit ({occupancy.populatedRooms}/{occupancy.totalRooms} rooms active · {occupancy.totalNpcs} cast · {occupancy.totalStorefronts} storefronts)
           </strong>
+          {#if occupancyRebalance.moves.length > 0}
+            <button
+              type="button"
+              class="mini-btn"
+              disabled={!castDoc}
+              onclick={handleAutoRebalanceOccupancy}
+            >
+              Auto-Rebalance Cast ({occupancyRebalance.moves.length})
+            </button>
+          {/if}
         </div>
+        {#if occupancyRebalance.moves.length > 0}
+          <div class="prose-ok" data-testid="station-occupancy-rebalance">
+            Rebalance Plan: {occupancyRebalance.beforeLivelinessScore}% -&gt; {occupancyRebalance.afterLivelinessScore}%
+            (+{occupancyRebalance.livelinessGain}) · {occupancyRebalance.moves.length} move(s)
+            {#if occupancyRebalance.pinnedCodeBoundCount > 0}
+              · {occupancyRebalance.pinnedCodeBoundCount} code-bound preserved
+            {/if}
+          </div>
+        {/if}
         {#if occupancy.findings.length === 0}
           <div class="prose-ok">All storefronts are staffed and room crowd densities are balanced.</div>
         {:else}

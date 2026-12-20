@@ -2054,5 +2054,52 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void StationLayoutView_OccupancyAutoRebalance_StaffsStorefrontAndRelievesCrowding()
+        {
+            var host = new GameObject("StationOccRebalanceHost");
+            try
+            {
+                var view = new TacSimStationLayoutView(host.transform, null, (_, __) => { }, _ => { });
+                var stDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.rebalance_hub"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""name"": ""Hub"", ""floors"": [{ ""index"": 0, ""name"": ""Main"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } },
+                        ""room.berth"": { ""kind"": ""room"", ""def"": { ""name"": ""Berth"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[0, 0], [10, 10]] } } },
+                        ""room.market"": { ""kind"": ""room"", ""def"": { ""name"": ""Market"", ""kind"": ""indoor"", ""surface"": { ""floor"": [""structure.hub"", 0] }, ""footprint"": { ""rect"": [[20, 0], [30, 10]] } } },
+                        ""item.kiosk"": { ""kind"": ""item"", ""def"": { ""name"": ""Kiosk"", ""room"": ""room.market"" } }
+                    }
+                }");
+                var cat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""npcs"": [
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.a"", ""name"": ""Clerk A"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.berth"", ""code_bound"": false },
+                        { ""pack_id"": ""tacsim.cast.rebalance_hub"", ""entry_id"": ""npc.b"", ""name"": ""Clerk B"", ""room_pack"": ""neighborhood.rebalance_hub"", ""room"": ""room.berth"", ""code_bound"": false }
+                    ]
+                }"));
+                view.Refresh(stDoc, cat);
+                Assert.IsNotNull(view.LastOccupancyRebalancePlan);
+                Assert.AreEqual(1, view.LastOccupancyRebalancePlan.Moves.Count);
+                Assert.AreEqual("npc.a", view.LastOccupancyRebalancePlan.Moves[0].NpcEntryId);
+                Assert.AreEqual("room.market", view.LastOccupancyRebalancePlan.Moves[0].ToRoomId);
+                Assert.AreEqual(100, view.LastOccupancyRebalancePlan.AfterLivelinessScore);
+
+                var castDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.rebalance_hub"", ""version"": 1 },
+                    ""entries"": {
+                        ""npc.a"": { ""kind"": ""npc"", ""def"": { ""name"": ""Clerk A"", ""room"": ""room.berth"" } },
+                        ""npc.b"": { ""kind"": ""npc"", ""def"": { ""name"": ""Clerk B"", ""room"": ""room.berth"" } }
+                    }
+                }");
+                var nextCast = view.TriggerOccupancyRebalanceOnCastDoc(castDoc, out int moved);
+                Assert.AreEqual(1, moved);
+                Assert.AreEqual("room.market", nextCast["entries"]["npc.a"]["def"].Str("room", ""));
+                Assert.AreEqual("room.berth", nextCast["entries"]["npc.b"]["def"].Str("room", ""));
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

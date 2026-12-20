@@ -177,6 +177,7 @@ import { buildStudioTriageQueue } from "./studio-health-dashboard";
 import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
+import { applyOccupancyRebalanceToCastDoc, planOccupancyRebalance } from "./station-occupancy";
 import {
   addEmergencyBulkheadEscape,
   analyzeStationEvacuation,
@@ -3135,5 +3136,96 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(bbEmpty.activeStepCount).toBe(bbSec.emptyWorkspace.activeStepCount);
     expect(bbEmpty.guardrails.map((g) => g.code)).toEqual(bbSec.emptyWorkspace.guardrailCodes);
     expect(bbEmpty.safetyGrade).toBe(bbSec.emptyWorkspace.safetyGrade);
+
+    // Station Occupancy Auto-Rebalancer & Storefront Staffing Planner (engine #53)
+    const occSec = FIXTURE.stationOccupancyAutoRebalance;
+    const occStationDoc: JsonValue = {
+      manifest: { id: "neighborhood.rebalance_hub", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: {
+            name: "Rebalance Hub",
+            floors: [
+              { index: 0, name: "Dock Deck", z_offset_m: 0, height_m: 4.5 },
+              { index: 1, name: "Ops Deck", z_offset_m: 4.5, height_m: 4.5 },
+            ],
+          },
+        },
+        "room.concourse": { kind: "room", def: { name: "Concourse", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+        "room.market": { kind: "room", def: { name: "Market", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+        "room.lounge": { kind: "room", def: { name: "Lounge", kind: "indoor", surface: { floor: ["structure.hub", 0] }, footprint: { rect: [[40, 0], [50, 10]] } } },
+        "room.ops_hall": { kind: "room", def: { name: "Ops Hall", kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[0, 0], [10, 10]] } } },
+        "room.med_bay": { kind: "room", def: { name: "Med Bay", kind: "indoor", surface: { floor: ["structure.hub", 1] }, footprint: { rect: [[20, 0], [30, 10]] } } },
+        "item.kiosk": { kind: "item", def: { name: "Exchange Kiosk", room: "room.market" } },
+      },
+    };
+    const occBp = extractStationBlueprint(occStationDoc)!;
+    const makeNpcOverlay = (entryId: string, name: string, room: string, codeBound = false) => ({
+      packId: "tacsim.cast.rebalance_hub",
+      entryId,
+      name,
+      room,
+      tier: "minor",
+      role: "station",
+      persona: "",
+      background: "",
+      speechStyle: "",
+      interfaces: [] as string[],
+      commandRefs: [] as string[],
+      codeBound,
+      signatoryOf: [] as string[],
+    });
+    const occOverlays = {
+      castPackId: "tacsim.cast.rebalance_hub",
+      portId: null,
+      portRooms: {},
+      portOrgs: [],
+      npcs: [
+        makeNpcOverlay("npc.boss", "Harbor Boss", "room.concourse", true),
+        makeNpcOverlay("npc.c1", "Clerk One", "room.concourse", false),
+        makeNpcOverlay("npc.c2", "Clerk Two", "room.concourse", false),
+        makeNpcOverlay("npc.c3", "Clerk Three", "room.concourse", false),
+        makeNpcOverlay("npc.c4", "Clerk Four", "room.concourse", false),
+        makeNpcOverlay("npc.lost", "Lost Broker", "room.deleted_wing", false),
+      ],
+      vendors: [],
+      roomRoles: {},
+    };
+    const occPlan = planOccupancyRebalance(occBp, occOverlays);
+    expect(occPlan.beforeLivelinessScore).toBe(occSec.beforeLivelinessScore);
+    expect(occPlan.afterLivelinessScore).toBe(occSec.afterLivelinessScore);
+    expect(occPlan.livelinessGain).toBe(occSec.livelinessGain);
+    expect(occPlan.beforeCrowdedCount).toBe(occSec.beforeCrowdedCount);
+    expect(occPlan.afterCrowdedCount).toBe(occSec.afterCrowdedCount);
+    expect(occPlan.beforeUnstaffedCount).toBe(occSec.beforeUnstaffedCount);
+    expect(occPlan.afterUnstaffedCount).toBe(occSec.afterUnstaffedCount);
+    expect(occPlan.beforeOrphanCount).toBe(occSec.beforeOrphanCount);
+    expect(occPlan.afterOrphanCount).toBe(occSec.afterOrphanCount);
+    expect(occPlan.pinnedCodeBoundCount).toBe(occSec.pinnedCodeBoundCount);
+    expect(occPlan.unresolvedCrowdedRooms).toBe(occSec.unresolvedCrowdedRooms);
+    expect(
+      occPlan.moves.map((m) => ({
+        npcEntryId: m.npcEntryId,
+        fromRoomId: m.fromRoomId,
+        toRoomId: m.toRoomId,
+        reason: m.reason,
+      })),
+    ).toEqual(occSec.moves);
+
+    const occCastDoc: JsonValue = {
+      manifest: { id: "tacsim.cast.rebalance_hub", version: 1 },
+      entries: {
+        "npc.boss": { kind: "npc", def: { name: "Harbor Boss", room: "room.concourse" } },
+        "npc.c1": { kind: "npc", def: { name: "Clerk One", room: "room.concourse" } },
+        "npc.lost": { kind: "npc", def: { name: "Lost Broker", room: "room.deleted_wing" } },
+      },
+    };
+    const occApplied = applyOccupancyRebalanceToCastDoc(occCastDoc, occPlan);
+    expect(occApplied.appliedCount).toBe(occSec.appliedCastMoves);
+    const occCastEntries = (occApplied.doc as { entries: Record<string, { def: { room: string } }> }).entries;
+    expect(occCastEntries["npc.boss"]!.def.room).toBe("room.concourse");
+    expect(occCastEntries["npc.lost"]!.def.room).toBe("room.market");
+    expect(occCastEntries["npc.c1"]!.def.room).toBe("room.med_bay");
   });
 });
