@@ -2310,6 +2310,15 @@ namespace TacSim.UI
         private Button _undPrdMindsBtn;
         public ConcordHalcyonMobileProgramRulesPlan LatestConcordHalcyonMobileProgramRules { get; private set; }
         public UnderwritingProductDeclarationsRulesPlan LatestUnderwritingProductDeclarationsRules { get; private set; }
+        // Wave VP (PR 203): Typed Mind Workshop Transport + Coprates Eligibility & Mind Counter Venue Gate
+        private Button _wrkStrMindsBtn;
+        private Button _wrkStrMarketBtn;
+        private Button _wrkStrCoreBtn;
+        private Button _lncAdmMindsBtn;
+        private Button _lncAdmMarketBtn;
+        private Button _lncAdmCoopBtn;
+        public TypedMindWorkshopTransportRulesPlan LatestTypedMindWorkshopTransportRules { get; private set; }
+        public CopratesVenueAdmissionRulesPlan LatestCopratesVenueAdmissionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4594,6 +4603,12 @@ namespace TacSim.UI
                 "und_prd_ship" => _undPrdShipBtn,
                 "und_prd_credit" => _undPrdCreditBtn,
                 "und_prd_minds" => _undPrdMindsBtn,
+                "wrk_str_minds" => _wrkStrMindsBtn,
+                "wrk_str_market" => _wrkStrMarketBtn,
+                "wrk_str_core" => _wrkStrCoreBtn,
+                "lnc_adm_minds" => _lncAdmMindsBtn,
+                "lnc_adm_market" => _lncAdmMarketBtn,
+                "lnc_adm_coop" => _lncAdmCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7385,6 +7400,14 @@ namespace TacSim.UI
             _undPrdShipBtn = null;
             _undPrdCreditBtn = null;
             _undPrdMindsBtn = null;
+            LatestTypedMindWorkshopTransportRules = null;
+            LatestCopratesVenueAdmissionRules = null;
+            _wrkStrMindsBtn = null;
+            _wrkStrMarketBtn = null;
+            _wrkStrCoreBtn = null;
+            _lncAdmMindsBtn = null;
+            _lncAdmMarketBtn = null;
+            _lncAdmCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13703,6 +13726,14 @@ namespace TacSim.UI
             _undPrdShipBtn = null;
             _undPrdCreditBtn = null;
             _undPrdMindsBtn = null;
+            LatestTypedMindWorkshopTransportRules = null;
+            LatestCopratesVenueAdmissionRules = null;
+            _wrkStrMindsBtn = null;
+            _wrkStrMarketBtn = null;
+            _wrkStrCoreBtn = null;
+            _lncAdmMindsBtn = null;
+            _lncAdmMarketBtn = null;
+            _lncAdmCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21611,6 +21642,37 @@ namespace TacSim.UI
                 SetRect(_undPrdCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _undPrdMindsBtn = CreateButton(prdcVo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prdMindsCmdVo));
                 SetRect(_undPrdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VP (PR 203): Typed Mind Workshop Transport + Coprates Eligibility & Mind Counter Venue Gate
+                LatestTypedMindWorkshopTransportRules = TacSimEconomyParsers.BuildTypedMindWorkshopTransportRulesAdvisor(tradeForIndustry);
+                var wrkVp = LatestTypedMindWorkshopTransportRules;
+                var wrkcVp = CreateCardRow(_industryOrderCardsRoot, "TypedMindWorkshopTransportCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var wrklVp = CreateText(wrkcVp.transform, $"[WORKSHOP TRANSPORT: {wrkVp.StatusLabel}] {wrkVp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wrklVp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wrkMindsCmdVp = wrkVp.CheckMindsCommand;
+                string wrkMarketCmdVp = wrkVp.CheckMarketCommand;
+                string wrkCoreCmdVp = wrkVp.CheckCoreCommand;
+                _wrkStrMindsBtn = CreateButton(wrkcVp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wrkMindsCmdVp));
+                SetRect(_wrkStrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _wrkStrMarketBtn = CreateButton(wrkcVp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkMarketCmdVp));
+                SetRect(_wrkStrMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _wrkStrCoreBtn = CreateButton(wrkcVp.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkCoreCmdVp));
+                SetRect(_wrkStrCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCopratesVenueAdmissionRules = TacSimEconomyParsers.BuildCopratesVenueAdmissionRulesAdvisor(tradeForIndustry);
+                var admVp = LatestCopratesVenueAdmissionRules;
+                var admcVp = CreateCardRow(_industryOrderCardsRoot, "CopratesVenueAdmissionCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var admlVp = CreateText(admcVp.transform, $"[COPRATES & VENUE: {admVp.StatusLabel}] {admVp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(admlVp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string admMindsCmdVp = admVp.CheckMindsCommand;
+                string admMarketCmdVp = admVp.CheckMarketCommand;
+                string admCoopCmdVp = admVp.CheckCoopCommand;
+                _lncAdmMindsBtn = CreateButton(admcVp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(admMindsCmdVp));
+                SetRect(_lncAdmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _lncAdmMarketBtn = CreateButton(admcVp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admMarketCmdVp));
+                SetRect(_lncAdmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _lncAdmCoopBtn = CreateButton(admcVp.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(admCoopCmdVp));
+                SetRect(_lncAdmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -48200,3 +48200,129 @@ export function buildUnderwritingProductDeclarationsRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave VP (PR 203): Typed Mind Workshop Transport + Coprates House Eligibility & Mind Counter Venue Gate Rules ──
+
+export interface TypedMindWorkshopTransportRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TypedMindWorkshopTransportRulesPlan {
+  remoteJobTtlSecs: number;
+  connectionLeaseBoundInAdditionToPrincipal: boolean;
+  typedMarketActionsBypassAuthorSession: boolean;
+  offlineBareConnectionReleasesIdleSessionImmediately: boolean;
+  allResponsesStrictlyBounded: boolean;
+  rules: TypedMindWorkshopTransportRuleRow[];
+  status: "typed_mind_workshop_transport_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildTypedMindWorkshopTransportRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TypedMindWorkshopTransportRulesPlan {
+  const rules: TypedMindWorkshopTransportRuleRow[] = [
+    {
+      id: "typed_workshop_connection_lease_binding_and_zero_client_authority",
+      label: "Typed Workshop Connection/Lease Binding & Zero Client-Supplied Authority",
+      valueText: "ConnId + lease bound to actor · exact draft receipt · rejects client actor/validator/raw command",
+      detail: "The typed mind workshop transport validates request shape and binds the live connection and lease to the actor on top of principal and draft-receipt checks, never accepting client-supplied actor IDs, executable validators, or raw command strings.",
+    },
+    {
+      id: "remote_job_120s_ttl_and_typed_market_session_bypass",
+      label: "120 s Remote Job TTL, Fresh Filed-Source Binding & Session-Free Typed Market",
+      valueText: "120 s remote TTL · typed Market actions skip author session · FiledSource re-checks lease after read",
+      detail: "Remote workshop jobs expire after 120 s; typed mind-market requests dispatch ahead of the workshop principal gate so market actions never spend an author session, while filed-source reads re-check the live connection lease after resolution so no prior permission persists.",
+    },
+    {
+      id: "offline_bare_connection_session_release_and_bounded_output",
+      label: "Offline Bare-Connection Idle Release & Bounded InvokeResult Envelope",
+      valueText: "Offline SSH exec releases idle session immediately · pending remote job holds until answered · bounded",
+      detail: "For offline authors executing over bare SSH connections, idle workshop sessions release immediately on request completion (or as soon as any pending remote job answers/drops), and every returned MindResponse is strictly size-bounded.",
+    },
+  ];
+  return {
+    remoteJobTtlSecs: 120,
+    connectionLeaseBoundInAdditionToPrincipal: true,
+    typedMarketActionsBypassAuthorSession: true,
+    offlineBareConnectionReleasesIdleSessionImmediately: true,
+    allResponsesStrictlyBounded: true,
+    rules,
+    status: "typed_mind_workshop_transport_rules_ready",
+    statusLabel: "120 s Remote TTL · Conn/Lease Bound · Session-Free Typed Market · Offline Idle Release · Bounded",
+    advisoryNote:
+      "The typed mind workshop transport binds every call to connection and lease on top of principal and draft receipts (120 s remote job TTL, bounded outputs), dispatches typed market actions without spending an author session, and releases idle offline bare-connection sessions immediately.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface CopratesVenueAdmissionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CopratesVenueAdmissionRulesPlan {
+  eligibilityFormatVersion: number;
+  historicalPaidUseAllowed: boolean;
+  requiresLiveRepublicFactionMembership: boolean;
+  requiresPhysicalPresenceAtMindCatalogCounter: boolean;
+  forwardsIndivisibleAndWornPartRefusalToPortGate: boolean;
+  rules: CopratesVenueAdmissionRuleRow[];
+  status: "coprates_venue_admission_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildCopratesVenueAdmissionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CopratesVenueAdmissionRulesPlan {
+  const rules: CopratesVenueAdmissionRuleRow[] = [
+    {
+      id: "coprates_house_fresh_purchase_and_renewal_membership_gate",
+      label: "Coprates House Fresh Purchase & Renewal Republic Membership Gate",
+      valueText: "buyer_eligibility v1 · fresh_house_purchase_and_renewal · live Republic member · no historical override",
+      detail: "Buying or renewing a Coprates House mind line requires live Republic faction membership evaluated against an active, non-going player actor through the pinned DefinitionRegistry descriptor; historical paid use never bypasses fresh purchase or renewal admission.",
+    },
+    {
+      id: "configured_mind_catalog_counter_physical_presence_gate",
+      label: "Physical Presence Required at Configured Mind Catalog Counter",
+      valueText: "Presence::Here in configured counter room · layered over complete PortVenueGate",
+      detail: "Transactions at the configured mind catalog venue layer physical room presence (Presence::Here inside the counter room) on top of the ordinary port venue gate, refusing remote actors with a prompt to visit the counter.",
+    },
+    {
+      id: "port_gate_forwarding_for_indivisible_worn_parts_and_lockers",
+      label: "Full Port-Gate Forwarding for Indivisible Parts, Worn-Part Refusal & Lockers",
+      valueText: "Forwards indivisible · house_takes refuses worn parts · preserves intact parts, bulk & locker receives",
+      detail: "The launch venue gate forwards indivisible checks, house_takes (refusing worn parts while admitting intact parts and worn bulk), locker/scrap/escrow receives_at, governed endpoints, port sellers, and signatories directly to the native port gate.",
+    },
+  ];
+  return {
+    eligibilityFormatVersion: 1,
+    historicalPaidUseAllowed: false,
+    requiresLiveRepublicFactionMembership: true,
+    requiresPhysicalPresenceAtMindCatalogCounter: true,
+    forwardsIndivisibleAndWornPartRefusalToPortGate: true,
+    rules,
+    status: "coprates_venue_admission_rules_ready",
+    statusLabel: "Coprates Live Republic Member Gate · Physical Mind Counter Presence · Native Port-Gate Forwarding",
+    advisoryNote:
+      "Coprates House fresh purchases and renewals require live Republic faction membership (no historical-paid bypass), while the configured mind catalog counter enforces physical Presence::Here layered over full native PortVenueGate forwarding (indivisible checks, worn-part refusal, and locker/escrow receipts).",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
