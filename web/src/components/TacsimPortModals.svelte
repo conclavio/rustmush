@@ -484,6 +484,8 @@
     buildFreeportProspectingLicenseRulesAdvisor,
     buildHouseProcurementTickRulesAdvisor,
     buildSquadDeliberationBoundaryRulesAdvisor,
+    buildPortTypedFamiliesRulesAdvisor,
+    buildNpcDailyConsumptionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3848,6 +3850,12 @@
   );
   const liveSquadDeliberationBoundaryRules = $derived(
     buildSquadDeliberationBoundaryRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortTypedFamiliesRules = $derived(
+    buildPortTypedFamiliesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveNpcDailyConsumptionRules = $derived(
+    buildNpcDailyConsumptionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20671,6 +20679,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSquadDeliberationBoundaryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>9 Unconditional Port Typed Families &amp; Frozen Passage Tickets</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortTypedFamiliesRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortTypedFamiliesRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortTypedFamiliesRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="nine unconditional port typed families fail closed key from value rechecks sixteen manifest goods occupants and frozen passage tickets rules">
+                  <div class="order-card-head">
+                    <strong>Port Typed Families</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortTypedFamiliesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortTypedFamiliesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>NPC Daily Storefront Consumption &amp; tacsim.export Faucet Reimbursement</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveNpcDailyConsumptionRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcDailyConsumptionRules.checkWorksCommand)}>
+                      Works Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcDailyConsumptionRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="npc daily storefront consumption tacsim port consume sixteen act ledger standing ask shrink and export faucet reimbursement rules">
+                  <div class="order-card-head">
+                    <strong>House Consumption &amp; Export Faucet</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveNpcDailyConsumptionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcDailyConsumptionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

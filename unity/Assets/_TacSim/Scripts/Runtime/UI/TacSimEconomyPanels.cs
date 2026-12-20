@@ -2229,6 +2229,15 @@ namespace TacSim.UI
         private Button _dlbReqMindsBtn;
         public HouseProcurementTickRulesPlan LatestHouseProcurementTickRules { get; private set; }
         public SquadDeliberationBoundaryRulesPlan LatestSquadDeliberationBoundaryRules { get; private set; }
+        // Wave VG (PR 194 — crosses 1,400 Unity CI tests!): Port Typed Families + NPC Daily Consumption
+        private Button _prtFamShipBtn;
+        private Button _prtFamChartBtn;
+        private Button _prtFamMarketBtn;
+        private Button _prtCsmMarketBtn;
+        private Button _prtCsmWorksBtn;
+        private Button _prtCsmCoopBtn;
+        public PortTypedFamiliesRulesPlan LatestPortTypedFamiliesRules { get; private set; }
+        public NpcDailyConsumptionRulesPlan LatestNpcDailyConsumptionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4459,6 +4468,12 @@ namespace TacSim.UI
                 "dlb_req_plans" => _dlbReqPlansBtn,
                 "dlb_req_crew" => _dlbReqCrewBtn,
                 "dlb_req_minds" => _dlbReqMindsBtn,
+                "prt_fam_ship" => _prtFamShipBtn,
+                "prt_fam_chart" => _prtFamChartBtn,
+                "prt_fam_market" => _prtFamMarketBtn,
+                "prt_csm_market" => _prtCsmMarketBtn,
+                "prt_csm_works" => _prtCsmWorksBtn,
+                "prt_csm_coop" => _prtCsmCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7178,6 +7193,14 @@ namespace TacSim.UI
             _dlbReqPlansBtn = null;
             _dlbReqCrewBtn = null;
             _dlbReqMindsBtn = null;
+            LatestPortTypedFamiliesRules = null;
+            LatestNpcDailyConsumptionRules = null;
+            _prtFamShipBtn = null;
+            _prtFamChartBtn = null;
+            _prtFamMarketBtn = null;
+            _prtCsmMarketBtn = null;
+            _prtCsmWorksBtn = null;
+            _prtCsmCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13424,6 +13447,14 @@ namespace TacSim.UI
             _dlbReqPlansBtn = null;
             _dlbReqCrewBtn = null;
             _dlbReqMindsBtn = null;
+            LatestPortTypedFamiliesRules = null;
+            LatestNpcDailyConsumptionRules = null;
+            _prtFamShipBtn = null;
+            _prtFamChartBtn = null;
+            _prtFamMarketBtn = null;
+            _prtCsmMarketBtn = null;
+            _prtCsmWorksBtn = null;
+            _prtCsmCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21053,6 +21084,37 @@ namespace TacSim.UI
                 SetRect(_dlbReqCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _dlbReqMindsBtn = CreateButton(dlbcVf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dlbMindsCmdVf));
                 SetRect(_dlbReqMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VG (PR 194 — crosses 1,400 Unity CI tests!): Port Typed Families + NPC Daily Consumption
+                LatestPortTypedFamiliesRules = TacSimEconomyParsers.BuildPortTypedFamiliesRulesAdvisor(tradeForIndustry);
+                var famVg = LatestPortTypedFamiliesRules;
+                var famcVg = CreateCardRow(_industryOrderCardsRoot, "PortTypedFamiliesCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var famlVg = CreateText(famcVg.transform, $"[PORT FAMILIES: {famVg.StatusLabel}] {famVg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(famlVg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string famShipCmdVg = famVg.CheckShipCommand;
+                string famChartCmdVg = famVg.CheckChartCommand;
+                string famMarketCmdVg = famVg.CheckMarketCommand;
+                _prtFamShipBtn = CreateButton(famcVg.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(famShipCmdVg));
+                SetRect(_prtFamShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtFamChartBtn = CreateButton(famcVg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(famChartCmdVg));
+                SetRect(_prtFamChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtFamMarketBtn = CreateButton(famcVg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(famMarketCmdVg));
+                SetRect(_prtFamMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestNpcDailyConsumptionRules = TacSimEconomyParsers.BuildNpcDailyConsumptionRulesAdvisor(tradeForIndustry);
+                var csmVg = LatestNpcDailyConsumptionRules;
+                var csmcVg = CreateCardRow(_industryOrderCardsRoot, "NpcDailyConsumptionCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var csmlVg = CreateText(csmcVg.transform, $"[HOUSE CONSUME: {csmVg.StatusLabel}] {csmVg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(csmlVg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string csmMarketCmdVg = csmVg.CheckMarketCommand;
+                string csmWorksCmdVg = csmVg.CheckWorksCommand;
+                string csmCoopCmdVg = csmVg.CheckCoopCommand;
+                _prtCsmMarketBtn = CreateButton(csmcVg.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(csmMarketCmdVg));
+                SetRect(_prtCsmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtCsmWorksBtn = CreateButton(csmcVg.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csmWorksCmdVg));
+                SetRect(_prtCsmWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtCsmCoopBtn = CreateButton(csmcVg.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csmCoopCmdVg));
+                SetRect(_prtCsmCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
