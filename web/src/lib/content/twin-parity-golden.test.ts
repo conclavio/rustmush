@@ -9,8 +9,10 @@ import type { JsonValue } from "../proto";
 import { analyzeArenaPack, applyArenaScenarioPreset } from "./arena-studio";
 import {
   analyzeArenaMatchFairness,
+  analyzeArenaReadiness,
   auditArenaRoutes,
   autoBalanceArenaFairness,
+  healArenaFull,
 } from "./arena-route-audit";
 import {
   analyzeAmmunition,
@@ -7775,6 +7777,93 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrMH.afterReadiness.grade).toBe(msrSec.manifestAfter.gradeAfter);
       expect(msrMH.afterReadiness.readyForRelease).toBe(msrSec.manifestAfter.readyForReleaseAfter);
       expect(healMindSuite(msrMH.doc, "mind_manifest", msrTriad).changed).toBe(msrSec.manifestAfter.secondRunChanged);
+    }
+
+    // Unified Arena Geometry, Route & Match Fairness Readiness Scorecard & 1-Click Full Arena Healer (engine #93)
+    {
+      const arSec = FIXTURE.arenaReadinessAndFullHealer;
+      const arDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.broken_basin", version: 1, kind: "campaign_seed" },
+        entries: {
+          "tacsim.arena.broken_basin": {
+            kind: "arena",
+            def: {
+              label: "Broken Basin",
+              cols: 256,
+              rows: 256,
+              cell_cm: 1000,
+              entry_zones: [
+                { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+                { team: "blue", x0: 248, y0: 0, x1: 255, y1: 255 },
+              ],
+              key_spots: [
+                { name: "Center Pass", x: 128, y: 128 },
+                { name: "North Overlook", x: 128, y: 190 },
+              ],
+              waypoints: {
+                nodes: [
+                  { id: "muster_red", x: 8, y: 128 },
+                  { id: "xroads", x: 128, y: 128 },
+                  { id: "muster_blue", x: 248, y: 128 },
+                ],
+                edges: [
+                  ["muster_red", "xroads"],
+                  ["xroads", "xroads"],
+                  ["xroads", "ghost_node"],
+                ],
+              },
+              modes: [{ mode: "hold", spot: "Deleted Spot", radius_cells: 99, hold_ms: 5000 }],
+              tanks: [
+                { id: "red_1", name: "Red 1", team: "red", x: 8, y: 128, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+                { id: "red_2", name: "Red 2", team: "red", x: 8, y: 128, heading_mdeg: -45000, unit: "tacsim.unit.line_tank" },
+                { id: "red_3", name: "Red 3", team: "red", x: 90, y: 128, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+                { id: "blue_1", name: "Blue 1", team: "blue", x: 248, y: 128, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+              ],
+            },
+          },
+        },
+      };
+
+      const arBefore = analyzeArenaReadiness(arDoc);
+      expect(arBefore.isArenaPack).toBe(arSec.beforeHeal.isArenaPack);
+      expect(arBefore.redSpawnCount).toBe(arSec.beforeHeal.redSpawnCount);
+      expect(arBefore.blueSpawnCount).toBe(arSec.beforeHeal.blueSpawnCount);
+      expect(arBefore.waypointNodeCount).toBe(arSec.beforeHeal.waypointNodeCount);
+      expect(arBefore.waypointEdgeCount).toBe(arSec.beforeHeal.waypointEdgeCount);
+      expect(arBefore.componentCount).toBe(arSec.beforeHeal.componentCount);
+      expect(arBefore.keySpotCount).toBe(arSec.beforeHeal.keySpotCount);
+      expect(arBefore.holdModeCount).toBe(arSec.beforeHeal.holdModeCount);
+      expect(arBefore.totalErrors).toBe(arSec.beforeHeal.totalErrors);
+      expect(arBefore.totalWarnings).toBe(arSec.beforeHeal.totalWarnings);
+      expect(arBefore.autoFixableCount).toBe(arSec.beforeHeal.autoFixableCount);
+      expect(arBefore.manualActionCount).toBe(arSec.beforeHeal.manualActionCount);
+      expect(arBefore.readinessScore).toBe(arSec.beforeHeal.readinessScore);
+      expect(arBefore.grade).toBe(arSec.beforeHeal.grade);
+      expect(arBefore.readyForRelease).toBe(arSec.beforeHeal.readyForRelease);
+
+      const arHeal = healArenaFull(arDoc);
+      expect(arHeal.changed).toBe(arSec.afterHeal.changed);
+      expect(arHeal.synthesizedAnchors).toBe(arSec.afterHeal.synthesizedAnchors);
+      expect(arHeal.connectedOffRoadSpots).toBe(arSec.afterHeal.connectedOffRoadSpots);
+      expect(arHeal.healedGraphAndSpawns).toBe(arSec.afterHeal.healedGraphAndSpawns);
+      expect(arHeal.balancedFairnessFixes).toBe(arSec.afterHeal.balancedFairnessFixes);
+      expect(arHeal.totalActions).toBe(arSec.afterHeal.totalActions);
+
+      const arAfter = arHeal.afterReadiness;
+      expect(arAfter.redSpawnCount).toBe(arSec.afterHeal.redSpawnCountAfter);
+      expect(arAfter.blueSpawnCount).toBe(arSec.afterHeal.blueSpawnCountAfter);
+      expect(arAfter.waypointNodeCount).toBe(arSec.afterHeal.waypointNodeCountAfter);
+      expect(arAfter.waypointEdgeCount).toBe(arSec.afterHeal.waypointEdgeCountAfter);
+      expect(arAfter.componentCount).toBe(arSec.afterHeal.componentCountAfter);
+      expect(arAfter.routeHealthScore).toBe(arSec.afterHeal.routeHealthScoreAfter);
+      expect(arAfter.matchFairnessScore).toBe(arSec.afterHeal.matchFairnessScoreAfter);
+      expect(arAfter.totalErrors).toBe(arSec.afterHeal.totalErrorsAfter);
+      expect(arAfter.totalWarnings).toBe(arSec.afterHeal.totalWarningsAfter);
+      expect(arAfter.autoFixableCount).toBe(arSec.afterHeal.autoFixableCountAfter);
+      expect(arAfter.readinessScore).toBe(arSec.afterHeal.readinessScoreAfter);
+      expect(arAfter.grade).toBe(arSec.afterHeal.gradeAfter);
+      expect(arAfter.readyForRelease).toBe(arSec.afterHeal.readyForReleaseAfter);
+      expect(healArenaFull(arHeal.doc).changed).toBe(arSec.afterHeal.secondRunChanged);
     }
   });
 });

@@ -115,6 +115,7 @@ namespace TacSim.UI
         public StudioArenaReport LastArenaReport { get; private set; }
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioArenaMatchFairnessReport LastArenaMatchFairness { get; private set; }
+        public TacSimArenaRouteAuditModel.StudioArenaReadinessReport LastArenaReadiness { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioRelayServiceAuditReport LastRelayServiceAudit { get; private set; }
         public TacSimRelayConductModel.StudioRelayDailyThroughputReport LastRelayThroughput { get; private set; }
@@ -796,8 +797,11 @@ namespace TacSim.UI
                 LastArenaRouteAudit = routeAudit;
                 var fairness = TacSimArenaRouteAuditModel.AnalyzeMatchFairness(_doc);
                 LastArenaMatchFairness = fairness;
+                var readiness = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(_doc);
+                LastArenaReadiness = readiness;
                 if (ar != null)
                 {
+                    _headerText.text = $"Tactical Arena: {ar.Label}  [Readiness {readiness.ReadinessScore}% {readiness.Grade}]";
                     string roadPart = routeAudit != null && routeAudit.Objectives.Count > 0
                         ? $"\nRoad Timing ({routeAudit.RouteHealthScore}%): {routeAudit.Objectives[0].SpotName} — Red {routeAudit.Objectives[0].RedRoadM}m ({routeAudit.Objectives[0].RedTankS}s tank) vs Blue {routeAudit.Objectives[0].BlueRoadM}m ({routeAudit.Objectives[0].BlueTankS}s tank)"
                         : string.Empty;
@@ -1924,6 +1928,15 @@ namespace TacSim.UI
             var next = TacSimArenaRouteAuditModel.AutoBalanceFairness(_doc, out int fixesCount);
             if (fixesCount > 0) _onCommitDoc?.Invoke(next, $"Auto-balanced {fixesCount} arena match fairness issue(s).");
             return fixesCount;
+        }
+
+        public TacSimArenaRouteAuditModel.StudioArenaFullHealResult TriggerHealArenaFull()
+        {
+            if (_doc == null) return null;
+            var res = TacSimArenaRouteAuditModel.HealArenaFull(_doc);
+            if (res != null && res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed arena ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
+            return res;
         }
 
         public void TriggerMoveArenaKeySpot(string spotName, int x, int y)

@@ -960,5 +960,522 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioArenaRouteFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        // =========================================================================
+        // Unified Arena Geometry, Route & Match Fairness Readiness Scorecard
+        // & 1-Click 4-Stage Full Arena Healer (PR 211 / Engine #93)
+        // =========================================================================
+
+        public sealed class StudioArenaReadinessFinding
+        {
+            public bool IsError;
+            public string Code = string.Empty;
+            public bool AutoFixable;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioArenaReadinessReport
+        {
+            public bool IsArenaPack;
+            public string ArenaId = string.Empty;
+            public int RedSpawnCount;
+            public int BlueSpawnCount;
+            public int WaypointNodeCount;
+            public int WaypointEdgeCount;
+            public int ComponentCount;
+            public int KeySpotCount;
+            public int HoldModeCount;
+            public int RouteHealthScore = 100;
+            public int MatchFairnessScore = 100;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ManualActionCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public readonly List<StudioArenaReadinessFinding> Findings = new List<StudioArenaReadinessFinding>();
+        }
+
+        public sealed class StudioArenaFullHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int SynthesizedAnchors;
+            public int ConnectedOffRoadSpots;
+            public int HealedGraphAndSpawns;
+            public int BalancedFairnessFixes;
+            public int TotalActions;
+            public StudioArenaReadinessReport BeforeReadiness;
+            public StudioArenaReadinessReport AfterReadiness;
+        }
+
+        private static string ComputeArenaReadinessGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string SlugifySpurId(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "spur_spot";
+            var sb = new System.Text.StringBuilder();
+            bool prevUnderscore = true;
+            for (int i = 0; i < name.Length; i++)
+            {
+                char ch = char.ToLowerInvariant(name[i]);
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                {
+                    sb.Append(ch);
+                    prevUnderscore = false;
+                }
+                else if (!prevUnderscore)
+                {
+                    sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string cleaned = sb.ToString().Trim('_');
+            return string.IsNullOrEmpty(cleaned) ? "spur_spot" : "spur_" + cleaned;
+        }
+
+        public static StudioArenaReadinessReport AnalyzeArenaReadiness(JsonNode doc)
+        {
+            var res = new StudioArenaReadinessReport();
+            if (!TryLocateArena(doc, out string entryId, out var def))
+                return res;
+
+            var routeAudit = Analyze(doc);
+            var fairness = AnalyzeMatchFairness(doc);
+            res.IsArenaPack = true;
+            res.ArenaId = entryId;
+            res.RedSpawnCount = fairness != null ? fairness.RedSpawnCount : 0;
+            res.BlueSpawnCount = fairness != null ? fairness.BlueSpawnCount : 0;
+            res.ComponentCount = routeAudit != null ? routeAudit.ComponentCount : 0;
+            res.RouteHealthScore = routeAudit != null ? routeAudit.RouteHealthScore : 100;
+            res.MatchFairnessScore = fairness != null ? fairness.MatchFairnessScore : 100;
+
+            var rawNodes = def["waypoints"].IsObject ? def["waypoints"]["nodes"].AsArray() : null;
+            var rawEdges = def["waypoints"].IsObject ? def["waypoints"]["edges"].AsArray() : null;
+            var rawZones = def["entry_zones"].AsArray();
+            var rawSpots = def["key_spots"].AsArray();
+            var rawTanks = def["tanks"].AsArray();
+            var rawModes = def["modes"].AsArray();
+
+            int wpNodeCount = 0;
+            if (rawNodes != null)
+            {
+                var seenWp = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < rawNodes.Count; i++)
+                {
+                    if (!rawNodes[i].IsObject) continue;
+                    string id = rawNodes[i].Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(id) && seenWp.Add(id)) wpNodeCount++;
+                }
+            }
+            res.WaypointNodeCount = wpNodeCount;
+            res.WaypointEdgeCount = rawEdges != null ? rawEdges.Count : 0;
+            res.KeySpotCount = rawSpots != null ? rawSpots.Count : 0;
+            res.HoldModeCount = rawModes != null ? rawModes.Count : 0;
+
+            int penalty = 0;
+            void Push(bool isError, string code, bool autoFixable, string msg, int pts)
+            {
+                res.Findings.Add(new StudioArenaReadinessFinding
+                {
+                    IsError = isError,
+                    Code = code,
+                    AutoFixable = autoFixable,
+                    Message = msg,
+                });
+                penalty += pts;
+            }
+
+            bool hasRedZone = false;
+            bool hasBlueZone = false;
+            if (rawZones != null)
+            {
+                for (int i = 0; i < rawZones.Count; i++)
+                {
+                    if (!rawZones[i].IsObject) continue;
+                    string tm = rawZones[i].Str("team", string.Empty);
+                    if (tm == "red") hasRedZone = true;
+                    else if (tm == "blue") hasBlueZone = true;
+                }
+            }
+            if (!hasRedZone) Push(true, "MISSING_RED_ENTRY_ZONE", true, "Arena is missing a red team entry zone.", 20);
+            if (!hasBlueZone) Push(true, "MISSING_BLUE_ENTRY_ZONE", true, "Arena is missing a blue team entry zone.", 20);
+            if (res.KeySpotCount == 0) Push(true, "NO_KEY_SPOTS", true, "Arena defines zero tactical key spots.", 20);
+            if (res.WaypointNodeCount == 0) Push(true, "NO_WAYPOINT_NODES", true, "Arena defines zero waypoint road nodes.", 20);
+
+            int tankCount = rawTanks != null ? rawTanks.Count : 0;
+            if (tankCount == 0) Push(true, "NO_ARENA_SPAWNS", true, "Arena defines zero team tank spawns.", 20);
+            if (tankCount > TacSimArenaStudioModel.MaxArenaUnits)
+                Push(true, "TOO_MANY_ARENA_SPAWNS", true, $"Arena defines {tankCount} spawns, exceeding canonical cap ({TacSimArenaStudioModel.MaxArenaUnits}).", 16);
+
+            var spotNames = new HashSet<string>(StringComparer.Ordinal);
+            if (rawSpots != null)
+            {
+                for (int i = 0; i < rawSpots.Count; i++)
+                {
+                    if (rawSpots[i].IsObject) spotNames.Add(rawSpots[i].Str("name", string.Empty));
+                }
+            }
+            if (rawModes != null)
+            {
+                for (int i = 0; i < rawModes.Count; i++)
+                {
+                    if (!rawModes[i].IsObject) continue;
+                    string spName = rawModes[i].Str("spot", string.Empty);
+                    if (!spotNames.Contains(spName))
+                        Push(true, "MODE_UNKNOWN_SPOT", true, $"Mode \"{rawModes[i].Str("mode", "hold")}\" references unknown key spot \"{spName}\".", 16);
+                }
+            }
+
+            if (routeAudit != null)
+            {
+                for (int i = 0; i < routeAudit.Findings.Count; i++)
+                {
+                    var rf = routeAudit.Findings[i];
+                    bool isErr = string.Equals(rf.Severity, "error", StringComparison.Ordinal);
+                    bool autoFix = !string.Equals(rf.Code, "ROAD_ARRIVAL_IMBALANCE", StringComparison.Ordinal);
+                    Push(isErr, rf.Code, autoFix, rf.Message, isErr ? 16 : 6);
+                }
+            }
+            if (fairness != null)
+            {
+                for (int i = 0; i < fairness.Findings.Count; i++)
+                {
+                    var ff = fairness.Findings[i];
+                    bool isErr = string.Equals(ff.Severity, "error", StringComparison.Ordinal);
+                    bool autoFix = ff.Code == "UNEQUAL_TEAM_SPAWNS"
+                        || ff.Code == "UNCONTESTABLE_HOLD_MODE"
+                        || ff.Code == "ASYMMETRIC_ENTRY_ZONES"
+                        || ff.Code == "NO_HOLD_OBJECTIVES";
+                    Push(isErr, ff.Code, autoFix, ff.Message, isErr ? 16 : 6);
+                }
+            }
+
+            int errs = 0;
+            int autoCount = 0;
+            for (int i = 0; i < res.Findings.Count; i++)
+            {
+                if (res.Findings[i].IsError) errs++;
+                if (res.Findings[i].AutoFixable) autoCount++;
+            }
+            res.TotalErrors = errs;
+            res.TotalWarnings = res.Findings.Count - errs;
+            res.AutoFixableCount = autoCount;
+            res.ManualActionCount = res.Findings.Count - autoCount;
+            res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            res.Grade = ComputeArenaReadinessGrade(res.ReadinessScore);
+            res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
+            return res;
+        }
+
+        public static StudioArenaFullHealResult HealArenaFull(JsonNode doc)
+        {
+            var before = AnalyzeArenaReadiness(doc);
+            if (!before.IsArenaPack || before.AutoFixableCount == 0)
+            {
+                return new StudioArenaFullHealResult
+                {
+                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
+                    Changed = false,
+                    BeforeReadiness = before,
+                    AfterReadiness = before,
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            int synthesizedAnchors = 0;
+            int connectedOffRoadSpots = 0;
+            int healedGraphAndSpawns = 0;
+            int balancedFairnessFixes = 0;
+
+            // Stage 1: Structural anchors
+            if (TryLocateArena(workingDoc, out _, out var def))
+            {
+                int cols = Math.Max(1, def.Int("cols", 256));
+                int rows = Math.Max(1, def.Int("rows", 256));
+                int depth = Math.Min(15, Math.Max(4, cols / 16));
+
+                if (!def["entry_zones"].IsArray) def["entry_zones"] = JsonNode.NewArray();
+                var zones = def["entry_zones"].AsArray();
+                bool hasRedZ = false, hasBlueZ = false;
+                JsonNode redZoneNode = null;
+                for (int i = 0; i < zones.Count; i++)
+                {
+                    if (!zones[i].IsObject) continue;
+                    string tm = zones[i].Str("team", string.Empty);
+                    if (tm == "red") { hasRedZ = true; if (redZoneNode == null) redZoneNode = zones[i]; }
+                    else if (tm == "blue") hasBlueZ = true;
+                }
+                if (!hasRedZ)
+                {
+                    var rz = JsonNode.NewObject();
+                    rz["team"] = JsonNode.FromString("red");
+                    rz["x0"] = JsonNode.FromLong(0);
+                    rz["y0"] = JsonNode.FromLong(0);
+                    rz["x1"] = JsonNode.FromLong(depth);
+                    rz["y1"] = JsonNode.FromLong(rows - 1);
+                    zones.Add(rz);
+                    redZoneNode = rz;
+                    synthesizedAnchors++;
+                }
+                if (!hasBlueZ)
+                {
+                    var bz = JsonNode.NewObject();
+                    bz["team"] = JsonNode.FromString("blue");
+                    bz["x0"] = JsonNode.FromLong(Math.Max(0, cols - 1 - depth));
+                    bz["y0"] = JsonNode.FromLong(0);
+                    bz["x1"] = JsonNode.FromLong(cols - 1);
+                    bz["y1"] = JsonNode.FromLong(rows - 1);
+                    zones.Add(bz);
+                    synthesizedAnchors++;
+                }
+
+                if (!def["key_spots"].IsArray) def["key_spots"] = JsonNode.NewArray();
+                var spots = def["key_spots"].AsArray();
+                if (spots.Count == 0)
+                {
+                    var sp = JsonNode.NewObject();
+                    sp["name"] = JsonNode.FromString("The Crossroads");
+                    sp["x"] = JsonNode.FromLong(cols / 2);
+                    sp["y"] = JsonNode.FromLong(rows / 2);
+                    spots.Add(sp);
+                    synthesizedAnchors++;
+                }
+
+                if (!def["waypoints"].IsObject) def["waypoints"] = JsonNode.NewObject();
+                var wp = def["waypoints"];
+                if (!wp["nodes"].IsArray) wp["nodes"] = JsonNode.NewArray();
+                if (!wp["edges"].IsArray) wp["edges"] = JsonNode.NewArray();
+                var wpNodes = wp["nodes"].AsArray();
+                var wpEdges = wp["edges"].AsArray();
+                if (wpNodes.Count == 0)
+                {
+                    int midX = cols / 2;
+                    int midY = rows / 2;
+                    int redX = Math.Min(cols - 1, Math.Max(1, depth / 2));
+                    int blueX = Math.Max(0, cols - 1 - redX);
+                    JsonNode MakeNode(string id, int x, int y)
+                    {
+                        var n = JsonNode.NewObject();
+                        n["id"] = JsonNode.FromString(id);
+                        n["x"] = JsonNode.FromLong(x);
+                        n["y"] = JsonNode.FromLong(y);
+                        return n;
+                    }
+                    JsonNode MakeEdge(string a, string b)
+                    {
+                        var e = JsonNode.NewArray();
+                        e.Add(JsonNode.FromString(a));
+                        e.Add(JsonNode.FromString(b));
+                        return e;
+                    }
+                    wpNodes.Add(MakeNode("muster_red", redX, midY));
+                    wpNodes.Add(MakeNode("xroads", midX, midY));
+                    wpNodes.Add(MakeNode("muster_blue", blueX, midY));
+                    wpEdges.Add(MakeEdge("muster_red", "xroads"));
+                    wpEdges.Add(MakeEdge("xroads", "muster_blue"));
+                    synthesizedAnchors++;
+                }
+
+                var validSpotNames = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < spots.Count; i++)
+                    if (spots[i].IsObject) validSpotNames.Add(spots[i].Str("name", string.Empty));
+                string firstSpotName = spots.Count > 0 && spots[0].IsObject ? spots[0].Str("name", "The Crossroads") : "The Crossroads";
+                var rawModes = def["modes"].AsArray();
+                if (rawModes != null)
+                {
+                    for (int i = 0; i < rawModes.Count; i++)
+                    {
+                        if (!rawModes[i].IsObject) continue;
+                        if (!validSpotNames.Contains(rawModes[i].Str("spot", string.Empty)))
+                        {
+                            rawModes[i]["spot"] = JsonNode.FromString(firstSpotName);
+                            synthesizedAnchors++;
+                        }
+                    }
+                }
+
+                if (!def["tanks"].IsArray) def["tanks"] = JsonNode.NewArray();
+                var tanks = def["tanks"].AsArray();
+                if (tanks.Count > TacSimArenaStudioModel.MaxArenaUnits)
+                {
+                    int half = TacSimArenaStudioModel.MaxArenaUnits / 2;
+                    var trimmed = JsonNode.NewArray();
+                    int rc = 0, bc = 0;
+                    for (int i = 0; i < tanks.Count; i++)
+                    {
+                        if (!tanks[i].IsObject) continue;
+                        if (tanks[i].Str("team", string.Empty) == "red" && rc < half)
+                        {
+                            trimmed.Add(tanks[i].Clone());
+                            rc++;
+                        }
+                    }
+                    for (int i = 0; i < tanks.Count; i++)
+                    {
+                        if (!tanks[i].IsObject) continue;
+                        if (tanks[i].Str("team", string.Empty) == "blue" && bc < TacSimArenaStudioModel.MaxArenaUnits - rc)
+                        {
+                            trimmed.Add(tanks[i].Clone());
+                            bc++;
+                        }
+                    }
+                    def["tanks"] = trimmed;
+                    synthesizedAnchors++;
+                }
+                else if (tanks.Count == 0)
+                {
+                    int rx = redZoneNode != null
+                        ? (redZoneNode.Int("x0", 0) + redZoneNode.Int("x1", depth)) / 2
+                        : depth / 2;
+                    int midY = rows / 2;
+                    int bx = Math.Max(0, cols - 1 - rx);
+                    JsonNode MakeTank(string id, string name, string team, int x, int y, int hdg)
+                    {
+                        var t = JsonNode.NewObject();
+                        t["id"] = JsonNode.FromString(id);
+                        t["name"] = JsonNode.FromString(name);
+                        t["team"] = JsonNode.FromString(team);
+                        t["x"] = JsonNode.FromLong(x);
+                        t["y"] = JsonNode.FromLong(y);
+                        t["heading_mdeg"] = JsonNode.FromLong(hdg);
+                        t["unit"] = JsonNode.FromString("tacsim.unit.line_tank");
+                        return t;
+                    }
+                    tanks.Add(MakeTank("red_1", "Red Tank 1", "red", rx, midY, 90000));
+                    tanks.Add(MakeTank("red_2", "Red Tank 2", "red", rx, Math.Max(0, midY - 2), 90000));
+                    tanks.Add(MakeTank("blue_1", "Blue Tank 1", "blue", bx, midY, 270000));
+                    tanks.Add(MakeTank("blue_2", "Blue Tank 2", "blue", bx, Math.Max(0, midY - 2), 270000));
+                    synthesizedAnchors++;
+                }
+                else
+                {
+                    int rc = 0;
+                    var blues = new List<JsonNode>();
+                    for (int i = 0; i < tanks.Count; i++)
+                    {
+                        if (!tanks[i].IsObject) continue;
+                        string tm = tanks[i].Str("team", string.Empty);
+                        if (tm == "red") rc++;
+                        else if (tm == "blue") blues.Add(tanks[i]);
+                    }
+                    if (rc == 0 && blues.Count > 0)
+                    {
+                        for (int i = 0; i < blues.Count; i++)
+                        {
+                            var b = blues[i];
+                            int bx = b.Int("x", 0);
+                            int by = b.Int("y", 0);
+                            int bHdg = b.Int("heading_mdeg", 270000);
+                            var r = JsonNode.NewObject();
+                            r["id"] = JsonNode.FromString($"red_{i + 1}");
+                            r["name"] = JsonNode.FromString($"Red Tank {i + 1}");
+                            r["team"] = JsonNode.FromString("red");
+                            r["x"] = JsonNode.FromLong(Math.Max(0, Math.Min(cols - 1, cols - 1 - bx)));
+                            r["y"] = JsonNode.FromLong(by);
+                            r["heading_mdeg"] = JsonNode.FromLong((360000 - (bHdg % 360000)) % 360000);
+                            r["unit"] = JsonNode.FromString(b.Str("unit", "tacsim.unit.line_tank"));
+                            tanks.Add(r);
+                        }
+                        synthesizedAnchors++;
+                    }
+                }
+            }
+
+            // Stage 2: Connect off-road key spots via spur nodes & edges
+            if (TryLocateArena(workingDoc, out _, out var def2))
+            {
+                int cellCm = Math.Max(1, def2.Int("cell_cm", 1000));
+                if (!def2["waypoints"].IsObject) def2["waypoints"] = JsonNode.NewObject();
+                var wp = def2["waypoints"];
+                if (!wp["nodes"].IsArray) wp["nodes"] = JsonNode.NewArray();
+                if (!wp["edges"].IsArray) wp["edges"] = JsonNode.NewArray();
+                var rawNodes = wp["nodes"].AsArray();
+                var rawEdges = wp["edges"].AsArray();
+
+                var liveNodes = new List<NodePt>();
+                var usedIds = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < rawNodes.Count; i++)
+                {
+                    if (!rawNodes[i].IsObject) continue;
+                    string id = rawNodes[i].Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(id) && usedIds.Add(id))
+                        liveNodes.Add(new NodePt { Id = id, X = rawNodes[i].Int("x", 0), Y = rawNodes[i].Int("y", 0) });
+                }
+
+                var rawSpots = def2["key_spots"].AsArray();
+                if (rawSpots != null)
+                {
+                    for (int i = 0; i < rawSpots.Count; i++)
+                    {
+                        var sp = rawSpots[i];
+                        if (!sp.IsObject) continue;
+                        string spName = sp.Str("name", "Spot");
+                        int sx = sp.Int("x", 0);
+                        int sy = sp.Int("y", 0);
+                        if (TryNearestNode(liveNodes, sx, sy, cellCm, out var nearN, out double gapM) && gapM > MaxKeySpotRoadGapM)
+                        {
+                            string baseId = SlugifySpurId(spName);
+                            string spurId = baseId;
+                            int suffix = 2;
+                            while (usedIds.Contains(spurId))
+                            {
+                                spurId = $"{baseId}_{suffix}";
+                                suffix++;
+                            }
+                            usedIds.Add(spurId);
+                            liveNodes.Add(new NodePt { Id = spurId, X = sx, Y = sy });
+                            var nodeObj = JsonNode.NewObject();
+                            nodeObj["id"] = JsonNode.FromString(spurId);
+                            nodeObj["x"] = JsonNode.FromLong(sx);
+                            nodeObj["y"] = JsonNode.FromLong(sy);
+                            rawNodes.Add(nodeObj);
+                            var edgeArr = JsonNode.NewArray();
+                            edgeArr.Add(JsonNode.FromString(nearN.Id));
+                            edgeArr.Add(JsonNode.FromString(spurId));
+                            rawEdges.Add(edgeArr);
+                            connectedOffRoadSpots++;
+                        }
+                    }
+                }
+            }
+
+            // Stage 3: Graph, spawn, heading, and hold-mode repairs
+            workingDoc = HealGraphAndSpawns(workingDoc, out int graphFixes);
+            healedGraphAndSpawns += graphFixes;
+
+            // Stage 4: Match fairness auto-balance + post-balance safety snap
+            workingDoc = AutoBalanceFairness(workingDoc, out int fairFixes);
+            if (fairFixes > 0)
+            {
+                balancedFairnessFixes += fairFixes;
+                workingDoc = HealGraphAndSpawns(workingDoc, out int postGraphFixes);
+                healedGraphAndSpawns += postGraphFixes;
+            }
+
+            var after = AnalyzeArenaReadiness(workingDoc);
+            int totalActions =
+                synthesizedAnchors + connectedOffRoadSpots + healedGraphAndSpawns + balancedFairnessFixes;
+            return new StudioArenaFullHealResult
+            {
+                Doc = workingDoc,
+                Changed = totalActions > 0,
+                SynthesizedAnchors = synthesizedAnchors,
+                ConnectedOffRoadSpots = connectedOffRoadSpots,
+                HealedGraphAndSpawns = healedGraphAndSpawns,
+                BalancedFairnessFixes = balancedFairnessFixes,
+                TotalActions = totalActions,
+                BeforeReadiness = before,
+                AfterReadiness = after,
+            };
+        }
     }
 }

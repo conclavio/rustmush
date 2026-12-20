@@ -6688,6 +6688,95 @@ namespace TacSim.Tests
                 Assert.AreEqual(msrMaExp.Bool("readyForReleaseAfter", false), msrMH.AfterReadiness.ReadyForRelease);
                 Assert.AreEqual(msrMaExp.Bool("secondRunChanged", true), TacSimMindEnvelopeModel.HealMindSuite(msrMH.Doc, "mind_manifest", msrTriad).Changed);
             }
+
+            // Unified Arena Geometry, Route & Match Fairness Readiness Scorecard & 1-Click Full Arena Healer (engine #93)
+            {
+                var arSec = fx["arenaReadinessAndFullHealer"];
+                var arDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.broken_basin"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""tacsim.arena.broken_basin"": {
+                            ""kind"": ""arena"",
+                            ""def"": {
+                                ""label"": ""Broken Basin"",
+                                ""cols"": 256,
+                                ""rows"": 256,
+                                ""cell_cm"": 1000,
+                                ""entry_zones"": [
+                                    { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                                    { ""team"": ""blue"", ""x0"": 248, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                                ],
+                                ""key_spots"": [
+                                    { ""name"": ""Center Pass"", ""x"": 128, ""y"": 128 },
+                                    { ""name"": ""North Overlook"", ""x"": 128, ""y"": 190 }
+                                ],
+                                ""waypoints"": {
+                                    ""nodes"": [
+                                        { ""id"": ""muster_red"", ""x"": 8, ""y"": 128 },
+                                        { ""id"": ""xroads"", ""x"": 128, ""y"": 128 },
+                                        { ""id"": ""muster_blue"", ""x"": 248, ""y"": 128 }
+                                    ],
+                                    ""edges"": [
+                                        [""muster_red"", ""xroads""],
+                                        [""xroads"", ""xroads""],
+                                        [""xroads"", ""ghost_node""]
+                                    ]
+                                },
+                                ""modes"": [{ ""mode"": ""hold"", ""spot"": ""Deleted Spot"", ""radius_cells"": 99, ""hold_ms"": 5000 }],
+                                ""tanks"": [
+                                    { ""id"": ""red_1"", ""name"": ""Red 1"", ""team"": ""red"", ""x"": 8, ""y"": 128, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""red_2"", ""name"": ""Red 2"", ""team"": ""red"", ""x"": 8, ""y"": 128, ""heading_mdeg"": -45000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""red_3"", ""name"": ""Red 3"", ""team"": ""red"", ""x"": 90, ""y"": 128, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""blue_1"", ""name"": ""Blue 1"", ""team"": ""blue"", ""x"": 248, ""y"": 128, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                var arB = arSec["beforeHeal"];
+                var arBefore = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(arDoc);
+                Assert.AreEqual(arB.Bool("isArenaPack", false), arBefore.IsArenaPack);
+                Assert.AreEqual(arB.Int("redSpawnCount", -1), arBefore.RedSpawnCount);
+                Assert.AreEqual(arB.Int("blueSpawnCount", -1), arBefore.BlueSpawnCount);
+                Assert.AreEqual(arB.Int("waypointNodeCount", -1), arBefore.WaypointNodeCount);
+                Assert.AreEqual(arB.Int("waypointEdgeCount", -1), arBefore.WaypointEdgeCount);
+                Assert.AreEqual(arB.Int("componentCount", -1), arBefore.ComponentCount);
+                Assert.AreEqual(arB.Int("keySpotCount", -1), arBefore.KeySpotCount);
+                Assert.AreEqual(arB.Int("holdModeCount", -1), arBefore.HoldModeCount);
+                Assert.AreEqual(arB.Int("totalErrors", -1), arBefore.TotalErrors);
+                Assert.AreEqual(arB.Int("totalWarnings", -1), arBefore.TotalWarnings);
+                Assert.AreEqual(arB.Int("autoFixableCount", -1), arBefore.AutoFixableCount);
+                Assert.AreEqual(arB.Int("manualActionCount", -1), arBefore.ManualActionCount);
+                Assert.AreEqual(arB.Int("readinessScore", -1), arBefore.ReadinessScore);
+                Assert.AreEqual(arB.Str("grade", ""), arBefore.Grade);
+                Assert.AreEqual(arB.Bool("readyForRelease", true), arBefore.ReadyForRelease);
+
+                var arA = arSec["afterHeal"];
+                var arHeal = TacSimArenaRouteAuditModel.HealArenaFull(arDoc);
+                Assert.AreEqual(arA.Bool("changed", false), arHeal.Changed);
+                Assert.AreEqual(arA.Int("synthesizedAnchors", -1), arHeal.SynthesizedAnchors);
+                Assert.AreEqual(arA.Int("connectedOffRoadSpots", -1), arHeal.ConnectedOffRoadSpots);
+                Assert.AreEqual(arA.Int("healedGraphAndSpawns", -1), arHeal.HealedGraphAndSpawns);
+                Assert.AreEqual(arA.Int("balancedFairnessFixes", -1), arHeal.BalancedFairnessFixes);
+                Assert.AreEqual(arA.Int("totalActions", -1), arHeal.TotalActions);
+
+                var arAfter = arHeal.AfterReadiness;
+                Assert.AreEqual(arA.Int("redSpawnCountAfter", -1), arAfter.RedSpawnCount);
+                Assert.AreEqual(arA.Int("blueSpawnCountAfter", -1), arAfter.BlueSpawnCount);
+                Assert.AreEqual(arA.Int("waypointNodeCountAfter", -1), arAfter.WaypointNodeCount);
+                Assert.AreEqual(arA.Int("waypointEdgeCountAfter", -1), arAfter.WaypointEdgeCount);
+                Assert.AreEqual(arA.Int("componentCountAfter", -1), arAfter.ComponentCount);
+                Assert.AreEqual(arA.Int("routeHealthScoreAfter", -1), arAfter.RouteHealthScore);
+                Assert.AreEqual(arA.Int("matchFairnessScoreAfter", -1), arAfter.MatchFairnessScore);
+                Assert.AreEqual(arA.Int("totalErrorsAfter", -1), arAfter.TotalErrors);
+                Assert.AreEqual(arA.Int("totalWarningsAfter", -1), arAfter.TotalWarnings);
+                Assert.AreEqual(arA.Int("autoFixableCountAfter", -1), arAfter.AutoFixableCount);
+                Assert.AreEqual(arA.Int("readinessScoreAfter", -1), arAfter.ReadinessScore);
+                Assert.AreEqual(arA.Str("gradeAfter", ""), arAfter.Grade);
+                Assert.AreEqual(arA.Bool("readyForReleaseAfter", false), arAfter.ReadyForRelease);
+                Assert.AreEqual(arA.Bool("secondRunChanged", true), TacSimArenaRouteAuditModel.HealArenaFull(arHeal.Doc).Changed);
+            }
         }
     }
 }
