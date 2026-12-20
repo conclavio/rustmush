@@ -165,5 +165,61 @@ namespace TacSim.Tests
             var after = TacSimGroundWeaponAuditModel.Analyze(repaired["entries"]["tacsim.weapon.corrupt_gun"]["def"]);
             Assert.AreEqual(0, after.ErrorCount);
         }
+
+        [Test]
+        public void ComponentStudioView_GroundWeaponArsenalReadinessAndHealer_WorksEndToEnd()
+        {
+            var rootGo = new UnityEngine.GameObject("GroundWeaponArsenalViewTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                string statusMsg = null;
+                var view = new TacSimComponentStudioView(rootGo.transform, null, (doc, msg) =>
+                {
+                    committed = doc;
+                    statusMsg = msg;
+                });
+
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.arsenal_unity"", ""version"": 1, ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.weapon.hot_laser"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Overcharged Laser"", ""delivery"": ""beam"",
+                                ""bands"": [{ ""max_range_cm"": 120000, ""dispersion_mrad"": 2 }],
+                                ""cycle_ms"": 2500, ""ammunition"": ""tacsim.ammunition.ghost"",
+                                ""burst_rounds"": 2, ""muzzle_speed_cms"": 50000, ""heat_per_shot"": 45
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(doc, "tacsim.weapon.hot_laser", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastGroundWeaponPackReadiness);
+                Assert.IsTrue(view.LastGroundWeaponPackReadiness.IsWeaponPack);
+                Assert.AreEqual(52, view.LastGroundWeaponPackReadiness.ReadinessScore);
+                Assert.AreEqual("D", view.LastGroundWeaponPackReadiness.Grade);
+
+                var res = view.TriggerHealGroundWeaponArsenal();
+                Assert.IsNotNull(res);
+                Assert.IsTrue(res.Changed);
+                Assert.AreEqual(1, res.OverheatClamped);
+                Assert.AreEqual(1, res.AmmoRefsRepaired);
+                Assert.AreEqual(1, res.AmmoRequiresAdded.Count);
+                Assert.IsNotNull(committed);
+                StringAssert.Contains("Grade A", statusMsg);
+
+                view.Refresh(committed, "tacsim.weapon.hot_laser", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastGroundWeaponPackReadiness.ReadinessScore);
+                Assert.AreEqual("A", view.LastGroundWeaponPackReadiness.Grade);
+                Assert.IsTrue(view.LastGroundWeaponPackReadiness.ReadyForRelease);
+                Assert.IsFalse(view.TriggerHealGroundWeaponArsenal().Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

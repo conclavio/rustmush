@@ -320,5 +320,363 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioGroundWeaponFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        // =========================================================================
+        // Ground Weapon Pack Arsenal Readiness Scorecard & 1-Click Full Compliance
+        // Healer (Engine #82 / Milestone PR 200)
+        // =========================================================================
+
+        public sealed class StudioGroundWeaponPackEntrySummary
+        {
+            public string EntryId = string.Empty;
+            public string Label = string.Empty;
+            public string Delivery = "direct";
+            public string Ammunition = string.Empty;
+            public bool AmmoKnown = true;
+            public int MaxRangeM;
+            public int HeatPerPull;
+            public bool ThermalSustainable;
+            public int ErrorCount;
+            public int WarningCount;
+            public int HealthScore = 100;
+        }
+
+        public sealed class StudioGroundWeaponPackReadinessReport
+        {
+            public bool IsWeaponPack;
+            public int WeaponCount;
+            public int DirectCount;
+            public int BeamCount;
+            public int SustainableCount;
+            public int MaxArsenalRangeM;
+            public int WeaponErrorCount;
+            public int WeaponWarningCount;
+            public readonly List<string> UnknownAmmoWeaponIds = new List<string>();
+            public readonly List<string> MissingAmmoPackRequires = new List<string>();
+            public readonly List<string> OverheatingWeaponIds = new List<string>();
+            public readonly List<StudioGroundWeaponPackEntrySummary> Entries = new List<StudioGroundWeaponPackEntrySummary>();
+            public int AutoFixableCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = "No weapon entries in document";
+        }
+
+        public sealed class StudioGroundWeaponPackHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int TotalFixes;
+            public int BoundsFixed;
+            public int OverheatClamped;
+            public int AmmoRefsRepaired;
+            public readonly List<string> AmmoRequiresAdded = new List<string>();
+            public int BeforeScore;
+            public int AfterScore;
+            public string Summary = string.Empty;
+        }
+
+        private static readonly Dictionary<string, string> CanonicalAmmoPackById = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["tacsim.ammunition.he_105"] = "tacsim.pack.he_105",
+            ["tacsim.ammunition.ap_30"] = "tacsim.pack.ap_30",
+            ["tacsim.ammunition.ball_762"] = "tacsim.pack.ball_762",
+            ["tacsim.ammunition.laser_charge"] = "tacsim.pack.laser_charge",
+            ["tacsim.ammunition.missile_round"] = "tacsim.pack.missile_round",
+        };
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 65) return "C";
+            if (score >= 50) return "D";
+            return "F";
+        }
+
+        private static string InferCanonicalAmmoId(string entryId, string delivery)
+        {
+            if (string.Equals(delivery, "beam", StringComparison.Ordinal))
+                return "tacsim.ammunition.laser_charge";
+            string low = (entryId ?? string.Empty).ToLowerInvariant();
+            if (low.Contains("missile") || low.Contains("rocket")) return "tacsim.ammunition.missile_round";
+            if (low.Contains("autocannon") || low.Contains("30")) return "tacsim.ammunition.ap_30";
+            if (low.Contains("mg") || low.Contains("coax") || low.Contains("762")) return "tacsim.ammunition.ball_762";
+            return "tacsim.ammunition.he_105";
+        }
+
+        public static StudioGroundWeaponPackReadinessReport AnalyzePackReadiness(
+            JsonNode doc,
+            IReadOnlyList<string> knownAmmoIds = null)
+        {
+            var rep = new StudioGroundWeaponPackReadinessReport();
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return rep;
+
+            var entriesObj = doc["entries"].AsObject();
+            var inlineAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+            var weaponIds = new List<string>();
+            foreach (var kv in entriesObj)
+            {
+                if (!kv.Value.IsObject) continue;
+                string k = kv.Value.Str("kind", string.Empty);
+                if (k == "ammunition") inlineAmmoIds.Add(kv.Key);
+                else if (k == "weapon") weaponIds.Add(kv.Key);
+            }
+            weaponIds.Sort(StringComparer.Ordinal);
+
+            var validAmmo = new HashSet<string>(CanonicalAmmoPackById.Keys, StringComparer.Ordinal);
+            foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
+            if (knownAmmoIds != null)
+            {
+                for (int i = 0; i < knownAmmoIds.Count; i++)
+                {
+                    string clean = (knownAmmoIds[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(clean)) validAmmo.Add(clean);
+                }
+            }
+
+            bool hasManifest = doc["manifest"].IsObject;
+            var declaredReqIds = new HashSet<string>(StringComparer.Ordinal);
+            if (hasManifest && doc["manifest"]["requires"].IsArray)
+            {
+                var reqArr = doc["manifest"]["requires"].AsArray();
+                for (int i = 0; i < reqArr.Count; i++)
+                {
+                    if (!reqArr[i].IsObject) continue;
+                    string rid = reqArr[i].Str("id", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(rid)) declaredReqIds.Add(rid);
+                }
+            }
+
+            var missingReqSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < weaponIds.Count; i++)
+            {
+                string eid = weaponIds[i];
+                var def = entriesObj[eid]["def"];
+                var audit = Analyze(def);
+                string label = def.IsObject ? def.Str("label", eid) : eid;
+                string ammo = def.IsObject ? def.Str("ammunition", string.Empty).Trim() : string.Empty;
+                bool ammoKnown = string.IsNullOrEmpty(ammo) || validAmmo.Contains(ammo);
+
+                if (audit.Delivery == "beam") rep.BeamCount++;
+                else rep.DirectCount++;
+                if (audit.ThermalSustainable) rep.SustainableCount++;
+                if (audit.MaxRangeM > rep.MaxArsenalRangeM) rep.MaxArsenalRangeM = audit.MaxRangeM;
+                rep.WeaponErrorCount += audit.ErrorCount;
+                rep.WeaponWarningCount += audit.WarningCount;
+
+                if (!string.IsNullOrEmpty(ammo) && !ammoKnown)
+                {
+                    rep.UnknownAmmoWeaponIds.Add(eid);
+                }
+                else if (hasManifest && !string.IsNullOrEmpty(ammo) && !inlineAmmoIds.Contains(ammo))
+                {
+                    if (CanonicalAmmoPackById.TryGetValue(ammo, out string reqPack) && !declaredReqIds.Contains(reqPack))
+                        missingReqSet.Add(reqPack);
+                }
+                if (audit.Findings.Exists(f => f.Code == "SINGLE_PULL_OVERHEAT"))
+                    rep.OverheatingWeaponIds.Add(eid);
+
+                rep.Entries.Add(new StudioGroundWeaponPackEntrySummary
+                {
+                    EntryId = eid,
+                    Label = label,
+                    Delivery = audit.Delivery,
+                    Ammunition = ammo,
+                    AmmoKnown = ammoKnown,
+                    MaxRangeM = audit.MaxRangeM,
+                    HeatPerPull = audit.HeatPerPull,
+                    ThermalSustainable = audit.ThermalSustainable,
+                    ErrorCount = audit.ErrorCount,
+                    WarningCount = audit.WarningCount,
+                    HealthScore = audit.HealthScore,
+                });
+            }
+
+            foreach (string mp in missingReqSet) rep.MissingAmmoPackRequires.Add(mp);
+            rep.MissingAmmoPackRequires.Sort(StringComparer.Ordinal);
+
+            rep.WeaponCount = weaponIds.Count;
+            rep.IsWeaponPack = weaponIds.Count > 0;
+            rep.AutoFixableCount = rep.WeaponErrorCount
+                + rep.OverheatingWeaponIds.Count
+                + rep.UnknownAmmoWeaponIds.Count
+                + rep.MissingAmmoPackRequires.Count;
+
+            int rawScore = 100
+                - rep.WeaponErrorCount * 15
+                - rep.WeaponWarningCount * 6
+                - rep.UnknownAmmoWeaponIds.Count * 12
+                - rep.MissingAmmoPackRequires.Count * 8;
+            rep.ReadinessScore = Math.Max(0, Math.Min(100, rawScore));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = rep.IsWeaponPack
+                && rep.WeaponErrorCount == 0
+                && rep.UnknownAmmoWeaponIds.Count == 0
+                && rep.MissingAmmoPackRequires.Count == 0
+                && rep.OverheatingWeaponIds.Count == 0
+                && rep.ReadinessScore >= 80;
+
+            if (!rep.IsWeaponPack)
+                rep.NextPriorityAction = "No weapon entries in document";
+            else if (rep.AutoFixableCount > 0)
+                rep.NextPriorityAction = $"Heal {rep.AutoFixableCount} ground weapon arsenal issue(s) in 1 click";
+            else
+                rep.NextPriorityAction = "Ground weapon arsenal compliance checks passed";
+
+            return rep;
+        }
+
+        public static StudioGroundWeaponPackHealResult HealPack(
+            JsonNode doc,
+            IReadOnlyList<string> knownAmmoIds = null)
+        {
+            var before = AnalyzePackReadiness(doc, knownAmmoIds);
+            int beforeScore = before.ReadinessScore;
+            if (!before.IsWeaponPack || doc == null || !doc.IsObject)
+            {
+                return new StudioGroundWeaponPackHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    BeforeScore = beforeScore,
+                    AfterScore = beforeScore,
+                    Summary = "No ground weapon entries to heal."
+                };
+            }
+
+            var working = doc.Clone();
+            var entriesObj = working["entries"].AsObject();
+            var inlineAmmoIds = new HashSet<string>(StringComparer.Ordinal);
+            var weaponIds = new List<string>();
+            foreach (var kv in entriesObj)
+            {
+                if (!kv.Value.IsObject) continue;
+                string k = kv.Value.Str("kind", string.Empty);
+                if (k == "ammunition") inlineAmmoIds.Add(kv.Key);
+                else if (k == "weapon") weaponIds.Add(kv.Key);
+            }
+            weaponIds.Sort(StringComparer.Ordinal);
+
+            var validAmmo = new HashSet<string>(CanonicalAmmoPackById.Keys, StringComparer.Ordinal);
+            foreach (string ia in inlineAmmoIds) validAmmo.Add(ia);
+            if (knownAmmoIds != null)
+            {
+                for (int i = 0; i < knownAmmoIds.Count; i++)
+                {
+                    string clean = (knownAmmoIds[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(clean)) validAmmo.Add(clean);
+                }
+            }
+
+            int boundsFixed = 0;
+            int overheatClamped = 0;
+            int ammoRefsRepaired = 0;
+            var res = new StudioGroundWeaponPackHealResult { BeforeScore = beforeScore };
+
+            // Stage 1: Normalize Doc 49 loader bounds on every weapon entry
+            for (int i = 0; i < weaponIds.Count; i++)
+            {
+                var norm = NormalizeBounds(working, weaponIds[i], out int fc);
+                if (fc > 0)
+                {
+                    working = norm;
+                    boundsFixed += fc;
+                }
+            }
+
+            var nextEntries = working["entries"].AsObject();
+
+            // Stage 2 & 3: Clamp single-pull overheat & repair unknown ammunition refs
+            for (int i = 0; i < weaponIds.Count; i++)
+            {
+                string eid = weaponIds[i];
+                var def = nextEntries[eid]["def"];
+                if (!def.IsObject) continue;
+                string delivery = def.Str("delivery", string.Empty).Trim() == "beam" ? "beam" : "direct";
+                int burst = Math.Max(1, def.Int("burst_rounds", 1));
+                int heat = Math.Max(0, def.Int("heat_per_shot", 0));
+                if (heat * burst > StandardHeatCeiling)
+                {
+                    def["heat_per_shot"] = JsonNode.FromLong(StandardHeatCeiling / burst);
+                    overheatClamped++;
+                }
+                string ammo = def.Str("ammunition", string.Empty).Trim();
+                if (string.IsNullOrEmpty(ammo) || !validAmmo.Contains(ammo))
+                {
+                    def["ammunition"] = JsonNode.FromString(InferCanonicalAmmoId(eid, delivery));
+                    ammoRefsRepaired++;
+                }
+            }
+
+            // Stage 4: Sync missing canonical external ammunition packs into manifest.requires
+            if (working["manifest"].IsObject)
+            {
+                var manifest = working["manifest"];
+                var reqArr = manifest["requires"].IsArray ? manifest["requires"].AsArray() : null;
+                var existingReqIds = new HashSet<string>(StringComparer.Ordinal);
+                if (reqArr != null)
+                {
+                    for (int i = 0; i < reqArr.Count; i++)
+                    {
+                        if (!reqArr[i].IsObject) continue;
+                        string rid = reqArr[i].Str("id", string.Empty).Trim();
+                        if (!string.IsNullOrEmpty(rid)) existingReqIds.Add(rid);
+                    }
+                }
+                var neededSet = new HashSet<string>(StringComparer.Ordinal);
+                for (int i = 0; i < weaponIds.Count; i++)
+                {
+                    var def = nextEntries[weaponIds[i]]["def"];
+                    if (!def.IsObject) continue;
+                    string ammo = def.Str("ammunition", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(ammo) || inlineAmmoIds.Contains(ammo)) continue;
+                    if (CanonicalAmmoPackById.TryGetValue(ammo, out string reqPack) && !existingReqIds.Contains(reqPack))
+                        neededSet.Add(reqPack);
+                }
+                var neededSorted = new List<string>(neededSet);
+                neededSorted.Sort(StringComparer.Ordinal);
+                if (neededSorted.Count > 0)
+                {
+                    if (!manifest["requires"].IsArray) manifest["requires"] = JsonNode.NewArray();
+                    var targetArr = manifest["requires"].AsArray();
+                    for (int i = 0; i < neededSorted.Count; i++)
+                    {
+                        var pin = JsonNode.NewObject();
+                        pin["id"] = JsonNode.FromString(neededSorted[i]);
+                        pin["version"] = JsonNode.FromLong(1L);
+                        targetArr.Add(pin);
+                        res.AmmoRequiresAdded.Add(neededSorted[i]);
+                    }
+                }
+            }
+
+            int totalFixes = boundsFixed + overheatClamped + ammoRefsRepaired + res.AmmoRequiresAdded.Count;
+            if (totalFixes == 0)
+            {
+                res.Doc = doc;
+                res.Changed = false;
+                res.AfterScore = beforeScore;
+                res.Summary = "Ground weapon arsenal is already compliant (0 fixes needed).";
+                return res;
+            }
+
+            var after = AnalyzePackReadiness(working, knownAmmoIds);
+            var summaryParts = new List<string>();
+            if (boundsFixed > 0) summaryParts.Add($"normalized {boundsFixed} weapon bound(s)");
+            if (overheatClamped > 0) summaryParts.Add($"clamped {overheatClamped} single-pull overheat(s)");
+            if (ammoRefsRepaired > 0) summaryParts.Add($"repaired {ammoRefsRepaired} ammo ref(s)");
+            if (res.AmmoRequiresAdded.Count > 0) summaryParts.Add($"pinned {res.AmmoRequiresAdded.Count} ammo pack require(s)");
+
+            res.Doc = working;
+            res.Changed = true;
+            res.TotalFixes = totalFixes;
+            res.BoundsFixed = boundsFixed;
+            res.OverheatClamped = overheatClamped;
+            res.AmmoRefsRepaired = ammoRefsRepaired;
+            res.AfterScore = after.ReadinessScore;
+            res.Summary = $"Healed ground weapon arsenal ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}% (Grade {after.Grade}).";
+            return res;
+        }
     }
 }

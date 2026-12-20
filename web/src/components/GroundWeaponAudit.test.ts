@@ -85,4 +85,41 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(screen.getByTestId("weapon-thermal-envelope").textContent).toContain("100%");
     expect(screen.queryByTestId("weapon-tune-heat-btn")).toBeNull();
   });
+
+  it("renders weapon arsenal readiness bar and heals pull-overheat and missing ammo pack requires in one click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.arsenal_ui", version: 1, requires: [] },
+      entries: {
+        "tacsim.weapon.laser_over": {
+          kind: "weapon",
+          def: {
+            label: "Overcharged Laser",
+            delivery: "beam",
+            bands: [{ max_range_cm: 120000, dispersion_mrad: 2 }],
+            cycle_ms: 5000,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 2,
+            muzzle_speed_cms: 0,
+            heat_per_shot: 45,
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    render(CatalogStudio, { props: { documentJson: doc, onChange } });
+
+    const bar = screen.getByTestId("weapon-arsenal-readiness-bar");
+    expect(bar.textContent).toContain("Arsenal Readiness Grade");
+    expect(bar.textContent).toContain("Missing requires: tacsim.pack.laser_charge");
+    expect(bar.textContent).toContain("1 pull-overheat");
+
+    await fireEvent.click(screen.getByTestId("weapon-heal-arsenal-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const healed = onChange.mock.calls[0]?.[0] as {
+      manifest: { requires: Array<{ id: string; version: number }> };
+      entries: { "tacsim.weapon.laser_over": { def: { heat_per_shot: number } } };
+    };
+    expect(healed.entries["tacsim.weapon.laser_over"].def.heat_per_shot).toBe(30);
+    expect(healed.manifest.requires).toEqual([{ id: "tacsim.pack.laser_charge", version: 1 }]);
+  });
 });

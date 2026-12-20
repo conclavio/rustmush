@@ -3018,5 +3018,53 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "groundWeaponArsenalReadinessAndHealer": {
+    "beforeHeal": {
+      "isWeaponPack": true,
+      "weaponCount": 3,
+      "directCount": 2,
+      "beamCount": 1,
+      "sustainableCount": 1,
+      "maxArsenalRangeM": 2500,
+      "weaponErrorCount": 5,
+      "weaponWarningCount": 2,
+      "unknownAmmoWeaponIds": [
+        "tacsim.weapon.hot_laser"
+      ],
+      "missingAmmoPackRequires": [
+        "tacsim.pack.ap_30"
+      ],
+      "overheatingWeaponIds": [
+        "tacsim.weapon.field_autocannon",
+        "tacsim.weapon.hot_laser"
+      ],
+      "autoFixableCount": 9,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "totalFixes": 9,
+      "boundsFixed": 4,
+      "overheatClamped": 2,
+      "ammoRefsRepaired": 1,
+      "ammoRequiresAdded": [
+        "tacsim.pack.ap_30",
+        "tacsim.pack.laser_charge"
+      ],
+      "hotLaserAmmoAfter": "tacsim.ammunition.laser_charge",
+      "hotLaserHeatAfter": 30,
+      "hotLaserCycleAfter": 5000,
+      "autocannonHeatAfter": 15,
+      "weaponErrorCountAfter": 0,
+      "weaponWarningCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

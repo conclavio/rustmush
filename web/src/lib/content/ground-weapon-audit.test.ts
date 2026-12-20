@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "$lib/proto";
-import { auditGroundWeaponDef, normalizeGroundWeaponBounds } from "./ground-weapon-audit";
+import {
+  analyzeGroundWeaponPackReadiness,
+  auditGroundWeaponDef,
+  healGroundWeaponPack,
+  normalizeGroundWeaponBounds,
+} from "./ground-weapon-audit";
 
 describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
   it("passes shipped cannon, laser, and missile weapons with zero findings", () => {
@@ -183,5 +188,57 @@ describe("auditGroundWeaponDef & normalizeGroundWeaponBounds", () => {
     const after = auditGroundWeaponDef(fixedDef);
     expect(after.errorCount).toBe(0);
     expect(after.maxRangeM).toBe(1000);
+  });
+
+  it("audits pack-wide ground weapon arsenal readiness and heals bounds, pull-overheat, dangling ammo, and manifest requires idempotently", () => {
+    const pack: JsonValue = {
+      manifest: { id: "tacsim.pack.arsenal", version: 1, requires: [] },
+      entries: {
+        "tacsim.weapon.hot_laser": {
+          kind: "weapon",
+          def: {
+            label: "Hot Laser",
+            delivery: "beam",
+            bands: [{ max_range_cm: 120000, dispersion_mrad: 2 }],
+            cycle_ms: 2500,
+            ammunition: "tacsim.ammunition.missing",
+            burst_rounds: 2,
+            muzzle_speed_cms: 10000,
+            heat_per_shot: 40,
+          },
+        },
+        "tacsim.weapon.cannon_105": {
+          kind: "weapon",
+          def: {
+            label: "105 mm Cannon",
+            delivery: "direct",
+            bands: [{ max_range_cm: 300000, dispersion_mrad: 4 }],
+            cycle_ms: 15000,
+            ammunition: "tacsim.ammunition.he_105",
+            burst_rounds: 1,
+            muzzle_speed_cms: 100000,
+            heat_per_shot: 0,
+          },
+        },
+      },
+    };
+    const before = analyzeGroundWeaponPackReadiness(pack);
+    expect(before.weaponCount).toBe(2);
+    expect(before.unknownAmmoWeaponIds).toEqual(["tacsim.weapon.hot_laser"]);
+    expect(before.missingAmmoPackRequires).toEqual(["tacsim.pack.he_105"]);
+    expect(before.overheatingWeaponIds).toEqual(["tacsim.weapon.hot_laser"]);
+    expect(before.readyForRelease).toBe(false);
+
+    const healed = healGroundWeaponPack(pack);
+    expect(healed.changed).toBe(true);
+    expect(healed.overheatClamped).toBe(1);
+    expect(healed.ammoRefsRepaired).toBe(1);
+    expect(healed.ammoRequiresAdded).toEqual(["tacsim.pack.he_105", "tacsim.pack.laser_charge"]);
+
+    const after = analyzeGroundWeaponPackReadiness(healed.doc);
+    expect(after.readinessScore).toBe(100);
+    expect(after.grade).toBe("A");
+    expect(after.readyForRelease).toBe(true);
+    expect(healGroundWeaponPack(healed.doc).changed).toBe(false);
   });
 });
