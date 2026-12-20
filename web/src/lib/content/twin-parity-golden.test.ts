@@ -193,11 +193,15 @@ import {
   healRelayNetworkCoverage,
 } from "./relay-coverage-audit";
 import {
+  analyzeMiningToolReadiness,
+  analyzeResourceTableReadiness,
   analyzeToolSortie,
   applyMiningToolPreset,
   applyOptimalMiningPreset,
   auditResourceTable,
   benchmarkMiningToolMatrix,
+  healMiningTool,
+  healResourceTable,
   simulateMiningShift,
   stampResourcePreset,
   type MiningRichness,
@@ -6972,6 +6976,117 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healShipFlightLogistics(sflHeal.doc, "inner_corridor").changed).toBe(
         sflSec.afterHeal.secondRunChanged,
       );
+    }
+
+    // Resource Table & Mining Tool Readiness Scorecards & 4-Stage Healers (engine #87)
+    {
+      const rtmSec = FIXTURE.resourceTableAndMiningToolReadinessHealer;
+      const rtmGoods: GoodCatalogEntry[] = [
+        { id: "metals", label: "Metal Concentrate", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 200 },
+        { id: "water_ice", label: "Water Ice", family: "volatiles", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 120 },
+      ];
+      const rtmResDoc: JsonValue = {
+        version: 1,
+        resources: [
+          { id: "tacsim.metals", family: "metals", code: "met", label: "Metals", scale: -1 },
+          { id: "tacsim.metals", family: "metals", code: "MET", label: "", scale: 0 },
+        ],
+      };
+
+      const rtmResBefore = analyzeResourceTableReadiness(rtmResDoc, rtmGoods);
+      expect(rtmResBefore.resourceCount).toBe(rtmSec.resourceBefore.resourceCount);
+      expect(rtmResBefore.missingMetadataCount).toBe(rtmSec.resourceBefore.missingMetadataCount);
+      expect(rtmResBefore.invalidScaleCount).toBe(rtmSec.resourceBefore.invalidScaleCount);
+      expect(rtmResBefore.missingGoodsFamilies).toEqual(rtmSec.resourceBefore.missingGoodsFamilies);
+      expect(rtmResBefore.goodsFamilyCoveragePct).toBe(rtmSec.resourceBefore.goodsFamilyCoveragePct);
+      expect(rtmResBefore.totalErrors).toBe(rtmSec.resourceBefore.totalErrors);
+      expect(rtmResBefore.totalWarnings).toBe(rtmSec.resourceBefore.totalWarnings);
+      expect(rtmResBefore.autoFixableCount).toBe(rtmSec.resourceBefore.autoFixableCount);
+      expect(rtmResBefore.readinessScore).toBe(rtmSec.resourceBefore.readinessScore);
+      expect(rtmResBefore.grade).toBe(rtmSec.resourceBefore.grade);
+      expect(rtmResBefore.readyForRelease).toBe(rtmSec.resourceBefore.readyForRelease);
+
+      const rtmResHeal = healResourceTable(rtmResDoc, rtmGoods);
+      expect(rtmResHeal.changed).toBe(rtmSec.resourceAfter.changed);
+      expect(rtmResHeal.repairedMetadataRows).toBe(rtmSec.resourceAfter.repairedMetadataRows);
+      expect(rtmResHeal.normalizedScaleRows).toBe(rtmSec.resourceAfter.normalizedScaleRows);
+      expect(rtmResHeal.normalizedCodeRows).toBe(rtmSec.resourceAfter.normalizedCodeRows);
+      expect(rtmResHeal.synthesizedFamilyRows).toBe(rtmSec.resourceAfter.synthesizedFamilyRows);
+      expect(rtmResHeal.synthesizedFamilies).toEqual(rtmSec.resourceAfter.synthesizedFamilies);
+      expect(rtmResHeal.totalActions).toBe(rtmSec.resourceAfter.totalActions);
+
+      const rtmResAfter = analyzeResourceTableReadiness(rtmResHeal.doc, rtmGoods);
+      expect(rtmResAfter.resourceCount).toBe(rtmSec.resourceAfter.resourceCountAfter);
+      expect(rtmResAfter.goodsFamilyCoveragePct).toBe(rtmSec.resourceAfter.goodsFamilyCoveragePctAfter);
+      expect(rtmResAfter.totalErrors).toBe(rtmSec.resourceAfter.totalErrorsAfter);
+      expect(rtmResAfter.totalWarnings).toBe(rtmSec.resourceAfter.totalWarningsAfter);
+      expect(rtmResAfter.readinessScore).toBe(rtmSec.resourceAfter.readinessScoreAfter);
+      expect(rtmResAfter.grade).toBe(rtmSec.resourceAfter.gradeAfter);
+      expect(rtmResAfter.readyForRelease).toBe(rtmSec.resourceAfter.readyForReleaseAfter);
+      expect(rtmResAfter.autoFixableCount).toBe(rtmSec.resourceAfter.autoFixableCountAfter);
+      expect(healResourceTable(rtmResHeal.doc, rtmGoods).changed).toBe(
+        rtmSec.resourceAfter.secondRunChanged,
+      );
+
+      const rtmToolDoc: JsonValue = {
+        version: 1,
+        id: "",
+        label: "Tiny Battery",
+        role: {
+          battery: {
+            capacity_cu: 2000,
+            bay_recharge_cu_per_ic_hour: 100,
+            drive_cu_per_nominal_cell: 0,
+            reserve_permille: 400,
+          },
+        },
+      };
+      const rtmToolBefore = analyzeMiningToolReadiness(rtmToolDoc, 8);
+      expect(rtmToolBefore.sortie.roleKind).toBe(rtmSec.toolBefore.roleKind);
+      expect(rtmToolBefore.missingMetadata).toBe(rtmSec.toolBefore.missingMetadata);
+      expect(rtmToolBefore.unknownRole).toBe(rtmSec.toolBefore.unknownRole);
+      expect(rtmToolBefore.roleParamIssues).toEqual(rtmSec.toolBefore.roleParamIssues);
+      expect(rtmToolBefore.unroutableShift).toBe(rtmSec.toolBefore.unroutableShift);
+      expect(rtmToolBefore.totalErrors).toBe(rtmSec.toolBefore.totalErrors);
+      expect(rtmToolBefore.totalWarnings).toBe(rtmSec.toolBefore.totalWarnings);
+      expect(rtmToolBefore.autoFixableCount).toBe(rtmSec.toolBefore.autoFixableCount);
+      expect(rtmToolBefore.readinessScore).toBe(rtmSec.toolBefore.readinessScore);
+      expect(rtmToolBefore.grade).toBe(rtmSec.toolBefore.grade);
+      expect(rtmToolBefore.readyForRelease).toBe(rtmSec.toolBefore.readyForRelease);
+
+      const rtmToolHeal = healMiningTool(rtmToolDoc, 8);
+      expect(rtmToolHeal.changed).toBe(rtmSec.toolAfter.changed);
+      expect(rtmToolHeal.repairedMetadata).toBe(rtmSec.toolAfter.repairedMetadata);
+      expect(rtmToolHeal.synthesizedRole).toBe(rtmSec.toolAfter.synthesizedRole);
+      expect(rtmToolHeal.repairedRoleParams).toBe(rtmSec.toolAfter.repairedRoleParams);
+      expect(rtmToolHeal.normalizedSortieFields).toBe(rtmSec.toolAfter.normalizedSortieFields);
+      expect(rtmToolHeal.totalActions).toBe(rtmSec.toolAfter.totalActions);
+
+      const healedBat = rtmToolHeal.doc as {
+        id: string;
+        role: {
+          battery: {
+            capacity_cu: number;
+            bay_recharge_cu_per_ic_hour: number;
+            drive_cu_per_nominal_cell: number;
+            reserve_permille: number;
+          };
+        };
+      };
+      expect(healedBat.id).toBe(rtmSec.toolAfter.toolIdAfter);
+      expect(healedBat.role.battery.capacity_cu).toBe(rtmSec.toolAfter.capacityAfter);
+      expect(healedBat.role.battery.bay_recharge_cu_per_ic_hour).toBe(rtmSec.toolAfter.rechargeAfter);
+      expect(healedBat.role.battery.drive_cu_per_nominal_cell).toBe(rtmSec.toolAfter.driveDrawAfter);
+      expect(healedBat.role.battery.reserve_permille).toBe(rtmSec.toolAfter.reserveAfter);
+
+      const rtmToolAfter = analyzeMiningToolReadiness(rtmToolHeal.doc, 8);
+      expect(rtmToolAfter.totalErrors).toBe(rtmSec.toolAfter.totalErrorsAfter);
+      expect(rtmToolAfter.totalWarnings).toBe(rtmSec.toolAfter.totalWarningsAfter);
+      expect(rtmToolAfter.readinessScore).toBe(rtmSec.toolAfter.readinessScoreAfter);
+      expect(rtmToolAfter.grade).toBe(rtmSec.toolAfter.gradeAfter);
+      expect(rtmToolAfter.readyForRelease).toBe(rtmSec.toolAfter.readyForReleaseAfter);
+      expect(rtmToolAfter.autoFixableCount).toBe(rtmSec.toolAfter.autoFixableCountAfter);
+      expect(healMiningTool(rtmToolHeal.doc, 8).changed).toBe(rtmSec.toolAfter.secondRunChanged);
     }
   });
 });

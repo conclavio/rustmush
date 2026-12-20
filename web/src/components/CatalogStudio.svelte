@@ -96,11 +96,12 @@
   import {
     MINING_TOOL_PRESETS,
     RESOURCE_ROW_PRESETS,
-    analyzeToolSortie,
+    analyzeMiningToolReadiness,
+    analyzeResourceTableReadiness,
     applyMiningToolPreset,
     applyOptimalMiningPreset,
-    auditResourceTable,
-    benchmarkMiningToolMatrix,
+    healMiningTool,
+    healResourceTable,
     normalizeResourceCodes,
     normalizeToolSortieParams,
     simulateMiningShift,
@@ -3926,8 +3927,34 @@
       </div>
     </div>
   {:else if shape === "resource_table"}
-    {@const resAudit = auditResourceTable(documentJson, goodsCatalog)}
+    {@const resReadiness = analyzeResourceTableReadiness(documentJson, goodsCatalog)}
+    {@const resAudit = resReadiness.audit}
     <div class="calc-box" data-testid="resource-table-audit">
+      <div class="calc-head" data-testid="resource-table-readiness-bar">
+        <span>
+          <strong>
+            Resource Table Readiness Grade {resReadiness.grade} ({resReadiness.readinessScore}%)
+          </strong>
+          · {resReadiness.resourceCount} resource(s) · {resReadiness.goodsFamilyCoveragePct}% market family coverage
+          {#if resReadiness.missingGoodsFamilies.length > 0}
+            · Missing families: {resReadiness.missingGoodsFamilies.join(", ")}
+          {/if}
+        </span>
+        {#if documentJson && resReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="resource-table-heal-btn"
+            onclick={() => {
+              if (!documentJson) return;
+              const res = healResourceTable(documentJson, goodsCatalog);
+              if (res.changed) onChange(res.doc);
+            }}
+          >
+            Heal Resource Table ({resReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
       <div class="calc-head">
         <strong>
           Mineral Resource Cross-Reference ({resAudit.resourceCount} resources · {resAudit.coveredFamilyCount} linked to goods · {resAudit.errorCount} errors, {resAudit.warnCount} warnings)
@@ -3969,7 +3996,7 @@
       {/each}
     </div>
     <div class="resource-grid">
-      {#each resourceRows as r (r.id)}
+      {#each resourceRows as r, rIdx (`${String(r.id ?? "")}-${rIdx}`)}
         {@const xref = resAudit.rows.find((row) => row.id === String(r.id))}
         <div class="item-card">
           <div class="card-top">
@@ -3985,13 +4012,14 @@
   {:else if shape === "tool_def" && documentJson && typeof documentJson === "object"}
     {@const tool = documentJson as Record<string, unknown>}
     {@const toolSummary = computeToolRoleSummary(documentJson)}
-    {@const sortie = analyzeToolSortie(documentJson)}
+    {@const toolReadiness = analyzeMiningToolReadiness(documentJson, shiftHours)}
+    {@const sortie = toolReadiness.sortie}
     {@const shiftSim = simulateMiningShift(documentJson, {
       shiftHours,
       siteDistanceKm: shiftDistanceKm,
       richness: shiftRichness,
     })}
-    {@const toolBench = benchmarkMiningToolMatrix(documentJson, { shiftHours })}
+    {@const toolBench = toolReadiness.benchmark}
     {@const rolePresets = MINING_TOOL_PRESETS.filter((p) => p.roleKind === sortie.roleKind)}
     <div class="inspector-pane">
       <div class="inspector-head">
@@ -4014,6 +4042,28 @@
         </div>
       {/if}
       <div class="calc-box" data-testid="tool-sortie-audit">
+        <div class="calc-head" data-testid="mining-tool-readiness-bar">
+          <span>
+            <strong>
+              Tool Compliance Grade {toolReadiness.grade} ({toolReadiness.readinessScore}%)
+            </strong>
+            · {toolReadiness.nextPriorityAction}
+          </span>
+          {#if toolReadiness.autoFixableCount > 0}
+            <button
+              type="button"
+              class="mini-btn"
+              data-testid="mining-tool-heal-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = healMiningTool(documentJson, shiftHours);
+                if (res.changed) onChange(res.doc);
+              }}
+            >
+              Heal Mining Tool ({toolReadiness.autoFixableCount})
+            </button>
+          {/if}
+        </div>
         <div class="calc-head">
           <strong>
             Doc 20 Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
