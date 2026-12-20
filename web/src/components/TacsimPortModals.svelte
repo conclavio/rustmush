@@ -304,6 +304,8 @@
     buildGroundWeaponMountCraftAdvisor,
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
+    buildCrewWagesAndSynodicReachAdvisor,
+    buildCustomsTransitAndSeizedAuctionAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHeavyRecoveryFleetAdvisor,
@@ -3000,6 +3002,12 @@
   );
   const liveSurfaceTowCustody = $derived(
     buildSurfaceTowAndSalvageCustodyAdvisor(app.tacsim.trade),
+  );
+  const liveCustomsSeizedAuction = $derived(
+    buildCustomsTransitAndSeizedAuctionAdvisor(app.tacsim.trade),
+  );
+  const liveCrewWagesReach = $derived(
+    buildCrewWagesAndSynodicReachAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14735,6 +14743,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceTowCustody.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Customs Transit Duty &amp; 75% Seized-Goods Auction Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCustomsSeizedAuction.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCustomsSeizedAuction.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCustomsSeizedAuction.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="customs transit duty and 75 percent seized goods auction rules">
+                  <div class="order-card-head">
+                    <strong>Customs Picket &amp; Seized Stock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCustomsSeizedAuction.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCustomsSeizedAuction.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Crew Wage Scale &amp; Synodic Reach Premium Pricing</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewWagesReach.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewWagesReach.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewWagesReach.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="crew wage scale and synodic reach premium pricing">
+                  <div class="order-card-head">
+                    <strong>Crew Payroll &amp; Orbital Bid Surge</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCrewWagesReach.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewWagesReach.advisoryNote}</p>
                 </div>
               </section>
             {/if}

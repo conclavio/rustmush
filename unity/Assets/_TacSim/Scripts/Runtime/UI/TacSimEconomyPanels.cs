@@ -1275,6 +1275,15 @@ namespace TacSim.UI
         private Button _surfTowBayBtn;
         public GeologyLatticeAndClaimRulesPlan LatestGeologyLatticeRules { get; private set; }
         public SurfaceTowAndSalvageCustodyPlan LatestSurfaceTowCustody { get; private set; }
+        // Wave RE: Customs Transit & 75% Seized Auction + Crew Wages & Synodic Reach Premium
+        private Button _customsSeizeMarketBtn;
+        private Button _customsSeizeVendorsBtn;
+        private Button _customsSeizeShipBtn;
+        private Button _crewReachCrewBtn;
+        private Button _crewReachMarketBtn;
+        private Button _crewReachChartBtn;
+        public CustomsTransitAndSeizedAuctionPlan LatestCustomsSeizedAuction { get; private set; }
+        public CrewWagesAndSynodicReachPlan LatestCrewWagesReach { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2869,6 +2878,12 @@ namespace TacSim.UI
                 "surf_tow_tv" => _surfTowTvBtn,
                 "surf_tow_salvage" => _surfTowSalvageBtn,
                 "surf_tow_bay" => _surfTowBayBtn,
+                "customs_seize_market" => _customsSeizeMarketBtn,
+                "customs_seize_vendors" => _customsSeizeVendorsBtn,
+                "customs_seize_ship" => _customsSeizeShipBtn,
+                "crew_reach_crew" => _crewReachCrewBtn,
+                "crew_reach_market" => _crewReachMarketBtn,
+                "crew_reach_chart" => _crewReachChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4740,6 +4755,14 @@ namespace TacSim.UI
             _surfTowTvBtn = null;
             _surfTowSalvageBtn = null;
             _surfTowBayBtn = null;
+            LatestCustomsSeizedAuction = null;
+            LatestCrewWagesReach = null;
+            _customsSeizeMarketBtn = null;
+            _customsSeizeVendorsBtn = null;
+            _customsSeizeShipBtn = null;
+            _crewReachCrewBtn = null;
+            _crewReachMarketBtn = null;
+            _crewReachChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10138,6 +10161,14 @@ namespace TacSim.UI
             _surfTowTvBtn = null;
             _surfTowSalvageBtn = null;
             _surfTowBayBtn = null;
+            LatestCustomsSeizedAuction = null;
+            LatestCrewWagesReach = null;
+            _customsSeizeMarketBtn = null;
+            _customsSeizeVendorsBtn = null;
+            _customsSeizeShipBtn = null;
+            _crewReachCrewBtn = null;
+            _crewReachMarketBtn = null;
+            _crewReachChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14495,6 +14526,37 @@ namespace TacSim.UI
                 SetRect(_surfTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _surfTowBayBtn = CreateButton(stccRd.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stcBayCmdRd));
                 SetRect(_surfTowBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RE: Customs Transit & 75% Seized Auction + Crew Wages & Synodic Reach Premium
+                LatestCustomsSeizedAuction = TacSimEconomyParsers.BuildCustomsTransitAndSeizedAuctionAdvisor(tradeForIndustry);
+                var csaRe = LatestCustomsSeizedAuction;
+                var csacRe = CreateCardRow(_industryOrderCardsRoot, "CustomsSeizedAuctionCard", new Color(0.28f, 0.14f, 0.16f, 0.96f), 40f);
+                var csalRe = CreateText(csacRe.transform, $"[CUSTOMS & SEIZED: {csaRe.StatusLabel}] {csaRe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(csalRe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string csaMarketCmdRe = csaRe.CheckMarketCommand;
+                string csaVendorsCmdRe = csaRe.CheckVendorsCommand;
+                string csaShipCmdRe = csaRe.CheckShipCommand;
+                _customsSeizeMarketBtn = CreateButton(csacRe.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(csaMarketCmdRe));
+                SetRect(_customsSeizeMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _customsSeizeVendorsBtn = CreateButton(csacRe.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csaVendorsCmdRe));
+                SetRect(_customsSeizeVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _customsSeizeShipBtn = CreateButton(csacRe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(csaShipCmdRe));
+                SetRect(_customsSeizeShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCrewWagesReach = TacSimEconomyParsers.BuildCrewWagesAndSynodicReachAdvisor(tradeForIndustry);
+                var crpRe = LatestCrewWagesReach;
+                var crpcRe = CreateCardRow(_industryOrderCardsRoot, "CrewWagesReachCard", new Color(0.12f, 0.22f, 0.30f, 0.96f), 40f);
+                var crplRe = CreateText(crpcRe.transform, $"[CREW & REACH: {crpRe.StatusLabel}] {crpRe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(crplRe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string crpCrewCmdRe = crpRe.CheckCrewCommand;
+                string crpMarketCmdRe = crpRe.CheckMarketCommand;
+                string crpChartCmdRe = crpRe.CheckChartCommand;
+                _crewReachCrewBtn = CreateButton(crpcRe.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(crpCrewCmdRe));
+                SetRect(_crewReachCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _crewReachMarketBtn = CreateButton(crpcRe.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crpMarketCmdRe));
+                SetRect(_crewReachMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _crewReachChartBtn = CreateButton(crpcRe.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crpChartCmdRe));
+                SetRect(_crewReachChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

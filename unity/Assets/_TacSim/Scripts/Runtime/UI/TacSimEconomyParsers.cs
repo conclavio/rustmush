@@ -25593,6 +25593,66 @@ namespace TacSim.UI
             plan.Rules.Add(new SurfaceTowCustodyRuleRow { Id = "lease_rig_and_unload", Label = "Lease Rig Write-Off & Whole Unload Safety", Rule = "Written-off Occator lease rigs return directly to Occator's shed with no salvage claim. Whole hopper unload fills the hold in good ID order and leaves excess in the hopper so a full hold never strands departure." });
             return plan;
         }
+
+        // ── Wave RE: Customs Transit & 75% Seized Auction + Crew Wages & Synodic Reach Premium ──
+
+        public static CustomsTransitAndSeizedAuctionPlan BuildCustomsTransitAndSeizedAuctionAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CustomsTransitAndSeizedAuctionPlan
+            {
+                RepublicTransitDutyPermille = 20,
+                RepublicTransitFloorCr = 50,
+                DutyGraceIcDays = 28,
+                SeizedResalePermille = 750,
+                CustomsRetryAfterTicks = 3,
+                CustomsMaxAttempts = 3,
+                MaxCustomsRulingHistory = 16,
+                MaxPendingCustomsRulings = 32,
+                EmptyHoldPaysDuty = false,
+                LawfulCargoSeizedForDuty = false,
+                DutyPinnedAtFiling = true,
+                Status = "customs_seized_ready",
+                StatusLabel = "Transit 2% (50 cr Floor, 28 d Grace) · Seized Goods 75% Ref Auction",
+                AdvisoryNote = "Kirkwood picket transit duty pins at filing on catalog cargo value (2% with 50 cr floor under Republic hold; empty holds pay 0) and posts a 28 IC-day grace debt—lawful cargo is never seized for duty. Unlicensed contraband transfers atomically into the authority's vault and re-lists on port markets at 75% (750 permille) reference price; rulings retry every 3 ticks (max 3 attempts, 16-row hull history).",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new CustomsSeizedRuleRow { Id = "transit_duty_pin", Label = "Pinned Transit Duty & Empty-Hold Exemption", ValueText = "2% (20 permille) · 50 cr floor · 0 empty", Detail = "Kirkwood transit duty pins at departure filing on catalog reference value (2% with 50 cr floor under Republic hold); empty holds and ship stores pay nothing." });
+            plan.Rules.Add(new CustomsSeizedRuleRow { Id = "lawful_never_seized", Label = "Lawful Cargo Never Seized for Duty", ValueText = "28 IC d debt grace · ship cleared", Detail = "Unpaid transit duty posts as a 28 IC-day grace debt to the customs authority; lawful cargo is never confiscated for duty and the hull clears the picket." });
+            plan.Rules.Add(new CustomsSeizedRuleRow { Id = "seized_75_resale", Label = "Contraband Seizure & 75% Discount Re-Listing", ValueText = "75% (750 permille) reference ask", Detail = "Seized unlicensed ore relocates atomically into the enforcing authority's vault (zero matter sink) and re-lists on the port board at 75% of catalog reference price." });
+            plan.Rules.Add(new CustomsSeizedRuleRow { Id = "ruling_retry_history", Label = "Ruling Retry Bound & Audit Ring", ValueText = "3-tick retry · 3 attempts · 16 history / 32 pending", Detail = "Filed customs rulings retry every 3 ticks up to 3 attempts before lapsing uncleared; each hull retains up to 16 landed rulings (32 pending global cap)." });
+            return plan;
+        }
+
+        public static CrewWagesAndSynodicReachPlan BuildCrewWagesAndSynodicReachAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CrewWagesAndSynodicReachPlan
+            {
+                RatingCrPerIcDay = 10,
+                OfficerCrPerIcDay = 20,
+                RatingCrPerRealDay = 240,
+                OfficerCrPerRealDay = 480,
+                WageGraceIcDays = 28,
+                ReachSlopeKPermille = 300,
+                ReachCapPermille = 500,
+                MaxSynodicScanDays = 2000,
+                MaxSynodicScanSamples = 400,
+                UnpaidWagesBlockNewHires = true,
+                ReachPremiumMintsCredits = false,
+                Status = "crew_wage_reach_ready",
+                StatusLabel = "Rating 10 / Officer 20 cr/IC-d (28 d Grace) · Reach Bid Surge up to +50%",
+                AdvisoryNote = "Hired crew draw 10 cr/IC-day (240 cr/real day) for ratings and 20 cr/IC-day (480 cr/real day) for officers with 28 IC days grace; delinquency returns crew to the hiring hall and unpaid wage debts block new hires. Synodic reach premiums lift port demand bids by min(50%, 30% x (reach_now/reach_median - 1)) across a 400-sample / 2,000-day scan on bid TTL re-post without minting credits.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new CrewWageReachRuleRow { Id = "rating_officer_wages", Label = "Standing Crew Wage Scale (24:1 Clock)", ValueText = "Rating 10 cr/IC-d (240/real d) · Officer 20 cr/IC-d (480/real d)", Detail = "Unit operators draw 10 cr/IC-day and detachment commanders draw 20 cr/IC-day to the hiring port's authority; discharge settles the IC day in progress plus arrears." });
+            plan.Rules.Add(new CrewWageReachRuleRow { Id = "wage_grace_standing", Label = "28-Day Grace & Hiring-Hall Good Standing", ValueText = "28 IC d (28 real hr) grace · arrears block new hires", Detail = "Missed wages accrue as arrears without terminating during 28 IC days grace; delinquency ends the contract at port and unpaid wage debts block new hires at waged ports." });
+            plan.Rules.Add(new CrewWageReachRuleRow { Id = "synodic_reach_formula", Label = "Synodic Reach Premium Formula", ValueText = "min(500 permille, 300 x (reach_now / reach_median - 1))", Detail = "Demand bids scale up to +50% when current minimum supplier passage exceeds the synodic median (up to 2,000-day / 400-sample orbital scan)." });
+            plan.Rules.Add(new CrewWageReachRuleRow { Id = "ttl_repost_capital", Label = "Bid Expiry Re-Post Cadence & Finite Capital", ValueText = "Re-priced at bid expiry · quotes stay frozen · zero minting", Detail = "Reach premiums update when lapsed bids re-post and draw strictly from the buying organization's finite capital; active quotes stay locked." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31022,5 +31082,65 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckSalvageCommand = "+salvage";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class CustomsSeizedRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CustomsTransitAndSeizedAuctionPlan
+    {
+        public int RepublicTransitDutyPermille = 20;
+        public int RepublicTransitFloorCr = 50;
+        public int DutyGraceIcDays = 28;
+        public int SeizedResalePermille = 750;
+        public int CustomsRetryAfterTicks = 3;
+        public int CustomsMaxAttempts = 3;
+        public int MaxCustomsRulingHistory = 16;
+        public int MaxPendingCustomsRulings = 32;
+        public bool EmptyHoldPaysDuty;
+        public bool LawfulCargoSeizedForDuty;
+        public bool DutyPinnedAtFiling = true;
+        public List<CustomsSeizedRuleRow> Rules { get; } = new List<CustomsSeizedRuleRow>();
+        public string Status = "customs_seized_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class CrewWageReachRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CrewWagesAndSynodicReachPlan
+    {
+        public int RatingCrPerIcDay = 10;
+        public int OfficerCrPerIcDay = 20;
+        public int RatingCrPerRealDay = 240;
+        public int OfficerCrPerRealDay = 480;
+        public int WageGraceIcDays = 28;
+        public int ReachSlopeKPermille = 300;
+        public int ReachCapPermille = 500;
+        public int MaxSynodicScanDays = 2000;
+        public int MaxSynodicScanSamples = 400;
+        public bool UnpaidWagesBlockNewHires = true;
+        public bool ReachPremiumMintsCredits;
+        public List<CrewWageReachRuleRow> Rules { get; } = new List<CrewWageReachRuleRow>();
+        public string Status = "crew_wage_reach_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
     }
 }
