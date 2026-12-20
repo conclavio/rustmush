@@ -180,8 +180,10 @@ import {
   healUnitReleaseGateFull,
 } from "./unit-release-gate";
 import {
+  analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
   healWorkspaceStagedPacks,
+  runWorkspaceReleasePipeline,
   type WorkspaceQualityFileInput,
 } from "./workspace-quality-rollup";
 import {
@@ -353,7 +355,7 @@ import {
   healWorkshopTariffCompliance,
   type WorkshopTariffPresetId,
 } from "./workshop-cab-audit";
-import { filterUnifiedDiffLines, type DiffLine } from "./workspace-pr";
+import { filterUnifiedDiffLines, type DiffLine, type StagedWorkspaceFile } from "./workspace-pr";
 
 const FIXTURE_PATH = path.resolve(
   __dirname,
@@ -9307,6 +9309,214 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         currentDoc: crgUpd.get(f.id) ?? f.currentDoc,
       }));
       expect(healWorkspaceStagedPacks(crgNext, crgCat).healed).toBe(crgSec.rollupAfter.secondRunHealed);
+    }
+
+    // Unified Workspace PR Release Pipeline & Baseline-vs-Staged Quality Delta (engine #104)
+    {
+      const wrpSec = FIXTURE.workspaceReleasePipelineAndQualityDelta;
+      const wrpGoodDrill: JsonValue = {
+        version: 1,
+        id: "tacsim.tool.drill_core_mk1",
+        label: "Mk1 core drill",
+        role: {
+          drill: {
+            cycle_s: 1800,
+            rock_factor: 2,
+            energy_cu: 2000,
+            yield_t: { lean: 1, fair: 2, rich: 3 },
+          },
+        },
+        note: "Standard Mk1 drill rig.",
+      };
+      const wrpBrokenDrill: JsonValue = {
+        version: 1,
+        id: "tacsim.tool.drill_core_mk1",
+        label: "",
+        role: {
+          drill: {
+            cycle_s: 0,
+            rock_factor: 0,
+            energy_cu: 0,
+            yield_t: { lean: 0, fair: 0, rich: 0 },
+          },
+        },
+      };
+      const wrpCastBase: JsonValue = {
+        manifest: { id: "tacsim.cast.ceres_latched", version: 2, kind: "campaign_seed" },
+        entries: {
+          "npc.clerk": {
+            kind: "npc",
+            def: {
+              name: "Clerk",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c04_concourse",
+              tier: "minor",
+              tags: [],
+              profile: {
+                persona: "Short",
+                speech_style: "Crisp.",
+                interfaces: [],
+                command_refs: [],
+                fallback: [],
+              },
+            },
+          },
+        },
+      };
+      const wrpCastEdited: JsonValue = {
+        manifest: { id: "tacsim.cast.ceres_latched", version: 2, kind: "campaign_seed" },
+        entries: {
+          "npc.clerk": {
+            kind: "npc",
+            def: {
+              name: "Clerk",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c04_concourse",
+              tier: "minor",
+              tags: [],
+              profile: {
+                persona: "Short",
+                speech_style: "",
+                interfaces: ["quest"],
+                command_refs: [],
+                fallback: [],
+              },
+            },
+          },
+        },
+      };
+      const wrpMakeQuest = (title: string): JsonValue => ({
+        manifest: {
+          id: "tacsim.quests.dependent",
+          version: 1,
+          kind: "campaign_seed",
+          requires: [{ id: "tacsim.cast.ceres_latched", version: 2 }],
+        },
+        entries: {
+          "quest.intro": {
+            kind: "quest",
+            def: {
+              npc: "npc.clerk",
+              npc_pack: "tacsim.cast.ceres_latched",
+              prerequisite: "open",
+              title,
+              introduction: "Check in at the concourse desk when you are ready.",
+              destination: "ceres",
+              checkpoints: [
+                {
+                  id: "cp1",
+                  title: "Meet Clerk",
+                  room_pack: "neighborhood.ceres_freeport",
+                  room_entry: "room.c04_concourse",
+                  instructions: "Speak with the clerk on duty.",
+                  objective: { kind: "coop_enrolment" },
+                },
+              ],
+              completion: "Orientation logged in the port register.",
+            },
+          },
+        },
+      });
+      const wrpNewMindBroken: JsonValue = {
+        name: "",
+        rated_class: "invalid_class",
+        ops_ceiling: 0,
+        api: [],
+        stock: {},
+      };
+      const wrpFiles: StagedWorkspaceFile[] = [
+        {
+          id: "tacsim.tool.regressed_drill",
+          repoPath: "tools/drill_regressed.json",
+          baselineDoc: wrpGoodDrill,
+          currentDoc: wrpBrokenDrill,
+          checked: false, digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+        },
+        {
+          id: "tacsim.cast.ceres_latched",
+          repoPath: "cast/ceres_latched.json",
+          baselineDoc: wrpCastBase,
+          currentDoc: wrpCastEdited,
+          checked: false, digest: null, refusals: [], cascade: false, latchedVersion: 2, preserveHistorical: false,
+        },
+        {
+          id: "tacsim.quests.dependent",
+          repoPath: "quests/dependent.json",
+          baselineDoc: wrpMakeQuest("Dockside Orientation"),
+          currentDoc: wrpMakeQuest("Dockside Orientation (Revised)"),
+          checked: false, digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+        },
+        {
+          id: "tacsim.noise.unchanged",
+          repoPath: "tools/unchanged.json",
+          baselineDoc: wrpGoodDrill,
+          currentDoc: wrpGoodDrill,
+          checked: true, digest: "abc", refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+        },
+        {
+          id: "tacsim.mind.new_manifest",
+          repoPath: "minds/new_doctrine.json",
+          baselineDoc: null,
+          currentDoc: wrpNewMindBroken,
+          checked: false, digest: null, refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false,
+        },
+      ];
+      const wrpPacks = [
+        { id: "tacsim.cast.ceres_latched", repo_path: "cast/ceres_latched.json", version: 2 },
+        { id: "tacsim.quests.dependent", repo_path: "quests/dependent.json", version: 1 },
+      ];
+
+      const wrpDb = analyzeWorkspaceQualityDelta(wrpFiles, null);
+      expect(wrpDb.totalFiles).toBe(wrpSec.deltaBefore.totalFiles);
+      expect(wrpDb.comparedFiles).toBe(wrpSec.deltaBefore.comparedFiles);
+      expect(wrpDb.newFiles).toBe(wrpSec.deltaBefore.newFiles);
+      expect(wrpDb.improvedCount).toBe(wrpSec.deltaBefore.improvedCount);
+      expect(wrpDb.regressedCount).toBe(wrpSec.deltaBefore.regressedCount);
+      expect(wrpDb.unchangedCount).toBe(wrpSec.deltaBefore.unchangedCount);
+      expect(wrpDb.netScoreDelta).toBe(wrpSec.deltaBefore.netScoreDelta);
+      expect(wrpDb.netErrorDelta).toBe(wrpSec.deltaBefore.netErrorDelta);
+      expect(wrpDb.hasRegressions).toBe(wrpSec.deltaBefore.hasRegressions);
+      expect(wrpDb.regressedFileIds).toEqual(wrpSec.deltaBefore.regressedFileIds);
+
+      const wrpRes = runWorkspaceReleasePipeline(wrpFiles, null, wrpPacks);
+      expect(wrpRes.changed).toBe(wrpSec.pipeline.changed);
+      expect(wrpRes.qualityActionsCount).toBe(wrpSec.pipeline.qualityActionsCount);
+      expect(wrpRes.prepActionsCount).toBe(wrpSec.pipeline.prepActionsCount);
+      expect(wrpRes.totalActions).toBe(wrpSec.pipeline.totalActions);
+      expect(wrpRes.files.length).toBe(wrpSec.pipeline.finalFileCount);
+      expect(wrpRes.healedFileIds).toEqual(wrpSec.pipeline.healedFileIds);
+      expect(wrpRes.updatedDocs.map((u) => u.id)).toEqual(wrpSec.pipeline.updatedDocIds);
+      expect(wrpRes.prunedIds).toEqual(wrpSec.pipeline.prunedIds);
+      expect(wrpRes.snapshotsEnabledIds).toEqual(wrpSec.pipeline.snapshotsEnabledIds);
+      expect(wrpRes.bumpedVersionCount).toBe(wrpSec.pipeline.bumpedVersionCount);
+      expect(wrpRes.pinsSyncedCount).toBe(wrpSec.pipeline.pinsSyncedCount);
+      expect(wrpRes.qualityScoreBefore).toBe(wrpSec.pipeline.qualityScoreBefore);
+      expect(wrpRes.qualityScoreAfter).toBe(wrpSec.pipeline.qualityScoreAfter);
+      expect(wrpRes.qualityGradeBefore).toBe(wrpSec.pipeline.qualityGradeBefore);
+      expect(wrpRes.qualityGradeAfter).toBe(wrpSec.pipeline.qualityGradeAfter);
+      expect(wrpRes.prepScoreBefore).toBe(wrpSec.pipeline.prepScoreBefore);
+      expect(wrpRes.prepScoreAfter).toBe(wrpSec.pipeline.prepScoreAfter);
+      expect(wrpRes.regressionsBefore).toBe(wrpSec.pipeline.regressionsBefore);
+      expect(wrpRes.regressionsAfter).toBe(wrpSec.pipeline.regressionsAfter);
+      expect(wrpRes.readyForPr).toBe(wrpSec.pipeline.readyForPr);
+      expect(wrpRes.suggestedTitle).toBe(wrpSec.pipeline.suggestedTitle);
+      expect(wrpRes.suggestedBranchSlug).toBe(wrpSec.pipeline.suggestedBranchSlug);
+      expect(wrpRes.composedPrBody.includes("### Content Studio Quality Gate (30 Domains)")).toBe(wrpSec.pipeline.hasQualitySectionInBody);
+      expect(wrpRes.composedPrBody.includes("Quality Delta vs. Baseline:")).toBe(wrpSec.pipeline.hasDeltaLineInBody);
+
+      expect(wrpRes.deltaAfter.totalFiles).toBe(wrpSec.deltaAfter.totalFiles);
+      expect(wrpRes.deltaAfter.comparedFiles).toBe(wrpSec.deltaAfter.comparedFiles);
+      expect(wrpRes.deltaAfter.newFiles).toBe(wrpSec.deltaAfter.newFiles);
+      expect(wrpRes.deltaAfter.improvedCount).toBe(wrpSec.deltaAfter.improvedCount);
+      expect(wrpRes.deltaAfter.regressedCount).toBe(wrpSec.deltaAfter.regressedCount);
+      expect(wrpRes.deltaAfter.unchangedCount).toBe(wrpSec.deltaAfter.unchangedCount);
+      expect(wrpRes.deltaAfter.netScoreDelta).toBe(wrpSec.deltaAfter.netScoreDelta);
+      expect(wrpRes.deltaAfter.netErrorDelta).toBe(wrpSec.deltaAfter.netErrorDelta);
+      expect(wrpRes.deltaAfter.hasRegressions).toBe(wrpSec.deltaAfter.hasRegressions);
+
+      const wrpRes2 = runWorkspaceReleasePipeline(wrpRes.files, null, wrpPacks);
+      expect(wrpRes2.changed).toBe(wrpSec.pipeline.secondRunChanged);
+      expect(wrpRes2.totalActions).toBe(wrpSec.pipeline.secondRunTotalActions);
     }
   });
 });

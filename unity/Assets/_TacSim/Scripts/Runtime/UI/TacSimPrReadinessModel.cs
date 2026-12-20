@@ -390,7 +390,8 @@ namespace TacSim.UI
         public static string ComposeStructuredPrBody(
             IReadOnlyList<StagedContentFile> files,
             StudioPrReadinessReport report,
-            StudioPrReleaseImpactReport impact = null)
+            StudioPrReleaseImpactReport impact = null,
+            string qualitySectionMarkdown = null)
         {
             var sb = new StringBuilder();
             string verdictLabel = report.Verdict == "ready" ? "Ready" : report.Verdict == "blocked" ? "Blocked" : "Needs Review";
@@ -437,6 +438,11 @@ namespace TacSim.UI
                     sb.AppendLine();
                     sb.AppendLine(verifyMd);
                 }
+            }
+            if (!string.IsNullOrWhiteSpace(qualitySectionMarkdown))
+            {
+                sb.AppendLine();
+                sb.AppendLine(qualitySectionMarkdown.Trim());
             }
             return sb.ToString().TrimEnd();
         }

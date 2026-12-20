@@ -262,5 +262,65 @@ namespace TacSim.Tests
             }
             Assert.IsFalse(TacSimWorkspaceQualityRollupModel.HealStagedPacks(nextFiles, cat).Healed);
         }
+
+        [Test]
+        public void AnalyzeQualityDelta_And_RunWorkspaceReleasePipeline_EliminatesRegressionsPrunesAndEmbedsPrBody()
+        {
+            string cleanDrillJson = @"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.drill_core_mk1"",
+                ""label"": ""Mk1 core drill"",
+                ""role"": { ""drill"": { ""cycle_s"": 1800, ""rock_factor"": 2, ""energy_cu"": 2000, ""yield_t"": { ""lean"": 1, ""fair"": 2, ""rich"": 3 } } },
+                ""note"": ""Standard Mk1 drill.""
+            }";
+            var regressedDrill = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.drill_core_mk1"",
+                ""label"": """",
+                ""role"": { ""drill"": { ""cycle_s"": 0, ""rock_factor"": 0, ""energy_cu"": 0, ""yield_t"": { ""lean"": 0, ""fair"": 0, ""rich"": 0 } } }
+            }");
+
+            var files = new List<StagedContentFile>
+            {
+                new StagedContentFile
+                {
+                    Id = "tacsim.tool.drill_core_mk1",
+                    RepoPath = "tools/drill_core_mk1.json",
+                    BaselinePrettyJson = cleanDrillJson,
+                    CurrentDoc = regressedDrill,
+                },
+                new StagedContentFile
+                {
+                    Id = "tacsim.tool.unchanged",
+                    RepoPath = "tools/unchanged.json",
+                    BaselinePrettyJson = cleanDrillJson,
+                    CurrentDoc = JsonNode.Parse(cleanDrillJson),
+                    IsChecked = true,
+                    Digest = "sig",
+                },
+            };
+
+            var deltaBefore = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(files, null);
+            Assert.IsTrue(deltaBefore.HasRegressions);
+            Assert.AreEqual(1, deltaBefore.RegressedCount);
+            Assert.AreEqual("tacsim.tool.drill_core_mk1", deltaBefore.RegressedFileIds[0]);
+            Assert.Less(deltaBefore.NetScoreDelta, 0);
+
+            var pipe = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(files, null, null);
+            Assert.IsTrue(pipe.Changed);
+            Assert.AreEqual(1, pipe.PrunedIds.Count);
+            Assert.AreEqual("tacsim.tool.unchanged", pipe.PrunedIds[0]);
+            Assert.AreEqual(1, pipe.HealedFileIds.Count);
+            Assert.AreEqual("tacsim.tool.drill_core_mk1", pipe.HealedFileIds[0]);
+            Assert.AreEqual(1, pipe.RegressionsBefore);
+            Assert.AreEqual(0, pipe.RegressionsAfter);
+            Assert.IsTrue(pipe.ReadyForPr);
+            StringAssert.Contains("### Content Studio Quality Gate (30 Domains)", pipe.ComposedPrBody);
+            StringAssert.Contains("Quality Delta vs. Baseline:", pipe.ComposedPrBody);
+
+            var second = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(pipe.Files, null, null);
+            Assert.IsFalse(second.Changed);
+            Assert.AreEqual(0, second.TotalActions);
+        }
     }
 }

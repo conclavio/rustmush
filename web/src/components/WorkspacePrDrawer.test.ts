@@ -576,4 +576,77 @@ describe("WorkspacePrDrawer component", () => {
       "tacsim.market.workshop_tariff",
     ]);
   });
+
+  it("displays baseline-vs-staged quality delta and runs unified 1-click Heal & Prepare PR pipeline", async () => {
+    const onApplyBatchEdits = vi.fn();
+    const onRevertFile = vi.fn();
+    const onToggleHistorical = vi.fn();
+    const cleanDrill = {
+      version: 1,
+      id: "tacsim.tool.drill_core_mk1",
+      label: "Mk1 core drill",
+      role: {
+        drill: {
+          cycle_s: 1800,
+          rock_factor: 2,
+          energy_cu: 2000,
+          yield_t: { lean: 1, fair: 2, rich: 3 },
+        },
+      },
+      note: "Standard Mk1 drill.",
+    };
+    const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
+      {
+        id: "tacsim.tool.drill_core_mk1",
+        repoPath: "tools/drill_core_mk1.json",
+        baselineDoc: cleanDrill,
+        currentDoc: {
+          version: 1,
+          id: "tacsim.tool.drill_core_mk1",
+          label: "",
+          role: { drill: { cycle_s: 0, rock_factor: 0, energy_cu: 0, yield_t: { lean: 0, fair: 0, rich: 0 } } },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.tool.unchanged",
+        repoPath: "tools/unchanged.json",
+        baselineDoc: cleanDrill,
+        currentDoc: cleanDrill,
+        checked: true,
+        digest: "sig",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile,
+        onToggleHistorical,
+        onApplyBatchEdits,
+      },
+    });
+
+    const pill = getByTestId("workspace-quality-pill");
+    expect(pill.textContent).toContain("1 regr");
+    await fireEvent.click(pill);
+    expect(getByTestId("workspace-delta-tacsim.tool.drill_core_mk1").textContent).toContain("regressed");
+
+    await fireEvent.click(getByTestId("workspace-release-pipeline-btn"));
+    expect(onRevertFile).toHaveBeenCalledWith("tacsim.tool.unchanged");
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
+    expect(updates.map((u) => u.id)).toEqual(["tacsim.tool.drill_core_mk1"]);
+  });
 });

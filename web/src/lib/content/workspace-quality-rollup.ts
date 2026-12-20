@@ -4,8 +4,17 @@
 // each pack to its unified readiness scorecard and 1-click idempotent healer, and
 // produces a release-ready multi-pack scorecard + PR markdown summary.
 import type { JsonValue } from "../proto";
-import type { CatalogData } from "./store";
-import type { StagedWorkspaceFile } from "./workspace-pr";
+import type { CatalogData, PackSummary } from "./store";
+import type { PreflightContentPrResponse, StagedWorkspaceFile } from "./workspace-pr";
+import {
+  analyzePrReleaseImpact,
+  analyzeWorkspaceReleasePrep,
+  composeStructuredPrBody,
+  prepareWorkspaceForPr,
+  suggestPrMetadata,
+  type PrReleaseImpactReport,
+  type WorkspaceReleasePrepReport,
+} from "./pr-readiness";
 import {
   analyzeStationReleaseGate,
   healStationReleaseGateFull,
@@ -1274,5 +1283,460 @@ export function healWorkspaceStagedPacks(
     reportBefore,
     reportAfter,
     summary: `Healed ${healedFiles.length} workspace pack(s) (${totalActions} total action(s)) — Workspace Grade ${reportBefore.overallGrade} (${reportBefore.overallScore}%) -> Grade ${reportAfter.overallGrade} (${reportAfter.overallScore}%).`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Baseline-vs-Staged Quality Delta Diff & Unified 1-Click PR Release Pipeline
+// (Content Studio PR 222 — Engine #104)
+// ---------------------------------------------------------------------------
+
+export type WorkspaceQualityTrend =
+  | "regressed"
+  | "new"
+  | "improved"
+  | "unchanged"
+  | "generic";
+
+export interface WorkspaceFileQualityDeltaRow {
+  id: string;
+  repoPath: string;
+  domain: WorkspaceQualityDomain;
+  supported: boolean;
+  hasBaseline: boolean;
+  baselineScore: number;
+  currentScore: number;
+  scoreDelta: number;
+  baselineGrade: WorkspaceQualityGrade;
+  currentGrade: WorkspaceQualityGrade;
+  baselineErrors: number;
+  currentErrors: number;
+  errorDelta: number;
+  baselineWarnings: number;
+  currentWarnings: number;
+  warningDelta: number;
+  baselineReady: boolean;
+  currentReady: boolean;
+  trend: WorkspaceQualityTrend;
+}
+
+export interface WorkspaceQualityDeltaReport {
+  totalFiles: number;
+  comparedFiles: number;
+  newFiles: number;
+  improvedCount: number;
+  regressedCount: number;
+  unchangedCount: number;
+  netScoreDelta: number;
+  netErrorDelta: number;
+  netWarningDelta: number;
+  hasRegressions: boolean;
+  regressedFileIds: string[];
+  rows: WorkspaceFileQualityDeltaRow[];
+  markdownTable: string;
+}
+
+export interface WorkspaceReleasePipelineResult {
+  changed: boolean;
+  qualityActionsCount: number;
+  prepActionsCount: number;
+  totalActions: number;
+  files: StagedWorkspaceFile[];
+  updatedDocs: Array<{ id: string; nextDoc: JsonValue }>;
+  healedFileIds: string[];
+  prunedIds: string[];
+  snapshotsEnabledIds: string[];
+  bumpedVersionCount: number;
+  pinsSyncedCount: number;
+  qualityScoreBefore: number;
+  qualityScoreAfter: number;
+  qualityGradeBefore: WorkspaceQualityGrade;
+  qualityGradeAfter: WorkspaceQualityGrade;
+  prepScoreBefore: number;
+  prepScoreAfter: number;
+  regressionsBefore: number;
+  regressionsAfter: number;
+  readyForPr: boolean;
+  suggestedTitle: string;
+  suggestedBranchSlug: string;
+  qualityMarkdown: string;
+  composedPrBody: string;
+  rollupBefore: WorkspaceQualityRollupReport;
+  rollupAfter: WorkspaceQualityRollupReport;
+  deltaBefore: WorkspaceQualityDeltaReport;
+  deltaAfter: WorkspaceQualityDeltaReport;
+  prepBefore: WorkspaceReleasePrepReport;
+  prepAfter: WorkspaceReleasePrepReport;
+  impactAfter: PrReleaseImpactReport;
+  summary: string;
+}
+
+function trendSortRank(trend: WorkspaceQualityTrend): number {
+  switch (trend) {
+    case "regressed":
+      return 0;
+    case "new":
+      return 1;
+    case "improved":
+      return 2;
+    case "unchanged":
+      return 3;
+    case "generic":
+      return 4;
+  }
+}
+
+function formatSignedInt(n: number): string {
+  return n > 0 ? `+${n}` : `${n}`;
+}
+
+function trendLabel(trend: WorkspaceQualityTrend): string {
+  switch (trend) {
+    case "regressed":
+      return "Regressed";
+    case "new":
+      return "New";
+    case "improved":
+      return "Improved";
+    case "unchanged":
+      return "Unchanged";
+    case "generic":
+      return "Generic";
+  }
+}
+
+function buildQualityDeltaMarkdownTable(rows: readonly WorkspaceFileQualityDeltaRow[]): string {
+  if (rows.length === 0) return "";
+  const lines: string[] = [
+    "| Pack | Domain | Baseline -> Staged | Delta | Issues | Trend |",
+    "| --- | --- | --- | --- | --- | --- |",
+  ];
+  for (const r of rows) {
+    if (!r.supported) {
+      lines.push(`| \`${r.id}\` | ${r.domain} | Generic | 0 | 0e/0w | Generic |`);
+    } else if (!r.hasBaseline) {
+      lines.push(
+        `| \`${r.id}\` | ${r.domain} | New -> ${r.currentGrade} (${r.currentScore}%) | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | New |`,
+      );
+    } else {
+      lines.push(
+        `| \`${r.id}\` | ${r.domain} | ${r.baselineGrade} (${r.baselineScore}%) -> ${r.currentGrade} (${r.currentScore}%) | ${formatSignedInt(r.scoreDelta)} | ${r.currentErrors}e/${r.currentWarnings}w | ${trendLabel(r.trend)} |`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Compare baseline vs. staged quality across all 30 Content Studio domains to surface
+ * net quality improvements, newly introduced regressions, and reviewer-ready delta tables.
+ */
+export function analyzeWorkspaceQualityDelta(
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath" | "baselineDoc" | "currentDoc">>,
+  catalog: CatalogData | null = null,
+): WorkspaceQualityDeltaReport {
+  const sorted = [...stagedFiles].sort((a, b) => cmpOrdinal(a.id, b.id));
+  const rows: WorkspaceFileQualityDeltaRow[] = [];
+
+  let comparedFiles = 0;
+  let newFiles = 0;
+  let improvedCount = 0;
+  let regressedCount = 0;
+  let unchangedCount = 0;
+  let netScoreDelta = 0;
+  let netErrorDelta = 0;
+  let netWarningDelta = 0;
+  const regressedFileIds: string[] = [];
+
+  for (const f of sorted) {
+    const cur = evaluateSingleWorkspaceFile(
+      { id: f.id, repoPath: f.repoPath, currentDoc: f.currentDoc },
+      catalog,
+    );
+    if (!cur.supported) {
+      rows.push({
+        id: f.id,
+        repoPath: f.repoPath,
+        domain: cur.domain,
+        supported: false,
+        hasBaseline: f.baselineDoc !== null,
+        baselineScore: 100,
+        currentScore: 100,
+        scoreDelta: 0,
+        baselineGrade: "A",
+        currentGrade: "A",
+        baselineErrors: 0,
+        currentErrors: 0,
+        errorDelta: 0,
+        baselineWarnings: 0,
+        currentWarnings: 0,
+        warningDelta: 0,
+        baselineReady: true,
+        currentReady: true,
+        trend: "generic",
+      });
+      continue;
+    }
+
+    if (f.baselineDoc === null) {
+      newFiles += 1;
+      rows.push({
+        id: f.id,
+        repoPath: f.repoPath,
+        domain: cur.domain,
+        supported: true,
+        hasBaseline: false,
+        baselineScore: 0,
+        currentScore: cur.readinessScore,
+        scoreDelta: cur.readinessScore,
+        baselineGrade: "F",
+        currentGrade: cur.grade,
+        baselineErrors: 0,
+        currentErrors: cur.errorCount,
+        errorDelta: cur.errorCount,
+        baselineWarnings: 0,
+        currentWarnings: cur.warningCount,
+        warningDelta: cur.warningCount,
+        baselineReady: false,
+        currentReady: cur.readyForRelease,
+        trend: "new",
+      });
+      continue;
+    }
+
+    comparedFiles += 1;
+    const base = evaluateSingleWorkspaceFile(
+      { id: f.id, repoPath: f.repoPath, currentDoc: f.baselineDoc },
+      catalog,
+    );
+    const scoreDelta = cur.readinessScore - base.readinessScore;
+    const errorDelta = cur.errorCount - base.errorCount;
+    const warningDelta = cur.warningCount - base.warningCount;
+    const regressed =
+      scoreDelta < 0 ||
+      errorDelta > 0 ||
+      (base.readyForRelease && !cur.readyForRelease);
+    const improved =
+      !regressed &&
+      (scoreDelta > 0 ||
+        errorDelta < 0 ||
+        warningDelta < 0 ||
+        (!base.readyForRelease && cur.readyForRelease));
+    const trend: WorkspaceQualityTrend = regressed
+      ? "regressed"
+      : improved
+        ? "improved"
+        : "unchanged";
+
+    if (trend === "regressed") {
+      regressedCount += 1;
+      regressedFileIds.push(f.id);
+    } else if (trend === "improved") {
+      improvedCount += 1;
+    } else {
+      unchangedCount += 1;
+    }
+
+    netScoreDelta += scoreDelta;
+    netErrorDelta += errorDelta;
+    netWarningDelta += warningDelta;
+
+    rows.push({
+      id: f.id,
+      repoPath: f.repoPath,
+      domain: cur.domain,
+      supported: true,
+      hasBaseline: true,
+      baselineScore: base.readinessScore,
+      currentScore: cur.readinessScore,
+      scoreDelta,
+      baselineGrade: base.grade,
+      currentGrade: cur.grade,
+      baselineErrors: base.errorCount,
+      currentErrors: cur.errorCount,
+      errorDelta,
+      baselineWarnings: base.warningCount,
+      currentWarnings: cur.warningCount,
+      warningDelta,
+      baselineReady: base.readyForRelease,
+      currentReady: cur.readyForRelease,
+      trend,
+    });
+  }
+
+  regressedFileIds.sort(cmpOrdinal);
+  rows.sort(
+    (a, b) =>
+      trendSortRank(a.trend) - trendSortRank(b.trend) ||
+      a.scoreDelta - b.scoreDelta ||
+      cmpOrdinal(a.id, b.id),
+  );
+
+  return {
+    totalFiles: stagedFiles.length,
+    comparedFiles,
+    newFiles,
+    improvedCount,
+    regressedCount,
+    unchangedCount,
+    netScoreDelta,
+    netErrorDelta,
+    netWarningDelta,
+    hasRegressions: regressedCount > 0,
+    regressedFileIds,
+    rows,
+    markdownTable: buildQualityDeltaMarkdownTable(rows),
+  };
+}
+
+/**
+ * Format the reviewer-ready 30-domain Quality Gate & Baseline-vs-Staged Delta section
+ * embedded inside GitHub Pull Request descriptions composed from Content Studio.
+ */
+export function buildPrQualitySectionMarkdown(
+  rollup: WorkspaceQualityRollupReport,
+  delta: WorkspaceQualityDeltaReport | null = null,
+): string {
+  const lines: string[] = [
+    "### Content Studio Quality Gate (30 Domains)",
+    "",
+    `- **Overall Grade:** ${rollup.overallGrade} (${rollup.overallScore}% — ${rollup.readyForRelease ? "Ready for PR" : "Blocked"})`,
+    `- **Audited Packs:** ${rollup.auditedFiles} (${rollup.passingFiles} passing, ${rollup.blockedFiles} blocked · ${rollup.totalErrors} err, ${rollup.totalWarnings} warn)`,
+  ];
+  if (delta && (delta.comparedFiles > 0 || delta.newFiles > 0)) {
+    lines.push(
+      `- **Quality Delta vs. Baseline:** ${delta.improvedCount} improved, ${delta.regressedCount} regressed, ${delta.newFiles} new (net score ${formatSignedInt(delta.netScoreDelta)}, net errors ${formatSignedInt(delta.netErrorDelta)})`,
+    );
+  }
+  if (delta && delta.markdownTable) {
+    lines.push("", delta.markdownTable);
+  } else if (rollup.rows.length > 0) {
+    lines.push("", "| Pack | Domain | Grade | Score | Status | Issues |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
+    for (const r of rollup.rows) {
+      const status = !r.supported ? "Generic" : r.readyForRelease ? "Ready" : "Blocked";
+      lines.push(
+        `| \`${r.id}\` | ${r.domain} | ${r.grade} | ${r.readinessScore}% | ${status} | ${r.errorCount}e/${r.warningCount}w |`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Unified 1-click idempotent Workspace PR Release Pipeline:
+ * 1) Heals content quality across all 30 Content Studio domains
+ * 2) Prunes unchanged noise files, auto-bumps edited latched packs (+1), enables `-vN` snapshots,
+ *    and cascades `manifest.requires` version pins
+ * 3) Computes final quality rollup, baseline-vs-staged quality delta, PR release impact,
+ *    suggested title/branch metadata, and a reviewer-ready PR body with embedded quality scorecard
+ */
+export function runWorkspaceReleasePipeline(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+  catalog: CatalogData | null = null,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+  codeBoundIds: ReadonlyArray<string> = [],
+  preflight: PreflightContentPrResponse | null = null,
+): WorkspaceReleasePipelineResult {
+  const rollupBefore = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const deltaBefore = analyzeWorkspaceQualityDelta(stagedFiles, catalog);
+  const prepBefore = analyzeWorkspaceReleasePrep(stagedFiles, catalogPacks);
+
+  // Stage 1: 30-domain content quality heal
+  const healResult = healWorkspaceStagedPacks(stagedFiles, catalog);
+  const healedDocById = new Map<string, JsonValue>(
+    healResult.healedFiles.map((f) => [f.id, f.nextDoc]),
+  );
+  const healedFileIds = healResult.healedFiles.map((f) => f.id).sort(cmpOrdinal);
+
+  const afterHealFiles: StagedWorkspaceFile[] = stagedFiles.map((f) => {
+    const healedDoc = healedDocById.get(f.id);
+    if (!healedDoc) return { ...f };
+    return {
+      ...f,
+      currentDoc: healedDoc,
+      checked: false,
+      digest: null,
+    };
+  });
+
+  // Stage 2: Source-tree PR release prep (prune unchanged, bump latched, enable snapshots, cascade requires)
+  const prepResult = prepareWorkspaceForPr(afterHealFiles, catalogPacks);
+  const finalFiles = prepResult.files;
+
+  const mutatedIds = new Set<string>(healedFileIds);
+  for (const u of prepResult.updatedDocs) {
+    mutatedIds.add(u.id);
+  }
+  const finalById = new Map(finalFiles.map((f) => [f.id, f]));
+  const updatedDocs: Array<{ id: string; nextDoc: JsonValue }> = [];
+  for (const id of Array.from(mutatedIds).sort(cmpOrdinal)) {
+    const surviving = finalById.get(id);
+    if (surviving) {
+      updatedDocs.push({ id, nextDoc: surviving.currentDoc });
+    }
+  }
+
+  // Stage 3: Final verification & structured PR composition
+  const rollupAfter = analyzeWorkspaceQualityRollup(finalFiles, catalog);
+  const deltaAfter = analyzeWorkspaceQualityDelta(finalFiles, catalog);
+  const prepAfter = analyzeWorkspaceReleasePrep(finalFiles, catalogPacks);
+  const impactAfter = analyzePrReleaseImpact(finalFiles, catalogPacks, codeBoundIds, preflight);
+  const suggested = suggestPrMetadata(finalFiles);
+  const qualityMarkdown = buildPrQualitySectionMarkdown(rollupAfter, deltaAfter);
+  const composedPrBody = composeStructuredPrBody(
+    finalFiles,
+    impactAfter.readiness,
+    impactAfter,
+    qualityMarkdown,
+  );
+
+  const qualityActionsCount = healResult.totalActions;
+  const prepActionsCount = prepResult.totalActions;
+  const totalActions = qualityActionsCount + prepActionsCount;
+  const changed = totalActions > 0;
+  const readyForPr =
+    finalFiles.length > 0 &&
+    rollupAfter.readyForRelease &&
+    !prepAfter.needsAutoPrep &&
+    !deltaAfter.hasRegressions;
+
+  const summary = changed
+    ? `Release pipeline completed (${totalActions} action(s): ${qualityActionsCount} quality, ${prepActionsCount} PR prep) — Quality ${rollupBefore.overallGrade} (${rollupBefore.overallScore}%) -> ${rollupAfter.overallGrade} (${rollupAfter.overallScore}%), Prep ${prepBefore.prepScore}% -> ${prepAfter.prepScore}%.`
+    : `Workspace is already healed and PR-prepared (Quality ${rollupAfter.overallGrade} ${rollupAfter.overallScore}%, Prep ${prepAfter.prepScore}%).`;
+
+  return {
+    changed,
+    qualityActionsCount,
+    prepActionsCount,
+    totalActions,
+    files: finalFiles,
+    updatedDocs,
+    healedFileIds,
+    prunedIds: [...prepResult.prunedIds],
+    snapshotsEnabledIds: [...prepResult.snapshotsEnabledIds],
+    bumpedVersionCount: prepResult.bumpedVersions.length,
+    pinsSyncedCount: prepResult.pinsSyncedCount,
+    qualityScoreBefore: rollupBefore.overallScore,
+    qualityScoreAfter: rollupAfter.overallScore,
+    qualityGradeBefore: rollupBefore.overallGrade,
+    qualityGradeAfter: rollupAfter.overallGrade,
+    prepScoreBefore: prepBefore.prepScore,
+    prepScoreAfter: prepAfter.prepScore,
+    regressionsBefore: deltaBefore.regressedCount,
+    regressionsAfter: deltaAfter.regressedCount,
+    readyForPr,
+    suggestedTitle: suggested.title,
+    suggestedBranchSlug: suggested.branchSlug,
+    qualityMarkdown,
+    composedPrBody,
+    rollupBefore,
+    rollupAfter,
+    deltaBefore,
+    deltaAfter,
+    prepBefore,
+    prepAfter,
+    impactAfter,
+    summary,
   };
 }
