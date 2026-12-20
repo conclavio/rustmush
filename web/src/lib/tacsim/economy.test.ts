@@ -209,6 +209,7 @@ import {
   buildCoopDormancyAndReleaseGuard,
   buildCoreDrillAndMastEnergyPlanner,
   buildCorridorPassengerDirectoryAdvisor,
+  buildDirectFireBallisticsCalculator,
   buildDrayPBayPairingPlanner,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
@@ -217,6 +218,8 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildSensorEcmConcealmentCalculator,
+  evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
   buildPolityCustomsDutyAdvisor,
   buildSurfaceRaiderThreatAdvisor,
@@ -5855,5 +5858,82 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(anatomy.checkBayCommand).toBe("+bay ship");
     expect(anatomy.quoteBayCommand).toBe("+bay/quote ship");
     expect(anatomy.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave QI: models visual vs thermal concealment, ECM/ECCM bubble math, and direct-fire ballistics hit curves", () => {
+    // 1. Sensor Concealment & ECM/ECCM Detection Range Calculator
+    const ew = buildSensorEcmConcealmentCalculator({});
+    expect(ew.visualMaxRangeMeters).toBe(600);
+    expect(ew.thermalMaxRangeMeters).toBe(450);
+    expect(ew.ecmRadiusMeters).toBe(60);
+    expect(ew.ecmAttenuationCost).toBe(25);
+    expect(ew.ecmSignaturePermille).toBe(150);
+    expect(ew.eccmSignatureRecoveryPermille).toBe(75);
+    expect(ew.terrainRows).toHaveLength(6);
+
+    const lightWoods = ew.terrainRows.find((r) => r.terrainClass === "woods_light")!;
+    expect(lightWoods.visualStoppedMeters).toBe(390);
+    expect(lightWoods.thermalStoppedMeters).toBe(414);
+    expect(lightWoods.thermalAdvantageMeters).toBe(24);
+
+    const heavyWoods = ew.terrainRows.find((r) => r.terrainClass === "woods_heavy")!;
+    expect(heavyWoods.visualStoppedMeters).toBe(300);
+    expect(heavyWoods.thermalStoppedMeters).toBe(396);
+    expect(heavyWoods.thermalAdvantageMeters).toBe(96);
+    expect(ew.heavyWoodsThermalAdvantageMeters).toBe(96);
+
+    const ecm1 = ew.ecmScenarios.find((s) => s.id === "ecm_1")!;
+    expect(ecm1.visualGroundStoppedMeters).toBe(81);
+    expect(ecm1.visualAttenuationBudget).toBe(15);
+    expect(ecm1.seesThroughLightWoods).toBe(false);
+
+    const ecm1Eccm = ew.ecmScenarios.find((s) => s.id === "ecm_1_eccm")!;
+    expect(ecm1Eccm.effectiveSignaturePermille).toBe(225);
+    expect(ecm1Eccm.visualGroundStoppedMeters).toBe(121);
+    expect(ecm1Eccm.visualAttenuationBudget).toBe(40);
+    expect(ecm1Eccm.seesThroughLightWoods).toBe(true);
+
+    const ecm2 = ew.ecmScenarios.find((s) => s.id === "ecm_2")!;
+    expect(ecm2.effectiveSignaturePermille).toBe(22);
+    expect(ecm2.visualGroundStoppedMeters).toBe(11);
+
+    const ecm2Eccm = ew.ecmScenarios.find((s) => s.id === "ecm_2_eccm")!;
+    expect(ecm2Eccm.effectiveSignaturePermille).toBe(97);
+    expect(ecm2Eccm.visualGroundStoppedMeters).toBe(52);
+    expect(ew.quoteThermalSightCommand).toBe("+works/quote sight_thermal");
+    expect(ew.quoteEccmPodCommand).toBe("+works/quote pod_eccm");
+    expect(ew.checkBayCommand).toBe("+bay ship");
+
+    // 2. Direct-Fire Ballistics Hit-Probability & Range-Band Calculator
+    expect(evaluateResolutionHitPermille(350, 1000, 3)).toBe(391);
+    expect(evaluateResolutionHitPermille(350, 2000, 6)).toBe(66);
+    const bal = buildDirectFireBallisticsCalculator({});
+    expect(bal.rows).toHaveLength(5);
+    expect(bal.pMinPermille).toBe(10);
+    expect(bal.pMaxPermille).toBe(950);
+    expect(bal.targetLateralWeight).toBe(800);
+
+    const cannon = bal.rows.find((r) => r.weaponId === "cannon_105")!;
+    expect(cannon.hitPermilleAt500m).toBe(636);
+    expect(cannon.hitPermilleAt1000m).toBe(391);
+    expect(cannon.hitPermilleAt2000m).toBe(66);
+
+    const laser = bal.rows.find((r) => r.weaponId === "laser_mk1")!;
+    expect(laser.hitPermilleAt1000m).toBe(537);
+    expect(laser.flightTimeSecAt1000mTenths).toBe(0);
+    expect(laser.heatPerShot).toBe(20);
+
+    const missile = bal.rows.find((r) => r.weaponId === "missile_lr")!;
+    expect(missile.hitPermilleAt500m).toBe(183);
+    expect(missile.hitPermilleAt1000m).toBe(537);
+    expect(missile.hitPermilleAt2000m).toBe(300);
+    expect(missile.flightTimeSecAt1000mTenths).toBe(40); // 4.0s at 250 m/s
+
+    const mg = bal.rows.find((r) => r.weaponId === "mg_coax")!;
+    expect(mg.hitPermilleAt500m).toBe(300);
+    expect(mg.hitPermilleAt2000m).toBe(0); // out of 1.2 km range
+    expect(bal.checkBayCommand).toBe("+bay ship");
+    expect(bal.quoteCannonMountCommand).toBe("+works/quote mount_105");
+    expect(bal.quoteMissileRackCommand).toBe("+works/quote rack_lr");
   });
 });
