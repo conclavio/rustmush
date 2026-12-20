@@ -275,6 +275,8 @@ import {
   buildBayPartProvenanceRulesAdvisor,
   buildSensorEcmMeshRulesAdvisor,
   buildArenaControlIntentRulesAdvisor,
+  buildIsidisOpSidesRulesAdvisor,
+  buildSpaceThinkPoolRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8148,5 +8150,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(intent.checkMindsCommand).toBe("+minds");
     expect(intent.checkBayCommand).toBe("+bay ship");
     expect(intent.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave SR: computes Isidis operation carrier side rules and space think-pool fallback rules", () => {
+    // 1. Isidis Operation Carrier Side Attribution & Dual-Side Neutrality
+    const sides = buildIsidisOpSidesRulesAdvisor({});
+    expect(sides.status).toBe("op_sides_rules_ready");
+    expect(sides.sideAttributionPathsCount).toBe(2);
+    expect(sides.requiresRunningPhaseAndCarrierTarget).toBe(true);
+    expect(sides.dualSideHullFliesForNone).toBe(true);
+    expect(sides.opposingSidesHostileWithBreakOff).toBe(true);
+    expect(sides.rules).toHaveLength(3);
+    expect(sides.checkChartCommand).toBe("+chart");
+    expect(sides.checkShipCommand).toBe("+ship");
+    expect(sides.checkMarketCommand).toBe("+market");
+
+    // 2. Space Mind Think-Pool Fallback Chain, Step-Hold Determinism & Cache Bounds
+    const thinks = buildSpaceThinkPoolRulesAdvisor({});
+    expect(thinks.status).toBe("space_thinks_rules_ready");
+    expect(thinks.ownerClassesCount).toBe(3);
+    expect(thinks.thinkerSeatRolesCount).toBe(5);
+    expect(thinks.backupFallbackSourcesCount).toBe(3);
+    expect(thinks.heldWarnTicks).toBe(5);
+    expect(thinks.maxCachedRunners).toBe(256);
+    expect(thinks.maxCachedSealedMinds).toBe(512);
+    expect(thinks.lateStepHeldDeterministic).toBe(true);
+    expect(thinks.rules).toHaveLength(3);
+    expect(thinks.checkMindsCommand).toBe("+minds");
+    expect(thinks.checkCoreCommand).toBe("+core");
+    expect(thinks.checkShipCommand).toBe("+ship");
   });
 });

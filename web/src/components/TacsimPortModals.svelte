@@ -350,6 +350,8 @@
     buildBayPartProvenanceRulesAdvisor,
     buildSensorEcmMeshRulesAdvisor,
     buildArenaControlIntentRulesAdvisor,
+    buildIsidisOpSidesRulesAdvisor,
+    buildSpaceThinkPoolRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3312,6 +3314,12 @@
   );
   const liveArenaControlIntentRules = $derived(
     buildArenaControlIntentRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIsidisOpSidesRules = $derived(
+    buildIsidisOpSidesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceThinkPoolRules = $derived(
+    buildSpaceThinkPoolRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16919,6 +16927,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaControlIntentRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Isidis Operation Carrier Side Attribution &amp; Dual-Side Neutrality</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIsidisOpSidesRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisOpSidesRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIsidisOpSidesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="isidis operation carrier side attribution and dual side neutrality">
+                  <div class="order-card-head">
+                    <strong>Isidis Op Sides &amp; Hostility</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIsidisOpSidesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisOpSidesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Mind Think-Pool Fallback Chain &amp; Step-Hold Determinism</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceThinkPoolRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceThinkPoolRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceThinkPoolRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space mind think pool fallback chain and step hold determinism">
+                  <div class="order-card-head">
+                    <strong>Space Think Pool &amp; Fallbacks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceThinkPoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceThinkPoolRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
