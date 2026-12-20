@@ -60,8 +60,12 @@ namespace TacSim.UI
         public TacSimUnitHardpointAuditModel.StudioUnitLoadoutReadinessReport LastLoadoutReadiness { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
         public string MissionProfileId { get; private set; } = "inner_corridor";
+        public string ConvoyRouteId { get; private set; } = "inner_belt_milk_run";
+        public int ConvoyCargoLoadPct { get; private set; } = 100;
+        public bool ConvoyAllowPortRefuel { get; private set; } = true;
         public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport LastFlightReadiness { get; private set; }
+        public TacSimShipLogisticsRailAuditModel.StudioMultiLegShipMissionReport LastMultiLegMissionPlan { get; private set; }
         public StudioUnitReleaseGateReport LastReleaseGateReport { get; private set; }
         public string CompareGoalMode { get; private set; } = "parity";
         public TacSimUnitCompareModel.StudioUnitMatchupParityReport LastMatchupParity { get; private set; }
@@ -389,6 +393,14 @@ namespace TacSim.UI
         public void SetMissionProfile(string profileId)
         {
             MissionProfileId = string.IsNullOrWhiteSpace(profileId) ? "inner_corridor" : profileId.Trim();
+            if (_model != null) RenderTelemetry();
+        }
+
+        public void SetConvoyMissionConfig(string routeId, int cargoLoadPct = 100, bool allowPortRefuel = true)
+        {
+            ConvoyRouteId = string.IsNullOrWhiteSpace(routeId) ? "inner_belt_milk_run" : routeId.Trim();
+            ConvoyCargoLoadPct = Math.Max(0, Math.Min(100, cargoLoadPct));
+            ConvoyAllowPortRefuel = allowPortRefuel;
             if (_model != null) RenderTelemetry();
         }
 
@@ -735,6 +747,9 @@ namespace TacSim.UI
             LastFlightReadiness = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(_doc, MissionProfileId);
             LastLogisticsRailAudit = LastFlightReadiness.Rail;
             LastMissionEnvelope = LastFlightReadiness.Envelope;
+            LastMultiLegMissionPlan = LastLogisticsRailAudit.HasLogistics
+                ? TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(_doc, ConvoyRouteId, ConvoyCargoLoadPct, ConvoyAllowPortRefuel)
+                : null;
             LastReleaseGateReport = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(_doc, MissionProfileId);
             if (LastReleaseGateReport != null && LastReleaseGateReport.HasUnit)
             {
@@ -747,6 +762,10 @@ namespace TacSim.UI
             if (LastMissionEnvelope != null && LastMissionEnvelope.HasMissionProfile)
             {
                 sb.AppendLine($"Mission Envelope ({LastMissionEnvelope.TargetId}): Grade {LastMissionEnvelope.EnduranceGrade} ({LastMissionEnvelope.EnduranceScore}%)  |  dV {LastMissionEnvelope.FullLoadDeltaVKms.ToString("0.#", CultureInfo.InvariantCulture)} km/s ({LastMissionEnvelope.FullLoadMaxRangeAu.ToString("0.##", CultureInfo.InvariantCulture)} AU 1-way / {LastMissionEnvelope.FullLoadRoundTripAu.ToString("0.##", CultureInfo.InvariantCulture)} AU RT)  |  Tank {LastMissionEnvelope.PropellantTankT.ToString("0.#", CultureInfo.InvariantCulture)}/{LastMissionEnvelope.RequiredPropellantT} t  |  Legs {LastMissionEnvelope.OneWayClearedCount}/4 1-way, {LastMissionEnvelope.RoundTripClearedCount}/4 RT");
+            }
+            if (LastMultiLegMissionPlan != null && LastMultiLegMissionPlan.HasMissionPlan)
+            {
+                sb.AppendLine(LastMultiLegMissionPlan.Summary);
             }
             if (!string.IsNullOrEmpty(CompareTargetId))
             {

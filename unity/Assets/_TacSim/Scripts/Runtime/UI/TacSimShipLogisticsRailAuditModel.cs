@@ -3,6 +3,8 @@
 // Unity parity with web/src/lib/content/ship-logistics-rail-audit.ts (PR 59).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1005,6 +1007,466 @@ namespace TacSim.UI
                 GradeAfter = after.Grade,
                 Summary = summary,
             };
+        }
+
+        // =========================================================================
+        // Multi-Leg Ship Convoy Voyage & Fuel-Stop Mission Planner (PR 259 / Engine #141)
+        // =========================================================================
+
+        public sealed class StudioShipConvoyLegSpec
+        {
+            public string LegId;
+            public string Label;
+            public string FromBodyId;
+            public string ToBodyId;
+            public string ToLabel;
+            public double DistanceAu;
+            public int ToSurfaceMg;
+            public bool ToCanRefuel;
+            public double LayoverDays;
+        }
+
+        public sealed class StudioShipConvoyRoutePreset
+        {
+            public string Id;
+            public string Label;
+            public StudioShipConvoyLegSpec[] Legs;
+        }
+
+        public sealed class StudioShipConvoyLegOutcome
+        {
+            public string LegId = string.Empty;
+            public string Label = string.Empty;
+            public string ToBodyId = string.Empty;
+            public string ToLabel = string.Empty;
+            public double DistanceAu;
+            public double DurationDays;
+            public double LayoverDays;
+            public double DeltaVKms;
+            public double BurnTonnes;
+            public double StartFuelTonnes;
+            public double EndFuelTonnes;
+            public int FuelReservePct;
+            public double RefuelAddedTonnes;
+            public double ShortfallTonnes;
+            public bool ExceedsTank;
+            public bool CanLand;
+            public double Twr;
+            public bool Feasible;
+        }
+
+        public sealed class StudioShipConvoyFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string LegId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioMultiLegShipMissionReport
+        {
+            public bool HasMissionPlan;
+            public string RouteId = "inner_belt_milk_run";
+            public string RouteLabel = string.Empty;
+            public int CargoLoadPct = 100;
+            public bool AllowPortRefuel = true;
+            public double LoadedCargoTonnes;
+            public double PropellantTankTonnes;
+            public double TotalDistanceAu;
+            public double TotalFlightDays;
+            public double TotalLayoverDays;
+            public double TotalMissionDays;
+            public double TotalDeltaVKms;
+            public double TotalBurnTonnes;
+            public double TotalRefuelTonnes;
+            public int RefuelStopCount;
+            public int ProvisionsKg;
+            public int ProvisionsRequiredKg;
+            public int ProvisionsSurplusKg;
+            public int ClearedLandingCount;
+            public int BlockedLandingCount;
+            public int ImpossibleLegCount;
+            public double MinTwr;
+            public int MinFuelReservePct;
+            public string BottleneckLegId = string.Empty;
+            public int ErrorCount;
+            public int WarningCount;
+            public bool Feasible;
+            public int MissionScore;
+            public string Grade = "F";
+            public readonly List<StudioShipConvoyLegOutcome> Legs = new List<StudioShipConvoyLegOutcome>();
+            public readonly List<StudioShipConvoyFinding> Findings = new List<StudioShipConvoyFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownItinerary = string.Empty;
+        }
+
+        public static readonly StudioShipConvoyRoutePreset[] ConvoyRoutePresets = new[]
+        {
+            new StudioShipConvoyRoutePreset
+            {
+                Id = "inner_belt_milk_run",
+                Label = "Inner Belt Milk Run (3 legs)",
+                Legs = new[]
+                {
+                    new StudioShipConvoyLegSpec { LegId = "ceres_kirkwood", Label = "Ceres -> Kirkwood", FromBodyId = "ceres", ToBodyId = "kirkwood", ToLabel = "Kirkwood", DistanceAu = 0.08, ToSurfaceMg = 1, ToCanRefuel = false, LayoverDays = 0.5 },
+                    new StudioShipConvoyLegSpec { LegId = "kirkwood_vesta", Label = "Kirkwood -> Vesta", FromBodyId = "kirkwood", ToBodyId = "vesta", ToLabel = "Vesta", DistanceAu = 0.38, ToSurfaceMg = 25, ToCanRefuel = true, LayoverDays = 1.0 },
+                    new StudioShipConvoyLegSpec { LegId = "vesta_ceres", Label = "Vesta -> Ceres", FromBodyId = "vesta", ToBodyId = "ceres", ToLabel = "Ceres", DistanceAu = 0.4, ToSurfaceMg = 29, ToCanRefuel = true, LayoverDays = 0.5 },
+                },
+            },
+            new StudioShipConvoyRoutePreset
+            {
+                Id = "mars_corridor_express",
+                Label = "Mars Corridor Express (4 legs)",
+                Legs = new[]
+                {
+                    new StudioShipConvoyLegSpec { LegId = "ceres_phobos", Label = "Ceres -> Phobos", FromBodyId = "ceres", ToBodyId = "phobos", ToLabel = "Phobos", DistanceAu = 1.3, ToSurfaceMg = 1, ToCanRefuel = true, LayoverDays = 1.0 },
+                    new StudioShipConvoyLegSpec { LegId = "phobos_luna", Label = "Phobos -> Luna", FromBodyId = "phobos", ToBodyId = "luna", ToLabel = "Luna", DistanceAu = 0.52, ToSurfaceMg = 165, ToCanRefuel = true, LayoverDays = 1.0 },
+                    new StudioShipConvoyLegSpec { LegId = "luna_phobos", Label = "Luna -> Phobos", FromBodyId = "luna", ToBodyId = "phobos", ToLabel = "Phobos", DistanceAu = 0.52, ToSurfaceMg = 1, ToCanRefuel = true, LayoverDays = 1.0 },
+                    new StudioShipConvoyLegSpec { LegId = "phobos_ceres", Label = "Phobos -> Ceres", FromBodyId = "phobos", ToBodyId = "ceres", ToLabel = "Ceres", DistanceAu = 1.3, ToSurfaceMg = 29, ToCanRefuel = true, LayoverDays = 0.5 },
+                },
+            },
+            new StudioShipConvoyRoutePreset
+            {
+                Id = "outer_frontier_loop",
+                Label = "Outer Frontier Loop (3 legs)",
+                Legs = new[]
+                {
+                    new StudioShipConvoyLegSpec { LegId = "ceres_vesta", Label = "Ceres -> Vesta", FromBodyId = "ceres", ToBodyId = "vesta", ToLabel = "Vesta", DistanceAu = 0.4, ToSurfaceMg = 25, ToCanRefuel = true, LayoverDays = 1.0 },
+                    new StudioShipConvoyLegSpec { LegId = "vesta_titan", Label = "Vesta -> Titan", FromBodyId = "vesta", ToBodyId = "titan", ToLabel = "Titan", DistanceAu = 2.1, ToSurfaceMg = 138, ToCanRefuel = false, LayoverDays = 2.0 },
+                    new StudioShipConvoyLegSpec { LegId = "titan_ceres", Label = "Titan -> Ceres", FromBodyId = "titan", ToBodyId = "ceres", ToLabel = "Ceres", DistanceAu = 2.2, ToSurfaceMg = 29, ToCanRefuel = true, LayoverDays = 0.5 },
+                },
+            },
+        };
+
+        private static StudioShipConvoyRoutePreset ResolveConvoyRoute(string routeId)
+        {
+            for (int i = 0; i < ConvoyRoutePresets.Length; i++)
+                if (string.Equals(ConvoyRoutePresets[i].Id, routeId, StringComparison.Ordinal))
+                    return ConvoyRoutePresets[i];
+            return ConvoyRoutePresets[0];
+        }
+
+        private static int RoundIntAwayMission(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        private static double Round1AwayMission(double val)
+        {
+            double s = val * 10.0;
+            return (s >= 0.0 ? Math.Floor(s + 0.5) : -Math.Floor(-s + 0.5)) / 10.0;
+        }
+
+        private static double Round2AwayMission(double val)
+        {
+            double s = val * 100.0;
+            return (s >= 0.0 ? Math.Floor(s + 0.5) : -Math.Floor(-s + 0.5)) / 100.0;
+        }
+
+        private static string FmtNumMission(double v)
+        {
+            return v.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        public static StudioMultiLegShipMissionReport PlanMultiLegMission(
+            JsonNode doc,
+            string routeId = "inner_belt_milk_run",
+            int cargoLoadPct = 100,
+            bool allowPortRefuel = true)
+        {
+            var route = ResolveConvoyRoute(routeId);
+            int clampedCargo = Math.Max(0, Math.Min(100, cargoLoadPct));
+            var rep = new StudioMultiLegShipMissionReport
+            {
+                RouteId = route.Id,
+                RouteLabel = route.Label,
+                CargoLoadPct = clampedCargo,
+                AllowPortRefuel = allowPortRefuel,
+            };
+
+            var def = FindUnitDef(doc);
+            var log = def != null && def["logistics"].IsObject ? def["logistics"] : null;
+            var flip = log != null && log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject
+                ? log["drive"]["law"]["flip"]
+                : null;
+            double accelMg = flip != null ? flip.Double("accel_mg", 0.0) : 0.0;
+            double exhaustKms = flip != null ? flip.Double("exhaust_kms", 0.0) : 0.0;
+
+            if (log == null || flip == null || accelMg <= 0.0 || exhaustKms <= 0.0)
+            {
+                var f = new StudioShipConvoyFinding
+                {
+                    Severity = "error",
+                    Code = "NO_FLIP_DRIVE",
+                    LegId = string.Empty,
+                    Message = "Ship requires a valid logistics block and flip drive to simulate multi-leg voyages.",
+                };
+                rep.Findings.Add(f);
+                rep.ErrorCount = 1;
+                rep.Summary = $"{route.Label} ({clampedCargo}% cargo): Grade F (0%) · BLOCKED · no flip drive";
+                rep.MarkdownItinerary = $"## Multi-Leg Convoy Mission Plan — {route.Label}\n\n- **Verdict:** BLOCKED — {f.Message}";
+                return rep;
+            }
+
+            rep.HasMissionPlan = true;
+            double dryMassT = Math.Max(1.0, log.Double("dry_mass_t", 0.0));
+            double rawBerths = log.Double("berths", 1.0);
+            int berths = Math.Max(1, rawBerths > 0.0 ? RoundIntAwayMission(rawBerths) : 1);
+            double effectiveLandingMg = !flip["landing_accel_mg"].IsNull
+                ? flip.Double("landing_accel_mg", accelMg)
+                : accelMg;
+
+            double cargoKg = 0.0;
+            double propKg = 0.0;
+            double provKg = 0.0;
+            if (log["stowage"].IsObject)
+            {
+                foreach (var kv in log["stowage"].AsObject())
+                {
+                    var bay = kv.Value;
+                    if (!bay.IsObject) continue;
+                    double massKg = bay["limits"].IsObject ? Math.Max(0.0, bay["limits"].Double("si.mass_kg", 0.0)) : 0.0;
+                    if (kv.Key == "propellant" || BayAcceptsAny(bay, "stow.propellant"))
+                        propKg += massKg;
+                    else if (kv.Key == "provisions" || BayAcceptsAny(bay, "stow.provisions"))
+                        provKg += massKg;
+                    else if (kv.Key == "cargo" || BayAcceptsAny(bay, "stow.bulk", "stow.general", "stow.ore", "stow.cargo", "stow.container"))
+                        cargoKg += massKg;
+                }
+            }
+
+            double cargoCapT = Round1AwayMission(cargoKg / 1000.0);
+            double loadedCargoT = Round1AwayMission(cargoCapT * (clampedCargo / 100.0));
+            double propTankT = Round1AwayMission(propKg / 1000.0);
+            int provisionsKg = RoundIntAwayMission(provKg);
+            double finalMassT = Math.Max(1.0, dryMassT + loadedCargoT);
+            double aMps2 = (accelMg / 1000.0) * StandardGMps2;
+
+            rep.LoadedCargoTonnes = loadedCargoT;
+            rep.PropellantTankTonnes = propTankT;
+            rep.ProvisionsKg = provisionsKg;
+
+            double remainingFuelT = propTankT;
+            double totalDistanceAu = 0.0;
+            double totalFlightDays = 0.0;
+            double totalLayoverDays = 0.0;
+            double totalDeltaVKms = 0.0;
+            double totalBurnTonnes = 0.0;
+            double totalRefuelTonnes = 0.0;
+            int refuelStopCount = 0;
+            int clearedLandingCount = 0;
+            int blockedLandingCount = 0;
+            int impossibleLegCount = 0;
+            double minTwr = double.PositiveInfinity;
+            int minFuelReservePct = 101;
+            string bottleneckLegId = string.Empty;
+
+            for (int i = 0; i < route.Legs.Length; i++)
+            {
+                var spec = route.Legs[i];
+                double distM = spec.DistanceAu * AuMeters;
+                double durationS = 2.0 * Math.Sqrt(distM / aMps2);
+                double durationDays = Round1AwayMission(durationS / 86400.0);
+                double deltaVKms = Round1AwayMission((aMps2 * durationS) / 1000.0);
+                double burnTonnes = Round1AwayMission(finalMassT * (Math.Exp(deltaVKms / exhaustKms) - 1.0));
+
+                double startFuelTonnes = Round1AwayMission(remainingFuelT);
+                bool exceedsTank = propTankT <= 0.0 || burnTonnes > propTankT;
+                double shortfallTonnes = burnTonnes > startFuelTonnes ? Round1AwayMission(burnTonnes - startFuelTonnes) : 0.0;
+                double endFuelBeforeRefuel = Round1AwayMission(Math.Max(0.0, startFuelTonnes - burnTonnes));
+                int fuelReservePct = propTankT > 0.0
+                    ? RoundIntAwayMission((endFuelBeforeRefuel / propTankT) * 100.0)
+                    : 0;
+
+                if (fuelReservePct < minFuelReservePct)
+                {
+                    minFuelReservePct = fuelReservePct;
+                    bottleneckLegId = spec.LegId;
+                }
+
+                double twr = spec.ToSurfaceMg > 0 ? Round2AwayMission(effectiveLandingMg / spec.ToSurfaceMg) : 0.0;
+                bool canLand = effectiveLandingMg > spec.ToSurfaceMg;
+                if (twr < minTwr) minTwr = twr;
+                if (canLand) clearedLandingCount++;
+                else blockedLandingCount++;
+
+                bool legFeasible = !exceedsTank && shortfallTonnes == 0.0;
+                if (exceedsTank)
+                {
+                    impossibleLegCount++;
+                    rep.Findings.Add(new StudioShipConvoyFinding
+                    {
+                        Severity = "error",
+                        Code = "LEG_EXCEEDS_TANK_CAPACITY",
+                        LegId = spec.LegId,
+                        Message = $"Leg '{spec.Label}' requires {FmtNumMission(burnTonnes)}t propellant, exceeding tank capacity ({FmtNumMission(propTankT)}t).",
+                    });
+                }
+                else if (shortfallTonnes > 0.0)
+                {
+                    impossibleLegCount++;
+                    rep.Findings.Add(new StudioShipConvoyFinding
+                    {
+                        Severity = "error",
+                        Code = "ROUTE_FUEL_EXHAUSTED",
+                        LegId = spec.LegId,
+                        Message = $"Leg '{spec.Label}' runs dry by {FmtNumMission(shortfallTonnes)}t ({FmtNumMission(startFuelTonnes)}t remaining at departure).",
+                    });
+                }
+                else if (fuelReservePct < 15)
+                {
+                    rep.Findings.Add(new StudioShipConvoyFinding
+                    {
+                        Severity = "warning",
+                        Code = "TIGHT_LEG_FUEL_MARGIN",
+                        LegId = spec.LegId,
+                        Message = $"Leg '{spec.Label}' arrives with only {fuelReservePct}% tank reserve (< 15%).",
+                    });
+                }
+
+                if (!canLand)
+                {
+                    rep.Findings.Add(new StudioShipConvoyFinding
+                    {
+                        Severity = "warning",
+                        Code = "ORBITAL_ONLY_DESTINATION",
+                        LegId = spec.LegId,
+                        Message = $"Landing thrusters ({FmtNumMission(effectiveLandingMg)} mg) cannot clear {spec.ToLabel} gravity ({spec.ToSurfaceMg} mg); orbital shuttle required.",
+                    });
+                }
+
+                double refuelAddedTonnes = 0.0;
+                bool hasNextLeg = i < route.Legs.Length - 1;
+                if (hasNextLeg && allowPortRefuel && spec.ToCanRefuel && legFeasible)
+                {
+                    refuelAddedTonnes = Round1AwayMission(Math.Max(0.0, propTankT - endFuelBeforeRefuel));
+                    remainingFuelT = propTankT;
+                    if (refuelAddedTonnes > 0.0)
+                    {
+                        refuelStopCount++;
+                        totalRefuelTonnes = Round1AwayMission(totalRefuelTonnes + refuelAddedTonnes);
+                    }
+                }
+                else
+                {
+                    remainingFuelT = endFuelBeforeRefuel;
+                }
+
+                totalDistanceAu = Round2AwayMission(totalDistanceAu + spec.DistanceAu);
+                totalFlightDays = Round1AwayMission(totalFlightDays + durationDays);
+                totalLayoverDays = Round1AwayMission(totalLayoverDays + spec.LayoverDays);
+                totalDeltaVKms = Round1AwayMission(totalDeltaVKms + deltaVKms);
+                totalBurnTonnes = Round1AwayMission(totalBurnTonnes + burnTonnes);
+
+                rep.Legs.Add(new StudioShipConvoyLegOutcome
+                {
+                    LegId = spec.LegId,
+                    Label = spec.Label,
+                    ToBodyId = spec.ToBodyId,
+                    ToLabel = spec.ToLabel,
+                    DistanceAu = spec.DistanceAu,
+                    DurationDays = durationDays,
+                    LayoverDays = spec.LayoverDays,
+                    DeltaVKms = deltaVKms,
+                    BurnTonnes = burnTonnes,
+                    StartFuelTonnes = startFuelTonnes,
+                    EndFuelTonnes = endFuelBeforeRefuel,
+                    FuelReservePct = fuelReservePct,
+                    RefuelAddedTonnes = refuelAddedTonnes,
+                    ShortfallTonnes = shortfallTonnes,
+                    ExceedsTank = exceedsTank,
+                    CanLand = canLand,
+                    Twr = twr,
+                    Feasible = legFeasible,
+                });
+            }
+
+            double totalMissionDays = Round1AwayMission(totalFlightDays + totalLayoverDays);
+            int provisionsRequiredKg = RoundIntAwayMission(totalMissionDays * berths * ProvisionsKgPerCrewDay);
+            int provisionsSurplusKg = provisionsKg - provisionsRequiredKg;
+
+            if (provisionsSurplusKg < 0)
+            {
+                rep.Findings.Add(new StudioShipConvoyFinding
+                {
+                    Severity = "error",
+                    Code = "PROVISIONS_EXHAUSTED",
+                    LegId = string.Empty,
+                    Message = $"Voyage requires {provisionsRequiredKg} kg provisions over {FmtNumMission(totalMissionDays)}d ({berths} berths), short by {-provisionsSurplusKg} kg.",
+                });
+            }
+            else if (provisionsRequiredKg > 0 && provisionsSurplusKg < RoundIntAwayMission(provisionsRequiredKg * 0.15))
+            {
+                rep.Findings.Add(new StudioShipConvoyFinding
+                {
+                    Severity = "warning",
+                    Code = "TIGHT_PROVISIONS_MARGIN",
+                    LegId = string.Empty,
+                    Message = $"Provisions surplus ({provisionsSurplusKg} kg) is under 15% safety margin for {FmtNumMission(totalMissionDays)}d voyage.",
+                });
+            }
+
+            int errCount = 0;
+            int warnCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errCount++;
+                else warnCount++;
+            }
+
+            rep.TotalDistanceAu = totalDistanceAu;
+            rep.TotalFlightDays = totalFlightDays;
+            rep.TotalLayoverDays = totalLayoverDays;
+            rep.TotalMissionDays = totalMissionDays;
+            rep.TotalDeltaVKms = totalDeltaVKms;
+            rep.TotalBurnTonnes = totalBurnTonnes;
+            rep.TotalRefuelTonnes = totalRefuelTonnes;
+            rep.RefuelStopCount = refuelStopCount;
+            rep.ProvisionsRequiredKg = provisionsRequiredKg;
+            rep.ProvisionsSurplusKg = provisionsSurplusKg;
+            rep.ClearedLandingCount = clearedLandingCount;
+            rep.BlockedLandingCount = blockedLandingCount;
+            rep.ImpossibleLegCount = impossibleLegCount;
+            rep.MinTwr = double.IsInfinity(minTwr) ? 0.0 : minTwr;
+            rep.MinFuelReservePct = minFuelReservePct <= 100 ? minFuelReservePct : 0;
+            rep.BottleneckLegId = bottleneckLegId;
+            rep.ErrorCount = errCount;
+            rep.WarningCount = warnCount;
+            rep.Feasible = errCount == 0;
+            rep.MissionScore = Math.Max(0, Math.Min(100, 100 - errCount * 22 - warnCount * 7));
+            rep.Grade = rep.MissionScore >= 90 ? "A" : rep.MissionScore >= 80 ? "B" : rep.MissionScore >= 70 ? "C" : rep.MissionScore >= 60 ? "D" : "F";
+            rep.Summary = $"{route.Label} ({clampedCargo}% cargo): Grade {rep.Grade} ({rep.MissionScore}%) · {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} · {FmtNumMission(totalDistanceAu)} AU / {FmtNumMission(totalMissionDays)}d · {FmtNumMission(totalBurnTonnes)}t burn ({refuelStopCount} refuel) · {clearedLandingCount}/{rep.Legs.Count} landings · {errCount}e/{warnCount}w";
+
+            var md = new StringBuilder();
+            md.Append($"## Multi-Leg Convoy Mission Plan — {route.Label}\n\n");
+            md.Append($"- **Verdict:** Grade {rep.Grade} ({rep.MissionScore}%) — {(rep.Feasible ? "FEASIBLE" : "BLOCKED")} ({errCount} error(s), {warnCount} warning(s))\n");
+            string surplusSign = provisionsSurplusKg >= 0 ? "+" : string.Empty;
+            md.Append($"- **Loadout:** {FmtNumMission(loadedCargoT)}t cargo ({clampedCargo}%) · {FmtNumMission(propTankT)}t tank · {provisionsKg} kg provisions ({surplusSign}{provisionsSurplusKg} kg vs {provisionsRequiredKg} kg needed)\n");
+            md.Append($"- **Totals:** {FmtNumMission(totalDistanceAu)} AU · {FmtNumMission(totalMissionDays)}d ({FmtNumMission(totalFlightDays)}d flight + {FmtNumMission(totalLayoverDays)}d layover) · {FmtNumMission(totalDeltaVKms)} km/s dV · {FmtNumMission(totalBurnTonnes)}t burn · {FmtNumMission(totalRefuelTonnes)}t refueled across {refuelStopCount} stop(s)\n\n");
+            md.Append("| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |\n");
+            md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+
+            for (int i = 0; i < rep.Legs.Count; i++)
+            {
+                var lg = rep.Legs[i];
+                string reserveCell = lg.ShortfallTonnes > 0.0 ? $"Dry (-{FmtNumMission(lg.ShortfallTonnes)}t)" : $"{lg.FuelReservePct}%";
+                string refuelCell = lg.RefuelAddedTonnes > 0.0 ? $"+{FmtNumMission(lg.RefuelAddedTonnes)}t" : "—";
+                string landingCell = lg.CanLand ? $"OK ({FmtNumMission(lg.Twr)}x)" : $"Orbital ({FmtNumMission(lg.Twr)}x)";
+                md.Append($"\n| {lg.Label} | {FmtNumMission(lg.DistanceAu)} | {FmtNumMission(lg.DurationDays)} | {FmtNumMission(lg.DeltaVKms)} | {FmtNumMission(lg.BurnTonnes)} | {reserveCell} | {refuelCell} | {landingCell} |");
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownItinerary = md.ToString();
+            return rep;
         }
     }
 }

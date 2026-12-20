@@ -1175,3 +1175,580 @@ export function healShipFlightLogistics(
     summary,
   };
 }
+
+// =========================================================================
+// Multi-Leg Ship Convoy Voyage & Fuel-Stop Mission Planner (PR 259 / Engine #141)
+// =========================================================================
+
+export type ShipConvoyRouteId =
+  | "inner_belt_milk_run"
+  | "mars_corridor_express"
+  | "outer_frontier_loop";
+
+export type ShipConvoyFindingCode =
+  | "NO_FLIP_DRIVE"
+  | "LEG_EXCEEDS_TANK_CAPACITY"
+  | "ROUTE_FUEL_EXHAUSTED"
+  | "TIGHT_LEG_FUEL_MARGIN"
+  | "ORBITAL_ONLY_DESTINATION"
+  | "PROVISIONS_EXHAUSTED"
+  | "TIGHT_PROVISIONS_MARGIN";
+
+export interface ShipConvoyLegSpec {
+  legId: string;
+  label: string;
+  fromBodyId: string;
+  toBodyId: string;
+  toLabel: string;
+  distanceAu: number;
+  toSurfaceMg: number;
+  toCanRefuel: boolean;
+  layoverDays: number;
+}
+
+export interface ShipConvoyRoutePreset {
+  id: ShipConvoyRouteId;
+  label: string;
+  legs: ReadonlyArray<ShipConvoyLegSpec>;
+}
+
+export const SHIP_CONVOY_ROUTE_PRESETS: ReadonlyArray<ShipConvoyRoutePreset> = [
+  {
+    id: "inner_belt_milk_run",
+    label: "Inner Belt Milk Run (3 legs)",
+    legs: [
+      {
+        legId: "ceres_kirkwood",
+        label: "Ceres -> Kirkwood",
+        fromBodyId: "ceres",
+        toBodyId: "kirkwood",
+        toLabel: "Kirkwood",
+        distanceAu: 0.08,
+        toSurfaceMg: 1,
+        toCanRefuel: false,
+        layoverDays: 0.5,
+      },
+      {
+        legId: "kirkwood_vesta",
+        label: "Kirkwood -> Vesta",
+        fromBodyId: "kirkwood",
+        toBodyId: "vesta",
+        toLabel: "Vesta",
+        distanceAu: 0.38,
+        toSurfaceMg: 25,
+        toCanRefuel: true,
+        layoverDays: 1.0,
+      },
+      {
+        legId: "vesta_ceres",
+        label: "Vesta -> Ceres",
+        fromBodyId: "vesta",
+        toBodyId: "ceres",
+        toLabel: "Ceres",
+        distanceAu: 0.4,
+        toSurfaceMg: 29,
+        toCanRefuel: true,
+        layoverDays: 0.5,
+      },
+    ],
+  },
+  {
+    id: "mars_corridor_express",
+    label: "Mars Corridor Express (4 legs)",
+    legs: [
+      {
+        legId: "ceres_phobos",
+        label: "Ceres -> Phobos",
+        fromBodyId: "ceres",
+        toBodyId: "phobos",
+        toLabel: "Phobos",
+        distanceAu: 1.3,
+        toSurfaceMg: 1,
+        toCanRefuel: true,
+        layoverDays: 1.0,
+      },
+      {
+        legId: "phobos_luna",
+        label: "Phobos -> Luna",
+        fromBodyId: "phobos",
+        toBodyId: "luna",
+        toLabel: "Luna",
+        distanceAu: 0.52,
+        toSurfaceMg: 165,
+        toCanRefuel: true,
+        layoverDays: 1.0,
+      },
+      {
+        legId: "luna_phobos",
+        label: "Luna -> Phobos",
+        fromBodyId: "luna",
+        toBodyId: "phobos",
+        toLabel: "Phobos",
+        distanceAu: 0.52,
+        toSurfaceMg: 1,
+        toCanRefuel: true,
+        layoverDays: 1.0,
+      },
+      {
+        legId: "phobos_ceres",
+        label: "Phobos -> Ceres",
+        fromBodyId: "phobos",
+        toBodyId: "ceres",
+        toLabel: "Ceres",
+        distanceAu: 1.3,
+        toSurfaceMg: 29,
+        toCanRefuel: true,
+        layoverDays: 0.5,
+      },
+    ],
+  },
+  {
+    id: "outer_frontier_loop",
+    label: "Outer Frontier Loop (3 legs)",
+    legs: [
+      {
+        legId: "ceres_vesta",
+        label: "Ceres -> Vesta",
+        fromBodyId: "ceres",
+        toBodyId: "vesta",
+        toLabel: "Vesta",
+        distanceAu: 0.4,
+        toSurfaceMg: 25,
+        toCanRefuel: true,
+        layoverDays: 1.0,
+      },
+      {
+        legId: "vesta_titan",
+        label: "Vesta -> Titan",
+        fromBodyId: "vesta",
+        toBodyId: "titan",
+        toLabel: "Titan",
+        distanceAu: 2.1,
+        toSurfaceMg: 138,
+        toCanRefuel: false,
+        layoverDays: 2.0,
+      },
+      {
+        legId: "titan_ceres",
+        label: "Titan -> Ceres",
+        fromBodyId: "titan",
+        toBodyId: "ceres",
+        toLabel: "Ceres",
+        distanceAu: 2.2,
+        toSurfaceMg: 29,
+        toCanRefuel: true,
+        layoverDays: 0.5,
+      },
+    ],
+  },
+];
+
+export interface ShipConvoyLegOutcome {
+  legId: string;
+  label: string;
+  toBodyId: string;
+  toLabel: string;
+  distanceAu: number;
+  durationDays: number;
+  layoverDays: number;
+  deltaVKms: number;
+  burnTonnes: number;
+  startFuelTonnes: number;
+  endFuelTonnes: number;
+  fuelReservePct: number;
+  refuelAddedTonnes: number;
+  shortfallTonnes: number;
+  exceedsTank: boolean;
+  canLand: boolean;
+  twr: number;
+  feasible: boolean;
+}
+
+export interface ShipConvoyFinding {
+  severity: "error" | "warning";
+  code: ShipConvoyFindingCode;
+  legId: string;
+  message: string;
+}
+
+export interface MultiLegShipMissionOptions {
+  routeId?: ShipConvoyRouteId | string;
+  cargoLoadPct?: number;
+  allowPortRefuel?: boolean;
+}
+
+export interface MultiLegShipMissionReport {
+  hasMissionPlan: boolean;
+  routeId: ShipConvoyRouteId;
+  routeLabel: string;
+  cargoLoadPct: number;
+  allowPortRefuel: boolean;
+  loadedCargoTonnes: number;
+  propellantTankTonnes: number;
+  totalDistanceAu: number;
+  totalFlightDays: number;
+  totalLayoverDays: number;
+  totalMissionDays: number;
+  totalDeltaVKms: number;
+  totalBurnTonnes: number;
+  totalRefuelTonnes: number;
+  refuelStopCount: number;
+  provisionsKg: number;
+  provisionsRequiredKg: number;
+  provisionsSurplusKg: number;
+  clearedLandingCount: number;
+  blockedLandingCount: number;
+  impossibleLegCount: number;
+  minTwr: number;
+  minFuelReservePct: number;
+  bottleneckLegId: string;
+  errorCount: number;
+  warningCount: number;
+  feasible: boolean;
+  missionScore: number;
+  grade: ShipEnduranceGrade;
+  legs: ShipConvoyLegOutcome[];
+  findings: ShipConvoyFinding[];
+  summary: string;
+  markdownItinerary: string;
+}
+
+function resolveConvoyRoute(routeId: string | undefined): ShipConvoyRoutePreset {
+  return (
+    SHIP_CONVOY_ROUTE_PRESETS.find((r) => r.id === routeId) ??
+    SHIP_CONVOY_ROUTE_PRESETS[0]!
+  );
+}
+
+/**
+ * Simulate a multi-leg solar corridor voyage for a ship unit pack: tracks
+ * brachistochrone leg burn, en-route refueling stops, unrefueled back-to-back
+ * fuel reserves, surface landing clearance at every stop, and full-voyage
+ * crew provisions endurance (PR 259 / Engine #141).
+ */
+export function planMultiLegShipMission(
+  doc: JsonValue | null,
+  options: MultiLegShipMissionOptions = {},
+): MultiLegShipMissionReport {
+  const route = resolveConvoyRoute(options.routeId);
+  const rawCargoPct =
+    options.cargoLoadPct !== undefined && Number.isFinite(options.cargoLoadPct)
+      ? options.cargoLoadPct
+      : 100;
+  const cargoLoadPct = Math.max(0, Math.min(100, roundAwayFromZeroShip(rawCargoPct)));
+  const allowPortRefuel = options.allowPortRefuel !== false;
+
+  const def = findUnitDef(doc);
+  const log = asRecord(def?.logistics);
+  const flip = asRecord(asRecord(asRecord(log?.drive)?.law)?.flip);
+  const accelMg = Number(flip?.accel_mg ?? 0);
+  const exhaustKms = Number(flip?.exhaust_kms ?? 0);
+
+  if (!log || !flip || !Number.isFinite(accelMg) || accelMg <= 0 || !Number.isFinite(exhaustKms) || exhaustKms <= 0) {
+    const finding: ShipConvoyFinding = {
+      severity: "error",
+      code: "NO_FLIP_DRIVE",
+      legId: "",
+      message: "Ship requires a valid logistics block and flip drive to simulate multi-leg voyages.",
+    };
+    const summary = `${route.label} (${cargoLoadPct}% cargo): Grade F (0%) · BLOCKED · no flip drive`;
+    return {
+      hasMissionPlan: false,
+      routeId: route.id,
+      routeLabel: route.label,
+      cargoLoadPct,
+      allowPortRefuel,
+      loadedCargoTonnes: 0,
+      propellantTankTonnes: 0,
+      totalDistanceAu: 0,
+      totalFlightDays: 0,
+      totalLayoverDays: 0,
+      totalMissionDays: 0,
+      totalDeltaVKms: 0,
+      totalBurnTonnes: 0,
+      totalRefuelTonnes: 0,
+      refuelStopCount: 0,
+      provisionsKg: 0,
+      provisionsRequiredKg: 0,
+      provisionsSurplusKg: 0,
+      clearedLandingCount: 0,
+      blockedLandingCount: 0,
+      impossibleLegCount: 0,
+      minTwr: 0,
+      minFuelReservePct: 0,
+      bottleneckLegId: "",
+      errorCount: 1,
+      warningCount: 0,
+      feasible: false,
+      missionScore: 0,
+      grade: "F",
+      legs: [],
+      findings: [finding],
+      summary,
+      markdownItinerary: `## Multi-Leg Convoy Mission Plan — ${route.label}\n\n- **Verdict:** BLOCKED — ${finding.message}`,
+    };
+  }
+
+  const dryMassT = Math.max(1, Number(log.dry_mass_t ?? 0));
+  const rawBerths = Number(log.berths ?? 1);
+  const berths = Math.max(1, Number.isFinite(rawBerths) && rawBerths > 0 ? roundAwayFromZeroShip(rawBerths) : 1);
+  const rawLanding = flip.landing_accel_mg !== undefined ? Number(flip.landing_accel_mg) : null;
+  const effectiveLandingMg = rawLanding !== null && Number.isFinite(rawLanding) ? rawLanding : accelMg;
+
+  const stowage = asRecord(log.stowage) ?? {};
+  let cargoKg = 0;
+  let propKg = 0;
+  let provKg = 0;
+  for (const [bayId, rawBay] of Object.entries(stowage)) {
+    const bay = asRecord(rawBay);
+    const limits = asRecord(bay?.limits);
+    const massKg = Math.max(0, Number(limits?.["si.mass_kg"] ?? 0));
+    if (bayId === "propellant" || bayAcceptsAny(bay, ["stow.propellant"])) {
+      propKg += massKg;
+    } else if (bayId === "provisions" || bayAcceptsAny(bay, ["stow.provisions"])) {
+      provKg += massKg;
+    } else if (
+      bayId === "cargo" ||
+      bayAcceptsAny(bay, ["stow.bulk", "stow.general", "stow.ore", "stow.cargo", "stow.container"])
+    ) {
+      cargoKg += massKg;
+    }
+  }
+
+  const cargoCapT = round1Ship(cargoKg / 1000);
+  const loadedCargoTonnes = round1Ship(cargoCapT * (cargoLoadPct / 100));
+  const propellantTankTonnes = round1Ship(propKg / 1000);
+  const provisionsKg = roundAwayFromZeroShip(provKg);
+  const finalMassT = Math.max(1, dryMassT + loadedCargoTonnes);
+  const aMps2 = (accelMg / 1000) * STANDARD_G_MPS2;
+
+  const legs: ShipConvoyLegOutcome[] = [];
+  const findings: ShipConvoyFinding[] = [];
+
+  let remainingFuelT = propellantTankTonnes;
+  let totalDistanceAu = 0;
+  let totalFlightDays = 0;
+  let totalLayoverDays = 0;
+  let totalDeltaVKms = 0;
+  let totalBurnTonnes = 0;
+  let totalRefuelTonnes = 0;
+  let refuelStopCount = 0;
+  let clearedLandingCount = 0;
+  let blockedLandingCount = 0;
+  let impossibleLegCount = 0;
+  let minTwr = Number.POSITIVE_INFINITY;
+  let minFuelReservePct = 101;
+  let bottleneckLegId = "";
+
+  for (let i = 0; i < route.legs.length; i++) {
+    const spec = route.legs[i]!;
+    const distM = spec.distanceAu * AU_METERS;
+    const durationS = 2 * Math.sqrt(distM / aMps2);
+    const durationDays = round1Ship(durationS / 86_400);
+    const deltaVKms = round1Ship((aMps2 * durationS) / 1000);
+    const burnTonnes = round1Ship(finalMassT * (Math.exp(deltaVKms / exhaustKms) - 1));
+
+    const startFuelTonnes = round1Ship(remainingFuelT);
+    const exceedsTank = propellantTankTonnes <= 0 || burnTonnes > propellantTankTonnes;
+    const shortfallTonnes =
+      burnTonnes > startFuelTonnes ? round1Ship(burnTonnes - startFuelTonnes) : 0;
+    const endFuelBeforeRefuel = round1Ship(Math.max(0, startFuelTonnes - burnTonnes));
+    const fuelReservePct =
+      propellantTankTonnes > 0
+        ? roundAwayFromZeroShip((endFuelBeforeRefuel / propellantTankTonnes) * 100)
+        : 0;
+
+    if (fuelReservePct < minFuelReservePct) {
+      minFuelReservePct = fuelReservePct;
+      bottleneckLegId = spec.legId;
+    }
+
+    const twr = spec.toSurfaceMg > 0 ? round2Ship(effectiveLandingMg / spec.toSurfaceMg) : 0;
+    const canLand = effectiveLandingMg > spec.toSurfaceMg;
+    if (twr < minTwr) minTwr = twr;
+    if (canLand) clearedLandingCount += 1;
+    else blockedLandingCount += 1;
+
+    const legFeasible = !exceedsTank && shortfallTonnes === 0;
+    if (exceedsTank) {
+      impossibleLegCount += 1;
+      findings.push({
+        severity: "error",
+        code: "LEG_EXCEEDS_TANK_CAPACITY",
+        legId: spec.legId,
+        message: `Leg '${spec.label}' requires ${burnTonnes}t propellant, exceeding tank capacity (${propellantTankTonnes}t).`,
+      });
+    } else if (shortfallTonnes > 0) {
+      impossibleLegCount += 1;
+      findings.push({
+        severity: "error",
+        code: "ROUTE_FUEL_EXHAUSTED",
+        legId: spec.legId,
+        message: `Leg '${spec.label}' runs dry by ${shortfallTonnes}t (${startFuelTonnes}t remaining at departure).`,
+      });
+    } else if (fuelReservePct < 15) {
+      findings.push({
+        severity: "warning",
+        code: "TIGHT_LEG_FUEL_MARGIN",
+        legId: spec.legId,
+        message: `Leg '${spec.label}' arrives with only ${fuelReservePct}% tank reserve (< 15%).`,
+      });
+    }
+
+    if (!canLand) {
+      findings.push({
+        severity: "warning",
+        code: "ORBITAL_ONLY_DESTINATION",
+        legId: spec.legId,
+        message: `Landing thrusters (${effectiveLandingMg} mg) cannot clear ${spec.toLabel} gravity (${spec.toSurfaceMg} mg); orbital shuttle required.`,
+      });
+    }
+
+    let refuelAddedTonnes = 0;
+    const hasNextLeg = i < route.legs.length - 1;
+    if (hasNextLeg && allowPortRefuel && spec.toCanRefuel && legFeasible) {
+      refuelAddedTonnes = round1Ship(Math.max(0, propellantTankTonnes - endFuelBeforeRefuel));
+      remainingFuelT = propellantTankTonnes;
+      if (refuelAddedTonnes > 0) {
+        refuelStopCount += 1;
+        totalRefuelTonnes = round1Ship(totalRefuelTonnes + refuelAddedTonnes);
+      }
+    } else {
+      remainingFuelT = endFuelBeforeRefuel;
+    }
+
+    totalDistanceAu = round2Ship(totalDistanceAu + spec.distanceAu);
+    totalFlightDays = round1Ship(totalFlightDays + durationDays);
+    totalLayoverDays = round1Ship(totalLayoverDays + spec.layoverDays);
+    totalDeltaVKms = round1Ship(totalDeltaVKms + deltaVKms);
+    totalBurnTonnes = round1Ship(totalBurnTonnes + burnTonnes);
+
+    legs.push({
+      legId: spec.legId,
+      label: spec.label,
+      toBodyId: spec.toBodyId,
+      toLabel: spec.toLabel,
+      distanceAu: spec.distanceAu,
+      durationDays,
+      layoverDays: spec.layoverDays,
+      deltaVKms,
+      burnTonnes,
+      startFuelTonnes,
+      endFuelTonnes: endFuelBeforeRefuel,
+      fuelReservePct,
+      refuelAddedTonnes,
+      shortfallTonnes,
+      exceedsTank,
+      canLand,
+      twr,
+      feasible: legFeasible,
+    });
+  }
+
+  const totalMissionDays = round1Ship(totalFlightDays + totalLayoverDays);
+  const provisionsRequiredKg = roundAwayFromZeroShip(
+    totalMissionDays * berths * PROVISIONS_KG_PER_CREW_DAY,
+  );
+  const provisionsSurplusKg = provisionsKg - provisionsRequiredKg;
+
+  if (provisionsSurplusKg < 0) {
+    findings.push({
+      severity: "error",
+      code: "PROVISIONS_EXHAUSTED",
+      legId: "",
+      message: `Voyage requires ${provisionsRequiredKg} kg provisions over ${totalMissionDays}d (${berths} berths), short by ${-provisionsSurplusKg} kg.`,
+    });
+  } else if (
+    provisionsRequiredKg > 0 &&
+    provisionsSurplusKg < roundAwayFromZeroShip(provisionsRequiredKg * 0.15)
+  ) {
+    findings.push({
+      severity: "warning",
+      code: "TIGHT_PROVISIONS_MARGIN",
+      legId: "",
+      message: `Provisions surplus (${provisionsSurplusKg} kg) is under 15% safety margin for ${totalMissionDays}d voyage.`,
+    });
+  }
+
+  const finalMinTwr = Number.isFinite(minTwr) ? minTwr : 0;
+  const finalMinReserve = minFuelReservePct <= 100 ? minFuelReservePct : 0;
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const feasible = errorCount === 0;
+  const missionScore = Math.max(0, Math.min(100, 100 - errorCount * 22 - warningCount * 7));
+  const grade: ShipEnduranceGrade =
+    missionScore >= 90
+      ? "A"
+      : missionScore >= 80
+        ? "B"
+        : missionScore >= 70
+          ? "C"
+          : missionScore >= 60
+            ? "D"
+            : "F";
+
+  const summary = `${route.label} (${cargoLoadPct}% cargo): Grade ${grade} (${missionScore}%) · ${feasible ? "FEASIBLE" : "BLOCKED"} · ${totalDistanceAu} AU / ${totalMissionDays}d · ${totalBurnTonnes}t burn (${refuelStopCount} refuel) · ${clearedLandingCount}/${legs.length} landings · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    `## Multi-Leg Convoy Mission Plan — ${route.label}`,
+    "",
+    `- **Verdict:** Grade ${grade} (${missionScore}%) — ${feasible ? "FEASIBLE" : "BLOCKED"} (${errorCount} error(s), ${warningCount} warning(s))`,
+    `- **Loadout:** ${loadedCargoTonnes}t cargo (${cargoLoadPct}%) · ${propellantTankTonnes}t tank · ${provisionsKg} kg provisions (${provisionsSurplusKg >= 0 ? "+" : ""}${provisionsSurplusKg} kg vs ${provisionsRequiredKg} kg needed)`,
+    `- **Totals:** ${totalDistanceAu} AU · ${totalMissionDays}d (${totalFlightDays}d flight + ${totalLayoverDays}d layover) · ${totalDeltaVKms} km/s dV · ${totalBurnTonnes}t burn · ${totalRefuelTonnes}t refueled across ${refuelStopCount} stop(s)`,
+    "",
+    "| Leg | Dist (AU) | Days | dV (km/s) | Burn (t) | Reserve | Refuel | Landing |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+  ];
+
+  for (const lg of legs) {
+    const reserveCell = lg.shortfallTonnes > 0 ? `Dry (-${lg.shortfallTonnes}t)` : `${lg.fuelReservePct}%`;
+    const refuelCell = lg.refuelAddedTonnes > 0 ? `+${lg.refuelAddedTonnes}t` : "—";
+    const landingCell = lg.canLand ? `OK (${lg.twr}x)` : `Orbital (${lg.twr}x)`;
+    mdLines.push(
+      `| ${lg.label} | ${lg.distanceAu} | ${lg.durationDays} | ${lg.deltaVKms} | ${lg.burnTonnes} | ${reserveCell} | ${refuelCell} | ${landingCell} |`,
+    );
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    hasMissionPlan: true,
+    routeId: route.id,
+    routeLabel: route.label,
+    cargoLoadPct,
+    allowPortRefuel,
+    loadedCargoTonnes,
+    propellantTankTonnes,
+    totalDistanceAu,
+    totalFlightDays,
+    totalLayoverDays,
+    totalMissionDays,
+    totalDeltaVKms,
+    totalBurnTonnes,
+    totalRefuelTonnes,
+    refuelStopCount,
+    provisionsKg,
+    provisionsRequiredKg,
+    provisionsSurplusKg,
+    clearedLandingCount,
+    blockedLandingCount,
+    impossibleLegCount,
+    minTwr: finalMinTwr,
+    minFuelReservePct: finalMinReserve,
+    bottleneckLegId,
+    errorCount,
+    warningCount,
+    feasible,
+    missionScore,
+    grade,
+    legs,
+    findings,
+    summary,
+    markdownItinerary: mdLines.join("\n"),
+  };
+}

@@ -10871,6 +10871,79 @@ namespace TacSim.Tests
                     ContentStudioCatalog.Parse(cqcSec["degradedCatalog"]));
                 AssertCqcReport(cqcSec["expectedDegraded"], cqcDegradedRep, true);
             }
+
+            // Multi-Leg Ship Convoy Voyage & Fuel-Stop Mission Planner (engine #141)
+            {
+                var smlSec = fx["shipMultiLegMissionPlanner"];
+                void AssertSmlReport(JsonNode expSml, TacSimShipLogisticsRailAuditModel.StudioMultiLegShipMissionReport actSml)
+                {
+                    Assert.AreEqual(expSml.Bool("hasMissionPlan", false), actSml.HasMissionPlan);
+                    Assert.AreEqual(expSml.Str("routeId", ""), actSml.RouteId);
+                    Assert.AreEqual(expSml.Str("routeLabel", ""), actSml.RouteLabel);
+                    Assert.AreEqual(expSml.Int("cargoLoadPct", -1), actSml.CargoLoadPct);
+                    Assert.AreEqual(expSml.Bool("allowPortRefuel", false), actSml.AllowPortRefuel);
+                    Assert.AreEqual(expSml.Double("loadedCargoTonnes", -1), actSml.LoadedCargoTonnes, 1e-6);
+                    Assert.AreEqual(expSml.Double("propellantTankTonnes", -1), actSml.PropellantTankTonnes, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalDistanceAu", -1), actSml.TotalDistanceAu, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalFlightDays", -1), actSml.TotalFlightDays, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalLayoverDays", -1), actSml.TotalLayoverDays, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalMissionDays", -1), actSml.TotalMissionDays, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalDeltaVKms", -1), actSml.TotalDeltaVKms, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalBurnTonnes", -1), actSml.TotalBurnTonnes, 1e-6);
+                    Assert.AreEqual(expSml.Double("totalRefuelTonnes", -1), actSml.TotalRefuelTonnes, 1e-6);
+                    Assert.AreEqual(expSml.Int("refuelStopCount", -1), actSml.RefuelStopCount);
+                    Assert.AreEqual(expSml.Int("provisionsKg", -1), actSml.ProvisionsKg);
+                    Assert.AreEqual(expSml.Int("provisionsRequiredKg", -1), actSml.ProvisionsRequiredKg);
+                    Assert.AreEqual(expSml.Int("provisionsSurplusKg", -1), actSml.ProvisionsSurplusKg);
+                    Assert.AreEqual(expSml.Int("clearedLandingCount", -1), actSml.ClearedLandingCount);
+                    Assert.AreEqual(expSml.Int("blockedLandingCount", -1), actSml.BlockedLandingCount);
+                    Assert.AreEqual(expSml.Int("impossibleLegCount", -1), actSml.ImpossibleLegCount);
+                    Assert.AreEqual(expSml.Double("minTwr", -1), actSml.MinTwr, 1e-6);
+                    Assert.AreEqual(expSml.Int("minFuelReservePct", -1), actSml.MinFuelReservePct);
+                    Assert.AreEqual(expSml.Str("bottleneckLegId", ""), actSml.BottleneckLegId);
+                    Assert.AreEqual(expSml.Int("errorCount", -1), actSml.ErrorCount);
+                    Assert.AreEqual(expSml.Int("warningCount", -1), actSml.WarningCount);
+                    Assert.AreEqual(expSml.Bool("feasible", false), actSml.Feasible);
+                    Assert.AreEqual(expSml.Int("missionScore", -1), actSml.MissionScore);
+                    Assert.AreEqual(expSml.Str("grade", ""), actSml.Grade);
+                    Assert.AreEqual(expSml.Str("summary", ""), actSml.Summary);
+                    Assert.AreEqual(expSml.Str("markdownItinerary", ""), actSml.MarkdownItinerary);
+
+                    var expLegs = expSml["legs"].AsArray();
+                    Assert.AreEqual(expLegs.Count, actSml.Legs.Count);
+                    for (int li = 0; li < expLegs.Count; li++)
+                    {
+                        var el = expLegs[li];
+                        var al = actSml.Legs[li];
+                        Assert.AreEqual(el.Str("legId", ""), al.LegId);
+                        Assert.AreEqual(el.Double("durationDays", -1), al.DurationDays, 1e-6);
+                        Assert.AreEqual(el.Double("deltaVKms", -1), al.DeltaVKms, 1e-6);
+                        Assert.AreEqual(el.Double("burnTonnes", -1), al.BurnTonnes, 1e-6);
+                        Assert.AreEqual(el.Double("startFuelTonnes", -1), al.StartFuelTonnes, 1e-6);
+                        Assert.AreEqual(el.Double("endFuelTonnes", -1), al.EndFuelTonnes, 1e-6);
+                        Assert.AreEqual(el.Int("fuelReservePct", -1), al.FuelReservePct);
+                        Assert.AreEqual(el.Double("refuelAddedTonnes", -1), al.RefuelAddedTonnes, 1e-6);
+                        Assert.AreEqual(el.Double("shortfallTonnes", -1), al.ShortfallTonnes, 1e-6);
+                        Assert.AreEqual(el.Bool("canLand", false), al.CanLand);
+                        Assert.AreEqual(el.Double("twr", -1), al.Twr, 1e-6);
+                        Assert.AreEqual(el.Bool("feasible", false), al.Feasible);
+                    }
+
+                    var expFinds = expSml["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actSml.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actSml.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actSml.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("legId", ""), actSml.Findings[fi].LegId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actSml.Findings[fi].Message);
+                    }
+                }
+
+                AssertSmlReport(smlSec["expectedInnerBelt"], TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(smlSec["drayDoc"], "inner_belt_milk_run", 100, true));
+                AssertSmlReport(smlSec["expectedMarsExpress"], TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(smlSec["drayDoc"], "mars_corridor_express", 100, true));
+                AssertSmlReport(smlSec["expectedOuterBlocked"], TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(smlSec["shortTankDoc"], "outer_frontier_loop", 100, true));
+            }
         }
     }
 }

@@ -315,6 +315,7 @@ import {
   auditShipLogisticsRail,
   autoSizeShipForMission,
   healShipFlightLogistics,
+  planMultiLegShipMission,
 } from "./ship-logistics-rail-audit";
 import {
   analyzeSensorEwMatrix,
@@ -11074,6 +11075,32 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(dRep.summary).toBe(cqcSec.expectedDegraded.summary);
       expect(dRep.markdownReport).toBe(cqcSec.expectedDegraded.markdownReport);
+    }
+
+    // Multi-Leg Ship Convoy Voyage & Fuel-Stop Mission Planner (engine #141)
+    {
+      const smlSec = FIXTURE.shipMultiLegMissionPlanner;
+      expect(
+        planMultiLegShipMission(smlSec.drayDoc, {
+          routeId: "inner_belt_milk_run",
+          cargoLoadPct: 100,
+          allowPortRefuel: true,
+        }),
+      ).toEqual(smlSec.expectedInnerBelt);
+      expect(
+        planMultiLegShipMission(smlSec.drayDoc, {
+          routeId: "mars_corridor_express",
+          cargoLoadPct: 100,
+          allowPortRefuel: true,
+        }),
+      ).toEqual(smlSec.expectedMarsExpress);
+      expect(
+        planMultiLegShipMission(smlSec.shortTankDoc, {
+          routeId: "outer_frontier_loop",
+          cargoLoadPct: 100,
+          allowPortRefuel: true,
+        }),
+      ).toEqual(smlSec.expectedOuterBlocked);
     }
   });
 });

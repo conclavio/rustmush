@@ -72,11 +72,14 @@
     syncUnitManifestRequires,
   } from "$lib/content/unit-hardpoint-audit";
   import {
+    SHIP_CONVOY_ROUTE_PRESETS,
     SHIP_MISSION_PROFILES,
     analyzeShipFlightReadiness,
     autoSizeShipForMission,
     healShipFlightLogistics,
+    planMultiLegShipMission,
     repairShipLogisticsRail,
+    type ShipConvoyRouteId,
     type ShipMissionProfileId,
   } from "$lib/content/ship-logistics-rail-audit";
   import {
@@ -167,6 +170,9 @@
   );
   const hardpointAudit = $derived(loadoutReadiness?.audit ?? null);
   let missionProfileId = $state<ShipMissionProfileId>("inner_corridor");
+  let convoyRouteId = $state<ShipConvoyRouteId>("inner_belt_milk_run");
+  let convoyCargoLoadPct = $state<number>(100);
+  let convoyAllowPortRefuel = $state<boolean>(true);
   let showUnitReleaseGate = $state<boolean>(false);
   const unitReleaseGate = $derived<UnitReleaseGateReport | null>(
     documentJson ? analyzeUnitReleaseGate(documentJson, missionProfileId) : null,
@@ -176,6 +182,15 @@
   );
   const logisticsRail = $derived(flightReadiness?.rail ?? null);
   const missionEnvelope = $derived(flightReadiness?.envelope ?? null);
+  const multiLegMission = $derived(
+    documentJson && logisticsRail?.hasLogistics
+      ? planMultiLegShipMission(documentJson, {
+          routeId: convoyRouteId,
+          cargoLoadPct: convoyCargoLoadPct,
+          allowPortRefuel: convoyAllowPortRefuel,
+        })
+      : null,
+  );
   const resolvedCatalogTarget = $derived(
     resolveCatalogDuelTarget(duelTargetId, catalog?.units ?? [], loadedTargetUnits),
   );
@@ -1172,6 +1187,75 @@
                     <span class="muted"> {pt.loadPct}% ({pt.cargoTonnes}t): {pt.deltaVKms} km/s / {pt.maxOneWayAu} AU ·</span>
                   {/each}
                 </div>
+              </div>
+            {/if}
+
+            {#if multiLegMission?.hasMissionPlan}
+              <div class="perf-box" data-testid="ship-multileg-planner">
+                <div class="hp-head">
+                  <strong>{multiLegMission.summary}</strong>
+                  <div class="inline-nums">
+                    <select aria-label="Convoy voyage route" bind:value={convoyRouteId}>
+                      {#each SHIP_CONVOY_ROUTE_PRESETS as r (r.id)}
+                        <option value={r.id}>{r.label}</option>
+                      {/each}
+                    </select>
+                    <select
+                      aria-label="Convoy cargo load percent"
+                      value={String(convoyCargoLoadPct)}
+                      onchange={(e) =>
+                        (convoyCargoLoadPct = Number((e.currentTarget as HTMLSelectElement).value) || 0)}
+                    >
+                      <option value="100">100% Cargo</option>
+                      <option value="50">50% Cargo</option>
+                      <option value="0">0% Unladen</option>
+                    </select>
+                    <label class="muted">
+                      <input type="checkbox" bind:checked={convoyAllowPortRefuel} />
+                      Port Refuel
+                    </label>
+                    <button
+                      type="button"
+                      class="hp-fix-btn"
+                      data-testid="copy-ship-mission-md-btn"
+                      onclick={async () => {
+                        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                          try {
+                            await navigator.clipboard.writeText(multiLegMission.markdownItinerary);
+                            onStatus?.("Copied Multi-Leg Convoy Mission Plan Markdown to clipboard.");
+                            return;
+                          } catch {
+                            // fall through
+                          }
+                        }
+                        onStatus?.("Generated Multi-Leg Convoy Mission Plan Markdown.");
+                      }}
+                    >
+                      Copy Plan (.md)
+                    </button>
+                  </div>
+                </div>
+                <div class="hp-meta">
+                  Provisions: {multiLegMission.provisionsKg.toLocaleString()} kg vs {multiLegMission.provisionsRequiredKg.toLocaleString()} kg needed ({multiLegMission.provisionsSurplusKg >= 0 ? "+" : ""}{multiLegMission.provisionsSurplusKg.toLocaleString()} kg) ·
+                  Min Reserve {multiLegMission.minFuelReservePct}% · Min TWR {multiLegMission.minTwr}x · Refueled {multiLegMission.totalRefuelTonnes}t
+                </div>
+                <div class="hp-meta">
+                  Legs:
+                  {#each multiLegMission.legs as lg (lg.legId)}
+                    <span class="muted">
+                      {lg.label} ({lg.distanceAu} AU / {lg.durationDays}d / {lg.burnTonnes}t / {lg.shortfallTonnes > 0 ? `Dry -${lg.shortfallTonnes}t` : `${lg.fuelReservePct}% res`}{#if lg.refuelAddedTonnes > 0} +{lg.refuelAddedTonnes}t refuel{/if} · {lg.canLand ? `land ${lg.twr}x` : `orbital ${lg.twr}x`}) ·
+                    </span>
+                  {/each}
+                </div>
+                {#if multiLegMission.findings.length > 0}
+                  <div class="hp-findings">
+                    {#each multiLegMission.findings as mf, mIdx (`${mf.code}-${mIdx}`)}
+                      <div class="hp-finding-row" class:err={mf.severity === "error"}>
+                        [{mf.code}] {mf.message}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
               </div>
             {/if}
 

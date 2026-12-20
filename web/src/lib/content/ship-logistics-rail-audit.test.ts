@@ -8,6 +8,7 @@ import {
   auditShipLogisticsRail,
   autoSizeShipForMission,
   healShipFlightLogistics,
+  planMultiLegShipMission,
   repairShipLogisticsRail,
 } from "./ship-logistics-rail-audit";
 
@@ -266,5 +267,34 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(heal.gradeAfter).toBe("A");
     expect(analyzeShipFlightReadiness(heal.doc, "inner_corridor").readyForFlight).toBe(true);
     expect(healShipFlightLogistics(heal.doc, "inner_corridor").changed).toBe(false);
+  });
+
+  it("plans multi-leg convoy voyages with en-route refueling, gravity checks, and unrefueled return legs across shipped Dray hull", () => {
+    const drayPath = path.resolve(__dirname, "../../../../crates/tacsim/content/units/dray.json");
+    const drayDoc = JSON.parse(readFileSync(drayPath, "utf-8")) as JsonValue;
+
+    const beltRun = planMultiLegShipMission(drayDoc, {
+      routeId: "inner_belt_milk_run",
+      cargoLoadPct: 100,
+      allowPortRefuel: true,
+    });
+    expect(beltRun.hasMissionPlan).toBe(true);
+    expect(beltRun.feasible).toBe(true);
+    expect(beltRun.legs).toHaveLength(3);
+    expect(beltRun.clearedLandingCount).toBe(3);
+    expect(beltRun.markdownItinerary).toContain("## Multi-Leg Convoy Mission Plan");
+
+    const noRefuel = planMultiLegShipMission(drayDoc, {
+      routeId: "mars_corridor_express",
+      cargoLoadPct: 100,
+      allowPortRefuel: false,
+    });
+    expect(noRefuel.refuelStopCount).toBe(0);
+    expect(noRefuel.totalRefuelTonnes).toBe(0);
+
+    const noDrive = planMultiLegShipMission({ manifest: { id: "x", version: 1 }, entries: {} });
+    expect(noDrive.hasMissionPlan).toBe(false);
+    expect(noDrive.feasible).toBe(false);
+    expect(noDrive.findings[0]?.code).toBe("NO_FLIP_DRIVE");
   });
 });
