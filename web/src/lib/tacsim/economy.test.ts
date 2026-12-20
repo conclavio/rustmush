@@ -196,6 +196,7 @@ import {
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
   buildCarrierJourneyAdvisor,
+  buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
@@ -203,6 +204,7 @@ import {
   buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildHullVariantRefitAdvisor,
+  buildLoopAutopilotSequencer,
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildPersonalOrderBookAdvisor,
@@ -4332,5 +4334,80 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bySlug.get("carbon_feedstock")?.actionCommand).toBe("+ship/plan deimos");
     expect(bySlug.get("strategic_ore")?.coverageStatus).toBe("mine_or_craft");
     expect(bySlug.get("strategic_ore")?.actionCommand).toBe("@deposit/list");
+  });
+
+  it("Wave PI: plans mining claim work-floor trips/renewal reserves and compiles multi-leg autopilot sailing order sequences", () => {
+    const claimsPortfolio = parseMiningClaimsLines([
+      "Your claims (2 of 2):",
+      "Ahuna Mons block A: term to IC day 400; worked 52 of 50 t.",
+      "Occator Rim block C: term to IC day 420; worked 40 of 100 t.",
+    ]);
+    const lowCashPlan = buildClaimWorkFloorReserveAdvisor(claimsPortfolio, { creditsMinor: 250_000 }); // 2,500cr -> can renew 1, short 1,500cr for 2-claim reserve
+    expect(lowCashPlan.claimsCount).toBe(2);
+    expect(lowCashPlan.readyToRenewCount).toBe(1);
+    expect(lowCashPlan.needsWorkCount).toBe(1);
+    expect(lowCashPlan.totalRenewalReserveMinor).toBe(400_000); // 2 * 2,000cr
+    expect(lowCashPlan.reserveCashGapMinor).toBe(150_000); // 4,000 - 2,500 = 1,500cr
+    expect(lowCashPlan.totalRemainingTonnes).toBe(60); // 100 - 40
+    expect(lowCashPlan.totalProspectorTripsRemaining).toBe(5); // ceil(60 / 12)
+    expect(lowCashPlan.status).toBe("renew_ready");
+    expect(lowCashPlan.claims[0]?.block).toBe("A");
+    expect(lowCashPlan.claims[0]?.canRenew).toBe(true);
+    expect(lowCashPlan.claims[1]?.block).toBe("C");
+    expect(lowCashPlan.claims[1]?.isPaperedFloor).toBe(true);
+    expect(lowCashPlan.topActionCommand).toBe("+claim/renew ahuna_mons A");
+    expect(lowCashPlan.topRenewCommitCommand).toBe("+claim/renew ahuna_mons A go");
+
+    // Multi-leg autopilot sequencer comparing round-trip circuit vs sailing plan slots
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres",
+      creditsMinor: 2_000_000, // 20,000cr
+      stowage: { cargoMaxKg: 60_000, cargoMaxL: 80_000, cargoKg: 0, cargoL: 0 },
+      asks: [
+        { listingId: 1, goodId: "metals", itemName: "Metals", unitPriceMinor: 15_000, quantity: 30 },
+      ],
+      bids: [
+        { listingId: 2, goodId: "volatiles", itemName: "Volatiles", unitPriceMinor: 14_000, quantity: 30, funded: true },
+      ],
+      marketBulletins: {
+        byGood: {
+          metals: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres", bestAskMinor: 15_000, askQty: 30, bestBidMinor: 14_000, bidQty: 30, isCurrentPort: true },
+            { venue: "stickney", portId: "stickney", portName: "Stickney", bestAskMinor: 28_000, askQty: 30, bestBidMinor: 25_000, bidQty: 30, isCurrentPort: false },
+          ],
+          volatiles: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres", bestAskMinor: 15_000, askQty: 30, bestBidMinor: 14_000, bidQty: 30, isCurrentPort: true },
+            { venue: "stickney", portId: "stickney", portName: "Stickney", bestAskMinor: 9_000, askQty: 30, bestBidMinor: 8_000, bidQty: 30, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+    const circuits = buildRoundTripCircuitPlan(trade);
+    expect(circuits.length).toBeGreaterThan(0);
+
+    const emptyPlan = parseSailingPlanLines([]);
+    const seqReady = buildLoopAutopilotSequencer(trade, emptyPlan, circuits, [], true);
+    expect(seqReady.sourceKind).toBe("round_trip");
+    expect(seqReady.status).toBe("ready_to_queue");
+    expect(seqReady.canQueueAll).toBe(true);
+    // Outbound: buy metals + buy propellant fill + buy provisions fill + depart stickney + sell metals all (5)
+    // Backhaul: buy volatiles + depart ceres + sell volatiles all (3) => 8 orders total!
+    expect(seqReady.orderCount).toBe(8);
+    expect(seqReady.commands[0]).toContain("+ship/order buy metals");
+    expect(seqReady.commands[0]).toContain("short=hold");
+    expect(seqReady.commands).toContain("+ship/order buy propellant fill short=partial");
+    expect(seqReady.commands).toContain("+ship/order depart stickney");
+    expect(seqReady.commands).toContain("+ship/order depart ceres");
+
+    // Held sailing plan blocks automatic queueing and offers resume command
+    const heldPlan = parseSailingPlanLines([
+      "The Phoenix's sailing plan (DR-01), revision 4: held.",
+      "  1. buy 10t metals — held, at Ceres Freeport",
+    ]);
+    const seqHeld = buildLoopAutopilotSequencer(trade, heldPlan, circuits, [], true);
+    expect(seqHeld.status).toBe("plan_held");
+    expect(seqHeld.canQueueAll).toBe(false);
+    expect(seqHeld.resumePlanCommand).toBe("+ship/order resume");
   });
 });
