@@ -261,6 +261,8 @@ import {
   buildBayFacilityClassesRulesAdvisor,
   buildSpaceCombatCustodyRulesAdvisor,
   buildPicketCustomsRulingRulesAdvisor,
+  buildRigMindDispatchRulesAdvisor,
+  buildRigExcursionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7911,5 +7913,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(picket.checkShipCommand).toBe("+ship");
     expect(picket.checkChartCommand).toBe("+chart");
     expect(picket.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave SK: computes surface rig mind dispatch sealing and excursion timing/cap rules", () => {
+    // 1. Surface Rig Mind Dispatch Sealing & Standard-Doctrine Fallback
+    const mind = buildRigMindDispatchRulesAdvisor({});
+    expect(mind.status).toBe("rig_mind_dispatch_ready");
+    expect(mind.maxMindWordBytes).toBe(96);
+    expect(mind.governedCoreRefusesUnfiledDrafts).toBe(true);
+    expect(mind.lapsedOrRevokedFallsToRom).toBe(true);
+    expect(mind.pendingTransferRefusesSeal).toBe(true);
+    expect(mind.checksSeatsAndHullAuthorityAtGo).toBe(true);
+    expect(mind.rules).toHaveLength(3);
+    expect(mind.checkTvCommand).toBe("+tv");
+    expect(mind.checkMindsCommand).toBe("+minds");
+    expect(mind.checkCoreCommand).toBe("+core");
+
+    // 2. Surface Rig Excursion Timings, Caps & Lazy Umbilical Charge
+    const exc = buildRigExcursionRulesAdvisor({});
+    expect(exc.status).toBe("rig_excursion_rules_ready");
+    expect(exc.launchAndRecoverIcSecs).toBe(300);
+    expect(exc.unloadIcSecs).toBe(600);
+    expect(exc.dumpIcSecs).toBe(0);
+    expect(exc.maxExcursionsPerOperator).toBe(4);
+    expect(exc.maxExcursionsWorld).toBe(1024);
+    expect(exc.closedActKindsCount).toBe(8);
+    expect(exc.maxLegWaypointsStandard).toBe(32);
+    expect(exc.maxLegWaypointsWide).toBe(64);
+    expect(exc.maxTvLogLines).toBe(16);
+    expect(exc.fivePercentReserveRecoverExempt).toBe(true);
+    expect(exc.rules).toHaveLength(3);
+    expect(exc.checkTvCommand).toBe("+tv");
+    expect(exc.checkGroundChartCommand).toBe("+chart/ground");
+    expect(exc.checkCrewCommand).toBe("+sortie/crew");
   });
 });

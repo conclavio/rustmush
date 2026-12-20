@@ -27202,6 +27202,55 @@ namespace TacSim.UI
             plan.Rules.Add(new PicketCustomsRulingRuleRow { Id = "fail_closed_clearance_gate", Label = "Fail-Closed Clearance on Pending, Lapsed, or Uncollected Fine", ValueText = "Blocks duplicate submit while pending · uncollected fine keeps ship uncleared", Detail = "While a prior ruling is pending, new submissions are refused; if a ruling lapses after 3 attempts or a committed fine fails to collect, nothing clears and the ship must heave to and re-submit." });
             return plan;
         }
+
+        public static RigMindDispatchRulesPlan BuildRigMindDispatchRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigMindDispatchRulesPlan
+            {
+                MaxMindWordBytes = 96,
+                GovernedCoreRefusesUnfiledDrafts = true,
+                LapsedOrRevokedFallsToRom = true,
+                PendingTransferRefusesSeal = true,
+                ChecksSeatsAndHullAuthorityAtGo = true,
+                Status = "rig_mind_dispatch_ready",
+                StatusLabel = "96-Byte Mind Word · Governed = Filed Only · Lapsed/Revoked -> Standard Doctrine",
+                AdvisoryNote = "Launching a core-equipped rig seals a filed license (filed:<n>, personal or org=) or, on ungoverned cores only, an unfiled draft (96-byte cap). Active or grace licenses seal normally, pending transfers refuse sealing, and lapsed or revoked licenses fall back to Standard Doctrine without marking the seal ring; seat limits and hull authority check at go.",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new RigMindDispatchRuleRow { Id = "governed_vs_ungoverned_drafts", Label = "Governed Core Filed-Only Gate & 96-Byte Mind Word Limit", ValueText = "filed:<n> (personal or org=) · draft:<name> on ungoverned core only · max 96 B", Detail = "Only an ungoverned compute core may seal an unfiled personal draft; governed cores require a filed license held by the operator or an organization they act for, checked owner-row first so owner licenses never poison preparation." });
+            plan.Rules.Add(new RigMindDispatchRuleRow { Id = "license_state_rom_fallback", Label = "License State Routing — Active/Grace Seal vs Lapsed/Revoked Fallback", ValueText = "Active/grace seals · lapsed/revoked -> Standard Doctrine · pending refuses", Detail = "A pending resale or charter transfer refuses sealing by name until settled; a lapsed or revoked license falls back to Standard Doctrine without writing a seal mark and notifies only the operator at launch end." });
+            plan.Rules.Add(new RigMindDispatchRuleRow { Id = "seats_and_hull_authority_at_go", Label = "Seat Concurrency & Hull Title/Lease Authority Gate at Launch", ValueText = "Blocks over-seat launches & untitled hulls before rig leaves bay", Detail = "When the mind claim path is active, concurrent seat limits and hull authority (titled to you, leased to you, or held by an organization you act for) are enforced at launch go before any rig leaves the vehicle bay." });
+            return plan;
+        }
+
+        public static RigExcursionRulesPlan BuildRigExcursionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigExcursionRulesPlan
+            {
+                LaunchAndRecoverIcSecs = 300,
+                UnloadIcSecs = 600,
+                DumpIcSecs = 0,
+                MaxExcursionsPerOperator = 4,
+                MaxExcursionsWorld = 1024,
+                ClosedActKindsCount = 8,
+                MaxLegWaypointsStandard = 32,
+                MaxLegWaypointsWide = 64,
+                MaxTvLogLines = 16,
+                FivePercentReserveRecoverExempt = true,
+                Status = "rig_excursion_rules_ready",
+                StatusLabel = "300s Launch/Recover · 600s Unload · 4 Rigs/Op · 8 Acts · 32/64 Waypoints",
+                AdvisoryNote = "Surface rig excursions run across 8 closed acts (300 IC s launch/recover, 600 IC s bay unload regaining 8,300 cu, 0 s dump) capped at 4 concurrent excursions per operator (1,024 world-wide) with 32 waypoints on standard sites (64 on wide sites). Prepare enforces the 5% battery reserve while exempting home recovery and running mining cycles in their own slot.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new RigExcursionRuleRow { Id = "act_timings_and_umbilical_unload", Label = "Exact Excursion Act Timings & Lazy Umbilical Recharge", ValueText = "300 IC s launch/recover · 600 IC s unload (+8,300 cu) · 0 IC s dump", Detail = "Battery charge computes lazily from the last finished act timestamp (in-bay umbilical vs field) without tick writes; a 600 IC s bay unload (25 real s at 24:1) transfers hopper ore to hold while regaining 8,300 cu." });
+            plan.Rules.Add(new RigExcursionRuleRow { Id = "operator_caps_and_leg_waypoints", Label = "Span-of-Control Caps, Log Ring & Standard vs Wide Waypoints", ValueText = "4 excursions/op · 1,024 world · 32 std / 64 wide waypoints · 16-line log", Detail = "Each operator runs at most 4 live excursions (1,024 across the world); frozen drive legs carry up to 32 waypoints on 256-cell sites and 64 on wider sites inside a 4,096-byte base projection with a 16-line log ring." });
+            plan.Rules.Add(new RigExcursionRuleRow { Id = "reserve_floor_quiet_sound_mine_slot", Label = "5% Battery Reserve, Quarter-Reach Quiet Sound & Dedicated Mine Slot", ValueText = "Recover home exempt from 5% reserve · quiet sound 1/4 reach · Mine cycle slot", Detail = "Start prepare enforces the 5% reserve on powered acts while exempting zero-spend acts and recover legs home; quiet soundings cut reach to one quarter silently, and mining runs occupy their own cycle slot rather than the act slot." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34305,5 +34354,58 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class RigMindDispatchRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigMindDispatchRulesPlan
+    {
+        public int MaxMindWordBytes = 96;
+        public bool GovernedCoreRefusesUnfiledDrafts = true;
+        public bool LapsedOrRevokedFallsToRom = true;
+        public bool PendingTransferRefusesSeal = true;
+        public bool ChecksSeatsAndHullAuthorityAtGo = true;
+        public List<RigMindDispatchRuleRow> Rules { get; } = new List<RigMindDispatchRuleRow>();
+        public string Status = "rig_mind_dispatch_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class RigExcursionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigExcursionRulesPlan
+    {
+        public int LaunchAndRecoverIcSecs = 300;
+        public int UnloadIcSecs = 600;
+        public int DumpIcSecs = 0;
+        public int MaxExcursionsPerOperator = 4;
+        public int MaxExcursionsWorld = 1024;
+        public int ClosedActKindsCount = 8;
+        public int MaxLegWaypointsStandard = 32;
+        public int MaxLegWaypointsWide = 64;
+        public int MaxTvLogLines = 16;
+        public bool FivePercentReserveRecoverExempt = true;
+        public List<RigExcursionRuleRow> Rules { get; } = new List<RigExcursionRuleRow>();
+        public string Status = "rig_excursion_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckCrewCommand = "+sortie/crew";
     }
 }

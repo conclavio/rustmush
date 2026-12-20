@@ -37618,3 +37618,137 @@ export function buildPicketCustomsRulingRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface RigMindDispatchRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigMindDispatchRulesPlan {
+  maxMindWordBytes: number;
+  governedCoreRefusesUnfiledDrafts: boolean;
+  lapsedOrRevokedFallsToRom: boolean;
+  pendingTransferRefusesSeal: boolean;
+  checksSeatsAndHullAuthorityAtGo: boolean;
+  rules: RigMindDispatchRuleRow[];
+  status: "rig_mind_dispatch_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildRigMindDispatchRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigMindDispatchRulesPlan {
+  const rules: RigMindDispatchRuleRow[] = [
+    {
+      id: "governed_vs_ungoverned_drafts",
+      label: "Governed Core Filed-Only Gate & 96-Byte Mind Word Limit",
+      valueText: "filed:<n> (personal or org=) · draft:<name> on ungoverned core only · max 96 B",
+      detail: "Only an ungoverned compute core may seal an unfiled personal draft; governed cores require a filed license held by the operator or an organization they act for, checked owner-row first so owner licenses never poison preparation.",
+    },
+    {
+      id: "license_state_rom_fallback",
+      label: "License State Routing — Active/Grace Seal vs Lapsed/Revoked Fallback",
+      valueText: "Active/grace seals · lapsed/revoked -> Standard Doctrine · pending refuses",
+      detail: "A pending resale or charter transfer refuses sealing by name until settled; a lapsed or revoked license falls back to Standard Doctrine without writing a seal mark and notifies only the operator at launch end.",
+    },
+    {
+      id: "seats_and_hull_authority_at_go",
+      label: "Seat Concurrency & Hull Title/Lease Authority Gate at Launch",
+      valueText: "Blocks over-seat launches & untitled hulls before rig leaves bay",
+      detail: "When the mind claim path is active, concurrent seat limits and hull authority (titled to you, leased to you, or held by an organization you act for) are enforced at launch go before any rig leaves the vehicle bay.",
+    },
+  ];
+  return {
+    maxMindWordBytes: 96,
+    governedCoreRefusesUnfiledDrafts: true,
+    lapsedOrRevokedFallsToRom: true,
+    pendingTransferRefusesSeal: true,
+    checksSeatsAndHullAuthorityAtGo: true,
+    rules,
+    status: "rig_mind_dispatch_ready",
+    statusLabel: "96-Byte Mind Word · Governed = Filed Only · Lapsed/Revoked -> Standard Doctrine",
+    advisoryNote:
+      "Launching a core-equipped rig seals a filed license (filed:<n>, personal or org=) or, on ungoverned cores only, an unfiled draft (96-byte cap). Active or grace licenses seal normally, pending transfers refuse sealing, and lapsed or revoked licenses fall back to Standard Doctrine without marking the seal ring; seat limits and hull authority check at go.",
+    checkTvCommand: "+tv",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface RigExcursionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RigExcursionRulesPlan {
+  launchAndRecoverIcSecs: number;
+  unloadIcSecs: number;
+  dumpIcSecs: number;
+  maxExcursionsPerOperator: number;
+  maxExcursionsWorld: number;
+  closedActKindsCount: number;
+  maxLegWaypointsStandard: number;
+  maxLegWaypointsWide: number;
+  maxTvLogLines: number;
+  fivePercentReserveRecoverExempt: boolean;
+  rules: RigExcursionRuleRow[];
+  status: "rig_excursion_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkCrewCommand: string;
+}
+
+export function buildRigExcursionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RigExcursionRulesPlan {
+  const rules: RigExcursionRuleRow[] = [
+    {
+      id: "act_timings_and_umbilical_unload",
+      label: "Exact Excursion Act Timings & Lazy Umbilical Recharge",
+      valueText: "300 IC s launch/recover · 600 IC s unload (+8,300 cu) · 0 IC s dump",
+      detail: "Battery charge computes lazily from the last finished act timestamp (in-bay umbilical vs field) without tick writes; a 600 IC s bay unload (25 real s at 24:1) transfers hopper ore to hold while regaining 8,300 cu.",
+    },
+    {
+      id: "operator_caps_and_leg_waypoints",
+      label: "Span-of-Control Caps, Log Ring & Standard vs Wide Waypoints",
+      valueText: "4 excursions/op · 1,024 world · 32 std / 64 wide waypoints · 16-line log",
+      detail: "Each operator runs at most 4 live excursions (1,024 across the world); frozen drive legs carry up to 32 waypoints on 256-cell sites and 64 on wider sites inside a 4,096-byte base projection with a 16-line log ring.",
+    },
+    {
+      id: "reserve_floor_quiet_sound_mine_slot",
+      label: "5% Battery Reserve, Quarter-Reach Quiet Sound & Dedicated Mine Slot",
+      valueText: "Recover home exempt from 5% reserve · quiet sound 1/4 reach · Mine cycle slot",
+      detail: "Start prepare enforces the 5% reserve on powered acts while exempting zero-spend acts and recover legs home; quiet soundings cut reach to one quarter silently, and mining runs occupy their own cycle slot rather than the act slot.",
+    },
+  ];
+  return {
+    launchAndRecoverIcSecs: 300,
+    unloadIcSecs: 600,
+    dumpIcSecs: 0,
+    maxExcursionsPerOperator: 4,
+    maxExcursionsWorld: 1024,
+    closedActKindsCount: 8,
+    maxLegWaypointsStandard: 32,
+    maxLegWaypointsWide: 64,
+    maxTvLogLines: 16,
+    fivePercentReserveRecoverExempt: true,
+    rules,
+    status: "rig_excursion_rules_ready",
+    statusLabel: "300s Launch/Recover · 600s Unload · 4 Rigs/Op · 8 Acts · 32/64 Waypoints",
+    advisoryNote:
+      "Surface rig excursions run across 8 closed acts (300 IC s launch/recover, 600 IC s bay unload regaining 8,300 cu, 0 s dump) capped at 4 concurrent excursions per operator (1,024 world-wide) with 32 waypoints on standard sites (64 on wide sites). Prepare enforces the 5% battery reserve while exempting home recovery and running mining cycles in their own slot.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkCrewCommand: "+sortie/crew",
+  };
+}

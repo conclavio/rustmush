@@ -1563,6 +1563,15 @@ namespace TacSim.UI
         private Button _picketRulingMarketBtn;
         public SpaceCombatCustodyRulesPlan LatestSpaceCombatCustodyRules { get; private set; }
         public PicketCustomsRulingRulesPlan LatestPicketCustomsRulingRules { get; private set; }
+        // Wave SK (PR 120): Surface Rig Mind Dispatch Sealing + Excursion Timings, Caps & Umbilical Charge
+        private Button _rigMindSealTvBtn;
+        private Button _rigMindSealMindsBtn;
+        private Button _rigMindSealCoreBtn;
+        private Button _rigExcurTvBtn;
+        private Button _rigExcurChartBtn;
+        private Button _rigExcurCrewBtn;
+        public RigMindDispatchRulesPlan LatestRigMindDispatchRules { get; private set; }
+        public RigExcursionRulesPlan LatestRigExcursionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3349,6 +3358,12 @@ namespace TacSim.UI
                 "picket_ruling_ship" => _picketRulingShipBtn,
                 "picket_ruling_chart" => _picketRulingChartBtn,
                 "picket_ruling_market" => _picketRulingMarketBtn,
+                "rig_mind_seal_tv" => _rigMindSealTvBtn,
+                "rig_mind_seal_minds" => _rigMindSealMindsBtn,
+                "rig_mind_seal_core" => _rigMindSealCoreBtn,
+                "rig_excur_tv" => _rigExcurTvBtn,
+                "rig_excur_chart" => _rigExcurChartBtn,
+                "rig_excur_crew" => _rigExcurCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5476,6 +5491,14 @@ namespace TacSim.UI
             _picketRulingShipBtn = null;
             _picketRulingChartBtn = null;
             _picketRulingMarketBtn = null;
+            LatestRigMindDispatchRules = null;
+            LatestRigExcursionRules = null;
+            _rigMindSealTvBtn = null;
+            _rigMindSealMindsBtn = null;
+            _rigMindSealCoreBtn = null;
+            _rigExcurTvBtn = null;
+            _rigExcurChartBtn = null;
+            _rigExcurCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11130,6 +11153,14 @@ namespace TacSim.UI
             _picketRulingShipBtn = null;
             _picketRulingChartBtn = null;
             _picketRulingMarketBtn = null;
+            LatestRigMindDispatchRules = null;
+            LatestRigExcursionRules = null;
+            _rigMindSealTvBtn = null;
+            _rigMindSealMindsBtn = null;
+            _rigMindSealCoreBtn = null;
+            _rigExcurTvBtn = null;
+            _rigExcurChartBtn = null;
+            _rigExcurCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16479,6 +16510,37 @@ namespace TacSim.UI
                 SetRect(_picketRulingChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _picketRulingMarketBtn = CreateButton(pcrcSj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcrMarketCmdSj));
                 SetRect(_picketRulingMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SK (PR 120): Surface Rig Mind Dispatch Sealing + Excursion Timings, Caps & Umbilical Charge
+                LatestRigMindDispatchRules = TacSimEconomyParsers.BuildRigMindDispatchRulesAdvisor(tradeForIndustry);
+                var rmdSk = LatestRigMindDispatchRules;
+                var rmdcSk = CreateCardRow(_industryOrderCardsRoot, "RigMindDispatchCard", new Color(0.20f, 0.18f, 0.28f, 0.96f), 40f);
+                var rmdlSk = CreateText(rmdcSk.transform, $"[RIG MIND SEAL: {rmdSk.StatusLabel}] {rmdSk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rmdlSk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rmdTvCmdSk = rmdSk.CheckTvCommand;
+                string rmdMindsCmdSk = rmdSk.CheckMindsCommand;
+                string rmdCoreCmdSk = rmdSk.CheckCoreCommand;
+                _rigMindSealTvBtn = CreateButton(rmdcSk.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rmdTvCmdSk));
+                SetRect(_rigMindSealTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigMindSealMindsBtn = CreateButton(rmdcSk.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rmdMindsCmdSk));
+                SetRect(_rigMindSealMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigMindSealCoreBtn = CreateButton(rmdcSk.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rmdCoreCmdSk));
+                SetRect(_rigMindSealCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRigExcursionRules = TacSimEconomyParsers.BuildRigExcursionRulesAdvisor(tradeForIndustry);
+                var rexSk = LatestRigExcursionRules;
+                var rexcSk = CreateCardRow(_industryOrderCardsRoot, "RigExcursionCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var rexlSk = CreateText(rexcSk.transform, $"[RIG EXCURSIONS: {rexSk.StatusLabel}] {rexSk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rexlSk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rexTvCmdSk = rexSk.CheckTvCommand;
+                string rexChartCmdSk = rexSk.CheckGroundChartCommand;
+                string rexCrewCmdSk = rexSk.CheckCrewCommand;
+                _rigExcurTvBtn = CreateButton(rexcSk.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rexTvCmdSk));
+                SetRect(_rigExcurTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigExcurChartBtn = CreateButton(rexcSk.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rexChartCmdSk));
+                SetRect(_rigExcurChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigExcurCrewBtn = CreateButton(rexcSk.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rexCrewCmdSk));
+                SetRect(_rigExcurCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
