@@ -47642,3 +47642,139 @@ export function buildSquadOrderSemanticsRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave VL (PR 199): Trial-Only Physical Meter + sky.chart Grid Panel Rules ──
+
+export interface TrialPhysicalMeterRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TrialPhysicalMeterRulesPlan {
+  minMeteredUnits: number;
+  maxMeteredUnits: number;
+  maxPendingPerUnit: number;
+  romBindingCapBytes: number;
+  trackedThinkKindsCount: number;
+  refusesCoreClassZeroAndDirtyInitialState: boolean;
+  witnessNeverSubstitutesForTestedCoverage: boolean;
+  rules: TrialPhysicalMeterRuleRow[];
+  status: "trial_physical_meter_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildTrialPhysicalMeterRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TrialPhysicalMeterRulesPlan {
+  const rules: TrialPhysicalMeterRuleRow[] = [
+    {
+      id: "trial_only_settled_boundary_and_clean_initial_state_gate",
+      label: "Trial-Only Boundary Meter (1–2 Units, Non-Zero Core & Clean Initial State)",
+      valueText: "1–2 metered units · never CoreClass Zero · think_seq = 0 · max 64 pending/unit",
+      detail: "Registry physical metering operates strictly as a trial-only observer at the settled arena boundary over 1 to 2 non-Class-0 units starting from a completely clean state (think_seq 0, zero pending/dropped/strikes/traces/diagnostic override, capped at 64 pending thinks per unit).",
+    },
+    {
+      id: "uninstalled_clone_rom_binding_and_128kib_cap",
+      label: "Non-Mutating Clone Class-0 ROM Derivation & 128 KiB Binding Cap",
+      valueText: "128 KiB (131,072 B) serialized cap · derived on uninstalled clone · refuses bound error",
+      detail: "The meter derives the exact Class-0 ROM binding on an uninstalled arena clone without mutating live match state, capping serialized binding evidence at 128 KiB (131,072 bytes) and refusing oversized bindings immediately.",
+    },
+    {
+      id: "three_think_kinds_fault_accounting_and_witness_digest",
+      label: "3 Think Kinds, Fault/Cancel Accounting & Begin-Witness Digest",
+      valueText: "Tested · Degraded · Rom · ops faults, refusals, canceled uncalled/pending · begin witness v1",
+      detail: "Physical summaries count all 3 think kinds (Tested, Degraded, Rom) alongside operation faults, refusals, and canceled uncalled or pending thinks, anchored by a begin-witness digest that authenticates the run without ever substituting for tested-source coverage.",
+    },
+  ];
+  return {
+    minMeteredUnits: 1,
+    maxMeteredUnits: 2,
+    maxPendingPerUnit: 64,
+    romBindingCapBytes: 131072,
+    trackedThinkKindsCount: 3,
+    refusesCoreClassZeroAndDirtyInitialState: true,
+    witnessNeverSubstitutesForTestedCoverage: true,
+    rules,
+    status: "trial_physical_meter_rules_ready",
+    statusLabel: "1–2 Metered Units · 64 Pending Cap · 128 KiB ROM Cap · 3 Think Kinds · Begin-Witness Fence",
+    advisoryNote:
+      "Registry physical trials meter 1–2 non-Class-0 units from a clean initial state (max 64 pending/unit), derive Class-0 ROM bindings non-mutatingly under a 128 KiB (131,072 B) serialized cap, and record 3 think kinds (Tested, Degraded, Rom) plus faults and cancellations under a begin-witness digest that never substitutes for tested coverage.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface SkyChartPanelRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SkyChartPanelRulesPlan {
+  schemaVersion: number;
+  gridWidth: number;
+  gridHeight: number;
+  orbitDotStepDeg: number;
+  namedBodyGlyphsCount: number;
+  radialKneeTenthsAu: number;
+  pulledNeverPushedWithPerActorRateLimit: boolean;
+  viewerVantageDrawnLastOverNeighbors: boolean;
+  rules: SkyChartPanelRuleRow[];
+  status: "sky_chart_panel_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildSkyChartPanelRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SkyChartPanelRulesPlan {
+  const rules: SkyChartPanelRuleRow[] = [
+    {
+      id: "sky_chart_one_frame_three_renders_and_pulled_rate_limit",
+      label: "One Keyframe, Three Renders (TUI, Line & Web) — Pulled Never Pushed",
+      valueText: "sky.chart v1 · 60x28 grid + vector chart + text lines · per-actor rate limit",
+      detail: "Each sky.chart subscription answers one pulled keyframe containing the 60x28 flat grid (TUI and line fallback), vector heliocentric data for Web rendering, and exact text lines, protected by a per-actor rate limiter and planned empty for the port's program hull (helm charts plan actual load).",
+    },
+    {
+      id: "logarithmic_radial_scale_knee_point_three_au",
+      label: "Logarithmic Radial Scale (Knee 0.3 AU) Shared Across Server & Web",
+      valueText: "R0 = 0.3 AU · ln(1 + r/R0) / ln(1 + au_max/R0) · 2:1 cell aspect · 5 deg ring dots",
+      detail: "Orbits map via ln(1 + r / 0.3 AU) / ln(1 + au_max / 0.3 AU) on a 2:1 column-to-row aspect with orbit rings dotted every 5 degrees so Mercury, Earth, Mars, the Belt, and Saturn remain distinct rows on a single 28-row map.",
+    },
+    {
+      id: "sixteen_body_glyphs_shared_moon_cells_and_vantage_priority",
+      label: "16 Named Body Glyphs, Parent-Cell Moons & Viewer-Vantage Priority",
+      valueText: "16 body letters · Sun * · orbit . · route : · viewer body drawn last over neighbors",
+      detail: "Sixteen core lane bodies claim fixed glyphs while moons share their parent's cell without cluttering the map; nearest bodies claim cells first, except the viewer's own vantage body which always renders last so neighbors never hide your port.",
+    },
+  ];
+  return {
+    schemaVersion: 1,
+    gridWidth: 60,
+    gridHeight: 28,
+    orbitDotStepDeg: 5,
+    namedBodyGlyphsCount: 16,
+    radialKneeTenthsAu: 3,
+    pulledNeverPushedWithPerActorRateLimit: true,
+    viewerVantageDrawnLastOverNeighbors: true,
+    rules,
+    status: "sky_chart_panel_rules_ready",
+    statusLabel: "60x28 Grid + Vector Frame · 0.3 AU Log Radial Scale · 16 Body Glyphs · Pulled Rate-Limited Keyframe",
+    advisoryNote:
+      "The sky.chart v1 feed delivers one pulled, per-actor rate-limited keyframe carrying a 60x28 grid (5-degree orbit rings, 16 fixed body glyphs, viewer vantage always drawn last over neighbors), vector positions on the shared 0.3 AU logarithmic radial curve, and server text lines.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}

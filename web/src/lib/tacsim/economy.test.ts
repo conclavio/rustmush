@@ -419,6 +419,8 @@ import {
   buildBootMatchResumeRulesAdvisor,
   buildProfileRuntimeSwitchRulesAdvisor,
   buildSquadOrderSemanticsRulesAdvisor,
+  buildTrialPhysicalMeterRulesAdvisor,
+  buildSkyChartPanelRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10370,5 +10372,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ord.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(ord.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(ord.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave VL: exposes trial-only physical meter (1-2 units, 128 KiB ROM cap, 3 think kinds) and sky.chart grid panel (60x28, 0.3 AU log knee, 16 body glyphs) rules", () => {
+    // 1. Trial-Only Physical Meter & 128 KiB ROM Binding Cap
+    const phy = buildTrialPhysicalMeterRulesAdvisor({});
+    expect(phy.status).toBe("trial_physical_meter_rules_ready");
+    expect(phy.minMeteredUnits).toBe(1);
+    expect(phy.maxMeteredUnits).toBe(2);
+    expect(phy.maxPendingPerUnit).toBe(64);
+    expect(phy.romBindingCapBytes).toBe(131072);
+    expect(phy.trackedThinkKindsCount).toBe(3);
+    expect(phy.refusesCoreClassZeroAndDirtyInitialState).toBe(true);
+    expect(phy.witnessNeverSubstitutesForTestedCoverage).toBe(true);
+    expect(phy.rules).toHaveLength(3);
+    expect(phy.checkMindsCommand).toBe("+minds");
+    expect(phy.checkCoreCommand).toBe("+core");
+    expect(phy.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. sky.chart Grid Panel & Shared Logarithmic Radial Scale
+    const sky = buildSkyChartPanelRulesAdvisor({});
+    expect(sky.status).toBe("sky_chart_panel_rules_ready");
+    expect(sky.schemaVersion).toBe(1);
+    expect(sky.gridWidth).toBe(60);
+    expect(sky.gridHeight).toBe(28);
+    expect(sky.orbitDotStepDeg).toBe(5);
+    expect(sky.namedBodyGlyphsCount).toBe(16);
+    expect(sky.radialKneeTenthsAu).toBe(3);
+    expect(sky.pulledNeverPushedWithPerActorRateLimit).toBe(true);
+    expect(sky.viewerVantageDrawnLastOverNeighbors).toBe(true);
+    expect(sky.rules).toHaveLength(3);
+    expect(sky.checkChartCommand).toBe("+chart");
+    expect(sky.checkShipCommand).toBe("+ship");
+    expect(sky.checkMarketCommand).toBe("+market");
   });
 });

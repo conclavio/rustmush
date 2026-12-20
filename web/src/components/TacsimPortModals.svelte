@@ -494,6 +494,8 @@
     buildBootMatchResumeRulesAdvisor,
     buildProfileRuntimeSwitchRulesAdvisor,
     buildSquadOrderSemanticsRulesAdvisor,
+    buildTrialPhysicalMeterRulesAdvisor,
+    buildSkyChartPanelRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3888,6 +3890,12 @@
   );
   const liveSquadOrderSemanticsRules = $derived(
     buildSquadOrderSemanticsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTrialPhysicalMeterRules = $derived(
+    buildTrialPhysicalMeterRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSkyChartPanelRules = $derived(
+    buildSkyChartPanelRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20951,6 +20959,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSquadOrderSemanticsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Trial-Only Physical Meter, 128 KiB ROM Cap &amp; Coverage Witness</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTrialPhysicalMeterRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTrialPhysicalMeterRules.checkCoreCommand)}>
+                      Core Fitting
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTrialPhysicalMeterRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="trial only physical meter 1 to 2 metered units 64 pending cap 128 kib rom binding cap 3 think kinds and begin witness rules">
+                  <div class="order-card-head">
+                    <strong>Trial Physical Meter</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTrialPhysicalMeterRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTrialPhysicalMeterRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sky Chart Grid Panel (60x28), 0.3 AU Log Scale &amp; Pulled Keyframes</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSkyChartPanelRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSkyChartPanelRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSkyChartPanelRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sky chart grid panel 60 by 28 logarithmic radial scale 0.3 au 16 body glyphs and pulled rate limited keyframe rules">
+                  <div class="order-card-head">
+                    <strong>Sky Chart Panel</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSkyChartPanelRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSkyChartPanelRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
