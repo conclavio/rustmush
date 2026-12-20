@@ -28133,6 +28133,52 @@ namespace TacSim.UI
             plan.Rules.Add(new HopperUnloadSplitRuleRow { Id = "shared_integer_split_and_replay_markers", Label = "Unified Preview/Offer/Prepare Split & Per-Commodity Idempotency Marker", ValueText = "1 pure integer split across preview, commit & re-check · marker=(tv, excursion, ordinal, good)", Detail = "Command preview, start offer, and prepare re-check all run the exact same pure integer split function, while each transferred good stamps a unique inventory marker so replayed finishes never duplicate cargo." });
             return plan;
         }
+
+        public static SnapshotCapacityBudgetRulesPlan BuildSnapshotCapacityBudgetRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SnapshotCapacityBudgetRulesPlan
+            {
+                SnapshotMinMiB = 16,
+                SnapshotMaxMiB = 480,
+                HullTableEnvelopeKiB = 160,
+                ContactPairBytes = 1344,
+                ProjectileBytes = 4096,
+                DueEventBytes = 256,
+                AdmittedBeforeCheckoutPublication = true,
+                Status = "snapshot_capacity_budget_rules_ready",
+                StatusLabel = "16–480 MiB Ceiling · 160 KiB/Hull · 1,344 B Contact Pair · Verified Pre-Checkout",
+                AdvisoryNote = "Arena openings reserve auditable worst-case storage budgets between 16 MiB and 480 MiB (below Redis's 512 MiB ceiling) covering 160 KiB hull envelopes, 1,344 B contact pairs, 4,096 B projectiles, and 256 B due events purely before checkout publication so oversize fields refuse cleanly before committing.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new SnapshotCapacityBudgetRuleRow { Id = "sixteen_to_four_eighty_mib_storage_ceiling", Label = "16–480 MiB Storage Document Ceiling — Safely Below 512 MiB Redis RESP Cap", ValueText = "16 MiB min · 480 MiB max outer encoded document · source & custody seals separate", Detail = "Arena opening admission enforces a configurable 16 MiB to 480 MiB outer document budget — deliberately below Redis's 512 MiB RESP ceiling — while full script source, custody seals, and TapeHeader caps remain independently enforced." });
+            plan.Rules.Add(new SnapshotCapacityBudgetRuleRow { Id = "per_entity_auditable_byte_envelopes", Label = "Auditable Lifetime Byte Envelopes — 160 KiB/Hull, 1,344 B/Contact Pair & 4 KiB/Projectile", ValueText = "160 KiB hull envelope · 1,344 B contact pair (+64 B held slot) · 4,096 B projectile · 256 B event", Detail = "Every arena opening reserves worst-case lifetime growth ceilings per hull (160 KiB), viewer-target contact pair (1,344 B plus 64 B per held shot), projectile (4,096 B), due event (256 B), and canonical mind memory without conflating outer JSON ceilings with measured RAM." });
+            plan.Rules.Add(new SnapshotCapacityBudgetRuleRow { Id = "pre_checkout_admission_zero_side_effects", Label = "Verified Before Checkout Publication With Zero Source Compilation or World Writes", ValueText = "Runs at immutable opening · never compiles source or mutates world · refuses oversize cleanly", Detail = "Snapshot capacity admission runs purely against the immutable opening snapshot before checkout publication, ensuring oversize battles refuse cleanly before any world state or player sortie commits." });
+            return plan;
+        }
+
+        public static BubbleIncrementalSaveRulesPlan BuildBubbleIncrementalSaveRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BubbleIncrementalSaveRulesPlan
+            {
+                SnapshotStoreKeyPrefix = "tacsim:space:bubble_snapshot:",
+                SnapshotDocumentPartsCount = 2,
+                EachSnapshotWrittenOnceNeverMutated = true,
+                SlotNeverReusedWhileReferenced = true,
+                MissingSnapshotHoldsDomainForStaff = true,
+                Status = "bubble_incremental_save_rules_ready",
+                StatusLabel = "2-Doc Split · Snapshots Written Once · Active Slots Protected · Safe Boot Hold",
+                AdvisoryNote = "Open space bubbles save incrementally by splitting the lean core record from immutable per-slot snapshots (tacsim:space:bubble_snapshot:), writing each step's new snapshot once without rewriting active referenced slots. Missing snapshots safely hold the domain for staff on reload, and legacy whole records migrate automatically.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new BubbleIncrementalSaveRuleRow { Id = "two_document_split_write_only_changes", Label = "2-Document Split — Core Bubble Record Separate From Immutable Slot Snapshots", ValueText = "Core doc + tacsim:space:bubble_snapshot:{domain}:{slot} · each snapshot written once", Detail = "Open space combat bubbles persist as a lean core document referencing immutable per-slot snapshot records (tacsim:space:bubble_snapshot:{domain}:{slot}), so each step writes only the updated core and one newly pushed snapshot rather than rewriting ~63 KB every second." });
+            plan.Rules.Add(new BubbleIncrementalSaveRuleRow { Id = "atomic_slot_non_reuse_and_shared_opening", Label = "Active Slot Non-Reuse Guarantee & Shared Opening Tape Snapshot", ValueText = "Slots never reused while prior record references them · opening snapshot deduplicated", Detail = "A snapshot slot is never overwritten while the previous persisted bubble document still names it, evicted ring slots delete cleanly, and a tape's opening snapshot shares a slot whenever it matches a ring entry." });
+            plan.Rules.Add(new BubbleIncrementalSaveRuleRow { Id = "safe_load_hold_and_legacy_upgrade", Label = "Missing Snapshot Holds Domain for Staff & Transparent Legacy Migration", ValueText = "Missing/unreadable part holds domain safely · legacy whole-record docs auto-upgrade on save", Detail = "On boot, split bubble documents wait until every referenced slot loads cleanly — holding the domain for staff if any snapshot is missing or corrupt — while legacy single-key records read unchanged and migrate automatically on their first save." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36247,5 +36293,55 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SnapshotCapacityBudgetRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SnapshotCapacityBudgetRulesPlan
+    {
+        public int SnapshotMinMiB = 16;
+        public int SnapshotMaxMiB = 480;
+        public int HullTableEnvelopeKiB = 160;
+        public int ContactPairBytes = 1344;
+        public int ProjectileBytes = 4096;
+        public int DueEventBytes = 256;
+        public bool AdmittedBeforeCheckoutPublication = true;
+        public List<SnapshotCapacityBudgetRuleRow> Rules { get; } = new List<SnapshotCapacityBudgetRuleRow>();
+        public string Status = "snapshot_capacity_budget_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class BubbleIncrementalSaveRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BubbleIncrementalSaveRulesPlan
+    {
+        public string SnapshotStoreKeyPrefix = "tacsim:space:bubble_snapshot:";
+        public int SnapshotDocumentPartsCount = 2;
+        public bool EachSnapshotWrittenOnceNeverMutated = true;
+        public bool SlotNeverReusedWhileReferenced = true;
+        public bool MissingSnapshotHoldsDomainForStaff = true;
+        public List<BubbleIncrementalSaveRuleRow> Rules { get; } = new List<BubbleIncrementalSaveRuleRow>();
+        public string Status = "bubble_incremental_save_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMindsCommand = "+minds";
     }
 }

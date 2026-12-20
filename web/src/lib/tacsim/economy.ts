@@ -40220,3 +40220,133 @@ export function buildHopperUnloadSplitRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave TE (PR 140): Arena Opening Snapshot Capacity Budget + Incremental Space Bubble Snapshot Persistence ──
+
+export interface SnapshotCapacityBudgetRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SnapshotCapacityBudgetRulesPlan {
+  snapshotMinMiB: number;
+  snapshotMaxMiB: number;
+  hullTableEnvelopeKiB: number;
+  contactPairBytes: number;
+  projectileBytes: number;
+  dueEventBytes: number;
+  admittedBeforeCheckoutPublication: boolean;
+  rules: SnapshotCapacityBudgetRuleRow[];
+  status: "snapshot_capacity_budget_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildSnapshotCapacityBudgetRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SnapshotCapacityBudgetRulesPlan {
+  const rules: SnapshotCapacityBudgetRuleRow[] = [
+    {
+      id: "sixteen_to_four_eighty_mib_storage_ceiling",
+      label: "16–480 MiB Storage Document Ceiling — Safely Below 512 MiB Redis RESP Cap",
+      valueText: "16 MiB min · 480 MiB max outer encoded document · source & custody seals separate",
+      detail: "Arena opening admission enforces a configurable 16 MiB to 480 MiB outer document budget — deliberately below Redis's 512 MiB RESP ceiling — while full script source, custody seals, and TapeHeader caps remain independently enforced.",
+    },
+    {
+      id: "per_entity_auditable_byte_envelopes",
+      label: "Auditable Lifetime Byte Envelopes — 160 KiB/Hull, 1,344 B/Contact Pair & 4 KiB/Projectile",
+      valueText: "160 KiB hull envelope · 1,344 B contact pair (+64 B held slot) · 4,096 B projectile · 256 B event",
+      detail: "Every arena opening reserves worst-case lifetime growth ceilings per hull (160 KiB), viewer-target contact pair (1,344 B plus 64 B per held shot), projectile (4,096 B), due event (256 B), and canonical mind memory without conflating outer JSON ceilings with measured RAM.",
+    },
+    {
+      id: "pre_checkout_admission_zero_side_effects",
+      label: "Verified Before Checkout Publication With Zero Source Compilation or World Writes",
+      valueText: "Runs at immutable opening · never compiles source or mutates world · refuses oversize cleanly",
+      detail: "Snapshot capacity admission runs purely against the immutable opening snapshot before checkout publication, ensuring oversize battles refuse cleanly before any world state or player sortie commits.",
+    },
+  ];
+  return {
+    snapshotMinMiB: 16,
+    snapshotMaxMiB: 480,
+    hullTableEnvelopeKiB: 160,
+    contactPairBytes: 1344,
+    projectileBytes: 4096,
+    dueEventBytes: 256,
+    admittedBeforeCheckoutPublication: true,
+    rules,
+    status: "snapshot_capacity_budget_rules_ready",
+    statusLabel: "16–480 MiB Ceiling · 160 KiB/Hull · 1,344 B Contact Pair · Verified Pre-Checkout",
+    advisoryNote:
+      "Arena openings reserve auditable worst-case storage budgets between 16 MiB and 480 MiB (below Redis's 512 MiB ceiling) covering 160 KiB hull envelopes, 1,344 B contact pairs, 4,096 B projectiles, and 256 B due events purely before checkout publication so oversize fields refuse cleanly before committing.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface BubbleIncrementalSaveRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BubbleIncrementalSaveRulesPlan {
+  snapshotStoreKeyPrefix: string;
+  snapshotDocumentPartsCount: number;
+  eachSnapshotWrittenOnceNeverMutated: boolean;
+  slotNeverReusedWhileReferenced: boolean;
+  missingSnapshotHoldsDomainForStaff: boolean;
+  rules: BubbleIncrementalSaveRuleRow[];
+  status: "bubble_incremental_save_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildBubbleIncrementalSaveRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BubbleIncrementalSaveRulesPlan {
+  const rules: BubbleIncrementalSaveRuleRow[] = [
+    {
+      id: "two_document_split_write_only_changes",
+      label: "2-Document Split — Core Bubble Record Separate From Immutable Slot Snapshots",
+      valueText: "Core doc + tacsim:space:bubble_snapshot:{domain}:{slot} · each snapshot written once",
+      detail: "Open space combat bubbles persist as a lean core document referencing immutable per-slot snapshot records (tacsim:space:bubble_snapshot:{domain}:{slot}), so each step writes only the updated core and one newly pushed snapshot rather than rewriting ~63 KB every second.",
+    },
+    {
+      id: "atomic_slot_non_reuse_and_shared_opening",
+      label: "Active Slot Non-Reuse Guarantee & Shared Opening Tape Snapshot",
+      valueText: "Slots never reused while prior record references them · opening snapshot deduplicated",
+      detail: "A snapshot slot is never overwritten while the previous persisted bubble document still names it, evicted ring slots delete cleanly, and a tape's opening snapshot shares a slot whenever it matches a ring entry.",
+    },
+    {
+      id: "safe_load_hold_and_legacy_upgrade",
+      label: "Missing Snapshot Holds Domain for Staff & Transparent Legacy Migration",
+      valueText: "Missing/unreadable part holds domain safely · legacy whole-record docs auto-upgrade on save",
+      detail: "On boot, split bubble documents wait until every referenced slot loads cleanly — holding the domain for staff if any snapshot is missing or corrupt — while legacy single-key records read unchanged and migrate automatically on their first save.",
+    },
+  ];
+  return {
+    snapshotStoreKeyPrefix: "tacsim:space:bubble_snapshot:",
+    snapshotDocumentPartsCount: 2,
+    eachSnapshotWrittenOnceNeverMutated: true,
+    slotNeverReusedWhileReferenced: true,
+    missingSnapshotHoldsDomainForStaff: true,
+    rules,
+    status: "bubble_incremental_save_rules_ready",
+    statusLabel: "2-Doc Split · Snapshots Written Once · Active Slots Protected · Safe Boot Hold",
+    advisoryNote:
+      "Open space bubbles save incrementally by splitting the lean core record from immutable per-slot snapshots (tacsim:space:bubble_snapshot:), writing each step's new snapshot once without rewriting active referenced slots. Missing snapshots safely hold the domain for staff on reload, and legacy whole records migrate automatically.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMindsCommand: "+minds",
+  };
+}
