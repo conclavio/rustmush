@@ -211,6 +211,7 @@ import {
   buildCorridorPassengerDirectoryAdvisor,
   buildDirectFireBallisticsCalculator,
   buildDrayPBayPairingPlanner,
+  buildFivePortPriceAtlas,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
@@ -218,6 +219,7 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildOuterSystemArbitragePlanner,
   buildSensorEcmConcealmentCalculator,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -5935,5 +5937,51 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bal.checkBayCommand).toBe("+bay ship");
     expect(bal.quoteCannonMountCommand).toBe("+works/quote mount_105");
     expect(bal.quoteMissileRackCommand).toBe("+works/quote rack_lr");
+  });
+
+  it("Wave QJ: computes outer-system density-mix arbitrage loops, Concord Relief, and five-port bunkering/provisions price atlas", () => {
+    // 1. Outer-System Grand Arbitrage & Concord Relief Planner
+    const atLuna = buildOuterSystemArbitragePlanner({ venueId: "luna" });
+    expect(atLuna.atLunaReliefOffice).toBe(true);
+    expect(atLuna.status).toBe("luna_relief_and_outbound");
+    expect(atLuna.concordReliefHullName).toBe("Long Vigil");
+    expect(atLuna.concordReliefUnit).toBe("halcyon");
+    expect(atLuna.concordReliefStakeMinor).toBe(100);
+    expect(atLuna.concordReliefSharePermille).toBe(0);
+    expect(atLuna.legs).toHaveLength(5);
+
+    const lunaDeimos = atLuna.legs.find((l) => l.id === "luna_deimos_mixed")!;
+    expect(lunaDeimos.grossMarginMinor).toBe(1_160_000); // 11,600cr (40t boards + 60t alloys)
+    expect(lunaDeimos.mixBonusMinor).toBe(220_000); // +2,200cr over pure boards
+    expect(lunaDeimos.marginPerIcDayMinor).toBe(138_095); // ~1,381 cr/IC-day
+
+    const lunaTitan = atLuna.legs.find((l) => l.id === "luna_titan_mixed")!;
+    expect(lunaTitan.grossMarginMinor).toBe(4_560_000); // 45,600cr
+    expect(lunaTitan.mixBonusMinor).toBe(960_000); // +9,600cr over pure alloys
+
+    const titanDeimos = atLuna.legs.find((l) => l.id === "titan_deimos_mixed")!;
+    expect(titanDeimos.grossMarginMinor).toBe(1_450_000); // 14,500cr (75t volatiles + 25t carbon)
+    expect(atLuna.checkMarketCommand).toBe("+market");
+    expect(atLuna.planTopRunCommand).toBe("+ship/plan deimos");
+    expect(atLuna.checkDepthBoardsCommand).toBe("+market/depth tacsim:instrument_boards");
+
+    // 2. Five-Port Bunkering, Provisions & Emergency Scarcity Atlas
+    const atTitan = buildFivePortPriceAtlas({ venueId: "titan" });
+    expect(atTitan.status).toBe("titan_provisions_premium");
+    expect(atTitan.ports).toHaveLength(6);
+    expect(atTitan.cheapestPropellantPortId).toBe("titan");
+    expect(atTitan.cheapestPropellantAskMinor).toBe(3_000); // 30cr
+    expect(atTitan.costliestProvisionsPortId).toBe("titan");
+    expect(atTitan.costliestProvisionsAskMinor).toBe(2_000); // 20cr (2x)
+    expect(atTitan.locker120dFillSavingsVsTitanMinor).toBe(120_000); // 1,200cr
+    expect(atTitan.tank40tBunkerSavingsAtTitanMinor).toBe(120_000); // 1,200cr
+    expect(atTitan.uniformImpoundReleaseFeeMinor).toBe(150_000); // 1,500cr
+
+    const isidis = atTitan.ports.find((p) => p.portId === "isidis")!;
+    expect(isidis.propellantAskMinor).toBeNull();
+    expect(isidis.provisionsAskMinor).toBeNull();
+    expect(atTitan.checkMarketVendorsCommand).toBe("+market/vendors");
+    expect(atTitan.checkPropellantDepthCommand).toBe("+market/depth tacsim:propellant");
+    expect(atTitan.checkProvisionsDepthCommand).toBe("+market/depth tacsim:provisions");
   });
 });

@@ -29333,3 +29333,315 @@ export function buildDirectFireBallisticsCalculator(
     quoteMissileRackCommand: "+works/quote rack_lr",
   };
 }
+
+// ── Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas ──
+
+export interface OuterSystemArbitrageLegRow {
+  id: string;
+  label: string;
+  originPortId: string;
+  destPortId: string;
+  transitDaysTenths: number;
+  loadMixSummary: string;
+  grossMarginMinor: number;
+  pureSingleGoodBestMinor: number;
+  mixBonusMinor: number;
+  marginPerIcDayMinor: number;
+  buyerOrgSummary: string;
+}
+
+export interface OuterSystemArbitragePlan {
+  localPortId: string;
+  atLunaReliefOffice: boolean;
+  concordReliefHullName: string;
+  concordReliefUnit: string;
+  concordReliefPrefix: string;
+  concordReliefStakeMinor: number;
+  concordReliefBuyoutMinor: number;
+  concordReliefSharePermille: number;
+  concordReliefDormancyRealDays: number;
+  topSingleTripMarginMinor: number;
+  topVelocityPerIcDayMinor: number;
+  legs: OuterSystemArbitrageLegRow[];
+  status: "luna_relief_and_outbound" | "titan_backhaul_ready" | "regional_arbitrage_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  planTopRunCommand: string;
+  checkDepthBoardsCommand: string;
+}
+
+export function buildOuterSystemArbitragePlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): OuterSystemArbitragePlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const atLunaReliefOffice = localPortId === "luna";
+
+  // Verbatim goods.json volumes: instrument_boards 2,550 L/t, structural_alloys 300 L/t, volatiles 1,400 L/t, carbon_feedstock 600 L/t.
+  // Standard Dray hold: 100 t / 120,000 L.
+  // 40t boards (102,000 L) + 60t alloys (18,000 L) = exact 100t / 120,000 L!
+  // 75t volatiles (105,000 L) + 25t carbon_feedstock (15,000 L) = exact 100t / 120,000 L!
+  const legs: OuterSystemArbitrageLegRow[] = [
+    {
+      id: "luna_deimos_mixed",
+      label: "Luna -> Deimos Optimal Mix (8.4d)",
+      originPortId: "luna",
+      destPortId: "deimos",
+      transitDaysTenths: 84,
+      loadMixSummary: "40t instrument_boards (+200cr) + 60t structural_alloys (+60cr) = 100t / 120m3",
+      grossMarginMinor: 1_160_000, // 8,000 + 3,600 = 11,600 cr
+      pureSingleGoodBestMinor: 940_000, // 47t boards cube-out = 9,400 cr
+      mixBonusMinor: 220_000, // +2,200 cr over pure boards
+      marginPerIcDayMinor: Math.round((1_160_000 * 10) / 84), // 138,095 minor (~1,381 cr/IC-day)
+      buyerOrgSummary: "Syrtis Bonded (1,600 cap / 26/d boards, 2,400 cap / 40/d alloys)",
+    },
+    {
+      id: "luna_titan_mixed",
+      label: "Luna -> Titan Optimal Mix (78.7d)",
+      originPortId: "luna",
+      destPortId: "titan",
+      transitDaysTenths: 787,
+      loadMixSummary: "40t instrument_boards (+600cr) + 60t structural_alloys (+360cr) = 100t / 120m3",
+      grossMarginMinor: 4_560_000, // 24,000 + 21,600 = 45,600 cr
+      pureSingleGoodBestMinor: 3_600_000, // 100t alloys = 36,000 cr (pure boards 47t = 28,200 cr)
+      mixBonusMinor: 960_000, // +9,600 cr over pure alloys (+17,400 cr over pure boards)
+      marginPerIcDayMinor: Math.round((4_560_000 * 10) / 787), // 57,942 minor (~579 cr/IC-day)
+      buyerOrgSummary: "Selk Townships (480 cap / 8/d boards @ 1,500cr, 720 cap / 12/d alloys @ 760cr)",
+    },
+    {
+      id: "titan_deimos_mixed",
+      label: "Titan -> Deimos Backhaul Mix (75.0d)",
+      originPortId: "titan",
+      destPortId: "deimos",
+      transitDaysTenths: 750,
+      loadMixSummary: "75t volatiles (+150cr) + 25t carbon_feedstock (+130cr) = 100t / 120m3",
+      grossMarginMinor: 1_450_000, // 11,250 + 3,250 = 14,500 cr
+      pureSingleGoodBestMinor: 1_300_000, // 100t carbon = 13,000 cr (85t volatiles = 12,750 cr)
+      mixBonusMinor: 150_000, // +1,500 cr over pure carbon (+1,750 cr over pure volatiles)
+      marginPerIcDayMinor: Math.round((1_450_000 * 10) / 750), // 19,333 minor (~193 cr/IC-day)
+      buyerOrgSummary: "Strategic Reserve (900 cap volatiles @ 190cr, 300 cap carbon @ 380cr; saves 3.8d vs Luna)",
+    },
+    {
+      id: "titan_luna_mixed",
+      label: "Titan -> Luna Direct Backhaul Mix (78.7d)",
+      originPortId: "titan",
+      destPortId: "luna",
+      transitDaysTenths: 787,
+      loadMixSummary: "75t volatiles (+155cr) + 25t carbon_feedstock (+130cr) = 100t / 120m3",
+      grossMarginMinor: 1_487_500, // 11,625 + 3,250 = 14,875 cr
+      pureSingleGoodBestMinor: 1_317_500, // 85t volatiles = 13,175 cr
+      mixBonusMinor: 170_000, // +1,700 cr over pure volatiles
+      marginPerIcDayMinor: Math.round((1_487_500 * 10) / 787), // 18,901 minor (~189 cr/IC-day)
+      buyerOrgSummary: "Habitat Board (4,100 cap volatiles @ 195cr, 300 cap carbon @ 380cr)",
+    },
+    {
+      id: "ceres_mars_propellant",
+      label: "Ceres -> Stickney / Isidis Propellant Shuttle",
+      originPortId: "ceres",
+      destPortId: "stickney",
+      transitDaysTenths: 110,
+      loadMixSummary: "100t propellant bought Ceres 40cr -> Stickney Customs 56cr (+16cr) or Isidis 50cr (+10cr)",
+      grossMarginMinor: 160_000, // 1,600 cr at Stickney customs during Isidis ops
+      pureSingleGoodBestMinor: 160_000,
+      mixBonusMinor: 0,
+      marginPerIcDayMinor: Math.round((160_000 * 10) / 110), // 14,545 minor
+      buyerOrgSummary: "Republic Customs 200t @ 56cr (Isidis ops) or Isidis Tank Farm 2,000t @ 50cr (42s shuttle)",
+    },
+  ];
+
+  const topSingleTripMarginMinor = 4_560_000;
+  const topVelocityPerIcDayMinor = legs[0]!.marginPerIcDayMinor;
+  const status: OuterSystemArbitragePlan["status"] = atLunaReliefOffice
+    ? "luna_relief_and_outbound"
+    : localPortId === "titan"
+      ? "titan_backhaul_ready"
+      : "regional_arbitrage_ready";
+  const planTopRunCommand =
+    localPortId === "luna" || localPortId === "titan"
+      ? "+ship/plan deimos"
+      : localPortId === "stickney"
+        ? "+ship/plan isidis"
+        : "+ship/plan stickney";
+
+  return {
+    localPortId,
+    atLunaReliefOffice,
+    concordReliefHullName: "Long Vigil",
+    concordReliefUnit: "halcyon",
+    concordReliefPrefix: "CF-H-",
+    concordReliefStakeMinor: 100, // 1 cr
+    concordReliefBuyoutMinor: 100, // 1 cr
+    concordReliefSharePermille: 0,
+    concordReliefDormancyRealDays: 7,
+    topSingleTripMarginMinor,
+    topVelocityPerIcDayMinor,
+    legs,
+    status,
+    statusLabel: atLunaReliefOffice
+      ? "At Luna · +45.6k Titan / +11.6k Deimos (8.4d)"
+      : localPortId === "titan"
+        ? "At Titan · +14.5k Deimos Backhaul (-3.8d)"
+        : "Outer Arb · 40t Boards + 60t Alloys = 100% Hold",
+    advisoryNote: atLunaReliefOffice
+      ? "At Aitken Highport (Luna): mix 40t instrument_boards (2,550 L/t) + 60t structural_alloys (300 L/t) for exact 100t / 120m3 fill — yields +11,600cr in 8.4d to Deimos (1,381cr/IC-day) or +45,600cr to Titan (+17,400cr over pure boards!). Concord Relief (l01_berth_gallery) also charters Halcyon Long Vigil (CF-H-, 1cr stake/buyout, 0% lay, 7d dormancy)."
+      : localPortId === "titan"
+        ? "At Ligeia Terminal (Titan): load 75t volatiles (40->190cr, 1,400 L/t) + 25t carbon_feedstock (250->380cr, 600 L/t) for exact 100t / 120m3 fill — nets +14,500cr to Deimos in 75.0d (saving 3.8d vs Luna's +14,875cr). Bunker propellant here at 30cr/t!"
+        : "Outer-system density-mix arbitrage: Luna -> Deimos (40t boards + 60t alloys) pays +11,600cr in 8.4d (1,381cr/IC-day); Luna -> Titan pays +45,600cr (+9.6k over pure alloys, +17.4k over pure boards); Titan -> Deimos (75t volatiles + 25t carbon) nets +14,500cr in 75.0d. Concord Relief at Luna offers Halcyon Long Vigil (1cr stake, 0% share).",
+    checkMarketCommand: "+market",
+    planTopRunCommand,
+    checkDepthBoardsCommand: "+market/depth tacsim:instrument_boards",
+  };
+}
+
+export interface PortBunkeringAtlasRow {
+  portId: string;
+  label: string;
+  propellantAskMinor: number | null;
+  provisionsAskMinor: number | null;
+  emergencyOrg: string | null;
+  emergencyRatioPermille: number;
+  emergencyGoodsSummary: string;
+  scarcityKPermille: number;
+  scarcityCapPermille: number;
+  impoundReleaseFeeMinor: number;
+  isCurrentPort: boolean;
+}
+
+export interface FivePortPriceAtlasPlan {
+  localPortId: string;
+  cheapestPropellantPortId: string;
+  cheapestPropellantAskMinor: number;
+  costliestProvisionsPortId: string;
+  costliestProvisionsAskMinor: number;
+  locker120dFillSavingsVsTitanMinor: number;
+  tank40tBunkerSavingsAtTitanMinor: number;
+  uniformImpoundReleaseFeeMinor: number;
+  ports: PortBunkeringAtlasRow[];
+  status: "titan_provisions_premium" | "cheap_bunker_port" | "inner_standard_port";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketVendorsCommand: string;
+  checkPropellantDepthCommand: string;
+  checkProvisionsDepthCommand: string;
+}
+
+export function buildFivePortPriceAtlas(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): FivePortPriceAtlasPlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const releaseFeeMinor = 150_000; // 1,500 cr uniform across all 6 ports
+
+  const ports: PortBunkeringAtlasRow[] = [
+    {
+      portId: "ceres",
+      label: "Ceres Freeport",
+      propellantAskMinor: 4_000, // 40 cr
+      provisionsAskMinor: 1_000, // 10 cr
+      emergencyOrg: "freeport_exchange",
+      emergencyRatioPermille: 1500,
+      emergencyGoodsSummary: "provisions, volatiles, propellant (100u)",
+      scarcityKPermille: 300,
+      scarcityCapPermille: 500,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "ceres",
+    },
+    {
+      portId: "stickney",
+      label: "Stickney Yards (Phobos)",
+      propellantAskMinor: 6_000, // 60 cr
+      provisionsAskMinor: 1_000, // 10 cr
+      emergencyOrg: "stickney_yards",
+      emergencyRatioPermille: 1500,
+      emergencyGoodsSummary: "provisions, volatiles, propellant (100u)",
+      scarcityKPermille: 300,
+      scarcityCapPermille: 500,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "stickney",
+    },
+    {
+      portId: "luna",
+      label: "Aitken Highport (Luna)",
+      propellantAskMinor: 6_000, // 60 cr
+      provisionsAskMinor: 1_000, // 10 cr
+      emergencyOrg: "crisium_instruments",
+      emergencyRatioPermille: 1500,
+      emergencyGoodsSummary: "provisions, volatiles, propellant (100u)",
+      scarcityKPermille: 300,
+      scarcityCapPermille: 500,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "luna",
+    },
+    {
+      portId: "deimos",
+      label: "Voltaire Anchorage (Deimos)",
+      propellantAskMinor: 6_000, // 60 cr
+      provisionsAskMinor: 1_000, // 10 cr
+      emergencyOrg: "syrtis_bonded",
+      emergencyRatioPermille: 1500,
+      emergencyGoodsSummary: "provisions, volatiles, propellant (100u)",
+      scarcityKPermille: 300,
+      scarcityCapPermille: 500,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "deimos",
+    },
+    {
+      portId: "isidis",
+      label: "Isidis Concession (Mars)",
+      propellantAskMinor: null, // bids 50 cr, no retail ask
+      provisionsAskMinor: null,
+      emergencyOrg: null,
+      emergencyRatioPermille: 0,
+      emergencyGoodsSummary: "none (propellant intake bid 50cr only)",
+      scarcityKPermille: 0,
+      scarcityCapPermille: 0,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "isidis",
+    },
+    {
+      portId: "titan",
+      label: "Ligeia Terminal (Titan)",
+      propellantAskMinor: 3_000, // 30 cr (cheapest!)
+      provisionsAskMinor: 2_000, // 20 cr (DOUBLE!)
+      emergencyOrg: "selk_townships",
+      emergencyRatioPermille: 1500,
+      emergencyGoodsSummary: "provisions ONLY (100u)",
+      scarcityKPermille: 300,
+      scarcityCapPermille: 500,
+      impoundReleaseFeeMinor: releaseFeeMinor,
+      isCurrentPort: localPortId === "titan",
+    },
+  ];
+
+  const locker120dFillSavingsVsTitanMinor = 120 * (2_000 - 1_000); // 120,000 minor (1,200 cr)
+  const tank40tBunkerSavingsAtTitanMinor = 40 * (6_000 - 3_000); // 120,000 minor (1,200 cr)
+  const status: FivePortPriceAtlasPlan["status"] =
+    localPortId === "titan"
+      ? "titan_provisions_premium"
+      : localPortId === "ceres"
+        ? "cheap_bunker_port"
+        : "inner_standard_port";
+
+  return {
+    localPortId,
+    cheapestPropellantPortId: "titan",
+    cheapestPropellantAskMinor: 3_000,
+    costliestProvisionsPortId: "titan",
+    costliestProvisionsAskMinor: 2_000,
+    locker120dFillSavingsVsTitanMinor,
+    tank40tBunkerSavingsAtTitanMinor,
+    uniformImpoundReleaseFeeMinor: releaseFeeMinor,
+    ports,
+    status,
+    statusLabel:
+      localPortId === "titan"
+        ? "Titan: 30cr Fuel (Cheapest) · 20cr Stores (2x!)"
+        : localPortId === "ceres"
+          ? "Ceres: 40cr Fuel (-33% vs Mars/Luna) · 10cr Stores"
+          : "Inner Port: 60cr Fuel · 10cr Stores (Top Up Before Titan)",
+    advisoryNote:
+      "Posted bunkering atlas: propellant is 30cr/t at Titan, 40cr/t at Ceres, and 60cr/t at Stickney/Luna/Deimos (40t fill saves 1,200cr at Titan or 800cr at Ceres); Isidis has no fuel/stores asks. Provisions are 10cr/d everywhere EXCEPT Titan at 20cr/d (2x — fill 120d locker before departing Luna to save 1,200cr). Scarcity premium scales up to +50% (k=300‰); emergency buyback pays 1.5x (Titan: provisions only); impound release is 1,500cr everywhere.",
+    checkMarketVendorsCommand: "+market/vendors",
+    checkPropellantDepthCommand: "+market/depth tacsim:propellant",
+    checkProvisionsDepthCommand: "+market/depth tacsim:provisions",
+  };
+}

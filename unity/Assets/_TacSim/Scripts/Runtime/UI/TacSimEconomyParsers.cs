@@ -24083,6 +24083,161 @@ namespace TacSim.UI
             plan.AdvisoryNote = "Stock hit curve (clamped 1%–95%) vs 350 cm tank front: 105mm lands 39.1% at 1km (6.6% at 2km); pulse laser lands 53.7% instantly at 1km; missile rack inverts bands — 18.3% inside 600m (12 mrad) jumping nearly 3x to 53.7% at 1km & 30.0% at 2km on shared plots (4.0s flight at 1km, hits stopped targets). Error weights: shooter 1000, lateral 800, gunnery 1000, sensor 500.";
             return plan;
         }
+
+        // ── Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas ──
+
+        public static OuterSystemArbitragePlan BuildOuterSystemArbitragePlanner(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            bool atLuna = localPortId == "luna";
+
+            var plan = new OuterSystemArbitragePlan
+            {
+                LocalPortId = localPortId,
+                AtLunaReliefOffice = atLuna,
+                ConcordReliefHullName = "Long Vigil",
+                ConcordReliefUnit = "halcyon",
+                ConcordReliefPrefix = "CF-H-",
+                ConcordReliefStakeMinor = 100L,
+                ConcordReliefBuyoutMinor = 100L,
+                ConcordReliefSharePermille = 0,
+                ConcordReliefDormancyRealDays = 7,
+                TopSingleTripMarginMinor = 4560000L,
+                CheckMarketCommand = "+market",
+                PlanTopRunCommand = (localPortId == "luna" || localPortId == "titan")
+                    ? "+ship/plan deimos"
+                    : (localPortId == "stickney" ? "+ship/plan isidis" : "+ship/plan stickney"),
+                CheckDepthBoardsCommand = "+market/depth tacsim:instrument_boards"
+            };
+
+            plan.Legs.Add(new OuterSystemArbitrageLegRow
+            {
+                Id = "luna_deimos_mixed",
+                Label = "Luna -> Deimos Optimal Mix (8.4d)",
+                OriginPortId = "luna",
+                DestPortId = "deimos",
+                TransitDaysTenths = 84,
+                LoadMixSummary = "40t instrument_boards (+200cr) + 60t structural_alloys (+60cr) = 100t / 120m3",
+                GrossMarginMinor = 1160000L,
+                PureSingleGoodBestMinor = 940000L,
+                MixBonusMinor = 220000L,
+                MarginPerIcDayMinor = (long)Math.Round((1160000.0 * 10.0) / 84.0),
+                BuyerOrgSummary = "Syrtis Bonded (1,600 cap / 26/d boards, 2,400 cap / 40/d alloys)"
+            });
+            plan.Legs.Add(new OuterSystemArbitrageLegRow
+            {
+                Id = "luna_titan_mixed",
+                Label = "Luna -> Titan Optimal Mix (78.7d)",
+                OriginPortId = "luna",
+                DestPortId = "titan",
+                TransitDaysTenths = 787,
+                LoadMixSummary = "40t instrument_boards (+600cr) + 60t structural_alloys (+360cr) = 100t / 120m3",
+                GrossMarginMinor = 4560000L,
+                PureSingleGoodBestMinor = 3600000L,
+                MixBonusMinor = 960000L,
+                MarginPerIcDayMinor = (long)Math.Round((4560000.0 * 10.0) / 787.0),
+                BuyerOrgSummary = "Selk Townships (480 cap / 8/d boards @ 1,500cr, 720 cap / 12/d alloys @ 760cr)"
+            });
+            plan.Legs.Add(new OuterSystemArbitrageLegRow
+            {
+                Id = "titan_deimos_mixed",
+                Label = "Titan -> Deimos Backhaul Mix (75.0d)",
+                OriginPortId = "titan",
+                DestPortId = "deimos",
+                TransitDaysTenths = 750,
+                LoadMixSummary = "75t volatiles (+150cr) + 25t carbon_feedstock (+130cr) = 100t / 120m3",
+                GrossMarginMinor = 1450000L,
+                PureSingleGoodBestMinor = 1300000L,
+                MixBonusMinor = 150000L,
+                MarginPerIcDayMinor = (long)Math.Round((1450000.0 * 10.0) / 750.0),
+                BuyerOrgSummary = "Strategic Reserve (900 cap volatiles @ 190cr, 300 cap carbon @ 380cr; saves 3.8d vs Luna)"
+            });
+            plan.Legs.Add(new OuterSystemArbitrageLegRow
+            {
+                Id = "titan_luna_mixed",
+                Label = "Titan -> Luna Direct Backhaul Mix (78.7d)",
+                OriginPortId = "titan",
+                DestPortId = "luna",
+                TransitDaysTenths = 787,
+                LoadMixSummary = "75t volatiles (+155cr) + 25t carbon_feedstock (+130cr) = 100t / 120m3",
+                GrossMarginMinor = 1487500L,
+                PureSingleGoodBestMinor = 1317500L,
+                MixBonusMinor = 170000L,
+                MarginPerIcDayMinor = (long)Math.Round((1487500.0 * 10.0) / 787.0),
+                BuyerOrgSummary = "Habitat Board (4,100 cap volatiles @ 195cr, 300 cap carbon @ 380cr)"
+            });
+            plan.Legs.Add(new OuterSystemArbitrageLegRow
+            {
+                Id = "ceres_mars_propellant",
+                Label = "Ceres -> Stickney / Isidis Propellant Shuttle",
+                OriginPortId = "ceres",
+                DestPortId = "stickney",
+                TransitDaysTenths = 110,
+                LoadMixSummary = "100t propellant bought Ceres 40cr -> Stickney Customs 56cr (+16cr) or Isidis 50cr (+10cr)",
+                GrossMarginMinor = 160000L,
+                PureSingleGoodBestMinor = 160000L,
+                MixBonusMinor = 0L,
+                MarginPerIcDayMinor = (long)Math.Round((160000.0 * 10.0) / 110.0),
+                BuyerOrgSummary = "Republic Customs 200t @ 56cr (Isidis ops) or Isidis Tank Farm 2,000t @ 50cr (42s shuttle)"
+            });
+
+            plan.TopVelocityPerIcDayMinor = plan.Legs[0].MarginPerIcDayMinor;
+            plan.Status = atLuna ? "luna_relief_and_outbound" : (localPortId == "titan" ? "titan_backhaul_ready" : "regional_arbitrage_ready");
+            plan.StatusLabel = atLuna
+                ? "At Luna · +45.6k Titan / +11.6k Deimos (8.4d)"
+                : (localPortId == "titan"
+                    ? "At Titan · +14.5k Deimos Backhaul (-3.8d)"
+                    : "Outer Arb · 40t Boards + 60t Alloys = 100% Hold");
+            plan.AdvisoryNote = atLuna
+                ? "At Aitken Highport (Luna): mix 40t instrument_boards (2,550 L/t) + 60t structural_alloys (300 L/t) for exact 100t / 120m3 fill — yields +11,600cr in 8.4d to Deimos (1,381cr/IC-day) or +45,600cr to Titan (+17,400cr over pure boards!). Concord Relief (l01_berth_gallery) also charters Halcyon Long Vigil (CF-H-, 1cr stake/buyout, 0% lay, 7d dormancy)."
+                : (localPortId == "titan"
+                    ? "At Ligeia Terminal (Titan): load 75t volatiles (40->190cr, 1,400 L/t) + 25t carbon_feedstock (250->380cr, 600 L/t) for exact 100t / 120m3 fill — nets +14,500cr to Deimos in 75.0d (saving 3.8d vs Luna's +14,875cr). Bunker propellant here at 30cr/t!"
+                    : "Outer-system density-mix arbitrage: Luna -> Deimos (40t boards + 60t alloys) pays +11,600cr in 8.4d (1,381cr/IC-day); Luna -> Titan pays +45,600cr (+9.6k over pure alloys, +17.4k over pure boards); Titan -> Deimos (75t volatiles + 25t carbon) nets +14,500cr in 75.0d. Concord Relief at Luna offers Halcyon Long Vigil (1cr stake, 0% share).");
+            return plan;
+        }
+
+        public static FivePortPriceAtlasPlan BuildFivePortPriceAtlas(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            const long releaseFeeMinor = 150000L;
+
+            var plan = new FivePortPriceAtlasPlan
+            {
+                LocalPortId = localPortId,
+                CheapestPropellantPortId = "titan",
+                CheapestPropellantAskMinor = 3000L,
+                CostliestProvisionsPortId = "titan",
+                CostliestProvisionsAskMinor = 2000L,
+                Locker120dFillSavingsVsTitanMinor = 120000L,
+                Tank40tBunkerSavingsAtTitanMinor = 120000L,
+                UniformImpoundReleaseFeeMinor = releaseFeeMinor,
+                Status = localPortId == "titan" ? "titan_provisions_premium" : (localPortId == "ceres" ? "cheap_bunker_port" : "inner_standard_port"),
+                CheckMarketVendorsCommand = "+market/vendors",
+                CheckPropellantDepthCommand = "+market/depth tacsim:propellant",
+                CheckProvisionsDepthCommand = "+market/depth tacsim:provisions"
+            };
+
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "ceres", Label = "Ceres Freeport", PropellantAskMinor = 4000L, ProvisionsAskMinor = 1000L, EmergencyOrg = "freeport_exchange", EmergencyRatioPermille = 1500, EmergencyGoodsSummary = "provisions, volatiles, propellant (100u)", ScarcityKPermille = 300, ScarcityCapPermille = 500, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "ceres" });
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "stickney", Label = "Stickney Yards (Phobos)", PropellantAskMinor = 6000L, ProvisionsAskMinor = 1000L, EmergencyOrg = "stickney_yards", EmergencyRatioPermille = 1500, EmergencyGoodsSummary = "provisions, volatiles, propellant (100u)", ScarcityKPermille = 300, ScarcityCapPermille = 500, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "stickney" });
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "luna", Label = "Aitken Highport (Luna)", PropellantAskMinor = 6000L, ProvisionsAskMinor = 1000L, EmergencyOrg = "crisium_instruments", EmergencyRatioPermille = 1500, EmergencyGoodsSummary = "provisions, volatiles, propellant (100u)", ScarcityKPermille = 300, ScarcityCapPermille = 500, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "luna" });
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "deimos", Label = "Voltaire Anchorage (Deimos)", PropellantAskMinor = 6000L, ProvisionsAskMinor = 1000L, EmergencyOrg = "syrtis_bonded", EmergencyRatioPermille = 1500, EmergencyGoodsSummary = "provisions, volatiles, propellant (100u)", ScarcityKPermille = 300, ScarcityCapPermille = 500, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "deimos" });
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "isidis", Label = "Isidis Concession (Mars)", PropellantAskMinor = null, ProvisionsAskMinor = null, EmergencyOrg = null, EmergencyRatioPermille = 0, EmergencyGoodsSummary = "none (propellant intake bid 50cr only)", ScarcityKPermille = 0, ScarcityCapPermille = 0, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "isidis" });
+            plan.Ports.Add(new PortBunkeringAtlasRow { PortId = "titan", Label = "Ligeia Terminal (Titan)", PropellantAskMinor = 3000L, ProvisionsAskMinor = 2000L, EmergencyOrg = "selk_townships", EmergencyRatioPermille = 1500, EmergencyGoodsSummary = "provisions ONLY (100u)", ScarcityKPermille = 300, ScarcityCapPermille = 500, ImpoundReleaseFeeMinor = releaseFeeMinor, IsCurrentPort = localPortId == "titan" });
+
+            plan.StatusLabel = localPortId == "titan"
+                ? "Titan: 30cr Fuel (Cheapest) · 20cr Stores (2x!)"
+                : (localPortId == "ceres"
+                    ? "Ceres: 40cr Fuel (-33% vs Mars/Luna) · 10cr Stores"
+                    : "Inner Port: 60cr Fuel · 10cr Stores (Top Up Before Titan)");
+            plan.AdvisoryNote = "Posted bunkering atlas: propellant is 30cr/t at Titan, 40cr/t at Ceres, and 60cr/t at Stickney/Luna/Deimos (40t fill saves 1,200cr at Titan or 800cr at Ceres); Isidis has no fuel/stores asks. Provisions are 10cr/d everywhere EXCEPT Titan at 20cr/d (2x — fill 120d locker before departing Luna to save 1,200cr). Scarcity premium scales up to +50% (k=300‰); emergency buyback pays 1.5x (Titan: provisions only); impound release is 1,500cr everywhere.";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28119,5 +28274,77 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string QuoteCannonMountCommand = "+works/quote mount_105";
         public string QuoteMissileRackCommand = "+works/quote rack_lr";
+    }
+
+    // Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas DTOs
+    public sealed class OuterSystemArbitrageLegRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string OriginPortId = string.Empty;
+        public string DestPortId = string.Empty;
+        public int TransitDaysTenths;
+        public string LoadMixSummary = string.Empty;
+        public long GrossMarginMinor;
+        public long PureSingleGoodBestMinor;
+        public long MixBonusMinor;
+        public long MarginPerIcDayMinor;
+        public string BuyerOrgSummary = string.Empty;
+    }
+
+    public sealed class OuterSystemArbitragePlan
+    {
+        public string LocalPortId = string.Empty;
+        public bool AtLunaReliefOffice;
+        public string ConcordReliefHullName = "Long Vigil";
+        public string ConcordReliefUnit = "halcyon";
+        public string ConcordReliefPrefix = "CF-H-";
+        public long ConcordReliefStakeMinor = 100L;
+        public long ConcordReliefBuyoutMinor = 100L;
+        public int ConcordReliefSharePermille;
+        public int ConcordReliefDormancyRealDays = 7;
+        public long TopSingleTripMarginMinor;
+        public long TopVelocityPerIcDayMinor;
+        public List<OuterSystemArbitrageLegRow> Legs { get; } = new List<OuterSystemArbitrageLegRow>();
+        public string Status = "regional_arbitrage_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string PlanTopRunCommand = "+ship/plan stickney";
+        public string CheckDepthBoardsCommand = "+market/depth tacsim:instrument_boards";
+    }
+
+    public sealed class PortBunkeringAtlasRow
+    {
+        public string PortId = string.Empty;
+        public string Label = string.Empty;
+        public long? PropellantAskMinor;
+        public long? ProvisionsAskMinor;
+        public string EmergencyOrg;
+        public int EmergencyRatioPermille;
+        public string EmergencyGoodsSummary = string.Empty;
+        public int ScarcityKPermille;
+        public int ScarcityCapPermille;
+        public long ImpoundReleaseFeeMinor;
+        public bool IsCurrentPort;
+    }
+
+    public sealed class FivePortPriceAtlasPlan
+    {
+        public string LocalPortId = string.Empty;
+        public string CheapestPropellantPortId = "titan";
+        public long CheapestPropellantAskMinor = 3000L;
+        public string CostliestProvisionsPortId = "titan";
+        public long CostliestProvisionsAskMinor = 2000L;
+        public long Locker120dFillSavingsVsTitanMinor = 120000L;
+        public long Tank40tBunkerSavingsAtTitanMinor = 120000L;
+        public long UniformImpoundReleaseFeeMinor = 150000L;
+        public List<PortBunkeringAtlasRow> Ports { get; } = new List<PortBunkeringAtlasRow>();
+        public string Status = "inner_standard_port";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketVendorsCommand = "+market/vendors";
+        public string CheckPropellantDepthCommand = "+market/depth tacsim:propellant";
+        public string CheckProvisionsDepthCommand = "+market/depth tacsim:provisions";
     }
 }

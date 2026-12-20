@@ -1086,6 +1086,15 @@ namespace TacSim.UI
         private Button _ballisticsMissileBtn;
         public SensorEcmConcealmentPlan LatestSensorEcmConcealment { get; private set; }
         public DirectFireBallisticsPlan LatestDirectFireBallistics { get; private set; }
+        // Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas
+        private Button _outerArbMarketBtn;
+        private Button _outerArbPlanBtn;
+        private Button _outerArbBoardsBtn;
+        private Button _portAtlasVendorsBtn;
+        private Button _portAtlasFuelBtn;
+        private Button _portAtlasStoresBtn;
+        public OuterSystemArbitragePlan LatestOuterSystemArbitrage { get; private set; }
+        public FivePortPriceAtlasPlan LatestFivePortPriceAtlas { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2554,6 +2563,12 @@ namespace TacSim.UI
                 "ballistics_bay" => _ballisticsBayBtn,
                 "ballistics_cannon" => _ballisticsCannonBtn,
                 "ballistics_missile" => _ballisticsMissileBtn,
+                "outer_arb_market" => _outerArbMarketBtn,
+                "outer_arb_plan" => _outerArbPlanBtn,
+                "outer_arb_boards" => _outerArbBoardsBtn,
+                "port_atlas_vendors" => _portAtlasVendorsBtn,
+                "port_atlas_fuel" => _portAtlasFuelBtn,
+                "port_atlas_stores" => _portAtlasStoresBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4257,6 +4272,14 @@ namespace TacSim.UI
             _ballisticsBayBtn = null;
             _ballisticsCannonBtn = null;
             _ballisticsMissileBtn = null;
+            LatestOuterSystemArbitrage = null;
+            LatestFivePortPriceAtlas = null;
+            _outerArbMarketBtn = null;
+            _outerArbPlanBtn = null;
+            _outerArbBoardsBtn = null;
+            _portAtlasVendorsBtn = null;
+            _portAtlasFuelBtn = null;
+            _portAtlasStoresBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9487,6 +9510,14 @@ namespace TacSim.UI
             _ballisticsBayBtn = null;
             _ballisticsCannonBtn = null;
             _ballisticsMissileBtn = null;
+            LatestOuterSystemArbitrage = null;
+            LatestFivePortPriceAtlas = null;
+            _outerArbMarketBtn = null;
+            _outerArbPlanBtn = null;
+            _outerArbBoardsBtn = null;
+            _portAtlasVendorsBtn = null;
+            _portAtlasFuelBtn = null;
+            _portAtlasStoresBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13193,6 +13224,37 @@ namespace TacSim.UI
                 SetRect(_ballisticsCannonBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ballisticsMissileBtn = CreateButton(dfbc.transform, "LR RACK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dfbMissileCmd));
                 SetRect(_ballisticsMissileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QJ: Outer-System Grand Arbitrage & Concord Relief Planner + Five-Port Bunkering, Provisions & Emergency Scarcity Atlas
+                LatestOuterSystemArbitrage = TacSimEconomyParsers.BuildOuterSystemArbitragePlanner(tradeForIndustry);
+                var osa = LatestOuterSystemArbitrage;
+                var osac = CreateCardRow(_industryOrderCardsRoot, "OuterSystemArbitrageCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var osal = CreateText(osac.transform, $"[OUTER ARB: {osa.StatusLabel}] {osa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(osal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string osaMarketCmd = osa.CheckMarketCommand;
+                string osaPlanCmd = osa.PlanTopRunCommand;
+                string osaBoardsCmd = osa.CheckDepthBoardsCommand;
+                _outerArbMarketBtn = CreateButton(osac.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(osaMarketCmd));
+                SetRect(_outerArbMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _outerArbPlanBtn = CreateButton(osac.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osaPlanCmd));
+                SetRect(_outerArbPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _outerArbBoardsBtn = CreateButton(osac.transform, "BOARDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osaBoardsCmd));
+                SetRect(_outerArbBoardsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFivePortPriceAtlas = TacSimEconomyParsers.BuildFivePortPriceAtlas(tradeForIndustry);
+                var fpa = LatestFivePortPriceAtlas;
+                var fpac = CreateCardRow(_industryOrderCardsRoot, "FivePortPriceAtlasCard", fpa.Status == "titan_provisions_premium" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var fpal = CreateText(fpac.transform, $"[PORT ATLAS: {fpa.StatusLabel}] {fpa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fpal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fpaVendorsCmd = fpa.CheckMarketVendorsCommand;
+                string fpaFuelCmd = fpa.CheckPropellantDepthCommand;
+                string fpaStoresCmd = fpa.CheckProvisionsDepthCommand;
+                _portAtlasVendorsBtn = CreateButton(fpac.transform, "VENDORS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fpaVendorsCmd));
+                SetRect(_portAtlasVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _portAtlasFuelBtn = CreateButton(fpac.transform, "FUEL", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fpaFuelCmd));
+                SetRect(_portAtlasFuelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _portAtlasStoresBtn = CreateButton(fpac.transform, "STORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fpaStoresCmd));
+                SetRect(_portAtlasStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
