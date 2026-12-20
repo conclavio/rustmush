@@ -49,6 +49,7 @@ import {
   foldExtractionDeskLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
+  foldCorridorAtlasAndClockLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -229,6 +230,7 @@ export type PendingSysParserFamily =
   | "extractionDesk"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
+  | "corridorAtlas"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -390,6 +392,15 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("autonomyAndCaptives");
   }
+  else if (
+    head === "@corridor" ||
+    head.startsWith("@corridor/") ||
+    head === "@tacsim/time" ||
+    head === "@tacsim/pack" ||
+    head === "+market/sell"
+  ) {
+    out.push("corridorAtlas");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -510,6 +521,8 @@ export class TacsimPortStore {
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
+  /** Wave OK: Latest `@corridor/*`, `+market/sell <obj>=<vendor>`, & `@tacsim/time|pack` lines. */
+  corridorAtlasLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -807,6 +820,7 @@ export class TacsimPortStore {
     this.extractionDeskLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
+    this.corridorAtlasLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1330,6 +1344,14 @@ export class TacsimPortStore {
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
+      }
+    }
+    const pCorridor = this.#pendingQueryEntry("corridorAtlas", now);
+    if (pCorridor) {
+      const ca = foldCorridorAtlasAndClockLines(this.corridorAtlasLines, line);
+      if (ca !== null) {
+        this.corridorAtlasLines = ca;
+        markConsumed(pCorridor);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

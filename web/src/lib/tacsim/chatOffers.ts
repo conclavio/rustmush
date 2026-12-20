@@ -366,6 +366,9 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+build/status",
   "+build/show",
   "+ship/captives",
+  "@corridor/show",
+  "@corridor/rules",
+  "@corridor/domain",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -405,6 +408,8 @@ export function isBackgroundUiQuery(cmd: string): boolean {
   const trimmed = (cmd ?? "").trim();
   if (!trimmed) return false;
   if (/^\+tv(?:\/[1-4])?\s+posture$/i.test(trimmed)) return true;
+  if (/^@tacsim\/time\s+show$/i.test(trimmed)) return true;
+  if (/^@tacsim\/pack\s+(?:list|show\b)/i.test(trimmed)) return true;
   const sp = trimmed.indexOf(" ");
   const verb = (sp > 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
   const rest = sp > 0 ? trimmed.slice(sp + 1).trim() : "";

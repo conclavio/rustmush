@@ -129,6 +129,9 @@ namespace TacSim.UI
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
+                case "@corridor/show":
+                case "@corridor/rules":
+                case "@corridor/domain":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -162,6 +165,11 @@ namespace TacSim.UI
                 case "+tv/3":
                 case "+tv/4":
                     return string.Equals(rest, "posture", StringComparison.OrdinalIgnoreCase);
+                case "@tacsim/time":
+                    return string.Equals(rest, "show", StringComparison.OrdinalIgnoreCase);
+                case "@tacsim/pack":
+                    return string.Equals(rest, "list", StringComparison.OrdinalIgnoreCase) ||
+                           rest.StartsWith("show ", StringComparison.OrdinalIgnoreCase);
                 default:
                     return false;
             }

@@ -95,6 +95,16 @@ import {
   formatTvPermissionsCommand,
   formatTvPostureCommand,
   parseAutonomyAndCaptivesLines,
+  foldCorridorAtlasAndClockLines,
+  formatCorridorDomainCommand,
+  formatCorridorRulesCommand,
+  formatCorridorShowCommand,
+  formatRulesPackListCommand,
+  formatRulesPackShowCommand,
+  formatVendorCustodySellCommand,
+  formatWorldTimeShowCommand,
+  parseCorridorAtlasAndClockLines,
+  SHIPPED_CORRIDOR_PRESETS,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2309,5 +2319,76 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const afterDesk = parseAutonomyAndCaptivesLines(afterLeave);
     expect(afterDesk.activeCabConsole).toBeNull();
     expect(afterDesk.captives).toHaveLength(0);
+  });
+
+  it("Wave OK: formats @corridor/*, direct vendor custody sell, & @tacsim/time|pack commands and parses server replies", () => {
+    expect(SHIPPED_CORRIDOR_PRESETS.some((p) => p.id === "ceres_stickney")).toBe(true);
+    expect(formatCorridorShowCommand("ceres_stickney")).toBe("@corridor/show ceres_stickney");
+    expect(formatCorridorRulesCommand("ceres_stickney")).toBe("@corridor/rules ceres_stickney");
+    expect(formatCorridorDomainCommand("ceres_stickney")).toBe("@corridor/domain ceres_stickney");
+    expect(formatCorridorShowCommand("bad route")).toBeNull();
+
+    // Bare digits prefixed with '#' so direct custody sell never collides with listing-id sales
+    expect(formatVendorCustodySellCommand("412", "Freeport Exchange")).toBe(
+      "+market/sell #412=Freeport Exchange",
+    );
+    expect(formatVendorCustodySellCommand("mining_drill", "#88")).toBe(
+      "+market/sell mining_drill=#88",
+    );
+    expect(formatVendorCustodySellCommand("bad=obj", "vendor")).toBeNull();
+
+    expect(formatWorldTimeShowCommand()).toBe("@tacsim/time show");
+    expect(formatRulesPackListCommand()).toBe("@tacsim/pack list");
+    expect(formatRulesPackShowCommand("tacsim.lane.ceres_phobos@1", "ceres_stickney")).toBe(
+      "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney",
+    );
+
+    const rawLines = [
+      "Corridor ceres_stickney: #10 -> #20, 2 legs, drive class coast_hauler, propellant 0. Held by unclaimed.",
+      "  direct chord at the epoch: 210000000 km (1.404 AU) between ceres and phobos; the kepler sky at epoch 2314-01-01 (doc 19).",
+      "  leg 1: -> #15 (61776s unladen); ceres to kirkwood, 0.210 AU at the epoch.",
+      "  leg 2: -> #20 (942997s unladen)",
+      "Corridor ceres_stickney: interdicted.",
+      "  leg 1: hazard 4, interdiction 3 — crossing this boundary raises an interception",
+      "  leg 2: hazard 0, interdiction 0",
+      "Corridor ceres_stickney: 2 legs.",
+      "  leg 1: #15 is a domain host; an interception here can promote",
+      "  leg 2: #20 hosts no domain; an interception here raises nothing",
+      "Offered. Contract #551 already holds the vendor's payment — the money is committed before the goods move. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit. The vendor buys CUSTODY: your title record, and anything recorded against it, survives the sale.",
+      "World time: generation 3, 24 IC seconds per real second (anchored at IC 1796200000).",
+      "  journeys: catch_up",
+      "  production: catch_up",
+      "tacsim.lane.ceres_phobos@1 [rules] 92 entries, digest deadbeef1234",
+      "tacsim.lane.ceres_phobos@1 [rules]",
+      "  ceres_stickney (route) ceres_freeport -> stickney_yards",
+      "(60 more entries; @tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney_direct)",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldCorridorAtlasAndClockLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseCorridorAtlasAndClockLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.corridorId).toBe("ceres_stickney");
+    expect(desk.interdictedVerdict).toBe("interdicted");
+    expect(desk.legs).toHaveLength(2);
+    expect(desk.legs[0]?.hazard).toBe(4);
+    expect(desk.legs[0]?.interdiction).toBe(3);
+    expect(desk.legs[0]?.raisesInterception).toBe(true);
+    expect(desk.legs[0]?.domainStatus).toBe("promotes");
+    expect(desk.legs[1]?.domainStatus).toBe("no_domain");
+    expect(desk.vendorCustodyOffer?.contractId).toBe("551");
+    expect(desk.vendorCustodyOffer?.acceptCommand).toBe("@contract/accept #551");
+    expect(desk.worldTime.generation).toBe(3);
+    expect(desk.worldTime.icSecondsPerRealSecond).toBe(24);
+    expect(desk.worldTime.policies).toHaveLength(2);
+    expect(desk.packs).toHaveLength(1);
+    expect(desk.packs[0]?.showCommand).toBe("@tacsim/pack show tacsim.lane.ceres_phobos@1");
+    expect(desk.packEntries).toHaveLength(1);
+    expect(desk.packNextShowCommand).toBe(
+      "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney_direct",
+    );
   });
 });
