@@ -500,6 +500,8 @@
     buildSpaceWeaponsMountsRulesAdvisor,
     buildAuthoredSpaceMountBoundsRulesAdvisor,
     buildTitledPortPlantsRulesAdvisor,
+    buildConcordHalcyonMobileProgramRulesAdvisor,
+    buildUnderwritingProductDeclarationsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3912,6 +3914,12 @@
   );
   const liveTitledPortPlantsRules = $derived(
     buildTitledPortPlantsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveConcordHalcyonMobileProgramRules = $derived(
+    buildConcordHalcyonMobileProgramRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingProductDeclarationsRules = $derived(
+    buildUnderwritingProductDeclarationsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21119,6 +21127,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTitledPortPlantsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Concord Relief Halcyon Mobile Program &amp; 8-Segment Receipt Front</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveConcordHalcyonMobileProgramRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveConcordHalcyonMobileProgramRules.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveConcordHalcyonMobileProgramRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="concord relief halcyon mobile relay program 8 segment receipt clock 6 monthly 10000cr payments and trust asset commander rules">
+                  <div class="order-card-head">
+                    <strong>Concord Mobile Program</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveConcordHalcyonMobileProgramRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveConcordHalcyonMobileProgramRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Immutable Underwriting Products, Wreck Title &amp; Ungoverned-Core Void</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingProductDeclarationsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingProductDeclarationsRules.checkCreditCommand)}>
+                      Credit Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingProductDeclarationsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="immutable underwriting product v1 declarations 64 kib cap 32 hulls zones 16 approvals ic destruction wreck title conveyance and ungoverned core void rules">
+                  <div class="order-card-head">
+                    <strong>Underwriting Products</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingProductDeclarationsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingProductDeclarationsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -2301,6 +2301,15 @@ namespace TacSim.UI
         private Button _prtPlnMarketBtn;
         public AuthoredSpaceMountBoundsRulesPlan LatestAuthoredSpaceMountBoundsRules { get; private set; }
         public TitledPortPlantsRulesPlan LatestTitledPortPlantsRules { get; private set; }
+        // Wave VO (PR 202): Concord Relief Halcyon Mobile Program + Immutable Underwriting Product Declarations
+        private Button _rlyMblFleetBtn;
+        private Button _rlyMblPairBtn;
+        private Button _rlyMblShipBtn;
+        private Button _undPrdShipBtn;
+        private Button _undPrdCreditBtn;
+        private Button _undPrdMindsBtn;
+        public ConcordHalcyonMobileProgramRulesPlan LatestConcordHalcyonMobileProgramRules { get; private set; }
+        public UnderwritingProductDeclarationsRulesPlan LatestUnderwritingProductDeclarationsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4579,6 +4588,12 @@ namespace TacSim.UI
                 "prt_pln_works" => _prtPlnWorksBtn,
                 "prt_pln_yard" => _prtPlnYardBtn,
                 "prt_pln_market" => _prtPlnMarketBtn,
+                "rly_mbl_fleet" => _rlyMblFleetBtn,
+                "rly_mbl_pair" => _rlyMblPairBtn,
+                "rly_mbl_ship" => _rlyMblShipBtn,
+                "und_prd_ship" => _undPrdShipBtn,
+                "und_prd_credit" => _undPrdCreditBtn,
+                "und_prd_minds" => _undPrdMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7362,6 +7377,14 @@ namespace TacSim.UI
             _prtPlnWorksBtn = null;
             _prtPlnYardBtn = null;
             _prtPlnMarketBtn = null;
+            LatestConcordHalcyonMobileProgramRules = null;
+            LatestUnderwritingProductDeclarationsRules = null;
+            _rlyMblFleetBtn = null;
+            _rlyMblPairBtn = null;
+            _rlyMblShipBtn = null;
+            _undPrdShipBtn = null;
+            _undPrdCreditBtn = null;
+            _undPrdMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13672,6 +13695,14 @@ namespace TacSim.UI
             _prtPlnWorksBtn = null;
             _prtPlnYardBtn = null;
             _prtPlnMarketBtn = null;
+            LatestConcordHalcyonMobileProgramRules = null;
+            LatestUnderwritingProductDeclarationsRules = null;
+            _rlyMblFleetBtn = null;
+            _rlyMblPairBtn = null;
+            _rlyMblShipBtn = null;
+            _undPrdShipBtn = null;
+            _undPrdCreditBtn = null;
+            _undPrdMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21549,6 +21580,37 @@ namespace TacSim.UI
                 SetRect(_prtPlnYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtPlnMarketBtn = CreateButton(plncVn.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnMarketCmdVn));
                 SetRect(_prtPlnMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VO (PR 202): Concord Relief Halcyon Mobile Program + Immutable Underwriting Product Declarations
+                LatestConcordHalcyonMobileProgramRules = TacSimEconomyParsers.BuildConcordHalcyonMobileProgramRulesAdvisor(tradeForIndustry);
+                var mblVo = LatestConcordHalcyonMobileProgramRules;
+                var mblcVo = CreateCardRow(_industryOrderCardsRoot, "ConcordHalcyonMobileProgramCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var mbllVo = CreateText(mblcVo.transform, $"[CONCORD MOBILE: {mblVo.StatusLabel}] {mblVo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mbllVo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mblFleetCmdVo = mblVo.CheckRelayFleetCommand;
+                string mblPairCmdVo = mblVo.CheckRelayPairCommand;
+                string mblShipCmdVo = mblVo.CheckShipCommand;
+                _rlyMblFleetBtn = CreateButton(mblcVo.transform, "FLEET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mblFleetCmdVo));
+                SetRect(_rlyMblFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyMblPairBtn = CreateButton(mblcVo.transform, "PAIRS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mblPairCmdVo));
+                SetRect(_rlyMblPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyMblShipBtn = CreateButton(mblcVo.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mblShipCmdVo));
+                SetRect(_rlyMblShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnderwritingProductDeclarationsRules = TacSimEconomyParsers.BuildUnderwritingProductDeclarationsRulesAdvisor(tradeForIndustry);
+                var prdVo = LatestUnderwritingProductDeclarationsRules;
+                var prdcVo = CreateCardRow(_industryOrderCardsRoot, "UnderwritingProductDeclarationsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var prdlVo = CreateText(prdcVo.transform, $"[UW PRODUCTS: {prdVo.StatusLabel}] {prdVo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prdlVo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prdShipCmdVo = prdVo.CheckShipCommand;
+                string prdCreditCmdVo = prdVo.CheckCreditCommand;
+                string prdMindsCmdVo = prdVo.CheckMindsCommand;
+                _undPrdShipBtn = CreateButton(prdcVo.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prdShipCmdVo));
+                SetRect(_undPrdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _undPrdCreditBtn = CreateButton(prdcVo.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prdCreditCmdVo));
+                SetRect(_undPrdCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _undPrdMindsBtn = CreateButton(prdcVo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prdMindsCmdVo));
+                SetRect(_undPrdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
