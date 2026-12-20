@@ -308,6 +308,7 @@
     buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
     buildGroundFleetMobilityMatrix,
+    buildHouseMindEnvelopesCatalog,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
@@ -340,6 +341,7 @@
     buildStockAiDoctrineMatrix,
     buildSystemExportSinksAtlas,
     buildTychoRecoveryAndRelayRiskAdvisor,
+    buildWorkshopLaborTariffSchedule,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2936,6 +2938,12 @@
   );
   const liveMasterGoodsDensity = $derived(
     buildMasterGoodsDensityAndStowageTable(app.tacsim.trade),
+  );
+  const liveWorkshopLaborTariff = $derived(
+    buildWorkshopLaborTariffSchedule(app.tacsim.trade),
+  );
+  const liveHouseMindEnvelopes = $derived(
+    buildHouseMindEnvelopesCatalog(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14287,6 +14295,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMasterGoodsDensity.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Workshop Labor Tariff &amp; Repair/Refit Schedule</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.quoteBayCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay workshop labor tariff and repair refit schedule">
+                  <div class="order-card-head">
+                    <strong>Workshop Labor Tariff</strong>
+                    <span class="badge" data-tone={liveWorkshopLaborTariff.status === "base_rate_workshop" ? "ok" : "warn"}>
+                      {liveWorkshopLaborTariff.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopLaborTariff.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Mind Envelopes &amp; Commercial Doctrine Profiles Catalog</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHouseMindEnvelopes.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindEnvelopes.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindEnvelopes.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house mind envelopes and commercial doctrine profiles catalog">
+                  <div class="order-card-head">
+                    <strong>House Mind Envelopes</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHouseMindEnvelopes.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseMindEnvelopes.advisoryNote}</p>
                 </div>
               </section>
             {/if}

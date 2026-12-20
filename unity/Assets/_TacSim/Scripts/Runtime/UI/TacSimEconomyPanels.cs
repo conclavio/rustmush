@@ -1203,6 +1203,15 @@ namespace TacSim.UI
         private Button _goodsDensityAlloysBtn;
         public ShipInteriorAndStowagePlan LatestShipInteriorAndStowage { get; private set; }
         public MasterGoodsDensityTablePlan LatestMasterGoodsDensity { get; private set; }
+        // Wave QW: Bay Workshop Labor Tariff Schedule + House Mind Envelopes & Commercial Doctrine Profiles Catalog
+        private Button _laborTariffBayBtn;
+        private Button _laborTariffQuoteBtn;
+        private Button _laborTariffMarketBtn;
+        private Button _houseMindMindsBtn;
+        private Button _houseMindCoreBtn;
+        private Button _houseMindBayBtn;
+        public WorkshopLaborTariffPlan LatestWorkshopLaborTariff { get; private set; }
+        public HouseMindEnvelopesPlan LatestHouseMindEnvelopes { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2749,6 +2758,12 @@ namespace TacSim.UI
                 "goods_density_market" => _goodsDensityMarketBtn,
                 "goods_density_boards" => _goodsDensityBoardsBtn,
                 "goods_density_alloys" => _goodsDensityAlloysBtn,
+                "labor_tariff_bay" => _laborTariffBayBtn,
+                "labor_tariff_quote" => _laborTariffQuoteBtn,
+                "labor_tariff_market" => _laborTariffMarketBtn,
+                "house_mind_minds" => _houseMindMindsBtn,
+                "house_mind_core" => _houseMindCoreBtn,
+                "house_mind_bay" => _houseMindBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4556,6 +4571,14 @@ namespace TacSim.UI
             _goodsDensityMarketBtn = null;
             _goodsDensityBoardsBtn = null;
             _goodsDensityAlloysBtn = null;
+            LatestWorkshopLaborTariff = null;
+            LatestHouseMindEnvelopes = null;
+            _laborTariffBayBtn = null;
+            _laborTariffQuoteBtn = null;
+            _laborTariffMarketBtn = null;
+            _houseMindMindsBtn = null;
+            _houseMindCoreBtn = null;
+            _houseMindBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9890,6 +9913,14 @@ namespace TacSim.UI
             _goodsDensityMarketBtn = null;
             _goodsDensityBoardsBtn = null;
             _goodsDensityAlloysBtn = null;
+            LatestWorkshopLaborTariff = null;
+            LatestHouseMindEnvelopes = null;
+            _laborTariffBayBtn = null;
+            _laborTariffQuoteBtn = null;
+            _laborTariffMarketBtn = null;
+            _houseMindMindsBtn = null;
+            _houseMindCoreBtn = null;
+            _houseMindBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13999,6 +14030,37 @@ namespace TacSim.UI
                 SetRect(_goodsDensityBoardsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _goodsDensityAlloysBtn = CreateButton(mgdcQv.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mgdAlloysCmdQv));
                 SetRect(_goodsDensityAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QW: Bay Workshop Labor Tariff Schedule + House Mind Envelopes & Commercial Doctrine Profiles Catalog
+                LatestWorkshopLaborTariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(tradeForIndustry);
+                var wltQw = LatestWorkshopLaborTariff;
+                var wltcQw = CreateCardRow(_industryOrderCardsRoot, "WorkshopLaborTariffCard", wltQw.Status == "base_rate_workshop" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var wltlQw = CreateText(wltcQw.transform, $"[WORKSHOP TARIFF: {wltQw.StatusLabel}] {wltQw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wltlQw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wltBayCmdQw = wltQw.CheckBayCommand;
+                string wltQuoteCmdQw = wltQw.QuoteBayCommand;
+                string wltMarketCmdQw = wltQw.CheckMarketCommand;
+                _laborTariffBayBtn = CreateButton(wltcQw.transform, "SHIP BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wltBayCmdQw));
+                SetRect(_laborTariffBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _laborTariffQuoteBtn = CreateButton(wltcQw.transform, "BAY QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wltQuoteCmdQw));
+                SetRect(_laborTariffQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _laborTariffMarketBtn = CreateButton(wltcQw.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wltMarketCmdQw));
+                SetRect(_laborTariffMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHouseMindEnvelopes = TacSimEconomyParsers.BuildHouseMindEnvelopesCatalog(tradeForIndustry);
+                var hmeQw = LatestHouseMindEnvelopes;
+                var hmecQw = CreateCardRow(_industryOrderCardsRoot, "HouseMindEnvelopesCard", new Color(0.18f, 0.20f, 0.30f, 0.96f), 40f);
+                var hmelQw = CreateText(hmecQw.transform, $"[HOUSE MINDS: {hmeQw.StatusLabel}] {hmeQw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hmelQw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hmeMindsCmdQw = hmeQw.CheckMindsCommand;
+                string hmeCoreCmdQw = hmeQw.CheckCoreCommand;
+                string hmeBayCmdQw = hmeQw.CheckBayCommand;
+                _houseMindMindsBtn = CreateButton(hmecQw.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hmeMindsCmdQw));
+                SetRect(_houseMindMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _houseMindCoreBtn = CreateButton(hmecQw.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmeCoreCmdQw));
+                SetRect(_houseMindCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _houseMindBayBtn = CreateButton(hmecQw.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmeBayCmdQw));
+                SetRect(_houseMindBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

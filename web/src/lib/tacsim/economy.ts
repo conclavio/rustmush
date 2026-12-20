@@ -32127,3 +32127,155 @@ export function buildMasterGoodsDensityAndStowageTable(
     checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
   };
 }
+
+// ── Wave QW: Bay Workshop Labor Tariff Schedule + House Mind Envelopes & Commercial Doctrine Profiles Catalog ──
+
+export interface WorkshopLaborOperationRow {
+  readonly id: string;
+  readonly label: string;
+  readonly baseCostMinor: number;
+  readonly baseCostCr: number;
+  readonly durationIcSeconds: number;
+  readonly durationIcHours: number;
+  readonly note: string;
+}
+
+export interface WorkshopLaborTariffPlan {
+  readonly localPortId: string;
+  readonly localMultiplierPermille: number;
+  readonly baseHourlyRateCr: number;
+  readonly minMultiplierPermille: number;
+  readonly maxMultiplierPermille: number;
+  readonly bayRefitFeeCeilingCr: number;
+  readonly localRefitCostCr: number;
+  readonly operations: readonly WorkshopLaborOperationRow[];
+  readonly status: "base_rate_workshop" | "premium_rate_workshop";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkBayCommand: string;
+  readonly quoteBayCommand: string;
+  readonly checkMarketCommand: string;
+}
+
+export function buildWorkshopLaborTariffSchedule(
+  trade?: TradeAnalyzerSnapshotLike | null,
+): WorkshopLaborTariffPlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const localMultiplierPermille = localPortId === "stickney" ? 1000 : 1200;
+  const localRefitCostCr = Math.round((400 * localMultiplierPermille) / 1000);
+
+  const operations: readonly WorkshopLaborOperationRow[] = [
+    { id: "structural_point", label: "Structural Repair (per pt)", baseCostMinor: 100, baseCostCr: 1, durationIcSeconds: 36, durationIcHours: 0.01, note: "100 structural points per IC hour (1 cr/pt base labor plus design mass budget)." },
+    { id: "component_repair", label: "Component Repair", baseCostMinor: 20000, baseCostCr: 200, durationIcSeconds: 7200, durationIcHours: 2.0, note: "2 IC hours of bay labor at 100 cr/hr base." },
+    { id: "component_replace", label: "Component Replace / Bay Refit", baseCostMinor: 40000, baseCostCr: 400, durationIcSeconds: 14400, durationIcHours: 4.0, note: "4 IC hours (BAY_WORK_UNITS); even at 2.0x port scale stays under 1,000 cr refit ceiling." },
+    { id: "reconstruct_section", label: "Section Shell Rebuild", baseCostMinor: 80000, baseCostCr: 800, durationIcSeconds: 28800, durationIcHours: 8.0, note: "8 IC hours to rebuild a destroyed section shell before restoring points." },
+    { id: "rearm_round", label: "Ammunition Load / Rearm", baseCostMinor: 25, baseCostCr: 0.25, durationIcSeconds: 1800, durationIcHours: 0.5, note: "0.25 cr per round loaded; 0.5 IC hour (1,800 s) component rearm turnaround." },
+  ];
+
+  const isBaseRate = localMultiplierPermille <= 1000;
+  return {
+    localPortId,
+    localMultiplierPermille,
+    baseHourlyRateCr: 100,
+    minMultiplierPermille: 500,
+    maxMultiplierPermille: 2000,
+    bayRefitFeeCeilingCr: 1000,
+    localRefitCostCr,
+    operations,
+    status: isBaseRate ? "base_rate_workshop" : "premium_rate_workshop",
+    statusLabel: isBaseRate
+      ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
+      : `Port ${(localMultiplierPermille / 1000).toFixed(1)}x Labor (${localRefitCostCr} cr Refit vs 400 cr Stickney)`,
+    advisoryNote:
+      "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
+    checkBayCommand: "+bay ship",
+    quoteBayCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface HouseMindEnvelopeRow {
+  readonly id: string;
+  readonly name: string;
+  readonly declaredClass: "II";
+  readonly statusKind: "unfiled_combat_content" | "unfiled_role_content";
+  readonly parameterCount: number;
+  readonly profileCount: number;
+  readonly profileNames: string;
+  readonly defaultOddsPermille: number;
+  readonly defaultWithdrawPermille: number;
+  readonly summary: string;
+}
+
+export interface HouseMindEnvelopesPlan {
+  readonly houseMindCount: number;
+  readonly totalProfileCount: number;
+  readonly declaredClass: "II";
+  readonly mindAbi: string;
+  readonly envelopes: readonly HouseMindEnvelopeRow[];
+  readonly status: "house_minds_catalog_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkMindsCommand: string;
+  readonly checkCoreCommand: string;
+  readonly checkBayCommand: string;
+}
+
+export function buildHouseMindEnvelopesCatalog(
+  _trade?: TradeAnalyzerSnapshotLike | null,
+): HouseMindEnvelopesPlan {
+  const envelopes: readonly HouseMindEnvelopeRow[] = [
+    {
+      id: "coprates_drill",
+      name: "Coprates Drill",
+      declaredClass: "II",
+      statusKind: "unfiled_combat_content",
+      parameterCount: 9,
+      profileCount: 2,
+      profileNames: "Drill / Guard",
+      defaultOddsPermille: 500,
+      defaultWithdrawPermille: 300,
+      summary: "Stationary firing drill (9 sliders): Drill 600 permille band / 400 m / 500 permille odds / keep 2 rds vs Guard 800 permille / 250 m / 700 permille / keep 4 rds.",
+    },
+    {
+      id: "meridiani_field",
+      name: "Meridiani Field Series",
+      declaredClass: "II",
+      statusKind: "unfiled_combat_content",
+      parameterCount: 10,
+      profileCount: 2,
+      profileNames: "Field / Reserve",
+      defaultOddsPermille: 400,
+      defaultWithdrawPermille: 350,
+      summary: "Maneuver and support series (10 sliders): Field 750 permille band / 500 m pursuit / 200 m support leash / 400 permille odds vs Reserve 1000 permille / 300 m / 650 permille.",
+    },
+    {
+      id: "safe_conduct",
+      name: "Safe Conduct",
+      declaredClass: "II",
+      statusKind: "unfiled_role_content",
+      parameterCount: 8,
+      profileCount: 2,
+      profileNames: "Escort / Transit",
+      defaultOddsPermille: 500,
+      defaultWithdrawPermille: 300,
+      summary: "Convoy escort and transit doctrine (8 fields): 150 m charge leash, 30 m station, 300 m threat stop, 500 permille min odds, 300 permille withdrawal.",
+    },
+  ];
+
+  const totalProfileCount = envelopes.reduce((s, e) => s + e.profileCount, 0);
+  return {
+    houseMindCount: envelopes.length,
+    totalProfileCount,
+    declaredClass: "II",
+    mindAbi: "rhai=1.26.0;api=10;stock=3",
+    envelopes,
+    status: "house_minds_catalog_ready",
+    statusLabel: "3 Class II House Minds (6 Profiles) · ABI rhai=1.26.0;api=10;stock=3",
+    advisoryNote:
+      "Commercial Class II house minds share ABI rhai=1.26.0;api=10;stock=3: Coprates Drill (Drill/Guard, 9 sliders, stationary 500-700 permille firing drill), Meridiani Field Series (Field/Reserve, 10 sliders, 200 m support leash & 400-650 permille fire), and Safe Conduct (Escort/Transit, 8 fields, 150 m charge leash & 300 m transit threat halt).",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+  };
+}

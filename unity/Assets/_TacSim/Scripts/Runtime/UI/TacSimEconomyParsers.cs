@@ -25086,6 +25086,67 @@ namespace TacSim.UI
             plan.KeyGoods.Add(new MasterGoodDensityRow { GoodId = "relay_blank", Label = "Relay Blank (Kit)", StowageClass = "stow.kit", MassKgPerUnit = 1200, VolumeLPerUnit = 1500, ReferencePriceCr = 2000, DrayCubeOutT = 0, LimitMode = "special_stow" });
             return plan;
         }
+
+        // ── Wave QW: Bay Workshop Labor Tariff Schedule + House Mind Envelopes & Commercial Doctrine Profiles Catalog ──
+
+        public static WorkshopLaborTariffPlan BuildWorkshopLaborTariffSchedule(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            int mult = localPortId == "stickney" ? 1000 : 1200;
+            int localRefit = (400 * mult) / 1000;
+            bool isBase = mult <= 1000;
+
+            var plan = new WorkshopLaborTariffPlan
+            {
+                LocalPortId = localPortId,
+                LocalMultiplierPermille = mult,
+                BaseHourlyRateCr = 100,
+                MinMultiplierPermille = 500,
+                MaxMultiplierPermille = 2000,
+                BayRefitFeeCeilingCr = 1000,
+                LocalRefitCostCr = localRefit,
+                Status = isBase ? "base_rate_workshop" : "premium_rate_workshop",
+                StatusLabel = isBase
+                    ? "Stickney 1.0x Base Labor (400 cr Refit / 800 cr Rebuild)"
+                    : $"Port {mult / 1000.0:0.0}x Labor ({localRefit} cr Refit vs 400 cr Stickney)",
+                AdvisoryNote = "Workshop tariff basis is 100 cr/IC-hr bay labor (0.5x-2.0x operator range, 1,000 cr refit fee cap): structural repair 1 cr/pt (36 s/pt), component repair 200 cr (2 hr), component replace or bay refit 400 cr (4 hr), section rebuild 800 cr (8 hr), ammo load 0.25 cr/rd (0.5 hr rearm). Refit at Stickney (1.0x) to save 17% vs Ceres (1.2x).",
+                CheckBayCommand = "+bay ship",
+                QuoteBayCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+
+            plan.Operations.Add(new WorkshopLaborOperationRow { Id = "structural_point", Label = "Structural Repair (per pt)", BaseCostMinor = 100, BaseCostCr = 1f, DurationIcSeconds = 36, DurationIcHours = 0.01f, Note = "100 structural points per IC hour (1 cr/pt base labor plus design mass budget)." });
+            plan.Operations.Add(new WorkshopLaborOperationRow { Id = "component_repair", Label = "Component Repair", BaseCostMinor = 20000, BaseCostCr = 200f, DurationIcSeconds = 7200, DurationIcHours = 2.0f, Note = "2 IC hours of bay labor at 100 cr/hr base." });
+            plan.Operations.Add(new WorkshopLaborOperationRow { Id = "component_replace", Label = "Component Replace / Bay Refit", BaseCostMinor = 40000, BaseCostCr = 400f, DurationIcSeconds = 14400, DurationIcHours = 4.0f, Note = "4 IC hours (BAY_WORK_UNITS); even at 2.0x port scale stays under 1,000 cr refit ceiling." });
+            plan.Operations.Add(new WorkshopLaborOperationRow { Id = "reconstruct_section", Label = "Section Shell Rebuild", BaseCostMinor = 80000, BaseCostCr = 800f, DurationIcSeconds = 28800, DurationIcHours = 8.0f, Note = "8 IC hours to rebuild a destroyed section shell before restoring points." });
+            plan.Operations.Add(new WorkshopLaborOperationRow { Id = "rearm_round", Label = "Ammunition Load / Rearm", BaseCostMinor = 25, BaseCostCr = 0.25f, DurationIcSeconds = 1800, DurationIcHours = 0.5f, Note = "0.25 cr per round loaded; 0.5 IC hour (1,800 s) component rearm turnaround." });
+            return plan;
+        }
+
+        public static HouseMindEnvelopesPlan BuildHouseMindEnvelopesCatalog(TacSimTradeAndShipState trade)
+        {
+            var plan = new HouseMindEnvelopesPlan
+            {
+                HouseMindCount = 3,
+                TotalProfileCount = 6,
+                DeclaredClass = "II",
+                MindAbi = "rhai=1.26.0;api=10;stock=3",
+                Status = "house_minds_catalog_ready",
+                StatusLabel = "3 Class II House Minds (6 Profiles) · ABI rhai=1.26.0;api=10;stock=3",
+                AdvisoryNote = "Commercial Class II house minds share ABI rhai=1.26.0;api=10;stock=3: Coprates Drill (Drill/Guard, 9 sliders, stationary 500-700 permille firing drill), Meridiani Field Series (Field/Reserve, 10 sliders, 200 m support leash & 400-650 permille fire), and Safe Conduct (Escort/Transit, 8 fields, 150 m charge leash & 300 m transit threat halt).",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship"
+            };
+
+            plan.Envelopes.Add(new HouseMindEnvelopeRow { Id = "coprates_drill", Name = "Coprates Drill", DeclaredClass = "II", StatusKind = "unfiled_combat_content", ParameterCount = 9, ProfileCount = 2, ProfileNames = "Drill / Guard", DefaultOddsPermille = 500, DefaultWithdrawPermille = 300, Summary = "Stationary firing drill (9 sliders): Drill 600 permille band / 400 m / 500 permille odds / keep 2 rds vs Guard 800 permille / 250 m / 700 permille / keep 4 rds." });
+            plan.Envelopes.Add(new HouseMindEnvelopeRow { Id = "meridiani_field", Name = "Meridiani Field Series", DeclaredClass = "II", StatusKind = "unfiled_combat_content", ParameterCount = 10, ProfileCount = 2, ProfileNames = "Field / Reserve", DefaultOddsPermille = 400, DefaultWithdrawPermille = 350, Summary = "Maneuver and support series (10 sliders): Field 750 permille band / 500 m pursuit / 200 m support leash / 400 permille odds vs Reserve 1000 permille / 300 m / 650 permille." });
+            plan.Envelopes.Add(new HouseMindEnvelopeRow { Id = "safe_conduct", Name = "Safe Conduct", DeclaredClass = "II", StatusKind = "unfiled_role_content", ParameterCount = 8, ProfileCount = 2, ProfileNames = "Escort / Transit", DefaultOddsPermille = 500, DefaultWithdrawPermille = 300, Summary = "Convoy escort and transit doctrine (8 fields): 150 m charge leash, 30 m station, 300 m threat stop, 500 permille min odds, 300 permille withdrawal." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30018,5 +30079,63 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckBoardsDepthCommand = "+market/depth tacsim:instrument_boards";
         public string CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys";
+    }
+
+    public sealed class WorkshopLaborOperationRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public int BaseCostMinor;
+        public float BaseCostCr;
+        public int DurationIcSeconds;
+        public float DurationIcHours;
+        public string Note = string.Empty;
+    }
+
+    public sealed class WorkshopLaborTariffPlan
+    {
+        public string LocalPortId = "ceres";
+        public int LocalMultiplierPermille = 1200;
+        public int BaseHourlyRateCr = 100;
+        public int MinMultiplierPermille = 500;
+        public int MaxMultiplierPermille = 2000;
+        public int BayRefitFeeCeilingCr = 1000;
+        public int LocalRefitCostCr = 480;
+        public List<WorkshopLaborOperationRow> Operations { get; } = new List<WorkshopLaborOperationRow>();
+        public string Status = "premium_rate_workshop";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteBayCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class HouseMindEnvelopeRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string DeclaredClass = "II";
+        public string StatusKind = string.Empty;
+        public int ParameterCount;
+        public int ProfileCount;
+        public string ProfileNames = string.Empty;
+        public int DefaultOddsPermille;
+        public int DefaultWithdrawPermille;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class HouseMindEnvelopesPlan
+    {
+        public int HouseMindCount = 3;
+        public int TotalProfileCount = 6;
+        public string DeclaredClass = "II";
+        public string MindAbi = "rhai=1.26.0;api=10;stock=3";
+        public List<HouseMindEnvelopeRow> Envelopes { get; } = new List<HouseMindEnvelopeRow>();
+        public string Status = "house_minds_catalog_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
     }
 }

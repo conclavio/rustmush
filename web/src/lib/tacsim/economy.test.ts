@@ -224,6 +224,7 @@ import {
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
   buildGroundFleetMobilityMatrix,
+  buildHouseMindEnvelopesCatalog,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
@@ -244,6 +245,7 @@ import {
   buildStockAiDoctrineMatrix,
   buildSystemExportSinksAtlas,
   buildTychoRecoveryAndRelayRiskAdvisor,
+  buildWorkshopLaborTariffSchedule,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -6486,5 +6488,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(goods.checkMarketCommand).toBe("+market");
     expect(goods.checkBoardsDepthCommand).toBe("+market/depth tacsim:instrument_boards");
     expect(goods.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
+  });
+
+  it("Wave QW: schedules workshop labor rates/turnarounds and catalogs all 3 Class II house mind envelopes with 6 profiles", () => {
+    // 1. Bay Workshop Labor Tariff Schedule
+    const stickneyTariff = buildWorkshopLaborTariffSchedule({ venueId: "stickney" });
+    expect(stickneyTariff.status).toBe("base_rate_workshop");
+    expect(stickneyTariff.localMultiplierPermille).toBe(1000);
+    expect(stickneyTariff.baseHourlyRateCr).toBe(100);
+    expect(stickneyTariff.minMultiplierPermille).toBe(500);
+    expect(stickneyTariff.maxMultiplierPermille).toBe(2000);
+    expect(stickneyTariff.bayRefitFeeCeilingCr).toBe(1000);
+    expect(stickneyTariff.localRefitCostCr).toBe(400);
+    expect(stickneyTariff.operations).toHaveLength(5);
+    expect(stickneyTariff.operations.find((o) => o.id === "reconstruct_section")?.baseCostCr).toBe(800);
+    expect(stickneyTariff.checkBayCommand).toBe("+bay ship");
+    expect(stickneyTariff.quoteBayCommand).toBe("+bay/quote ship");
+    expect(stickneyTariff.checkMarketCommand).toBe("+market");
+
+    const ceresTariff = buildWorkshopLaborTariffSchedule({ venueId: "ceres" });
+    expect(ceresTariff.status).toBe("premium_rate_workshop");
+    expect(ceresTariff.localRefitCostCr).toBe(480);
+
+    // 2. House Mind Envelopes Catalog
+    const minds = buildHouseMindEnvelopesCatalog({});
+    expect(minds.status).toBe("house_minds_catalog_ready");
+    expect(minds.houseMindCount).toBe(3);
+    expect(minds.totalProfileCount).toBe(6);
+    expect(minds.declaredClass).toBe("II");
+    expect(minds.mindAbi).toBe("rhai=1.26.0;api=10;stock=3");
+    expect(minds.envelopes.find((e) => e.id === "meridiani_field")?.parameterCount).toBe(10);
+    expect(minds.envelopes.find((e) => e.id === "safe_conduct")?.profileNames).toBe("Escort / Transit");
+    expect(minds.checkMindsCommand).toBe("+minds");
+    expect(minds.checkCoreCommand).toBe("+core");
+    expect(minds.checkBayCommand).toBe("+bay ship");
   });
 });
