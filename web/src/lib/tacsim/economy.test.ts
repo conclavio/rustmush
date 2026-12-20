@@ -238,6 +238,7 @@ import {
   buildEscortContractPresenceAndGraceAdvisor,
   buildFacilitySaleEligibilityAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
+  buildFieldRampWithdrawalAdvisor,
   buildFieldTenderSupportAdvisor,
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
@@ -253,6 +254,7 @@ import {
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
+  buildTychoUnderwritingTermsAdvisor,
   buildYardCommissionPipelineAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -7191,5 +7193,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pass.checkShipCommand).toBe("+ship");
     expect(pass.checkChartCommand).toBe("+chart");
     expect(pass.checkShipPlanCommand).toBe("+ship/plan ceres");
+  });
+
+  it("Wave RO: computes combat field ramp withdrawal guards and Tycho Mutual underwriting terms", () => {
+    // 1. Combat Field Ramp Withdrawal & Absent-Mind Posture Rules
+    const wd = buildFieldRampWithdrawalAdvisor({});
+    expect(wd.status).toBe("field_withdrawal_ready");
+    expect(wd.rampChebyshevCells).toBe(1);
+    expect(wd.carrierPadOffsetCells).toBe(4);
+    expect(wd.refusalKindCount).toBe(6);
+    expect(wd.requiresPowerControlLocomotion).toBe(true);
+    expect(wd.lostCarrierRefusesBoarding).toBe(true);
+    expect(wd.guardOrHoldBlocksAutoHandover).toBe(true);
+    expect(wd.rules).toHaveLength(3);
+    expect(wd.checkGroundChartCommand).toBe("+chart/ground");
+    expect(wd.checkCrewCommand).toBe("+sortie/crew");
+    expect(wd.checkTvCommand).toBe("+tv");
+
+    // 2. Tycho Mutual Hull Underwriting & Safe-Conduct Discount Terms
+    const uw = buildTychoUnderwritingTermsAdvisor({});
+    expect(uw.status).toBe("underwriting_terms_ready");
+    expect(uw.basePremiumPermille).toBe(10);
+    expect(uw.safeConductDiscountPermille).toBe(100);
+    expect(uw.maxPayoutPermille).toBe(800);
+    expect(uw.launchClaimDelayIcHours).toBe(24);
+    expect(uw.maxTermIcDays).toBe(90);
+    expect(uw.maxClaimDelayIcDays).toBe(30);
+    expect(uw.policyMaxBytes).toBe(81920);
+    expect(uw.liabilityReservedBeforeIncome).toBe(true);
+    expect(uw.capturedTermsImmutable).toBe(true);
+    expect(uw.rules).toHaveLength(3);
+    expect(uw.checkShipCommand).toBe("+ship");
+    expect(uw.checkMindsCommand).toBe("+minds");
+    expect(uw.checkCoopCommand).toBe("+coop");
   });
 });

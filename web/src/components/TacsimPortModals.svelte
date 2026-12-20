@@ -313,6 +313,7 @@
     buildEscortContractPresenceAndGraceAdvisor,
     buildFacilitySaleEligibilityAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
+    buildFieldRampWithdrawalAdvisor,
     buildFieldTenderSupportAdvisor,
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
@@ -328,6 +329,7 @@
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
+    buildTychoUnderwritingTermsAdvisor,
     buildYardCommissionPipelineAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
@@ -3080,6 +3082,12 @@
   );
   const livePassagePlannerPhysics = $derived(
     buildPassagePlannerPhysicsAdvisor(app.tacsim.trade),
+  );
+  const liveFieldRampWithdrawal = $derived(
+    buildFieldRampWithdrawalAdvisor(app.tacsim.trade),
+  );
+  const liveTychoUnderwritingTerms = $derived(
+    buildTychoUnderwritingTermsAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15295,6 +15303,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePassagePlannerPhysics.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Combat Field Ramp Withdrawal &amp; Absent-Mind Posture Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRampWithdrawal.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRampWithdrawal.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRampWithdrawal.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="combat field ramp withdrawal and absent-mind posture rules">
+                  <div class="order-card-head">
+                    <strong>Ramp Withdrawal &amp; Posture Guards</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldRampWithdrawal.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRampWithdrawal.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tycho Mutual Hull Underwriting &amp; Safe-Conduct Discount Terms</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTychoUnderwritingTerms.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTychoUnderwritingTerms.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTychoUnderwritingTerms.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tycho mutual hull underwriting and safe-conduct discount terms">
+                  <div class="order-card-head">
+                    <strong>Underwriting Rates &amp; Reserves</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTychoUnderwritingTerms.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTychoUnderwritingTerms.advisoryNote}</p>
                 </div>
               </section>
             {/if}

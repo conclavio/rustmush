@@ -26138,6 +26138,57 @@ namespace TacSim.UI
             plan.Rules.Add(new PassagePhysicsRuleRow { Id = "throttle_floors_frozen", Label = "25% Route / 18% Deep-Space Throttle Floors & Ticket Freeze", ValueText = "250 permille corridor · 180 permille expedition · frozen at burn", Detail = "Corridor passages throttle down to 25% (at most 2x full-thrust transit), while outer-system expeditions unlock 18% cruise so an 80 t Dray tank reaches Neptune (30.07 AU); every committed plan freezes on its burn ticket." });
             return plan;
         }
+
+        // ── Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms ──
+
+        public static FieldRampWithdrawalPlan BuildFieldRampWithdrawalAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldRampWithdrawalPlan
+            {
+                RampChebyshevCells = 1,
+                CarrierPadOffsetCells = 4,
+                RefusalKindCount = 6,
+                RequiresPowerControlLocomotion = true,
+                LostCarrierRefusesBoarding = true,
+                GuardOrHoldBlocksAutoHandover = true,
+                Status = "field_withdrawal_ready",
+                StatusLabel = "1-Cell Ramp Gate · Own Power Required · Guard/Hold Stays · 6 Refusal Checks",
+                AdvisoryNote = "Withdrawing a unit from a running combat field checks 6 kernel guards at pulse head: within 1 Chebyshev cell of the ramp, under own power (intact power, control, and locomotion), and carrier still live in-field. Carriers lift directly from their pad (~4 cells off ramp) on leave-behind confirmation, while absent-pilot units on Guard or Hold posture remain in the field unless set to Return.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckCrewCommand = "+sortie/crew",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new FieldWithdrawRuleRow { Id = "ramp_and_own_power", Label = "1-Cell Ramp Reach & Under-Own-Power Check", ValueText = "<=1 Chebyshev cell · power + control + locomotion", Detail = "Extracting a unit from a running combat field requires standing within 1 cell of its carrier's ramp with intact power, control, and locomotion (never wrecked or motion-disabled)." });
+            plan.Rules.Add(new FieldWithdrawRuleRow { Id = "carrier_lost_lift", Label = "Carrier-Lost Refusal & Direct Pad Lift", ValueText = "Wrecked/gone carrier blocks exit · pad lift needs no ramp", Detail = "Withdrawal completes only once aboard: if the target carrier is wrecked or departed before the pulse head, the unit stays in the field. A carrier lifts directly from its pad (~4 cells off ramp) after leave-behind confirmation." });
+            plan.Rules.Add(new FieldWithdrawRuleRow { Id = "absent_posture_recall", Label = "Absent-Pilot Posture & Live-Control Recall", ValueText = "Guard/Hold stays put · Return extracts · pilot return recalls", Detail = "Six refusal kinds guard exits: units flown on Guard or Hold posture while the pilot is absent stay on station until Return posture is set, and a pilot retaking live controls recalls an automatic handover." });
+            return plan;
+        }
+
+        public static TychoUnderwritingTermsPlan BuildTychoUnderwritingTermsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TychoUnderwritingTermsPlan
+            {
+                BasePremiumPermille = 10,
+                SafeConductDiscountPermille = 100,
+                MaxPayoutPermille = 800,
+                LaunchClaimDelayIcHours = 24,
+                MaxTermIcDays = 90,
+                MaxClaimDelayIcDays = 30,
+                PolicyMaxBytes = 81920,
+                LiabilityReservedBeforeIncome = true,
+                CapturedTermsImmutable = true,
+                Status = "underwriting_terms_ready",
+                StatusLabel = "1.0% Base (-10% Safe-Conduct) · 80% Payout Cap · 24 IC hr Claim Delay · 90 d Max",
+                AdvisoryNote = "Tycho Mutual launch hull underwriting sets a 1.0% (10 permille) base premium, a 10% (100 permille) discount for qualified Safe-Conduct minds, an 80% (800 permille) maximum payout, and a 24 IC-hour claim delay (caps: 90 IC d term, 30 IC d delay). Insurers must reserve maximum payout liability from real balance before premium becomes income, and captured policy terms remain immutable.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new TychoUnderwritingRuleRow { Id = "launch_rates", Label = "Base Premium, Safe-Conduct Discount & 80% Payout Cap", ValueText = "1.0% base (10 permille) · -10% Safe-Conduct -> 0.9% · 80% max payout", Detail = "Tycho Mutual launch underwriting prices hull cover at 10 permille (1.0%) with a 100 permille (10%) discount for qualified Safe-Conduct minds and an 800 permille (80%) maximum insured-value payout." });
+            plan.Rules.Add(new TychoUnderwritingRuleRow { Id = "term_and_delay", Label = "Term Bounds & 24 IC-Hour Claim Delay", ValueText = "Up to 90 IC d term · 24 IC hr launch delay (30 d max cap)", Detail = "Policies run up to 90 IC days with a 24 IC-hour (86,400 s) launch claim settlement delay (protocol ceiling 30 IC days) and retain permanent per-hull monotonic sequence chains." });
+            plan.Rules.Add(new TychoUnderwritingRuleRow { Id = "funded_reserves_immutable", Label = "Pre-Reserved Insurer Liability & Immutable Captured Terms", ValueText = "100% reserved balance · later revisions never mutate live policies", Detail = "Maximum payout liability must be reserved from the insurer's existing available balance before premium becomes income; captured policy terms stay immutable even if product schedules later change." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32125,5 +32176,58 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckShipPlanCommand = "+ship/plan ceres";
+    }
+
+    public sealed class FieldWithdrawRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldRampWithdrawalPlan
+    {
+        public int RampChebyshevCells = 1;
+        public int CarrierPadOffsetCells = 4;
+        public int RefusalKindCount = 6;
+        public bool RequiresPowerControlLocomotion = true;
+        public bool LostCarrierRefusesBoarding = true;
+        public bool GuardOrHoldBlocksAutoHandover = true;
+        public List<FieldWithdrawRuleRow> Rules { get; } = new List<FieldWithdrawRuleRow>();
+        public string Status = "field_withdrawal_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class TychoUnderwritingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TychoUnderwritingTermsPlan
+    {
+        public int BasePremiumPermille = 10;
+        public int SafeConductDiscountPermille = 100;
+        public int MaxPayoutPermille = 800;
+        public int LaunchClaimDelayIcHours = 24;
+        public int MaxTermIcDays = 90;
+        public int MaxClaimDelayIcDays = 30;
+        public int PolicyMaxBytes = 81920;
+        public bool LiabilityReservedBeforeIncome = true;
+        public bool CapturedTermsImmutable = true;
+        public List<TychoUnderwritingRuleRow> Rules { get; } = new List<TychoUnderwritingRuleRow>();
+        public string Status = "underwriting_terms_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
     }
 }

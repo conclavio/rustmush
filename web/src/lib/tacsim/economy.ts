@@ -34734,3 +34734,139 @@ export function buildPassagePlannerPhysicsAdvisor(
     checkShipPlanCommand: "+ship/plan ceres",
   };
 }
+
+// ── Wave RO: Combat Field Ramp Withdrawal & Absent Postures + Tycho Mutual Underwriting Terms ──
+
+export interface FieldWithdrawRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldRampWithdrawalPlan {
+  rampChebyshevCells: number;
+  carrierPadOffsetCells: number;
+  refusalKindCount: number;
+  requiresPowerControlLocomotion: boolean;
+  lostCarrierRefusesBoarding: boolean;
+  guardOrHoldBlocksAutoHandover: boolean;
+  rules: FieldWithdrawRuleRow[];
+  status: "field_withdrawal_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkCrewCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildFieldRampWithdrawalAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldRampWithdrawalPlan {
+  const rules: FieldWithdrawRuleRow[] = [
+    {
+      id: "ramp_and_own_power",
+      label: "1-Cell Ramp Reach & Under-Own-Power Check",
+      valueText: "<=1 Chebyshev cell · power + control + locomotion",
+      detail: "Extracting a unit from a running combat field requires standing within 1 cell of its carrier's ramp with intact power, control, and locomotion (never wrecked or motion-disabled).",
+    },
+    {
+      id: "carrier_lost_lift",
+      label: "Carrier-Lost Refusal & Direct Pad Lift",
+      valueText: "Wrecked/gone carrier blocks exit · pad lift needs no ramp",
+      detail: "Withdrawal completes only once aboard: if the target carrier is wrecked or departed before the pulse head, the unit stays in the field. A carrier lifts directly from its pad (~4 cells off ramp) after leave-behind confirmation.",
+    },
+    {
+      id: "absent_posture_recall",
+      label: "Absent-Pilot Posture & Live-Control Recall",
+      valueText: "Guard/Hold stays put · Return extracts · pilot return recalls",
+      detail: "Six refusal kinds guard exits: units flown on Guard or Hold posture while the pilot is absent stay on station until Return posture is set, and a pilot retaking live controls recalls an automatic handover.",
+    },
+  ];
+  return {
+    rampChebyshevCells: 1,
+    carrierPadOffsetCells: 4,
+    refusalKindCount: 6,
+    requiresPowerControlLocomotion: true,
+    lostCarrierRefusesBoarding: true,
+    guardOrHoldBlocksAutoHandover: true,
+    rules,
+    status: "field_withdrawal_ready",
+    statusLabel: "1-Cell Ramp Gate · Own Power Required · Guard/Hold Stays · 6 Refusal Checks",
+    advisoryNote:
+      "Withdrawing a unit from a running combat field checks 6 kernel guards at pulse head: within 1 Chebyshev cell of the ramp, under own power (intact power, control, and locomotion), and carrier still live in-field. Carriers lift directly from their pad (~4 cells off ramp) on leave-behind confirmation, while absent-pilot units on Guard or Hold posture remain in the field unless set to Return.",
+    checkGroundChartCommand: "+chart/ground",
+    checkCrewCommand: "+sortie/crew",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface TychoUnderwritingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TychoUnderwritingTermsPlan {
+  basePremiumPermille: number;
+  safeConductDiscountPermille: number;
+  maxPayoutPermille: number;
+  launchClaimDelayIcHours: number;
+  maxTermIcDays: number;
+  maxClaimDelayIcDays: number;
+  policyMaxBytes: number;
+  liabilityReservedBeforeIncome: boolean;
+  capturedTermsImmutable: boolean;
+  rules: TychoUnderwritingRuleRow[];
+  status: "underwriting_terms_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildTychoUnderwritingTermsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TychoUnderwritingTermsPlan {
+  const rules: TychoUnderwritingRuleRow[] = [
+    {
+      id: "launch_rates",
+      label: "Base Premium, Safe-Conduct Discount & 80% Payout Cap",
+      valueText: "1.0% base (10 permille) · -10% Safe-Conduct -> 0.9% · 80% max payout",
+      detail: "Tycho Mutual launch underwriting prices hull cover at 10 permille (1.0%) with a 100 permille (10%) discount for qualified Safe-Conduct minds and an 800 permille (80%) maximum insured-value payout.",
+    },
+    {
+      id: "term_and_delay",
+      label: "Term Bounds & 24 IC-Hour Claim Delay",
+      valueText: "Up to 90 IC d term · 24 IC hr launch delay (30 d max cap)",
+      detail: "Policies run up to 90 IC days with a 24 IC-hour (86,400 s) launch claim settlement delay (protocol ceiling 30 IC days) and retain permanent per-hull monotonic sequence chains.",
+    },
+    {
+      id: "funded_reserves_immutable",
+      label: "Pre-Reserved Insurer Liability & Immutable Captured Terms",
+      valueText: "100% reserved balance · later revisions never mutate live policies",
+      detail: "Maximum payout liability must be reserved from the insurer's existing available balance before premium becomes income; captured policy terms stay immutable even if product schedules later change.",
+    },
+  ];
+  return {
+    basePremiumPermille: 10,
+    safeConductDiscountPermille: 100,
+    maxPayoutPermille: 800,
+    launchClaimDelayIcHours: 24,
+    maxTermIcDays: 90,
+    maxClaimDelayIcDays: 30,
+    policyMaxBytes: 81920,
+    liabilityReservedBeforeIncome: true,
+    capturedTermsImmutable: true,
+    rules,
+    status: "underwriting_terms_ready",
+    statusLabel: "1.0% Base (-10% Safe-Conduct) · 80% Payout Cap · 24 IC hr Claim Delay · 90 d Max",
+    advisoryNote:
+      "Tycho Mutual launch hull underwriting sets a 1.0% (10 permille) base premium, a 10% (100 permille) discount for qualified Safe-Conduct minds, an 80% (800 permille) maximum payout, and a 24 IC-hour claim delay (caps: 90 IC d term, 30 IC d delay). Insurers must reserve maximum payout liability from real balance before premium becomes income, and captured policy terms remain immutable.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+  };
+}
