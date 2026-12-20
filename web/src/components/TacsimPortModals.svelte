@@ -288,6 +288,7 @@
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
     buildLoopAutopilotSequencer,
+    buildMarketDepthSlippageAdvisor,
     buildMarketMakerSpreadAdvisor,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
@@ -305,6 +306,7 @@
     buildTreasuryLiquidityAdvisor,
     buildTriangleTradeLoopPlan,
     buildVoyagePreflightChecklist,
+    buildWorkshopTariffAuditor,
     buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
@@ -2621,6 +2623,16 @@
       app.tacsim.trade.creditsMinor ?? 0,
       app.tacsim.trade.hullId || "ship",
     ),
+  );
+  const liveWorkshopTariffAudit = $derived(
+    buildWorkshopTariffAuditor(
+      parsedBayReport,
+      app.tacsim.trade.venueId,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  const liveMarketDepthSlippage = $derived(
+    buildMarketDepthSlippageAdvisor(parsedDepth, app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -11998,6 +12010,68 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitCashflowSequence.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Tariff Multiplier Audit</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopTariffAudit.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    {#if liveWorkshopTariffAudit.altWorkshopPlanCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopTariffAudit.altWorkshopPlanCommand!)}>
+                        Plan Alt Workshop
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop tariff multiplier auditor">
+                  <div class="order-card-head">
+                    <strong>Tariff Audit: {liveWorkshopTariffAudit.impliedMultiplierLabel}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveWorkshopTariffAudit.verdict === "bargain" || liveWorkshopTariffAudit.verdict === "standard" ? "ok" : liveWorkshopTariffAudit.verdict === "undamaged" ? "neutral" : "warn"}
+                    >
+                      {liveWorkshopTariffAudit.verdictLabel}
+                    </span>
+                    {#if liveWorkshopTariffAudit.baselineTariffMinor > 0}
+                      <span class="muted">
+                        1.0x Base {formatMinorCreditsCompact(liveWorkshopTariffAudit.baselineTariffMinor)} (Band {formatMinorCreditsCompact(liveWorkshopTariffAudit.minBandMinor)}–{formatMinorCreditsCompact(liveWorkshopTariffAudit.maxBandMinor)})
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopTariffAudit.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Order-Book Depth VWAP &amp; Slippage Calculator</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketDepthSlippage.refreshDepthCommand)}>
+                      Scan Depth
+                    </button>
+                    {#if liveMarketDepthSlippage.safeBuyQuoteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveMarketDepthSlippage.safeBuyQuoteCommand!)}>
+                        Quote Safe {Math.max(1, liveMarketDepthSlippage.lowSlippageQty)}t
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="order book depth vwap slippage calculator">
+                  <div class="order-card-head">
+                    <strong>{liveMarketDepthSlippage.goodSlug || "Depth Book"} Slippage</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveMarketDepthSlippage.liquidityGrade === "deep" ? "ok" : liveMarketDepthSlippage.liquidityGrade === "no_depth" ? "neutral" : "warn"}
+                    >
+                      {liveMarketDepthSlippage.gradeLabel}
+                    </span>
+                    {#if liveMarketDepthSlippage.hasDepth}
+                      <span class="muted">
+                        Top {formatMinorCreditsCompact(liveMarketDepthSlippage.topPriceMinor)} · VWAP {formatMinorCreditsCompact(liveMarketDepthSlippage.vwapMinor)} · Low-Slip {liveMarketDepthSlippage.lowSlippageQty}t/{liveMarketDepthSlippage.targetHoldQty}t
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDepthSlippage.advisoryNote}</p>
                 </div>
               </section>
             {/if}

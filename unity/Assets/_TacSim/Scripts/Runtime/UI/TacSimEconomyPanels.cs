@@ -870,6 +870,13 @@ namespace TacSim.UI
         private Button _refitCashflowOrderBatchBtn;
         public NetWorthAllocationPlan LatestNetWorthAllocation { get; private set; }
         public RefitCashflowSequencePlan LatestRefitCashflowSequence { get; private set; }
+        // Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator
+        private Button _tariffAuditBayBtn;
+        private Button _tariffAuditAltBtn;
+        private Button _depthSlipRefreshBtn;
+        private Button _depthSlipSafeBuyBtn;
+        public WorkshopTariffAuditPlan LatestWorkshopTariffAudit { get; private set; }
+        public MarketDepthSlippagePlan LatestMarketDepthSlippage { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2197,6 +2204,10 @@ namespace TacSim.UI
                 "net_worth_accounts" => _netWorthAccountsBtn,
                 "refit_cashflow_bay" => _refitCashflowBayBtn,
                 "refit_cashflow_order" => _refitCashflowOrderBatchBtn,
+                "tariff_audit_bay" => _tariffAuditBayBtn,
+                "tariff_audit_alt" => _tariffAuditAltBtn,
+                "depth_slip_refresh" => _depthSlipRefreshBtn,
+                "depth_slip_buy" => _depthSlipSafeBuyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3709,6 +3720,12 @@ namespace TacSim.UI
             _netWorthAccountsBtn = null;
             _refitCashflowBayBtn = null;
             _refitCashflowOrderBatchBtn = null;
+            LatestWorkshopTariffAudit = null;
+            LatestMarketDepthSlippage = null;
+            _tariffAuditBayBtn = null;
+            _tariffAuditAltBtn = null;
+            _depthSlipRefreshBtn = null;
+            _depthSlipSafeBuyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8784,6 +8801,10 @@ namespace TacSim.UI
             _netWorthAccountsBtn = null;
             _refitCashflowBayBtn = null;
             _refitCashflowOrderBatchBtn = null;
+            _tariffAuditBayBtn = null;
+            _tariffAuditAltBtn = null;
+            _depthSlipRefreshBtn = null;
+            _depthSlipSafeBuyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11670,6 +11691,40 @@ namespace TacSim.UI
                         () => NotifyIndustryConfirm(rcsOrdCmd),
                         () => _emitCommand?.Invoke(rcsOrdCmd));
                     SetRect(_refitCashflowOrderBatchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-164f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator
+                LatestWorkshopTariffAudit = TacSimEconomyParsers.BuildWorkshopTariffAuditor(
+                    bay.HasReport ? bay : null,
+                    tradeForIndustry.ActiveVenue,
+                    refitHull);
+                var wta = LatestWorkshopTariffAudit;
+                var wtac = CreateCardRow(_industryOrderCardsRoot, "WorkshopTariffAuditCard", (wta.Verdict == "bargain" || wta.Verdict == "standard") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (wta.Verdict == "undamaged" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var wtal = CreateText(wtac.transform, $"[TARIFF: {wta.VerdictLabel}] Base {TacSimEconomyParsers.FormatMinorCreditsCompact(wta.BaselineTariffMinor)} ({TacSimEconomyParsers.FormatMinorCreditsCompact(wta.MinBandMinor)}–{TacSimEconomyParsers.FormatMinorCreditsCompact(wta.MaxBandMinor)})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wtal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-236f, -2f));
+                string wtaBayCmd = wta.InspectBayCommand;
+                _tariffAuditBayBtn = CreateButton(wtac.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wtaBayCmd));
+                SetRect(_tariffAuditBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-158f, -4f));
+                if (!string.IsNullOrEmpty(wta.AltWorkshopPlanCommand))
+                {
+                    string wtaAltCmd = wta.AltWorkshopPlanCommand;
+                    _tariffAuditAltBtn = CreateButton(wtac.transform, "ALT PORT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wtaAltCmd));
+                    SetRect(_tariffAuditAltBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-152f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestMarketDepthSlippage = TacSimEconomyParsers.BuildMarketDepthSlippageAdvisor(LatestMarketDepth, tradeForIndustry);
+                var mds = LatestMarketDepthSlippage;
+                var mdsc = CreateCardRow(_industryOrderCardsRoot, "MarketDepthSlippageCard", mds.LiquidityGrade == "deep" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (mds.LiquidityGrade == "no_depth" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var mdsl = CreateText(mdsc.transform, $"[DEPTH SLIP: {mds.GradeLabel}] {(string.IsNullOrEmpty(mds.GoodSlug) ? "Book" : mds.GoodSlug)} · Top {TacSimEconomyParsers.FormatMinorCreditsCompact(mds.TopPriceMinor)} · VWAP {TacSimEconomyParsers.FormatMinorCreditsCompact(mds.VwapMinor)} · Safe {mds.LowSlippageQty}t", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mdsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
+                string mdsRefCmd = mds.RefreshDepthCommand;
+                _depthSlipRefreshBtn = CreateButton(mdsc.transform, "DEPTH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mdsRefCmd));
+                SetRect(_depthSlipRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-242f, 4f), new Vector2(-170f, -4f));
+                if (!string.IsNullOrEmpty(mds.SafeBuyQuoteCommand))
+                {
+                    string mdsBuyCmd = mds.SafeBuyQuoteCommand;
+                    _depthSlipSafeBuyBtn = CreateButton(mdsc.transform, $"QUOTE {Math.Max(1, mds.LowSlippageQty)}T", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mdsBuyCmd));
+                    SetRect(_depthSlipSafeBuyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-164f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

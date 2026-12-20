@@ -17606,6 +17606,298 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator ──
+
+        public const long WorkshopTariffStructuralPtMinor = 100L;
+        public const int WorkshopTariffStructuralPtIcSecs = 36;
+        public const long WorkshopTariffReconstructMinor = 80000L;
+        public const int WorkshopTariffReconstructIcSecs = 28800;
+        public const long WorkshopTariffRepairCompMinor = 20000L;
+        public const int WorkshopTariffRepairCompIcSecs = 7200;
+        public const long WorkshopTariffReplaceCompMinor = 40000L;
+        public const int WorkshopTariffReplaceCompIcSecs = 14400;
+        public const long WorkshopTariffAmmoRoundMinor = 25L;
+        public const int WorkshopTariffRearmIcSecs = 1800;
+        public const int WorkshopTariffMinMultPermille = 500;
+        public const int WorkshopTariffMaxMultPermille = 2000;
+
+        public static WorkshopTariffAuditPlan BuildWorkshopTariffAuditor(
+            ParsedBayReport bayReport,
+            string currentVenueId = null,
+            string fallbackHullRef = "ship")
+        {
+            string hullRef = (bayReport != null && !string.IsNullOrWhiteSpace(bayReport.HullRef))
+                ? bayReport.HullRef.Trim()
+                : (!string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship");
+            string curPort = NormalizeSpreadPortKey(currentVenueId, null);
+            string altPort = string.Equals(curPort, "ceres", StringComparison.OrdinalIgnoreCase) ? "stickney" : "ceres";
+
+            int missingPts = 0;
+            int destSecs = 0;
+            int dmgComps = 0;
+            int destComps = 0;
+            int missingRounds = 0;
+            int rearmComps = 0;
+
+            if (bayReport != null && bayReport.HasReport)
+            {
+                for (int i = 0; i < bayReport.Sections.Count; i++)
+                {
+                    var sec = bayReport.Sections[i];
+                    missingPts += Math.Max(0, sec.Max - sec.Current);
+                    string cond = (sec.Condition ?? string.Empty).ToLowerInvariant();
+                    if (sec.Current <= 0 || cond.Contains("destroy") || cond.Contains("wreck") || cond.Contains("shell"))
+                        destSecs++;
+                }
+                for (int i = 0; i < bayReport.Components.Count; i++)
+                {
+                    var comp = bayReport.Components[i];
+                    string cond = (comp.Condition ?? string.Empty).ToLowerInvariant();
+                    if (cond.Contains("destroy") || cond.Contains("ruin") || cond.Contains("missing"))
+                        destComps++;
+                    else if (cond.Contains("damag") || cond.Contains("jam") || cond.Contains("fault"))
+                        dmgComps++;
+                    if (comp.HasAmmo && comp.AmmoMax > comp.AmmoCurrent)
+                    {
+                        missingRounds += comp.AmmoMax - comp.AmmoCurrent;
+                        rearmComps++;
+                    }
+                }
+            }
+
+            long baseline =
+                missingPts * WorkshopTariffStructuralPtMinor +
+                destSecs * WorkshopTariffReconstructMinor +
+                dmgComps * WorkshopTariffRepairCompMinor +
+                destComps * WorkshopTariffReplaceCompMinor +
+                missingRounds * WorkshopTariffAmmoRoundMinor;
+
+            long icSecs =
+                (long)missingPts * WorkshopTariffStructuralPtIcSecs +
+                (long)destSecs * WorkshopTariffReconstructIcSecs +
+                (long)dmgComps * WorkshopTariffRepairCompIcSecs +
+                (long)destComps * WorkshopTariffReplaceCompIcSecs +
+                (long)rearmComps * WorkshopTariffRearmIcSecs;
+            int estMins = TacSimTradeAndShipState.RoundHalfUpInt(icSecs / 60.0);
+
+            long minBand = TacSimTradeAndShipState.RoundHalfUp((baseline * (double)WorkshopTariffMinMultPermille) / 1000.0);
+            long maxBand = TacSimTradeAndShipState.RoundHalfUp((baseline * (double)WorkshopTariffMaxMultPermille) / 1000.0);
+
+            long? actualQuoted = null;
+            if (bayReport != null && bayReport.HasReport)
+            {
+                if (bayReport.QuotedJobs.Count > 0)
+                {
+                    long sum = 0L;
+                    for (int i = 0; i < bayReport.QuotedJobs.Count; i++)
+                        sum += ParseBayQuoteCreditsMinor(bayReport.QuotedJobs[i].CostText);
+                    if (sum > 0L) actualQuoted = sum;
+                }
+                else if (!string.IsNullOrEmpty(bayReport.AllQuoteCost))
+                {
+                    long pa = ParseBayQuoteCreditsMinor(bayReport.AllQuoteCost);
+                    if (pa > 0L) actualQuoted = pa;
+                }
+            }
+
+            int? impliedPermille = (actualQuoted.HasValue && baseline > 0L)
+                ? (int?)TacSimTradeAndShipState.RoundHalfUpInt((actualQuoted.Value * 1000.0) / baseline)
+                : null;
+            string impliedLabel = impliedPermille.HasValue
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", impliedPermille.Value / 1000.0)
+                : "1.00x est";
+
+            string verdict = "undamaged";
+            string verdictLabel = "No Repair Needed";
+            string note = $"Run +bay {hullRef} to benchmark local workshop pricing against the 0.50x–2.00x standard tariff.";
+            string altCmd = string.Empty;
+
+            if (baseline > 0L || actualQuoted.HasValue)
+            {
+                if (impliedPermille.HasValue)
+                {
+                    if (impliedPermille.Value <= 850)
+                    {
+                        verdict = "bargain";
+                        verdictLabel = $"Bargain ({impliedLabel})";
+                        note = $"Quoted labor {FormatMinorCreditsCompact(actualQuoted.Value)} beats 1.00x baseline ({FormatMinorCreditsCompact(baseline)}) — great workshop rate to repair now.";
+                    }
+                    else if (impliedPermille.Value <= 1250)
+                    {
+                        verdict = "standard";
+                        verdictLabel = $"Fair Tariff ({impliedLabel})";
+                        note = $"Quoted labor {FormatMinorCreditsCompact(actualQuoted.Value)} tracks standard 1.00x schedule ({FormatMinorCreditsCompact(baseline)}, ~{TacSimTradeAndShipState.RoundHalfUpInt(estMins / 60.0)}h IC).";
+                    }
+                    else
+                    {
+                        verdict = "markup";
+                        verdictLabel = $"High Markup ({impliedLabel})";
+                        altCmd = $"+ship/plan {altPort}";
+                        note = $"Quoted labor {FormatMinorCreditsCompact(actualQuoted.Value)} is {impliedLabel} of baseline ({FormatMinorCreditsCompact(baseline)}) — consider limping to {altPort} if flight-safe.";
+                    }
+                }
+                else
+                {
+                    verdict = "estimate_only";
+                    verdictLabel = $"Est {FormatMinorCreditsCompact(baseline)}";
+                    note = $"Pre-quote tariff band: {FormatMinorCreditsCompact(minBand)} (0.5x) – {FormatMinorCreditsCompact(maxBand)} (2.0x), baseline {FormatMinorCreditsCompact(baseline)} (~{estMins}m IC).";
+                }
+            }
+
+            return new WorkshopTariffAuditPlan
+            {
+                HullRef = hullRef,
+                StructuralPointsMissing = missingPts,
+                DestroyedSectionsCount = destSecs,
+                DamagedComponentsCount = dmgComps,
+                DestroyedComponentsCount = destComps,
+                MissingAmmoRounds = missingRounds,
+                BaselineTariffMinor = baseline,
+                MinBandMinor = minBand,
+                MaxBandMinor = maxBand,
+                EstBaselineIcMinutes = estMins,
+                ActualQuotedLaborMinor = actualQuoted,
+                ImpliedMultiplierPermille = impliedPermille,
+                ImpliedMultiplierLabel = impliedLabel,
+                Verdict = verdict,
+                VerdictLabel = verdictLabel,
+                AdvisoryNote = note,
+                InspectBayCommand = $"+bay {hullRef}",
+                AltWorkshopPlanCommand = altCmd
+            };
+        }
+
+        public static MarketDepthSlippagePlan BuildMarketDepthSlippageAdvisor(
+            ParsedMarketDepthBook depthBook,
+            TacSimTradeAndShipState trade = null)
+        {
+            string slug = (depthBook != null ? depthBook.GoodCode : string.Empty).Trim().ToLowerInvariant();
+            if (slug.StartsWith("tacsim:", StringComparison.Ordinal)) slug = slug.Substring(7);
+            string venue = !string.IsNullOrWhiteSpace(depthBook?.Venue)
+                ? depthBook.Venue.Trim().ToLowerInvariant()
+                : (trade?.ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
+            string refCmd = !string.IsNullOrEmpty(slug) ? $"+market/depth tacsim:{slug}" : "+market/depth tacsim:metals";
+
+            if (depthBook == null || !depthBook.HasData || string.IsNullOrEmpty(slug) || depthBook.Levels.Count == 0)
+            {
+                return new MarketDepthSlippagePlan
+                {
+                    HasDepth = false,
+                    GoodSlug = slug,
+                    Venue = venue,
+                    LiquidityGrade = "no_depth",
+                    GradeLabel = "No Depth Loaded",
+                    AdvisoryNote = $"Run {refCmd} to inspect multi-level VWAP slippage before sweeping a full hold.",
+                    RefreshDepthCommand = refCmd
+                };
+            }
+
+            long cargoMaxKg = (trade != null && trade.HoldMassLimitTonnes > 0) ? trade.HoldMassLimitTonnes * 1000L : 60000L;
+            long cargoMaxL = (trade != null && trade.HoldVolumeLimitL > 0L)
+                ? trade.HoldVolumeLimitL
+                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
+            int unitVolL = GoodPackedVolumeLitersPerTonne.TryGetValue(slug, out int v) ? v : 1000;
+            int targetQty = Math.Max(1, Math.Min((int)(cargoMaxKg / 1000L), (int)(cargoMaxL / Math.Max(1, unitVolL))));
+
+            var sorted = new List<ParsedMarketDepthLevel>();
+            for (int i = 0; i < depthBook.Levels.Count; i++)
+            {
+                if (depthBook.Levels[i].PriceMinor > 0L && depthBook.Levels[i].Quantity > 0)
+                    sorted.Add(depthBook.Levels[i]);
+            }
+            sorted.Sort((a, b) => a.PriceMinor.CompareTo(b.PriceMinor));
+
+            if (sorted.Count == 0)
+            {
+                return new MarketDepthSlippagePlan
+                {
+                    HasDepth = false,
+                    GoodSlug = slug,
+                    Venue = venue,
+                    TargetHoldQty = targetQty,
+                    BookExhausted = true,
+                    LiquidityGrade = "no_depth",
+                    GradeLabel = "Empty Book",
+                    AdvisoryNote = $"Order book for {slug} at {(string.IsNullOrEmpty(venue) ? "port" : venue)} has no priced depth levels.",
+                    RefreshDepthCommand = refCmd
+                };
+            }
+
+            long topPrice = sorted[0].PriceMinor;
+            long lowSlipCeil = TacSimTradeAndShipState.RoundHalfUp(topPrice * 1.02);
+            int totalBookQty = 0;
+            int filledQty = 0;
+            long totalCost = 0L;
+            long worstFill = topPrice;
+            int lowSlipQty = 0;
+
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var lvl = sorted[i];
+                totalBookQty += lvl.Quantity;
+                if (lvl.PriceMinor <= lowSlipCeil) lowSlipQty += lvl.Quantity;
+                if (filledQty < targetQty)
+                {
+                    int take = Math.Min(lvl.Quantity, targetQty - filledQty);
+                    filledQty += take;
+                    totalCost += take * lvl.PriceMinor;
+                    worstFill = lvl.PriceMinor;
+                }
+            }
+
+            int clampedLowSlip = Math.Min(targetQty, lowSlipQty);
+            long vwap = filledQty > 0 ? TacSimTradeAndShipState.RoundHalfUp((double)totalCost / filledQty) : topPrice;
+            int slipBps = topPrice > 0L ? Math.Max(0, TacSimTradeAndShipState.RoundHalfUpInt(((vwap - topPrice) * 10000.0) / topPrice)) : 0;
+            bool exhausted = filledQty < targetQty;
+
+            string grade = "deep";
+            string gradeLabel = string.Format(CultureInfo.InvariantCulture, "Deep ({0:0.00}% slip)", slipBps / 100.0);
+            string note = string.Format(CultureInfo.InvariantCulture, "{0} depth absorbs {1}/{2}t at VWAP {3} vs top {4} (+{5:0.00}%).",
+                slug, filledQty, targetQty, FormatMinorCreditsCompact(vwap), FormatMinorCreditsCompact(topPrice), slipBps / 100.0);
+
+            if (exhausted || slipBps > 500)
+            {
+                grade = "thin_slippage";
+                gradeLabel = exhausted
+                    ? $"Thin ({filledQty}/{targetQty}t)"
+                    : string.Format(CultureInfo.InvariantCulture, "High Slip (+{0:0.0}%)", slipBps / 100.0);
+                note = string.Format(CultureInfo.InvariantCulture,
+                    "Sweeping {0}t of {1} pushes VWAP to {2} (+{3:0.0}%, worst {4}) — cap buy at {5}t within +2% or post a limit bid.",
+                    targetQty, slug, FormatMinorCreditsCompact(vwap), slipBps / 100.0, FormatMinorCreditsCompact(worstFill), Math.Max(1, clampedLowSlip));
+            }
+            else if (slipBps > 100)
+            {
+                grade = "moderate";
+                gradeLabel = string.Format(CultureInfo.InvariantCulture, "Moderate (+{0:0.0}%)", slipBps / 100.0);
+                note = string.Format(CultureInfo.InvariantCulture,
+                    "Full {0}t sweep of {1} averages {2} (+{3:0.0}% above top {4}); {5}t fits within +2%.",
+                    targetQty, slug, FormatMinorCreditsCompact(vwap), slipBps / 100.0, FormatMinorCreditsCompact(topPrice), Math.Max(1, clampedLowSlip));
+            }
+
+            int safeQty = Math.Max(1, clampedLowSlip);
+            return new MarketDepthSlippagePlan
+            {
+                HasDepth = true,
+                GoodSlug = slug,
+                Venue = venue,
+                TargetHoldQty = targetQty,
+                TotalBookQty = totalBookQty,
+                FilledQty = filledQty,
+                BookExhausted = exhausted,
+                TopPriceMinor = topPrice,
+                VwapMinor = vwap,
+                WorstFillMinor = worstFill,
+                TotalCostMinor = totalCost,
+                SlippageBps = slipBps,
+                LowSlippageQty = clampedLowSlip,
+                LiquidityGrade = grade,
+                GradeLabel = gradeLabel,
+                AdvisoryNote = note,
+                RefreshDepthCommand = refCmd,
+                SafeBuyQuoteCommand = $"+market/buy {slug} {safeQty}"
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -19844,5 +20136,51 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string InspectBayCommand = "+bay ship";
         public string MaxAffordableOrderCommand = string.Empty;
+    }
+
+    // Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator DTOs
+
+    public sealed class WorkshopTariffAuditPlan
+    {
+        public string HullRef = "ship";
+        public int StructuralPointsMissing;
+        public int DestroyedSectionsCount;
+        public int DamagedComponentsCount;
+        public int DestroyedComponentsCount;
+        public int MissingAmmoRounds;
+        public long BaselineTariffMinor;
+        public long MinBandMinor;
+        public long MaxBandMinor;
+        public int EstBaselineIcMinutes;
+        public long? ActualQuotedLaborMinor;
+        public int? ImpliedMultiplierPermille;
+        public string ImpliedMultiplierLabel = "1.00x est";
+        public string Verdict = "undamaged";
+        public string VerdictLabel = "No Repair Needed";
+        public string AdvisoryNote = string.Empty;
+        public string InspectBayCommand = "+bay ship";
+        public string AltWorkshopPlanCommand = string.Empty;
+    }
+
+    public sealed class MarketDepthSlippagePlan
+    {
+        public bool HasDepth;
+        public string GoodSlug = string.Empty;
+        public string Venue = string.Empty;
+        public int TargetHoldQty;
+        public int TotalBookQty;
+        public int FilledQty;
+        public bool BookExhausted;
+        public long TopPriceMinor;
+        public long VwapMinor;
+        public long WorstFillMinor;
+        public long TotalCostMinor;
+        public int SlippageBps;
+        public int LowSlippageQty;
+        public string LiquidityGrade = "no_depth";
+        public string GradeLabel = "No Depth Loaded";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshDepthCommand = "+market/depth tacsim:metals";
+        public string SafeBuyQuoteCommand = string.Empty;
     }
 }

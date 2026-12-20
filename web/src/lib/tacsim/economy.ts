@@ -20488,3 +20488,339 @@ export function buildRefitCashflowSequencer(
     maxAffordableOrderCommand,
   };
 }
+
+// ── Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator ──
+
+/** Server-authoritative bay tariff schedule (`crates/tacsim/content/market/workshop_tariff.json`). */
+export const WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR = 100; // 1.00cr / point, 36s IC
+export const WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS = 36;
+export const WORKSHOP_TARIFF_RECONSTRUCT_MINOR = 80_000; // 800.00cr, 8h IC
+export const WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS = 28_800;
+export const WORKSHOP_TARIFF_REPAIR_COMP_MINOR = 20_000; // 200.00cr, 2h IC
+export const WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS = 7_200;
+export const WORKSHOP_TARIFF_REPLACE_COMP_MINOR = 40_000; // 400.00cr, 4h IC
+export const WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS = 14_400;
+export const WORKSHOP_TARIFF_AMMO_ROUND_MINOR = 25; // 0.25cr / round
+export const WORKSHOP_TARIFF_REARM_IC_SECS = 1_800; // 0.5h IC per component rearm
+export const WORKSHOP_TARIFF_MIN_MULT_PERMILLE = 500; // 0.50x
+export const WORKSHOP_TARIFF_MAX_MULT_PERMILLE = 2_000; // 2.00x
+
+export type WorkshopTariffVerdict =
+  | "bargain"
+  | "standard"
+  | "markup"
+  | "estimate_only"
+  | "undamaged";
+
+export interface WorkshopTariffAuditPlan {
+  hullRef: string;
+  structuralPointsMissing: number;
+  destroyedSectionsCount: number;
+  damagedComponentsCount: number;
+  destroyedComponentsCount: number;
+  missingAmmoRounds: number;
+  baselineTariffMinor: number;
+  minBandMinor: number;
+  maxBandMinor: number;
+  estBaselineIcMinutes: number;
+  actualQuotedLaborMinor: number | null;
+  impliedMultiplierPermille: number | null;
+  impliedMultiplierLabel: string;
+  verdict: WorkshopTariffVerdict;
+  verdictLabel: string;
+  advisoryNote: string;
+  inspectBayCommand: string;
+  altWorkshopPlanCommand: string | null;
+}
+
+export function buildWorkshopTariffAuditor(
+  bayReport: ParsedBayReport | null | undefined,
+  currentVenueId?: string | null,
+  fallbackHullRef?: string | null,
+): WorkshopTariffAuditPlan {
+  const hullRef = (bayReport?.hullRef || fallbackHullRef || "ship").trim() || "ship";
+  const curPort = normalizeSpreadPortKey(currentVenueId, null);
+  const altPort = curPort === "ceres" ? "stickney" : "ceres";
+
+  let structuralPointsMissing = 0;
+  let destroyedSectionsCount = 0;
+  let damagedComponentsCount = 0;
+  let destroyedComponentsCount = 0;
+  let missingAmmoRounds = 0;
+  let rearmCompCount = 0;
+
+  if (bayReport?.hasReport) {
+    for (const sec of bayReport.sections ?? []) {
+      const missing = Math.max(0, sec.max - sec.current);
+      structuralPointsMissing += missing;
+      const cond = (sec.condition || "").toLowerCase();
+      if (sec.current <= 0 || cond.includes("destroy") || cond.includes("wreck") || cond.includes("shell")) {
+        destroyedSectionsCount += 1;
+      }
+    }
+    for (const comp of bayReport.components ?? []) {
+      const cond = (comp.condition || "").toLowerCase();
+      if (cond.includes("destroy") || cond.includes("ruin") || cond.includes("missing")) {
+        destroyedComponentsCount += 1;
+      } else if (cond.includes("damag") || cond.includes("jam") || cond.includes("fault")) {
+        damagedComponentsCount += 1;
+      }
+      if (comp.ammoCurrent !== null && comp.ammoMax !== null && comp.ammoMax > comp.ammoCurrent) {
+        missingAmmoRounds += comp.ammoMax - comp.ammoCurrent;
+        rearmCompCount += 1;
+      }
+    }
+  }
+
+  const baselineTariffMinor =
+    structuralPointsMissing * WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR +
+    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_MINOR +
+    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_MINOR +
+    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_MINOR +
+    missingAmmoRounds * WORKSHOP_TARIFF_AMMO_ROUND_MINOR;
+
+  const estIcSecs =
+    structuralPointsMissing * WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS +
+    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS +
+    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS +
+    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS +
+    rearmCompCount * WORKSHOP_TARIFF_REARM_IC_SECS;
+  const estBaselineIcMinutes = Math.round(estIcSecs / 60);
+
+  const minBandMinor = Math.round((baselineTariffMinor * WORKSHOP_TARIFF_MIN_MULT_PERMILLE) / 1000);
+  const maxBandMinor = Math.round((baselineTariffMinor * WORKSHOP_TARIFF_MAX_MULT_PERMILLE) / 1000);
+
+  let actualQuotedLaborMinor: number | null = null;
+  if (bayReport?.hasReport) {
+    if (bayReport.quotedJobs && bayReport.quotedJobs.length > 0) {
+      let sum = 0;
+      for (const j of bayReport.quotedJobs) {
+        sum += parseBayQuoteCreditsMinor(j.costText);
+      }
+      if (sum > 0) actualQuotedLaborMinor = sum;
+    } else if (bayReport.allQuoteCost) {
+      const parsedAll = parseBayQuoteCreditsMinor(bayReport.allQuoteCost);
+      if (parsedAll > 0) actualQuotedLaborMinor = parsedAll;
+    }
+  }
+
+  let impliedMultiplierPermille: number | null = null;
+  if (actualQuotedLaborMinor !== null && baselineTariffMinor > 0) {
+    impliedMultiplierPermille = Math.round((actualQuotedLaborMinor * 1000) / baselineTariffMinor);
+  }
+  const impliedMultiplierLabel =
+    impliedMultiplierPermille !== null
+      ? `${(impliedMultiplierPermille / 1000).toFixed(2)}x`
+      : "1.00x est";
+
+  let verdict: WorkshopTariffVerdict = "undamaged";
+  let verdictLabel = "No Repair Needed";
+  let advisoryNote = `Run +bay ${hullRef} to benchmark local workshop pricing against the 0.50x–2.00x standard tariff.`;
+  let altWorkshopPlanCommand: string | null = null;
+
+  if (baselineTariffMinor > 0 || actualQuotedLaborMinor !== null) {
+    if (impliedMultiplierPermille !== null) {
+      if (impliedMultiplierPermille <= 850) {
+        verdict = "bargain";
+        verdictLabel = `Bargain (${impliedMultiplierLabel})`;
+        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} beats 1.00x baseline (${formatMinorCreditsCompact(baselineTariffMinor)}) — great workshop rate to repair now.`;
+      } else if (impliedMultiplierPermille <= 1250) {
+        verdict = "standard";
+        verdictLabel = `Fair Tariff (${impliedMultiplierLabel})`;
+        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} tracks standard 1.00x schedule (${formatMinorCreditsCompact(baselineTariffMinor)}, ~${Math.round(estBaselineIcMinutes / 60)}h IC).`;
+      } else {
+        verdict = "markup";
+        verdictLabel = `High Markup (${impliedMultiplierLabel})`;
+        altWorkshopPlanCommand = `+ship/plan ${altPort}`;
+        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} is ${impliedMultiplierLabel} of baseline (${formatMinorCreditsCompact(baselineTariffMinor)}) — consider limping to ${altPort} if flight-safe.`;
+      }
+    } else {
+      verdict = "estimate_only";
+      verdictLabel = `Est ${formatMinorCreditsCompact(baselineTariffMinor)}`;
+      advisoryNote = `Pre-quote tariff band: ${formatMinorCreditsCompact(minBandMinor)} (0.5x) – ${formatMinorCreditsCompact(maxBandMinor)} (2.0x), baseline ${formatMinorCreditsCompact(baselineTariffMinor)} (~${estBaselineIcMinutes}m IC).`;
+    }
+  }
+
+  return {
+    hullRef,
+    structuralPointsMissing,
+    destroyedSectionsCount,
+    damagedComponentsCount,
+    destroyedComponentsCount,
+    missingAmmoRounds,
+    baselineTariffMinor,
+    minBandMinor,
+    maxBandMinor,
+    estBaselineIcMinutes,
+    actualQuotedLaborMinor,
+    impliedMultiplierPermille,
+    impliedMultiplierLabel,
+    verdict,
+    verdictLabel,
+    advisoryNote,
+    inspectBayCommand: `+bay ${hullRef}`,
+    altWorkshopPlanCommand,
+  };
+}
+
+export type MarketDepthLiquidityGrade = "deep" | "moderate" | "thin_slippage" | "no_depth";
+
+export interface MarketDepthSlippagePlan {
+  hasDepth: boolean;
+  goodSlug: string;
+  venue: string;
+  targetHoldQty: number;
+  totalBookQty: number;
+  filledQty: number;
+  bookExhausted: boolean;
+  topPriceMinor: number;
+  vwapMinor: number;
+  worstFillMinor: number;
+  totalCostMinor: number;
+  slippageBps: number;
+  lowSlippageQty: number;
+  liquidityGrade: MarketDepthLiquidityGrade;
+  gradeLabel: string;
+  advisoryNote: string;
+  refreshDepthCommand: string;
+  safeBuyQuoteCommand: string | null;
+}
+
+export function buildMarketDepthSlippageAdvisor(
+  depthBook: ParsedMarketDepthBook | null | undefined,
+  trade?: TradeAnalyzerSnapshotLike | null,
+): MarketDepthSlippagePlan {
+  const slug = (depthBook?.goodCode || "").trim().toLowerCase().replace(/^tacsim:/, "");
+  const venue = (depthBook?.venue || trade?.venueId || "").trim().toLowerCase();
+  const refreshDepthCommand = slug
+    ? `+market/depth tacsim:${slug}`
+    : "+market/depth tacsim:metals";
+
+  if (!depthBook || !depthBook.hasData || !slug || depthBook.levels.length === 0) {
+    return {
+      hasDepth: false,
+      goodSlug: slug,
+      venue,
+      targetHoldQty: 0,
+      totalBookQty: 0,
+      filledQty: 0,
+      bookExhausted: false,
+      topPriceMinor: 0,
+      vwapMinor: 0,
+      worstFillMinor: 0,
+      totalCostMinor: 0,
+      slippageBps: 0,
+      lowSlippageQty: 0,
+      liquidityGrade: "no_depth",
+      gradeLabel: "No Depth Loaded",
+      advisoryNote: `Run ${refreshDepthCommand} to inspect multi-level VWAP slippage before sweeping a full hold.`,
+      refreshDepthCommand,
+      safeBuyQuoteCommand: null,
+    };
+  }
+
+  const cargoMaxKg =
+    trade?.stowage?.cargoMaxKg && trade.stowage.cargoMaxKg > 0 ? trade.stowage.cargoMaxKg : 60_000;
+  const cargoMaxL =
+    trade?.stowage?.cargoMaxL && trade.stowage.cargoMaxL > 0 ? trade.stowage.cargoMaxL : 80_000;
+  const unitVolL = GOOD_PACKED_VOLUME_L_PER_TONNE[slug] ?? 1_000;
+  const targetHoldQty = Math.max(
+    1,
+    Math.min(Math.floor(cargoMaxKg / 1_000), Math.floor(cargoMaxL / Math.max(1, unitVolL))),
+  );
+
+  const sorted = depthBook.levels
+    .filter((l) => l.priceMinor > 0 && l.quantity > 0)
+    .slice()
+    .sort((a, b) => a.priceMinor - b.priceMinor);
+
+  if (sorted.length === 0) {
+    return {
+      hasDepth: false,
+      goodSlug: slug,
+      venue,
+      targetHoldQty,
+      totalBookQty: 0,
+      filledQty: 0,
+      bookExhausted: true,
+      topPriceMinor: 0,
+      vwapMinor: 0,
+      worstFillMinor: 0,
+      totalCostMinor: 0,
+      slippageBps: 0,
+      lowSlippageQty: 0,
+      liquidityGrade: "no_depth",
+      gradeLabel: "Empty Book",
+      advisoryNote: `Order book for ${slug} at ${venue || "port"} has no priced depth levels.`,
+      refreshDepthCommand,
+      safeBuyQuoteCommand: null,
+    };
+  }
+
+  const topPriceMinor = sorted[0]!.priceMinor;
+  const lowSlipCeilingMinor = Math.round(topPriceMinor * 1.02); // +2% low-slippage threshold
+  let totalBookQty = 0;
+  let filledQty = 0;
+  let totalCostMinor = 0;
+  let worstFillMinor = topPriceMinor;
+  let lowSlippageQty = 0;
+
+  for (const lvl of sorted) {
+    totalBookQty += lvl.quantity;
+    if (lvl.priceMinor <= lowSlipCeilingMinor) {
+      lowSlippageQty += lvl.quantity;
+    }
+    if (filledQty < targetHoldQty) {
+      const take = Math.min(lvl.quantity, targetHoldQty - filledQty);
+      filledQty += take;
+      totalCostMinor += take * lvl.priceMinor;
+      worstFillMinor = lvl.priceMinor;
+    }
+  }
+
+  const clampedLowSlipQty = Math.min(targetHoldQty, lowSlippageQty);
+  const vwapMinor = filledQty > 0 ? Math.round(totalCostMinor / filledQty) : topPriceMinor;
+  const slippageBps =
+    topPriceMinor > 0 ? Math.max(0, Math.round(((vwapMinor - topPriceMinor) * 10_000) / topPriceMinor)) : 0;
+  const bookExhausted = filledQty < targetHoldQty;
+
+  let liquidityGrade: MarketDepthLiquidityGrade = "deep";
+  let gradeLabel = `Deep (${(slippageBps / 100).toFixed(2)}% slip)`;
+  let advisoryNote = `${slug} depth absorbs ${filledQty}/${targetHoldQty}t at VWAP ${formatMinorCreditsCompact(vwapMinor)} vs top ${formatMinorCreditsCompact(topPriceMinor)} (+${(slippageBps / 100).toFixed(2)}%).`;
+
+  if (bookExhausted || slippageBps > 500) {
+    liquidityGrade = "thin_slippage";
+    gradeLabel = bookExhausted
+      ? `Thin (${filledQty}/${targetHoldQty}t)`
+      : `High Slip (+${(slippageBps / 100).toFixed(1)}%)`;
+    advisoryNote = `Sweeping ${targetHoldQty}t of ${slug} pushes VWAP to ${formatMinorCreditsCompact(vwapMinor)} (+${(slippageBps / 100).toFixed(1)}%, worst ${formatMinorCreditsCompact(worstFillMinor)}) — cap buy at ${Math.max(1, clampedLowSlipQty)}t within +2% or post a limit bid.`;
+  } else if (slippageBps > 100) {
+    liquidityGrade = "moderate";
+    gradeLabel = `Moderate (+${(slippageBps / 100).toFixed(1)}%)`;
+    advisoryNote = `Full ${targetHoldQty}t sweep of ${slug} averages ${formatMinorCreditsCompact(vwapMinor)} (+${(slippageBps / 100).toFixed(1)}% above top ${formatMinorCreditsCompact(topPriceMinor)}); ${Math.max(1, clampedLowSlipQty)}t fits within +2%.`;
+  }
+
+  const safeBuyQty = Math.max(1, clampedLowSlipQty);
+  const safeBuyQuoteCommand = `+market/buy ${slug} ${safeBuyQty}`;
+
+  return {
+    hasDepth: true,
+    goodSlug: slug,
+    venue,
+    targetHoldQty,
+    totalBookQty,
+    filledQty,
+    bookExhausted,
+    topPriceMinor,
+    vwapMinor,
+    worstFillMinor,
+    totalCostMinor,
+    slippageBps,
+    lowSlippageQty: clampedLowSlipQty,
+    liquidityGrade,
+    gradeLabel,
+    advisoryNote,
+    refreshDepthCommand,
+    safeBuyQuoteCommand,
+  };
+}
