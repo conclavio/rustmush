@@ -2639,5 +2639,59 @@
       "readinessGradeAfter": "A",
       "secondRunHealed": false
     }
+  },
+  "shipInteriorResilienceAndFullHealer": {
+    "beforeHeal": {
+      "walkableRoomCount": 4,
+      "reachableWalkableCount": 3,
+      "maxHopsFromAirlock": 2,
+      "avgHopsFromAirlock": 1.5,
+      "farthestRoomId": "bridge",
+      "chokePointRoomIds": [
+        "corridor"
+      ],
+      "deadEndRoomIds": [
+        "airlock",
+        "bridge"
+      ],
+      "storeRoomIssueCount": 1,
+      "bayConfigIssueCount": 4,
+      "gaugeIssueCount": 2,
+      "aliasCollisionCount": 1,
+      "payloadOverCeiling": true,
+      "errorCount": 10,
+      "warningCount": 1,
+      "resilienceScore": 21,
+      "resilienceGrade": "F"
+    },
+    "afterHeal": {
+      "baseFixes": 4,
+      "payloadCeilingRaised": true,
+      "storeRoomFixed": 1,
+      "aliasesFixed": 1,
+      "baysFixed": 6,
+      "totalFixes": 13,
+      "reachableWalkableCountAfter": 4,
+      "maxHopsFromAirlockAfter": 2,
+      "avgHopsFromAirlockAfter": 1.3,
+      "farthestRoomIdAfter": "bridge",
+      "chokePointRoomIdsAfter": [
+        "airlock",
+        "corridor"
+      ],
+      "deadEndRoomIdsAfter": [
+        "bridge",
+        "engine"
+      ],
+      "storeRoomIdAfter": "stowage",
+      "payloadCeilingKgAfter": 85880,
+      "bayAftHeadingAfter": 270000,
+      "bayCountAfter": 2,
+      "errorCountAfter": 0,
+      "warningCountAfter": 0,
+      "resilienceScoreAfter": 100,
+      "resilienceGradeAfter": "A",
+      "secondRunHealed": false
+    }
   }
 }

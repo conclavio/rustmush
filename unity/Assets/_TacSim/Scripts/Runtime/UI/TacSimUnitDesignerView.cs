@@ -53,6 +53,7 @@ namespace TacSim.UI
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
         public TacSimUnitVulnerabilityModel.UnitSurvivabilityProfile LastSurvivabilityProfile { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
+        public TacSimShipInteriorAuditModel.StudioShipInteriorResilienceReport LastInteriorResilience { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
         public TacSimUnitHardpointAuditModel.StudioUnitLoadoutReadinessReport LastLoadoutReadiness { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
@@ -503,6 +504,20 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public TacSimShipInteriorAuditModel.StudioShipInteriorFullHealResult TriggerHealShipInteriorFull()
+        {
+            if (_doc == null)
+            {
+                return new TacSimShipInteriorAuditModel.StudioShipInteriorFullHealResult
+                {
+                    Summary = "No active ship document to heal.",
+                };
+            }
+            var updated = TacSimShipInteriorAuditModel.HealInteriorFull(_doc, out var res);
+            if (res.Healed) _onCommitDoc?.Invoke(updated, res.Summary);
+            return res;
+        }
+
         private void BuildUi()
         {
             _headerText = CreateText(_root.transform, "Ship & Combat Unit Designer", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 0.94f, 1f));
@@ -619,11 +634,12 @@ namespace TacSim.UI
                 string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
                 sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityGrade} {LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
             }
-            LastInteriorAudit = TacSimShipInteriorAuditModel.Analyze(_doc);
+            LastInteriorResilience = TacSimShipInteriorAuditModel.AnalyzeResilience(_doc);
+            LastInteriorAudit = LastInteriorResilience.Audit;
             if (LastInteriorAudit.HasInterior)
             {
                 string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
-                sb.AppendLine($"Interior Audit: Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
+                sb.AppendLine($"Interior Audit ({LastInteriorResilience.ResilienceGrade} {LastInteriorResilience.ResilienceScore}%): Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable, max {LastInteriorResilience.MaxHopsFromAirlock} hops, {LastInteriorResilience.ChokePointRoomIds.Count} chokes)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
             LastLoadoutReadiness = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(_doc);
             LastHardpointAudit = LastLoadoutReadiness.Audit;

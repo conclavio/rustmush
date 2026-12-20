@@ -648,5 +648,541 @@ namespace TacSim.UI
             fixedCount = changes;
             return changes > 0 ? next : doc;
         }
+
+        public sealed class StudioShipInteriorResilienceReport
+        {
+            public StudioShipInteriorAuditReport Audit = new StudioShipInteriorAuditReport();
+            public bool HasInterior;
+            public int MaxHopsFromAirlock;
+            public double AvgHopsFromAirlock;
+            public string FarthestRoomId = string.Empty;
+            public readonly List<string> ChokePointRoomIds = new List<string>();
+            public readonly List<string> DeadEndRoomIds = new List<string>();
+            public int StoreRoomIssueCount;
+            public int BayConfigIssueCount;
+            public int GaugeIssueCount;
+            public int AliasCollisionCount;
+            public bool PayloadOverCeiling;
+            public int ResilienceScore = 100;
+            public string ResilienceGrade = "A";
+            public bool NeedsHealing;
+        }
+
+        public sealed class StudioShipInteriorFullHealResult
+        {
+            public bool Healed;
+            public int BaseFixes;
+            public bool PayloadCeilingRaised;
+            public int StoreRoomFixed;
+            public int AliasesFixed;
+            public int BaysFixed;
+            public int TotalFixes;
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeForResilience(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string ExtractFindingCode(string formatted)
+        {
+            if (string.IsNullOrEmpty(formatted) || formatted[0] != '[') return string.Empty;
+            int close = formatted.IndexOf(']');
+            return close > 1 ? formatted.Substring(1, close - 1) : string.Empty;
+        }
+
+        public static StudioShipInteriorResilienceReport AnalyzeResilience(JsonNode doc)
+        {
+            var audit = Analyze(doc);
+            var rep = new StudioShipInteriorResilienceReport
+            {
+                Audit = audit,
+                HasInterior = audit.HasInterior,
+                PayloadOverCeiling = audit.PayloadCeilingKg > 0 && audit.PayloadMarginKg < 0,
+            };
+
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                string code = ExtractFindingCode(audit.Findings[i]);
+                if (code == "MISSING_STORE_ROOM" || code == "INVALID_STORE_ROOM") rep.StoreRoomIssueCount++;
+                else if (code == "BAY_INVALID_CONFIG") rep.BayConfigIssueCount++;
+                else if (code == "GAUGE_UNKNOWN_STOWAGE" || code == "GAUGE_NON_WALKABLE_ROOM") rep.GaugeIssueCount++;
+                else if (code == "DUPLICATE_EXIT_ALIAS") rep.AliasCollisionCount++;
+            }
+
+            if (!audit.HasInterior)
+            {
+                rep.ResilienceScore = rep.PayloadOverCeiling ? 70 : 100;
+                rep.ResilienceGrade = GradeForResilience(rep.ResilienceScore);
+                rep.NeedsHealing = rep.PayloadOverCeiling;
+                return rep;
+            }
+
+            if (!TryLocateUnitDef(doc, out JsonNode def) || !def["interior"].IsObject) return rep;
+            var interior = def["interior"];
+
+            var walkableIds = new List<string>();
+            var walkableSet = new HashSet<string>(StringComparer.Ordinal);
+            var rooms = interior["rooms"].AsArray();
+            if (rooms != null)
+            {
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    if (!rooms[i].IsObject) continue;
+                    string id = rooms[i].Str("id", string.Empty);
+                    if (!string.IsNullOrEmpty(id) && rooms[i].Str("kind", "walkable") == "walkable" && walkableSet.Add(id))
+                        walkableIds.Add(id);
+                }
+            }
+
+            string startId = !string.IsNullOrEmpty(audit.AirlockRoomId) && walkableSet.Contains(audit.AirlockRoomId)
+                ? audit.AirlockRoomId
+                : (walkableIds.Count > 0 ? walkableIds[0] : string.Empty);
+
+            var directedAdj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var undirectedAdj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            void AddDir(string u, string v)
+            {
+                if (!directedAdj.TryGetValue(u, out var s)) { s = new HashSet<string>(StringComparer.Ordinal); directedAdj[u] = s; }
+                s.Add(v);
+            }
+            void AddUndir(string u, string v)
+            {
+                if (!undirectedAdj.TryGetValue(u, out var a)) { a = new HashSet<string>(StringComparer.Ordinal); undirectedAdj[u] = a; }
+                a.Add(v);
+                if (!undirectedAdj.TryGetValue(v, out var b)) { b = new HashSet<string>(StringComparer.Ordinal); undirectedAdj[v] = b; }
+                b.Add(u);
+            }
+
+            var exits = interior["exits"].AsArray();
+            if (exits != null)
+            {
+                for (int i = 0; i < exits.Count; i++)
+                {
+                    var ex = exits[i];
+                    if (!ex.IsObject) continue;
+                    string f = ex.Str("from", string.Empty);
+                    string t = ex.Str("to", string.Empty);
+                    if (string.IsNullOrEmpty(f) || string.IsNullOrEmpty(t) || f == t || !walkableSet.Contains(f) || !walkableSet.Contains(t))
+                        continue;
+                    var namesArr = ex["names"].AsArray();
+                    var names = new List<string>();
+                    if (namesArr != null)
+                    {
+                        for (int j = 0; j < namesArr.Count; j++)
+                            if (namesArr[j].Kind == JsonKind.String) names.Add(namesArr[j].AsString());
+                    }
+                    string fwdDisp = names.Count > 0 ? ExitDisplayName(names[0]) : string.Empty;
+                    string revDisp = names.Count > 1 ? ExitDisplayName(names[1]) : string.Empty;
+                    bool hasTwoValidNames = names.Count == 2 && !string.IsNullOrEmpty(fwdDisp) && !string.IsNullOrEmpty(revDisp);
+                    AddDir(f, t);
+                    if (hasTwoValidNames) AddDir(t, f);
+                    AddUndir(f, t);
+                }
+            }
+
+            var dist = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(startId))
+            {
+                dist[startId] = 0;
+                var q = new Queue<string>();
+                q.Enqueue(startId);
+                while (q.Count > 0)
+                {
+                    string cur = q.Dequeue();
+                    int curD = dist[cur];
+                    if (!directedAdj.TryGetValue(cur, out var nextSet)) continue;
+                    var nexts = new List<string>(nextSet);
+                    nexts.Sort(StringComparer.Ordinal);
+                    for (int i = 0; i < nexts.Count; i++)
+                    {
+                        if (!dist.ContainsKey(nexts[i]))
+                        {
+                            dist[nexts[i]] = curD + 1;
+                            q.Enqueue(nexts[i]);
+                        }
+                    }
+                }
+            }
+
+            var reachableSorted = new List<string>(dist.Keys);
+            reachableSorted.Sort(StringComparer.Ordinal);
+            int sumHops = 0;
+            int nonStartCount = 0;
+            for (int i = 0; i < reachableSorted.Count; i++)
+            {
+                string rid = reachableSorted[i];
+                int d = dist[rid];
+                if (rid != startId)
+                {
+                    sumHops += d;
+                    nonStartCount++;
+                }
+                if (d > rep.MaxHopsFromAirlock)
+                {
+                    rep.MaxHopsFromAirlock = d;
+                    rep.FarthestRoomId = rid;
+                }
+            }
+            rep.AvgHopsFromAirlock = nonStartCount > 0
+                ? Math.Round((double)sumHops / nonStartCount, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+
+            var reachableSet = new HashSet<string>(reachableSorted, StringComparer.Ordinal);
+            if (reachableSorted.Count >= 2)
+            {
+                for (int i = 0; i < reachableSorted.Count; i++)
+                {
+                    string rid = reachableSorted[i];
+                    int deg = 0;
+                    if (undirectedAdj.TryGetValue(rid, out var nbs))
+                    {
+                        foreach (string nb in nbs)
+                            if (reachableSet.Contains(nb)) deg++;
+                    }
+                    if (deg <= 1) rep.DeadEndRoomIds.Add(rid);
+                }
+            }
+
+            if (reachableSorted.Count >= 3)
+            {
+                for (int i = 0; i < reachableSorted.Count; i++)
+                {
+                    string removed = reachableSorted[i];
+                    string seed = reachableSorted[0] == removed ? reachableSorted[1] : reachableSorted[0];
+                    var seen = new HashSet<string>(StringComparer.Ordinal) { seed };
+                    var q = new Queue<string>();
+                    q.Enqueue(seed);
+                    while (q.Count > 0)
+                    {
+                        string cur = q.Dequeue();
+                        if (!undirectedAdj.TryGetValue(cur, out var nbs)) continue;
+                        foreach (string nb in nbs)
+                        {
+                            if (nb != removed && reachableSet.Contains(nb) && seen.Add(nb))
+                                q.Enqueue(nb);
+                        }
+                    }
+                    if (seen.Count < reachableSorted.Count - 1)
+                        rep.ChokePointRoomIds.Add(removed);
+                }
+            }
+
+            int penalty = Math.Min(72, audit.ErrorCount * 16) + Math.Min(28, audit.WarningCount * 7);
+            rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.ResilienceGrade = GradeForResilience(rep.ResilienceScore);
+            rep.NeedsHealing = audit.ErrorCount > 0 || audit.WarningCount > 0;
+            return rep;
+        }
+
+        public static JsonNode HealInteriorFull(JsonNode doc, out StudioShipInteriorFullHealResult result)
+        {
+            var before = AnalyzeResilience(doc);
+            result = new StudioShipInteriorFullHealResult
+            {
+                ScoreBefore = before.ResilienceScore,
+                ScoreAfter = before.ResilienceScore,
+                Summary = "Ship interior topology, bays, gauges, and payload ceiling are already optimal.",
+            };
+            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
+
+            // Stage 1: canonical base interior healer.
+            var afterBase = HealShipInterior(doc, out int baseFixes);
+            result.BaseFixes = baseFixes;
+            var next = baseFixes > 0 ? afterBase.Clone() : doc.Clone();
+            if (!TryLocateUnitDef(next, out JsonNode def)) return doc;
+
+            // Stage 2: raise payload_ceiling_kg when allocated stowage + crew exceeds ceiling.
+            var logistics = def["logistics"];
+            if (logistics.IsObject)
+            {
+                var postBaseAudit = Analyze(next);
+                if (postBaseAudit.PayloadCeilingKg > 0 && postBaseAudit.TotalAllocatedPayloadKg > postBaseAudit.PayloadCeilingKg)
+                {
+                    logistics["payload_ceiling_kg"] = JsonNode.FromLong((long)Math.Round(postBaseAudit.TotalAllocatedPayloadKg, MidpointRounding.AwayFromZero));
+                    result.PayloadCeilingRaised = true;
+                }
+            }
+
+            var interior = def["interior"];
+            if (interior.IsObject)
+            {
+                if (!interior["rooms"].IsArray) interior["rooms"] = JsonNode.NewArray();
+                var rooms = interior["rooms"].AsArray();
+                var roomKindById = new Dictionary<string, string>(StringComparer.Ordinal);
+                var bayRoomIds = new List<string>();
+                string firstStoreRoomId = string.Empty;
+
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    if (!rooms[i].IsObject) continue;
+                    string id = rooms[i].Str("id", string.Empty);
+                    if (string.IsNullOrEmpty(id)) continue;
+                    string kind = rooms[i].Str("kind", "walkable");
+                    roomKindById[id] = kind;
+                    if (kind == "store" && string.IsNullOrEmpty(firstStoreRoomId)) firstStoreRoomId = id;
+                    if (kind == "bay") bayRoomIds.Add(id);
+                }
+
+                // Stage 3: repair MISSING_STORE_ROOM / INVALID_STORE_ROOM.
+                string storeId = interior.Str("store", string.Empty);
+                if (!string.IsNullOrEmpty(storeId))
+                {
+                    if (!roomKindById.TryGetValue(storeId, out string existingKind))
+                    {
+                        if (!string.IsNullOrEmpty(firstStoreRoomId))
+                        {
+                            interior["store"] = JsonNode.FromString(firstStoreRoomId);
+                        }
+                        else
+                        {
+                            var stRoom = JsonNode.NewObject();
+                            stRoom["id"] = JsonNode.FromString(storeId);
+                            stRoom["name"] = JsonNode.FromString("Cargo Hold");
+                            stRoom["kind"] = JsonNode.FromString("store");
+                            rooms.Add(stRoom);
+                            roomKindById[storeId] = "store";
+                            firstStoreRoomId = storeId;
+                        }
+                        result.StoreRoomFixed++;
+                    }
+                    else if (existingKind != "store")
+                    {
+                        if (!string.IsNullOrEmpty(firstStoreRoomId))
+                        {
+                            interior["store"] = JsonNode.FromString(firstStoreRoomId);
+                        }
+                        else
+                        {
+                            string newStoreId = "stowage";
+                            int suffix = 2;
+                            while (roomKindById.ContainsKey(newStoreId))
+                                newStoreId = $"cargo_hold_{suffix++}";
+                            var stRoom = JsonNode.NewObject();
+                            stRoom["id"] = JsonNode.FromString(newStoreId);
+                            stRoom["name"] = JsonNode.FromString("Cargo Hold");
+                            stRoom["kind"] = JsonNode.FromString("store");
+                            rooms.Add(stRoom);
+                            roomKindById[newStoreId] = "store";
+                            firstStoreRoomId = newStoreId;
+                            interior["store"] = JsonNode.FromString(newStoreId);
+                        }
+                        result.StoreRoomFixed++;
+                    }
+                }
+
+                // Stage 4: deduplicate colliding exit aliases leaving the same room.
+                var exits = interior["exits"].AsArray();
+                if (exits != null)
+                {
+                    var leavingAliases = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                    for (int i = 0; i < exits.Count; i++)
+                    {
+                        var ex = exits[i];
+                        if (!ex.IsObject) continue;
+                        string from = ex.Str("from", string.Empty);
+                        string to = ex.Str("to", string.Empty);
+                        var names = ex["names"].AsArray();
+                        if (names == null) continue;
+                        for (int side = 0; side < 2; side++)
+                        {
+                            string srcRoom = side == 0 ? from : to;
+                            if (string.IsNullOrEmpty(srcRoom) || side >= names.Count || names[side].Kind != JsonKind.String)
+                                continue;
+                            string rawName = names[side].AsString();
+                            string[] parts = rawName.Split(';');
+                            if (parts.Length <= 1) continue;
+                            string display = parts[0];
+                            if (!leavingAliases.TryGetValue(srcRoom, out var seen))
+                            {
+                                seen = new HashSet<string>(StringComparer.Ordinal);
+                                leavingAliases[srcRoom] = seen;
+                            }
+                            var keptAliases = new List<string>();
+                            bool sideChanged = false;
+                            for (int p = 1; p < parts.Length; p++)
+                            {
+                                string trimmed = parts[p].Trim();
+                                string norm = trimmed.ToLowerInvariant();
+                                if (string.IsNullOrEmpty(norm))
+                                {
+                                    sideChanged = true;
+                                    continue;
+                                }
+                                if (!seen.Add(norm))
+                                {
+                                    sideChanged = true;
+                                    result.AliasesFixed++;
+                                    continue;
+                                }
+                                keptAliases.Add(trimmed);
+                            }
+                            if (sideChanged)
+                            {
+                                string rebuiltName = keptAliases.Count > 0 ? display + ";" + string.Join(";", keptAliases) : display;
+                                names[side] = JsonNode.FromString(rebuiltName);
+                            }
+                        }
+                    }
+                }
+
+                // Stage 5: repair BAY_INVALID_CONFIG.
+                var berthsSlot = interior["berths_slot"];
+                string berthsSlotId = berthsSlot.IsObject ? berthsSlot.Str("id", "berths") : "berths";
+                var rawBays = interior["bays"].AsArray();
+                var nextBays = JsonNode.NewArray();
+                var usedBayRooms = new HashSet<string>(StringComparer.Ordinal);
+                var usedSlotIds = new HashSet<string>(StringComparer.Ordinal) { berthsSlotId };
+
+                string AllocSlotId(string bayRoomId)
+                {
+                    string candidate = bayRoomId + "_slot";
+                    if (usedSlotIds.Add(candidate)) return candidate;
+                    int idx = 1;
+                    while (!usedSlotIds.Add($"bay_slot_{idx}")) idx++;
+                    return $"bay_slot_{idx}";
+                }
+
+                if (rawBays != null)
+                {
+                    for (int i = 0; i < rawBays.Count; i++)
+                    {
+                        var bay = rawBays[i];
+                        if (!bay.IsObject || nextBays.Count >= 2)
+                        {
+                            result.BaysFixed++;
+                            continue;
+                        }
+                        string bayRoomId = bay.Str("room", string.Empty);
+                        if (string.IsNullOrEmpty(bayRoomId) ||
+                            !roomKindById.TryGetValue(bayRoomId, out string bKind) ||
+                            bKind != "bay" ||
+                            !usedBayRooms.Add(bayRoomId))
+                        {
+                            result.BaysFixed++;
+                            continue;
+                        }
+
+                        var slot = bay["slot"];
+                        if (!slot.IsObject)
+                        {
+                            var newSlot = JsonNode.NewObject();
+                            newSlot["id"] = JsonNode.FromString(AllocSlotId(bayRoomId));
+                            newSlot["maximum_items"] = JsonNode.FromLong(1L);
+                            bay["slot"] = newSlot;
+                            result.BaysFixed++;
+                        }
+                        else
+                        {
+                            int curMax = slot.Int("maximum_items", 0);
+                            if (curMax < 1 || curMax > 4)
+                            {
+                                slot["maximum_items"] = JsonNode.FromLong(curMax < 1 ? 1L : 4L);
+                                result.BaysFixed++;
+                            }
+                            string curId = slot.Str("id", string.Empty).Trim();
+                            if (string.IsNullOrEmpty(curId) || !usedSlotIds.Add(curId))
+                            {
+                                slot["id"] = JsonNode.FromString(AllocSlotId(bayRoomId));
+                                result.BaysFixed++;
+                            }
+                        }
+
+                        var egress = bay["egress"];
+                        if (!egress.IsObject)
+                        {
+                            var newEg = JsonNode.NewObject();
+                            newEg["x_cm"] = JsonNode.FromLong(0L);
+                            newEg["y_cm"] = JsonNode.FromLong(0L);
+                            newEg["heading_mdeg"] = JsonNode.FromLong(0L);
+                            bay["egress"] = newEg;
+                            result.BaysFixed++;
+                        }
+                        else
+                        {
+                            long xCm = egress.Long("x_cm", 0L);
+                            if (xCm < -10_000L || xCm > 10_000L)
+                            {
+                                egress["x_cm"] = JsonNode.FromLong(Math.Max(-10_000L, Math.Min(10_000L, xCm)));
+                                result.BaysFixed++;
+                            }
+                            long yCm = egress.Long("y_cm", 0L);
+                            if (yCm < -10_000L || yCm > 10_000L)
+                            {
+                                egress["y_cm"] = JsonNode.FromLong(Math.Max(-10_000L, Math.Min(10_000L, yCm)));
+                                result.BaysFixed++;
+                            }
+                            int hMdeg = egress.Int("heading_mdeg", 0);
+                            if (hMdeg < 0 || hMdeg >= 360_000)
+                            {
+                                int wrapped = ((hMdeg % 360_000) + 360_000) % 360_000;
+                                egress["heading_mdeg"] = JsonNode.FromLong(wrapped);
+                                result.BaysFixed++;
+                            }
+                        }
+                        nextBays.Add(bay);
+                    }
+                }
+
+                for (int i = 0; i < bayRoomIds.Count; i++)
+                {
+                    string bayRoomId = bayRoomIds[i];
+                    if (usedBayRooms.Contains(bayRoomId)) continue;
+                    if (nextBays.Count < 2)
+                    {
+                        var bayObj = JsonNode.NewObject();
+                        bayObj["room"] = JsonNode.FromString(bayRoomId);
+                        var slotObj = JsonNode.NewObject();
+                        slotObj["id"] = JsonNode.FromString(AllocSlotId(bayRoomId));
+                        slotObj["maximum_items"] = JsonNode.FromLong(1L);
+                        bayObj["slot"] = slotObj;
+                        var egObj = JsonNode.NewObject();
+                        egObj["x_cm"] = JsonNode.FromLong(0L);
+                        egObj["y_cm"] = JsonNode.FromLong(0L);
+                        egObj["heading_mdeg"] = JsonNode.FromLong(0L);
+                        bayObj["egress"] = egObj;
+                        nextBays.Add(bayObj);
+                        usedBayRooms.Add(bayRoomId);
+                        result.BaysFixed++;
+                    }
+                }
+
+                if (result.BaysFixed > 0)
+                    interior["bays"] = nextBays;
+            }
+
+            result.TotalFixes =
+                result.BaseFixes +
+                (result.PayloadCeilingRaised ? 1 : 0) +
+                result.StoreRoomFixed +
+                result.AliasesFixed +
+                result.BaysFixed;
+
+            if (result.TotalFixes == 0)
+            {
+                result.Summary = "No automated ship interior repairs were applicable.";
+                return doc;
+            }
+
+            var after = AnalyzeResilience(next);
+            var summaryParts = new List<string>();
+            if (result.BaseFixes > 0) summaryParts.Add($"{result.BaseFixes} hatch/gauge/berth fix(es)");
+            if (result.PayloadCeilingRaised) summaryParts.Add("payload ceiling raised");
+            if (result.StoreRoomFixed > 0) summaryParts.Add($"{result.StoreRoomFixed} store room(s) fixed");
+            if (result.AliasesFixed > 0) summaryParts.Add($"{result.AliasesFixed} duplicate alias(es) removed");
+            if (result.BaysFixed > 0) summaryParts.Add($"{result.BaysFixed} vehicle bay config(s) repaired");
+
+            result.Healed = true;
+            result.ScoreAfter = after.ResilienceScore;
+            result.Summary = $"Healed ship interior ({result.TotalFixes} fix(es): {string.Join(", ", summaryParts)}) — resilience {before.ResilienceScore}% -> {after.ResilienceScore}%.";
+            return next;
+        }
     }
 }

@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -200,6 +201,84 @@ namespace TacSim.Tests
             Assert.AreEqual("airlock", islandRep.AirlockRoomId);
             Assert.AreEqual(0, islandRep.ErrorCount);
             Assert.AreEqual(100, islandRep.ReadinessScore);
+        }
+
+        [Test]
+        public void UnitDesignerView_InteriorResilienceAndFullHealer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.view_ship"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.unit.view_ship"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""View Hauler"",
+                            ""class"": ""hauler"",
+                            ""sections"": [{ ""id"": ""hull"", ""internals"": 300, ""facets"": [{ ""id"": ""front"", ""armor"": 100 }] }],
+                            ""components"": [],
+                            ""logistics"": {
+                                ""dry_mass_t"": 200, ""berths"": 4, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 50000,
+                                ""stowage"": { ""cargo"": { ""limits"": { ""si.mass_kg"": 60000 } } }
+                            },
+                            ""interior"": {
+                                ""space"": ""airlock"", ""store"": ""bridge"",
+                                ""berths_slot"": { ""id"": ""berths"", ""maximum_items"": 2 },
+                                ""rooms"": [
+                                    { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                                    { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" },
+                                    { ""id"": ""bay1"", ""name"": ""Bay 1"", ""kind"": ""bay"" }
+                                ],
+                                ""exits"": [{ ""from"": ""airlock"", ""to"": ""bridge"", ""names"": [""Bridge""] }],
+                                ""bays"": [{ ""room"": ""bay1"", ""slot"": { ""id"": ""berths"", ""maximum_items"": 8 }, ""egress"": { ""x_cm"": 25000, ""y_cm"": 0, ""heading_mdeg"": -45000 } }]
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("ShipInteriorFullHealHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimUnitDesignerView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    });
+                view.Refresh(doc, null);
+
+                Assert.IsNotNull(view.LastInteriorResilience);
+                Assert.IsTrue(view.LastInteriorResilience.NeedsHealing);
+                Assert.IsTrue(view.LastInteriorResilience.PayloadOverCeiling);
+                Assert.AreEqual(1, view.LastInteriorResilience.StoreRoomIssueCount);
+                Assert.AreEqual(3, view.LastInteriorResilience.BayConfigIssueCount);
+                StringAssert.Contains("max 1 hops", view.TelemetryText);
+
+                var res = view.TriggerHealShipInteriorFull();
+                Assert.IsTrue(res.Healed);
+                Assert.IsTrue(res.PayloadCeilingRaised);
+                Assert.AreEqual(1, res.StoreRoomFixed);
+                Assert.AreEqual(4, res.BaysFixed);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed ship interior", committedMsg);
+
+                view.Refresh(committedDoc, null);
+                Assert.IsFalse(view.LastInteriorResilience.NeedsHealing);
+                Assert.AreEqual(100, view.LastInteriorResilience.ResilienceScore);
+                Assert.AreEqual("A", view.LastInteriorResilience.ResilienceGrade);
+                Assert.AreEqual(0, view.LastInteriorAudit.ErrorCount);
+
+                var second = view.TriggerHealShipInteriorFull();
+                Assert.IsFalse(second.Healed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

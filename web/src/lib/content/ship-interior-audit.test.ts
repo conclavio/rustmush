@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeShipInterior,
+  analyzeShipInteriorResilience,
   connectShipCompartments,
   healShipInterior,
+  healShipInteriorFull,
   repairShipReturnHatch,
   syncShipBerthSlotCapacity,
 } from "./ship-interior-audit";
@@ -249,5 +251,62 @@ describe("ship-interior-audit", () => {
     expect(rep.warningCount).toBe(0);
     expect(rep.readinessScore).toBe(100);
     expect(healShipInterior(corvetteDoc).fixedCount).toBe(0);
+  });
+
+  it("reports zero choke points on ring bulkheads, creates missing store rooms, drops excess bays, and heals idempotently", () => {
+    const ringShip: JsonValue = {
+      manifest: { id: "tacsim.pack.ring_ship", version: 1 },
+      entries: {
+        "tacsim.unit.ring_ship": {
+          kind: "unit",
+          def: {
+            label: "Ring Ship",
+            class: "capital",
+            interior: {
+              space: "airlock",
+              store: "missing_hold",
+              rooms: [
+                { id: "airlock", name: "Airlock", kind: "walkable" },
+                { id: "port", name: "Port Deck", kind: "walkable" },
+                { id: "stbd", name: "Starboard Deck", kind: "walkable" },
+                { id: "bay1", name: "Bay 1", kind: "bay" },
+              ],
+              exits: [
+                { from: "airlock", to: "port", names: ["Port;p", "Airlock;a"] },
+                { from: "port", to: "stbd", names: ["Stbd;s", "Port;p"] },
+                { from: "stbd", to: "airlock", names: ["Airlock;a", "Stbd;s"] },
+              ],
+              bays: [
+                { room: "bay1", slot: { id: "b1", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
+                { room: "bay1", slot: { id: "b2", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
+                { room: "ghost_bay", slot: { id: "b3", maximum_items: 2 }, egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 } },
+              ],
+            },
+          },
+        },
+      },
+    };
+
+    const before = analyzeShipInteriorResilience(ringShip);
+    expect(before.chokePointRoomIds).toEqual([]);
+    expect(before.deadEndRoomIds).toEqual([]);
+    expect(before.maxHopsFromAirlock).toBe(1);
+    expect(before.storeRoomIssueCount).toBe(1);
+    expect(before.bayConfigIssueCount).toBeGreaterThanOrEqual(2);
+
+    const res = healShipInteriorFull(ringShip);
+    expect(res.healed).toBe(true);
+    expect(res.storeRoomFixed).toBe(1);
+    expect(res.baysFixed).toBe(2);
+
+    const after = analyzeShipInteriorResilience(res.doc);
+    expect(after.needsHealing).toBe(false);
+    expect(after.resilienceScore).toBe(100);
+    expect(after.resilienceGrade).toBe("A");
+    expect(after.audit.storeRoomId).toBe("missing_hold");
+
+    const second = healShipInteriorFull(res.doc);
+    expect(second.healed).toBe(false);
+    expect(second.doc).toBe(res.doc);
   });
 });

@@ -750,3 +750,511 @@ export function healShipInterior(
 
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
+
+export type ShipInteriorResilienceGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface ShipInteriorResilienceReport {
+  audit: ShipInteriorAuditReport;
+  hasInterior: boolean;
+  maxHopsFromAirlock: number;
+  avgHopsFromAirlock: number;
+  farthestRoomId: string;
+  chokePointRoomIds: string[];
+  deadEndRoomIds: string[];
+  storeRoomIssueCount: number;
+  bayConfigIssueCount: number;
+  gaugeIssueCount: number;
+  aliasCollisionCount: number;
+  payloadOverCeiling: boolean;
+  resilienceScore: number;
+  resilienceGrade: ShipInteriorResilienceGrade;
+  needsHealing: boolean;
+}
+
+export interface ShipInteriorFullHealResult {
+  doc: JsonValue;
+  healed: boolean;
+  baseFixes: number;
+  payloadCeilingRaised: boolean;
+  storeRoomFixed: number;
+  aliasesFixed: number;
+  baysFixed: number;
+  totalFixes: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+function cmpOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+function gradeForResilience(score: number): ShipInteriorResilienceGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+export function analyzeShipInteriorResilience(
+  doc: JsonValue,
+): ShipInteriorResilienceReport {
+  const audit = analyzeShipInterior(doc);
+  const payloadOverCeiling = audit.payloadCeilingKg > 0 && audit.payloadMarginKg < 0;
+
+  let storeRoomIssueCount = 0;
+  let bayConfigIssueCount = 0;
+  let gaugeIssueCount = 0;
+  let aliasCollisionCount = 0;
+  for (const f of audit.findings) {
+    if (f.code === "MISSING_STORE_ROOM" || f.code === "INVALID_STORE_ROOM") {
+      storeRoomIssueCount++;
+    } else if (f.code === "BAY_INVALID_CONFIG") {
+      bayConfigIssueCount++;
+    } else if (f.code === "GAUGE_UNKNOWN_STOWAGE" || f.code === "GAUGE_NON_WALKABLE_ROOM") {
+      gaugeIssueCount++;
+    } else if (f.code === "DUPLICATE_EXIT_ALIAS") {
+      aliasCollisionCount++;
+    }
+  }
+
+  if (!audit.hasInterior) {
+    const score = payloadOverCeiling ? 70 : 100;
+    return {
+      audit,
+      hasInterior: false,
+      maxHopsFromAirlock: 0,
+      avgHopsFromAirlock: 0,
+      farthestRoomId: "",
+      chokePointRoomIds: [],
+      deadEndRoomIds: [],
+      storeRoomIssueCount,
+      bayConfigIssueCount,
+      gaugeIssueCount,
+      aliasCollisionCount,
+      payloadOverCeiling,
+      resilienceScore: score,
+      resilienceGrade: gradeForResilience(score),
+      needsHealing: payloadOverCeiling,
+    };
+  }
+
+  const def = locateUnitDef(doc);
+  const interior = asObject(def?.interior);
+  const walkableIds: string[] = [];
+  const walkableSet = new Set<string>();
+  for (const rawRoom of asArray(interior?.rooms)) {
+    const r = asObject(rawRoom);
+    if (!r) continue;
+    const id = asString(r.id);
+    if (id && asString(r.kind, "walkable") === "walkable") {
+      if (!walkableSet.has(id)) {
+        walkableSet.add(id);
+        walkableIds.push(id);
+      }
+    }
+  }
+
+  const startId =
+    audit.airlockRoomId && walkableSet.has(audit.airlockRoomId)
+      ? audit.airlockRoomId
+      : (walkableIds[0] ?? "");
+
+  const directedAdj = new Map<string, Set<string>>();
+  const undirectedAdj = new Map<string, Set<string>>();
+  const addDir = (u: string, v: string) => {
+    const s = directedAdj.get(u) ?? new Set<string>();
+    s.add(v);
+    directedAdj.set(u, s);
+  };
+  const addUndir = (u: string, v: string) => {
+    const a = undirectedAdj.get(u) ?? new Set<string>();
+    a.add(v);
+    undirectedAdj.set(u, a);
+    const b = undirectedAdj.get(v) ?? new Set<string>();
+    b.add(u);
+    undirectedAdj.set(v, b);
+  };
+
+  for (const rawEx of asArray(interior?.exits)) {
+    const ex = asObject(rawEx);
+    if (!ex) continue;
+    const from = asString(ex.from);
+    const to = asString(ex.to);
+    if (!from || !to || from === to || !walkableSet.has(from) || !walkableSet.has(to)) {
+      continue;
+    }
+    const names = asArray(ex.names).filter((n): n is string => typeof n === "string");
+    const fwdDisplay = exitDisplayName(names[0]);
+    const revDisplay = exitDisplayName(names[1]);
+    const hasTwoValidNames =
+      names.length === 2 && fwdDisplay.length > 0 && revDisplay.length > 0;
+    addDir(from, to);
+    if (hasTwoValidNames) addDir(to, from);
+    addUndir(from, to);
+  }
+
+  // BFS hop distances from boarding airlock.
+  const dist = new Map<string, number>();
+  if (startId) {
+    dist.set(startId, 0);
+    const q: string[] = [startId];
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      const curD = dist.get(cur)!;
+      const nexts = Array.from(directedAdj.get(cur) ?? []).sort(cmpOrdinal);
+      for (const nxt of nexts) {
+        if (!dist.has(nxt)) {
+          dist.set(nxt, curD + 1);
+          q.push(nxt);
+        }
+      }
+    }
+  }
+
+  let maxHopsFromAirlock = 0;
+  let farthestRoomId = "";
+  let sumHops = 0;
+  let nonStartCount = 0;
+  const reachableSorted = Array.from(dist.keys()).sort(cmpOrdinal);
+  for (const rid of reachableSorted) {
+    const d = dist.get(rid)!;
+    if (rid !== startId) {
+      sumHops += d;
+      nonStartCount++;
+    }
+    if (d > maxHopsFromAirlock) {
+      maxHopsFromAirlock = d;
+      farthestRoomId = rid;
+    }
+  }
+  const avgHopsFromAirlock = nonStartCount > 0 ? round1(sumHops / nonStartCount) : 0;
+
+  // Articulation points (bulkhead choke points) and dead-ends over reachable walkable subgraph.
+  const reachableSet = new Set(reachableSorted);
+  const deadEndRoomIds: string[] = [];
+  const chokePointRoomIds: string[] = [];
+
+  if (reachableSorted.length >= 2) {
+    for (const rid of reachableSorted) {
+      let deg = 0;
+      for (const nb of undirectedAdj.get(rid) ?? []) {
+        if (reachableSet.has(nb)) deg++;
+      }
+      if (deg <= 1) deadEndRoomIds.push(rid);
+    }
+  }
+
+  if (reachableSorted.length >= 3) {
+    for (const removed of reachableSorted) {
+      const seed = reachableSorted[0] === removed ? reachableSorted[1]! : reachableSorted[0]!;
+      const seen = new Set<string>([seed]);
+      const q: string[] = [seed];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const nb of undirectedAdj.get(cur) ?? []) {
+          if (nb !== removed && reachableSet.has(nb) && !seen.has(nb)) {
+            seen.add(nb);
+            q.push(nb);
+          }
+        }
+      }
+      if (seen.size < reachableSorted.length - 1) {
+        chokePointRoomIds.push(removed);
+      }
+    }
+  }
+
+  const penalty =
+    Math.min(72, audit.errorCount * 16) + Math.min(28, audit.warningCount * 7);
+  const resilienceScore = Math.max(0, Math.min(100, 100 - penalty));
+  const resilienceGrade = gradeForResilience(resilienceScore);
+  const needsHealing = audit.errorCount > 0 || audit.warningCount > 0;
+
+  return {
+    audit,
+    hasInterior: true,
+    maxHopsFromAirlock,
+    avgHopsFromAirlock,
+    farthestRoomId,
+    chokePointRoomIds,
+    deadEndRoomIds,
+    storeRoomIssueCount,
+    bayConfigIssueCount,
+    gaugeIssueCount,
+    aliasCollisionCount,
+    payloadOverCeiling,
+    resilienceScore,
+    resilienceGrade,
+    needsHealing,
+  };
+}
+
+export function healShipInteriorFull(doc: JsonValue): ShipInteriorFullHealResult {
+  const before = analyzeShipInteriorResilience(doc);
+  const noop = (summary: string): ShipInteriorFullHealResult => ({
+    doc,
+    healed: false,
+    baseFixes: 0,
+    payloadCeilingRaised: false,
+    storeRoomFixed: 0,
+    aliasesFixed: 0,
+    baysFixed: 0,
+    totalFixes: 0,
+    scoreBefore: before.resilienceScore,
+    scoreAfter: before.resilienceScore,
+    summary,
+  });
+
+  if (!before.needsHealing) {
+    return noop("Ship interior topology, bays, gauges, and payload ceiling are already optimal.");
+  }
+
+  // Stage 1: run canonical base interior healer (berths_slot, airlock, exits, islands, gauges).
+  const baseRes = healShipInterior(doc);
+  const baseFixes = baseRes.fixedCount;
+  const next = baseFixes > 0 ? cloneJson(baseRes.doc) : cloneJson(doc);
+  const def = locateUnitDef(next);
+  if (!def) return noop("No unit definition found.");
+
+  let payloadCeilingRaised = false;
+  let storeRoomFixed = 0;
+  let aliasesFixed = 0;
+  let baysFixed = 0;
+
+  // Stage 2: raise payload_ceiling_kg when allocated stowage + crew exceeds ceiling.
+  const logistics = asObject(def.logistics);
+  if (logistics) {
+    const postBaseAudit = analyzeShipInterior(next);
+    if (
+      postBaseAudit.payloadCeilingKg > 0 &&
+      postBaseAudit.totalAllocatedPayloadKg > postBaseAudit.payloadCeilingKg
+    ) {
+      logistics.payload_ceiling_kg = postBaseAudit.totalAllocatedPayloadKg;
+      payloadCeilingRaised = true;
+    }
+  }
+
+  const interior = asObject(def.interior);
+  if (interior) {
+    const rooms = asArray(interior.rooms);
+    const roomKindById = new Map<string, string>();
+    const bayRoomIds: string[] = [];
+    let firstStoreRoomId = "";
+    for (const rawRoom of rooms) {
+      const r = asObject(rawRoom);
+      if (!r) continue;
+      const id = asString(r.id);
+      if (!id) continue;
+      const kind = asString(r.kind, "walkable");
+      roomKindById.set(id, kind);
+      if (kind === "store" && !firstStoreRoomId) firstStoreRoomId = id;
+      if (kind === "bay") bayRoomIds.push(id);
+    }
+
+    // Stage 3: repair MISSING_STORE_ROOM / INVALID_STORE_ROOM.
+    const storeId = asString(interior.store);
+    if (storeId) {
+      const existingKind = roomKindById.get(storeId);
+      if (!existingKind) {
+        if (firstStoreRoomId) {
+          interior.store = firstStoreRoomId;
+        } else {
+          rooms.push({ id: storeId, name: "Cargo Hold", kind: "store" });
+          roomKindById.set(storeId, "store");
+          firstStoreRoomId = storeId;
+          interior.rooms = rooms;
+        }
+        storeRoomFixed++;
+      } else if (existingKind !== "store") {
+        if (firstStoreRoomId) {
+          interior.store = firstStoreRoomId;
+        } else {
+          let newStoreId = "stowage";
+          let suffix = 2;
+          while (roomKindById.has(newStoreId)) {
+            newStoreId = `cargo_hold_${suffix++}`;
+          }
+          rooms.push({ id: newStoreId, name: "Cargo Hold", kind: "store" });
+          roomKindById.set(newStoreId, "store");
+          firstStoreRoomId = newStoreId;
+          interior.rooms = rooms;
+          interior.store = newStoreId;
+        }
+        storeRoomFixed++;
+      }
+    }
+
+    // Stage 4: deduplicate colliding exit aliases leaving the same room.
+    const exits = asArray(interior.exits);
+    const leavingAliases = new Map<string, Set<string>>();
+    for (const rawEx of exits) {
+      const ex = asObject(rawEx);
+      if (!ex) continue;
+      const from = asString(ex.from);
+      const to = asString(ex.to);
+      const names = asArray(ex.names);
+      const sides: Array<[string, number]> = [
+        [from, 0],
+        [to, 1],
+      ];
+      for (const [srcRoom, sideIdx] of sides) {
+        if (!srcRoom || sideIdx >= names.length || typeof names[sideIdx] !== "string") continue;
+        const rawName = names[sideIdx] as string;
+        const parts = rawName.split(";");
+        if (parts.length <= 1) continue;
+        const display = parts[0]!;
+        const seen = leavingAliases.get(srcRoom) ?? new Set<string>();
+        leavingAliases.set(srcRoom, seen);
+        const keptAliases: string[] = [];
+        let sideChanged = false;
+        for (let p = 1; p < parts.length; p++) {
+          const trimmed = parts[p]!.trim();
+          const norm = trimmed.toLowerCase();
+          if (!norm) {
+            sideChanged = true;
+            continue;
+          }
+          if (seen.has(norm)) {
+            sideChanged = true;
+            aliasesFixed++;
+            continue;
+          }
+          seen.add(norm);
+          keptAliases.push(trimmed);
+        }
+        if (sideChanged) {
+          names[sideIdx] =
+            keptAliases.length > 0 ? `${display};${keptAliases.join(";")}` : display;
+        }
+      }
+    }
+
+    // Stage 5: repair BAY_INVALID_CONFIG (max 2 bays, valid bay rooms, unique slots 1..4, bounded egress).
+    const berthsSlot = asObject(interior.berths_slot);
+    const berthsSlotId = asString(berthsSlot?.id, "berths");
+    const rawBays = asArray(interior.bays);
+    const nextBays: JsonValue[] = [];
+    const usedBayRooms = new Set<string>();
+    const usedSlotIds = new Set<string>([berthsSlotId]);
+
+    const allocSlotId = (bayRoomId: string): string => {
+      const candidate = `${bayRoomId}_slot`;
+      if (!usedSlotIds.has(candidate)) {
+        usedSlotIds.add(candidate);
+        return candidate;
+      }
+      let idx = 1;
+      while (usedSlotIds.has(`bay_slot_${idx}`)) idx++;
+      const fallback = `bay_slot_${idx}`;
+      usedSlotIds.add(fallback);
+      return fallback;
+    };
+
+    for (const rawBay of rawBays) {
+      const bay = asObject(rawBay);
+      if (!bay || nextBays.length >= 2) {
+        baysFixed++;
+        continue;
+      }
+      const bayRoomId = asString(bay.room);
+      if (!bayRoomId || roomKindById.get(bayRoomId) !== "bay" || usedBayRooms.has(bayRoomId)) {
+        baysFixed++;
+        continue;
+      }
+      usedBayRooms.add(bayRoomId);
+
+      const slot = asObject(bay.slot);
+      if (!slot) {
+        bay.slot = { id: allocSlotId(bayRoomId), maximum_items: 1 };
+        baysFixed++;
+      } else {
+        const curMax = Math.round(asNumber(slot.maximum_items, 0));
+        if (curMax < 1 || curMax > 4) {
+          slot.maximum_items = Math.max(1, Math.min(4, curMax < 1 ? 1 : 4));
+          baysFixed++;
+        }
+        const curId = asString(slot.id).trim();
+        if (!curId || usedSlotIds.has(curId)) {
+          slot.id = allocSlotId(bayRoomId);
+          baysFixed++;
+        } else {
+          usedSlotIds.add(curId);
+        }
+      }
+
+      const egress = asObject(bay.egress);
+      if (!egress) {
+        bay.egress = { x_cm: 0, y_cm: 0, heading_mdeg: 0 };
+        baysFixed++;
+      } else {
+        const xCm = Math.round(asNumber(egress.x_cm, 0));
+        if (xCm < -10_000 || xCm > 10_000) {
+          egress.x_cm = Math.max(-10_000, Math.min(10_000, xCm));
+          baysFixed++;
+        }
+        const yCm = Math.round(asNumber(egress.y_cm, 0));
+        if (yCm < -10_000 || yCm > 10_000) {
+          egress.y_cm = Math.max(-10_000, Math.min(10_000, yCm));
+          baysFixed++;
+        }
+        const hMdeg = Math.round(asNumber(egress.heading_mdeg, 0));
+        if (hMdeg < 0 || hMdeg >= 360_000) {
+          egress.heading_mdeg = ((hMdeg % 360_000) + 360_000) % 360_000;
+          baysFixed++;
+        }
+      }
+      nextBays.push(bay);
+    }
+
+    for (const bayRoomId of bayRoomIds) {
+      if (usedBayRooms.has(bayRoomId)) continue;
+      if (nextBays.length < 2) {
+        nextBays.push({
+          room: bayRoomId,
+          slot: { id: allocSlotId(bayRoomId), maximum_items: 1 },
+          egress: { x_cm: 0, y_cm: 0, heading_mdeg: 0 },
+        });
+        usedBayRooms.add(bayRoomId);
+        baysFixed++;
+      }
+    }
+
+    if (baysFixed > 0) {
+      interior.bays = nextBays;
+    }
+  }
+
+  const totalFixes =
+    baseFixes + (payloadCeilingRaised ? 1 : 0) + storeRoomFixed + aliasesFixed + baysFixed;
+  if (totalFixes === 0) {
+    return noop("No automated ship interior repairs were applicable.");
+  }
+
+  const after = analyzeShipInteriorResilience(next);
+  const parts: string[] = [];
+  if (baseFixes > 0) parts.push(`${baseFixes} hatch/gauge/berth fix(es)`);
+  if (payloadCeilingRaised) parts.push("payload ceiling raised");
+  if (storeRoomFixed > 0) parts.push(`${storeRoomFixed} store room(s) fixed`);
+  if (aliasesFixed > 0) parts.push(`${aliasesFixed} duplicate alias(es) removed`);
+  if (baysFixed > 0) parts.push(`${baysFixed} vehicle bay config(s) repaired`);
+
+  return {
+    doc: next,
+    healed: true,
+    baseFixes,
+    payloadCeilingRaised,
+    storeRoomFixed,
+    aliasesFixed,
+    baysFixed,
+    totalFixes,
+    scoreBefore: before.resilienceScore,
+    scoreAfter: after.resilienceScore,
+    summary: `Healed ship interior (${totalFixes} fix(es): ${parts.join(", ")}) — resilience ${before.resilienceScore}% -> ${after.resilienceScore}%.`,
+  };
+}

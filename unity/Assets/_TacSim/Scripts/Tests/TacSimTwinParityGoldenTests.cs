@@ -4623,6 +4623,120 @@ namespace TacSim.Tests
                 TacSimStationDetailAuditModel.HealDetails(sdHealedDoc, sdBpAfter, out var sdHeal2);
                 Assert.AreEqual(sdExpA.Bool("secondRunHealed", true), sdHeal2.Healed);
             }
+
+            // Ship Interior Resilience Profiler & 1-Click Full Interior/Bay/Store/Payload Healer (engine #76)
+            {
+                var siSec = fx["shipInteriorResilienceAndFullHealer"];
+                var dirtyFreighterDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.golden_freighter"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.golden_freighter"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Golden Freighter"",
+                                ""class"": ""hauler"",
+                                ""sections"": [{ ""id"": ""hull"", ""internals"": 400, ""facets"": [] }],
+                                ""components"": [],
+                                ""logistics"": {
+                                    ""dry_mass_t"": 240,
+                                    ""berths"": 4,
+                                    ""occupant_allowance_kg"": 100,
+                                    ""payload_ceiling_kg"": 80000,
+                                    ""stowage"": {
+                                        ""cargo"": { ""limits"": { ""si.mass_kg"": 85000 } },
+                                        ""provisions"": { ""limits"": { ""si.mass_kg"": 480 } }
+                                    }
+                                },
+                                ""interior"": {
+                                    ""space"": ""airlock"",
+                                    ""store"": ""bridge"",
+                                    ""berths_slot"": { ""id"": ""berths"", ""maximum_items"": 2 },
+                                    ""rooms"": [
+                                        { ""id"": ""airlock"", ""name"": ""Airlock"", ""kind"": ""walkable"" },
+                                        { ""id"": ""corridor"", ""name"": ""Corridor"", ""kind"": ""walkable"" },
+                                        { ""id"": ""bridge"", ""name"": ""Bridge"", ""kind"": ""walkable"" },
+                                        { ""id"": ""engine"", ""name"": ""Engineering"", ""kind"": ""walkable"" },
+                                        { ""id"": ""bay_aft"", ""name"": ""Aft Bay"", ""kind"": ""bay"" },
+                                        { ""id"": ""bay_side"", ""name"": ""Side Bay"", ""kind"": ""bay"" }
+                                    ],
+                                    ""exits"": [
+                                        { ""from"": ""airlock"", ""to"": ""corridor"", ""names"": [""Corridor;c"", ""Airlock;a""] },
+                                        { ""from"": ""corridor"", ""to"": ""bridge"", ""names"": [""Bridge;a"", ""Corridor;c""] }
+                                    ],
+                                    ""gauges"": {
+                                        ""cargo"": [""corridor"", ""bay_aft""],
+                                        ""ghost_fuel"": [""bridge""]
+                                    },
+                                    ""bays"": [
+                                        {
+                                            ""room"": ""bay_aft"",
+                                            ""slot"": { ""id"": ""berths"", ""maximum_items"": 6 },
+                                            ""egress"": { ""x_cm"": 12000, ""y_cm"": -15000, ""heading_mdeg"": -90000 }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                void AssertSiList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var siBefore = TacSimShipInteriorAuditModel.AnalyzeResilience(dirtyFreighterDoc);
+                var siExpB = siSec["beforeHeal"];
+                Assert.AreEqual(siExpB.Int("walkableRoomCount", -1), siBefore.Audit.WalkableRoomCount);
+                Assert.AreEqual(siExpB.Int("reachableWalkableCount", -1), siBefore.Audit.ReachableWalkableCount);
+                Assert.AreEqual(siExpB.Int("maxHopsFromAirlock", -1), siBefore.MaxHopsFromAirlock);
+                Assert.AreEqual(siExpB.Double("avgHopsFromAirlock", -1), siBefore.AvgHopsFromAirlock, 0.01);
+                Assert.AreEqual(siExpB.Str("farthestRoomId", ""), siBefore.FarthestRoomId);
+                AssertSiList(siExpB["chokePointRoomIds"], siBefore.ChokePointRoomIds);
+                AssertSiList(siExpB["deadEndRoomIds"], siBefore.DeadEndRoomIds);
+                Assert.AreEqual(siExpB.Int("storeRoomIssueCount", -1), siBefore.StoreRoomIssueCount);
+                Assert.AreEqual(siExpB.Int("bayConfigIssueCount", -1), siBefore.BayConfigIssueCount);
+                Assert.AreEqual(siExpB.Int("gaugeIssueCount", -1), siBefore.GaugeIssueCount);
+                Assert.AreEqual(siExpB.Int("aliasCollisionCount", -1), siBefore.AliasCollisionCount);
+                Assert.AreEqual(siExpB.Bool("payloadOverCeiling", false), siBefore.PayloadOverCeiling);
+                Assert.AreEqual(siExpB.Int("errorCount", -1), siBefore.Audit.ErrorCount);
+                Assert.AreEqual(siExpB.Int("warningCount", -1), siBefore.Audit.WarningCount);
+                Assert.AreEqual(siExpB.Int("resilienceScore", -1), siBefore.ResilienceScore);
+                Assert.AreEqual(siExpB.Str("resilienceGrade", ""), siBefore.ResilienceGrade);
+
+                var siHealedDoc = TacSimShipInteriorAuditModel.HealInteriorFull(dirtyFreighterDoc, out var siHeal);
+                var siExpA = siSec["afterHeal"];
+                Assert.IsTrue(siHeal.Healed);
+                Assert.AreEqual(siExpA.Int("baseFixes", -1), siHeal.BaseFixes);
+                Assert.AreEqual(siExpA.Bool("payloadCeilingRaised", false), siHeal.PayloadCeilingRaised);
+                Assert.AreEqual(siExpA.Int("storeRoomFixed", -1), siHeal.StoreRoomFixed);
+                Assert.AreEqual(siExpA.Int("aliasesFixed", -1), siHeal.AliasesFixed);
+                Assert.AreEqual(siExpA.Int("baysFixed", -1), siHeal.BaysFixed);
+                Assert.AreEqual(siExpA.Int("totalFixes", -1), siHeal.TotalFixes);
+
+                var siAfter = TacSimShipInteriorAuditModel.AnalyzeResilience(siHealedDoc);
+                Assert.AreEqual(siExpA.Int("reachableWalkableCountAfter", -1), siAfter.Audit.ReachableWalkableCount);
+                Assert.AreEqual(siExpA.Int("maxHopsFromAirlockAfter", -1), siAfter.MaxHopsFromAirlock);
+                Assert.AreEqual(siExpA.Double("avgHopsFromAirlockAfter", -1), siAfter.AvgHopsFromAirlock, 0.01);
+                Assert.AreEqual(siExpA.Str("farthestRoomIdAfter", ""), siAfter.FarthestRoomId);
+                AssertSiList(siExpA["chokePointRoomIdsAfter"], siAfter.ChokePointRoomIds);
+                AssertSiList(siExpA["deadEndRoomIdsAfter"], siAfter.DeadEndRoomIds);
+                Assert.AreEqual(siExpA.Str("storeRoomIdAfter", ""), siAfter.Audit.StoreRoomId);
+                Assert.AreEqual(siExpA.Double("payloadCeilingKgAfter", -1), siAfter.Audit.PayloadCeilingKg, 0.01);
+                var healedBays = siHealedDoc["entries"]["tacsim.unit.golden_freighter"]["def"]["interior"]["bays"].AsArray();
+                Assert.AreEqual(siExpA.Int("bayCountAfter", -1), healedBays.Count);
+                Assert.AreEqual(siExpA.Int("bayAftHeadingAfter", -1), healedBays[0]["egress"].Int("heading_mdeg", -1));
+                Assert.AreEqual(siExpA.Int("errorCountAfter", -1), siAfter.Audit.ErrorCount);
+                Assert.AreEqual(siExpA.Int("warningCountAfter", -1), siAfter.Audit.WarningCount);
+                Assert.AreEqual(siExpA.Int("resilienceScoreAfter", -1), siAfter.ResilienceScore);
+                Assert.AreEqual(siExpA.Str("resilienceGradeAfter", ""), siAfter.ResilienceGrade);
+
+                TacSimShipInteriorAuditModel.HealInteriorFull(siHealedDoc, out var siHeal2);
+                Assert.AreEqual(siExpA.Bool("secondRunHealed", true), siHeal2.Healed);
+            }
         }
     }
 }
