@@ -357,6 +357,8 @@ import {
   buildIsidisConcessionFrontsRulesAdvisor,
   buildHouseMindAttestationRulesAdvisor,
   buildIcCorridorReturnRulesAdvisor,
+  buildCrewDischargeSettlementRulesAdvisor,
+  buildPortMedicalFacilityRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9413,5 +9415,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ret.checkChartCommand).toBe("+chart");
     expect(ret.checkShipCommand).toBe("+ship");
     expect(ret.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave UG: computes crew discharge settlement rules and port medical room facility rules", () => {
+    // 1. Hired Crew Discharge, Final-Day Wage Settlement & Debt Fallback
+    const dsc = buildCrewDischargeSettlementRulesAdvisor({});
+    expect(dsc.status).toBe("crew_discharge_settlement_rules_ready");
+    expect(dsc.employerOnlyAtPortStation).toBe(true);
+    expect(dsc.neverRefusedForWantOfMoneyDebtFallback).toBe(true);
+    expect(dsc.wholeCurrentIcDayPlusArrearsSettled).toBe(true);
+    expect(dsc.refusesCaptiveOpenFieldOrActiveSortie).toBe(true);
+    expect(dsc.vacatesSeatsAndReturnsToHirePoolRoom).toBe(true);
+    expect(dsc.rules).toHaveLength(3);
+    expect(dsc.checkCrewCommand).toBe("+sortie/crew");
+    expect(dsc.checkPlansCommand).toBe("+sortie/plans");
+    expect(dsc.checkShipCommand).toBe("+ship");
+
+    // 2. Port Medical Room Facility & Bed Capacity Rules
+    const med = buildPortMedicalFacilityRulesAdvisor({});
+    expect(med.status).toBe("port_medical_facility_rules_ready");
+    expect(med.capabilityWord).toBe("medical");
+    expect(med.bedsStoredAsFacilityMaximumSlots).toBe(true);
+    expect(med.cannotShareWorkshopRoom).toBe(true);
+    expect(med.zeroBedsReturnedWhenPortHasNone).toBe(true);
+    expect(med.preflightRefusesMismatchedExistingFacility).toBe(true);
+    expect(med.rules).toHaveLength(3);
+    expect(med.checkCrewCommand).toBe("+sortie/crew");
+    expect(med.checkShipCommand).toBe("+ship");
+    expect(med.checkChartCommand).toBe("+chart");
   });
 });

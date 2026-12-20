@@ -29383,6 +29383,50 @@ namespace TacSim.UI
             plan.Rules.Add(new IcCorridorReturnRuleRow { Id = "ooc_refused_in_pods_running_fields_ships_and_custody", Label = "+ooc & +ic Round-Trip Exact Room — Refused in Pods, Fields, Ships & Custody", ValueText = "+ooc -> Limbo (saves room), +ic -> exact saved room · refused in pod, field, ship under way, or custody", Detail = "Using +ooc from a station room steps out to Limbo and returns via +ic to that exact saved room, but +ooc refuses whenever inside a simulator pod, a running field, aboard a hull or carrier under way, in transit, or held in custody." });
             return plan;
         }
+
+        public static CrewDischargeSettlementRulesPlan BuildCrewDischargeSettlementRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CrewDischargeSettlementRulesPlan
+            {
+                EmployerOnlyAtPortStation = true,
+                NeverRefusedForWantOfMoneyDebtFallback = true,
+                WholeCurrentIcDayPlusArrearsSettled = true,
+                RefusesCaptiveOpenFieldOrActiveSortie = true,
+                VacatesSeatsAndReturnsToHirePoolRoom = true,
+                Status = "crew_discharge_settlement_rules_ready",
+                StatusLabel = "Employer at Port · Whole IC Day + Arrears · Debt Fallback · Pool Return · Safe Refusals",
+                AdvisoryNote = "Hired crew discharge (+sortie/discharge #<npc>) runs from any port station by the employer alone, settling the current IC day plus arrears (with unpaid balance carried as debt rather than refusing), vacating rig seats, returning the NPC to their hire hall pool, and blocking discharge while captive, in a field, or on sortie.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new CrewDischargeSettlementRuleRow { Id = "employer_port_station_discharge_and_debt_fallback", Label = "Employer-Only Port Discharge Settling Whole Current IC Day + Arrears", ValueText = "+sortie/discharge #<npc> at any port station · never refused for low funds (unpaid wage stands as debt)", Detail = "Only the hire's employer may run +sortie/discharge #<npc>, and only from a port station; final wage settlement charges the IC day in progress whole alongside arrears, halting future accrual while converting any uncovered balance into collectible employer debt." });
+            plan.Rules.Add(new CrewDischargeSettlementRuleRow { Id = "vacates_rig_seats_returns_pool_and_submits_roster_exit", Label = "Vacates Rig Seats, Returns NPC to Hire Pool Room & Closes Roster Atomically", ValueText = "vacate_all + pool room return + tacsim_crew_captured (retried by tow tick until landed)", Detail = "Discharging immediately vacates any station seat held aboard a docked rig, moves the NPC back to their hire port's hiring hall pool room back on offer, and submits tacsim_crew_captured (retried by the tow tick) to release the contract and roster seat together." });
+            plan.Rules.Add(new CrewDischargeSettlementRuleRow { Id = "refuses_captive_open_field_or_active_sortie", Label = "Refused While Captive, in an Open Field, or Out on an Active Sortie", ValueText = "Blocked for captive crew, hulls/units in open fields, non-bay units, or units with open flights", Detail = "Discharge (and delinquent contract termination) refuses whenever the hired crew member is held in custody, inside an open field, or aboard a rig outside a carrier's bay or on an open sortie flight, leaving nothing changed on refusal." });
+            return plan;
+        }
+
+        public static PortMedicalFacilityRulesPlan BuildPortMedicalFacilityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortMedicalFacilityRulesPlan
+            {
+                CapabilityWord = "medical",
+                BedsStoredAsFacilityMaximumSlots = true,
+                CannotShareWorkshopRoom = true,
+                ZeroBedsReturnedWhenPortHasNone = true,
+                PreflightRefusesMismatchedExistingFacility = true,
+                Status = "port_medical_facility_rules_ready",
+                StatusLabel = "Capability medical · Beds = Facility Slots · Distinct From Workshop · 0 When Absent · Safe Preflight",
+                AdvisoryNote = "Port medical rooms run as operator-owned IndustryStore facilities carrying the medical capability (separate from the workshop) whose maximum_slots equal authored beds, speeding crew treatment when present, returning 0 beds when absent, and refusing mismatched pre-existing facilities at preflight.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PortMedicalFacilityRuleRow { Id = "operator_org_medical_facility_with_authored_bed_slots", Label = "Port Medical Room Installed as Operator Facility Holding medical Capability", ValueText = "Capability: medical · authored bed count stored as facility maximum_slots · distinct from workshop room", Detail = "Authored port medical rooms install via PortApplier part k as an IndustryStore facility owned by the port's operator organization holding the medical capability with authored bed count as maximum_slots, strictly separate from the port workshop room." });
+            plan.Rules.Add(new PortMedicalFacilityRuleRow { Id = "crew_treatment_reads_live_facility_presence_and_summed_beds", Label = "Crew Treatment Reads Live Port Medical Presence & Summed Bed Capacity", ValueText = "has_medical_room + saturating_add medical_beds across port facilities · 0 beds when absent", Detail = "Injured crew treatment reads has_medical_room and summed medical_beds directly off IndustryStore for rooms within the port's area—treating faster at equipped ports while returning 0 beds at ports lacking a medical facility." });
+            plan.Rules.Add(new PortMedicalFacilityRuleRow { Id = "preflight_area_and_mismatch_protection", Label = "Preflight Verifies Port Area & Refuses Overwriting Mismatched Facilities", ValueText = "Room must resolve inside port area · owner, capability, or bed mismatch demands manual repair", Detail = "Before installing any medical room, preflight checks that the room resolves within the port's area and halts if an existing facility on that room differs in owner, capabilities, or bed slots rather than overwriting it." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38852,5 +38896,53 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckShipCommand = "+ship";
         public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class CrewDischargeSettlementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CrewDischargeSettlementRulesPlan
+    {
+        public bool EmployerOnlyAtPortStation = true;
+        public bool NeverRefusedForWantOfMoneyDebtFallback = true;
+        public bool WholeCurrentIcDayPlusArrearsSettled = true;
+        public bool RefusesCaptiveOpenFieldOrActiveSortie = true;
+        public bool VacatesSeatsAndReturnsToHirePoolRoom = true;
+        public List<CrewDischargeSettlementRuleRow> Rules { get; } = new List<CrewDischargeSettlementRuleRow>();
+        public string Status = "crew_discharge_settlement_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PortMedicalFacilityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortMedicalFacilityRulesPlan
+    {
+        public string CapabilityWord = "medical";
+        public bool BedsStoredAsFacilityMaximumSlots = true;
+        public bool CannotShareWorkshopRoom = true;
+        public bool ZeroBedsReturnedWhenPortHasNone = true;
+        public bool PreflightRefusesMismatchedExistingFacility = true;
+        public List<PortMedicalFacilityRuleRow> Rules { get; } = new List<PortMedicalFacilityRuleRow>();
+        public string Status = "port_medical_facility_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }
