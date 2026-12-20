@@ -349,6 +349,10 @@ import {
   rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
 import {
+  planLiveWorldDriftSync,
+  reconcileStagedDriftVersions,
+} from "./integrity-audit";
+import {
   classifyWorkspaceBreakingChanges,
   formatWorkspaceMigrationMarkdown,
 } from "./semantic-diff";
@@ -10388,6 +10392,34 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const sbcRep = classifyWorkspaceBreakingChanges(sbcSec.stagedFiles);
       expect(sbcRep).toEqual(sbcSec.expectedReport);
       expect(formatWorkspaceMigrationMarkdown(sbcRep)).toBe(sbcSec.expectedMarkdown);
+    }
+
+    // Live-World Drift Reconciliation Planner & 1-Click Staged Reconciler (engine #118)
+    {
+      const ldrSec = FIXTURE.liveWorldDriftReconciliationPlanner;
+      const ldrBefore = planLiveWorldDriftSync(ldrSec.auditReport, ldrSec.stagedFiles);
+      expect(ldrBefore).toEqual(ldrSec.expectedBeforePlan);
+
+      const ldrRec1 = reconcileStagedDriftVersions(ldrSec.auditReport, ldrSec.stagedFiles);
+      expect(ldrRec1.reconciledCount).toBe(ldrSec.expectedReconcile1.reconciledCount);
+      expect(ldrRec1.skippedRetiredIds).toEqual(ldrSec.expectedReconcile1.skippedRetiredIds);
+      expect(
+        ldrRec1.updates.map((u) => ({
+          id: u.id,
+          nextVersion: u.nextVersion,
+          preserveHistorical: u.preserveHistorical,
+        })),
+      ).toEqual(ldrSec.expectedReconcile1.bumpedVersions);
+      expect(ldrRec1.afterPlan).toEqual(ldrSec.expectedReconcile1.afterPlan);
+
+      const ldrNextStaged = ldrSec.stagedFiles.map(
+        (f: { id: string; repoPath: string; currentDoc: JsonValue; preserveHistorical: boolean }) => {
+          const u = ldrRec1.updates.find((x) => x.id === f.id);
+          return u ? { ...f, currentDoc: u.nextDoc, preserveHistorical: u.preserveHistorical } : f;
+        },
+      );
+      const ldrRec2 = reconcileStagedDriftVersions(ldrSec.auditReport, ldrNextStaged);
+      expect(ldrRec2.reconciledCount).toBe(ldrSec.expectedReconcile2Count);
     }
   });
 });

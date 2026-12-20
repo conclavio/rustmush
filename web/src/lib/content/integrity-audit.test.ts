@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { evaluateProjectAudit } from "./integrity-audit";
+import {
+  evaluateProjectAudit,
+  planLiveWorldDriftSync,
+  reconcileStagedDriftVersions,
+} from "./integrity-audit";
 import { emptyCatalog } from "./store";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 
@@ -130,5 +134,80 @@ describe("integrity-audit", () => {
     expect(nullReport.catalogLoaded).toBe(false);
     expect(nullReport.readinessScore).toBe(0);
     expect(nullReport.releaseReady).toBe(false);
+  });
+
+  it("plans live-world drift sync and reconciles staged version collisions idempotently while skipping retired packs", () => {
+    const catalog = emptyCatalog();
+    catalog.packs = [
+      {
+        id: "tacsim.pack.line_tank",
+        repo_path: "units/line_tank.json",
+        family: "units",
+        kind: "rules_definition",
+        version: 2,
+        entry_count: 1,
+        latched_version: 4,
+        retired: false,
+      },
+      {
+        id: "tacsim.pack.retired_proto",
+        repo_path: "units/retired_proto.json",
+        family: "units",
+        kind: "rules_definition",
+        version: 1,
+        entry_count: 1,
+        latched_version: 1,
+        retired: true,
+      },
+    ];
+
+    const staged = [
+      {
+        id: "tacsim.pack.line_tank",
+        repoPath: "units/line_tank.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "tacsim.pack.line_tank", version: 3 }, entries: {} },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: 4,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.pack.retired_proto",
+        repoPath: "units/retired_proto.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "tacsim.pack.retired_proto", version: 2 }, entries: {} },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const audit = evaluateProjectAudit(catalog, staged);
+    const plan = planLiveWorldDriftSync(audit, staged);
+    expect(plan.stagedCollisionCount).toBe(1);
+    expect(plan.retiredConflictCount).toBe(1);
+    expect(plan.autoFixableCount).toBe(1);
+    expect(plan.readyForPr).toBe(false);
+
+    const rec1 = reconcileStagedDriftVersions(audit, staged);
+    expect(rec1.reconciledCount).toBe(1);
+    expect(rec1.updates[0]?.nextVersion).toBe(5);
+    expect(rec1.updates[0]?.preserveHistorical).toBe(true);
+    expect(rec1.skippedRetiredIds).toEqual(["tacsim.pack.retired_proto"]);
+    expect(rec1.afterPlan.stagedCollisionCount).toBe(0);
+    expect(rec1.afterPlan.syncedStagedCount).toBe(1);
+
+    const nextStaged = staged.map((f) => {
+      const u = rec1.updates.find((x) => x.id === f.id);
+      return u ? { ...f, currentDoc: u.nextDoc, preserveHistorical: u.preserveHistorical } : f;
+    });
+    const rec2 = reconcileStagedDriftVersions(audit, nextStaged);
+    expect(rec2.reconciledCount).toBe(0);
   });
 });

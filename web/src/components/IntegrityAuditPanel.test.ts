@@ -55,4 +55,54 @@ describe("IntegrityAuditPanel.svelte", () => {
     expect(screen.getByText("Catalog Not Loaded")).toBeTruthy();
     expect(screen.queryByText(/· Ready/)).toBeNull();
   });
+
+  it("renders live drift sync planner and reconciles staged version collision in 1 click", async () => {
+    const onApplyWorkspaceFixes = vi.fn();
+    const catalog = emptyCatalog();
+    catalog.packs = [
+      {
+        id: "tacsim.pack.line_tank",
+        repo_path: "units/line_tank.json",
+        family: "units",
+        kind: "rules_definition",
+        version: 2,
+        entry_count: 1,
+        latched_version: 4,
+        retired: false,
+      },
+    ];
+    const stagedFiles = [
+      {
+        id: "tacsim.pack.line_tank",
+        repoPath: "units/line_tank.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "tacsim.pack.line_tank", version: 3 }, entries: {} },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: 4,
+        preserveHistorical: false,
+      },
+    ];
+
+    render(IntegrityAuditPanel, {
+      catalog,
+      stagedFiles,
+      onOpenPack: vi.fn(),
+      onApplyWorkspaceFixes,
+    });
+
+    const planner = screen.getByTestId("live-drift-sync-planner");
+    expect(planner.textContent).toContain("staged_version_collision");
+
+    await fireEvent.click(screen.getByTestId("reconcile-drift-btn"));
+    expect(onApplyWorkspaceFixes).toHaveBeenCalledTimes(1);
+    const updates = onApplyWorkspaceFixes.mock.calls[0]![0] as Array<{
+      id: string;
+      nextDoc: { manifest: { version: number } };
+    }>;
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.nextDoc.manifest.version).toBe(5);
+  });
 });

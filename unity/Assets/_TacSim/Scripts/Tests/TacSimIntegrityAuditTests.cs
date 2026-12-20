@@ -144,5 +144,44 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void ContentStudioModal_PlansAndReconcilesLiveWorldDriftCollisionsIdempotently()
+        {
+            var go = new GameObject("TestModalDriftSync");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                modal.Catalog.Packs.Add(new StudioPackSummary
+                {
+                    Id = "tacsim.pack.line_tank",
+                    RepoPath = "units/line_tank.json",
+                    Version = 2,
+                    LatchedVersion = 4,
+                    Retired = false,
+                });
+                var baseDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 2 }, ""entries"": {} }");
+                var editDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 3 }, ""entries"": {} }");
+                modal.Workspace.StageEdit("tacsim.pack.line_tank", "units/line_tank.json", baseDoc, editDoc, 4);
+
+                var plan = modal.RunLiveDriftSyncPlan();
+                Assert.AreEqual(1, plan.StagedCollisionCount);
+                Assert.IsFalse(plan.ReadyForPr);
+
+                var rec1 = modal.TriggerReconcileStagedDrift();
+                Assert.AreEqual(1, rec1.ReconciledCount);
+                Assert.IsTrue(rec1.AfterPlan.ReadyForPr);
+                Assert.AreEqual(5, modal.Workspace.Get("tacsim.pack.line_tank").CurrentDoc["manifest"].Int("version", 0));
+                Assert.IsTrue(modal.Workspace.Get("tacsim.pack.line_tank").PreserveHistorical);
+
+                var rec2 = modal.TriggerReconcileStagedDrift();
+                Assert.AreEqual(0, rec2.ReconciledCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
