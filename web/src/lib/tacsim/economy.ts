@@ -13360,6 +13360,7 @@ export interface TradeAnalyzerSnapshotLike {
   asks?: readonly TradeAnalyzerListingLike[];
   bids?: readonly TradeAnalyzerListingLike[];
   stowage?: {
+    vaultId?: number | null;
     cargoKg?: number;
     cargoMaxKg?: number;
     cargoL?: number;
@@ -19253,5 +19254,547 @@ export function buildCarrierJourneyAdvisor(
     refreshJourneysCommand: "@journey",
     showTopJourneyCommand,
     commitDepartCommand,
+  };
+}
+
+// ── Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer ──
+
+export type CommoditySpreadRole = "ore" | "refined" | "refit" | "supplies" | "other";
+
+export interface CommoditySpreadMatrixRow {
+  goodSlug: string;
+  role: CommoditySpreadRole;
+  roleLabel: string;
+  portCount: number;
+  cheapestAskPortId: string | null;
+  cheapestAskPortName: string | null;
+  cheapestAskMinor: number | null;
+  cheapestAskQty: number;
+  bestBidPortId: string | null;
+  bestBidPortName: string | null;
+  bestBidMinor: number | null;
+  bestBidQty: number;
+  unitSpreadMinor: number;
+  spreadPct: number;
+  maxHoldUnits: number;
+  executableUnits: number;
+  estFullHoldProfitMinor: number;
+  estExecutableProfitMinor: number;
+  plotSourceCommand: string | null;
+  plotSellCommand: string | null;
+  depthCommand: string;
+}
+
+export type CommoditySpreadMatrixStatus = "arbitrage_ready" | "sourcing_only" | "no_bulletins";
+
+export interface CommoditySpreadMatrixPlan {
+  rows: CommoditySpreadMatrixRow[];
+  totalGoodsScanned: number;
+  profitableGoodCount: number;
+  bestOpportunity: CommoditySpreadMatrixRow | null;
+  cheapestOreSummary: string | null;
+  cheapestRefitSummary: string | null;
+  status: CommoditySpreadMatrixStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshBulletinCommand: string;
+}
+
+function classifyCommoditySpreadRole(slug: string): { role: CommoditySpreadRole; label: string } {
+  const s = slug.trim().toLowerCase();
+  if (s === "metal_ore" || s === "ice_ore" || s === "carbon_ore" || s === "strategic_ore") {
+    return { role: "ore", label: "Ore" };
+  }
+  if (s === "metals" || s === "volatiles" || s === "carbon_feedstock") {
+    return { role: "refined", label: "Refined" };
+  }
+  if (s === "structural_alloys" || s === "industrial_parts" || s === "instrument_boards") {
+    return { role: "refit", label: "Refit/Parts" };
+  }
+  if (s === "propellant" || s === "provisions") {
+    return { role: "supplies", label: "Supplies" };
+  }
+  return { role: "other", label: "Cargo" };
+}
+
+function normalizeSpreadPortKey(rawPortId: string | null | undefined, rawPortName?: string | null): string {
+  const raw = (rawPortId || rawPortName || "").trim().toLowerCase();
+  if (!raw) return "";
+  if (CORRIDOR_VENUE_WORD_SET.has(raw)) return raw;
+  const firstWord = raw.split(/[\s/_-]+/)[0] || "";
+  if (CORRIDOR_VENUE_WORD_SET.has(firstWord)) return firstWord;
+  return raw;
+}
+
+export function buildCommoditySpreadMatrixAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CommoditySpreadMatrixPlan {
+  const byGood = trade?.marketBulletins?.byGood;
+  const cargoMaxKg =
+    trade?.stowage?.cargoMaxKg && trade.stowage.cargoMaxKg > 0 ? trade.stowage.cargoMaxKg : 60000;
+  const cargoMaxL =
+    trade?.stowage?.cargoMaxL && trade.stowage.cargoMaxL > 0 ? trade.stowage.cargoMaxL : 80000;
+
+  const rows: CommoditySpreadMatrixRow[] = [];
+  if (byGood) {
+    for (const [rawGood, quotes] of Object.entries(byGood)) {
+      if (!quotes || quotes.length === 0) continue;
+      const slug = rawGood.trim().toLowerCase().replace(/^tacsim:/, "");
+      if (!slug) continue;
+
+      let cheapestAskPortId: string | null = null;
+      let cheapestAskPortName: string | null = null;
+      let cheapestAskMinor: number | null = null;
+      let cheapestAskQty = 0;
+
+      for (const q of quotes) {
+        const ask = typeof q.bestAskMinor === "number" && q.bestAskMinor > 0 ? q.bestAskMinor : null;
+        if (ask === null) continue;
+        if (cheapestAskMinor === null || ask < cheapestAskMinor) {
+          cheapestAskMinor = ask;
+          cheapestAskPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
+          cheapestAskPortName = (q.portName || q.portId || "").trim() || cheapestAskPortId;
+          cheapestAskQty = typeof q.askQty === "number" && q.askQty > 0 ? Math.trunc(q.askQty) : 0;
+        }
+      }
+
+      let bestBidPortId: string | null = null;
+      let bestBidPortName: string | null = null;
+      let bestBidMinor: number | null = null;
+      let bestBidQty = 0;
+
+      // Prefer a different port from cheapestAskPortId when multiple ports quote bids
+      for (const q of quotes) {
+        const bid = typeof q.bestBidMinor === "number" && q.bestBidMinor > 0 ? q.bestBidMinor : null;
+        if (bid === null) continue;
+        const pid = normalizeSpreadPortKey(q.portId, q.portName) || null;
+        if (cheapestAskPortId && pid === cheapestAskPortId && quotes.length > 1) continue;
+        if (bestBidMinor === null || bid > bestBidMinor) {
+          bestBidMinor = bid;
+          bestBidPortId = pid;
+          bestBidPortName = (q.portName || q.portId || "").trim() || bestBidPortId;
+          bestBidQty = typeof q.bidQty === "number" && q.bidQty > 0 ? Math.trunc(q.bidQty) : 0;
+        }
+      }
+      // Fallback if all bids were at the same port
+      if (bestBidMinor === null) {
+        for (const q of quotes) {
+          const bid = typeof q.bestBidMinor === "number" && q.bestBidMinor > 0 ? q.bestBidMinor : null;
+          if (bid === null) continue;
+          if (bestBidMinor === null || bid > bestBidMinor) {
+            bestBidMinor = bid;
+            bestBidPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
+            bestBidPortName = (q.portName || q.portId || "").trim() || bestBidPortId;
+            bestBidQty = typeof q.bidQty === "number" && q.bidQty > 0 ? Math.trunc(q.bidQty) : 0;
+          }
+        }
+      }
+
+      const unitVolL = GOOD_PACKED_VOLUME_L_PER_TONNE[slug] ?? 1000;
+      const byMass = Math.max(1, Math.floor(cargoMaxKg / 1000));
+      const byVol = Math.max(1, Math.floor(cargoMaxL / Math.max(1, unitVolL)));
+      const maxHoldUnits = Math.max(1, Math.min(byMass, byVol));
+
+      const distinctPorts =
+        cheapestAskPortId !== null &&
+        bestBidPortId !== null &&
+        cheapestAskPortId !== bestBidPortId;
+      const unitSpreadMinor =
+        distinctPorts && cheapestAskMinor !== null && bestBidMinor !== null
+          ? bestBidMinor - cheapestAskMinor
+          : 0;
+      const spreadPct =
+        unitSpreadMinor > 0 && cheapestAskMinor && cheapestAskMinor > 0
+          ? Math.round((unitSpreadMinor * 100) / cheapestAskMinor)
+          : 0;
+
+      let executableUnits = maxHoldUnits;
+      if (cheapestAskQty > 0) executableUnits = Math.min(executableUnits, cheapestAskQty);
+      if (bestBidQty > 0) executableUnits = Math.min(executableUnits, bestBidQty);
+      executableUnits = Math.max(0, executableUnits);
+
+      const estFullHoldProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * maxHoldUnits : 0;
+      const estExecutableProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * executableUnits : 0;
+
+      const { role, label: roleLabel } = classifyCommoditySpreadRole(slug);
+      rows.push({
+        goodSlug: slug,
+        role,
+        roleLabel,
+        portCount: quotes.length,
+        cheapestAskPortId,
+        cheapestAskPortName,
+        cheapestAskMinor,
+        cheapestAskQty,
+        bestBidPortId,
+        bestBidPortName,
+        bestBidMinor,
+        bestBidQty,
+        unitSpreadMinor,
+        spreadPct,
+        maxHoldUnits,
+        executableUnits,
+        estFullHoldProfitMinor,
+        estExecutableProfitMinor,
+        plotSourceCommand:
+          cheapestAskPortId && CORRIDOR_VENUE_WORD_SET.has(cheapestAskPortId)
+            ? `+ship/plan ${cheapestAskPortId}`
+            : null,
+        plotSellCommand:
+          bestBidPortId && CORRIDOR_VENUE_WORD_SET.has(bestBidPortId)
+            ? `+ship/plan ${bestBidPortId}`
+            : null,
+        depthCommand: `+market/depth tacsim:${slug}`,
+      });
+    }
+  }
+
+  rows.sort((a, b) => {
+    if (b.estExecutableProfitMinor !== a.estExecutableProfitMinor) {
+      return b.estExecutableProfitMinor - a.estExecutableProfitMinor;
+    }
+    if (b.unitSpreadMinor !== a.unitSpreadMinor) {
+      return b.unitSpreadMinor - a.unitSpreadMinor;
+    }
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  const profitableGoodCount = rows.filter((r) => r.unitSpreadMinor > 0).length;
+  const bestOpportunity = rows.find((r) => r.unitSpreadMinor > 0) ?? null;
+
+  const cheapestOre = rows
+    .filter((r) => r.role === "ore" && r.cheapestAskMinor !== null)
+    .sort((a, b) => (a.cheapestAskMinor ?? 0) - (b.cheapestAskMinor ?? 0))[0];
+  const cheapestOreSummary = cheapestOre
+    ? `${cheapestOre.goodSlug} @ ${cheapestOre.cheapestAskPortName || cheapestOre.cheapestAskPortId} (${formatMinorCreditsCompact(cheapestOre.cheapestAskMinor!)})`
+    : null;
+
+  const cheapestRefit = rows
+    .filter((r) => r.role === "refit" && r.cheapestAskMinor !== null)
+    .sort((a, b) => (a.cheapestAskMinor ?? 0) - (b.cheapestAskMinor ?? 0))[0];
+  const cheapestRefitSummary = cheapestRefit
+    ? `${cheapestRefit.goodSlug} @ ${cheapestRefit.cheapestAskPortName || cheapestRefit.cheapestAskPortId} (${formatMinorCreditsCompact(cheapestRefit.cheapestAskMinor!)})`
+    : null;
+
+  let status: CommoditySpreadMatrixStatus = "no_bulletins";
+  let statusLabel = "No Bulletins";
+  let advisoryNote = "Dock or refresh exchange bulletins (+market/list) to compare system-wide spreads and sourcing ports.";
+
+  if (bestOpportunity) {
+    status = "arbitrage_ready";
+    statusLabel = `${profitableGoodCount} Spread(s) Live`;
+    advisoryNote = `Top spread: ${bestOpportunity.goodSlug} (${bestOpportunity.cheapestAskPortName} -> ${bestOpportunity.bestBidPortName}, +${formatMinorCreditsCompact(bestOpportunity.unitSpreadMinor)}/t, +${bestOpportunity.spreadPct}%, ~${formatMinorCreditsCompact(bestOpportunity.estExecutableProfitMinor)} executable).`;
+  } else if (rows.length > 0) {
+    status = "sourcing_only";
+    statusLabel = `${rows.length} Good(s) Indexed`;
+    advisoryNote = "No positive cross-port arbitrage spreads found — use cheapest source rows to stage ore and refit parts.";
+  }
+
+  return {
+    rows,
+    totalGoodsScanned: rows.length,
+    profitableGoodCount,
+    bestOpportunity,
+    cheapestOreSummary,
+    cheapestRefitSummary,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshBulletinCommand: "+market/list",
+  };
+}
+
+export type SupplyChainCoverageStatus =
+  | "covered_hold"
+  | "stage_from_locker"
+  | "buy_local"
+  | "source_remote"
+  | "mine_or_craft";
+
+export interface SupplyChainMaterialRow {
+  goodSlug: string;
+  requiredQty: number;
+  holdQty: number;
+  lockerQty: number;
+  onHandTotalQty: number;
+  shortfallQty: number;
+  sources: string[];
+  localAskMinor: number | null;
+  localAskQty: number;
+  estLocalFillCostMinor: number | null;
+  cheapestSystemPortId: string | null;
+  cheapestSystemPortName: string | null;
+  cheapestSystemAskMinor: number | null;
+  coverageStatus: SupplyChainCoverageStatus;
+  coverageLabel: string;
+  actionLabel: string | null;
+  actionCommand: string | null;
+}
+
+export type SupplyChainBottleneckStatus =
+  | "all_covered"
+  | "stage_locker"
+  | "procurement_needed"
+  | "cash_shortfall"
+  | "no_demand";
+
+export interface SupplyChainBottleneckPlan {
+  materials: SupplyChainMaterialRow[];
+  totalMaterialsCount: number;
+  coveredCount: number;
+  needsLockerStageCount: number;
+  shortfallMaterialCount: number;
+  totalLocalProcurementMinor: number;
+  cashMinor: number;
+  cashGapMinor: number;
+  readinessPct: number;
+  status: SupplyChainBottleneckStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  topActionLabel: string | null;
+  topActionCommand: string | null;
+}
+
+export function buildSupplyChainBottleneckAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  industryBoard: ParsedIndustryBoard | null | undefined,
+  bayReport?: ParsedBayReport | null,
+): SupplyChainBottleneckPlan {
+  const demandMap = new Map<string, { requiredQty: number; sources: string[] }>();
+  const addDemand = (rawSlug: string, qty: number, source: string) => {
+    const slug = (rawSlug || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const cleanQty = Math.trunc(qty);
+    if (!slug || !Number.isFinite(cleanQty) || cleanQty <= 0) return;
+    const prev = demandMap.get(slug);
+    if (prev) {
+      prev.requiredQty += cleanQty;
+      if (!prev.sources.includes(source)) prev.sources.push(source);
+    } else {
+      demandMap.set(slug, { requiredQty: cleanQty, sources: [source] });
+    }
+  };
+
+  if (industryBoard?.latestQuote?.billItems?.length) {
+    const qLabel = `${industryBoard.latestQuote.facility === "yard" ? "Yard" : "Works"} quote: ${industryBoard.latestQuote.recipe}`;
+    for (const item of industryBoard.latestQuote.billItems) {
+      addDemand(item.goodSlug, item.requiredQty, qLabel);
+    }
+  }
+  if (industryBoard?.orders?.length) {
+    for (const ord of industryBoard.orders) {
+      if (ord.phase === "needs_bill" && ord.shortfalls.length > 0) {
+        const oLabel = `Order #${ord.orderId} (${ord.recipe})`;
+        for (const sf of ord.shortfalls) {
+          addDemand(sf.goodSlug, sf.requiredQty, oLabel);
+        }
+      }
+    }
+  }
+  if (bayReport?.hasReport && bayReport.hasDamage) {
+    if (bayReport.baleAlloysKg === null || bayReport.baleAlloysKg <= 0) {
+      addDemand("structural_alloys", 1, "Bay repair spares");
+    }
+    if (bayReport.baleFittingsKg === null || bayReport.baleFittingsKg <= 0) {
+      addDemand("industrial_parts", 1, "Bay fitting spares");
+    }
+  }
+
+  const holdMap = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const slug = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!slug || c.qty <= 0) continue;
+    holdMap.set(slug, (holdMap.get(slug) ?? 0) + Math.trunc(c.qty));
+  }
+  const lockerMap = new Map<string, number>();
+  for (const c of trade?.locker?.items ?? []) {
+    const slug = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!slug || c.qty <= 0) continue;
+    lockerMap.set(slug, (lockerMap.get(slug) ?? 0) + Math.trunc(c.qty));
+  }
+
+  const localAskMap = new Map<string, { priceMinor: number; qty: number }>();
+  for (const ask of trade?.asks ?? []) {
+    const slug = (ask.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!slug || ask.unitPriceMinor <= 0 || ask.quantity <= 0) continue;
+    const prev = localAskMap.get(slug);
+    if (!prev || ask.unitPriceMinor < prev.priceMinor) {
+      localAskMap.set(slug, { priceMinor: ask.unitPriceMinor, qty: Math.trunc(ask.quantity) });
+    } else if (ask.unitPriceMinor === prev.priceMinor) {
+      prev.qty += Math.trunc(ask.quantity);
+    }
+  }
+
+  const holdVaultId = trade?.stowage?.vaultId ?? null;
+  const lockerVaultId = trade?.locker?.open ? (trade.locker.vaultId ?? null) : null;
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const byGood = trade?.marketBulletins?.byGood;
+
+  const materials: SupplyChainMaterialRow[] = [];
+  let coveredCount = 0;
+  let needsLockerStageCount = 0;
+  let shortfallMaterialCount = 0;
+  let totalLocalProcurementMinor = 0;
+
+  for (const [slug, req] of demandMap.entries()) {
+    const holdQty = holdMap.get(slug) ?? 0;
+    const lockerQty = lockerMap.get(slug) ?? 0;
+    const onHandTotalQty = holdQty + lockerQty;
+    const shortfallQty = Math.max(0, req.requiredQty - onHandTotalQty);
+
+    const localAsk = localAskMap.get(slug) ?? null;
+    const localAskMinor = localAsk ? localAsk.priceMinor : null;
+    const localAskQty = localAsk ? localAsk.qty : 0;
+    const estLocalFillCostMinor =
+      shortfallQty > 0 && localAskMinor !== null ? shortfallQty * localAskMinor : null;
+
+    let cheapestSystemPortId: string | null = null;
+    let cheapestSystemPortName: string | null = null;
+    let cheapestSystemAskMinor: number | null = null;
+    const bQuotes = byGood?.[slug] ?? byGood?.[`tacsim:${slug}`] ?? [];
+    for (const q of bQuotes) {
+      const a = typeof q.bestAskMinor === "number" && q.bestAskMinor > 0 ? q.bestAskMinor : null;
+      if (a === null) continue;
+      if (cheapestSystemAskMinor === null || a < cheapestSystemAskMinor) {
+        cheapestSystemAskMinor = a;
+        cheapestSystemPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
+        cheapestSystemPortName = (q.portName || q.portId || "").trim() || cheapestSystemPortId;
+      }
+    }
+
+    let coverageStatus: SupplyChainCoverageStatus;
+    let coverageLabel: string;
+    let actionLabel: string | null = null;
+    let actionCommand: string | null = null;
+
+    const isRawOre =
+      slug === "metal_ore" || slug === "ice_ore" || slug === "carbon_ore" || slug === "strategic_ore";
+
+    if (holdQty >= req.requiredQty) {
+      coverageStatus = "covered_hold";
+      coverageLabel = "In Hold";
+      coveredCount += 1;
+    } else if (onHandTotalQty >= req.requiredQty) {
+      coverageStatus = "stage_from_locker";
+      coverageLabel = "Stage from Locker";
+      needsLockerStageCount += 1;
+      const moveQty = req.requiredQty - holdQty;
+      if (lockerVaultId && holdVaultId && lockerVaultId > 0 && holdVaultId > 0 && lockerVaultId !== holdVaultId) {
+        actionLabel = `Load ${moveQty}t`;
+        actionCommand = `@inv/move ${Math.trunc(lockerVaultId)}/${slug}:${moveQty}=${Math.trunc(holdVaultId)}`;
+      } else {
+        actionLabel = "Check Locker";
+        actionCommand = "+locker";
+      }
+    } else if (localAskMinor !== null && localAskQty >= shortfallQty) {
+      coverageStatus = "buy_local";
+      coverageLabel = `Buy ${shortfallQty}t Local`;
+      shortfallMaterialCount += 1;
+      totalLocalProcurementMinor += estLocalFillCostMinor ?? 0;
+      actionLabel = `Quote ${shortfallQty}t`;
+      actionCommand = `+market/buy ${slug} ${shortfallQty}`;
+    } else if (cheapestSystemPortId && CORRIDOR_VENUE_WORD_SET.has(cheapestSystemPortId)) {
+      coverageStatus = "source_remote";
+      coverageLabel = `Source @ ${cheapestSystemPortName || cheapestSystemPortId}`;
+      shortfallMaterialCount += 1;
+      if (estLocalFillCostMinor !== null) totalLocalProcurementMinor += estLocalFillCostMinor;
+      actionLabel = `Plan -> ${cheapestSystemPortName || cheapestSystemPortId}`;
+      actionCommand = `+ship/plan ${cheapestSystemPortId}`;
+    } else {
+      coverageStatus = "mine_or_craft";
+      coverageLabel = isRawOre ? "Mine Ore" : "Check Depth";
+      shortfallMaterialCount += 1;
+      if (isRawOre) {
+        actionLabel = "Scan Deposits";
+        actionCommand = "@deposit/list";
+      } else {
+        actionLabel = "Market Depth";
+        actionCommand = `+market/depth tacsim:${slug}`;
+      }
+    }
+
+    materials.push({
+      goodSlug: slug,
+      requiredQty: req.requiredQty,
+      holdQty,
+      lockerQty,
+      onHandTotalQty,
+      shortfallQty,
+      sources: req.sources,
+      localAskMinor,
+      localAskQty,
+      estLocalFillCostMinor,
+      cheapestSystemPortId,
+      cheapestSystemPortName,
+      cheapestSystemAskMinor,
+      coverageStatus,
+      coverageLabel,
+      actionLabel,
+      actionCommand,
+    });
+  }
+
+  // Sort unresolved shortfalls first, then locker staging, then covered
+  const statusRank: Record<SupplyChainCoverageStatus, number> = {
+    mine_or_craft: 0,
+    source_remote: 1,
+    buy_local: 2,
+    stage_from_locker: 3,
+    covered_hold: 4,
+  };
+  materials.sort((a, b) => {
+    const r = statusRank[a.coverageStatus] - statusRank[b.coverageStatus];
+    if (r !== 0) return r;
+    if (b.shortfallQty !== a.shortfallQty) return b.shortfallQty - a.shortfallQty;
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  const totalMaterialsCount = materials.length;
+  const cashGapMinor = Math.max(0, totalLocalProcurementMinor - cashMinor);
+  const readinessPct =
+    totalMaterialsCount > 0
+      ? Math.round(((coveredCount + needsLockerStageCount * 0.6) * 100) / totalMaterialsCount)
+      : 100;
+
+  const topActionRow = materials.find((m) => m.actionCommand !== null) ?? null;
+
+  let status: SupplyChainBottleneckStatus = "no_demand";
+  let statusLabel = "No Active BOM";
+  let advisoryNote = "Quote a +works / +yard recipe or inspect +bay damage to audit material coverage across hold, locker, and exchange.";
+
+  if (totalMaterialsCount > 0) {
+    if (shortfallMaterialCount === 0 && needsLockerStageCount === 0) {
+      status = "all_covered";
+      statusLabel = "100% In Hold";
+      advisoryNote = `All ${totalMaterialsCount} demanded material(s) are loaded in your ship hold and ready for delivery.`;
+    } else if (shortfallMaterialCount === 0 && needsLockerStageCount > 0) {
+      status = "stage_locker";
+      statusLabel = `Stage ${needsLockerStageCount} From Locker`;
+      advisoryNote = `${needsLockerStageCount} material(s) are covered in your port locker — transfer them into hold before submitting.`;
+    } else if (cashGapMinor > 0) {
+      status = "cash_shortfall";
+      statusLabel = `Short ${formatMinorCreditsCompact(cashGapMinor)}`;
+      advisoryNote = `${shortfallMaterialCount} material(s) short (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} local buy), exceeding liquid cash by ${formatMinorCreditsCompact(cashGapMinor)}.`;
+    } else {
+      status = "procurement_needed";
+      statusLabel = `${shortfallMaterialCount} Shortfall(s)`;
+      advisoryNote = `${shortfallMaterialCount} material(s) short across hold + locker${totalLocalProcurementMinor > 0 ? ` (~${formatMinorCreditsCompact(totalLocalProcurementMinor)} to buy locally)` : ""}.`;
+    }
+  }
+
+  return {
+    materials,
+    totalMaterialsCount,
+    coveredCount,
+    needsLockerStageCount,
+    shortfallMaterialCount,
+    totalLocalProcurementMinor,
+    cashMinor,
+    cashGapMinor,
+    readinessPct,
+    status,
+    statusLabel,
+    advisoryNote,
+    topActionLabel: topActionRow?.actionLabel ?? null,
+    topActionCommand: topActionRow?.actionCommand ?? null,
   };
 }

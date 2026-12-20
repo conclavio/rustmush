@@ -196,6 +196,7 @@ import {
   buildActiveContractPortfolioAdvisor,
   buildBayTriagePlan,
   buildCarrierJourneyAdvisor,
+  buildCommoditySpreadMatrixAdvisor,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
   buildFieldRepairBalePlanner,
@@ -205,6 +206,7 @@ import {
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
   buildPersonalOrderBookAdvisor,
+  buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
   buildWreckRecoveryLogisticsAdvisor,
@@ -4226,5 +4228,109 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     const jWarn = buildCarrierJourneyAdvisor(journeyDesk, shortPreflight);
     expect(jWarn.status).toBe("planned_preflight_warn");
+  });
+
+  it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {
+    const trade = {
+      venueId: "ceres",
+      creditsMinor: 100_000, // 1,000.00cr
+      stowage: {
+        vaultId: 201,
+        cargoMaxKg: 60_000, // 60t
+        cargoMaxL: 80_000, // 80 m3 -> industrial_parts (2,300 L/t) caps at 34t!
+        cargoLines: [{ good: "metals", qty: 10 }],
+      },
+      locker: {
+        open: true,
+        vaultId: 501,
+        items: [{ good: "volatiles", qty: 6 }],
+      },
+      asks: [
+        { listingId: 11, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 5 },
+      ],
+      marketBulletins: {
+        byGood: {
+          industrial_parts: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres", bestAskMinor: 50_000, askQty: 40, bestBidMinor: 46_000, bidQty: 20, isCurrentPort: true },
+            { venue: "stickney", portId: "stickney", portName: "Stickney", bestAskMinor: 64_000, askQty: 10, bestBidMinor: 60_000, bidQty: 20, isCurrentPort: false },
+          ],
+          metal_ore: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres", bestAskMinor: 3_000, askQty: 100, bestBidMinor: 2_800, bidQty: 80, isCurrentPort: true },
+            { venue: "luna", portId: "luna", portName: "Luna", bestAskMinor: 4_500, askQty: 50, bestBidMinor: 4_200, bidQty: 50, isCurrentPort: false },
+          ],
+          carbon_feedstock: [
+            { venue: "deimos", portId: "deimos", portName: "Deimos", bestAskMinor: 22_000, askQty: 15, bestBidMinor: 20_000, bidQty: 15, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const matrix = buildCommoditySpreadMatrixAdvisor(trade);
+    expect(matrix.status).toBe("arbitrage_ready");
+    expect(matrix.totalGoodsScanned).toBe(3);
+    expect(matrix.profitableGoodCount).toBe(2);
+    expect(matrix.bestOpportunity?.goodSlug).toBe("industrial_parts");
+    expect(matrix.bestOpportunity?.maxHoldUnits).toBe(34); // 80,000 / 2,300 = 34t volume cap
+    expect(matrix.bestOpportunity?.executableUnits).toBe(20); // capped by Stickney bidQty 20
+    expect(matrix.bestOpportunity?.unitSpreadMinor).toBe(10_000);
+    expect(matrix.bestOpportunity?.spreadPct).toBe(20);
+    expect(matrix.bestOpportunity?.estExecutableProfitMinor).toBe(200_000);
+    expect(matrix.bestOpportunity?.plotSourceCommand).toBe("+ship/plan ceres");
+    expect(matrix.bestOpportunity?.plotSellCommand).toBe("+ship/plan stickney");
+    expect(matrix.bestOpportunity?.depthCommand).toBe("+market/depth tacsim:industrial_parts");
+    expect(matrix.cheapestOreSummary).toContain("metal_ore");
+    expect(matrix.cheapestRefitSummary).toContain("industrial_parts");
+
+    // Supply chain audit combining quote BOM + bay damage spares
+    const industryBoard = {
+      facilityKind: "works" as const,
+      slotsSummary: "1/2 slots",
+      orders: [],
+      latestQuote: {
+        recipe: "alloy_bundle",
+        quantity: 1,
+        facility: "works" as const,
+        billText: "10 metals, 5 volatiles, 4 structural_alloys, 3 carbon_feedstock, 8 strategic_ore",
+        billItems: [
+          { goodSlug: "metals", requiredQty: 10, isPart: false }, // covered in hold (10t)
+          { goodSlug: "volatiles", requiredQty: 5, isPart: false }, // covered in locker (6t) -> @inv/move 501/volatiles:5=201
+          { goodSlug: "structural_alloys", requiredQty: 3, isPart: false }, // +1 from bay damage = 4t, buy locally @ 400cr = 1,600cr > 1,000cr cash!
+          { goodSlug: "carbon_feedstock", requiredQty: 3, isPart: false }, // no local ask, source @ kirkwood
+          { goodSlug: "strategic_ore", requiredQty: 8, isPart: false }, // raw ore, no bulletin -> @deposit/list
+        ],
+        icDaysText: "1.0 IC days",
+        workUnits: 2,
+        feeText: "200.00cr",
+        bookingFeeText: "20.00cr",
+      },
+      commissionedHull: null,
+      privateAskNotice: null,
+    };
+    const bay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  60/100",
+      "Her bale after it: 0 kg of alloys and 500 kg of fittings left.",
+    ]);
+    const supply = buildSupplyChainBottleneckAdvisor(trade, industryBoard, bay);
+    expect(supply.totalMaterialsCount).toBe(5);
+    expect(supply.coveredCount).toBe(1);
+    expect(supply.needsLockerStageCount).toBe(1);
+    expect(supply.shortfallMaterialCount).toBe(3);
+    expect(supply.totalLocalProcurementMinor).toBe(160_000); // 4t * 40,000 minor
+    expect(supply.cashGapMinor).toBe(60_000); // 160,000 - 100,000
+    expect(supply.status).toBe("cash_shortfall");
+
+    const bySlug = new Map(supply.materials.map((m) => [m.goodSlug, m]));
+    expect(bySlug.get("metals")?.coverageStatus).toBe("covered_hold");
+    expect(bySlug.get("volatiles")?.coverageStatus).toBe("stage_from_locker");
+    expect(bySlug.get("volatiles")?.actionCommand).toBe("@inv/move 501/volatiles:5=201");
+    expect(bySlug.get("structural_alloys")?.requiredQty).toBe(4); // 3 quote + 1 bay repair spare
+    expect(bySlug.get("structural_alloys")?.coverageStatus).toBe("buy_local");
+    expect(bySlug.get("structural_alloys")?.actionCommand).toBe("+market/buy structural_alloys 4");
+    expect(bySlug.get("carbon_feedstock")?.coverageStatus).toBe("source_remote");
+    expect(bySlug.get("carbon_feedstock")?.actionCommand).toBe("+ship/plan deimos");
+    expect(bySlug.get("strategic_ore")?.coverageStatus).toBe("mine_or_craft");
+    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("@deposit/list");
   });
 });

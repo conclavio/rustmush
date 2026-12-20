@@ -16544,6 +16544,514 @@ namespace TacSim.UI
                 CommitDepartCommand = commitCmd
             };
         }
+
+        // ── Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer ──
+
+        private static (string Role, string Label) ClassifyCommoditySpreadRole(string slug)
+        {
+            string s = (slug ?? string.Empty).Trim().ToLowerInvariant();
+            if (s == "metal_ore" || s == "ice_ore" || s == "carbon_ore" || s == "strategic_ore")
+                return ("ore", "Ore");
+            if (s == "metals" || s == "volatiles" || s == "carbon_feedstock")
+                return ("refined", "Refined");
+            if (s == "structural_alloys" || s == "industrial_parts" || s == "instrument_boards")
+                return ("refit", "Refit/Parts");
+            if (s == "propellant" || s == "provisions")
+                return ("supplies", "Supplies");
+            return ("other", "Cargo");
+        }
+
+        private static string NormalizeSpreadPortKey(string rawPortId, string rawPortName = null)
+        {
+            string raw = (!string.IsNullOrWhiteSpace(rawPortId) ? rawPortId : rawPortName ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            if (CorridorVenueWordSet.Contains(raw)) return raw;
+            string[] parts = raw.Split(new[] { ' ', '/', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 0 && CorridorVenueWordSet.Contains(parts[0])) return parts[0];
+            return raw;
+        }
+
+        public static CommoditySpreadMatrixPlan BuildCommoditySpreadMatrixAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CommoditySpreadMatrixPlan();
+            long cargoMaxKg = (trade != null && trade.HoldMassLimitTonnes > 0) ? trade.HoldMassLimitTonnes * 1000L : 60000L;
+            long cargoMaxL = (trade != null && trade.HoldVolumeLimitL > 0L)
+                ? trade.HoldVolumeLimitL
+                : ((trade != null && trade.HoldVolumeLimitM3 > 0f) ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 80000L);
+
+            if (trade != null && trade.BulletinByGood != null)
+            {
+                foreach (var kv in trade.BulletinByGood)
+                {
+                    var quotes = kv.Value;
+                    if (quotes == null || quotes.Count == 0) continue;
+                    string slug = (kv.Key ?? string.Empty).Trim().ToLowerInvariant();
+                    if (slug.StartsWith("tacsim:", StringComparison.Ordinal)) slug = slug.Substring(7);
+                    if (string.IsNullOrEmpty(slug)) continue;
+
+                    string cheapAskPortId = string.Empty;
+                    string cheapAskPortName = string.Empty;
+                    long? cheapAskMinor = null;
+                    int cheapAskQty = 0;
+
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (!q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0L) continue;
+                        if (!cheapAskMinor.HasValue || q.BestAskMinor.Value < cheapAskMinor.Value)
+                        {
+                            cheapAskMinor = q.BestAskMinor.Value;
+                            cheapAskPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                            cheapAskPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : cheapAskPortId);
+                            cheapAskQty = Math.Max(0, q.AskQuantity);
+                        }
+                    }
+
+                    string bestBidPortId = string.Empty;
+                    string bestBidPortName = string.Empty;
+                    long? bestBidMinor = null;
+                    int bestBidQty = 0;
+
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (!q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        if (!string.IsNullOrEmpty(cheapAskPortId) && string.Equals(pid, cheapAskPortId, StringComparison.OrdinalIgnoreCase) && quotes.Count > 1)
+                            continue;
+                        if (!bestBidMinor.HasValue || q.BestBidMinor.Value > bestBidMinor.Value)
+                        {
+                            bestBidMinor = q.BestBidMinor.Value;
+                            bestBidPortId = pid;
+                            bestBidPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : bestBidPortId);
+                            bestBidQty = Math.Max(0, q.BidQuantity);
+                        }
+                    }
+                    if (!bestBidMinor.HasValue)
+                    {
+                        for (int i = 0; i < quotes.Count; i++)
+                        {
+                            var q = quotes[i];
+                            if (!q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                            if (!bestBidMinor.HasValue || q.BestBidMinor.Value > bestBidMinor.Value)
+                            {
+                                bestBidMinor = q.BestBidMinor.Value;
+                                bestBidPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                                bestBidPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : bestBidPortId);
+                                bestBidQty = Math.Max(0, q.BidQuantity);
+                            }
+                        }
+                    }
+
+                    int unitVolL = GoodPackedVolumeLitersPerTonne.TryGetValue(slug, out int v) ? v : 1000;
+                    int byMass = Math.Max(1, (int)(cargoMaxKg / 1000L));
+                    int byVol = Math.Max(1, (int)(cargoMaxL / Math.Max(1, unitVolL)));
+                    int maxHoldUnits = Math.Max(1, Math.Min(byMass, byVol));
+
+                    bool distinctPorts = !string.IsNullOrEmpty(cheapAskPortId) &&
+                                         !string.IsNullOrEmpty(bestBidPortId) &&
+                                         !string.Equals(cheapAskPortId, bestBidPortId, StringComparison.OrdinalIgnoreCase);
+                    long unitSpread = (distinctPorts && cheapAskMinor.HasValue && bestBidMinor.HasValue)
+                        ? bestBidMinor.Value - cheapAskMinor.Value
+                        : 0L;
+                    int spreadPct = (unitSpread > 0L && cheapAskMinor.HasValue && cheapAskMinor.Value > 0L)
+                        ? TacSimTradeAndShipState.RoundHalfUpInt((unitSpread * 100.0) / cheapAskMinor.Value)
+                        : 0;
+
+                    int execUnits = maxHoldUnits;
+                    if (cheapAskQty > 0) execUnits = Math.Min(execUnits, cheapAskQty);
+                    if (bestBidQty > 0) execUnits = Math.Min(execUnits, bestBidQty);
+                    execUnits = Math.Max(0, execUnits);
+
+                    long fullProfit = unitSpread > 0L ? unitSpread * maxHoldUnits : 0L;
+                    long execProfit = unitSpread > 0L ? unitSpread * execUnits : 0L;
+
+                    var roleInfo = ClassifyCommoditySpreadRole(slug);
+                    plan.Rows.Add(new CommoditySpreadMatrixRow
+                    {
+                        GoodSlug = slug,
+                        Role = roleInfo.Role,
+                        RoleLabel = roleInfo.Label,
+                        PortCount = quotes.Count,
+                        CheapestAskPortId = cheapAskPortId,
+                        CheapestAskPortName = cheapAskPortName,
+                        CheapestAskMinor = cheapAskMinor,
+                        CheapestAskQty = cheapAskQty,
+                        BestBidPortId = bestBidPortId,
+                        BestBidPortName = bestBidPortName,
+                        BestBidMinor = bestBidMinor,
+                        BestBidQty = bestBidQty,
+                        UnitSpreadMinor = unitSpread,
+                        SpreadPct = spreadPct,
+                        MaxHoldUnits = maxHoldUnits,
+                        ExecutableUnits = execUnits,
+                        EstFullHoldProfitMinor = fullProfit,
+                        EstExecutableProfitMinor = execProfit,
+                        PlotSourceCommand = (!string.IsNullOrEmpty(cheapAskPortId) && CorridorVenueWordSet.Contains(cheapAskPortId)) ? $"+ship/plan {cheapAskPortId}" : string.Empty,
+                        PlotSellCommand = (!string.IsNullOrEmpty(bestBidPortId) && CorridorVenueWordSet.Contains(bestBidPortId)) ? $"+ship/plan {bestBidPortId}" : string.Empty,
+                        DepthCommand = $"+market/depth tacsim:{slug}"
+                    });
+                }
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.EstExecutableProfitMinor.CompareTo(a.EstExecutableProfitMinor);
+                if (cmp != 0) return cmp;
+                cmp = b.UnitSpreadMinor.CompareTo(a.UnitSpreadMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            plan.TotalGoodsScanned = plan.Rows.Count;
+            int profCount = 0;
+            CommoditySpreadMatrixRow bestOpp = null;
+            CommoditySpreadMatrixRow cheapestOre = null;
+            CommoditySpreadMatrixRow cheapestRefit = null;
+
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var r = plan.Rows[i];
+                if (r.UnitSpreadMinor > 0L)
+                {
+                    profCount++;
+                    if (bestOpp == null) bestOpp = r;
+                }
+                if (r.Role == "ore" && r.CheapestAskMinor.HasValue && (cheapestOre == null || r.CheapestAskMinor.Value < cheapestOre.CheapestAskMinor.Value))
+                    cheapestOre = r;
+                if (r.Role == "refit" && r.CheapestAskMinor.HasValue && (cheapestRefit == null || r.CheapestAskMinor.Value < cheapestRefit.CheapestAskMinor.Value))
+                    cheapestRefit = r;
+            }
+
+            plan.ProfitableGoodCount = profCount;
+            plan.BestOpportunity = bestOpp;
+            plan.CheapestOreSummary = cheapestOre != null
+                ? $"{cheapestOre.GoodSlug} @ {(!string.IsNullOrEmpty(cheapestOre.CheapestAskPortName) ? cheapestOre.CheapestAskPortName : cheapestOre.CheapestAskPortId)} ({FormatMinorCreditsCompact(cheapestOre.CheapestAskMinor.Value)})"
+                : string.Empty;
+            plan.CheapestRefitSummary = cheapestRefit != null
+                ? $"{cheapestRefit.GoodSlug} @ {(!string.IsNullOrEmpty(cheapestRefit.CheapestAskPortName) ? cheapestRefit.CheapestAskPortName : cheapestRefit.CheapestAskPortId)} ({FormatMinorCreditsCompact(cheapestRefit.CheapestAskMinor.Value)})"
+                : string.Empty;
+
+            if (bestOpp != null)
+            {
+                plan.Status = "arbitrage_ready";
+                plan.StatusLabel = $"{profCount} Spread(s) Live";
+                plan.AdvisoryNote = $"Top spread: {bestOpp.GoodSlug} ({bestOpp.CheapestAskPortName} -> {bestOpp.BestBidPortName}, +{FormatMinorCreditsCompact(bestOpp.UnitSpreadMinor)}/t, +{bestOpp.SpreadPct}%, ~{FormatMinorCreditsCompact(bestOpp.EstExecutableProfitMinor)} executable).";
+            }
+            else if (plan.Rows.Count > 0)
+            {
+                plan.Status = "sourcing_only";
+                plan.StatusLabel = $"{plan.Rows.Count} Good(s) Indexed";
+                plan.AdvisoryNote = "No positive cross-port arbitrage spreads found — use cheapest source rows to stage ore and refit parts.";
+            }
+            else
+            {
+                plan.Status = "no_bulletins";
+                plan.StatusLabel = "No Bulletins";
+                plan.AdvisoryNote = "Dock or refresh exchange bulletins (+market/list) to compare system-wide spreads and sourcing ports.";
+            }
+            return plan;
+        }
+
+        public static SupplyChainBottleneckPlan BuildSupplyChainBottleneckAdvisor(
+            TacSimTradeAndShipState trade,
+            IReadOnlyList<ParsedIndustryOrderCard> orders,
+            ParsedIndustryQuote latestQuote = null,
+            ParsedBayReport bayReport = null)
+        {
+            var plan = new SupplyChainBottleneckPlan();
+            var demandQty = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var demandSources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            void AddDemand(string rawSlug, int qty, string source)
+            {
+                string slug = (rawSlug ?? string.Empty).Trim().ToLowerInvariant();
+                if (slug.StartsWith("tacsim:", StringComparison.Ordinal)) slug = slug.Substring(7);
+                if (string.IsNullOrEmpty(slug) || qty <= 0) return;
+                demandQty[slug] = demandQty.TryGetValue(slug, out int prev) ? prev + qty : qty;
+                if (!demandSources.TryGetValue(slug, out var list))
+                {
+                    list = new List<string>();
+                    demandSources[slug] = list;
+                }
+                if (!list.Contains(source)) list.Add(source);
+            }
+
+            if (latestQuote?.BillItems != null)
+            {
+                string qLabel = $"{(latestQuote.IsYard ? "Yard" : "Works")} quote: {latestQuote.Recipe}";
+                for (int i = 0; i < latestQuote.BillItems.Count; i++)
+                    AddDemand(latestQuote.BillItems[i].GoodSlug, latestQuote.BillItems[i].RequiredQty, qLabel);
+            }
+            if (orders != null)
+            {
+                for (int i = 0; i < orders.Count; i++)
+                {
+                    var ord = orders[i];
+                    if (ord.Phase == IndustryOrderPhase.NeedsBill && ord.Shortfalls != null && ord.Shortfalls.Count > 0)
+                    {
+                        string oLabel = $"Order #{ord.OrderId} ({ord.Recipe})";
+                        for (int j = 0; j < ord.Shortfalls.Count; j++)
+                            AddDemand(ord.Shortfalls[j].GoodSlug, ord.Shortfalls[j].RequiredQty, oLabel);
+                    }
+                }
+            }
+            if (bayReport != null && bayReport.HasReport && bayReport.HasDamage)
+            {
+                if (!bayReport.HasBale || bayReport.BaleAlloysKg <= 0)
+                    AddDemand("structural_alloys", 1, "Bay repair spares");
+                if (!bayReport.HasBale || bayReport.BaleFittingsKg <= 0)
+                    AddDemand("industrial_parts", 1, "Bay fitting spares");
+            }
+
+            var holdMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (string.IsNullOrEmpty(s) || c.Quantity <= 0) continue;
+                    holdMap[s] = holdMap.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            var lockerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (string.IsNullOrEmpty(s) || c.Quantity <= 0) continue;
+                    lockerMap[s] = lockerMap.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            var localAskPrice = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var localAskQtyMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (string.IsNullOrEmpty(s)) continue;
+                    if (!localAskPrice.TryGetValue(s, out long prevPrice) || l.UnitPriceMinor < prevPrice)
+                    {
+                        localAskPrice[s] = l.UnitPriceMinor;
+                        localAskQtyMap[s] = l.Quantity;
+                    }
+                    else if (l.UnitPriceMinor == prevPrice)
+                    {
+                        localAskQtyMap[s] += l.Quantity;
+                    }
+                }
+            }
+
+            ulong holdVaultId = trade != null ? trade.ShipHoldVaultId : 0UL;
+            ulong lockerVaultId = (trade != null && trade.PortLockerOpen) ? trade.PortLockerVaultId : 0UL;
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            int covered = 0;
+            int needsLocker = 0;
+            int shortCount = 0;
+            long totalLocalMinor = 0L;
+
+            foreach (var kv in demandQty)
+            {
+                string slug = kv.Key;
+                int reqQty = kv.Value;
+                int holdQty = holdMap.TryGetValue(slug, out int hq) ? hq : 0;
+                int lockerQty = lockerMap.TryGetValue(slug, out int lq) ? lq : 0;
+                int onHand = holdQty + lockerQty;
+                int shortfall = Math.Max(0, reqQty - onHand);
+
+                long? localAskMinor = localAskPrice.TryGetValue(slug, out long ap) ? ap : (long?)null;
+                int localQty = localAskQtyMap.TryGetValue(slug, out int aq) ? aq : 0;
+                long? estLocalCost = (shortfall > 0 && localAskMinor.HasValue) ? shortfall * localAskMinor.Value : (long?)null;
+
+                string cheapSysPortId = string.Empty;
+                string cheapSysPortName = string.Empty;
+                long? cheapSysAskMinor = null;
+                var bQuotes = trade != null ? trade.GetBulletinQuotesForGood(slug) : null;
+                if (bQuotes != null)
+                {
+                    for (int i = 0; i < bQuotes.Count; i++)
+                    {
+                        var q = bQuotes[i];
+                        if (!q.BestAskMinor.HasValue || q.BestAskMinor.Value <= 0L) continue;
+                        if (!cheapSysAskMinor.HasValue || q.BestAskMinor.Value < cheapSysAskMinor.Value)
+                        {
+                            cheapSysAskMinor = q.BestAskMinor.Value;
+                            cheapSysPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                            cheapSysPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : cheapSysPortId);
+                        }
+                    }
+                }
+
+                bool isRawOre = slug == "metal_ore" || slug == "ice_ore" || slug == "carbon_ore" || slug == "strategic_ore";
+                string covStatus;
+                string covLabel;
+                string actLabel = string.Empty;
+                string actCmd = string.Empty;
+
+                if (holdQty >= reqQty)
+                {
+                    covStatus = "covered_hold";
+                    covLabel = "In Hold";
+                    covered++;
+                }
+                else if (onHand >= reqQty)
+                {
+                    covStatus = "stage_from_locker";
+                    covLabel = "Stage from Locker";
+                    needsLocker++;
+                    int moveQty = reqQty - holdQty;
+                    if (lockerVaultId > 0UL && holdVaultId > 0UL && lockerVaultId != holdVaultId)
+                    {
+                        actLabel = $"Load {moveQty}t";
+                        actCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(lockerVaultId, holdVaultId, slug, moveQty);
+                    }
+                    else
+                    {
+                        actLabel = "Check Locker";
+                        actCmd = "+locker";
+                    }
+                }
+                else if (localAskMinor.HasValue && localQty >= shortfall)
+                {
+                    covStatus = "buy_local";
+                    covLabel = $"Buy {shortfall}t Local";
+                    shortCount++;
+                    totalLocalMinor += estLocalCost ?? 0L;
+                    actLabel = $"Quote {shortfall}t";
+                    actCmd = $"+market/buy {slug} {shortfall}";
+                }
+                else if (!string.IsNullOrEmpty(cheapSysPortId) && CorridorVenueWordSet.Contains(cheapSysPortId))
+                {
+                    covStatus = "source_remote";
+                    covLabel = $"Source @ {(!string.IsNullOrEmpty(cheapSysPortName) ? cheapSysPortName : cheapSysPortId)}";
+                    shortCount++;
+                    if (estLocalCost.HasValue) totalLocalMinor += estLocalCost.Value;
+                    actLabel = $"Plan -> {(!string.IsNullOrEmpty(cheapSysPortName) ? cheapSysPortName : cheapSysPortId)}";
+                    actCmd = $"+ship/plan {cheapSysPortId}";
+                }
+                else
+                {
+                    covStatus = "mine_or_craft";
+                    covLabel = isRawOre ? "Mine Ore" : "Check Depth";
+                    shortCount++;
+                    if (isRawOre)
+                    {
+                        actLabel = "Scan Deposits";
+                        actCmd = "@deposit/list";
+                    }
+                    else
+                    {
+                        actLabel = "Market Depth";
+                        actCmd = $"+market/depth tacsim:{slug}";
+                    }
+                }
+
+                var row = new SupplyChainMaterialRow
+                {
+                    GoodSlug = slug,
+                    RequiredQty = reqQty,
+                    HoldQty = holdQty,
+                    LockerQty = lockerQty,
+                    OnHandTotalQty = onHand,
+                    ShortfallQty = shortfall,
+                    LocalAskMinor = localAskMinor,
+                    LocalAskQty = localQty,
+                    EstLocalFillCostMinor = estLocalCost,
+                    CheapestSystemPortId = cheapSysPortId,
+                    CheapestSystemPortName = cheapSysPortName,
+                    CheapestSystemAskMinor = cheapSysAskMinor,
+                    CoverageStatus = covStatus,
+                    CoverageLabel = covLabel,
+                    ActionLabel = actLabel,
+                    ActionCommand = actCmd
+                };
+                if (demandSources.TryGetValue(slug, out var srcList)) row.Sources.AddRange(srcList);
+                plan.Materials.Add(row);
+            }
+
+            int RankCoverage(string st)
+            {
+                switch (st)
+                {
+                    case "mine_or_craft": return 0;
+                    case "source_remote": return 1;
+                    case "buy_local": return 2;
+                    case "stage_from_locker": return 3;
+                    default: return 4;
+                }
+            }
+            plan.Materials.Sort((a, b) =>
+            {
+                int r = RankCoverage(a.CoverageStatus).CompareTo(RankCoverage(b.CoverageStatus));
+                if (r != 0) return r;
+                int sf = b.ShortfallQty.CompareTo(a.ShortfallQty);
+                if (sf != 0) return sf;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            plan.TotalMaterialsCount = plan.Materials.Count;
+            plan.CoveredCount = covered;
+            plan.NeedsLockerStageCount = needsLocker;
+            plan.ShortfallMaterialCount = shortCount;
+            plan.TotalLocalProcurementMinor = totalLocalMinor;
+            plan.CashMinor = cashMinor;
+            plan.CashGapMinor = Math.Max(0L, totalLocalMinor - cashMinor);
+            plan.ReadinessPct = plan.TotalMaterialsCount > 0
+                ? TacSimTradeAndShipState.RoundHalfUpInt(((covered + needsLocker * 0.6) * 100.0) / plan.TotalMaterialsCount)
+                : 100;
+
+            for (int i = 0; i < plan.Materials.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(plan.Materials[i].ActionCommand))
+                {
+                    plan.TopActionLabel = plan.Materials[i].ActionLabel;
+                    plan.TopActionCommand = plan.Materials[i].ActionCommand;
+                    break;
+                }
+            }
+
+            if (plan.TotalMaterialsCount == 0)
+            {
+                plan.Status = "no_demand";
+                plan.StatusLabel = "No Active BOM";
+                plan.AdvisoryNote = "Quote a +works / +yard recipe or inspect +bay damage to audit material coverage across hold, locker, and exchange.";
+            }
+            else if (shortCount == 0 && needsLocker == 0)
+            {
+                plan.Status = "all_covered";
+                plan.StatusLabel = "100% In Hold";
+                plan.AdvisoryNote = $"All {plan.TotalMaterialsCount} demanded material(s) are loaded in your ship hold and ready for delivery.";
+            }
+            else if (shortCount == 0 && needsLocker > 0)
+            {
+                plan.Status = "stage_locker";
+                plan.StatusLabel = $"Stage {needsLocker} From Locker";
+                plan.AdvisoryNote = $"{needsLocker} material(s) are covered in your port locker — transfer them into hold before submitting.";
+            }
+            else if (plan.CashGapMinor > 0L)
+            {
+                plan.Status = "cash_shortfall";
+                plan.StatusLabel = $"Short {FormatMinorCreditsCompact(plan.CashGapMinor)}";
+                plan.AdvisoryNote = $"{shortCount} material(s) short (~{FormatMinorCreditsCompact(totalLocalMinor)} local buy), exceeding liquid cash by {FormatMinorCreditsCompact(plan.CashGapMinor)}.";
+            }
+            else
+            {
+                plan.Status = "procurement_needed";
+                plan.StatusLabel = $"{shortCount} Shortfall(s)";
+                plan.AdvisoryNote = $"{shortCount} material(s) short across hold + locker{(totalLocalMinor > 0L ? $" (~{FormatMinorCreditsCompact(totalLocalMinor)} to buy locally)" : string.Empty)}.";
+            }
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -18568,5 +19076,85 @@ namespace TacSim.UI
         public string LatestNotice = string.Empty;
         public List<ParsedSalvageClaimRow> Claims { get; } = new List<ParsedSalvageClaimRow>();
         public List<ParsedRestoredHullListing> ForSaleHulls { get; } = new List<ParsedRestoredHullListing>();
+    }
+
+    // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer DTOs
+
+    public sealed class CommoditySpreadMatrixRow
+    {
+        public string GoodSlug = string.Empty;
+        public string Role = string.Empty;
+        public string RoleLabel = string.Empty;
+        public int PortCount;
+        public string CheapestAskPortId = string.Empty;
+        public string CheapestAskPortName = string.Empty;
+        public long? CheapestAskMinor;
+        public int CheapestAskQty;
+        public string BestBidPortId = string.Empty;
+        public string BestBidPortName = string.Empty;
+        public long? BestBidMinor;
+        public int BestBidQty;
+        public long UnitSpreadMinor;
+        public int SpreadPct;
+        public int MaxHoldUnits;
+        public int ExecutableUnits;
+        public long EstFullHoldProfitMinor;
+        public long EstExecutableProfitMinor;
+        public string PlotSourceCommand = string.Empty;
+        public string PlotSellCommand = string.Empty;
+        public string DepthCommand = string.Empty;
+    }
+
+    public sealed class CommoditySpreadMatrixPlan
+    {
+        public List<CommoditySpreadMatrixRow> Rows { get; } = new List<CommoditySpreadMatrixRow>();
+        public int TotalGoodsScanned;
+        public int ProfitableGoodCount;
+        public CommoditySpreadMatrixRow BestOpportunity;
+        public string CheapestOreSummary = string.Empty;
+        public string CheapestRefitSummary = string.Empty;
+        public string Status = "no_bulletins";
+        public string StatusLabel = "No Bulletins";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshBulletinCommand = "+market/list";
+    }
+
+    public sealed class SupplyChainMaterialRow
+    {
+        public string GoodSlug = string.Empty;
+        public int RequiredQty;
+        public int HoldQty;
+        public int LockerQty;
+        public int OnHandTotalQty;
+        public int ShortfallQty;
+        public List<string> Sources { get; } = new List<string>();
+        public long? LocalAskMinor;
+        public int LocalAskQty;
+        public long? EstLocalFillCostMinor;
+        public string CheapestSystemPortId = string.Empty;
+        public string CheapestSystemPortName = string.Empty;
+        public long? CheapestSystemAskMinor;
+        public string CoverageStatus = string.Empty;
+        public string CoverageLabel = string.Empty;
+        public string ActionLabel = string.Empty;
+        public string ActionCommand = string.Empty;
+    }
+
+    public sealed class SupplyChainBottleneckPlan
+    {
+        public List<SupplyChainMaterialRow> Materials { get; } = new List<SupplyChainMaterialRow>();
+        public int TotalMaterialsCount;
+        public int CoveredCount;
+        public int NeedsLockerStageCount;
+        public int ShortfallMaterialCount;
+        public long TotalLocalProcurementMinor;
+        public long CashMinor;
+        public long CashGapMinor;
+        public int ReadinessPct = 100;
+        public string Status = "no_demand";
+        public string StatusLabel = "No Active BOM";
+        public string AdvisoryNote = string.Empty;
+        public string TopActionLabel = string.Empty;
+        public string TopActionCommand = string.Empty;
     }
 }
