@@ -3,7 +3,7 @@
 // (`cast/<station>.json`), and Port Vendor + Org (`lane/ceres_phobos.json`)
 // in one coordinated workspace bundle (Content Studio PR 14).
 import type { JsonValue } from "../proto";
-import { newPackRegistrationSnippet } from "./store";
+import { newPackRegistrationSnippet, type CatalogData } from "./store";
 import { sanitizeSlug, type WizardResult } from "./studio-wizards";
 
 export interface StorefrontGoodSpec {
@@ -306,5 +306,392 @@ export function buildStorefrontBundleDraft(
       },
     ],
     summary: `Staged 3-file Storefront Bundle for "${orgName}" (${storefrontRef} + ${signatoryRef} + port vendor on ${portId}).`,
+  };
+}
+
+export type StorefrontBundleGrade = "A" | "B" | "C" | "D" | "F";
+
+export type StorefrontBundleFindingCode =
+  | "VALIDATION_ERROR"
+  | "UNKNOWN_STATION_PACK"
+  | "UNKNOWN_STATION_ROOM"
+  | "UNKNOWN_PORT_ID"
+  | "UNKNOWN_COMMODITY"
+  | "UNDERCAPITALIZED_BID_EXPOSURE"
+  | "THIN_LIQUIDITY_BUFFER"
+  | "EXTREME_ASK_PRICE_DEVIATION"
+  | "NARROW_BID_ASK_SPREAD";
+
+export interface StorefrontBundleFinding {
+  severity: "error" | "warning";
+  code: StorefrontBundleFindingCode;
+  target: string;
+  autoFixable: boolean;
+  message: string;
+}
+
+export interface StorefrontBundleEconomicsReport {
+  inventoryValueMajor: number;
+  totalBidExposureMajor: number;
+  capitalMajor: number;
+  recommendedCapitalMajor: number;
+  bidCoveragePct: number;
+  averageSpreadPct: number;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: StorefrontBundleGrade;
+  readyToStage: boolean;
+  findings: StorefrontBundleFinding[];
+  summary: string;
+}
+
+export interface StorefrontBundleAutoTuneResult {
+  tunedSpec: StorefrontBundleSpec;
+  changed: boolean;
+  tunedCapital: boolean;
+  tunedPricesCount: number;
+  fixedRoomOrPortCount: number;
+  totalActions: number;
+  beforeReport: StorefrontBundleEconomicsReport;
+  afterReport: StorefrontBundleEconomicsReport;
+  summary: string;
+}
+
+function cmpOrdinalSf(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function roundAwaySf(v: number): number {
+  return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
+}
+
+function round1Sf(v: number): number {
+  return roundAwaySf(v * 10) / 10;
+}
+
+function gradeForSfScore(score: number): StorefrontBundleGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function pickStorefrontAnchorRoom(rooms: ReadonlyArray<{ id: string }>): string {
+  const hints = ["exchange", "concourse", "slack", "market", "commons", "plaza"];
+  for (const h of hints) {
+    const m = rooms.find((r) => r.id.toLowerCase().includes(h));
+    if (m) return m.id;
+  }
+  return rooms[0]?.id ?? "";
+}
+
+/**
+ * Evaluate a 3-file Storefront Bundle specification for economic solvency,
+ * bid/ask spread safety, reference price alignment, and live catalog cross-pack
+ * integrity before staging (Engine #112).
+ */
+export function analyzeStorefrontBundleEconomics(
+  spec: StorefrontBundleSpec,
+  catalog: CatalogData | null = null,
+): StorefrontBundleEconomicsReport {
+  const validation = validateStorefrontBundle(spec);
+  const findings: StorefrontBundleFinding[] = [];
+  for (const err of validation.errors) {
+    findings.push({
+      severity: "error",
+      code: "VALIDATION_ERROR",
+      target: "spec",
+      autoFixable: false,
+      message: err,
+    });
+  }
+
+  const stationSlug = sanitizeSlug(spec.stationSlug, "ceres_freeport");
+  const stationPackId = `neighborhood.${stationSlug}`;
+  const portId = sanitizeSlug(spec.portId, `${stationSlug}_port`);
+  const roomId = spec.roomId.trim();
+
+  if (catalog && catalog.stations.length > 0) {
+    const matchedStation = catalog.stations.find((s) => s.pack_id === stationPackId) ?? null;
+    if (!matchedStation) {
+      findings.push({
+        severity: "warning",
+        code: "UNKNOWN_STATION_PACK",
+        target: stationPackId,
+        autoFixable: false,
+        message: `Station pack '${stationPackId}' is not present in the loaded catalog.`,
+      });
+    } else if (roomId && matchedStation.rooms.length > 0) {
+      const hasRoom = matchedStation.rooms.some((r) => r.id === roomId);
+      if (!hasRoom) {
+        findings.push({
+          severity: "error",
+          code: "UNKNOWN_STATION_ROOM",
+          target: roomId,
+          autoFixable: true,
+          message: `Room '${roomId}' does not exist in '${stationPackId}'.`,
+        });
+      }
+    }
+  }
+
+  if (catalog && catalog.ports.length > 0) {
+    const hasPort = catalog.ports.some((p) => p.id === portId);
+    if (!hasPort) {
+      const matchingAreaPort = catalog.ports.find((p) => p.area === stationPackId) ?? null;
+      findings.push({
+        severity: "warning",
+        code: "UNKNOWN_PORT_ID",
+        target: portId,
+        autoFixable: matchingAreaPort !== null,
+        message: `Port '${portId}' is not present in the loaded corridor catalog.`,
+      });
+    }
+  }
+
+  const goodsById = new Map<string, number>();
+  if (catalog && catalog.goods.length > 0) {
+    for (const cg of catalog.goods) {
+      goodsById.set(cg.id, cg.reference_major ?? 0);
+    }
+  }
+
+  let inventoryValueMajor = 0;
+  let totalBidExposureMajor = 0;
+  let spreadSum = 0;
+  let spreadCount = 0;
+
+  for (const g of spec.goods) {
+    const gid = g.good.trim();
+    const ask = Number.isFinite(g.askPriceMajor) && g.askPriceMajor > 0 ? roundAwaySf(g.askPriceMajor) : 0;
+    const stock = Number.isFinite(g.stockQty) && g.stockQty > 0 ? roundAwaySf(g.stockQty) : 0;
+    inventoryValueMajor += ask * stock;
+
+    if (gid && goodsById.size > 0) {
+      if (!goodsById.has(gid)) {
+        findings.push({
+          severity: "warning",
+          code: "UNKNOWN_COMMODITY",
+          target: gid,
+          autoFixable: false,
+          message: `Commodity '${gid}' is not defined in the loaded market goods catalog.`,
+        });
+      } else {
+        const refMajor = goodsById.get(gid) ?? 0;
+        if (refMajor > 0 && ask > 0 && (ask < refMajor * 0.5 || ask > refMajor * 2.5)) {
+          findings.push({
+            severity: "warning",
+            code: "EXTREME_ASK_PRICE_DEVIATION",
+            target: gid,
+            autoFixable: true,
+            message: `Ask price (${ask} Cr) for '${gid}' deviates sharply from reference (${roundAwaySf(refMajor)} Cr).`,
+          });
+        }
+      }
+    }
+
+    if (typeof g.bidPriceMajor === "number" && Number.isFinite(g.bidPriceMajor) && g.bidPriceMajor > 0) {
+      const bid = roundAwaySf(g.bidPriceMajor);
+      const intake =
+        typeof g.intakeQty === "number" && Number.isFinite(g.intakeQty) && g.intakeQty > 0
+          ? roundAwaySf(g.intakeQty)
+          : 120;
+      totalBidExposureMajor += bid * intake;
+      if (ask > bid) {
+        const spreadFrac = (ask - bid) / ask;
+        spreadSum += spreadFrac * 100;
+        spreadCount += 1;
+        if (spreadFrac < 0.08) {
+          findings.push({
+            severity: "warning",
+            code: "NARROW_BID_ASK_SPREAD",
+            target: gid || "good",
+            autoFixable: true,
+            message: `Bid/ask spread for '${gid}' is under 8% (${bid} bid vs ${ask} ask).`,
+          });
+        }
+      }
+    }
+  }
+
+  const capitalMajor =
+    Number.isFinite(spec.capitalMajor) && spec.capitalMajor > 0 ? roundAwaySf(spec.capitalMajor) : 0;
+  const recommendedCapitalMajor = Math.max(
+    25000,
+    roundAwaySf(totalBidExposureMajor * 1.5),
+    roundAwaySf(inventoryValueMajor * 0.25),
+  );
+  const bidCoveragePct =
+    totalBidExposureMajor === 0
+      ? 100
+      : Math.min(999, roundAwaySf((capitalMajor * 100) / totalBidExposureMajor));
+  const averageSpreadPct = spreadCount > 0 ? round1Sf(spreadSum / spreadCount) : 0;
+
+  if (totalBidExposureMajor > 0 && capitalMajor < totalBidExposureMajor) {
+    findings.push({
+      severity: "error",
+      code: "UNDERCAPITALIZED_BID_EXPOSURE",
+      target: "capitalMajor",
+      autoFixable: true,
+      message: `Starting capital (${capitalMajor} Cr) cannot cover full buyback bid exposure (${totalBidExposureMajor} Cr).`,
+    });
+  } else if (capitalMajor > 0 && capitalMajor < recommendedCapitalMajor) {
+    findings.push({
+      severity: "warning",
+      code: "THIN_LIQUIDITY_BUFFER",
+      target: "capitalMajor",
+      autoFixable: true,
+      message: `Starting capital (${capitalMajor} Cr) is below recommended solvency buffer (${recommendedCapitalMajor} Cr).`,
+    });
+  }
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      cmpOrdinalSf(a.code, b.code) ||
+      cmpOrdinalSf(a.target, b.target),
+  );
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
+  const rawScore = Math.max(0, 100 - errorCount * 22 - warningCount * 8);
+  const readinessScore = errorCount > 0 ? Math.min(rawScore, 74) : rawScore;
+  const grade = gradeForSfScore(readinessScore);
+  const readyToStage = errorCount === 0 && readinessScore >= 80;
+
+  return {
+    inventoryValueMajor,
+    totalBidExposureMajor,
+    capitalMajor,
+    recommendedCapitalMajor,
+    bidCoveragePct,
+    averageSpreadPct,
+    errorCount,
+    warningCount,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyToStage,
+    findings,
+    summary: `Storefront Grade ${grade} ${readinessScore}% · Stock ${inventoryValueMajor} Cr · Bid Exposure ${totalBidExposureMajor} Cr · Coverage ${bidCoveragePct}% · ${errorCount}e/${warningCount}w`,
+  };
+}
+
+/**
+ * 1-Click Strictly Idempotent Storefront Bundle Economic & Cross-Pack Auto-Tuner:
+ * repairs room/port bindings against catalog, anchors extreme ask prices to catalog
+ * reference +15%, enforces healthy 22% bid/ask spread, and sizes org starting capital
+ * to the recommended solvency buffer (Engine #112).
+ */
+export function autoTuneStorefrontBundleSpec(
+  spec: StorefrontBundleSpec,
+  catalog: CatalogData | null = null,
+): StorefrontBundleAutoTuneResult {
+  const beforeReport = analyzeStorefrontBundleEconomics(spec, catalog);
+  const tuned: StorefrontBundleSpec = {
+    ...spec,
+    goods: spec.goods.map((g) => ({ ...g })),
+  };
+
+  let fixedRoomOrPortCount = 0;
+  let tunedPricesCount = 0;
+  let tunedCapital = false;
+
+  const stationSlug = sanitizeSlug(tuned.stationSlug, "ceres_freeport");
+  const stationPackId = `neighborhood.${stationSlug}`;
+
+  if (catalog && catalog.stations.length > 0) {
+    const matchedStation = catalog.stations.find((s) => s.pack_id === stationPackId) ?? null;
+    if (matchedStation && matchedStation.rooms.length > 0) {
+      const hasRoom = matchedStation.rooms.some((r) => r.id === tuned.roomId.trim());
+      if (!hasRoom) {
+        const anchor = pickStorefrontAnchorRoom(matchedStation.rooms);
+        if (anchor) {
+          tuned.roomId = anchor;
+          fixedRoomOrPortCount += 1;
+        }
+      }
+    }
+  }
+
+  if (catalog && catalog.ports.length > 0) {
+    const portId = sanitizeSlug(tuned.portId, `${stationSlug}_port`);
+    if (!catalog.ports.some((p) => p.id === portId)) {
+      const matchPort = catalog.ports.find((p) => p.area === stationPackId) ?? null;
+      if (matchPort) {
+        tuned.portId = matchPort.id;
+        fixedRoomOrPortCount += 1;
+      }
+    }
+  }
+
+  const goodsById = new Map<string, number>();
+  if (catalog && catalog.goods.length > 0) {
+    for (const cg of catalog.goods) goodsById.set(cg.id, cg.reference_major ?? 0);
+  }
+
+  let tunedInventoryValue = 0;
+  let tunedBidExposure = 0;
+  for (const g of tuned.goods) {
+    const gid = g.good.trim();
+    const refMajor = goodsById.get(gid) ?? 0;
+    if (
+      !Number.isFinite(g.askPriceMajor) ||
+      g.askPriceMajor <= 0 ||
+      (refMajor > 0 && (g.askPriceMajor < refMajor * 0.5 || g.askPriceMajor > refMajor * 2.5))
+    ) {
+      g.askPriceMajor = Math.max(10, roundAwaySf(refMajor > 0 ? refMajor * 1.15 : 320));
+      tunedPricesCount += 1;
+    }
+    if (!Number.isFinite(g.stockQty) || g.stockQty <= 0) {
+      g.stockQty = 120;
+      tunedPricesCount += 1;
+    }
+    tunedInventoryValue += roundAwaySf(g.askPriceMajor) * roundAwaySf(g.stockQty);
+
+    if (typeof g.bidPriceMajor === "number" && Number.isFinite(g.bidPriceMajor) && g.bidPriceMajor > 0) {
+      const ask = roundAwaySf(g.askPriceMajor);
+      if (g.bidPriceMajor >= ask || (ask - g.bidPriceMajor) / ask < 0.08) {
+        g.bidPriceMajor = Math.max(1, roundAwaySf(ask * 0.78));
+        tunedPricesCount += 1;
+      }
+      if (g.intakeQty === undefined || !Number.isFinite(g.intakeQty) || g.intakeQty <= 0) {
+        g.intakeQty = 120;
+        tunedPricesCount += 1;
+      }
+      tunedBidExposure += roundAwaySf(g.bidPriceMajor) * roundAwaySf(g.intakeQty);
+    }
+  }
+
+  const recCap = Math.max(
+    25000,
+    roundAwaySf(tunedBidExposure * 1.5),
+    roundAwaySf(tunedInventoryValue * 0.25),
+  );
+  if (!Number.isFinite(tuned.capitalMajor) || roundAwaySf(tuned.capitalMajor) < recCap) {
+    tuned.capitalMajor = recCap;
+    tunedCapital = true;
+  }
+
+  const totalActions = fixedRoomOrPortCount + tunedPricesCount + (tunedCapital ? 1 : 0);
+  const changed = totalActions > 0;
+  const afterReport = changed ? analyzeStorefrontBundleEconomics(tuned, catalog) : beforeReport;
+
+  return {
+    tunedSpec: tuned,
+    changed,
+    tunedCapital,
+    tunedPricesCount,
+    fixedRoomOrPortCount,
+    totalActions,
+    beforeReport,
+    afterReport,
+    summary: changed
+      ? `Auto-tuned storefront bundle (${totalActions} action(s): Grade ${beforeReport.grade} ${beforeReport.readinessScore}% -> Grade ${afterReport.grade} ${afterReport.readinessScore}%, capital ${tuned.capitalMajor} Cr).`
+      : "Storefront bundle economics and bindings are already optimal.",
   };
 }

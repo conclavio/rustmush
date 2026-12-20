@@ -191,5 +191,37 @@ namespace TacSim.Tests
 
             UnityEngine.Object.DestroyImmediate(go);
         }
+
+        [Test]
+        public void StorefrontBundleEconomics_DetectsInsolvencyAndAutoTunesIdempotentlyToGradeA()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Name = "Ceres Freeport", Version = 4 };
+            st.Rooms.Add(new StudioRoomEntry { Id = "room.c10_exchange", Name = "Main Exchange", Zone = "public" });
+            cat.Stations.Add(st);
+            cat.Ports.Add(new StudioPortEntry { Id = "ceres_port", Venue = "ceres_freeport", Location = "ceres_freeport", Area = "neighborhood.ceres_freeport" });
+            cat.Goods.Add(new StudioGoodEntry { Id = "structural_alloys", Label = "Structural Alloys", ReferenceMajor = 720.0 });
+
+            var spec = new StudioStorefrontBundleSpec
+            {
+                StationSlug = "ceres_freeport",
+                PortId = "bad_port",
+                RoomId = "room.missing",
+                CapitalMajor = 5000,
+            };
+            spec.Goods.Add(new StorefrontGoodSpec { Good = "structural_alloys", AskPriceMajor = 200, StockQty = 100, BidPriceMajor = 195, IntakeQty = 100 });
+
+            var before = TacSimStorefrontBundleModel.AnalyzeBundleEconomics(spec, cat);
+            Assert.IsFalse(before.ReadyToStage);
+            Assert.GreaterOrEqual(before.ErrorCount, 2);
+
+            var tuned = TacSimStorefrontBundleModel.AutoTuneBundleSpec(spec, cat);
+            Assert.IsTrue(tuned.Changed);
+            Assert.AreEqual("A", tuned.AfterReport.Grade);
+            Assert.AreEqual(100, tuned.AfterReport.ReadinessScore);
+            Assert.AreEqual("room.c10_exchange", tuned.TunedSpec.RoomId);
+            Assert.AreEqual("ceres_port", tuned.TunedSpec.PortId);
+            Assert.IsFalse(TacSimStorefrontBundleModel.AutoTuneBundleSpec(tuned.TunedSpec, cat).Changed);
+        }
     }
 }

@@ -8885,5 +8885,136 @@
       ],
       "summary": "Release Dossier Grade C 74% (Blocked · 1 payload file(s) · 139 B · 1 blocker(s))"
     }
+  },
+  "storefrontBundleEconomicsAndAutoTune": {
+    "riskySpec": {
+      "stationSlug": "ceres_freeport",
+      "portId": "wrong_port",
+      "roomId": "room.deleted_hall",
+      "vendorSlug": "belt_factor",
+      "orgName": "Belt Factor Syndicate",
+      "clerkName": "Tamsin Sato",
+      "capitalMajor": 8000,
+      "faction": "company",
+      "goods": [
+        {
+          "good": "structural_alloys",
+          "askPriceMajor": 200,
+          "stockQty": 200,
+          "bidPriceMajor": 195,
+          "intakeQty": 150
+        },
+        {
+          "good": "water",
+          "askPriceMajor": 160,
+          "stockQty": 100,
+          "bidPriceMajor": 155,
+          "intakeQty": 100
+        }
+      ]
+    },
+    "expectedBefore": {
+      "inventoryValueMajor": 56000,
+      "totalBidExposureMajor": 44750,
+      "capitalMajor": 8000,
+      "recommendedCapitalMajor": 67125,
+      "bidCoveragePct": 18,
+      "averageSpreadPct": 2.8,
+      "errorCount": 2,
+      "warningCount": 4,
+      "autoFixableCount": 6,
+      "readinessScore": 24,
+      "grade": "F",
+      "readyToStage": false,
+      "findings": [
+        {
+          "severity": "error",
+          "code": "UNDERCAPITALIZED_BID_EXPOSURE",
+          "target": "capitalMajor",
+          "autoFixable": true,
+          "message": "Starting capital (8000 Cr) cannot cover full buyback bid exposure (44750 Cr)."
+        },
+        {
+          "severity": "error",
+          "code": "UNKNOWN_STATION_ROOM",
+          "target": "room.deleted_hall",
+          "autoFixable": true,
+          "message": "Room 'room.deleted_hall' does not exist in 'neighborhood.ceres_freeport'."
+        },
+        {
+          "severity": "warning",
+          "code": "EXTREME_ASK_PRICE_DEVIATION",
+          "target": "structural_alloys",
+          "autoFixable": true,
+          "message": "Ask price (200 Cr) for 'structural_alloys' deviates sharply from reference (720 Cr)."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_BID_ASK_SPREAD",
+          "target": "structural_alloys",
+          "autoFixable": true,
+          "message": "Bid/ask spread for 'structural_alloys' is under 8% (195 bid vs 200 ask)."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_BID_ASK_SPREAD",
+          "target": "water",
+          "autoFixable": true,
+          "message": "Bid/ask spread for 'water' is under 8% (155 bid vs 160 ask)."
+        },
+        {
+          "severity": "warning",
+          "code": "UNKNOWN_PORT_ID",
+          "target": "wrong_port",
+          "autoFixable": true,
+          "message": "Port 'wrong_port' is not present in the loaded corridor catalog."
+        }
+      ],
+      "summary": "Storefront Grade F 24% · Stock 56000 Cr · Bid Exposure 44750 Cr · Coverage 18% · 2e/4w"
+    },
+    "expectedTune1": {
+      "changed": true,
+      "tunedCapital": true,
+      "tunedPricesCount": 2,
+      "fixedRoomOrPortCount": 2,
+      "totalActions": 5,
+      "tunedRoomId": "room.c10_exchange",
+      "tunedPortId": "ceres_port",
+      "tunedCapitalMajor": 62625,
+      "tunedGoods": [
+        {
+          "good": "structural_alloys",
+          "askPriceMajor": 828,
+          "stockQty": 200,
+          "bidPriceMajor": 195,
+          "intakeQty": 150
+        },
+        {
+          "good": "water",
+          "askPriceMajor": 160,
+          "stockQty": 100,
+          "bidPriceMajor": 125,
+          "intakeQty": 100
+        }
+      ],
+      "afterReport": {
+        "inventoryValueMajor": 181600,
+        "totalBidExposureMajor": 41750,
+        "capitalMajor": 62625,
+        "recommendedCapitalMajor": 62625,
+        "bidCoveragePct": 150,
+        "averageSpreadPct": 49.2,
+        "errorCount": 0,
+        "warningCount": 0,
+        "autoFixableCount": 0,
+        "readinessScore": 100,
+        "grade": "A",
+        "readyToStage": true,
+        "findings": [],
+        "summary": "Storefront Grade A 100% · Stock 181600 Cr · Bid Exposure 41750 Cr · Coverage 150% · 0e/0w"
+      },
+      "summary": "Auto-tuned storefront bundle (5 action(s): Grade F 24% -> Grade A 100%, capital 62625 Cr)."
+    },
+    "expectedTune2Changed": false
   }
 }

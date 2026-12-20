@@ -228,4 +228,24 @@ describe("StudioWizardModal.svelte", () => {
     expect(doc.units).toEqual(["tacsim.unit.strider_mk2"]);
     expect(doc.doll?.view).toBe("upright");
   });
+
+  it("displays live Storefront Bundle Economics preview and auto-tunes capital & room/port bindings in 1 click (PR 230)", async () => {
+    render(StudioWizardModal, {
+      initialDomain: "storefront",
+      catalog: sampleCatalog(),
+      onGenerate: vi.fn(),
+      onSubmitStorefront: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    // Switch station slug to phobos_station then break room + capital so Auto-Tune appears
+    await fireEvent.input(screen.getByLabelText("Station Slug"), { target: { value: "phobos_station" } });
+    await fireEvent.input(screen.getByLabelText("Room Entry ID"), { target: { value: "room.nonexistent" } });
+    const previewBefore = screen.getByTestId("storefront-bundle-economics-preview");
+    expect(previewBefore.textContent).toContain("1e/");
+
+    await fireEvent.click(screen.getByTestId("storefront-autotune-btn"));
+    expect((screen.getByLabelText("Room Entry ID") as HTMLInputElement).value).toBe("room.phobos_exchange");
+    expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain("Grade A 100%");
+  });
 });

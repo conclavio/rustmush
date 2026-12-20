@@ -1151,6 +1151,16 @@ namespace TacSim.UI
         public string ExportReleaseDossierMarkdown() => BuildWorkspaceReleaseDossier().ReleaseNotesMarkdown;
         public string ExportReleaseDossierJson() => BuildWorkspaceReleaseDossier().AuditManifestJson;
 
+        public StudioStorefrontBundleEconomicsReport AnalyzeStorefrontBundleSpec(StudioStorefrontBundleSpec spec)
+        {
+            return TacSimStorefrontBundleModel.AnalyzeBundleEconomics(spec, Catalog);
+        }
+
+        public StudioStorefrontBundleAutoTuneResult AutoTuneStorefrontBundleSpec(StudioStorefrontBundleSpec spec)
+        {
+            return TacSimStorefrontBundleModel.AutoTuneBundleSpec(spec, Catalog);
+        }
+
         public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport AnalyzeWorkspaceCrossPackRefs()
         {
             LastCrossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(Workspace.GetAllFiles(), Catalog);

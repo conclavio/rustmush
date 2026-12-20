@@ -335,5 +335,449 @@ namespace TacSim.UI
             doc["entries"] = JsonNode.NewObject();
             return doc;
         }
+
+        private static int RoundAway(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
+
+        private static string GradeForScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string PickStorefrontAnchorRoom(List<StudioRoomEntry> rooms)
+        {
+            string[] hints = { "exchange", "concourse", "slack", "market", "commons", "plaza" };
+            for (int h = 0; h < hints.Length; h++)
+            {
+                for (int r = 0; r < rooms.Count; r++)
+                {
+                    if ((rooms[r].Id ?? string.Empty).ToLowerInvariant().Contains(hints[h]))
+                        return rooms[r].Id;
+                }
+            }
+            return rooms.Count > 0 ? rooms[0].Id : string.Empty;
+        }
+
+        public static StudioStorefrontBundleEconomicsReport AnalyzeBundleEconomics(
+            StudioStorefrontBundleSpec spec,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioStorefrontBundleEconomicsReport();
+            if (spec == null) return rep;
+
+            var validation = Validate(
+                spec.StationSlug, spec.RoomId, spec.VendorSlug,
+                spec.OrgName, spec.ClerkName, spec.CapitalMajor, spec.Goods);
+            for (int i = 0; i < validation.Errors.Count; i++)
+            {
+                rep.Findings.Add(new StudioStorefrontBundleFinding
+                {
+                    Severity = "error",
+                    Code = "VALIDATION_ERROR",
+                    Target = "spec",
+                    AutoFixable = false,
+                    Message = validation.Errors[i],
+                });
+            }
+
+            string stSlug = TacSimContentWizardModel.SanitizeSlug(spec.StationSlug, "ceres_freeport");
+            string stationPackId = "neighborhood." + stSlug;
+            string pid = TacSimContentWizardModel.SanitizeSlug(spec.PortId, stSlug + "_port");
+            string roomId = (spec.RoomId ?? string.Empty).Trim();
+
+            if (catalog != null && catalog.Stations.Count > 0)
+            {
+                StudioStationEntry matchedStation = null;
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    if (string.Equals(catalog.Stations[i].PackId, stationPackId, StringComparison.Ordinal))
+                    {
+                        matchedStation = catalog.Stations[i];
+                        break;
+                    }
+                }
+                if (matchedStation == null)
+                {
+                    rep.Findings.Add(new StudioStorefrontBundleFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNKNOWN_STATION_PACK",
+                        Target = stationPackId,
+                        AutoFixable = false,
+                        Message = $"Station pack '{stationPackId}' is not present in the loaded catalog.",
+                    });
+                }
+                else if (!string.IsNullOrEmpty(roomId) && matchedStation.Rooms.Count > 0)
+                {
+                    bool hasRoom = false;
+                    for (int r = 0; r < matchedStation.Rooms.Count; r++)
+                        if (string.Equals(matchedStation.Rooms[r].Id, roomId, StringComparison.Ordinal)) { hasRoom = true; break; }
+                    if (!hasRoom)
+                    {
+                        rep.Findings.Add(new StudioStorefrontBundleFinding
+                        {
+                            Severity = "error",
+                            Code = "UNKNOWN_STATION_ROOM",
+                            Target = roomId,
+                            AutoFixable = true,
+                            Message = $"Room '{roomId}' does not exist in '{stationPackId}'.",
+                        });
+                    }
+                }
+            }
+
+            if (catalog != null && catalog.Ports.Count > 0)
+            {
+                bool hasPort = false;
+                bool hasAreaPort = false;
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                {
+                    if (string.Equals(catalog.Ports[i].Id, pid, StringComparison.Ordinal)) hasPort = true;
+                    if (string.Equals(catalog.Ports[i].Area, stationPackId, StringComparison.Ordinal)) hasAreaPort = true;
+                }
+                if (!hasPort)
+                {
+                    rep.Findings.Add(new StudioStorefrontBundleFinding
+                    {
+                        Severity = "warning",
+                        Code = "UNKNOWN_PORT_ID",
+                        Target = pid,
+                        AutoFixable = hasAreaPort,
+                        Message = $"Port '{pid}' is not present in the loaded corridor catalog.",
+                    });
+                }
+            }
+
+            var goodsById = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Goods.Count > 0)
+            {
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                    goodsById[catalog.Goods[i].Id] = catalog.Goods[i].ReferenceMajor;
+            }
+
+            int inventoryValue = 0;
+            int totalBidExposure = 0;
+            double spreadSum = 0.0;
+            int spreadCount = 0;
+
+            for (int i = 0; i < spec.Goods.Count; i++)
+            {
+                var g = spec.Goods[i];
+                string gid = (g.Good ?? string.Empty).Trim();
+                int ask = g.AskPriceMajor > 0 ? g.AskPriceMajor : 0;
+                int stock = g.StockQty > 0 ? g.StockQty : 0;
+                inventoryValue += ask * stock;
+
+                if (!string.IsNullOrEmpty(gid) && goodsById.Count > 0)
+                {
+                    if (!goodsById.TryGetValue(gid, out double refMajor))
+                    {
+                        rep.Findings.Add(new StudioStorefrontBundleFinding
+                        {
+                            Severity = "warning",
+                            Code = "UNKNOWN_COMMODITY",
+                            Target = gid,
+                            AutoFixable = false,
+                            Message = $"Commodity '{gid}' is not defined in the loaded market goods catalog.",
+                        });
+                    }
+                    else if (refMajor > 0.0 && ask > 0 && (ask < refMajor * 0.5 || ask > refMajor * 2.5))
+                    {
+                        rep.Findings.Add(new StudioStorefrontBundleFinding
+                        {
+                            Severity = "warning",
+                            Code = "EXTREME_ASK_PRICE_DEVIATION",
+                            Target = gid,
+                            AutoFixable = true,
+                            Message = $"Ask price ({ask} Cr) for '{gid}' deviates sharply from reference ({RoundAway(refMajor)} Cr).",
+                        });
+                    }
+                }
+
+                if (g.BidPriceMajor > 0)
+                {
+                    int bid = g.BidPriceMajor;
+                    int intake = g.IntakeQty > 0 ? g.IntakeQty : 120;
+                    totalBidExposure += bid * intake;
+                    if (ask > bid)
+                    {
+                        double spreadFrac = (ask - bid) / (double)ask;
+                        spreadSum += spreadFrac * 100.0;
+                        spreadCount++;
+                        if (spreadFrac < 0.08)
+                        {
+                            rep.Findings.Add(new StudioStorefrontBundleFinding
+                            {
+                                Severity = "warning",
+                                Code = "NARROW_BID_ASK_SPREAD",
+                                Target = string.IsNullOrEmpty(gid) ? "good" : gid,
+                                AutoFixable = true,
+                                Message = $"Bid/ask spread for '{gid}' is under 8% ({bid} bid vs {ask} ask).",
+                            });
+                        }
+                    }
+                }
+            }
+
+            int cap = spec.CapitalMajor > 0 ? spec.CapitalMajor : 0;
+            int recCap = Math.Max(25000, Math.Max(RoundAway(totalBidExposure * 1.5), RoundAway(inventoryValue * 0.25)));
+            int coveragePct = totalBidExposure == 0 ? 100 : Math.Min(999, RoundAway((cap * 100.0) / totalBidExposure));
+            double avgSpread = spreadCount > 0 ? Math.Round(spreadSum / spreadCount, 1, MidpointRounding.AwayFromZero) : 0.0;
+
+            if (totalBidExposure > 0 && cap < totalBidExposure)
+            {
+                rep.Findings.Add(new StudioStorefrontBundleFinding
+                {
+                    Severity = "error",
+                    Code = "UNDERCAPITALIZED_BID_EXPOSURE",
+                    Target = "capitalMajor",
+                    AutoFixable = true,
+                    Message = $"Starting capital ({cap} Cr) cannot cover full buyback bid exposure ({totalBidExposure} Cr).",
+                });
+            }
+            else if (cap > 0 && cap < recCap)
+            {
+                rep.Findings.Add(new StudioStorefrontBundleFinding
+                {
+                    Severity = "warning",
+                    Code = "THIN_LIQUIDITY_BUFFER",
+                    Target = "capitalMajor",
+                    AutoFixable = true,
+                    Message = $"Starting capital ({cap} Cr) is below recommended solvency buffer ({recCap} Cr).",
+                });
+            }
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sev != 0) return sev;
+                int c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.Target, b.Target);
+            });
+
+            int errs = 0, warns = 0, autoFix = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errs++; else warns++;
+                if (rep.Findings[i].AutoFixable) autoFix++;
+            }
+
+            int rawScore = Math.Max(0, 100 - errs * 22 - warns * 8);
+            rep.InventoryValueMajor = inventoryValue;
+            rep.TotalBidExposureMajor = totalBidExposure;
+            rep.CapitalMajor = cap;
+            rep.RecommendedCapitalMajor = recCap;
+            rep.BidCoveragePct = coveragePct;
+            rep.AverageSpreadPct = avgSpread;
+            rep.ErrorCount = errs;
+            rep.WarningCount = warns;
+            rep.AutoFixableCount = autoFix;
+            rep.ReadinessScore = errs > 0 ? Math.Min(rawScore, 74) : rawScore;
+            rep.Grade = GradeForScore(rep.ReadinessScore);
+            rep.ReadyToStage = errs == 0 && rep.ReadinessScore >= 80;
+            rep.Summary = $"Storefront Grade {rep.Grade} {rep.ReadinessScore}% · Stock {inventoryValue} Cr · Bid Exposure {totalBidExposure} Cr · Coverage {coveragePct}% · {errs}e/{warns}w";
+            return rep;
+        }
+
+        public static StudioStorefrontBundleAutoTuneResult AutoTuneBundleSpec(
+            StudioStorefrontBundleSpec spec,
+            ContentStudioCatalog catalog = null)
+        {
+            var before = AnalyzeBundleEconomics(spec, catalog);
+            var tuned = new StudioStorefrontBundleSpec
+            {
+                StationSlug = spec.StationSlug,
+                PortId = spec.PortId,
+                RoomId = spec.RoomId,
+                VendorSlug = spec.VendorSlug,
+                OrgName = spec.OrgName,
+                ClerkName = spec.ClerkName,
+                CapitalMajor = spec.CapitalMajor,
+                Faction = spec.Faction,
+            };
+            for (int i = 0; i < spec.Goods.Count; i++)
+            {
+                tuned.Goods.Add(new StorefrontGoodSpec
+                {
+                    Good = spec.Goods[i].Good,
+                    AskPriceMajor = spec.Goods[i].AskPriceMajor,
+                    StockQty = spec.Goods[i].StockQty,
+                    BidPriceMajor = spec.Goods[i].BidPriceMajor,
+                    IntakeQty = spec.Goods[i].IntakeQty,
+                });
+            }
+
+            int fixedRoomOrPort = 0;
+            int tunedPrices = 0;
+            bool tunedCapital = false;
+
+            string stSlug = TacSimContentWizardModel.SanitizeSlug(tuned.StationSlug, "ceres_freeport");
+            string stationPackId = "neighborhood." + stSlug;
+
+            if (catalog != null && catalog.Stations.Count > 0)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    var st = catalog.Stations[i];
+                    if (!string.Equals(st.PackId, stationPackId, StringComparison.Ordinal)) continue;
+                    if (st.Rooms.Count > 0)
+                    {
+                        bool hasRoom = false;
+                        for (int r = 0; r < st.Rooms.Count; r++)
+                            if (string.Equals(st.Rooms[r].Id, (tuned.RoomId ?? string.Empty).Trim(), StringComparison.Ordinal)) { hasRoom = true; break; }
+                        if (!hasRoom)
+                        {
+                            string anchor = PickStorefrontAnchorRoom(st.Rooms);
+                            if (!string.IsNullOrEmpty(anchor)) { tuned.RoomId = anchor; fixedRoomOrPort++; }
+                        }
+                    }
+                    break;
+                }
+            }
+
+            if (catalog != null && catalog.Ports.Count > 0)
+            {
+                string pid = TacSimContentWizardModel.SanitizeSlug(tuned.PortId, stSlug + "_port");
+                bool hasPort = false;
+                string matchAreaPortId = string.Empty;
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                {
+                    if (string.Equals(catalog.Ports[i].Id, pid, StringComparison.Ordinal)) hasPort = true;
+                    if (string.IsNullOrEmpty(matchAreaPortId) && string.Equals(catalog.Ports[i].Area, stationPackId, StringComparison.Ordinal))
+                        matchAreaPortId = catalog.Ports[i].Id;
+                }
+                if (!hasPort && !string.IsNullOrEmpty(matchAreaPortId))
+                {
+                    tuned.PortId = matchAreaPortId;
+                    fixedRoomOrPort++;
+                }
+            }
+
+            var goodsById = new Dictionary<string, double>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Goods.Count > 0)
+            {
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                    goodsById[catalog.Goods[i].Id] = catalog.Goods[i].ReferenceMajor;
+            }
+
+            int tunedInvVal = 0;
+            int tunedBidExp = 0;
+            for (int i = 0; i < tuned.Goods.Count; i++)
+            {
+                var g = tuned.Goods[i];
+                string gid = (g.Good ?? string.Empty).Trim();
+                goodsById.TryGetValue(gid, out double refMajor);
+                if (g.AskPriceMajor <= 0 || (refMajor > 0.0 && (g.AskPriceMajor < refMajor * 0.5 || g.AskPriceMajor > refMajor * 2.5)))
+                {
+                    g.AskPriceMajor = Math.Max(10, RoundAway(refMajor > 0.0 ? refMajor * 1.15 : 320.0));
+                    tunedPrices++;
+                }
+                if (g.StockQty <= 0)
+                {
+                    g.StockQty = 120;
+                    tunedPrices++;
+                }
+                tunedInvVal += g.AskPriceMajor * g.StockQty;
+
+                if (g.BidPriceMajor > 0)
+                {
+                    int ask = g.AskPriceMajor;
+                    if (g.BidPriceMajor >= ask || (ask - g.BidPriceMajor) / (double)ask < 0.08)
+                    {
+                        g.BidPriceMajor = Math.Max(1, RoundAway(ask * 0.78));
+                        tunedPrices++;
+                    }
+                    if (g.IntakeQty <= 0)
+                    {
+                        g.IntakeQty = 120;
+                        tunedPrices++;
+                    }
+                    tunedBidExp += g.BidPriceMajor * g.IntakeQty;
+                }
+            }
+
+            int recCap = Math.Max(25000, Math.Max(RoundAway(tunedBidExp * 1.5), RoundAway(tunedInvVal * 0.25)));
+            if (tuned.CapitalMajor < recCap)
+            {
+                tuned.CapitalMajor = recCap;
+                tunedCapital = true;
+            }
+
+            int totalActions = fixedRoomOrPort + tunedPrices + (tunedCapital ? 1 : 0);
+            bool changed = totalActions > 0;
+            var after = changed ? AnalyzeBundleEconomics(tuned, catalog) : before;
+
+            return new StudioStorefrontBundleAutoTuneResult
+            {
+                TunedSpec = tuned,
+                Changed = changed,
+                TunedCapital = tunedCapital,
+                TunedPricesCount = tunedPrices,
+                FixedRoomOrPortCount = fixedRoomOrPort,
+                TotalActions = totalActions,
+                BeforeReport = before,
+                AfterReport = after,
+                Summary = changed
+                    ? $"Auto-tuned storefront bundle ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%, capital {tuned.CapitalMajor} Cr)."
+                    : "Storefront bundle economics and bindings are already optimal.",
+            };
+        }
+    }
+
+    public sealed class StudioStorefrontBundleSpec
+    {
+        public string StationSlug = "ceres_freeport";
+        public string PortId = "ceres_port";
+        public string RoomId = "room.c10_slack_line";
+        public string VendorSlug = "belt_factor";
+        public string OrgName = "Belt Factor Syndicate";
+        public string ClerkName = "Tamsin Sato";
+        public int CapitalMajor = 60000;
+        public string Faction = "company";
+        public readonly List<StorefrontGoodSpec> Goods = new List<StorefrontGoodSpec>();
+    }
+
+    public sealed class StudioStorefrontBundleFinding
+    {
+        public string Severity = "error";
+        public string Code = string.Empty;
+        public string Target = string.Empty;
+        public bool AutoFixable;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioStorefrontBundleEconomicsReport
+    {
+        public int InventoryValueMajor;
+        public int TotalBidExposureMajor;
+        public int CapitalMajor;
+        public int RecommendedCapitalMajor = 25000;
+        public int BidCoveragePct = 100;
+        public double AverageSpreadPct;
+        public int ErrorCount;
+        public int WarningCount;
+        public int AutoFixableCount;
+        public int ReadinessScore = 100;
+        public string Grade = "A";
+        public bool ReadyToStage = true;
+        public readonly List<StudioStorefrontBundleFinding> Findings = new List<StudioStorefrontBundleFinding>();
+        public string Summary = string.Empty;
+    }
+
+    public sealed class StudioStorefrontBundleAutoTuneResult
+    {
+        public StudioStorefrontBundleSpec TunedSpec;
+        public bool Changed;
+        public bool TunedCapital;
+        public int TunedPricesCount;
+        public int FixedRoomOrPortCount;
+        public int TotalActions;
+        public StudioStorefrontBundleEconomicsReport BeforeReport;
+        public StudioStorefrontBundleEconomicsReport AfterReport;
+        public string Summary = string.Empty;
     }
 }
