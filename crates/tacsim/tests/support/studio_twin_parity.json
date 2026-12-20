@@ -2214,5 +2214,54 @@
       "enduranceScore": 100,
       "enduranceGrade": "A"
     }
+  },
+  "goodsValueChainAndPriceNormalizer": {
+    "beforeNormalize": {
+      "totalAnalyzedGoods": 5,
+      "oreCount": 2,
+      "refinedCount": 3,
+      "oreAvgCrPerTonne": 60,
+      "refinedAvgCrPerTonne": 1393,
+      "overallRefinedToOreRatio": 23.22,
+      "healthyLinkCount": 0,
+      "underBreakEvenCount": 1,
+      "invertedLinkCount": 1,
+      "holdOutlierCount": 1,
+      "metalsLinkRatio": 2.0,
+      "metalsLinkStatus": "under_break_even",
+      "metalsRecommendedMajor": 200,
+      "volatilesLinkRatio": 0.8,
+      "volatilesLinkStatus": "inverted",
+      "volatilesRecommendedMajor": 145,
+      "outlierGoodId": "rare_ingot",
+      "outlierMaxSafeMajor": 2500,
+      "valueChainScore": 48,
+      "valueChainGrade": "D"
+    },
+    "afterNormalize": {
+      "adjustedCount": 3,
+      "adjustedGoodIds": ["metals", "rare_ingot", "volatiles"],
+      "metalsPriceAfter": 200,
+      "volatilesPriceAfter": 145,
+      "rareIngotPriceAfter": 2500,
+      "healthyLinkCount": 2,
+      "underBreakEvenCount": 0,
+      "invertedLinkCount": 0,
+      "holdOutlierCount": 0,
+      "oreAvgCrPerTonne": 60,
+      "refinedAvgCrPerTonne": 948,
+      "overallRefinedToOreRatio": 15.8,
+      "valueChainScore": 100,
+      "valueChainGrade": "A",
+      "secondRunAdjustedCount": 0
+    },
+    "highOreOutlierCase": {
+      "adjustedCount": 2,
+      "luxBarPriceAfter": 2500,
+      "luxOrePriceAfter": 875,
+      "millRatioAfter": 2.86,
+      "holdOutlierCountAfter": 0,
+      "valueChainScoreAfter": 100
+    }
   }
 }

@@ -613,3 +613,364 @@ export function planMixedHoldCargo(
     bestCoLoad,
   };
 }
+
+export const ORE_TO_REFINED_MILL_RATIO = 2.5;
+export const TARGET_REFINED_MARGIN_MULT = 2.85;
+export const DRAY_HOLD_VALUE_CEILING_CR = 250_000;
+
+export type GoodsValueChainStatus = "healthy" | "under_break_even" | "inverted";
+export type GoodsValueChainGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface GoodsValueChainLink {
+  family: string;
+  oreId: string;
+  refinedId: string;
+  oreCrPerTonne: number;
+  refinedCrPerTonne: number;
+  millRatio: number;
+  breakEvenCrPerTonne: number;
+  recommendedRefMajor: number;
+  status: GoodsValueChainStatus;
+}
+
+export interface GoodsHoldOutlierRow {
+  goodId: string;
+  label: string;
+  stowage: string;
+  referenceMajor: number;
+  drayMaxUnits: number;
+  drayHoldValueCr: number;
+  maxSafeRefMajor: number;
+}
+
+export interface GoodsValueChainReport {
+  totalAnalyzedGoods: number;
+  oreCount: number;
+  refinedCount: number;
+  oreAvgCrPerTonne: number;
+  refinedAvgCrPerTonne: number;
+  overallRefinedToOreRatio: number;
+  links: GoodsValueChainLink[];
+  holdOutliers: GoodsHoldOutlierRow[];
+  healthyLinkCount: number;
+  underBreakEvenCount: number;
+  invertedLinkCount: number;
+  holdOutlierCount: number;
+  valueChainScore: number;
+  valueChainGrade: GoodsValueChainGrade;
+  needsNormalization: boolean;
+}
+
+export interface GoodsPriceNormalizeResult {
+  doc: JsonValue;
+  adjustedCount: number;
+  adjustedGoodIds: string[];
+  scoreBefore: number;
+  scoreAfter: number;
+}
+
+function round1Goods(val: number): number {
+  return roundAwayFromZero(val * 10) / 10;
+}
+
+function round2Goods(val: number): number {
+  return roundAwayFromZero(val * 100) / 100;
+}
+
+function ceilTick5(val: number): number {
+  if (val <= 5) return Math.max(1, Math.ceil(val - 1e-9));
+  return Math.ceil((val - 1e-9) / 5) * 5;
+}
+
+function floorTick5(val: number): number {
+  if (val < 5) return Math.max(1, Math.floor(val + 1e-9));
+  return Math.max(5, Math.floor((val + 1e-9) / 5) * 5);
+}
+
+/**
+ * Audit ore-to-refined 5:2 value-chain price tiers and Dray hold-value outliers across `market/goods.json`.
+ */
+export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainReport {
+  const empty: GoodsValueChainReport = {
+    totalAnalyzedGoods: 0,
+    oreCount: 0,
+    refinedCount: 0,
+    oreAvgCrPerTonne: 0,
+    refinedAvgCrPerTonne: 0,
+    overallRefinedToOreRatio: 0,
+    links: [],
+    holdOutliers: [],
+    healthyLinkCount: 0,
+    underBreakEvenCount: 0,
+    invertedLinkCount: 0,
+    holdOutlierCount: 0,
+    valueChainScore: 100,
+    valueChainGrade: "A",
+    needsNormalization: false,
+  };
+  const root = asRecord(doc);
+  const rawGoods = Array.isArray(root.goods) ? root.goods : [];
+  if (rawGoods.length === 0) return empty;
+
+  interface ParsedGood {
+    id: string;
+    label: string;
+    family: string;
+    goodClass: string;
+    stowage: string;
+    massKg: number;
+    volumeL: number;
+    referenceMajor: number;
+    crPerTonne: number;
+    drayMaxUnits: number;
+    drayHoldValueCr: number;
+  }
+
+  const parsed: ParsedGood[] = [];
+  for (const raw of rawGoods) {
+    const g = asRecord(raw);
+    const id = typeof g.id === "string" ? g.id.trim() : "";
+    if (!id) continue;
+    const label = typeof g.label === "string" && g.label.trim() ? g.label : id;
+    const family = typeof g.family === "string" ? g.family.trim() : "";
+    const goodClass = typeof g.class === "string" ? g.class.trim() : "trade";
+    const rawStow = typeof g.stowage === "string" ? g.stowage.trim() : "";
+    const stowage = rawStow || "stow.bulk";
+    if (goodClass === "kit" || stowage === "stow.kit") continue;
+    const isMunitions =
+      family === "munitions" || (g.munitions !== undefined && g.munitions !== null);
+    if (isMunitions) continue;
+
+    const measures = asRecord(g.measures);
+    const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;
+    const volumeL = typeof measures["si.volume_l"] === "number" ? measures["si.volume_l"] : 0;
+    const referenceMajor = typeof g.reference_major === "number" ? g.reference_major : 0;
+    if (massKg <= 0 || volumeL <= 0 || referenceMajor <= 0) continue;
+
+    const crPerTonne = round1Goods((referenceMajor / massKg) * 1000);
+    const stow = computeHoldStowage(massKg, volumeL, stowage);
+    const drayHoldValueCr = roundAwayFromZero(stow.drayMaxUnits * referenceMajor);
+    parsed.push({
+      id,
+      label,
+      family,
+      goodClass,
+      stowage,
+      massKg,
+      volumeL,
+      referenceMajor,
+      crPerTonne,
+      drayMaxUnits: stow.drayMaxUnits,
+      drayHoldValueCr,
+    });
+  }
+
+  const byFamily = new Map<string, ParsedGood[]>();
+  let oreSum = 0;
+  let oreCount = 0;
+  let refSum = 0;
+  let refCount = 0;
+  const holdOutliers: GoodsHoldOutlierRow[] = [];
+
+  for (const p of parsed) {
+    if (p.stowage === "stow.ore") {
+      oreCount++;
+      oreSum += p.crPerTonne;
+    } else if (p.stowage === "stow.bulk" && p.goodClass === "trade") {
+      refCount++;
+      refSum += p.crPerTonne;
+    }
+    if (p.family) {
+      const bucket = byFamily.get(p.family) ?? [];
+      bucket.push(p);
+      byFamily.set(p.family, bucket);
+    }
+    if (
+      (p.stowage === "stow.bulk" || p.stowage === "stow.ore") &&
+      p.goodClass === "trade" &&
+      p.drayHoldValueCr > DRAY_HOLD_VALUE_CEILING_CR
+    ) {
+      const maxSafe = p.drayMaxUnits > 0 ? floorTick5(DRAY_HOLD_VALUE_CEILING_CR / p.drayMaxUnits) : p.referenceMajor;
+      holdOutliers.push({
+        goodId: p.id,
+        label: p.label,
+        stowage: p.stowage,
+        referenceMajor: p.referenceMajor,
+        drayMaxUnits: p.drayMaxUnits,
+        drayHoldValueCr: p.drayHoldValueCr,
+        maxSafeRefMajor: maxSafe,
+      });
+    }
+  }
+
+  holdOutliers.sort(
+    (a, b) => b.drayHoldValueCr - a.drayHoldValueCr || compareOrdinal(a.goodId, b.goodId),
+  );
+
+  const links: GoodsValueChainLink[] = [];
+  const familyKeys = [...byFamily.keys()].sort(compareOrdinal);
+  for (const fam of familyKeys) {
+    const members = byFamily.get(fam)!;
+    const ores = members
+      .filter((m) => m.stowage === "stow.ore")
+      .sort((a, b) => compareOrdinal(a.id, b.id));
+    const refineds = members
+      .filter((m) => m.stowage === "stow.bulk" && m.goodClass === "trade")
+      .sort((a, b) => compareOrdinal(a.id, b.id));
+    for (const ore of ores) {
+      for (const ref of refineds) {
+        const millRatio = ore.crPerTonne > 0 ? round2Goods(ref.crPerTonne / ore.crPerTonne) : 0;
+        const breakEvenCrPerTonne = Math.ceil(ore.crPerTonne * ORE_TO_REFINED_MILL_RATIO - 1e-9);
+        const recommendedRefMajor = ceilTick5(
+          (ore.crPerTonne * TARGET_REFINED_MARGIN_MULT * ref.massKg) / 1000,
+        );
+        const status: GoodsValueChainStatus =
+          ref.crPerTonne <= ore.crPerTonne + 1e-6
+            ? "inverted"
+            : ref.crPerTonne < ore.crPerTonne * ORE_TO_REFINED_MILL_RATIO - 1e-6
+              ? "under_break_even"
+              : "healthy";
+        links.push({
+          family: fam,
+          oreId: ore.id,
+          refinedId: ref.id,
+          oreCrPerTonne: ore.crPerTonne,
+          refinedCrPerTonne: ref.crPerTonne,
+          millRatio,
+          breakEvenCrPerTonne,
+          recommendedRefMajor,
+          status,
+        });
+      }
+    }
+  }
+
+  const healthyLinkCount = links.filter((l) => l.status === "healthy").length;
+  const underBreakEvenCount = links.filter((l) => l.status === "under_break_even").length;
+  const invertedLinkCount = links.filter((l) => l.status === "inverted").length;
+  const holdOutlierCount = holdOutliers.length;
+
+  const oreAvgCrPerTonne = oreCount > 0 ? roundAwayFromZero(oreSum / oreCount) : 0;
+  const refinedAvgCrPerTonne = refCount > 0 ? roundAwayFromZero(refSum / refCount) : 0;
+  const overallRefinedToOreRatio =
+    oreAvgCrPerTonne > 0 ? round2Goods(refinedAvgCrPerTonne / oreAvgCrPerTonne) : 0;
+
+  const penalty =
+    invertedLinkCount * 25 + underBreakEvenCount * 15 + holdOutlierCount * 12;
+  const valueChainScore = Math.max(0, Math.min(100, 100 - penalty));
+  const valueChainGrade: GoodsValueChainGrade =
+    valueChainScore >= 90
+      ? "A"
+      : valueChainScore >= 75
+        ? "B"
+        : valueChainScore >= 60
+          ? "C"
+          : valueChainScore >= 40
+            ? "D"
+            : "F";
+  const needsNormalization =
+    invertedLinkCount > 0 || underBreakEvenCount > 0 || holdOutlierCount > 0;
+
+  return {
+    totalAnalyzedGoods: parsed.length,
+    oreCount,
+    refinedCount: refCount,
+    oreAvgCrPerTonne,
+    refinedAvgCrPerTonne,
+    overallRefinedToOreRatio,
+    links,
+    holdOutliers,
+    healthyLinkCount,
+    underBreakEvenCount,
+    invertedLinkCount,
+    holdOutlierCount,
+    valueChainScore,
+    valueChainGrade,
+    needsNormalization,
+  };
+}
+
+/**
+ * 1-click reference price tier normalizer: fixes inverted or sub-break-even ore->refined
+ * milling spreads to a healthy 2.85x (5:2 mill + ~14% margin) and clamps Dray hold-value
+ * outliers within the 250,000 cr trade ceiling without re-inverting upstream ore tiers.
+ */
+export function normalizeGoodsPriceTiers(doc: JsonValue): GoodsPriceNormalizeResult {
+  const before = analyzeGoodsValueChain(doc);
+  if (!before.needsNormalization) {
+    return {
+      doc,
+      adjustedCount: 0,
+      adjustedGoodIds: [],
+      scoreBefore: before.valueChainScore,
+      scoreAfter: before.valueChainScore,
+    };
+  }
+
+  const next = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const rawGoods = Array.isArray(next.goods) ? next.goods : [];
+  const goodById = new Map<string, Record<string, unknown>>();
+  for (const item of rawGoods) {
+    const g = asRecord(item);
+    const id = typeof g.id === "string" ? g.id.trim() : "";
+    if (id && !goodById.has(id)) goodById.set(id, g);
+  }
+
+  const adjustedSet = new Set<string>();
+
+  // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
+  const targetRefFloor = new Map<string, number>();
+  for (const link of before.links) {
+    if (link.status === "healthy") continue;
+    const prev = targetRefFloor.get(link.refinedId) ?? 0;
+    if (link.recommendedRefMajor > prev) {
+      targetRefFloor.set(link.refinedId, link.recommendedRefMajor);
+    }
+  }
+  for (const [refId, floorCr] of targetRefFloor.entries()) {
+    const g = goodById.get(refId);
+    if (!g) continue;
+    const cur = typeof g.reference_major === "number" ? g.reference_major : 0;
+    if (cur < floorCr) {
+      g.reference_major = floorCr;
+      adjustedSet.add(refId);
+    }
+  }
+
+  // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
+  const afterP1 = analyzeGoodsValueChain(next as JsonValue);
+  for (const outlier of afterP1.holdOutliers) {
+    const g = goodById.get(outlier.goodId);
+    if (!g) continue;
+    if (Number(g.reference_major) > outlier.maxSafeRefMajor) {
+      g.reference_major = outlier.maxSafeRefMajor;
+      adjustedSet.add(outlier.goodId);
+    }
+  }
+
+  // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
+  const afterP2 = analyzeGoodsValueChain(next as JsonValue);
+  for (const link of afterP2.links) {
+    if (link.status === "healthy") continue;
+    const ore = goodById.get(link.oreId);
+    if (!ore) continue;
+    const oreMeasures = asRecord(ore.measures);
+    const oreMassKg = typeof oreMeasures["si.mass_kg"] === "number" ? oreMeasures["si.mass_kg"] : 1000;
+    const maxOreCr = floorTick5((link.refinedCrPerTonne / TARGET_REFINED_MARGIN_MULT) * (oreMassKg / 1000));
+    if (Number(ore.reference_major) > maxOreCr) {
+      ore.reference_major = maxOreCr;
+      adjustedSet.add(link.oreId);
+    }
+  }
+
+  const adjustedGoodIds = [...adjustedSet].sort(compareOrdinal);
+  const nextDoc = adjustedGoodIds.length > 0 ? (next as JsonValue) : doc;
+  const after = analyzeGoodsValueChain(nextDoc);
+  return {
+    doc: nextDoc,
+    adjustedCount: adjustedGoodIds.length,
+    adjustedGoodIds,
+    scoreBefore: before.valueChainScore,
+    scoreAfter: after.valueChainScore,
+  };
+}

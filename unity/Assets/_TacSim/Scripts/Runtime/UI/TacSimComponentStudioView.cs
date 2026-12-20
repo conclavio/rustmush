@@ -71,6 +71,7 @@ namespace TacSim.UI
         public bool SensorEnvelopeHasFilter { get; private set; }
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public TacSimGoodsAuditModel.StudioHoldCargoPlanReport LastHoldCargoPlan { get; private set; }
+        public TacSimGoodsAuditModel.StudioGoodsValueChainReport LastGoodsValueChain { get; private set; }
         public string CargoPlannerHullId { get; private set; } = "dray";
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioFleetRefitBill LastFleetRefitEstimate { get; private set; }
@@ -1351,13 +1352,16 @@ namespace TacSim.UI
             LastGoodsAudit = goodsAudit;
             var holdPlan = TacSimGoodsAuditModel.PlanMixedHoldCargo(_doc, CargoPlannerHullId);
             LastHoldCargoPlan = holdPlan;
+            var valueChain = TacSimGoodsAuditModel.AnalyzeValueChain(_doc);
+            LastGoodsValueChain = valueChain;
             string coLoadLine = holdPlan.BestCoLoad != null
                 ? $"\nCo-Load ({holdPlan.HullId}): {holdPlan.BestCoLoad.DenseUnits}x {holdPlan.BestCoLoad.DenseGoodId} + {holdPlan.BestCoLoad.BulkyUnits}x {holdPlan.BestCoLoad.BulkyGoodId} = {holdPlan.BestCoLoad.TotalValueCr} cr (+{holdPlan.BestCoLoad.ValueLiftPct:0.#}% lift, {holdPlan.BestCoLoad.MassFillPct:0.#}%m/{holdPlan.BestCoLoad.VolumeFillPct:0.#}%v)"
                 : string.Empty;
+            string vcLine = $"\nValue Chain: Grade {valueChain.ValueChainGrade} ({valueChain.ValueChainScore}%)  |  Ore {valueChain.OreAvgCrPerTonne} -> Refined {valueChain.RefinedAvgCrPerTonne} cr/t ({valueChain.OverallRefinedToOreRatio.ToString("0.##", CultureInfo.InvariantCulture)}x)  |  Inverted: {valueChain.InvertedLinkCount}, Under 2.5x: {valueChain.UnderBreakEvenCount}, Outliers: {valueChain.HoldOutlierCount}";
             _detailText.text =
                 $"Full Dray cargo value: {calc.DrayMaxUnits * price:0} cr  |  Full Dray-P cargo value: {calc.DrayPMaxUnits * price:0} cr\n" +
                 $"Catalog Economy: {goodsAudit.EconomyScore}% ({goodsAudit.TotalGoods} goods, {goodsAudit.StowageClassCount} stowage classes, Top Dray: {goodsAudit.TopHoldGoodLabel} @ {goodsAudit.TopHoldValueCr} cr)" +
-                coLoadLine;
+                coLoadLine + vcLine;
             SetActionLabels("Price +10%", "Price -10%", "Mass +100kg", "Mass -100kg");
         }
 
@@ -1377,6 +1381,20 @@ namespace TacSim.UI
             _onCommitDoc?.Invoke(next, $"Stamped good archetype preset '{presetId}' as '{createdId}'.");
             _onSelectEntry?.Invoke(createdId);
             return createdId;
+        }
+
+        public TacSimGoodsAuditModel.StudioGoodsPriceNormalizeResult TriggerNormalizeGoodsPriceTiers()
+        {
+            if (_doc == null || _shape != ComponentDocShape.GoodsTable)
+                return new TacSimGoodsAuditModel.StudioGoodsPriceNormalizeResult();
+            var next = TacSimGoodsAuditModel.NormalizePriceTiers(_doc, out var res);
+            if (res.AdjustedCount > 0)
+            {
+                _onCommitDoc?.Invoke(
+                    next,
+                    $"Normalized {res.AdjustedCount} commodity price tier(s) (score {res.ScoreBefore}% -> {res.ScoreAfter}%).");
+            }
+            return res;
         }
 
         private void RenderWorkshopTariff(List<(string label, float pct, string value, Color color)> bars)

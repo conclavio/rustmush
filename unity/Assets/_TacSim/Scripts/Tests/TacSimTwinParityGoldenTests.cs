@@ -3741,6 +3741,92 @@ namespace TacSim.Tests
                 Assert.AreEqual(expDA.Int("enduranceScore", -1), smDeepA.EnduranceScore);
                 Assert.AreEqual(expDA.Str("enduranceGrade", ""), smDeepA.EnduranceGrade);
             }
+
+            // Goods Catalog Value-Chain Price-Tier Inversion Auditor & 1-Click Normalizer (engine #67)
+            {
+                var gvSec = fx["goodsValueChainAndPriceNormalizer"];
+                var dirtyGoodsDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""goods"": [
+                        { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 70 },
+                        { ""id"": ""metals"", ""label"": ""Metal Concentrate"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 140 },
+                        { ""id"": ""ice_ore"", ""label"": ""Ice Ore"", ""family"": ""volatiles"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1000 }, ""reference_major"": 50 },
+                        { ""id"": ""volatiles"", ""label"": ""Water Ice"", ""family"": ""volatiles"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1400 }, ""reference_major"": 40 },
+                        { ""id"": ""rare_ingot"", ""label"": ""Rare Ingot"", ""family"": ""exotics"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 300 }, ""reference_major"": 4000 }
+                    ]
+                }");
+                var gvBefore = TacSimGoodsAuditModel.AnalyzeValueChain(dirtyGoodsDoc);
+                var expB = gvSec["beforeNormalize"];
+                Assert.AreEqual(expB.Int("totalAnalyzedGoods", -1), gvBefore.TotalAnalyzedGoods);
+                Assert.AreEqual(expB.Int("oreCount", -1), gvBefore.OreCount);
+                Assert.AreEqual(expB.Int("refinedCount", -1), gvBefore.RefinedCount);
+                Assert.AreEqual(expB.Int("oreAvgCrPerTonne", -1), gvBefore.OreAvgCrPerTonne);
+                Assert.AreEqual(expB.Int("refinedAvgCrPerTonne", -1), gvBefore.RefinedAvgCrPerTonne);
+                Assert.AreEqual(expB.Double("overallRefinedToOreRatio", -1), gvBefore.OverallRefinedToOreRatio, 0.01);
+                Assert.AreEqual(expB.Int("healthyLinkCount", -1), gvBefore.HealthyLinkCount);
+                Assert.AreEqual(expB.Int("underBreakEvenCount", -1), gvBefore.UnderBreakEvenCount);
+                Assert.AreEqual(expB.Int("invertedLinkCount", -1), gvBefore.InvertedLinkCount);
+                Assert.AreEqual(expB.Int("holdOutlierCount", -1), gvBefore.HoldOutlierCount);
+                Assert.AreEqual(expB.Double("metalsLinkRatio", -1), gvBefore.Links[0].MillRatio, 0.01);
+                Assert.AreEqual(expB.Str("metalsLinkStatus", ""), gvBefore.Links[0].Status);
+                Assert.AreEqual(expB.Int("metalsRecommendedMajor", -1), gvBefore.Links[0].RecommendedRefMajor);
+                Assert.AreEqual(expB.Double("volatilesLinkRatio", -1), gvBefore.Links[1].MillRatio, 0.01);
+                Assert.AreEqual(expB.Str("volatilesLinkStatus", ""), gvBefore.Links[1].Status);
+                Assert.AreEqual(expB.Int("volatilesRecommendedMajor", -1), gvBefore.Links[1].RecommendedRefMajor);
+                Assert.AreEqual(expB.Str("outlierGoodId", ""), gvBefore.HoldOutliers[0].GoodId);
+                Assert.AreEqual(expB.Int("outlierMaxSafeMajor", -1), gvBefore.HoldOutliers[0].MaxSafeRefMajor);
+                Assert.AreEqual(expB.Int("valueChainScore", -1), gvBefore.ValueChainScore);
+                Assert.AreEqual(expB.Str("valueChainGrade", ""), gvBefore.ValueChainGrade);
+
+                var gvNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(dirtyGoodsDoc, out var gvNormRes);
+                var expA = gvSec["afterNormalize"];
+                Assert.AreEqual(expA.Int("adjustedCount", -1), gvNormRes.AdjustedCount);
+                var expIds = expA["adjustedGoodIds"].AsArray();
+                Assert.AreEqual(expIds.Count, gvNormRes.AdjustedGoodIds.Count);
+                for (int i = 0; i < expIds.Count; i++)
+                    Assert.AreEqual(expIds[i].AsString(""), gvNormRes.AdjustedGoodIds[i]);
+                var nGoods = gvNormDoc["goods"].AsArray();
+                long FindPrice(List<JsonNode> list, string gid)
+                {
+                    for (int i = 0; i < list.Count; i++)
+                        if (list[i].Str("id", "") == gid) return list[i].Long("reference_major", -1L);
+                    return -1L;
+                }
+                Assert.AreEqual(expA.Long("metalsPriceAfter", -1L), FindPrice(nGoods, "metals"));
+                Assert.AreEqual(expA.Long("volatilesPriceAfter", -1L), FindPrice(nGoods, "volatiles"));
+                Assert.AreEqual(expA.Long("rareIngotPriceAfter", -1L), FindPrice(nGoods, "rare_ingot"));
+
+                var gvAfter = TacSimGoodsAuditModel.AnalyzeValueChain(gvNormDoc);
+                Assert.AreEqual(expA.Int("healthyLinkCount", -1), gvAfter.HealthyLinkCount);
+                Assert.AreEqual(expA.Int("underBreakEvenCount", -1), gvAfter.UnderBreakEvenCount);
+                Assert.AreEqual(expA.Int("invertedLinkCount", -1), gvAfter.InvertedLinkCount);
+                Assert.AreEqual(expA.Int("holdOutlierCount", -1), gvAfter.HoldOutlierCount);
+                Assert.AreEqual(expA.Int("oreAvgCrPerTonne", -1), gvAfter.OreAvgCrPerTonne);
+                Assert.AreEqual(expA.Int("refinedAvgCrPerTonne", -1), gvAfter.RefinedAvgCrPerTonne);
+                Assert.AreEqual(expA.Double("overallRefinedToOreRatio", -1), gvAfter.OverallRefinedToOreRatio, 0.01);
+                Assert.AreEqual(expA.Int("valueChainScore", -1), gvAfter.ValueChainScore);
+                Assert.AreEqual(expA.Str("valueChainGrade", ""), gvAfter.ValueChainGrade);
+                TacSimGoodsAuditModel.NormalizePriceTiers(gvNormDoc, out var gvNormRes2);
+                Assert.AreEqual(expA.Int("secondRunAdjustedCount", -1), gvNormRes2.AdjustedCount);
+
+                var luxDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""goods"": [
+                        { ""id"": ""lux_ore"", ""label"": ""Luxury Ore"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 1200 },
+                        { ""id"": ""lux_bar"", ""label"": ""Luxury Bar"", ""family"": ""lux"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 1500 }
+                    ]
+                }");
+                var luxNormDoc = TacSimGoodsAuditModel.NormalizePriceTiers(luxDoc, out var luxRes);
+                var expLux = gvSec["highOreOutlierCase"];
+                Assert.AreEqual(expLux.Int("adjustedCount", -1), luxRes.AdjustedCount);
+                var lGoods = luxNormDoc["goods"].AsArray();
+                Assert.AreEqual(expLux.Long("luxBarPriceAfter", -1L), FindPrice(lGoods, "lux_bar"));
+                Assert.AreEqual(expLux.Long("luxOrePriceAfter", -1L), FindPrice(lGoods, "lux_ore"));
+                var luxAfter = TacSimGoodsAuditModel.AnalyzeValueChain(luxNormDoc);
+                Assert.AreEqual(expLux.Double("millRatioAfter", -1), luxAfter.Links[0].MillRatio, 0.01);
+                Assert.AreEqual(expLux.Int("holdOutlierCountAfter", -1), luxAfter.HoldOutlierCount);
+                Assert.AreEqual(expLux.Int("valueChainScoreAfter", -1), luxAfter.ValueChainScore);
+            }
         }
     }
 }

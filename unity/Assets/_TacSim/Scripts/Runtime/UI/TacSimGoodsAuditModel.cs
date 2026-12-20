@@ -430,5 +430,339 @@ namespace TacSim.UI
 
             return rep;
         }
+
+        public const double OreToRefinedMillRatio = 2.5;
+        public const double TargetRefinedMarginMult = 2.85;
+        public const long DrayHoldValueCeilingCr = 250000L;
+
+        public sealed class StudioGoodsValueChainLink
+        {
+            public string Family = string.Empty;
+            public string OreId = string.Empty;
+            public string RefinedId = string.Empty;
+            public double OreCrPerTonne;
+            public double RefinedCrPerTonne;
+            public double MillRatio;
+            public int BreakEvenCrPerTonne;
+            public int RecommendedRefMajor;
+            public string Status = "healthy";
+        }
+
+        public sealed class StudioGoodsHoldOutlierRow
+        {
+            public string GoodId = string.Empty;
+            public string Label = string.Empty;
+            public string Stowage = "stow.bulk";
+            public double ReferenceMajor;
+            public int DrayMaxUnits;
+            public long DrayHoldValueCr;
+            public int MaxSafeRefMajor;
+        }
+
+        public sealed class StudioGoodsValueChainReport
+        {
+            public int TotalAnalyzedGoods;
+            public int OreCount;
+            public int RefinedCount;
+            public int OreAvgCrPerTonne;
+            public int RefinedAvgCrPerTonne;
+            public double OverallRefinedToOreRatio;
+            public readonly List<StudioGoodsValueChainLink> Links = new List<StudioGoodsValueChainLink>();
+            public readonly List<StudioGoodsHoldOutlierRow> HoldOutliers = new List<StudioGoodsHoldOutlierRow>();
+            public int HealthyLinkCount;
+            public int UnderBreakEvenCount;
+            public int InvertedLinkCount;
+            public int HoldOutlierCount;
+            public int ValueChainScore = 100;
+            public string ValueChainGrade = "A";
+            public bool NeedsNormalization;
+        }
+
+        public sealed class StudioGoodsPriceNormalizeResult
+        {
+            public int AdjustedCount;
+            public readonly List<string> AdjustedGoodIds = new List<string>();
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+        }
+
+        private sealed class ParsedValueGood
+        {
+            public string Id;
+            public string Label;
+            public string Family;
+            public string GoodClass;
+            public string Stowage;
+            public double MassKg;
+            public double VolumeL;
+            public double ReferenceMajor;
+            public double CrPerTonne;
+            public int DrayMaxUnits;
+            public long DrayHoldValueCr;
+        }
+
+        private static int CeilTick5(double val)
+        {
+            if (val <= 5.0) return Math.Max(1, (int)Math.Ceiling(val - 1e-9));
+            return (int)Math.Ceiling((val - 1e-9) / 5.0) * 5;
+        }
+
+        private static int FloorTick5(double val)
+        {
+            if (val < 5.0) return Math.Max(1, (int)Math.Floor(val + 1e-9));
+            return Math.Max(5, (int)Math.Floor((val + 1e-9) / 5.0) * 5);
+        }
+
+        public static StudioGoodsValueChainReport AnalyzeValueChain(JsonNode doc)
+        {
+            var rep = new StudioGoodsValueChainReport();
+            var rawGoods = doc != null && doc.IsObject ? doc["goods"].AsArray() : null;
+            if (rawGoods == null || rawGoods.Count == 0) return rep;
+
+            var parsed = new List<ParsedValueGood>();
+            for (int i = 0; i < rawGoods.Count; i++)
+            {
+                var g = rawGoods[i];
+                if (!g.IsObject) continue;
+                string id = g.Str("id", string.Empty).Trim();
+                if (string.IsNullOrEmpty(id)) continue;
+                string rawLabel = g.Str("label", string.Empty);
+                string label = string.IsNullOrWhiteSpace(rawLabel) ? id : rawLabel;
+                string family = g.Str("family", string.Empty).Trim();
+                string goodClass = g.Str("class", "trade").Trim();
+                string rawStow = g.Str("stowage", string.Empty).Trim();
+                string stowage = string.IsNullOrEmpty(rawStow) ? "stow.bulk" : rawStow;
+                if (string.Equals(goodClass, "kit", StringComparison.Ordinal) ||
+                    string.Equals(stowage, "stow.kit", StringComparison.Ordinal))
+                    continue;
+                bool isMunitions = string.Equals(family, "munitions", StringComparison.Ordinal) ||
+                    (g.ContainsKey("munitions") && !g["munitions"].IsNull);
+                if (isMunitions) continue;
+
+                var measures = g["measures"];
+                double massKg = measures.IsObject ? measures.StrictDouble("si.mass_kg", 0.0) : 0.0;
+                double volL = measures.IsObject ? measures.StrictDouble("si.volume_l", 0.0) : 0.0;
+                double price = g.StrictDouble("reference_major", 0.0);
+                if (massKg <= 0.0 || volL <= 0.0 || price <= 0.0) continue;
+
+                double crPerT = Math.Round((price / massKg) * 1000.0, 1, MidpointRounding.AwayFromZero);
+                var calc = TacSimContentStudioModel.ComputeHoldStowage(massKg, volL, stowage);
+                long holdVal = (long)Math.Round(calc.DrayMaxUnits * price, MidpointRounding.AwayFromZero);
+                parsed.Add(new ParsedValueGood
+                {
+                    Id = id,
+                    Label = label,
+                    Family = family,
+                    GoodClass = goodClass,
+                    Stowage = stowage,
+                    MassKg = massKg,
+                    VolumeL = volL,
+                    ReferenceMajor = price,
+                    CrPerTonne = crPerT,
+                    DrayMaxUnits = calc.DrayMaxUnits,
+                    DrayHoldValueCr = holdVal,
+                });
+            }
+
+            var byFamily = new Dictionary<string, List<ParsedValueGood>>(StringComparer.Ordinal);
+            double oreSum = 0.0;
+            double refSum = 0.0;
+            for (int i = 0; i < parsed.Count; i++)
+            {
+                var p = parsed[i];
+                if (p.Stowage == "stow.ore")
+                {
+                    rep.OreCount++;
+                    oreSum += p.CrPerTonne;
+                }
+                else if (p.Stowage == "stow.bulk" && p.GoodClass == "trade")
+                {
+                    rep.RefinedCount++;
+                    refSum += p.CrPerTonne;
+                }
+                if (!string.IsNullOrEmpty(p.Family))
+                {
+                    if (!byFamily.TryGetValue(p.Family, out var bucket))
+                    {
+                        bucket = new List<ParsedValueGood>();
+                        byFamily[p.Family] = bucket;
+                    }
+                    bucket.Add(p);
+                }
+                if ((p.Stowage == "stow.bulk" || p.Stowage == "stow.ore") &&
+                    p.GoodClass == "trade" &&
+                    p.DrayHoldValueCr > DrayHoldValueCeilingCr)
+                {
+                    int maxSafe = p.DrayMaxUnits > 0
+                        ? FloorTick5(DrayHoldValueCeilingCr / (double)p.DrayMaxUnits)
+                        : (int)Math.Round(p.ReferenceMajor, MidpointRounding.AwayFromZero);
+                    rep.HoldOutliers.Add(new StudioGoodsHoldOutlierRow
+                    {
+                        GoodId = p.Id,
+                        Label = p.Label,
+                        Stowage = p.Stowage,
+                        ReferenceMajor = p.ReferenceMajor,
+                        DrayMaxUnits = p.DrayMaxUnits,
+                        DrayHoldValueCr = p.DrayHoldValueCr,
+                        MaxSafeRefMajor = maxSafe,
+                    });
+                }
+            }
+
+            rep.HoldOutliers.Sort((a, b) =>
+            {
+                int c = b.DrayHoldValueCr.CompareTo(a.DrayHoldValueCr);
+                return c != 0 ? c : string.CompareOrdinal(a.GoodId, b.GoodId);
+            });
+
+            var famKeys = new List<string>(byFamily.Keys);
+            famKeys.Sort(StringComparer.Ordinal);
+            for (int fi = 0; fi < famKeys.Count; fi++)
+            {
+                string fam = famKeys[fi];
+                var members = byFamily[fam];
+                var ores = new List<ParsedValueGood>();
+                var refineds = new List<ParsedValueGood>();
+                for (int i = 0; i < members.Count; i++)
+                {
+                    if (members[i].Stowage == "stow.ore") ores.Add(members[i]);
+                    else if (members[i].Stowage == "stow.bulk" && members[i].GoodClass == "trade") refineds.Add(members[i]);
+                }
+                ores.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                refineds.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+
+                for (int oi = 0; oi < ores.Count; oi++)
+                {
+                    var ore = ores[oi];
+                    for (int ri = 0; ri < refineds.Count; ri++)
+                    {
+                        var rf = refineds[ri];
+                        double millRatio = ore.CrPerTonne > 0.0
+                            ? Math.Round(rf.CrPerTonne / ore.CrPerTonne, 2, MidpointRounding.AwayFromZero)
+                            : 0.0;
+                        int breakEven = (int)Math.Ceiling(ore.CrPerTonne * OreToRefinedMillRatio - 1e-9);
+                        int recRef = CeilTick5((ore.CrPerTonne * TargetRefinedMarginMult * rf.MassKg) / 1000.0);
+                        string status = rf.CrPerTonne <= ore.CrPerTonne + 1e-6
+                            ? "inverted"
+                            : rf.CrPerTonne < ore.CrPerTonne * OreToRefinedMillRatio - 1e-6
+                                ? "under_break_even"
+                                : "healthy";
+                        if (status == "healthy") rep.HealthyLinkCount++;
+                        else if (status == "under_break_even") rep.UnderBreakEvenCount++;
+                        else rep.InvertedLinkCount++;
+                        rep.Links.Add(new StudioGoodsValueChainLink
+                        {
+                            Family = fam,
+                            OreId = ore.Id,
+                            RefinedId = rf.Id,
+                            OreCrPerTonne = ore.CrPerTonne,
+                            RefinedCrPerTonne = rf.CrPerTonne,
+                            MillRatio = millRatio,
+                            BreakEvenCrPerTonne = breakEven,
+                            RecommendedRefMajor = recRef,
+                            Status = status,
+                        });
+                    }
+                }
+            }
+
+            rep.TotalAnalyzedGoods = parsed.Count;
+            rep.HoldOutlierCount = rep.HoldOutliers.Count;
+            rep.OreAvgCrPerTonne = rep.OreCount > 0 ? (int)Math.Round(oreSum / rep.OreCount, MidpointRounding.AwayFromZero) : 0;
+            rep.RefinedAvgCrPerTonne = rep.RefinedCount > 0 ? (int)Math.Round(refSum / rep.RefinedCount, MidpointRounding.AwayFromZero) : 0;
+            rep.OverallRefinedToOreRatio = rep.OreAvgCrPerTonne > 0
+                ? Math.Round(rep.RefinedAvgCrPerTonne / (double)rep.OreAvgCrPerTonne, 2, MidpointRounding.AwayFromZero)
+                : 0.0;
+
+            int penalty = rep.InvertedLinkCount * 25 + rep.UnderBreakEvenCount * 15 + rep.HoldOutlierCount * 12;
+            rep.ValueChainScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.ValueChainGrade = rep.ValueChainScore >= 90 ? "A" : rep.ValueChainScore >= 75 ? "B" : rep.ValueChainScore >= 60 ? "C" : rep.ValueChainScore >= 40 ? "D" : "F";
+            rep.NeedsNormalization = rep.InvertedLinkCount > 0 || rep.UnderBreakEvenCount > 0 || rep.HoldOutlierCount > 0;
+            return rep;
+        }
+
+        public static JsonNode NormalizePriceTiers(JsonNode doc, out StudioGoodsPriceNormalizeResult result)
+        {
+            var before = AnalyzeValueChain(doc);
+            result = new StudioGoodsPriceNormalizeResult
+            {
+                ScoreBefore = before.ValueChainScore,
+                ScoreAfter = before.ValueChainScore,
+            };
+            if (!before.NeedsNormalization || doc == null || !doc.IsObject) return doc;
+
+            var cloned = doc.Clone();
+            var goods = cloned["goods"].AsArray();
+            if (goods == null) return doc;
+
+            var goodById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            for (int i = 0; i < goods.Count; i++)
+            {
+                var g = goods[i];
+                if (!g.IsObject) continue;
+                string id = g.Str("id", string.Empty).Trim();
+                if (!string.IsNullOrEmpty(id) && !goodById.ContainsKey(id)) goodById[id] = g;
+            }
+
+            var adjusted = new HashSet<string>(StringComparer.Ordinal);
+
+            // Phase 1: Raise inverted / sub-break-even refined goods to recommended 2.85x tier
+            var targetRefFloor = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < before.Links.Count; i++)
+            {
+                var link = before.Links[i];
+                if (link.Status == "healthy") continue;
+                if (!targetRefFloor.TryGetValue(link.RefinedId, out int prev) || link.RecommendedRefMajor > prev)
+                    targetRefFloor[link.RefinedId] = link.RecommendedRefMajor;
+            }
+            foreach (var kv in targetRefFloor)
+            {
+                if (!goodById.TryGetValue(kv.Key, out var g)) continue;
+                double cur = g.StrictDouble("reference_major", 0.0);
+                if (cur < kv.Value)
+                {
+                    g.AsObject()["reference_major"] = JsonNode.FromLong(kv.Value);
+                    adjusted.Add(kv.Key);
+                }
+            }
+
+            // Phase 2: Clamp any Dray hold-value outlier <= 250,000 cr
+            var afterP1 = AnalyzeValueChain(cloned);
+            for (int i = 0; i < afterP1.HoldOutliers.Count; i++)
+            {
+                var o = afterP1.HoldOutliers[i];
+                if (!goodById.TryGetValue(o.GoodId, out var g)) continue;
+                if (g.StrictDouble("reference_major", 0.0) > o.MaxSafeRefMajor)
+                {
+                    g.AsObject()["reference_major"] = JsonNode.FromLong(o.MaxSafeRefMajor);
+                    adjusted.Add(o.GoodId);
+                }
+            }
+
+            // Phase 3: If clamping a refined outlier re-compressed its family ore spread, step ore down cleanly
+            var afterP2 = AnalyzeValueChain(cloned);
+            for (int i = 0; i < afterP2.Links.Count; i++)
+            {
+                var link = afterP2.Links[i];
+                if (link.Status == "healthy") continue;
+                if (!goodById.TryGetValue(link.OreId, out var ore)) continue;
+                double oreMassKg = ore["measures"].IsObject ? ore["measures"].StrictDouble("si.mass_kg", 1000.0) : 1000.0;
+                int maxOreCr = FloorTick5((link.RefinedCrPerTonne / TargetRefinedMarginMult) * (oreMassKg / 1000.0));
+                if (ore.StrictDouble("reference_major", 0.0) > maxOreCr)
+                {
+                    ore.AsObject()["reference_major"] = JsonNode.FromLong(maxOreCr);
+                    adjusted.Add(link.OreId);
+                }
+            }
+
+            result.AdjustedGoodIds.AddRange(adjusted);
+            result.AdjustedGoodIds.Sort(StringComparer.Ordinal);
+            result.AdjustedCount = result.AdjustedGoodIds.Count;
+            if (result.AdjustedCount == 0) return doc;
+
+            var after = AnalyzeValueChain(cloned);
+            result.ScoreAfter = after.ValueChainScore;
+            return cloned;
+        }
     }
 }
