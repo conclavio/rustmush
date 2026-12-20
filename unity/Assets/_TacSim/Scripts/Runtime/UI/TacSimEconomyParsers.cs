@@ -17898,6 +17898,312 @@ namespace TacSim.UI
                 SafeBuyQuoteCommand = $"+market/buy {slug} {safeQty}"
             };
         }
+
+        // ── Wave PL: Shipyard Hull Self-Smelt BOM Advisor & Workshop Recipe Throughput (cr/WU) Optimizer ──
+
+        private static readonly Dictionary<string, long> WavePLGoodRefMinor =
+            new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "metals", 20000L },
+                { "volatiles", 10000L },
+                { "structural_alloys", 40000L },
+                { "industrial_parts", 40000L },
+                { "carbon_feedstock", 25000L },
+                { "metal_ore", 7000L },
+                { "ice_ore", 3500L },
+                { "carbon_ore", 5000L },
+                { "strategic_ore", 60000L },
+                { "ammo_ap_30", 1200L },
+                { "ammo_ball_762", 2500L },
+                { "ammo_he_105", 15000L },
+                { "ammo_missile", 150000L },
+                { "pd_box", 25000L },
+                { "spinal_round", 60000L },
+                { "torpedo", 400000L }
+            };
+
+        private static readonly (string HullId, string Label, int AlloysQty, int PartsQty, int YardWu)[] HullSelfSmeltSpecs =
+        {
+            ("tv_prospector", "Prospector rig", 5, 2, 48),
+            ("tv_tender", "Tender rig", 6, 2, 48),
+            ("tv_wrecker", "Wrecker rig", 9, 3, 48),
+            ("scout_mk1", "Mk1 scout car", 12, 4, 48),
+            ("line_tank", "Line tank", 20, 7, 48),
+            ("heavy_mk1", "Mk1 heavy tank", 34, 12, 72),
+            ("biped_mk1", "Mk1 biped", 34, 15, 72),
+            ("dray", "Dray carrier", 163, 55, 288)
+        };
+
+        private static long ResolveGoodAskMinorWithRef(TacSimTradeAndShipState trade, string slug)
+        {
+            long? best = null;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                }
+            }
+            if (best.HasValue) return best.Value;
+            var bq = trade != null ? trade.GetBulletinQuotesForGood(slug) : null;
+            if (bq != null)
+            {
+                for (int i = 0; i < bq.Count; i++)
+                {
+                    if (bq[i].BestAskMinor.HasValue && bq[i].BestAskMinor.Value > 0L)
+                    {
+                        if (!best.HasValue || bq[i].BestAskMinor.Value < best.Value) best = bq[i].BestAskMinor.Value;
+                    }
+                }
+            }
+            if (best.HasValue) return best.Value;
+            return WavePLGoodRefMinor.TryGetValue(slug, out long refVal) ? refVal : 10000L;
+        }
+
+        private static (long BidMinor, string PortName, bool IsLive) ResolveGoodBestBidMinorWithRef(TacSimTradeAndShipState trade, string slug)
+        {
+            long? best = null;
+            string portName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue.Trim() : "Local";
+            bool isLive = false;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (!l.IsWantedBid || !l.IsFunded || l.UnitPriceMinor <= 0L) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (s == slug && (!best.HasValue || l.UnitPriceMinor > best.Value))
+                    {
+                        best = l.UnitPriceMinor;
+                        isLive = true;
+                    }
+                }
+            }
+            var bq = trade != null ? trade.GetBulletinQuotesForGood(slug) : null;
+            if (bq != null)
+            {
+                for (int i = 0; i < bq.Count; i++)
+                {
+                    if (bq[i].BestBidMinor.HasValue && bq[i].BestBidMinor.Value > 0L)
+                    {
+                        if (!best.HasValue || bq[i].BestBidMinor.Value > best.Value)
+                        {
+                            best = bq[i].BestBidMinor.Value;
+                            portName = !string.IsNullOrWhiteSpace(bq[i].PortName) ? bq[i].PortName.Trim() : (!string.IsNullOrWhiteSpace(bq[i].PortId) ? bq[i].PortId.Trim() : portName);
+                            isLive = true;
+                        }
+                    }
+                }
+            }
+            long fallback = WavePLGoodRefMinor.TryGetValue(slug, out long refVal) ? refVal : 10000L;
+            return (best ?? fallback, isLive ? portName : "Reference", isLive);
+        }
+
+        public static HullSelfSmeltPlan BuildHullSelfSmeltAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullSelfSmeltPlan();
+            long cash = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            plan.CashMinor = cash;
+
+            long alloysPrice = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long partsPrice = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
+            long metalOrePrice = ResolveGoodAskMinorWithRef(trade, "metal_ore");
+            long carbonOrePrice = ResolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+            HullSelfSmeltRow bestSavings = null;
+            HullSelfSmeltRow prospRow = null;
+
+            for (int i = 0; i < HullSelfSmeltSpecs.Length; i++)
+            {
+                var sp = HullSelfSmeltSpecs[i];
+                int fitBatches = (sp.PartsQty + 4) / 5;
+                int totalAlloys = sp.AlloysQty + fitBatches * 5;
+                int alloyBatches = (totalAlloys + 3) / 4;
+                int totalMetals = alloyBatches * 5;
+                int metalsBatches = (totalMetals + 3) / 4;
+                int metalOreT = metalsBatches * 10;
+                int carbonOreT = fitBatches;
+                int trips = ((metalOreT + 11) / 12) + ((carbonOreT + 10) / 11);
+                int worksWu = fitBatches * 6 + alloyBatches * 9 + metalsBatches * 2;
+                int allWu = worksWu + sp.YardWu;
+
+                long finishedBom = sp.AlloysQty * alloysPrice + sp.PartsQty * partsPrice;
+                long rawOreSmelt = metalOreT * metalOrePrice + carbonOreT * carbonOrePrice;
+                long savings = finishedBom - rawOreSmelt;
+                int savingsPct = finishedBom > 0L ? TacSimTradeAndShipState.RoundHalfUpInt((savings * 100.0) / finishedBom) : 0;
+
+                var row = new HullSelfSmeltRow
+                {
+                    HullId = sp.HullId,
+                    Label = sp.Label,
+                    AlloysQty = sp.AlloysQty,
+                    PartsQty = sp.PartsQty,
+                    YardWu = sp.YardWu,
+                    FittingsBatches = fitBatches,
+                    AlloyBatches = alloyBatches,
+                    MetalsBatches = metalsBatches,
+                    MetalOreTonnes = metalOreT,
+                    CarbonOreTonnes = carbonOreT,
+                    ProspectorTripsToMine = trips,
+                    TotalWorksWu = worksWu,
+                    TotalAllWu = allWu,
+                    BuyFinishedBomMinor = finishedBom,
+                    BuyRawOreSmeltMinor = rawOreSmelt,
+                    SelfSmeltSavingsMinor = savings,
+                    SavingsPct = savingsPct,
+                    AffordableFinished = cash >= finishedBom,
+                    AffordableRawOre = cash >= rawOreSmelt,
+                    YardQuoteCommand = $"+yard/quote {sp.HullId}",
+                    SmeltMetalsCommand = $"+works/quote metals {metalsBatches}"
+                };
+                plan.Rows.Add(row);
+                if (bestSavings == null || row.SelfSmeltSavingsMinor > bestSavings.SelfSmeltSavingsMinor) bestSavings = row;
+                if (sp.HullId == "tv_prospector") prospRow = row;
+            }
+
+            plan.BestSavingsHull = bestSavings;
+            plan.BestProspectorRow = prospRow;
+            bool saves = bestSavings != null && bestSavings.SelfSmeltSavingsMinor > 0L;
+            plan.Status = saves ? "smelt_saves" : "buy_finished";
+            plan.StatusLabel = saves ? $"Save up to {bestSavings.SavingsPct}% Smelting" : "Buy Finished BOM";
+            plan.AdvisoryNote = (saves && prospRow != null)
+                ? $"Self-smelting a {prospRow.Label} ({prospRow.ProspectorTripsToMine} rig trips: {prospRow.MetalOreTonnes}t metal + {prospRow.CarbonOreTonnes}t carbon ore) saves {FormatMinorCreditsCompact(prospRow.SelfSmeltSavingsMinor)} ({prospRow.SavingsPct}%) vs finished BOM; Dray saves {FormatMinorCreditsCompact(bestSavings.SelfSmeltSavingsMinor)}."
+                : "Finished alloys and industrial parts currently trade below raw ore smelting cost — buy finished BOM directly.";
+            return plan;
+        }
+
+        private static readonly (string RecipeId, string Label, string Category, int Wu, (string Good, int Qty)[] Inputs, string OutGood, int OutQty)[] WorksThroughputSpecs =
+        {
+            ("metals", "Metal ore milling", "refining", 2, new[] { ("metal_ore", 10) }, "metals", 4),
+            ("volatiles", "Ice ore milling", "refining", 2, new[] { ("ice_ore", 20) }, "volatiles", 8),
+            ("carbon_feedstock", "Carbon feedstock pressing", "refining", 4, new[] { ("carbon_ore", 5) }, "carbon_feedstock", 4),
+            ("structural_alloys", "Structural alloys", "refining", 9, new[] { ("metals", 5) }, "structural_alloys", 4),
+            ("fittings", "Fittings batch", "refining", 6, new[] { ("structural_alloys", 5), ("carbon_ore", 1) }, "industrial_parts", 5),
+            ("ap_30", "30mm AP rounds", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "ammo_ap_30", 500),
+            ("ball_762", "7.62mm ball boxes", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "ammo_ball_762", 240),
+            ("he_105", "105mm HE rounds", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "ammo_he_105", 40),
+            ("missile", "Anti-armor missiles", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "ammo_missile", 4),
+            ("pd_box", "PD ammo boxes", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "pd_box", 24),
+            ("spinal_round", "Spinal rounds", "ordnance", 122, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "spinal_round", 10),
+            ("torpedo", "Torpedoes", "ordnance", 168, new[] { ("structural_alloys", 1), ("carbon_ore", 1), ("volatiles", 1) }, "torpedo", 2)
+        };
+
+        public static WorkshopThroughputPlan BuildWorkshopThroughputOptimizer(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopThroughputPlan();
+            var onHand = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+
+            for (int i = 0; i < WorksThroughputSpecs.Length; i++)
+            {
+                var sp = WorksThroughputSpecs[i];
+                long inCost = 0L;
+                int craftable = int.MaxValue;
+                for (int j = 0; j < sp.Inputs.Length; j++)
+                {
+                    var ing = sp.Inputs[j];
+                    inCost += ing.Qty * ResolveGoodAskMinorWithRef(trade, ing.Good);
+                    int have = onHand.TryGetValue(ing.Good, out int h) ? h : 0;
+                    craftable = Math.Min(craftable, have / Math.Max(1, ing.Qty));
+                }
+                if (craftable == int.MaxValue) craftable = 0;
+                var outBid = ResolveGoodBestBidMinorWithRef(trade, sp.OutGood);
+                long outVal = outBid.BidMinor * sp.OutQty;
+                long netMargin = outVal - inCost;
+                long perWu = TacSimTradeAndShipState.RoundHalfUp((double)netMargin / Math.Max(1, sp.Wu));
+                int qBatches = Math.Max(1, craftable);
+
+                plan.Rows.Add(new WorkshopThroughputRow
+                {
+                    RecipeId = sp.RecipeId,
+                    Label = sp.Label,
+                    Category = sp.Category,
+                    WorkUnits = sp.Wu,
+                    OutputGood = sp.OutGood,
+                    OutputQty = sp.OutQty,
+                    InputCostMinor = inCost,
+                    OutputValueMinor = outVal,
+                    NetMarginMinor = netMargin,
+                    NetMinorPerWorkUnit = perWu,
+                    StowedCraftableBatches = craftable,
+                    BestOutputPortName = outBid.PortName,
+                    IsLiveOutputBid = outBid.IsLive,
+                    QuoteCommand = $"+works/quote {sp.RecipeId} {qBatches}"
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.NetMinorPerWorkUnit.CompareTo(a.NetMinorPerWorkUnit);
+                if (cmp != 0) return cmp;
+                cmp = b.NetMarginMinor.CompareTo(a.NetMarginMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.RecipeId, b.RecipeId);
+            });
+
+            int profCnt = 0;
+            WorkshopThroughputRow topRec = null;
+            WorkshopThroughputRow topCraft = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var r = plan.Rows[i];
+                if (r.NetMarginMinor > 0L)
+                {
+                    profCnt++;
+                    if (topRec == null) topRec = r;
+                    if (topCraft == null && r.StowedCraftableBatches > 0) topCraft = r;
+                }
+            }
+            plan.ProfitableCount = profCnt;
+            plan.TopRecipe = topRec;
+            plan.TopCraftableNow = topCraft;
+
+            if (topCraft != null)
+            {
+                plan.Status = "profitable_ready";
+                plan.StatusLabel = $"{topCraft.RecipeId} (+{FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU)";
+                plan.AdvisoryNote = $"Highest on-hand slot yield: {topCraft.Label} ({topCraft.StowedCraftableBatches} batch(es) ready, +{FormatMinorCreditsCompact(topCraft.NetMarginMinor)}/batch, +{FormatMinorCreditsCompact(topCraft.NetMinorPerWorkUnit)}/WU).";
+            }
+            else if (topRec != null)
+            {
+                plan.Status = "profitable_buy_inputs";
+                plan.StatusLabel = $"Top {topRec.RecipeId} (+{FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU)";
+                plan.AdvisoryNote = $"Best workshop cr/WU: {topRec.Label} (+{FormatMinorCreditsCompact(topRec.NetMarginMinor)}/batch across {topRec.WorkUnits} WU = +{FormatMinorCreditsCompact(topRec.NetMinorPerWorkUnit)}/WU; output @ {topRec.BestOutputPortName}).";
+            }
+            else
+            {
+                plan.Status = "unprofitable";
+                plan.StatusLabel = "Negative Margins";
+                plan.AdvisoryNote = "No Works recipes show positive spread over current input costs — hold ore or check another port.";
+            }
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -20182,5 +20488,72 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string RefreshDepthCommand = "+market/depth tacsim:metals";
         public string SafeBuyQuoteCommand = string.Empty;
+    }
+
+    // Wave PL: Shipyard Hull Self-Smelt BOM Advisor & Workshop Recipe Throughput (cr/WU) Optimizer DTOs
+
+    public sealed class HullSelfSmeltRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public int AlloysQty;
+        public int PartsQty;
+        public int YardWu;
+        public int FittingsBatches;
+        public int AlloyBatches;
+        public int MetalsBatches;
+        public int MetalOreTonnes;
+        public int CarbonOreTonnes;
+        public int ProspectorTripsToMine;
+        public int TotalWorksWu;
+        public int TotalAllWu;
+        public long BuyFinishedBomMinor;
+        public long BuyRawOreSmeltMinor;
+        public long SelfSmeltSavingsMinor;
+        public int SavingsPct;
+        public bool AffordableFinished;
+        public bool AffordableRawOre;
+        public string YardQuoteCommand = string.Empty;
+        public string SmeltMetalsCommand = string.Empty;
+    }
+
+    public sealed class HullSelfSmeltPlan
+    {
+        public List<HullSelfSmeltRow> Rows { get; } = new List<HullSelfSmeltRow>();
+        public HullSelfSmeltRow BestSavingsHull;
+        public HullSelfSmeltRow BestProspectorRow;
+        public long CashMinor;
+        public string Status = "smelt_saves";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+    }
+
+    public sealed class WorkshopThroughputRow
+    {
+        public string RecipeId = string.Empty;
+        public string Label = string.Empty;
+        public string Category = "refining";
+        public int WorkUnits;
+        public string OutputGood = string.Empty;
+        public int OutputQty;
+        public long InputCostMinor;
+        public long OutputValueMinor;
+        public long NetMarginMinor;
+        public long NetMinorPerWorkUnit;
+        public int StowedCraftableBatches;
+        public string BestOutputPortName = string.Empty;
+        public bool IsLiveOutputBid;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class WorkshopThroughputPlan
+    {
+        public List<WorkshopThroughputRow> Rows { get; } = new List<WorkshopThroughputRow>();
+        public WorkshopThroughputRow TopRecipe;
+        public WorkshopThroughputRow TopCraftableNow;
+        public int ProfitableCount;
+        public string Status = "unprofitable";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
     }
 }

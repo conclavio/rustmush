@@ -20824,3 +20824,355 @@ export function buildMarketDepthSlippageAdvisor(
     safeBuyQuoteCommand,
   };
 }
+
+// ── Wave PL: Shipyard Hull Self-Smelt BOM Advisor & Workshop Recipe Throughput (cr/WU) Optimizer ──
+
+/** Reference prices in minor credits (`crates/tacsim/content/market/goods.json`). */
+const WAVE_PL_GOOD_REF_MINOR: Readonly<Record<string, number>> = {
+  metals: 20_000,
+  volatiles: 10_000,
+  structural_alloys: 40_000,
+  industrial_parts: 40_000,
+  carbon_feedstock: 25_000,
+  metal_ore: 7_000,
+  ice_ore: 3_500,
+  carbon_ore: 5_000,
+  strategic_ore: 60_000,
+  ammo_ap_30: 1_200,
+  ammo_ball_762: 2_500,
+  ammo_he_105: 15_000,
+  ammo_missile: 150_000,
+  pd_box: 25_000,
+  spinal_round: 60_000,
+  torpedo: 400_000,
+};
+
+interface HullSelfSmeltSpec {
+  hullId: string;
+  label: string;
+  alloysQty: number;
+  partsQty: number;
+  yardWu: number;
+}
+
+/** Flagship buildable hulls verbatim from `crates/tacsim/content/industry/hulls-v2.json`. */
+const HULL_SELF_SMELT_SPECS: readonly HullSelfSmeltSpec[] = [
+  { hullId: "tv_prospector", label: "Prospector rig", alloysQty: 5, partsQty: 2, yardWu: 48 },
+  { hullId: "tv_tender", label: "Tender rig", alloysQty: 6, partsQty: 2, yardWu: 48 },
+  { hullId: "tv_wrecker", label: "Wrecker rig", alloysQty: 9, partsQty: 3, yardWu: 48 },
+  { hullId: "scout_mk1", label: "Mk1 scout car", alloysQty: 12, partsQty: 4, yardWu: 48 },
+  { hullId: "line_tank", label: "Line tank", alloysQty: 20, partsQty: 7, yardWu: 48 },
+  { hullId: "heavy_mk1", label: "Mk1 heavy tank", alloysQty: 34, partsQty: 12, yardWu: 72 },
+  { hullId: "biped_mk1", label: "Mk1 biped", alloysQty: 34, partsQty: 15, yardWu: 72 },
+  { hullId: "dray", label: "Dray carrier", alloysQty: 163, partsQty: 55, yardWu: 288 },
+];
+
+export interface HullSelfSmeltRow {
+  hullId: string;
+  label: string;
+  alloysQty: number;
+  partsQty: number;
+  yardWu: number;
+  fittingsBatches: number;
+  alloyBatches: number;
+  metalsBatches: number;
+  metalOreTonnes: number;
+  carbonOreTonnes: number;
+  prospectorTripsToMine: number;
+  totalWorksWu: number;
+  totalAllWu: number;
+  buyFinishedBomMinor: number;
+  buyRawOreSmeltMinor: number;
+  selfSmeltSavingsMinor: number;
+  savingsPct: number;
+  affordableFinished: boolean;
+  affordableRawOre: boolean;
+  yardQuoteCommand: string;
+  smeltMetalsCommand: string;
+}
+
+export interface HullSelfSmeltPlan {
+  rows: HullSelfSmeltRow[];
+  bestSavingsHull: HullSelfSmeltRow | null;
+  bestProspectorRow: HullSelfSmeltRow | null;
+  cashMinor: number;
+  status: "smelt_saves" | "buy_finished";
+  statusLabel: string;
+  advisoryNote: string;
+}
+
+function resolveGoodAskMinorWithRef(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  slug: string,
+): number {
+  let best: number | null = null;
+  for (const a of trade?.asks ?? []) {
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s === slug && a.unitPriceMinor > 0 && a.quantity > 0) {
+      if (best === null || a.unitPriceMinor < best) best = a.unitPriceMinor;
+    }
+  }
+  if (best !== null) return best;
+  const bq = trade?.marketBulletins?.byGood?.[slug] ?? [];
+  for (const q of bq) {
+    if (typeof q.bestAskMinor === "number" && q.bestAskMinor > 0) {
+      if (best === null || q.bestAskMinor < best) best = q.bestAskMinor;
+    }
+  }
+  return best ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000;
+}
+
+function resolveGoodBestBidMinorWithRef(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  slug: string,
+): { bidMinor: number; portName: string; isLive: boolean } {
+  let best: number | null = null;
+  let portName = trade?.portName?.trim() || trade?.venueId?.trim() || "Local";
+  let isLive = false;
+  for (const b of trade?.bids ?? []) {
+    if (b.funded === false) continue;
+    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s === slug && b.unitPriceMinor > 0) {
+      if (best === null || b.unitPriceMinor > best) {
+        best = b.unitPriceMinor;
+        isLive = true;
+      }
+    }
+  }
+  const bq = trade?.marketBulletins?.byGood?.[slug] ?? [];
+  for (const q of bq) {
+    if (typeof q.bestBidMinor === "number" && q.bestBidMinor > 0) {
+      if (best === null || q.bestBidMinor > best) {
+        best = q.bestBidMinor;
+        portName = (q.portName || q.portId || "").trim() || portName;
+        isLive = true;
+      }
+    }
+  }
+  return {
+    bidMinor: best ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000,
+    portName: isLive ? portName : "Reference",
+    isLive,
+  };
+}
+
+export function buildHullSelfSmeltAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): HullSelfSmeltPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const alloysPrice = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const partsPrice = resolveGoodAskMinorWithRef(trade, "industrial_parts");
+  const metalOrePrice = resolveGoodAskMinorWithRef(trade, "metal_ore");
+  const carbonOrePrice = resolveGoodAskMinorWithRef(trade, "carbon_ore");
+
+  const rows: HullSelfSmeltRow[] = [];
+  for (const spec of HULL_SELF_SMELT_SPECS) {
+    // recipes-v2.json exact chain:
+    // fittings: 5 alloys + 1 carbon_ore => 5 industrial_parts (6 WU)
+    // structural_alloys: 5 metals => 4 structural_alloys (9 WU)
+    // metals: 10 metal_ore => 4 metals (2 WU)
+    const fittingsBatches = Math.ceil(spec.partsQty / 5);
+    const totalAlloysNeeded = spec.alloysQty + fittingsBatches * 5;
+    const alloyBatches = Math.ceil(totalAlloysNeeded / 4);
+    const totalMetalsNeeded = alloyBatches * 5;
+    const metalsBatches = Math.ceil(totalMetalsNeeded / 4);
+    const metalOreTonnes = metalsBatches * 10;
+    const carbonOreTonnes = fittingsBatches;
+    // tv_prospector.json: metal_ore 12t/trip mass cap, carbon_ore 11t/trip volume cap
+    const prospectorTripsToMine =
+      Math.ceil(metalOreTonnes / 12) + Math.ceil(carbonOreTonnes / 11);
+    const totalWorksWu = fittingsBatches * 6 + alloyBatches * 9 + metalsBatches * 2;
+    const totalAllWu = totalWorksWu + spec.yardWu;
+
+    const buyFinishedBomMinor = spec.alloysQty * alloysPrice + spec.partsQty * partsPrice;
+    const buyRawOreSmeltMinor =
+      metalOreTonnes * metalOrePrice + carbonOreTonnes * carbonOrePrice;
+    const selfSmeltSavingsMinor = buyFinishedBomMinor - buyRawOreSmeltMinor;
+    const savingsPct =
+      buyFinishedBomMinor > 0
+        ? Math.round((selfSmeltSavingsMinor * 100) / buyFinishedBomMinor)
+        : 0;
+
+    rows.push({
+      hullId: spec.hullId,
+      label: spec.label,
+      alloysQty: spec.alloysQty,
+      partsQty: spec.partsQty,
+      yardWu: spec.yardWu,
+      fittingsBatches,
+      alloyBatches,
+      metalsBatches,
+      metalOreTonnes,
+      carbonOreTonnes,
+      prospectorTripsToMine,
+      totalWorksWu,
+      totalAllWu,
+      buyFinishedBomMinor,
+      buyRawOreSmeltMinor,
+      selfSmeltSavingsMinor,
+      savingsPct,
+      affordableFinished: cashMinor >= buyFinishedBomMinor,
+      affordableRawOre: cashMinor >= buyRawOreSmeltMinor,
+      yardQuoteCommand: `+yard/quote ${spec.hullId}`,
+      smeltMetalsCommand: `+works/quote metals ${metalsBatches}`,
+    });
+  }
+
+  const bestSavingsHull =
+    rows.slice().sort((a, b) => b.selfSmeltSavingsMinor - a.selfSmeltSavingsMinor)[0] ?? null;
+  const bestProspectorRow = rows.find((r) => r.hullId === "tv_prospector") ?? null;
+  const saves = Boolean(bestSavingsHull && bestSavingsHull.selfSmeltSavingsMinor > 0);
+
+  return {
+    rows,
+    bestSavingsHull,
+    bestProspectorRow,
+    cashMinor,
+    status: saves ? "smelt_saves" : "buy_finished",
+    statusLabel: saves
+      ? `Save up to ${bestSavingsHull!.savingsPct}% Smelting`
+      : "Buy Finished BOM",
+    advisoryNote:
+      saves && bestProspectorRow
+        ? `Self-smelting a ${bestProspectorRow.label} (${bestProspectorRow.prospectorTripsToMine} rig trips: ${bestProspectorRow.metalOreTonnes}t metal + ${bestProspectorRow.carbonOreTonnes}t carbon ore) saves ${formatMinorCreditsCompact(bestProspectorRow.selfSmeltSavingsMinor)} (${bestProspectorRow.savingsPct}%) vs finished BOM; Dray saves ${formatMinorCreditsCompact(bestSavingsHull!.selfSmeltSavingsMinor)}.`
+        : "Finished alloys and industrial parts currently trade below raw ore smelting cost — buy finished BOM directly.",
+  };
+}
+
+interface WorksThroughputRecipeSpec {
+  recipeId: string;
+  label: string;
+  category: "refining" | "ordnance";
+  workUnits: number;
+  inputs: ReadonlyArray<{ good: string; qty: number }>;
+  outputGood: string;
+  outputQty: number;
+}
+
+/** All 12 commodity & ordnance Works recipes verbatim from `crates/tacsim/content/industry/recipes-v2.json`. */
+const WORKS_THROUGHPUT_RECIPES: readonly WorksThroughputRecipeSpec[] = [
+  { recipeId: "metals", label: "Metal ore milling", category: "refining", workUnits: 2, inputs: [{ good: "metal_ore", qty: 10 }], outputGood: "metals", outputQty: 4 },
+  { recipeId: "volatiles", label: "Ice ore milling", category: "refining", workUnits: 2, inputs: [{ good: "ice_ore", qty: 20 }], outputGood: "volatiles", outputQty: 8 },
+  { recipeId: "carbon_feedstock", label: "Carbon feedstock pressing", category: "refining", workUnits: 4, inputs: [{ good: "carbon_ore", qty: 5 }], outputGood: "carbon_feedstock", outputQty: 4 },
+  { recipeId: "structural_alloys", label: "Structural alloys", category: "refining", workUnits: 9, inputs: [{ good: "metals", qty: 5 }], outputGood: "structural_alloys", outputQty: 4 },
+  { recipeId: "fittings", label: "Fittings batch", category: "refining", workUnits: 6, inputs: [{ good: "structural_alloys", qty: 5 }, { good: "carbon_ore", qty: 1 }], outputGood: "industrial_parts", outputQty: 5 },
+  { recipeId: "ap_30", label: "30mm AP rounds", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "ammo_ap_30", outputQty: 500 },
+  { recipeId: "ball_762", label: "7.62mm ball boxes", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "ammo_ball_762", outputQty: 240 },
+  { recipeId: "he_105", label: "105mm HE rounds", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "ammo_he_105", outputQty: 40 },
+  { recipeId: "missile", label: "Anti-armor missiles", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "ammo_missile", outputQty: 4 },
+  { recipeId: "pd_box", label: "PD ammo boxes", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "pd_box", outputQty: 24 },
+  { recipeId: "spinal_round", label: "Spinal rounds", category: "ordnance", workUnits: 122, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "spinal_round", outputQty: 10 },
+  { recipeId: "torpedo", label: "Torpedoes", category: "ordnance", workUnits: 168, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "carbon_ore", qty: 1 }, { good: "volatiles", qty: 1 }], outputGood: "torpedo", outputQty: 2 },
+];
+
+export interface WorkshopThroughputRow {
+  recipeId: string;
+  label: string;
+  category: "refining" | "ordnance";
+  workUnits: number;
+  outputGood: string;
+  outputQty: number;
+  inputCostMinor: number;
+  outputValueMinor: number;
+  netMarginMinor: number;
+  netMinorPerWorkUnit: number;
+  stowedCraftableBatches: number;
+  bestOutputPortName: string;
+  isLiveOutputBid: boolean;
+  quoteCommand: string;
+}
+
+export interface WorkshopThroughputPlan {
+  rows: WorkshopThroughputRow[];
+  topRecipe: WorkshopThroughputRow | null;
+  topCraftableNow: WorkshopThroughputRow | null;
+  profitableCount: number;
+  status: "profitable_ready" | "profitable_buy_inputs" | "unprofitable";
+  statusLabel: string;
+  advisoryNote: string;
+}
+
+export function buildWorkshopThroughputOptimizer(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): WorkshopThroughputPlan {
+  const onHand = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+
+  const rows: WorkshopThroughputRow[] = [];
+  for (const r of WORKS_THROUGHPUT_RECIPES) {
+    let inputCostMinor = 0;
+    let craftable = Number.POSITIVE_INFINITY;
+    for (const ing of r.inputs) {
+      inputCostMinor += ing.qty * resolveGoodAskMinorWithRef(trade, ing.good);
+      const have = onHand.get(ing.good) ?? 0;
+      craftable = Math.min(craftable, Math.floor(have / Math.max(1, ing.qty)));
+    }
+    const stowedCraftableBatches = Number.isFinite(craftable) ? Math.max(0, craftable) : 0;
+    const outBid = resolveGoodBestBidMinorWithRef(trade, r.outputGood);
+    const outputValueMinor = outBid.bidMinor * r.outputQty;
+    const netMarginMinor = outputValueMinor - inputCostMinor;
+    const netMinorPerWorkUnit = Math.round(netMarginMinor / Math.max(1, r.workUnits));
+    const quoteBatches = Math.max(1, stowedCraftableBatches);
+
+    rows.push({
+      recipeId: r.recipeId,
+      label: r.label,
+      category: r.category,
+      workUnits: r.workUnits,
+      outputGood: r.outputGood,
+      outputQty: r.outputQty,
+      inputCostMinor,
+      outputValueMinor,
+      netMarginMinor,
+      netMinorPerWorkUnit,
+      stowedCraftableBatches,
+      bestOutputPortName: outBid.portName,
+      isLiveOutputBid: outBid.isLive,
+      quoteCommand: `+works/quote ${r.recipeId} ${quoteBatches}`,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (b.netMinorPerWorkUnit !== a.netMinorPerWorkUnit) {
+      return b.netMinorPerWorkUnit - a.netMinorPerWorkUnit;
+    }
+    if (b.netMarginMinor !== a.netMarginMinor) return b.netMarginMinor - a.netMarginMinor;
+    return a.recipeId.localeCompare(b.recipeId);
+  });
+
+  const profitableCount = rows.filter((r) => r.netMarginMinor > 0).length;
+  const topRecipe = rows.find((r) => r.netMarginMinor > 0) ?? null;
+  const topCraftableNow =
+    rows.find((r) => r.netMarginMinor > 0 && r.stowedCraftableBatches > 0) ?? null;
+
+  let status: WorkshopThroughputPlan["status"] = "unprofitable";
+  let statusLabel = "Negative Margins";
+  let advisoryNote = "No Works recipes show positive spread over current input costs — hold ore or check another port.";
+
+  if (topCraftableNow) {
+    status = "profitable_ready";
+    statusLabel = `${topCraftableNow.recipeId} (+${formatMinorCreditsCompact(topCraftableNow.netMinorPerWorkUnit)}/WU)`;
+    advisoryNote = `Highest on-hand slot yield: ${topCraftableNow.label} (${topCraftableNow.stowedCraftableBatches} batch(es) ready, +${formatMinorCreditsCompact(topCraftableNow.netMarginMinor)}/batch, +${formatMinorCreditsCompact(topCraftableNow.netMinorPerWorkUnit)}/WU).`;
+  } else if (topRecipe) {
+    status = "profitable_buy_inputs";
+    statusLabel = `Top ${topRecipe.recipeId} (+${formatMinorCreditsCompact(topRecipe.netMinorPerWorkUnit)}/WU)`;
+    advisoryNote = `Best workshop cr/WU: ${topRecipe.label} (+${formatMinorCreditsCompact(topRecipe.netMarginMinor)}/batch across ${topRecipe.workUnits} WU = +${formatMinorCreditsCompact(topRecipe.netMinorPerWorkUnit)}/WU; output @ ${topRecipe.bestOutputPortName}).`;
+  }
+
+  return {
+    rows,
+    topRecipe,
+    topCraftableNow,
+    profitableCount,
+    status,
+    statusLabel,
+    advisoryNote,
+  };
+}
