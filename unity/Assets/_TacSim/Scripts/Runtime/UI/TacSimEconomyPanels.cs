@@ -1761,6 +1761,15 @@ namespace TacSim.UI
         private Button _ptyRelMindsBtn;
         public AuthorTraceBoundsRulesPlan LatestAuthorTraceBoundsRules { get; private set; }
         public FieldPartyRelationsRulesPlan LatestFieldPartyRelationsRules { get; private set; }
+        // Wave TG (PR 142): Criminal Record Standing Penalties & Trade Bars + Adaptive Arena Tempo Clock
+        private Button _recPenMarketBtn;
+        private Button _recPenCreditBtn;
+        private Button _recPenShipBtn;
+        private Button _arClkPlansBtn;
+        private Button _arClkMindsBtn;
+        private Button _arClkCoreBtn;
+        public RecordStandingPenaltyRulesPlan LatestRecordStandingPenaltyRules { get; private set; }
+        public ArenaTempoClockRulesPlan LatestArenaTempoClockRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3679,6 +3688,12 @@ namespace TacSim.UI
                 "pty_rel_plans" => _ptyRelPlansBtn,
                 "pty_rel_crew" => _ptyRelCrewBtn,
                 "pty_rel_minds" => _ptyRelMindsBtn,
+                "rec_pen_market" => _recPenMarketBtn,
+                "rec_pen_credit" => _recPenCreditBtn,
+                "rec_pen_ship" => _recPenShipBtn,
+                "ar_clk_plans" => _arClkPlansBtn,
+                "ar_clk_minds" => _arClkMindsBtn,
+                "ar_clk_core" => _arClkCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5982,6 +5997,14 @@ namespace TacSim.UI
             _ptyRelPlansBtn = null;
             _ptyRelCrewBtn = null;
             _ptyRelMindsBtn = null;
+            LatestRecordStandingPenaltyRules = null;
+            LatestArenaTempoClockRules = null;
+            _recPenMarketBtn = null;
+            _recPenCreditBtn = null;
+            _recPenShipBtn = null;
+            _arClkPlansBtn = null;
+            _arClkMindsBtn = null;
+            _arClkCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11812,6 +11835,14 @@ namespace TacSim.UI
             _ptyRelPlansBtn = null;
             _ptyRelCrewBtn = null;
             _ptyRelMindsBtn = null;
+            LatestRecordStandingPenaltyRules = null;
+            LatestArenaTempoClockRules = null;
+            _recPenMarketBtn = null;
+            _recPenCreditBtn = null;
+            _recPenShipBtn = null;
+            _arClkPlansBtn = null;
+            _arClkMindsBtn = null;
+            _arClkCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17843,6 +17874,37 @@ namespace TacSim.UI
                 SetRect(_ptyRelCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ptyRelMindsBtn = CreateButton(fprcTf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fprMindsCmdTf));
                 SetRect(_ptyRelMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TG (PR 142): Criminal Record Standing Penalties & Trade Bars + Adaptive Arena Tempo Clock
+                LatestRecordStandingPenaltyRules = TacSimEconomyParsers.BuildRecordStandingPenaltyRulesAdvisor(tradeForIndustry);
+                var rspTg = LatestRecordStandingPenaltyRules;
+                var rspcTg = CreateCardRow(_industryOrderCardsRoot, "RecordStandingPenaltyCard", new Color(0.24f, 0.16f, 0.20f, 0.96f), 40f);
+                var rsplTg = CreateText(rspcTg.transform, $"[RECORD PENALTY: {rspTg.StatusLabel}] {rspTg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rsplTg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rspMarketCmdTg = rspTg.CheckMarketCommand;
+                string rspCreditCmdTg = rspTg.CheckCreditCommand;
+                string rspShipCmdTg = rspTg.CheckShipCommand;
+                _recPenMarketBtn = CreateButton(rspcTg.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rspMarketCmdTg));
+                SetRect(_recPenMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _recPenCreditBtn = CreateButton(rspcTg.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rspCreditCmdTg));
+                SetRect(_recPenCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _recPenShipBtn = CreateButton(rspcTg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rspShipCmdTg));
+                SetRect(_recPenShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaTempoClockRules = TacSimEconomyParsers.BuildArenaTempoClockRulesAdvisor(tradeForIndustry);
+                var atcTg = LatestArenaTempoClockRules;
+                var atccTg = CreateCardRow(_industryOrderCardsRoot, "ArenaTempoClockCard", new Color(0.16f, 0.22f, 0.26f, 0.96f), 40f);
+                var atclTg = CreateText(atccTg.transform, $"[ARENA TEMPO: {atcTg.StatusLabel}] {atcTg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(atclTg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string atcPlansCmdTg = atcTg.CheckSortiePlansCommand;
+                string atcMindsCmdTg = atcTg.CheckMindsCommand;
+                string atcCoreCmdTg = atcTg.CheckCoreCommand;
+                _arClkPlansBtn = CreateButton(atccTg.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(atcPlansCmdTg));
+                SetRect(_arClkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arClkMindsBtn = CreateButton(atccTg.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(atcMindsCmdTg));
+                SetRect(_arClkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arClkCoreBtn = CreateButton(atccTg.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(atcCoreCmdTg));
+                SetRect(_arClkCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

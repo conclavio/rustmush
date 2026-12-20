@@ -28227,6 +28227,52 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldPartyRelationsRuleRow { Id = "kernel_never_gates_shots_by_relation", Label = "Relations Steer Doctrine, Colors & Mind Views — Kernel Never Refuses Fire", ValueText = "Kernel allows any lawful shot · relations guide AI targeting & UI colors only", Detail = "The combat kernel never refuses a direct shot because of relation standing; per-party relations determine automated doctrine targeting, tactical frame colors, and what minds read in their contact views." });
             return plan;
         }
+
+        public static RecordStandingPenaltyRulesPlan BuildRecordStandingPenaltyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RecordStandingPenaltyRulesPlan
+            {
+                RestrictedStandingThreshold = -10,
+                WitnessSaleStandingLoss = -5,
+                PicketRunStandingLoss = -10,
+                UnpaidAuditStandingLoss = -5,
+                PayingFineRestoresZeroStanding = true,
+                NeverRevealsReporterIdentity = true,
+                TransitDutyBindsOnlyPastGrace = true,
+                Status = "record_standing_penalty_rules_ready",
+                StatusLabel = "−5 Sale/Unpaid Audit · −10 Picket Run · <= −10 Bars Restricted Trade & Licenses · Fine Restores 0",
+                AdvisoryNote = "Proven polity offenses carry non-decaying standing losses (−5 witness sale or unpaid audit, −10 picket run; paying a fine restores zero standing). Standing at or below −10 or any unpaid fine (transit duty past grace, including governed org hulls) blocks restricted board trade and new Registry licenses while keeping witness identities private.",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new RecordStandingPenaltyRuleRow { Id = "standing_loss_schedule_no_decay", Label = "Standing Loss Schedule (−5 Sale/Unpaid Audit, −10 Picket Run) — Never Decays", ValueText = "−5 witness sale · −10 running picket · −5 unpaid audit (0 if paid on spot) · fine restores 0", Detail = "Proven offenses drop standing with the proving polity: −5 for a witness-proven illegal sale, −10 for running a picket, and −5 for an audit finding left unpaid (paying an audit on the spot costs 0 standing). Standing never decays and paying fines restores nothing — only lawful work earns it back." });
+            plan.Rules.Add(new RecordStandingPenaltyRuleRow { Id = "unfriendly_or_unpaid_restricts_boards_and_licenses", Label = "Standing <= −10 or Unpaid Fine Bars Restricted Goods & New Registry Licenses", ValueText = "Threshold <= −10 or unpaid fine · blocks restricted market boards & new gateway licenses", Detail = "While standing sits at −10 (unfriendly) or below, or while a fine stands unpaid (transit duties bind only past grace), that polity's boards refuse trade in restricted goods and its Registry refuses new licenses to the gateway account without holding characters." });
+            plan.Rules.Add(new RecordStandingPenaltyRuleRow { Id = "record_privacy_and_org_hull_operator_binding", Label = "Witness Identity Protected & Organization Hull Arrears Bind Commanding Operators", ValueText = "Never discloses reporter · shows fines, receipts & impounded cores · org hull arrears bind operator", Detail = "A player's +record lists proving polities, evidence kinds, fines, grace, active restrictions, private sale receipts, and impounded cores while never naming whistleblowers; past-due fines or duties on an organization hull also bind operators who command or fly it." });
+            return plan;
+        }
+
+        public static ArenaTempoClockRulesPlan BuildArenaTempoClockRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaTempoClockRulesPlan
+            {
+                TempoLevelsCount = 3,
+                MinSubstepMs = 50,
+                MaxTempoFloorMs = 10000,
+                TempoNeverAltersCombatOutcomes = true,
+                LagClampedAndSkippedNeverStretched = true,
+                Status = "arena_tempo_clock_rules_ready",
+                StatusLabel = "3 Adaptive Tempos · 50 ms Min Substep · 10 s Max Floor · Clamped Lag · Rate-Independent",
+                AdvisoryNote = "Ground combat runs across 3 hysteretic adaptive tempos (Quiet, Alert, Engaged) subdivided into >=50 ms substeps (<=1 cell/substep) so wake cadence never alters combat outcomes. Wall lag clamps and skips excess time instead of stretching dt, and slow-motion floors up to 10,000 ms quantize strictly onto the substep lattice.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new ArenaTempoClockRuleRow { Id = "three_hysteretic_tempos_rate_independent", Label = "3 Hysteretic Adaptive Tempos (Quiet / Alert / Engaged) — Rate-Independent Outcomes", ValueText = "3 tempos (Quiet/Alert/Engaged) · hold windows prevent flap · 50 ms min substep (<=1 cell/step)", Detail = "Arena wake cadence adapts across Quiet, Alert, and Engaged tempos with hysteretic hold windows so firefights never flap, while pulses split into substeps (minimum 50 ms) ensuring no unit crosses more than one cell per substep so tempo never alters any combat outcome." });
+            plan.Rules.Add(new ArenaTempoClockRuleRow { Id = "lag_clamp_skips_excess_wall_time", Label = "Lag Clamp — Caps Catch-Up Steps & Skips Excess Wall Time Instead of Stretching dt", ValueText = "Clamps dt to max_catch_up_steps x period · skips excess idle wall time · journals lagged", Detail = "Wall-clock spikes clamp to at most max_catch_up_steps times the current tempo period; excess idle wall time is skipped and logged as lagged rather than expanding dt and distorting physics." });
+            plan.Rules.Add(new ArenaTempoClockRuleRow { Id = "ten_second_slow_motion_floor_on_lattice", Label = "10 s Max Slow-Motion Floor — Quantized to Substep Lattice, Never a Pause or Hashed", ValueText = "Max 10,000 ms floor (multiple of engaged_ms) · quantized to substep lattice · unhashed view", Detail = "Staff tempo floors up to 10,000 ms slow matches cleanly without ever pausing (every on-time wake advances at least one substep quantized to the lattice so due events never drift with wall timing) and are excluded from deterministic state hashes." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36443,5 +36489,55 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class RecordStandingPenaltyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RecordStandingPenaltyRulesPlan
+    {
+        public int RestrictedStandingThreshold = -10;
+        public int WitnessSaleStandingLoss = -5;
+        public int PicketRunStandingLoss = -10;
+        public int UnpaidAuditStandingLoss = -5;
+        public bool PayingFineRestoresZeroStanding = true;
+        public bool NeverRevealsReporterIdentity = true;
+        public bool TransitDutyBindsOnlyPastGrace = true;
+        public List<RecordStandingPenaltyRuleRow> Rules { get; } = new List<RecordStandingPenaltyRuleRow>();
+        public string Status = "record_standing_penalty_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ArenaTempoClockRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaTempoClockRulesPlan
+    {
+        public int TempoLevelsCount = 3;
+        public int MinSubstepMs = 50;
+        public int MaxTempoFloorMs = 10000;
+        public bool TempoNeverAltersCombatOutcomes = true;
+        public bool LagClampedAndSkippedNeverStretched = true;
+        public List<ArenaTempoClockRuleRow> Rules { get; } = new List<ArenaTempoClockRuleRow>();
+        public string Status = "arena_tempo_clock_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
     }
 }
