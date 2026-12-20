@@ -204,6 +204,8 @@ import {
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPassengerBerthEconomicsAdvisor,
+  buildCoopDormancyAndReleaseGuard,
+  buildGroundMunitionsRefitAdvisor,
   buildPolityCustomsDutyAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
@@ -5301,5 +5303,71 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lunaCase.status).toBe("no_local_workshop");
     expect(lunaCase.localWorkshopBerths).toBe(0);
     expect(lunaCase.planWorkshopPortCommand).toBe("+ship/plan stickney");
+  });
+
+  it("Wave PX: estimates ground vehicle munitions craft savings and audits Co-op dormancy recall forfeit exposure", () => {
+    // 1. Ground Combat Munitions & Works Craft Estimator
+    const ammoPlan = buildGroundMunitionsRefitAdvisor({
+      venueId: "stickney",
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 20 },
+        { listingId: 2, goodId: "carbon_ore", unitPriceMinor: 5_000, quantity: 20 },
+        { listingId: 3, goodId: "volatiles", unitPriceMinor: 10_000, quantity: 20 },
+      ],
+    });
+    expect(ammoPlan.worksBatchBomMinor).toBe(55_000); // 40k + 5k + 10k
+    expect(ammoPlan.scoutFullLoadMarketMinor).toBe(338_000); // 240*12cr + 20*25cr = 3,380cr
+    expect(ammoPlan.lineTankFullLoadMarketMinor).toBe(650_000); // 40*150cr + 20*25cr = 6,500cr
+    expect(ammoPlan.heavyTankFullLoadMarketMinor).toBe(1_550_000); // 6,000 + 500 + 9,000 = 15,500cr
+    expect(ammoPlan.bestCraftAmmo.batchSavingsMinor).toBe(545_000); // 600k - 55k
+    expect(ammoPlan.status).toBe("works_craft_saves");
+    expect(ammoPlan.quoteWorksCommand).toBe(`+works/quote ${ammoPlan.bestCraftAmmo.worksRecipeId}`);
+    expect(ammoPlan.checkMarketCommand).toBe("+market");
+    expect(ammoPlan.checkBayCommand).toBe("+bay ship");
+
+    // 2. Co-op Charter Dormancy & Release Forfeit Guard
+    // At Ceres with empty hold & 50t propellant + 30d stores -> 230,000 minor (2,300cr) forfeit risk!
+    const activeCoop = parseCoopStatementLines([
+      "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
+      "Charter: in force.",
+      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
+    ]);
+    const highForfeit = buildCoopDormancyAndReleaseGuard(
+      {
+        venueId: "ceres",
+        stowage: { propellantKg: 50_000, provisionsCrewDays: 30, cargoLines: [] },
+      },
+      activeCoop,
+      null,
+    );
+    expect(highForfeit.dormancyRealDays).toBe(7);
+    expect(highForfeit.dormancyIcDays).toBe(168);
+    expect(highForfeit.blockerCount).toBe(0);
+    expect(highForfeit.forfeitValueMinor).toBe(230_000); // 50*4,000 + 30*1,000
+    expect(highForfeit.status).toBe("high_forfeit_exposure");
+    expect(highForfeit.checkCoopCommand).toBe("+coop");
+    expect(highForfeit.checkOrdersCommand).toBe("+ship/orders");
+    expect(highForfeit.planCeresCommand).toBe("");
+
+    // Away from Ceres with cargo -> release_blocked + planCeresCommand
+    const blockedAway = buildCoopDormancyAndReleaseGuard(
+      {
+        venueId: "stickney",
+        stowage: { propellantKg: 10_000, provisionsCrewDays: 5, cargoLines: [{ good: "metals", qty: 10 }] },
+      },
+      activeCoop,
+      null,
+    );
+    expect(blockedAway.status).toBe("release_blocked");
+    expect(blockedAway.blockerCount).toBe(2);
+    expect(blockedAway.planCeresCommand).toBe("+ship/plan ceres");
+
+    // Bought out -> graduated_or_owned (dormancy immune)
+    const graduatedCoop = parseCoopStatementLines([
+      "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
+      "Charter: bought out — the hull is yours.",
+    ]);
+    const owned = buildCoopDormancyAndReleaseGuard({ venueId: "stickney" }, graduatedCoop, null);
+    expect(owned.status).toBe("graduated_or_owned");
   });
 });

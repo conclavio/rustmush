@@ -277,6 +277,7 @@
     buildClaimWorkFloorReserveAdvisor,
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
+    buildCoopDormancyAndReleaseGuard,
     buildCoreUpgradePlanner,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
@@ -287,6 +288,7 @@
     buildExportFaucetDemandSinkAdvisor,
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
+    buildGroundMunitionsRefitAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
@@ -2736,6 +2738,12 @@
   );
   const livePortServicesRelease = $derived(
     buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, parsedBayReport),
+  );
+  const liveGroundMunitionsRefit = $derived(
+    buildGroundMunitionsRefitAdvisor(app.tacsim.trade),
+  );
+  const liveCoopDormancyGuard = $derived(
+    buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, parsedBayReport),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12847,6 +12855,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortServicesRelease.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Combat Munitions &amp; Works Craft Estimator</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundMunitionsRefit.quoteWorksCommand)}>
+                      Quote Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkMarketCommand)}>
+                      Ammo Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkBayCommand)}>
+                      Inspect Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground combat munitions and works craft estimator">
+                  <div class="order-card-head">
+                    <strong>Ground Munitions</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveGroundMunitionsRefit.status === "stowed_ready" ? "ok" : "warn"}
+                    >
+                      {liveGroundMunitionsRefit.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundMunitionsRefit.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op Charter Dormancy &amp; Release Forfeit Guard</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDormancyGuard.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDormancyGuard.checkOrdersCommand)}>
+                      Ship Orders
+                    </button>
+                    {#if liveCoopDormancyGuard.planCeresCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoopDormancyGuard.planCeresCommand)}>
+                        Plan Ceres
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="co-op charter dormancy and release forfeit guard">
+                  <div class="order-card-head">
+                    <strong>Charter Recall Guard</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCoopDormancyGuard.status === "graduated_or_owned" || liveCoopDormancyGuard.status === "release_ready_low_forfeit" ? "ok" : liveCoopDormancyGuard.status === "no_active_charter" ? "neutral" : "warn"}
+                    >
+                      {liveCoopDormancyGuard.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopDormancyGuard.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -21425,6 +21425,364 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PX: Ground Combat Vehicle Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard ──
+
+        private readonly struct GroundAmmoGoodSpec
+        {
+            public readonly string GoodSlug;
+            public readonly string Label;
+            public readonly string WorksRecipeId;
+            public readonly int BatchOutputUnits;
+            public readonly long RefMinor;
+            public readonly int UnitMassKg;
+            public readonly int UnitVolumeL;
+
+            public GroundAmmoGoodSpec(
+                string goodSlug, string label, string worksRecipeId, int batchOutputUnits,
+                long refMinor, int unitMassKg, int unitVolumeL)
+            {
+                GoodSlug = goodSlug;
+                Label = label;
+                WorksRecipeId = worksRecipeId;
+                BatchOutputUnits = batchOutputUnits;
+                RefMinor = refMinor;
+                UnitMassKg = unitMassKg;
+                UnitVolumeL = unitVolumeL;
+            }
+        }
+
+        private static readonly GroundAmmoGoodSpec[] WavePXGroundAmmoSpecs =
+        {
+            new GroundAmmoGoodSpec("ammo_ap_30", "30 mm AP rounds", "ap_30", 500, 1200L, 1, 1),
+            new GroundAmmoGoodSpec("ammo_ball_762", "7.62 mm ball, boxed", "ball_762", 240, 2500L, 3, 3),
+            new GroundAmmoGoodSpec("ammo_he_105", "105 mm HE rounds", "he_105", 40, 15000L, 21, 30),
+            new GroundAmmoGoodSpec("ammo_missile", "Anti-armor missiles", "missile", 4, 150000L, 50, 100)
+        };
+
+        private readonly struct GroundChassisAmmoLoadSpec
+        {
+            public readonly string ChassisId;
+            public readonly string Label;
+            public readonly int Ap30Qty;
+            public readonly int Ball762Boxes;
+            public readonly int He105Qty;
+            public readonly int MissileQty;
+
+            public GroundChassisAmmoLoadSpec(
+                string chassisId, string label, int ap30Qty, int ball762Boxes, int he105Qty, int missileQty)
+            {
+                ChassisId = chassisId;
+                Label = label;
+                Ap30Qty = ap30Qty;
+                Ball762Boxes = ball762Boxes;
+                He105Qty = he105Qty;
+                MissileQty = missileQty;
+            }
+        }
+
+        private static readonly GroundChassisAmmoLoadSpec[] WavePXGroundChassisLoads =
+        {
+            new GroundChassisAmmoLoadSpec("scout_mk1", "Mk1 Scout Car", 240, 20, 0, 0),
+            new GroundChassisAmmoLoadSpec("line_tank", "Line Tank / Escort / Biped", 0, 20, 40, 0),
+            new GroundChassisAmmoLoadSpec("heavy_mk1", "Mk1 Heavy Tank", 0, 20, 40, 6),
+            new GroundChassisAmmoLoadSpec("line_tank_laser", "Laser Tank / Biped Mk2", 0, 20, 0, 0)
+        };
+
+        public static GroundMunitionsRefitPlan BuildGroundMunitionsRefitAdvisor(TacSimTradeAndShipState trade)
+        {
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int prev) ? prev + q : q;
+                }
+            }
+
+            long ResolveAskWithFallback(string goodSlug, long fallbackMinor)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == goodSlug && (!best.HasValue || l.UnitPriceMinor < best.Value))
+                            best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallbackMinor;
+            }
+
+            long alloysAsk = ResolveAskWithFallback("structural_alloys", 40000L);
+            long carbonOreAsk = ResolveAskWithFallback("carbon_ore", 5000L);
+            long volatilesAsk = ResolveAskWithFallback("volatiles", 10000L);
+            long worksBatchBom = alloysAsk + carbonOreAsk + volatilesAsk;
+
+            var plan = new GroundMunitionsRefitPlan
+            {
+                WorksBatchBomMinor = worksBatchBom
+            };
+
+            var ammoBySlug = new Dictionary<string, GroundAmmoCraftRow>(StringComparer.OrdinalIgnoreCase);
+            int totalStowed = 0;
+
+            for (int i = 0; i < WavePXGroundAmmoSpecs.Length; i++)
+            {
+                var spec = WavePXGroundAmmoSpecs[i];
+                long mktUnit = ResolveAskWithFallback(spec.GoodSlug, spec.RefMinor);
+                long mktBatch = mktUnit * spec.BatchOutputUnits;
+                long worksUnit = (worksBatchBom + spec.BatchOutputUnits - 1L) / spec.BatchOutputUnits;
+                long savings = mktBatch - worksBatchBom;
+                int held = stowed.TryGetValue(spec.GoodSlug, out int hq) ? hq : 0;
+                totalStowed += held;
+
+                var row = new GroundAmmoCraftRow
+                {
+                    GoodSlug = spec.GoodSlug,
+                    Label = spec.Label,
+                    WorksRecipeId = spec.WorksRecipeId,
+                    BatchOutputUnits = spec.BatchOutputUnits,
+                    MarketUnitAskMinor = mktUnit,
+                    MarketBatchValueMinor = mktBatch,
+                    WorksBatchBomMinor = worksBatchBom,
+                    WorksUnitBomMinor = worksUnit,
+                    BatchSavingsMinor = savings,
+                    StowedUnits = held
+                };
+                plan.AmmoRows.Add(row);
+                ammoBySlug[spec.GoodSlug] = row;
+            }
+
+            var sortedAmmo = new List<GroundAmmoCraftRow>(plan.AmmoRows);
+            sortedAmmo.Sort((a, b) =>
+            {
+                int cmp = b.BatchSavingsMinor.CompareTo(a.BatchSavingsMinor);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+            var bestCraft = sortedAmmo[0];
+
+            var ap30Row = ammoBySlug["ammo_ap_30"];
+            var ballRow = ammoBySlug["ammo_ball_762"];
+            var he105Row = ammoBySlug["ammo_he_105"];
+            var missileRow = ammoBySlug["ammo_missile"];
+
+            GroundChassisMunitionsRow scoutRow = null;
+            GroundChassisMunitionsRow lineRow = null;
+            GroundChassisMunitionsRow heavyRow = null;
+
+            for (int i = 0; i < WavePXGroundChassisLoads.Length; i++)
+            {
+                var ch = WavePXGroundChassisLoads[i];
+                long mktFull =
+                    ch.Ap30Qty * ap30Row.MarketUnitAskMinor +
+                    ch.Ball762Boxes * ballRow.MarketUnitAskMinor +
+                    ch.He105Qty * he105Row.MarketUnitAskMinor +
+                    ch.MissileQty * missileRow.MarketUnitAskMinor;
+                long worksFull =
+                    ch.Ap30Qty * ap30Row.WorksUnitBomMinor +
+                    ch.Ball762Boxes * ballRow.WorksUnitBomMinor +
+                    ch.He105Qty * he105Row.WorksUnitBomMinor +
+                    ch.MissileQty * missileRow.WorksUnitBomMinor;
+                bool covered =
+                    ap30Row.StowedUnits >= ch.Ap30Qty &&
+                    ballRow.StowedUnits >= ch.Ball762Boxes &&
+                    he105Row.StowedUnits >= ch.He105Qty &&
+                    missileRow.StowedUnits >= ch.MissileQty;
+
+                var cRow = new GroundChassisMunitionsRow
+                {
+                    ChassisId = ch.ChassisId,
+                    Label = ch.Label,
+                    FullLoadMarketMinor = mktFull,
+                    FullLoadWorksBomMinor = worksFull,
+                    FullLoadSavingsMinor = Math.Max(0L, mktFull - worksFull),
+                    LoadMassKg = ch.Ap30Qty * 1 + ch.Ball762Boxes * 3 + ch.He105Qty * 21 + ch.MissileQty * 50,
+                    LoadVolumeL = ch.Ap30Qty * 1 + ch.Ball762Boxes * 3 + ch.He105Qty * 30 + ch.MissileQty * 100,
+                    StowedCoversFullLoad = covered
+                };
+                plan.ChassisRows.Add(cRow);
+                if (ch.ChassisId == "scout_mk1") scoutRow = cRow;
+                else if (ch.ChassisId == "line_tank") lineRow = cRow;
+                else if (ch.ChassisId == "heavy_mk1") heavyRow = cRow;
+            }
+
+            plan.BestCraftAmmo = bestCraft;
+            plan.ScoutFullLoadMarketMinor = scoutRow != null ? scoutRow.FullLoadMarketMinor : 0L;
+            plan.LineTankFullLoadMarketMinor = lineRow != null ? lineRow.FullLoadMarketMinor : 0L;
+            plan.HeavyTankFullLoadMarketMinor = heavyRow != null ? heavyRow.FullLoadMarketMinor : 0L;
+            plan.TotalStowedGroundAmmoUnits = totalStowed;
+            plan.QuoteWorksCommand = $"+works/quote {bestCraft.WorksRecipeId}";
+
+            bool lineCovered = lineRow != null && lineRow.StowedCoversFullLoad;
+            plan.Status = lineCovered ? "stowed_ready" : "works_craft_saves";
+            plan.StatusLabel = lineCovered
+                ? $"Stowed Ready ({totalStowed}u)"
+                : $"Works Saves {FormatMinorCreditsCompact(Math.Max(0L, bestCraft.BatchSavingsMinor))}/Batch";
+            plan.AdvisoryNote = $"Full ammo loads at market: Scout {FormatMinorCreditsCompact(plan.ScoutFullLoadMarketMinor)}, Line Tank {FormatMinorCreditsCompact(plan.LineTankFullLoadMarketMinor)}, Heavy Tank {FormatMinorCreditsCompact(plan.HeavyTankFullLoadMarketMinor)} (Laser Tank 500cr coax only). Crafting {bestCraft.WorksRecipeId} at Works costs ~{FormatMinorCreditsCompact(worksBatchBom)} BOM vs {FormatMinorCreditsCompact(bestCraft.MarketBatchValueMinor)} market ({FormatMinorCreditsCompact(Math.Max(0L, bestCraft.BatchSavingsMinor))} savings/batch).";
+
+            return plan;
+        }
+
+        private const int CoopDormancyRealDays = 7;
+        private const int CoopDormancyIcDays = 168;
+        private const long CoopForfeitWarnMinor = 50000L;
+
+        public static CoopDormancyAndReleaseGuardPlan BuildCoopDormancyAndReleaseGuard(
+            TacSimTradeAndShipState trade,
+            ParsedCoopStatement coop = null,
+            ParsedBayReport bayReport = null)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            bool isAtCeres = string.Equals(localPortId, "ceres", StringComparison.OrdinalIgnoreCase);
+            string charterStatus = (coop != null && coop.HasStatement) ? coop.CharterStatus : "unknown";
+
+            int nonConsumableUnits = 0;
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (q > 0 && s != "propellant" && s != "provisions")
+                        nonConsumableUnits += q;
+                }
+            }
+
+            bool hasOpenBayOrder = bayReport != null && bayReport.HasReport &&
+                string.Equals(bayReport.ActiveOrderStatus, "open", StringComparison.OrdinalIgnoreCase);
+
+            int propTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0;
+            int provDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+
+            long? propAsk = null;
+            long? provAsk = null;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (s == "propellant" && (!propAsk.HasValue || l.UnitPriceMinor < propAsk.Value)) propAsk = l.UnitPriceMinor;
+                    if (s == "provisions" && (!provAsk.HasValue || l.UnitPriceMinor < provAsk.Value)) provAsk = l.UnitPriceMinor;
+                }
+            }
+            long propUnitMinor = propAsk ?? 4000L;
+            long provUnitMinor = provAsk ?? 1000L;
+            long forfeitValueMinor = propTonnes * propUnitMinor + provDays * provUnitMinor;
+
+            var plan = new CoopDormancyAndReleaseGuardPlan
+            {
+                DormancyRealDays = CoopDormancyRealDays,
+                DormancyIcDays = CoopDormancyIcDays,
+                CharterStatus = charterStatus,
+                IsAtCeres = isAtCeres,
+                NonConsumableCargoUnits = nonConsumableUnits,
+                HasOpenBayOrder = hasOpenBayOrder,
+                PropellantTonnesAboard = propTonnes,
+                ProvisionsDaysAboard = provDays,
+                ForfeitValueMinor = forfeitValueMinor,
+                PlanCeresCommand = !isAtCeres ? "+ship/plan ceres" : string.Empty
+            };
+
+            plan.Gates.Add(new CoopReleaseGateRow
+            {
+                GateId = "docked_ceres",
+                Label = "Docked at Ceres Freeport",
+                Passed = isAtCeres,
+                Detail = isAtCeres
+                    ? "Docked at Ceres (Co-op registry desk)"
+                    : "Must return and dock at Ceres to hand back or release charter"
+            });
+            plan.Gates.Add(new CoopReleaseGateRow
+            {
+                GateId = "hold_empty",
+                Label = "Empty Cargo Hold",
+                Passed = nonConsumableUnits == 0,
+                Detail = nonConsumableUnits == 0
+                    ? "Cargo hold empty"
+                    : $"{nonConsumableUnits}u cargo still stowed (must unload before release)"
+            });
+            plan.Gates.Add(new CoopReleaseGateRow
+            {
+                GateId = "bay_clear",
+                Label = "No Open Bay Work",
+                Passed = !hasOpenBayOrder,
+                Detail = hasOpenBayOrder
+                    ? "Open bay work order must finish or be canceled first"
+                    : "No open bay work order (return any leased bay rigs before +coop/release)"
+            });
+
+            int blockers = 0;
+            var blockedNames = new List<string>();
+            for (int i = 0; i < plan.Gates.Count; i++)
+            {
+                if (!plan.Gates[i].Passed)
+                {
+                    blockers++;
+                    blockedNames.Add(plan.Gates[i].Label);
+                }
+            }
+            plan.BlockerCount = blockers;
+
+            if (string.Equals(charterStatus, "bought_out", StringComparison.OrdinalIgnoreCase))
+            {
+                plan.Status = "graduated_or_owned";
+                plan.StatusLabel = "Graduated · Dormancy Immune";
+                plan.AdvisoryNote = "Charter bought out — hull title is yours and exempt from the 7 real-day (168 IC-day) Co-op dormancy recall clock.";
+            }
+            else if ((coop != null && coop.NoCharter) || string.Equals(charterStatus, "ended", StringComparison.OrdinalIgnoreCase))
+            {
+                plan.Status = "no_active_charter";
+                plan.StatusLabel = "No Active Charter";
+                plan.AdvisoryNote = $"No live First Captain charter detected. Co-op charters recall after {CoopDormancyRealDays} real days ({CoopDormancyIcDays} IC days) without departure; stake stays yours while fuel & stores stay with the hull.";
+            }
+            else if (blockers > 0)
+            {
+                plan.Status = "release_blocked";
+                plan.StatusLabel = $"{blockers} Release Gate(s) Open";
+                plan.AdvisoryNote = $"Charter recall/release clock is {CoopDormancyRealDays} real days ({CoopDormancyIcDays} IC days) without departure; {blockers} return gate(s) open ({string.Join(", ", blockedNames)}). Onboard fuel ({propTonnes}t) + stores ({provDays}d) worth {FormatMinorCreditsCompact(forfeitValueMinor)} would stay with the hull.";
+            }
+            else if (forfeitValueMinor >= CoopForfeitWarnMinor)
+            {
+                plan.Status = "high_forfeit_exposure";
+                plan.StatusLabel = $"Forfeit Risk {FormatMinorCreditsCompact(forfeitValueMinor)}";
+                plan.AdvisoryNote = $"Docked at Ceres with empty hold, but {propTonnes}t fuel + {provDays}d stores ({FormatMinorCreditsCompact(forfeitValueMinor)}) are forfeit inside the hull on +coop/release or {CoopDormancyRealDays}d ({CoopDormancyIcDays} IC-day) dormancy recall — burn down or depart first!";
+            }
+            else
+            {
+                plan.Status = "release_ready_low_forfeit";
+                plan.StatusLabel = "Release Ready · Low Forfeit";
+                plan.AdvisoryNote = $"Co-op charter recalls after {CoopDormancyRealDays} real days ({CoopDormancyIcDays} IC days) without a departure (your stake stays yours, but {propTonnes}t fuel + {provDays}d stores = {FormatMinorCreditsCompact(forfeitValueMinor)} stay aboard). All Ceres return gates are clear.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -24553,5 +24911,80 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckLockerCommand = "+locker";
         public string PlanWorkshopPortCommand = "+ship/plan stickney";
+    }
+
+    // Wave PX: Ground Combat Vehicle Munitions Refit Cost Estimator + Co-op Charter Dormancy & Release Forfeit Guard DTOs
+
+    public sealed class GroundAmmoCraftRow
+    {
+        public string GoodSlug = string.Empty;
+        public string Label = string.Empty;
+        public string WorksRecipeId = string.Empty;
+        public int BatchOutputUnits;
+        public long MarketUnitAskMinor;
+        public long MarketBatchValueMinor;
+        public long WorksBatchBomMinor;
+        public long WorksUnitBomMinor;
+        public long BatchSavingsMinor;
+        public int StowedUnits;
+    }
+
+    public sealed class GroundChassisMunitionsRow
+    {
+        public string ChassisId = string.Empty;
+        public string Label = string.Empty;
+        public long FullLoadMarketMinor;
+        public long FullLoadWorksBomMinor;
+        public long FullLoadSavingsMinor;
+        public int LoadMassKg;
+        public int LoadVolumeL;
+        public bool StowedCoversFullLoad;
+    }
+
+    public sealed class GroundMunitionsRefitPlan
+    {
+        public long WorksBatchBomMinor;
+        public List<GroundAmmoCraftRow> AmmoRows { get; } = new List<GroundAmmoCraftRow>();
+        public List<GroundChassisMunitionsRow> ChassisRows { get; } = new List<GroundChassisMunitionsRow>();
+        public GroundAmmoCraftRow BestCraftAmmo;
+        public long HeavyTankFullLoadMarketMinor;
+        public long LineTankFullLoadMarketMinor;
+        public long ScoutFullLoadMarketMinor;
+        public int TotalStowedGroundAmmoUnits;
+        public string Status = "works_craft_saves";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteWorksCommand = "+works/quote ap_30";
+        public string CheckMarketCommand = "+market";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class CoopReleaseGateRow
+    {
+        public string GateId = string.Empty;
+        public string Label = string.Empty;
+        public bool Passed;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoopDormancyAndReleaseGuardPlan
+    {
+        public int DormancyRealDays = 7;
+        public int DormancyIcDays = 168;
+        public string CharterStatus = "unknown";
+        public bool IsAtCeres;
+        public int NonConsumableCargoUnits;
+        public bool HasOpenBayOrder;
+        public int PropellantTonnesAboard;
+        public int ProvisionsDaysAboard;
+        public long ForfeitValueMinor;
+        public List<CoopReleaseGateRow> Gates { get; } = new List<CoopReleaseGateRow>();
+        public int BlockerCount;
+        public string Status = "release_ready_low_forfeit";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckOrdersCommand = "+ship/orders";
+        public string PlanCeresCommand = string.Empty;
     }
 }
