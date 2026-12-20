@@ -273,6 +273,7 @@
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
     buildCarrierJourneyAdvisor,
+    buildClaimWorkFloorReserveAdvisor,
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
     buildCoreUpgradePlanner,
@@ -286,6 +287,7 @@
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
+    buildLoopAutopilotSequencer,
     buildMarketMakerSpreadAdvisor,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
@@ -620,6 +622,8 @@
   let armedTreasuryPriorityConfirm = $state<boolean>(false);
   let armedHullVariantRefitTarget = $state<string | null>(null);
   let armedJourneyCommitConfirm = $state<boolean>(false);
+  let armedClaimRenewCommitKey = $state<string | null>(null);
+  let armedLoopAutopilotQueueConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -2567,6 +2571,36 @@
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const parsedSailingPlan = $derived(parseSailingPlanLines(app.tacsim.sailingOrderLines ?? []));
+  const liveClaimWorkFloorReserve = $derived(
+    buildClaimWorkFloorReserveAdvisor(parsedMiningClaims, app.tacsim.trade),
+  );
+  const liveLoopAutopilotSequence = $derived(
+    buildLoopAutopilotSequencer(
+      app.tacsim.trade,
+      parsedSailingPlan,
+      liveRoundTripCircuits,
+      liveTriangleTradeLoops,
+      true,
+    ),
+  );
+  function triggerArmedClaimRenewCommit(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedClaimRenewCommitKey !== key) {
+      armedClaimRenewCommitKey = key;
+      return;
+    }
+    armedClaimRenewCommitKey = null;
+    onCmd(cmd);
+  }
+  function triggerArmedLoopAutopilotQueue(): void {
+    if (!liveLoopAutopilotSequence.canQueueAll || liveLoopAutopilotSequence.commands.length === 0) return;
+    if (!armedLoopAutopilotQueueConfirm) {
+      armedLoopAutopilotQueueConfirm = true;
+      return;
+    }
+    armedLoopAutopilotQueueConfirm = false;
+    dispatchPacedBatch(liveLoopAutopilotSequence.commands, () => runQuery("+ship/orders"));
+  }
   $effect(() => {
     // Review B-181: Disarm 2-click Clear Plan whenever modal leaves Sailing or plan mutates/refreshes.
     void parsedSailingPlan.revision;
@@ -11753,6 +11787,116 @@
                       {/each}
                     </div>
                   {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mining Claim Work-Floor &amp; Renewal Reserve</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.refreshClaimsCommand)}>
+                      Claims ({liveClaimWorkFloorReserve.claimsCount}/{liveClaimWorkFloorReserve.claimsCap})
+                    </button>
+                    {#if liveClaimWorkFloorReserve.topActionCommand && liveClaimWorkFloorReserve.topActionLabel}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.topActionCommand!)}>
+                        {liveClaimWorkFloorReserve.topActionLabel}
+                      </button>
+                    {/if}
+                    {#if liveClaimWorkFloorReserve.topRenewCommitCommand}
+                      <button
+                        type="button"
+                        class={armedClaimRenewCommitKey === "top" ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedClaimRenewCommit("top", liveClaimWorkFloorReserve.topRenewCommitCommand)}
+                      >
+                        {armedClaimRenewCommitKey === "top" ? "Confirm Renew" : "Renew Now"}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mining claim work floor and renewal reserve planner">
+                  <div class="order-card-head">
+                    <strong>Claim Reserve: {formatMinorCreditsCompact(liveClaimWorkFloorReserve.totalRenewalReserveMinor)}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveClaimWorkFloorReserve.status === "renew_ready" ? "ok" : liveClaimWorkFloorReserve.status === "no_claims" ? "neutral" : "warn"}
+                    >
+                      {liveClaimWorkFloorReserve.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Open Slots {liveClaimWorkFloorReserve.openClaimSlots} · Remaining {liveClaimWorkFloorReserve.totalRemainingTonnes}t (~{liveClaimWorkFloorReserve.totalProspectorTripsRemaining} rig trips)
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveClaimWorkFloorReserve.advisoryNote}</p>
+                  {#if liveClaimWorkFloorReserve.claims.length > 0}
+                    <div class="stack-list" style="margin-top: 0.35rem;">
+                      {#each liveClaimWorkFloorReserve.claims as cl (`cw-${cl.site}-${cl.block}`)}
+                        <div class="order-card-head">
+                          <span>
+                            <strong>{cl.site} {cl.block}</strong> ({cl.workedT}/{cl.floorT}t, {cl.workedPct}%{#if cl.isPaperedFloor} · Papered 100t{/if}) ·
+                            {#if cl.canRenew}
+                              Ready to renew ({formatMinorCreditsCompact(cl.renewalFeeMinor)})
+                            {:else}
+                              {cl.remainingTonnes}t left (~{cl.estProspectorTrips} trips)
+                            {/if}
+                          </span>
+                          <div class="act-row">
+                            <button type="button" class="ghost sm" onclick={() => runQuery(cl.plotCommand)}>
+                              Plot
+                            </button>
+                            {#if cl.canRenew}
+                              <button
+                                type="button"
+                                class={armedClaimRenewCommitKey === `${cl.site}-${cl.block}` ? "sellbtn sm" : "buybtn sm"}
+                                onclick={() => triggerArmedClaimRenewCommit(`${cl.site}-${cl.block}`, cl.renewCommitCommand)}
+                              >
+                                {armedClaimRenewCommitKey === `${cl.site}-${cl.block}` ? "Confirm Renew" : "Renew"}
+                              </button>
+                            {/if}
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multi-Leg Trade Loop Autopilot Sequencer</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLoopAutopilotSequence.refreshOrdersCommand)}>
+                      Orders ({16 - liveLoopAutopilotSequence.remainingQueueSlots}/16)
+                    </button>
+                    {#if liveLoopAutopilotSequence.resumePlanCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveLoopAutopilotSequence.resumePlanCommand!)}>
+                        Resume Plan
+                      </button>
+                    {/if}
+                    {#if liveLoopAutopilotSequence.canQueueAll}
+                      <button
+                        type="button"
+                        class={armedLoopAutopilotQueueConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={triggerArmedLoopAutopilotQueue}
+                      >
+                        {armedLoopAutopilotQueueConfirm
+                          ? `Confirm Queue (${liveLoopAutopilotSequence.orderCount})`
+                          : `Queue Loop (${liveLoopAutopilotSequence.orderCount})`}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="multi leg trade loop autopilot sequencer">
+                  <div class="order-card-head">
+                    <strong>{liveLoopAutopilotSequence.routeLabel || "Autopilot Loop"}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveLoopAutopilotSequence.status === "ready_to_queue" ? "ok" : liveLoopAutopilotSequence.status === "no_loop" ? "neutral" : "warn"}
+                    >
+                      {liveLoopAutopilotSequence.statusLabel}
+                    </span>
+                    {#if liveLoopAutopilotSequence.orderCount > 0}
+                      <span class="muted">
+                        Est +{formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetProfitMinor)} ({formatMinorCreditsCompact(liveLoopAutopilotSequence.estNetPerIcDayMinor)}/d) · Leg 1 Cash {formatMinorCreditsCompact(liveLoopAutopilotSequence.leg1CapitalNeededMinor)}
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveLoopAutopilotSequence.advisoryNote}</p>
                 </div>
               </section>
             {/if}

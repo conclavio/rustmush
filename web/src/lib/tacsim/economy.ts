@@ -19798,3 +19798,363 @@ export function buildSupplyChainBottleneckAdvisor(
     topActionCommand: topActionRow?.actionCommand ?? null,
   };
 }
+
+// ── Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer ──
+
+/** Server-authoritative claim fees & floors (`crates/tacsim/content/corridors/ceres_phobos.json`, `surface/tenure.rs`). */
+export const CLAIM_TERM_FEE_MINOR = 200_000; // 2,000.00cr per 168-IC-day renewal term
+export const CLAIM_STAKE_FEE_MINOR = 200_000; // 2,000.00cr stake fee
+export const CLAIM_STANDARD_FLOOR_T = 50;
+export const CLAIM_REGISTRAR_PAPER_FLOOR_T = 100;
+export const PROSPECTOR_STANDARD_TRIP_T = 12; // tv_prospector.json 12,000 kg hopper
+
+export type ClaimWorkFloorRowStatus = "ready_to_renew" | "needs_work";
+
+export interface ClaimWorkFloorRow {
+  site: string;
+  block: string;
+  untilText: string;
+  workedT: number;
+  floorT: number;
+  workedPct: number;
+  remainingTonnes: number;
+  estProspectorTrips: number;
+  isPaperedFloor: boolean;
+  canRenew: boolean;
+  renewalFeeMinor: number;
+  status: ClaimWorkFloorRowStatus;
+  plotCommand: string;
+  renewPreviewCommand: string;
+  renewCommitCommand: string;
+}
+
+export type ClaimWorkFloorReserveStatus =
+  | "no_claims"
+  | "renew_ready"
+  | "reserve_shortfall"
+  | "work_floor_needed";
+
+export interface ClaimWorkFloorReservePlan {
+  claims: ClaimWorkFloorRow[];
+  claimsCount: number;
+  claimsCap: number;
+  openClaimSlots: number;
+  readyToRenewCount: number;
+  needsWorkCount: number;
+  totalRemainingTonnes: number;
+  totalProspectorTripsRemaining: number;
+  totalRenewalReserveMinor: number;
+  readyNowFeeMinor: number;
+  cashMinor: number;
+  reserveCashGapMinor: number;
+  contestableRegistryCount: number;
+  topContestableCommand: string | null;
+  status: ClaimWorkFloorReserveStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshClaimsCommand: string;
+  topActionLabel: string | null;
+  topActionCommand: string | null;
+  topRenewCommitCommand: string | null;
+}
+
+export function buildClaimWorkFloorReserveAdvisor(
+  claimsPortfolio: ParsedClaimsPortfolio | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ClaimWorkFloorReservePlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const claimsCap = claimsPortfolio && claimsPortfolio.claimsCap > 0 ? claimsPortfolio.claimsCap : 2;
+  const rows: ClaimWorkFloorRow[] = [];
+
+  for (const c of claimsPortfolio?.claims ?? []) {
+    const floorT = c.floorT > 0 ? c.floorT : CLAIM_STANDARD_FLOOR_T;
+    const workedT = Math.max(0, c.workedT);
+    const remainingTonnes = Math.max(0, floorT - workedT);
+    const estProspectorTrips = Math.ceil(remainingTonnes / PROSPECTOR_STANDARD_TRIP_T);
+    const canRenew = c.canRenew || workedT >= floorT;
+    const baseRenew = (c.renewCommand || "").trim().replace(/\s+go$/i, "");
+    rows.push({
+      site: c.site,
+      block: c.block,
+      untilText: c.untilText,
+      workedT,
+      floorT,
+      workedPct: Math.min(100, Math.round((workedT * 100) / Math.max(1, floorT))),
+      remainingTonnes,
+      estProspectorTrips,
+      isPaperedFloor: floorT >= CLAIM_REGISTRAR_PAPER_FLOOR_T,
+      canRenew,
+      renewalFeeMinor: CLAIM_TERM_FEE_MINOR,
+      status: canRenew ? "ready_to_renew" : "needs_work",
+      plotCommand: c.plotCommand,
+      renewPreviewCommand: baseRenew,
+      renewCommitCommand: baseRenew ? `${baseRenew} go` : "",
+    });
+  }
+
+  // Prioritize claims ready to renew first, then claims closest to hitting their work floor
+  rows.sort((a, b) => {
+    if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
+    if (a.remainingTonnes !== b.remainingTonnes) return a.remainingTonnes - b.remainingTonnes;
+    return `${a.site}:${a.block}`.localeCompare(`${b.site}:${b.block}`);
+  });
+
+  const claimsCount = rows.length;
+  const openClaimSlots = Math.max(0, claimsCap - claimsCount);
+  const readyToRenewCount = rows.filter((r) => r.canRenew).length;
+  const needsWorkCount = claimsCount - readyToRenewCount;
+  const totalRemainingTonnes = rows.reduce((sum, r) => sum + r.remainingTonnes, 0);
+  const totalProspectorTripsRemaining = rows.reduce((sum, r) => sum + r.estProspectorTrips, 0);
+  const totalRenewalReserveMinor = claimsCount * CLAIM_TERM_FEE_MINOR;
+  const readyNowFeeMinor = readyToRenewCount * CLAIM_TERM_FEE_MINOR;
+  const reserveCashGapMinor = Math.max(0, totalRenewalReserveMinor - cashMinor);
+
+  const contestables = (claimsPortfolio?.registryBlocks ?? []).filter(
+    (b) => b.contestable && Boolean(b.contestCommand),
+  );
+  const contestableRegistryCount = contestables.length;
+  const topContestableCommand = contestables[0]?.contestCommand ?? null;
+
+  let status: ClaimWorkFloorReserveStatus = "no_claims";
+  let statusLabel = "No Active Claims";
+  let advisoryNote = `You hold 0/${claimsCap} claims (${formatMinorCreditsCompact(CLAIM_STAKE_FEE_MINOR)} stake + ${formatMinorCreditsCompact(CLAIM_TERM_FEE_MINOR)} term). Run +claim/list or prospect a ground site.`;
+  let topActionLabel: string | null = null;
+  let topActionCommand: string | null = null;
+  let topRenewCommitCommand: string | null = null;
+
+  if (claimsCount > 0) {
+    const firstReady = rows.find((r) => r.canRenew) ?? null;
+    const firstWork = rows.find((r) => !r.canRenew) ?? null;
+
+    if (firstReady && cashMinor >= CLAIM_TERM_FEE_MINOR) {
+      status = "renew_ready";
+      statusLabel = `${readyToRenewCount} Ready to Renew`;
+      advisoryNote = `${firstReady.site} block ${firstReady.block} met its ${firstReady.floorT}t work floor — renew for ${formatMinorCreditsCompact(CLAIM_TERM_FEE_MINOR)} (reserve ${formatMinorCreditsCompact(totalRenewalReserveMinor)} for ${claimsCount} claim(s)).`;
+      topActionLabel = `Preview Renew ${firstReady.block}`;
+      topActionCommand = firstReady.renewPreviewCommand;
+      topRenewCommitCommand = firstReady.renewCommitCommand;
+    } else if (reserveCashGapMinor > 0) {
+      status = "reserve_shortfall";
+      statusLabel = `Short ${formatMinorCreditsCompact(reserveCashGapMinor)}`;
+      advisoryNote = `Need ${formatMinorCreditsCompact(totalRenewalReserveMinor)} reserve across ${claimsCount} claim(s) (short ${formatMinorCreditsCompact(reserveCashGapMinor)})${totalRemainingTonnes > 0 ? ` and ${totalRemainingTonnes}t (~${totalProspectorTripsRemaining} rig trips)` : ""}.`;
+      if (firstReady) {
+        topActionLabel = `Preview Renew ${firstReady.block}`;
+        topActionCommand = firstReady.renewPreviewCommand;
+      } else if (firstWork?.plotCommand) {
+        topActionLabel = `Plot ${firstWork.site}`;
+        topActionCommand = firstWork.plotCommand;
+      }
+    } else {
+      status = "work_floor_needed";
+      statusLabel = `${totalRemainingTonnes}t Left (~${totalProspectorTripsRemaining} trips)`;
+      advisoryNote = `${needsWorkCount} claim(s) need ${totalRemainingTonnes}t mined (~${totalProspectorTripsRemaining} Prospector trips at 12t) to qualify for renewal; cash covers ${formatMinorCreditsCompact(totalRenewalReserveMinor)} reserve.`;
+      if (firstWork?.plotCommand) {
+        topActionLabel = `Plot ${firstWork.site}`;
+        topActionCommand = firstWork.plotCommand;
+      }
+    }
+  } else if (topContestableCommand) {
+    advisoryNote = `${contestableRegistryCount} contestable block(s) spotted on registry — preview contest priority before staking.`;
+    topActionLabel = "Preview Contest";
+    topActionCommand = topContestableCommand;
+  }
+
+  return {
+    claims: rows,
+    claimsCount,
+    claimsCap,
+    openClaimSlots,
+    readyToRenewCount,
+    needsWorkCount,
+    totalRemainingTonnes,
+    totalProspectorTripsRemaining,
+    totalRenewalReserveMinor,
+    readyNowFeeMinor,
+    cashMinor,
+    reserveCashGapMinor,
+    contestableRegistryCount,
+    topContestableCommand,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshClaimsCommand: "+claim/list",
+    topActionLabel,
+    topActionCommand,
+    topRenewCommitCommand,
+  };
+}
+
+export type LoopAutopilotSourceKind = "triangle" | "round_trip" | "none";
+export type LoopAutopilotStatus =
+  | "ready_to_queue"
+  | "plan_held"
+  | "queue_slots_short"
+  | "capital_shortfall"
+  | "no_loop";
+
+export interface LoopAutopilotSequencePlan {
+  sourceKind: LoopAutopilotSourceKind;
+  routeLabel: string;
+  estNetProfitMinor: number;
+  estNetPerIcDayMinor: number;
+  totalIcDays: number;
+  leg1CapitalNeededMinor: number;
+  cashMinor: number;
+  capitalGapMinor: number;
+  commands: string[];
+  orderCount: number;
+  remainingQueueSlots: number;
+  slotsShortfall: number;
+  planHeld: boolean;
+  canQueueAll: boolean;
+  status: LoopAutopilotStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  refreshOrdersCommand: string;
+  resumePlanCommand: string | null;
+  firstOrderCommand: string | null;
+}
+
+function appendAutopilotLegCommands(
+  out: string[],
+  leg: RoundTripCircuitLeg | null | undefined,
+  destPortId: string,
+  includeConsumableFill: boolean,
+): void {
+  const dest = (destPortId || "").trim().toLowerCase();
+  if (!dest) return;
+  if (
+    leg &&
+    leg.recommendedQty > 0 &&
+    leg.goodId &&
+    isStandingOrderEligibleGood(leg.goodId)
+  ) {
+    const cmds = buildArbitrageLoopCommands({
+      goodSlug: leg.goodId,
+      quantity: leg.recommendedQty,
+      askUnitPriceMinor: leg.buyUnitMinor,
+      destPortId: dest,
+      remoteUnitBidMinor: leg.sellUnitMinor,
+      includeConsumableFill,
+    });
+    if (cmds.length > 0) {
+      out.push(...cmds);
+      return;
+    }
+  }
+  if (includeConsumableFill) {
+    out.push("+ship/order buy propellant fill short=partial");
+    out.push("+ship/order buy provisions fill short=partial");
+  }
+  const dep = formatSailingOrderLegCommand({ action: "depart", destPortId: dest });
+  if (dep) out.push(dep);
+}
+
+export function buildLoopAutopilotSequencer(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  sailingPlan: ParsedSailingPlan | null | undefined,
+  circuits: readonly RoundTripCircuitRow[] | null | undefined,
+  triangles: readonly TriangleTradeLoopRow[] | null | undefined,
+  includeConsumableFill = true,
+): LoopAutopilotSequencePlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const remainingQueueSlots = sailingPlan ? Math.max(0, sailingPlan.remainingSlots) : 16;
+  const planHeld = sailingPlan?.planState === "held";
+
+  const topTri = triangles?.find((t) => t.netTakeHomeMinor > 0) ?? null;
+  const topCir = circuits?.find((c) => c.netTakeHomeMinor > 0) ?? null;
+
+  let sourceKind: LoopAutopilotSourceKind = "none";
+  let routeLabel = "";
+  let estNetProfitMinor = 0;
+  let estNetPerIcDayMinor = 0;
+  let totalIcDays = 0;
+  let leg1CapitalNeededMinor = 0;
+  const commands: string[] = [];
+
+  const chooseTriangle =
+    topTri !== null &&
+    (topCir === null ||
+      topTri.netMinorPerIcDay > topCir.netMinorPerIcDay ||
+      (topTri.netMinorPerIcDay === topCir.netMinorPerIcDay &&
+        topTri.netTakeHomeMinor >= topCir.netTakeHomeMinor));
+
+  if (chooseTriangle && topTri) {
+    sourceKind = "triangle";
+    routeLabel = topTri.routeLabel;
+    estNetProfitMinor = topTri.netTakeHomeMinor;
+    estNetPerIcDayMinor = topTri.netMinorPerIcDay;
+    totalIcDays = topTri.totalIcDays;
+    leg1CapitalNeededMinor =
+      topTri.leg1 && topTri.leg1.recommendedQty > 0
+        ? topTri.leg1.buyUnitMinor * topTri.leg1.recommendedQty
+        : 0;
+    appendAutopilotLegCommands(commands, topTri.leg1, topTri.portBId, includeConsumableFill);
+    appendAutopilotLegCommands(commands, topTri.leg2, topTri.portCId, false);
+    appendAutopilotLegCommands(commands, topTri.leg3, topTri.originPortId, false);
+  } else if (topCir) {
+    sourceKind = "round_trip";
+    routeLabel = `${topCir.originPortName} -> ${topCir.destPortName} -> ${topCir.originPortName}`;
+    estNetProfitMinor = topCir.netTakeHomeMinor;
+    estNetPerIcDayMinor = topCir.netMinorPerIcDay;
+    totalIcDays = topCir.roundTripIcDays;
+    leg1CapitalNeededMinor =
+      topCir.outbound && topCir.outbound.recommendedQty > 0
+        ? topCir.outbound.buyUnitMinor * topCir.outbound.recommendedQty
+        : 0;
+    appendAutopilotLegCommands(commands, topCir.outbound, topCir.destPortId, includeConsumableFill);
+    appendAutopilotLegCommands(commands, topCir.backhaul, topCir.originPortId, false);
+  }
+
+  const orderCount = commands.length;
+  const slotsShortfall = Math.max(0, orderCount - remainingQueueSlots);
+  const capitalGapMinor = Math.max(0, leg1CapitalNeededMinor - cashMinor);
+  const canQueueAll = orderCount > 0 && !planHeld && slotsShortfall === 0 && capitalGapMinor === 0;
+
+  let status: LoopAutopilotStatus = "no_loop";
+  let statusLabel = "No Profitable Loop";
+  let advisoryNote = "Refresh exchange bulletins (+market/list) to compile an automated multi-leg +ship/order loop.";
+
+  if (orderCount > 0) {
+    if (planHeld) {
+      status = "plan_held";
+      statusLabel = "Plan Held";
+      advisoryNote = `Sailing plan is held${sailingPlan?.holdReason ? ` (${sailingPlan.holdReason})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
+    } else if (slotsShortfall > 0) {
+      status = "queue_slots_short";
+      statusLabel = `Need ${slotsShortfall} More Slot(s)`;
+      advisoryNote = `${routeLabel} requires ${orderCount} sailing orders, but only ${remainingQueueSlots}/16 slots are free.`;
+    } else if (capitalGapMinor > 0) {
+      status = "capital_shortfall";
+      statusLabel = `Short ${formatMinorCreditsCompact(capitalGapMinor)}`;
+      advisoryNote = `Leg 1 cargo purchase needs ${formatMinorCreditsCompact(leg1CapitalNeededMinor)} (short ${formatMinorCreditsCompact(capitalGapMinor)}) before launching ${routeLabel}.`;
+    } else {
+      status = "ready_to_queue";
+      statusLabel = `Ready (${orderCount} orders)`;
+      advisoryNote = `Compiled ${orderCount} protected +ship/order step(s) for ${routeLabel} (~+${formatMinorCreditsCompact(estNetProfitMinor)} net, ${formatMinorCreditsCompact(estNetPerIcDayMinor)}/IC day).`;
+    }
+  }
+
+  return {
+    sourceKind,
+    routeLabel,
+    estNetProfitMinor,
+    estNetPerIcDayMinor,
+    totalIcDays,
+    leg1CapitalNeededMinor,
+    cashMinor,
+    capitalGapMinor,
+    commands,
+    orderCount,
+    remainingQueueSlots,
+    slotsShortfall,
+    planHeld,
+    canQueueAll,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshOrdersCommand: "+ship/orders",
+    resumePlanCommand: planHeld ? "+ship/order resume" : null,
+    firstOrderCommand: commands[0] ?? null,
+  };
+}

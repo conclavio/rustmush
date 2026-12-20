@@ -852,6 +852,15 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _supplyChainMaterialBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public CommoditySpreadMatrixPlan LatestCommoditySpreadMatrix { get; private set; }
         public SupplyChainBottleneckPlan LatestSupplyChainBottleneck { get; private set; }
+        // Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer
+        private Button _claimReserveRefreshBtn;
+        private Button _claimReserveTopActionBtn;
+        private Button _claimReserveRenewCommitBtn;
+        private Button _loopAutopilotOrdersBtn;
+        private Button _loopAutopilotResumeBtn;
+        private Button _loopAutopilotQueueAllBtn;
+        public ClaimWorkFloorReservePlan LatestClaimWorkFloorReserve { get; private set; }
+        public LoopAutopilotSequencePlan LatestLoopAutopilotSequence { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2167,6 +2176,12 @@ namespace TacSim.UI
                 "spread_matrix_source" => _spreadMatrixSourceBtns.TryGetValue(k, out var sms) ? sms : null,
                 "supply_chain_top" => _supplyChainTopActionBtn,
                 "supply_chain_material" => _supplyChainMaterialBtns.TryGetValue(k, out var scm) ? scm : null,
+                "claim_reserve_refresh" => _claimReserveRefreshBtn,
+                "claim_reserve_top" => _claimReserveTopActionBtn,
+                "claim_reserve_renew" => _claimReserveRenewCommitBtn,
+                "loop_autopilot_orders" => _loopAutopilotOrdersBtn,
+                "loop_autopilot_resume" => _loopAutopilotResumeBtn,
+                "loop_autopilot_queue" => _loopAutopilotQueueAllBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3663,6 +3678,14 @@ namespace TacSim.UI
             _spreadMatrixSourceBtns.Clear();
             _supplyChainTopActionBtn = null;
             _supplyChainMaterialBtns.Clear();
+            LatestClaimWorkFloorReserve = null;
+            LatestLoopAutopilotSequence = null;
+            _claimReserveRefreshBtn = null;
+            _claimReserveTopActionBtn = null;
+            _claimReserveRenewCommitBtn = null;
+            _loopAutopilotOrdersBtn = null;
+            _loopAutopilotResumeBtn = null;
+            _loopAutopilotQueueAllBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8726,6 +8749,12 @@ namespace TacSim.UI
             _spreadMatrixSourceBtns.Clear();
             _supplyChainTopActionBtn = null;
             _supplyChainMaterialBtns.Clear();
+            _claimReserveRefreshBtn = null;
+            _claimReserveTopActionBtn = null;
+            _claimReserveRenewCommitBtn = null;
+            _loopAutopilotOrdersBtn = null;
+            _loopAutopilotResumeBtn = null;
+            _loopAutopilotQueueAllBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11512,6 +11541,60 @@ namespace TacSim.UI
                         SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 3f), new Vector2(-6f, -3f));
                         _supplyChainMaterialBtns[mrow.GoodSlug] = mBtn;
                     }
+                }
+
+                // Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer
+                LatestClaimWorkFloorReserve = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(parsedClaims, tradeForIndustry);
+                var cwr = LatestClaimWorkFloorReserve;
+                var cwrc = CreateCardRow(_industryOrderCardsRoot, "ClaimWorkFloorReserveCard", cwr.Status == "renew_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (cwr.Status == "no_claims" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var cwrl = CreateText(cwrc.transform, $"[CLAIM RESERVE: {cwr.StatusLabel}] {cwr.ClaimsCount}/{cwr.ClaimsCap} · Reserve {TacSimEconomyParsers.FormatMinorCreditsCompact(cwr.TotalRenewalReserveMinor)} · {cwr.TotalRemainingTonnes}t (~{cwr.TotalProspectorTripsRemaining} trips)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cwrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cwrRefCmd = cwr.RefreshClaimsCommand;
+                _claimReserveRefreshBtn = CreateButton(cwrc.transform, "CLAIMS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cwrRefCmd));
+                SetRect(_claimReserveRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-232f, -4f));
+                if (!string.IsNullOrEmpty(cwr.TopActionCommand))
+                {
+                    string cwrTopCmd = cwr.TopActionCommand;
+                    string cwrTopLbl = string.IsNullOrEmpty(cwr.TopActionLabel) ? "INSPECT" : cwr.TopActionLabel.ToUpperInvariant();
+                    _claimReserveTopActionBtn = CreateButton(cwrc.transform, cwrTopLbl, new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cwrTopCmd));
+                    SetRect(_claimReserveTopActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-226f, 4f), new Vector2(-118f, -4f));
+                }
+                if (!string.IsNullOrEmpty(cwr.TopRenewCommitCommand))
+                {
+                    string cwrRenCmd = cwr.TopRenewCommitCommand;
+                    _claimReserveRenewCommitBtn = CreateConfirmButton(cwrc.transform, "claim_reserve_renew", "RENEW", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(cwrRenCmd),
+                        () => _emitCommand?.Invoke(cwrRenCmd));
+                    SetRect(_claimReserveRenewCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
+                }
+
+                var parsedSailing = TacSimEconomyParsers.ParseSailingPlanLines(tradeForIndustry.SailingOrderLines);
+                LatestLoopAutopilotSequence = TacSimEconomyParsers.BuildLoopAutopilotSequencer(
+                    tradeForIndustry, parsedSailing, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
+                var las = LatestLoopAutopilotSequence;
+                var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Est +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.EstNetProfitMinor)} · Slots {las.RemainingQueueSlots}/16", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lasl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lasOrdCmd = las.RefreshOrdersCommand;
+                _loopAutopilotOrdersBtn = CreateButton(lasc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lasOrdCmd));
+                SetRect(_loopAutopilotOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-232f, -4f));
+                if (!string.IsNullOrEmpty(las.ResumePlanCommand))
+                {
+                    string lasResCmd = las.ResumePlanCommand;
+                    _loopAutopilotResumeBtn = CreateButton(lasc.transform, "RESUME", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lasResCmd));
+                    SetRect(_loopAutopilotResumeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-226f, 4f), new Vector2(-132f, -4f));
+                }
+                if (las.CanQueueAll && las.Commands.Count > 0)
+                {
+                    var batchCmds = new List<string>(las.Commands);
+                    string batchPreview = $"Queue {batchCmds.Count} orders ({batchCmds[0]})";
+                    _loopAutopilotQueueAllBtn = CreateConfirmButton(lasc.transform, "loop_autopilot_queue", $"QUEUE ({batchCmds.Count})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(batchPreview),
+                        () =>
+                        {
+                            for (int bi = 0; bi < batchCmds.Count; bi++) _emitCommand?.Invoke(batchCmds[bi]);
+                        });
+                    SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

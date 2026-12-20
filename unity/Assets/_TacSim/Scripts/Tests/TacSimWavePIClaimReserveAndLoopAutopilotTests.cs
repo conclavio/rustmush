@@ -1,0 +1,170 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer.
+    /// </summary>
+    public sealed class TacSimWavePIClaimReserveAndLoopAutopilotTests
+    {
+        private static TacSimTradeAndShipState BuildWavePITradeFixture(long creditsMinor = 2000000L)
+        {
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
+                ""enabled"": true,
+                ""venue"": ""ceres"",
+                ""port_name"": ""Ceres"",
+                ""credits_minor"": {creditsMinor},
+                ""balance_text"": ""{creditsMinor / 100.0:0.00}cr"",
+                ""listings"": [
+                    {{ ""id"": 1, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 30, ""unit_price_minor"": 15000, ""price_text"": ""150.00cr"", ""vendor_name"": ""Ceres House"", ""funded"": true }},
+                    {{ ""id"": 2, ""side"": ""bid"", ""good"": ""volatiles"", ""good_label"": ""Volatiles"", ""available_qty"": 30, ""unit_price_minor"": 14000, ""price_text"": ""140.00cr"", ""vendor_name"": ""Ceres House"", ""funded"": true }}
+                ],
+                ""market_bulletins"": {{
+                    ""published_ic_day"": 14,
+                    ""cadence"": ""daily"",
+                    ""by_good"": {{
+                        ""metals"": [
+                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""ask_qty"": 30, ""best_bid_minor"": 14000, ""bid_qty"": 30, ""is_current_port"": true }},
+                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 28000, ""ask_qty"": 30, ""best_bid_minor"": 25000, ""bid_qty"": 30, ""is_current_port"": false }}
+                        ],
+                        ""volatiles"": [
+                            {{ ""port_id"": ""ceres"", ""port_name"": ""Ceres"", ""best_ask_minor"": 15000, ""ask_qty"": 30, ""best_bid_minor"": 14000, ""bid_qty"": 30, ""is_current_port"": true }},
+                            {{ ""port_id"": ""stickney"", ""port_name"": ""Stickney"", ""best_ask_minor"": 9000, ""ask_qty"": 30, ""best_bid_minor"": 8000, ""bid_qty"": 30, ""is_current_port"": false }}
+                        ]
+                    }}
+                }},
+                ""ship"": {{
+                    ""hull_id"": ""#77"",
+                    ""hull_name"": ""Phoenix"",
+                    ""hull_class"": ""dray"",
+                    ""unit_id"": ""tacsim.unit.dray"",
+                    ""docked"": true,
+                    ""port"": ""ceres"",
+                    ""stowage"": {{
+                        ""cargo_kg"": 0,
+                        ""cargo_limit_kg"": 60000,
+                        ""cargo_l"": 0,
+                        ""cargo_limit_l"": 80000,
+                        ""tank_kg"": 60000,
+                        ""tank_limit_kg"": 80000,
+                        ""stores_days"": 60,
+                        ""stores_limit_days"": 120,
+                        ""items"": []
+                    }}
+                }}
+            }}"));
+            return trade;
+        }
+
+        private static readonly string[] ClaimLines =
+        {
+            "Your claims (2 of 2):",
+            "Ahuna Mons block A: term to IC day 400; worked 52 of 50 t.",
+            "Occator Rim block C: term to IC day 420; worked 40 of 100 t."
+        };
+
+        [Test]
+        public void BuildClaimWorkFloorReserveAdvisor_CalculatesProspectorTripsPaperedFloorAndCashReserve()
+        {
+            var trade = BuildWavePITradeFixture(250000L); // 2,500cr
+            var portfolio = TacSimClaimsParsers.ParseClaimsAndRegistryLines(ClaimLines);
+            var plan = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(portfolio, trade);
+
+            Assert.AreEqual(2, plan.ClaimsCount);
+            Assert.AreEqual(1, plan.ReadyToRenewCount);
+            Assert.AreEqual(1, plan.NeedsWorkCount);
+            Assert.AreEqual(400000L, plan.TotalRenewalReserveMinor);
+            Assert.AreEqual(150000L, plan.ReserveCashGapMinor);
+            Assert.AreEqual(60, plan.TotalRemainingTonnes);
+            Assert.AreEqual(5, plan.TotalProspectorTripsRemaining, "ceil(60t / 12t) = 5 Prospector trips.");
+            Assert.AreEqual("renew_ready", plan.Status);
+            Assert.AreEqual("A", plan.Claims[0].Block);
+            Assert.IsTrue(plan.Claims[0].CanRenew);
+            Assert.AreEqual("C", plan.Claims[1].Block);
+            Assert.IsTrue(plan.Claims[1].IsPaperedFloor);
+            Assert.AreEqual("+claim/renew ahuna_mons A", plan.TopActionCommand);
+            Assert.AreEqual("+claim/renew ahuna_mons A go", plan.TopRenewCommitCommand);
+        }
+
+        [Test]
+        public void BuildLoopAutopilotSequencer_CompilesProtectedRoundTripOrdersAndGuardsHeldPlan()
+        {
+            var trade = BuildWavePITradeFixture(2000000L);
+            var circuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(trade);
+            Assert.Greater(circuits.Count, 0);
+
+            var emptyPlan = TacSimEconomyParsers.ParseSailingPlanLines(null);
+            var ready = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, emptyPlan, circuits, null, true);
+
+            Assert.AreEqual("round_trip", ready.SourceKind);
+            Assert.AreEqual("ready_to_queue", ready.Status);
+            Assert.IsTrue(ready.CanQueueAll);
+            Assert.AreEqual(8, ready.OrderCount);
+            StringAssert.Contains("+ship/order buy metals", ready.Commands[0]);
+            StringAssert.Contains("short=hold", ready.Commands[0]);
+            CollectionAssert.Contains(ready.Commands, "+ship/order buy propellant fill short=partial");
+            CollectionAssert.Contains(ready.Commands, "+ship/order depart stickney");
+            CollectionAssert.Contains(ready.Commands, "+ship/order depart ceres");
+
+            var heldPlan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
+            {
+                "The Phoenix's sailing plan (DR-01), revision 4: held.",
+                "  1. buy 10t metals — held, at Ceres Freeport"
+            });
+            var held = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, heldPlan, circuits, null, true);
+            Assert.AreEqual("plan_held", held.Status);
+            Assert.IsFalse(held.CanQueueAll);
+            Assert.AreEqual("+ship/order resume", held.ResumePlanCommand);
+        }
+
+        [Test]
+        public void EconomyPanels_WavePIClaimRenewAndLoopQueueUseTwoClickConfirmGuards()
+        {
+            var root = new GameObject("WavePIRoot");
+            try
+            {
+                var trade = BuildWavePITradeFixture(2000000L);
+                foreach (var line in ClaimLines) trade.MiningClaimLines.Add(line);
+
+                var hud = root.AddComponent<TacSimHudController>();
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.BuildHud();
+                hud.BindTradeState(trade);
+
+                var panels = hud.EconomyPanels;
+                panels.SetProfitAdvisorOpen(true);
+
+                Assert.IsNotNull(panels.LatestClaimWorkFloorReserve);
+                Assert.AreEqual("renew_ready", panels.LatestClaimWorkFloorReserve.Status);
+                Assert.IsNotNull(panels.LatestLoopAutopilotSequence);
+                Assert.AreEqual("ready_to_queue", panels.LatestLoopAutopilotSequence.Status);
+
+                // 2-click confirm guard on committing claim renewal
+                int beforeRenew = emitted.Count;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
+                Assert.AreEqual(beforeRenew, emitted.Count, "First click on RENEW must arm confirm only.");
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
+                Assert.AreEqual("+claim/renew ahuna_mons A go", emitted[emitted.Count - 1]);
+
+                // 2-click confirm guard on queueing multi-leg sailing autopilot loop
+                int beforeQueue = emitted.Count;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
+                Assert.AreEqual(beforeQueue, emitted.Count, "First click on QUEUE must arm confirm only.");
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
+                Assert.AreEqual(beforeQueue + 8, emitted.Count, "Second click must emit all 8 compiled +ship/order steps.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+    }
+}

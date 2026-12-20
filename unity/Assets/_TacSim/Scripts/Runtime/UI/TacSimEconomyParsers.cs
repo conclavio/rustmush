@@ -17052,6 +17052,301 @@ namespace TacSim.UI
             }
             return plan;
         }
+
+        // ── Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer ──
+
+        public const long ClaimTermFeeMinor = 200000L; // 2,000.00cr per 168-IC-day renewal term
+        public const long ClaimStakeFeeMinor = 200000L; // 2,000.00cr stake fee
+        public const int ClaimStandardFloorT = 50;
+        public const int ClaimRegistrarPaperFloorT = 100;
+        public const int ProspectorStandardTripT = 12;
+
+        public static ClaimWorkFloorReservePlan BuildClaimWorkFloorReserveAdvisor(
+            ParsedClaimsPortfolio claimsPortfolio,
+            TacSimTradeAndShipState trade)
+        {
+            var plan = new ClaimWorkFloorReservePlan();
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            int cap = (claimsPortfolio != null && claimsPortfolio.ClaimsCap > 0) ? claimsPortfolio.ClaimsCap : 2;
+            plan.ClaimsCap = cap;
+            plan.CashMinor = cashMinor;
+
+            if (claimsPortfolio != null && claimsPortfolio.Claims != null)
+            {
+                for (int i = 0; i < claimsPortfolio.Claims.Count; i++)
+                {
+                    var c = claimsPortfolio.Claims[i];
+                    int floorT = c.FloorT > 0 ? c.FloorT : ClaimStandardFloorT;
+                    int workedT = Math.Max(0, c.WorkedT);
+                    int remT = Math.Max(0, floorT - workedT);
+                    int trips = (remT + ProspectorStandardTripT - 1) / ProspectorStandardTripT;
+                    bool canRenew = c.CanRenew || workedT >= floorT;
+                    string baseRenew = Regex.Replace((c.RenewCommand ?? string.Empty).Trim(), @"\s+go$", string.Empty, RegexOptions.IgnoreCase);
+                    plan.Claims.Add(new ClaimWorkFloorRow
+                    {
+                        Site = c.Site ?? string.Empty,
+                        Block = c.Block ?? string.Empty,
+                        UntilText = c.UntilText ?? string.Empty,
+                        WorkedT = workedT,
+                        FloorT = floorT,
+                        WorkedPct = Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((workedT * 100.0) / Math.Max(1, floorT))),
+                        RemainingTonnes = remT,
+                        EstProspectorTrips = trips,
+                        IsPaperedFloor = floorT >= ClaimRegistrarPaperFloorT,
+                        CanRenew = canRenew,
+                        RenewalFeeMinor = ClaimTermFeeMinor,
+                        Status = canRenew ? "ready_to_renew" : "needs_work",
+                        PlotCommand = c.PlotCommand ?? string.Empty,
+                        RenewPreviewCommand = baseRenew,
+                        RenewCommitCommand = !string.IsNullOrEmpty(baseRenew) ? $"{baseRenew} go" : string.Empty
+                    });
+                }
+            }
+
+            plan.Claims.Sort((a, b) =>
+            {
+                if (a.CanRenew != b.CanRenew) return a.CanRenew ? -1 : 1;
+                int cmp = a.RemainingTonnes.CompareTo(b.RemainingTonnes);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal($"{a.Site}:{a.Block}", $"{b.Site}:{b.Block}");
+            });
+
+            plan.ClaimsCount = plan.Claims.Count;
+            plan.OpenClaimSlots = Math.Max(0, cap - plan.ClaimsCount);
+            int readyCnt = 0;
+            int totalRemT = 0;
+            int totalTrips = 0;
+            for (int i = 0; i < plan.Claims.Count; i++)
+            {
+                if (plan.Claims[i].CanRenew) readyCnt++;
+                totalRemT += plan.Claims[i].RemainingTonnes;
+                totalTrips += plan.Claims[i].EstProspectorTrips;
+            }
+            plan.ReadyToRenewCount = readyCnt;
+            plan.NeedsWorkCount = plan.ClaimsCount - readyCnt;
+            plan.TotalRemainingTonnes = totalRemT;
+            plan.TotalProspectorTripsRemaining = totalTrips;
+            plan.TotalRenewalReserveMinor = plan.ClaimsCount * ClaimTermFeeMinor;
+            plan.ReadyNowFeeMinor = readyCnt * ClaimTermFeeMinor;
+            plan.ReserveCashGapMinor = Math.Max(0L, plan.TotalRenewalReserveMinor - cashMinor);
+
+            int contestCnt = 0;
+            string topContestCmd = string.Empty;
+            if (claimsPortfolio != null && claimsPortfolio.RegistryBlocks != null)
+            {
+                for (int i = 0; i < claimsPortfolio.RegistryBlocks.Count; i++)
+                {
+                    var rb = claimsPortfolio.RegistryBlocks[i];
+                    if (rb.Contestable && !string.IsNullOrEmpty(rb.ContestCommand))
+                    {
+                        contestCnt++;
+                        if (string.IsNullOrEmpty(topContestCmd)) topContestCmd = rb.ContestCommand;
+                    }
+                }
+            }
+            plan.ContestableRegistryCount = contestCnt;
+            plan.TopContestableCommand = topContestCmd;
+
+            if (plan.ClaimsCount > 0)
+            {
+                ClaimWorkFloorRow firstReady = null;
+                ClaimWorkFloorRow firstWork = null;
+                for (int i = 0; i < plan.Claims.Count; i++)
+                {
+                    if (plan.Claims[i].CanRenew && firstReady == null) firstReady = plan.Claims[i];
+                    if (!plan.Claims[i].CanRenew && firstWork == null) firstWork = plan.Claims[i];
+                }
+
+                if (firstReady != null && cashMinor >= ClaimTermFeeMinor)
+                {
+                    plan.Status = "renew_ready";
+                    plan.StatusLabel = $"{readyCnt} Ready to Renew";
+                    plan.AdvisoryNote = $"{firstReady.Site} block {firstReady.Block} met its {firstReady.FloorT}t work floor — renew for {FormatMinorCreditsCompact(ClaimTermFeeMinor)} (reserve {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} for {plan.ClaimsCount} claim(s)).";
+                    plan.TopActionLabel = $"Preview Renew {firstReady.Block}";
+                    plan.TopActionCommand = firstReady.RenewPreviewCommand;
+                    plan.TopRenewCommitCommand = firstReady.RenewCommitCommand;
+                }
+                else if (plan.ReserveCashGapMinor > 0L)
+                {
+                    plan.Status = "reserve_shortfall";
+                    plan.StatusLabel = $"Short {FormatMinorCreditsCompact(plan.ReserveCashGapMinor)}";
+                    plan.AdvisoryNote = $"Need {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} reserve across {plan.ClaimsCount} claim(s) (short {FormatMinorCreditsCompact(plan.ReserveCashGapMinor)}){(totalRemT > 0 ? $" and {totalRemT}t (~{totalTrips} rig trips)" : string.Empty)}.";
+                    if (firstReady != null)
+                    {
+                        plan.TopActionLabel = $"Preview Renew {firstReady.Block}";
+                        plan.TopActionCommand = firstReady.RenewPreviewCommand;
+                    }
+                    else if (firstWork != null && !string.IsNullOrEmpty(firstWork.PlotCommand))
+                    {
+                        plan.TopActionLabel = $"Plot {firstWork.Site}";
+                        plan.TopActionCommand = firstWork.PlotCommand;
+                    }
+                }
+                else
+                {
+                    plan.Status = "work_floor_needed";
+                    plan.StatusLabel = $"{totalRemT}t Left (~{totalTrips} trips)";
+                    plan.AdvisoryNote = $"{plan.NeedsWorkCount} claim(s) need {totalRemT}t mined (~{totalTrips} Prospector trips at 12t) to qualify for renewal; cash covers {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} reserve.";
+                    if (firstWork != null && !string.IsNullOrEmpty(firstWork.PlotCommand))
+                    {
+                        plan.TopActionLabel = $"Plot {firstWork.Site}";
+                        plan.TopActionCommand = firstWork.PlotCommand;
+                    }
+                }
+            }
+            else if (!string.IsNullOrEmpty(topContestCmd))
+            {
+                plan.Status = "no_claims";
+                plan.StatusLabel = "No Active Claims";
+                plan.AdvisoryNote = $"{contestCnt} contestable block(s) spotted on registry — preview contest priority before staking.";
+                plan.TopActionLabel = "Preview Contest";
+                plan.TopActionCommand = topContestCmd;
+            }
+            else
+            {
+                plan.Status = "no_claims";
+                plan.StatusLabel = "No Active Claims";
+                plan.AdvisoryNote = $"You hold 0/{cap} claims ({FormatMinorCreditsCompact(ClaimStakeFeeMinor)} stake + {FormatMinorCreditsCompact(ClaimTermFeeMinor)} term). Run +claim/list or prospect a ground site.";
+            }
+
+            return plan;
+        }
+
+        private static void AppendAutopilotLegCommands(
+            List<string> outCmds,
+            RoundTripCircuitLeg leg,
+            string destPortId,
+            bool includeConsumableFill)
+        {
+            string dest = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(dest)) return;
+            if (leg != null && leg.RecommendedQty > 0 && !string.IsNullOrEmpty(leg.GoodId) && IsStandingOrderEligibleGood(leg.GoodId))
+            {
+                var cmds = BuildArbitrageLoopCommands(
+                    leg.GoodId,
+                    leg.RecommendedQty,
+                    leg.BuyUnitMinor,
+                    dest,
+                    leg.SellUnitMinor,
+                    includeConsumableFill);
+                if (cmds.Count > 0)
+                {
+                    outCmds.AddRange(cmds);
+                    return;
+                }
+            }
+            if (includeConsumableFill)
+            {
+                outCmds.Add("+ship/order buy propellant fill short=partial");
+                outCmds.Add("+ship/order buy provisions fill short=partial");
+            }
+            string dep = FormatSailingOrderLegCommand("depart", destPortId: dest);
+            if (!string.IsNullOrEmpty(dep)) outCmds.Add(dep);
+        }
+
+        public static LoopAutopilotSequencePlan BuildLoopAutopilotSequencer(
+            TacSimTradeAndShipState trade,
+            ParsedSailingPlan sailingPlan,
+            IReadOnlyList<RoundTripCircuitRow> circuits,
+            IReadOnlyList<TriangleTradeLoopRow> triangles,
+            bool includeConsumableFill = true)
+        {
+            var plan = new LoopAutopilotSequencePlan();
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            int remSlots = sailingPlan != null ? Math.Max(0, sailingPlan.RemainingSlots) : ParsedSailingPlan.MaxOrders;
+            bool planHeld = sailingPlan != null && string.Equals(sailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
+
+            plan.CashMinor = cashMinor;
+            plan.RemainingQueueSlots = remSlots;
+            plan.PlanHeld = planHeld;
+
+            TriangleTradeLoopRow topTri = null;
+            if (triangles != null)
+            {
+                for (int i = 0; i < triangles.Count; i++)
+                    if (triangles[i].NetTakeHomeMinor > 0L) { topTri = triangles[i]; break; }
+            }
+            RoundTripCircuitRow topCir = null;
+            if (circuits != null)
+            {
+                for (int i = 0; i < circuits.Count; i++)
+                    if (circuits[i].NetTakeHomeMinor > 0L) { topCir = circuits[i]; break; }
+            }
+
+            bool chooseTri = topTri != null &&
+                (topCir == null ||
+                 topTri.NetMinorPerIcDay > topCir.NetMinorPerIcDay ||
+                 (topTri.NetMinorPerIcDay == topCir.NetMinorPerIcDay && topTri.NetTakeHomeMinor >= topCir.NetTakeHomeMinor));
+
+            if (chooseTri && topTri != null)
+            {
+                plan.SourceKind = "triangle";
+                plan.RouteLabel = topTri.RouteLabel;
+                plan.EstNetProfitMinor = topTri.NetTakeHomeMinor;
+                plan.EstNetPerIcDayMinor = topTri.NetMinorPerIcDay;
+                plan.TotalIcDays = topTri.TotalIcDays;
+                plan.Leg1CapitalNeededMinor = (topTri.Leg1 != null && topTri.Leg1.RecommendedQty > 0)
+                    ? topTri.Leg1.BuyUnitMinor * topTri.Leg1.RecommendedQty
+                    : 0L;
+                AppendAutopilotLegCommands(plan.Commands, topTri.Leg1, topTri.PortBId, includeConsumableFill);
+                AppendAutopilotLegCommands(plan.Commands, topTri.Leg2, topTri.PortCId, false);
+                AppendAutopilotLegCommands(plan.Commands, topTri.Leg3, topTri.OriginPortId, false);
+            }
+            else if (topCir != null)
+            {
+                plan.SourceKind = "round_trip";
+                plan.RouteLabel = $"{topCir.OriginPortName} -> {topCir.DestPortName} -> {topCir.OriginPortName}";
+                plan.EstNetProfitMinor = topCir.NetTakeHomeMinor;
+                plan.EstNetPerIcDayMinor = topCir.NetMinorPerIcDay;
+                plan.TotalIcDays = topCir.RoundTripIcDays;
+                plan.Leg1CapitalNeededMinor = (topCir.Outbound != null && topCir.Outbound.RecommendedQty > 0)
+                    ? topCir.Outbound.BuyUnitMinor * topCir.Outbound.RecommendedQty
+                    : 0L;
+                AppendAutopilotLegCommands(plan.Commands, topCir.Outbound, topCir.DestPortId, includeConsumableFill);
+                AppendAutopilotLegCommands(plan.Commands, topCir.Backhaul, topCir.OriginPortId, false);
+            }
+
+            plan.OrderCount = plan.Commands.Count;
+            plan.SlotsShortfall = Math.Max(0, plan.OrderCount - remSlots);
+            plan.CapitalGapMinor = Math.Max(0L, plan.Leg1CapitalNeededMinor - cashMinor);
+            plan.CanQueueAll = plan.OrderCount > 0 && !planHeld && plan.SlotsShortfall == 0 && plan.CapitalGapMinor == 0L;
+            plan.ResumePlanCommand = planHeld ? "+ship/order resume" : string.Empty;
+            plan.FirstOrderCommand = plan.Commands.Count > 0 ? plan.Commands[0] : string.Empty;
+
+            if (plan.OrderCount == 0)
+            {
+                plan.Status = "no_loop";
+                plan.StatusLabel = "No Profitable Loop";
+                plan.AdvisoryNote = "Refresh exchange bulletins (+market/list) to compile an automated multi-leg +ship/order loop.";
+            }
+            else if (planHeld)
+            {
+                plan.Status = "plan_held";
+                plan.StatusLabel = "Plan Held";
+                string hr = !string.IsNullOrEmpty(sailingPlan.HoldReason) ? $" ({sailingPlan.HoldReason})" : string.Empty;
+                plan.AdvisoryNote = $"Sailing plan is held{hr} — resolve or +ship/order resume before queueing {plan.OrderCount} orders for {plan.RouteLabel}.";
+            }
+            else if (plan.SlotsShortfall > 0)
+            {
+                plan.Status = "queue_slots_short";
+                plan.StatusLabel = $"Need {plan.SlotsShortfall} More Slot(s)";
+                plan.AdvisoryNote = $"{plan.RouteLabel} requires {plan.OrderCount} sailing orders, but only {remSlots}/16 slots are free.";
+            }
+            else if (plan.CapitalGapMinor > 0L)
+            {
+                plan.Status = "capital_shortfall";
+                plan.StatusLabel = $"Short {FormatMinorCreditsCompact(plan.CapitalGapMinor)}";
+                plan.AdvisoryNote = $"Leg 1 cargo purchase needs {FormatMinorCreditsCompact(plan.Leg1CapitalNeededMinor)} (short {FormatMinorCreditsCompact(plan.CapitalGapMinor)}) before launching {plan.RouteLabel}.";
+            }
+            else
+            {
+                plan.Status = "ready_to_queue";
+                plan.StatusLabel = $"Ready ({plan.OrderCount} orders)";
+                plan.AdvisoryNote = $"Compiled {plan.OrderCount} protected +ship/order step(s) for {plan.RouteLabel} (~+{FormatMinorCreditsCompact(plan.EstNetProfitMinor)} net, {FormatMinorCreditsCompact(plan.EstNetPerIcDayMinor)}/IC day).";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -19156,5 +19451,75 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string TopActionLabel = string.Empty;
         public string TopActionCommand = string.Empty;
+    }
+
+    // Wave PI: Mining Claim Work-Floor & Renewal Cash-Reserve Planner + Multi-Leg Loop Autopilot Sequencer DTOs
+
+    public sealed class ClaimWorkFloorRow
+    {
+        public string Site = string.Empty;
+        public string Block = string.Empty;
+        public string UntilText = string.Empty;
+        public int WorkedT;
+        public int FloorT;
+        public int WorkedPct;
+        public int RemainingTonnes;
+        public int EstProspectorTrips;
+        public bool IsPaperedFloor;
+        public bool CanRenew;
+        public long RenewalFeeMinor;
+        public string Status = string.Empty;
+        public string PlotCommand = string.Empty;
+        public string RenewPreviewCommand = string.Empty;
+        public string RenewCommitCommand = string.Empty;
+    }
+
+    public sealed class ClaimWorkFloorReservePlan
+    {
+        public List<ClaimWorkFloorRow> Claims { get; } = new List<ClaimWorkFloorRow>();
+        public int ClaimsCount;
+        public int ClaimsCap = 2;
+        public int OpenClaimSlots;
+        public int ReadyToRenewCount;
+        public int NeedsWorkCount;
+        public int TotalRemainingTonnes;
+        public int TotalProspectorTripsRemaining;
+        public long TotalRenewalReserveMinor;
+        public long ReadyNowFeeMinor;
+        public long CashMinor;
+        public long ReserveCashGapMinor;
+        public int ContestableRegistryCount;
+        public string TopContestableCommand = string.Empty;
+        public string Status = "no_claims";
+        public string StatusLabel = "No Active Claims";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshClaimsCommand = "+claim/list";
+        public string TopActionLabel = string.Empty;
+        public string TopActionCommand = string.Empty;
+        public string TopRenewCommitCommand = string.Empty;
+    }
+
+    public sealed class LoopAutopilotSequencePlan
+    {
+        public string SourceKind = "none";
+        public string RouteLabel = string.Empty;
+        public long EstNetProfitMinor;
+        public long EstNetPerIcDayMinor;
+        public int TotalIcDays;
+        public long Leg1CapitalNeededMinor;
+        public long CashMinor;
+        public long CapitalGapMinor;
+        public List<string> Commands { get; } = new List<string>();
+        public int OrderCount;
+        public int RemainingQueueSlots = ParsedSailingPlan.MaxOrders;
+        public int SlotsShortfall;
+        public bool PlanHeld;
+        public bool CanQueueAll;
+        public string Status = "no_loop";
+        public string StatusLabel = "No Profitable Loop";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshOrdersCommand = "+ship/orders";
+        public string ResumePlanCommand = string.Empty;
+        public string FirstOrderCommand = string.Empty;
     }
 }
