@@ -303,6 +303,8 @@ import {
   buildHopperUnloadSplitRulesAdvisor,
   buildSnapshotCapacityBudgetRulesAdvisor,
   buildBubbleIncrementalSaveRulesAdvisor,
+  buildAuthorTraceBoundsRulesAdvisor,
+  buildFieldPartyRelationsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8594,5 +8596,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(save.checkShipCommand).toBe("+ship");
     expect(save.checkChartCommand).toBe("+chart");
     expect(save.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave TF: computes bounded mind author trace diagnostics and multi-party field relations rules", () => {
+    // 1. Bounded Mind Author Trace Diagnostics & Zero-Sim-Effect Retention
+    const tr = buildAuthorTraceBoundsRulesAdvisor({});
+    expect(tr.status).toBe("author_trace_bounds_rules_ready");
+    expect(tr.retainedThinksPerHull).toBe(64);
+    expect(tr.maxAuthorLinesPerThink).toBe(8);
+    expect(tr.maxLineChars).toBe(120);
+    expect(tr.maxKernelCallsPerThink).toBe(32);
+    expect(tr.maxRuleRows).toBe(6);
+    expect(tr.maxRuleTerms).toBe(4);
+    expect(tr.maxIntents).toBe(16);
+    expect(tr.publishIntervalMs).toBe(1000);
+    expect(tr.neverAltersSimOrEntersStateHash).toBe(true);
+    expect(tr.rules).toHaveLength(3);
+    expect(tr.checkMindsCommand).toBe("+minds");
+    expect(tr.checkCoreCommand).toBe("+core");
+    expect(tr.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Multi-Party Field 23-Letter Alphabet & Per-Party Relations Book
+    const rel = buildFieldPartyRelationsRulesAdvisor({});
+    expect(rel.status).toBe("field_party_relations_rules_ready");
+    expect(rel.maxPartiesPerField).toBe(23);
+    expect(rel.maxUnitsPerParty).toBe(23);
+    expect(rel.relationKindsCount).toBe(5);
+    expect(rel.beliefPrecedenceTiersCount).toBe(4);
+    expect(rel.kernelNeverRefusesShotByRelation).toBe(true);
+    expect(rel.rules).toHaveLength(3);
+    expect(rel.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(rel.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(rel.checkMindsCommand).toBe("+minds");
   });
 });

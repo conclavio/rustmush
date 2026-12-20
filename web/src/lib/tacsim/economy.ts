@@ -40350,3 +40350,137 @@ export function buildBubbleIncrementalSaveRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave TF (PR 141): Bounded Mind Author Trace Diagnostics + Multi-Party Field Alphabet & Relations Book ──
+
+export interface AuthorTraceBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthorTraceBoundsRulesPlan {
+  retainedThinksPerHull: number;
+  maxAuthorLinesPerThink: number;
+  maxLineChars: number;
+  maxKernelCallsPerThink: number;
+  maxRuleRows: number;
+  maxRuleTerms: number;
+  maxIntents: number;
+  publishIntervalMs: number;
+  neverAltersSimOrEntersStateHash: boolean;
+  rules: AuthorTraceBoundsRuleRow[];
+  status: "author_trace_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildAuthorTraceBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthorTraceBoundsRulesPlan {
+  const rules: AuthorTraceBoundsRuleRow[] = [
+    {
+      id: "sixty_four_thinks_and_bounded_author_lines",
+      label: "64 Retained Thinks/Hull, 8 Author Lines x 120 Chars & 1 s Publish Cadence",
+      valueText: "64 thinks/hull · 8 lines x 120 chars (controls scrubbed) · max 1 batch/1,000 ms",
+      detail: "Arena mind diagnostics retain the last 64 distinct thinks per hull, cap author trace output at 8 lines of 120 Unicode scalars (replacing control characters with spaces), and publish at most one update batch per 1,000 ms of arena time.",
+    },
+    {
+      id: "kernel_rule_intent_caps_and_omitted_counters",
+      label: "32 Kernel Rows, 6 Rules x 4 Terms, 16 Intents & Explicit Omitted Counters",
+      valueText: "32 kernel calls (closed enum) · 6 rules x 4 terms · 16 intents · explicit Omitted counts",
+      detail: "Detailed kernel call rows cap at 32 over a closed enum (preventing source or error fragments from leaking as labels), rule truth snapshots cap at 6 rows x 4 terms, intent logs cap at 16, and explicit Omitted counters reveal any truncated detail.",
+    },
+    {
+      id: "zero_sim_side_effects_and_public_facts_only",
+      label: "Zero Simulation Effect — Unhashed, Never Refuses, Charges, or Guesses Target Truth",
+      valueText: "Excluded from state_hash & snapshot · zero fee/RNG · unavailable facts stay None",
+      detail: "The diagnostic store runs strictly after arena decisions with zero world, interpreter, or persistence handle: it never alters outcomes, charges fees, draws randomness, enters state hashes/snapshots, or fills missing rule facts from hidden target truth.",
+    },
+  ];
+  return {
+    retainedThinksPerHull: 64,
+    maxAuthorLinesPerThink: 8,
+    maxLineChars: 120,
+    maxKernelCallsPerThink: 32,
+    maxRuleRows: 6,
+    maxRuleTerms: 4,
+    maxIntents: 16,
+    publishIntervalMs: 1000,
+    neverAltersSimOrEntersStateHash: true,
+    rules,
+    status: "author_trace_bounds_rules_ready",
+    statusLabel: "64 Thinks · 8x120 Lines · 32 Kernels · 6x4 Rules · 1 s Publish · Zero Sim Impact",
+    advisoryNote:
+      "Mind author diagnostics keep the last 64 thinks per hull (8 lines x 120 chars, 32 closed-enum kernel calls, 6 rule rows x 4 terms, 16 intents, explicit Omitted counters, max 1 publish/s) purely out-of-band — never entering state hashes or snapshots, charging fees, or altering combat outcomes.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface FieldPartyRelationsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldPartyRelationsRulesPlan {
+  maxPartiesPerField: number;
+  maxUnitsPerParty: number;
+  relationKindsCount: number;
+  beliefPrecedenceTiersCount: number;
+  kernelNeverRefusesShotByRelation: boolean;
+  rules: FieldPartyRelationsRuleRow[];
+  status: "field_party_relations_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildFieldPartyRelationsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldPartyRelationsRulesPlan {
+  const rules: FieldPartyRelationsRuleRow[] = [
+    {
+      id: "twenty_three_letter_unambiguous_alphabet",
+      label: "23-Letter Field Alphabet (Omits I, O, X) — Max 23 Parties & 23 Units/Party",
+      valueText: "23 letters (A–Z minus I, O, X) · up to 23 parties/field & 23 units/party · R=red, B=blue",
+      detail: "Multi-party IC fields assign party letters in admission order from a 23-letter alphabet omitting confusable I/O and the provisional designator prefix X (supporting up to 23 parties per field and 23 two-letter units per party, while OOC matches keep red=R and blue=B).",
+    },
+    {
+      id: "four_tier_per_party_relation_belief_book",
+      label: "5 Relation Kinds & 4-Tier Per-Party Belief Precedence Book",
+      valueText: "5 kinds (own/friend/hostile/neutral/unknown) · leader mark > incoming fire > roster/org > neutral",
+      detail: "Hostility is a per-party belief resolved in strict 4-tier order: (1) leader's private explicit marks, (2) hostility triggered by incoming fire, (3) standing roster and organization friendships, and (4) Neutral fallback (or Unknown before contact identification).",
+    },
+    {
+      id: "kernel_never_gates_shots_by_relation",
+      label: "Relations Steer Doctrine, Colors & Mind Views — Kernel Never Refuses Fire",
+      valueText: "Kernel allows any lawful shot · relations guide AI targeting & UI colors only",
+      detail: "The combat kernel never refuses a direct shot because of relation standing; per-party relations determine automated doctrine targeting, tactical frame colors, and what minds read in their contact views.",
+    },
+  ];
+  return {
+    maxPartiesPerField: 23,
+    maxUnitsPerParty: 23,
+    relationKindsCount: 5,
+    beliefPrecedenceTiersCount: 4,
+    kernelNeverRefusesShotByRelation: true,
+    rules,
+    status: "field_party_relations_rules_ready",
+    statusLabel: "23-Letter Alphabet (No I/O/X) · 5 Relations · 4-Tier Per-Party Book · Fire Never Gated",
+    advisoryNote:
+      "Multi-party fields allocate up to 23 parties and 23 units per party using an unambiguous 23-letter alphabet (A–Z omitting I, O, and provisional prefix X). Per-party relation books resolve 5 relation kinds across 4 precedence tiers (leader mark > incoming fire > standing friendship > neutral) to guide doctrine and UI colors without gating kernel shots.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}

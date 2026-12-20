@@ -28179,6 +28179,54 @@ namespace TacSim.UI
             plan.Rules.Add(new BubbleIncrementalSaveRuleRow { Id = "safe_load_hold_and_legacy_upgrade", Label = "Missing Snapshot Holds Domain for Staff & Transparent Legacy Migration", ValueText = "Missing/unreadable part holds domain safely · legacy whole-record docs auto-upgrade on save", Detail = "On boot, split bubble documents wait until every referenced slot loads cleanly — holding the domain for staff if any snapshot is missing or corrupt — while legacy single-key records read unchanged and migrate automatically on their first save." });
             return plan;
         }
+
+        public static AuthorTraceBoundsRulesPlan BuildAuthorTraceBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthorTraceBoundsRulesPlan
+            {
+                RetainedThinksPerHull = 64,
+                MaxAuthorLinesPerThink = 8,
+                MaxLineChars = 120,
+                MaxKernelCallsPerThink = 32,
+                MaxRuleRows = 6,
+                MaxRuleTerms = 4,
+                MaxIntents = 16,
+                PublishIntervalMs = 1000,
+                NeverAltersSimOrEntersStateHash = true,
+                Status = "author_trace_bounds_rules_ready",
+                StatusLabel = "64 Thinks · 8x120 Lines · 32 Kernels · 6x4 Rules · 1 s Publish · Zero Sim Impact",
+                AdvisoryNote = "Mind author diagnostics keep the last 64 thinks per hull (8 lines x 120 chars, 32 closed-enum kernel calls, 6 rule rows x 4 terms, 16 intents, explicit Omitted counters, max 1 publish/s) purely out-of-band — never entering state hashes or snapshots, charging fees, or altering combat outcomes.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new AuthorTraceBoundsRuleRow { Id = "sixty_four_thinks_and_bounded_author_lines", Label = "64 Retained Thinks/Hull, 8 Author Lines x 120 Chars & 1 s Publish Cadence", ValueText = "64 thinks/hull · 8 lines x 120 chars (controls scrubbed) · max 1 batch/1,000 ms", Detail = "Arena mind diagnostics retain the last 64 distinct thinks per hull, cap author trace output at 8 lines of 120 Unicode scalars (replacing control characters with spaces), and publish at most one update batch per 1,000 ms of arena time." });
+            plan.Rules.Add(new AuthorTraceBoundsRuleRow { Id = "kernel_rule_intent_caps_and_omitted_counters", Label = "32 Kernel Rows, 6 Rules x 4 Terms, 16 Intents & Explicit Omitted Counters", ValueText = "32 kernel calls (closed enum) · 6 rules x 4 terms · 16 intents · explicit Omitted counts", Detail = "Detailed kernel call rows cap at 32 over a closed enum (preventing source or error fragments from leaking as labels), rule truth snapshots cap at 6 rows x 4 terms, intent logs cap at 16, and explicit Omitted counters reveal any truncated detail." });
+            plan.Rules.Add(new AuthorTraceBoundsRuleRow { Id = "zero_sim_side_effects_and_public_facts_only", Label = "Zero Simulation Effect — Unhashed, Never Refuses, Charges, or Guesses Target Truth", ValueText = "Excluded from state_hash & snapshot · zero fee/RNG · unavailable facts stay None", Detail = "The diagnostic store runs strictly after arena decisions with zero world, interpreter, or persistence handle: it never alters outcomes, charges fees, draws randomness, enters state hashes/snapshots, or fills missing rule facts from hidden target truth." });
+            return plan;
+        }
+
+        public static FieldPartyRelationsRulesPlan BuildFieldPartyRelationsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldPartyRelationsRulesPlan
+            {
+                MaxPartiesPerField = 23,
+                MaxUnitsPerParty = 23,
+                RelationKindsCount = 5,
+                BeliefPrecedenceTiersCount = 4,
+                KernelNeverRefusesShotByRelation = true,
+                Status = "field_party_relations_rules_ready",
+                StatusLabel = "23-Letter Alphabet (No I/O/X) · 5 Relations · 4-Tier Per-Party Book · Fire Never Gated",
+                AdvisoryNote = "Multi-party fields allocate up to 23 parties and 23 units per party using an unambiguous 23-letter alphabet (A–Z omitting I, O, and provisional prefix X). Per-party relation books resolve 5 relation kinds across 4 precedence tiers (leader mark > incoming fire > standing friendship > neutral) to guide doctrine and UI colors without gating kernel shots.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new FieldPartyRelationsRuleRow { Id = "twenty_three_letter_unambiguous_alphabet", Label = "23-Letter Field Alphabet (Omits I, O, X) — Max 23 Parties & 23 Units/Party", ValueText = "23 letters (A–Z minus I, O, X) · up to 23 parties/field & 23 units/party · R=red, B=blue", Detail = "Multi-party IC fields assign party letters in admission order from a 23-letter alphabet omitting confusable I/O and the provisional designator prefix X (supporting up to 23 parties per field and 23 two-letter units per party, while OOC matches keep red=R and blue=B)." });
+            plan.Rules.Add(new FieldPartyRelationsRuleRow { Id = "four_tier_per_party_relation_belief_book", Label = "5 Relation Kinds & 4-Tier Per-Party Belief Precedence Book", ValueText = "5 kinds (own/friend/hostile/neutral/unknown) · leader mark > incoming fire > roster/org > neutral", Detail = "Hostility is a per-party belief resolved in strict 4-tier order: (1) leader's private explicit marks, (2) hostility triggered by incoming fire, (3) standing roster and organization friendships, and (4) Neutral fallback (or Unknown before contact identification)." });
+            plan.Rules.Add(new FieldPartyRelationsRuleRow { Id = "kernel_never_gates_shots_by_relation", Label = "Relations Steer Doctrine, Colors & Mind Views — Kernel Never Refuses Fire", ValueText = "Kernel allows any lawful shot · relations guide AI targeting & UI colors only", Detail = "The combat kernel never refuses a direct shot because of relation standing; per-party relations determine automated doctrine targeting, tactical frame colors, and what minds read in their contact views." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36342,6 +36390,58 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class AuthorTraceBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthorTraceBoundsRulesPlan
+    {
+        public int RetainedThinksPerHull = 64;
+        public int MaxAuthorLinesPerThink = 8;
+        public int MaxLineChars = 120;
+        public int MaxKernelCallsPerThink = 32;
+        public int MaxRuleRows = 6;
+        public int MaxRuleTerms = 4;
+        public int MaxIntents = 16;
+        public int PublishIntervalMs = 1000;
+        public bool NeverAltersSimOrEntersStateHash = true;
+        public List<AuthorTraceBoundsRuleRow> Rules { get; } = new List<AuthorTraceBoundsRuleRow>();
+        public string Status = "author_trace_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class FieldPartyRelationsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldPartyRelationsRulesPlan
+    {
+        public int MaxPartiesPerField = 23;
+        public int MaxUnitsPerParty = 23;
+        public int RelationKindsCount = 5;
+        public int BeliefPrecedenceTiersCount = 4;
+        public bool KernelNeverRefusesShotByRelation = true;
+        public List<FieldPartyRelationsRuleRow> Rules { get; } = new List<FieldPartyRelationsRuleRow>();
+        public string Status = "field_party_relations_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckMindsCommand = "+minds";
     }
 }
