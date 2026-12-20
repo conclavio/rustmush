@@ -387,6 +387,8 @@ import {
   buildPassengerBilateralEscrowRulesAdvisor,
   buildBlockClaimTenureLogRulesAdvisor,
   buildPortSecurityProvenOffensesRulesAdvisor,
+  buildEphemerisConstantSkyRulesAdvisor,
+  buildKeplerElementPropagationRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9865,5 +9867,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sec.checkSalvageCommand).toBe("+salvage");
     expect(sec.checkShipCommand).toBe("+ship");
     expect(sec.checkCreditCommand).toBe("+credit");
+  });
+
+  it("Wave UV: computes constant-sky ephemeris rules and Keplerian element propagation rules", () => {
+    // 1. Campaign Ephemeris Constant Sky & Coherent Law-of-Cosines Separation
+    const eph = buildEphemerisConstantSkyRulesAdvisor({});
+    expect(eph.status).toBe("ephemeris_constant_sky_rules_ready");
+    expect(eph.auKm).toBe(149597871);
+    expect(eph.maxOrbitUau).toBe(100000000000);
+    expect(eph.maxPeriodMdays).toBe(1000000000000);
+    expect(eph.defaultRateIsZeroConstantSky).toBe(true);
+    expect(eph.distancesRederivedNeverStored).toBe(true);
+    expect(eph.rules).toHaveLength(3);
+    expect(eph.checkChartCommand).toBe("+chart");
+    expect(eph.checkShipCommand).toBe("+ship");
+    expect(eph.checkPassageCommand).toBe("+passage");
+
+    // 2. Keplerian Element Table Propagation & 16-Step Deterministic Newton Solver
+    const kep = buildKeplerElementPropagationRulesAdvisor({});
+    expect(kep.status).toBe("kepler_element_propagation_rules_ready");
+    expect(kep.rowFieldsCount).toBe(8);
+    expect(kep.maxElementRows).toBe(512);
+    expect(kep.maxSemiMajorAxisNau).toBe(1000000000000);
+    expect(kep.maxEccentricityNano).toBe(990000000);
+    expect(kep.newtonSteps).toBe(16);
+    expect(kep.civilYearDays).toBe(365);
+    expect(kep.rules).toHaveLength(3);
+    expect(kep.checkChartCommand).toBe("+chart");
+    expect(kep.checkShipCommand).toBe("+ship");
+    expect(kep.checkSurveyCommand).toBe("+survey");
   });
 });

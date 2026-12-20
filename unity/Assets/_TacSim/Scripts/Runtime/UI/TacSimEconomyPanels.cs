@@ -2130,6 +2130,15 @@ namespace TacSim.UI
         private Button _prtSecCreditBtn;
         public BlockClaimTenureLogRulesPlan LatestBlockClaimTenureLogRules { get; private set; }
         public PortSecurityProvenOffensesRulesPlan LatestPortSecurityProvenOffensesRules { get; private set; }
+        // Wave UV (PR 183): Campaign Ephemeris Constant Sky + Keplerian J2000 Element Propagation
+        private Button _ephSkyChartBtn;
+        private Button _ephSkyShipBtn;
+        private Button _ephSkyPassageBtn;
+        private Button _kepPrpChartBtn;
+        private Button _kepPrpShipBtn;
+        private Button _kepPrpSurveyBtn;
+        public EphemerisConstantSkyRulesPlan LatestEphemerisConstantSkyRules { get; private set; }
+        public KeplerElementPropagationRulesPlan LatestKeplerElementPropagationRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4294,6 +4303,12 @@ namespace TacSim.UI
                 "prt_sec_salvage" => _prtSecSalvageBtn,
                 "prt_sec_ship" => _prtSecShipBtn,
                 "prt_sec_credit" => _prtSecCreditBtn,
+                "eph_sky_chart" => _ephSkyChartBtn,
+                "eph_sky_ship" => _ephSkyShipBtn,
+                "eph_sky_passage" => _ephSkyPassageBtn,
+                "kep_prp_chart" => _kepPrpChartBtn,
+                "kep_prp_ship" => _kepPrpShipBtn,
+                "kep_prp_survey" => _kepPrpSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6925,6 +6940,14 @@ namespace TacSim.UI
             _prtSecSalvageBtn = null;
             _prtSecShipBtn = null;
             _prtSecCreditBtn = null;
+            LatestEphemerisConstantSkyRules = null;
+            LatestKeplerElementPropagationRules = null;
+            _ephSkyChartBtn = null;
+            _ephSkyShipBtn = null;
+            _ephSkyPassageBtn = null;
+            _kepPrpChartBtn = null;
+            _kepPrpShipBtn = null;
+            _kepPrpSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13083,6 +13106,14 @@ namespace TacSim.UI
             _prtSecSalvageBtn = null;
             _prtSecShipBtn = null;
             _prtSecCreditBtn = null;
+            LatestEphemerisConstantSkyRules = null;
+            LatestKeplerElementPropagationRules = null;
+            _ephSkyChartBtn = null;
+            _ephSkyShipBtn = null;
+            _ephSkyPassageBtn = null;
+            _kepPrpChartBtn = null;
+            _kepPrpShipBtn = null;
+            _kepPrpSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20371,6 +20402,37 @@ namespace TacSim.UI
                 SetRect(_prtSecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtSecCreditBtn = CreateButton(seccUu.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(secCreditCmdUu));
                 SetRect(_prtSecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UV (PR 183): Campaign Ephemeris Constant Sky + Keplerian J2000 Element Propagation
+                LatestEphemerisConstantSkyRules = TacSimEconomyParsers.BuildEphemerisConstantSkyRulesAdvisor(tradeForIndustry);
+                var ephUv = LatestEphemerisConstantSkyRules;
+                var ephcUv = CreateCardRow(_industryOrderCardsRoot, "EphemerisConstantSkyCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var ephlUv = CreateText(ephcUv.transform, $"[EPHEMERIS SKY: {ephUv.StatusLabel}] {ephUv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ephlUv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ephChartCmdUv = ephUv.CheckChartCommand;
+                string ephShipCmdUv = ephUv.CheckShipCommand;
+                string ephPassageCmdUv = ephUv.CheckPassageCommand;
+                _ephSkyChartBtn = CreateButton(ephcUv.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ephChartCmdUv));
+                SetRect(_ephSkyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ephSkyShipBtn = CreateButton(ephcUv.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ephShipCmdUv));
+                SetRect(_ephSkyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ephSkyPassageBtn = CreateButton(ephcUv.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ephPassageCmdUv));
+                SetRect(_ephSkyPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestKeplerElementPropagationRules = TacSimEconomyParsers.BuildKeplerElementPropagationRulesAdvisor(tradeForIndustry);
+                var kepUv = LatestKeplerElementPropagationRules;
+                var kepcUv = CreateCardRow(_industryOrderCardsRoot, "KeplerElementPropagationCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var keplUv = CreateText(kepcUv.transform, $"[KEPLER TABLES: {kepUv.StatusLabel}] {kepUv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(keplUv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string kepChartCmdUv = kepUv.CheckChartCommand;
+                string kepShipCmdUv = kepUv.CheckShipCommand;
+                string kepSurveyCmdUv = kepUv.CheckSurveyCommand;
+                _kepPrpChartBtn = CreateButton(kepcUv.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(kepChartCmdUv));
+                SetRect(_kepPrpChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _kepPrpShipBtn = CreateButton(kepcUv.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kepShipCmdUv));
+                SetRect(_kepPrpShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _kepPrpSurveyBtn = CreateButton(kepcUv.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kepSurveyCmdUv));
+                SetRect(_kepPrpSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
