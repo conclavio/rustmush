@@ -248,4 +248,24 @@ describe("StudioWizardModal.svelte", () => {
     expect((screen.getByLabelText("Room Entry ID") as HTMLInputElement).value).toBe("room.phobos_exchange");
     expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain("Grade A 100%");
   });
+
+  it("switches to New Solar Corridor domain, displays Grade A 100% pre-stage preview, and stages lane pack (PR 237)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Solar Corridor" }));
+    expect(screen.getByLabelText("Corridor Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("corridor");
+    expect(res.primary.repoPath).toBe("lane/vesta_pallas_spur.json");
+    expect(res.primary.id).toBe("tacsim.lane.vesta_pallas_spur");
+  });
 });

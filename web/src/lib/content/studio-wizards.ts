@@ -39,6 +39,7 @@ export type UnitArchetype =
   | "drone";
 
 export type ComponentArchetype = "weapon" | "sensor_ecm" | "space_mount" | "recipe";
+export type CorridorArchetype = "belt_trade_spur" | "outer_mining_loop" | "patrol_escort_lane";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -1210,6 +1211,253 @@ export function buildNewLookDraft(opts: {
     },
     companions: [],
     summary: `Generated ${spriteKind} unit look ${label} (${repoPath}).`,
+  };
+}
+
+/**
+ * Generate a complete, network-symmetric, arbitrage-balanced Solar Corridor trade lane
+ * (`lane/<slug>.json`) with two capitalized commercial hubs, essential fuel/provisions,
+ * 2-way profitable trade spreads, symmetric bidirectional routes, and an optional
+ * 16-block mining site.
+ */
+export function buildNewCorridorDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: CorridorArchetype;
+  originName?: string;
+  terminusName?: string;
+  includeMiningSite?: boolean;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "vesta_ceres_spur");
+  const label = opts.label.trim() || "Vesta-Ceres Trade Spur";
+  const originName = opts.originName?.trim() || `${label} Anchor`;
+  const terminusName = opts.terminusName?.trim() || `${label} Terminus`;
+  const includeMiningSite = opts.includeMiningSite !== false;
+  const packId = `tacsim.lane.${slug}`;
+  const repoPath = `lane/${slug}.json`;
+
+  const isOuter = opts.archetype === "outer_mining_loop";
+  const isPatrol = opts.archetype === "patrol_escort_lane";
+
+  const orbitA = isOuter ? 5.15 : isPatrol ? 1.52 : 2.36;
+  const phaseA = isOuter ? 190 : isPatrol ? 110 : 255;
+  const orbitB = isOuter ? 5.45 : isPatrol ? 2.15 : 2.77;
+  const phaseB = isOuter ? 220 : isPatrol ? 145 : 315;
+  const transitSeconds = isOuter ? 518400 : isPatrol ? 259200 : 345600;
+  const routePropellant = isOuter ? 42 : isPatrol ? 22 : 28;
+  const hazard = isOuter || isPatrol ? 2 : 1;
+  const interdiction = isPatrol ? 3 : isOuter ? 2 : 1;
+  const hubCapital = isPatrol ? 220000 : isOuter ? 180000 : 150000;
+
+  const bodyAId = `${slug}_body_a`;
+  const bodyBId = `${slug}_body_b`;
+  const locOriginId = `${slug}_origin_loc`;
+  const locTermId = `${slug}_terminus_loc`;
+  const locSiteId = `${slug}_site_loc`;
+  const portOriginId = `${slug}_origin_port`;
+  const portTermId = `${slug}_terminus_port`;
+  const portSiteId = `${slug}_site_port`;
+  const routeO2T = `${slug}_origin_to_terminus`;
+  const routeT2O = `${slug}_terminus_to_origin`;
+  const routeO2S = `${slug}_origin_to_site`;
+  const routeS2O = `${slug}_site_to_origin`;
+  const orgOriginId = `${slug}_origin_exchange`;
+  const orgTermId = `${slug}_terminus_exchange`;
+
+  const entries: Record<string, JsonValue> = {
+    [bodyAId]: {
+      kind: "body",
+      def: {
+        label: `${originName} Primary`,
+        orbit_au: orbitA,
+        phase_deg_at_epoch: phaseA,
+      },
+    },
+    [bodyBId]: {
+      kind: "body",
+      def: {
+        label: `${terminusName} Primary`,
+        orbit_au: orbitB,
+        phase_deg_at_epoch: phaseB,
+      },
+    },
+    [locOriginId]: {
+      kind: "location",
+      def: {
+        label: originName,
+        body: bodyAId,
+        role: "port",
+      },
+    },
+    [locTermId]: {
+      kind: "location",
+      def: {
+        label: terminusName,
+        body: bodyBId,
+        role: "port",
+      },
+    },
+    [portOriginId]: {
+      kind: "port",
+      def: {
+        venue: originName,
+        location: locOriginId,
+        orgs: [
+          {
+            id: orgOriginId,
+            name: `${originName} Exchange`,
+            faction: "company",
+            capital_major: hubCapital,
+          },
+        ],
+        vendors: [
+          {
+            org: orgOriginId,
+            agent: `${portOriginId}.clerk`,
+            asks: [
+              { good: "propellant", price_major: 45, stock: 500 },
+              { good: "provisions", price_major: 12, stock: 500 },
+              { good: "metals", price_major: 200, stock: 400 },
+              { good: "volatiles", price_major: 100, stock: 500 },
+            ],
+            bids: [
+              { good: "structural_alloys", price_major: 540, intake: 200 },
+              { good: "industrial_parts", price_major: 620, intake: 150 },
+            ],
+          },
+        ],
+        routes: includeMiningSite ? [routeO2T, routeO2S] : [routeO2T],
+      },
+    },
+    [portTermId]: {
+      kind: "port",
+      def: {
+        venue: terminusName,
+        location: locTermId,
+        orgs: [
+          {
+            id: orgTermId,
+            name: `${terminusName} Factor`,
+            faction: "guild",
+            capital_major: hubCapital,
+          },
+        ],
+        vendors: [
+          {
+            org: orgTermId,
+            agent: `${portTermId}.clerk`,
+            asks: [
+              { good: "propellant", price_major: 45, stock: 500 },
+              { good: "provisions", price_major: 12, stock: 500 },
+              { good: "structural_alloys", price_major: 400, stock: 300 },
+              { good: "industrial_parts", price_major: 460, stock: 250 },
+            ],
+            bids: [
+              { good: "metals", price_major: 280, intake: 200 },
+              { good: "volatiles", price_major: 150, intake: 250 },
+            ],
+          },
+        ],
+        routes: [routeT2O],
+      },
+    },
+    [routeO2T]: {
+      kind: "route",
+      def: {
+        from: locOriginId,
+        to: locTermId,
+        duration_seconds: transitSeconds,
+        propellant: routePropellant,
+        legs: [{ to: locTermId, base_s: transitSeconds, hazard, interdiction }],
+      },
+    },
+    [routeT2O]: {
+      kind: "route",
+      def: {
+        from: locTermId,
+        to: locOriginId,
+        duration_seconds: transitSeconds,
+        propellant: routePropellant,
+        legs: [{ to: locOriginId, base_s: transitSeconds, hazard, interdiction }],
+      },
+    },
+  };
+
+  if (includeMiningSite) {
+    const blocks: Record<string, JsonValue> = {};
+    const letters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P"];
+    for (let i = 0; i < letters.length; i++) {
+      const letter = letters[i]!;
+      blocks[letter] = {
+        tenure: i < 4 ? "commons" : "open",
+        worked_permille: 0,
+      };
+    }
+    entries[locSiteId] = {
+      kind: "location",
+      def: {
+        label: `${originName} Mining Claims`,
+        body: bodyAId,
+        role: "site",
+      },
+    };
+    entries[portSiteId] = {
+      kind: "port",
+      def: {
+        venue: `${originName} Mining Claims`,
+        location: locSiteId,
+        orgs: [],
+        vendors: [],
+        routes: [routeS2O],
+        site: {
+          tenure: { default: "open" },
+          blocks,
+        },
+      },
+    };
+    entries[routeO2S] = {
+      kind: "route",
+      def: {
+        from: locOriginId,
+        to: locSiteId,
+        duration_seconds: 14400,
+        propellant: 4,
+        legs: [{ to: locSiteId, base_s: 14400, hazard: 1, interdiction: 0 }],
+      },
+    };
+    entries[routeS2O] = {
+      kind: "route",
+      def: {
+        from: locSiteId,
+        to: locOriginId,
+        duration_seconds: 14400,
+        propellant: 4,
+        legs: [{ to: locOriginId, base_s: 14400, hazard: 1, interdiction: 0 }],
+      },
+    };
+  }
+
+  const doc: JsonValue = {
+    manifest: {
+      id: packId,
+      version: 1,
+      kind: "campaign_seed",
+      digest: "0".repeat(64),
+      requires: [],
+    },
+    entries,
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath,
+      tab: "corridor",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${opts.archetype} Solar Corridor ${label} (${repoPath}, ${includeMiningSite ? "2 hubs + mining site" : "2 hubs"}).`,
   };
 }
 

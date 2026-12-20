@@ -5,12 +5,14 @@
   import { onMount } from "svelte";
   import {
     buildNewComponentDraft,
+    buildNewCorridorDraft,
     buildNewLookDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
     previewWizardDraftQuality,
     sanitizeSlug,
     type ComponentArchetype,
+    type CorridorArchetype,
     type StationArchetype,
     type UnitArchetype,
     type WizardResult,
@@ -26,7 +28,7 @@
   import type { CatalogData } from "$lib/content/store";
   import { fullRepoPath, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
 
-  export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront";
+  export type WizardDomain = "station" | "unit" | "look" | "component" | "storefront" | "corridor";
 
   interface GoodDraftRow {
     id: number;
@@ -80,6 +82,12 @@
   let includeRegionPack = $state<boolean>(false);
   let unitArchetype = $state<UnitArchetype>("corvette");
   let componentArchetype = $state<ComponentArchetype>("weapon");
+
+  // Solar Corridor fields
+  let corridorArchetype = $state<CorridorArchetype>("belt_trade_spur");
+  let corridorOriginName = $state<string>("Vesta Anchor");
+  let corridorTerminusName = $state<string>("Pallas Terminus");
+  let corridorIncludeMiningSite = $state<boolean>(true);
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -190,7 +198,9 @@
             ? "custom_look"
             : domain === "storefront"
               ? "belt_factor"
-              : "custom_component",
+              : domain === "corridor"
+                ? "vesta_ceres_spur"
+                : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -238,6 +248,15 @@
         { id: stId, repoPath: `atlas/${stId}.json`, exists: isExisting(stId, `atlas/${stId}.json`) },
         { id: castId, repoPath: `cast/${st}.json`, exists: isExisting(castId, `cast/${st}.json`) },
         { id: laneId, repoPath: "lane/ceres_phobos.json", exists: isExisting(laneId, "lane/ceres_phobos.json") },
+      ];
+    }
+    if (domain === "corridor") {
+      return [
+        {
+          id: `tacsim.lane.${clean}`,
+          repoPath: `lane/${clean}.json`,
+          exists: isExisting(`tacsim.lane.${clean}`, `lane/${clean}.json`),
+        },
       ];
     }
     const folder =
@@ -298,6 +317,15 @@
           sections: secs.length > 0 ? secs : ["hull"],
           weaponSlots: weps,
           includeStarterSprites: lookIncludeSprites,
+        });
+      } else if (domain === "corridor") {
+        result = buildNewCorridorDraft({
+          slug,
+          label: title,
+          archetype: corridorArchetype,
+          originName: corridorOriginName,
+          terminusName: corridorTerminusName,
+          includeMiningSite: corridorIncludeMiningSite,
         });
       } else {
         result = buildNewComponentDraft({
@@ -400,6 +428,13 @@
     } else if (next === "storefront") {
       slug = "belt_alloys_factor";
       title = "Belt Alloys Factor";
+    } else if (next === "corridor") {
+      slug = "vesta_pallas_spur";
+      title = "Vesta-Pallas Trade Spur";
+      corridorOriginName = "Vesta Anchor";
+      corridorTerminusName = "Pallas Terminus";
+      corridorArchetype = "belt_trade_spur";
+      corridorIncludeMiningSite = true;
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -463,6 +498,17 @@
       } else {
         onGenerate(buildStorefrontBundleDraft(spec));
       }
+    } else if (domain === "corridor") {
+      onGenerate(
+        buildNewCorridorDraft({
+          slug,
+          label: title,
+          archetype: corridorArchetype,
+          originName: corridorOriginName,
+          terminusName: corridorTerminusName,
+          includeMiningSite: corridorIncludeMiningSite,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -521,6 +567,14 @@
       onclick={() => switchDomain("storefront")}
     >
       Storefront Bundle (3 Files)
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "corridor"}
+      onclick={() => switchDomain("corridor")}
+    >
+      New Solar Corridor
     </button>
   </div>
 
@@ -762,6 +816,27 @@
           {/if}
         </div>
       {/if}
+    {:else if domain === "corridor"}
+      <label class="field-label">
+        <span>Corridor Archetype</span>
+        <select bind:value={corridorArchetype}>
+          <option value="belt_trade_spur">Belt Trade Spur (2.36–2.77 AU)</option>
+          <option value="outer_mining_loop">Outer Mining Loop (5.15–5.45 AU)</option>
+          <option value="patrol_escort_lane">Patrol Escort Lane (1.52–2.15 AU)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Origin Port Name</span>
+        <input type="text" bind:value={corridorOriginName} />
+      </label>
+      <label class="field-label">
+        <span>Terminus Port Name</span>
+        <input type="text" bind:value={corridorTerminusName} />
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" bind:checked={corridorIncludeMiningSite} />
+        <span>Include 16-block orbital mining claims site (A–D commons, E–P open)</span>
+      </label>
     {:else}
       <label class="field-label">
         <span>Component Kind</span>

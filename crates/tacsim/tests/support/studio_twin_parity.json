@@ -10809,5 +10809,123 @@
       }
     },
     "expectedReconcile2Count": 0
+  },
+  "corridorTradeLaneWizard": {
+    "cases": [
+      {
+        "name": "belt_spur_with_site",
+        "opts": {
+          "slug": "vesta_pallas_spur",
+          "label": "Vesta-Pallas Trade Spur",
+          "archetype": "belt_trade_spur",
+          "originName": "Vesta Anchor",
+          "terminusName": "Pallas Terminus",
+          "includeMiningSite": true
+        },
+        "expected": {
+          "id": "tacsim.lane.vesta_pallas_spur",
+          "repoPath": "lane/vesta_pallas_spur.json",
+          "summary": "Generated belt_trade_spur Solar Corridor Vesta-Pallas Trade Spur (lane/vesta_pallas_spur.json, 2 hubs + mining site).",
+          "entryCount": 12,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "networkPortCount": 3,
+          "networkHubCount": 2,
+          "networkSiteCount": 1,
+          "networkRouteCount": 4,
+          "networkStronglyConnected": true,
+          "networkTotalCapitalCr": 300000,
+          "networkFindingCount": 0,
+          "serviceReadinessScore": 100,
+          "serviceReadinessGrade": "A",
+          "serviceNeedsHealing": false,
+          "arbitrageScore": 100,
+          "arbitrageGrade": "A",
+          "arbitrageReady": true,
+          "arbitrageProfitableCommodityCount": 4,
+          "arbitrageMaxMarginPctObserved": 50,
+          "arbitrageFindingCount": 0,
+          "arbitrageSummary": "Grade A (100%): 4/4 profitable goods, 0 same-port loops, 0 runaway spreads (0 errors, 0 warnings)"
+        }
+      },
+      {
+        "name": "outer_mining_loop",
+        "opts": {
+          "slug": "trojan_ice_ring",
+          "label": "Trojan Ice Ring",
+          "archetype": "outer_mining_loop",
+          "originName": "Hektor Dock",
+          "terminusName": "Patroclus Depot",
+          "includeMiningSite": true
+        },
+        "expected": {
+          "id": "tacsim.lane.trojan_ice_ring",
+          "repoPath": "lane/trojan_ice_ring.json",
+          "summary": "Generated outer_mining_loop Solar Corridor Trojan Ice Ring (lane/trojan_ice_ring.json, 2 hubs + mining site).",
+          "entryCount": 12,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "networkPortCount": 3,
+          "networkHubCount": 2,
+          "networkSiteCount": 1,
+          "networkRouteCount": 4,
+          "networkStronglyConnected": true,
+          "networkTotalCapitalCr": 360000,
+          "networkFindingCount": 0,
+          "serviceReadinessScore": 100,
+          "serviceReadinessGrade": "A",
+          "serviceNeedsHealing": false,
+          "arbitrageScore": 100,
+          "arbitrageGrade": "A",
+          "arbitrageReady": true,
+          "arbitrageProfitableCommodityCount": 4,
+          "arbitrageMaxMarginPctObserved": 50,
+          "arbitrageFindingCount": 0,
+          "arbitrageSummary": "Grade A (100%): 4/4 profitable goods, 0 same-port loops, 0 runaway spreads (0 errors, 0 warnings)"
+        }
+      },
+      {
+        "name": "patrol_escort_no_site",
+        "opts": {
+          "slug": "mars_inner_patrol",
+          "label": "Mars Inner Patrol",
+          "archetype": "patrol_escort_lane",
+          "originName": "Deimos Watch",
+          "terminusName": "Phobos Gate",
+          "includeMiningSite": false
+        },
+        "expected": {
+          "id": "tacsim.lane.mars_inner_patrol",
+          "repoPath": "lane/mars_inner_patrol.json",
+          "summary": "Generated patrol_escort_lane Solar Corridor Mars Inner Patrol (lane/mars_inner_patrol.json, 2 hubs).",
+          "entryCount": 8,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "networkPortCount": 2,
+          "networkHubCount": 2,
+          "networkSiteCount": 0,
+          "networkRouteCount": 2,
+          "networkStronglyConnected": true,
+          "networkTotalCapitalCr": 440000,
+          "networkFindingCount": 0,
+          "serviceReadinessScore": 100,
+          "serviceReadinessGrade": "A",
+          "serviceNeedsHealing": false,
+          "arbitrageScore": 100,
+          "arbitrageGrade": "A",
+          "arbitrageReady": true,
+          "arbitrageProfitableCommodityCount": 4,
+          "arbitrageMaxMarginPctObserved": 50,
+          "arbitrageFindingCount": 0,
+          "arbitrageSummary": "Grade A (100%): 4/4 profitable goods, 0 same-port loops, 0 runaway spreads (0 errors, 0 warnings)"
+        }
+      }
+    ]
   }
 }
