@@ -45356,3 +45356,127 @@ export function buildSortieFieldWorkReceiptsRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface HaulStorefrontAskSquaringRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HaulStorefrontAskSquaringRulesPlan {
+  adjustmentVariantsCount: number;
+  minimumStandingListingFloorUnits: number;
+  actsPerStockArmFire: number;
+  readsDurableLegsOnlyRestartIdempotent: boolean;
+  inFlightDrawWaitSuppressesFalseDriftPages: boolean;
+  rules: HaulStorefrontAskSquaringRuleRow[];
+  status: "haul_storefront_ask_squaring_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildHaulStorefrontAskSquaringRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HaulStorefrontAskSquaringRulesPlan {
+  const rules: HaulStorefrontAskSquaringRuleRow[] = [
+    {
+      id: "durable_once_per_fire_ask_squaring_after_haul_legs",
+      label: "Durable 1-Act-Per-Fire Ask Squaring After Vault-to-Vault Haul Legs",
+      valueText: "3 outcomes (Lower, Raise, Nothing) · zero RAM state · squares each landed leg once across restarts",
+      detail: "Because vault-to-vault hauls move storefront pools without touching market listings, the stock clerk reads durable landed legs once per fire (after house purchases, before drift check and list step) and marks each leg squared in the same outbox.",
+    },
+    {
+      id: "lower_preserves_one_unit_floor_and_caps_at_net_haul_delta",
+      label: "Shrink Ask Keeps 1-Unit Listing Floor & Caps Adjustments Strictly at Haul Delta",
+      valueText: "shrink_ask capped at min(short, out - back, listed - 1) · restock_ask capped at min(over, back - out)",
+      detail: "Load legs lower asks via shrink_ask while preserving at least 1 unit so the listing stays readable, and deliveries or returns raise via restock_ask—never exceeding the net haul movement after netting unlisted mill output and drawn consumption.",
+    },
+    {
+      id: "as_listed_pool_view_suppresses_false_drift_during_draw_and_sweep_waits",
+      label: "Virtual as_listed Pool View Prevents False Drift Alerts During Draw or Sweep Waits",
+      valueText: "as_listed = net + out - back · waits cleanly while Draw quote in-flight or lapsed listing unswept",
+      detail: "While an unsettled Draw quote is in flight or a lapsed listing awaits deletion, legs remain owed and drift/readiness checks read as_listed(net, out, back) so the temporary gap never triggers false drift alerts.",
+    },
+  ];
+  return {
+    adjustmentVariantsCount: 3,
+    minimumStandingListingFloorUnits: 1,
+    actsPerStockArmFire: 1,
+    readsDurableLegsOnlyRestartIdempotent: true,
+    inFlightDrawWaitSuppressesFalseDriftPages: true,
+    rules,
+    status: "haul_storefront_ask_squaring_rules_ready",
+    statusLabel: "1 Act/Fire · Durable Leg Marks · >=1 Unit Floor · Net Haul Delta Cap · Draw-Wait Anti-Drift",
+    advisoryNote:
+      "Storefront haul ask squaring reconciles vault-to-vault loads and deliveries via durable 1-act-per-fire shrink_ask and restock_ask steps capped at net haul movement (keeping >= 1 listed unit), using as_listed(net, out, back) to avoid false drift alerts during Draw or sweep waits.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface PassengerBilateralEscrowRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PassengerBilateralEscrowRulesPlan {
+  maxCanonicalTermsBytes: number;
+  termsDigestDomain: string;
+  lifetimeTreasurySeedsPerPassengerKey: number;
+  escrowOutcomeBranchesCount: number;
+  noModelActionMovesMoneyDirect: boolean;
+  rules: PassengerBilateralEscrowRuleRow[];
+  status: "passenger_bilateral_escrow_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPassageCommand: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildPassengerBilateralEscrowRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PassengerBilateralEscrowRulesPlan {
+  const rules: PassengerBilateralEscrowRuleRow[] = [
+    {
+      id: "single_lifetime_treasury_seed_discovered_from_retained_obligation",
+      label: "1 Lifetime Treasury Seed Per Authored Traveler — Never Re-Seeded From Balance",
+      valueText: "Passenger purse/<key> · CreditPolicy::forbid() · RealUtc 1-shot seed · zero re-seed after reuse",
+      detail: "Each authored traveler receives exactly one lifetime system funding obligation (tacsim.passenger.seed.<key>) into a credit-forbidden purse discovered solely from the retained obligation—never inferred from a low balance, even if the NPC is reused.",
+    },
+    {
+      id: "canonical_terms_hash_freezes_full_trip_within_four_kib",
+      label: "Canonical 4,096 B Terms Digest Freezes Full Trip Including Non-Money Terms",
+      valueText: "Domain tacsim.passenger_terms.v1 · MAX_TERMS_BYTES = 4,096 · freezes origin, dest, hull, deadline & fare",
+      detail: "External fact references hash the complete canonical booking JSON (including non-money terms like origin, destination, hull, captain, and deadline) under tacsim.passenger_terms.v1 up to 4,096 bytes so names alone can never alter consented terms.",
+    },
+    {
+      id: "two_branch_bilateral_escrow_contract_zero_direct_model_transfers",
+      label: "2-Branch Bilateral Escrow Contract — No Model Action Moves Money Directly",
+      valueText: "2 exact-fare branches (delivery -> captain payee · canceled -> refund to purse) · zero direct model transfers",
+      detail: "Passenger fares settle strictly through an economy bilateral escrow contract paying the exact escrowed amount to the captain's payee on delivery or refunding the traveler's purse on cancellation—no NPC or model action ever transfers credits directly.",
+    },
+  ];
+  return {
+    maxCanonicalTermsBytes: 4096,
+    termsDigestDomain: "tacsim.passenger_terms.v1",
+    lifetimeTreasurySeedsPerPassengerKey: 1,
+    escrowOutcomeBranchesCount: 2,
+    noModelActionMovesMoneyDirect: true,
+    rules,
+    status: "passenger_bilateral_escrow_rules_ready",
+    statusLabel: "1 Lifetime Seed/Traveler · 4,096 B tacsim.passenger_terms.v1 · 2-Branch Escrow · Zero Direct Model Pay",
+    advisoryNote:
+      "Passenger fares use finite credit-forbidden purses seeded once per authored traveler key from the origin treasury, freeze complete trip terms via a 4,096 B tacsim.passenger_terms.v1 digest, and settle strictly through a 2-branch bilateral escrow (delivery payout vs canceled refund) with zero direct model transfers.",
+    checkPassageCommand: "+passage",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+  };
+}

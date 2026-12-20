@@ -29956,6 +29956,50 @@ namespace TacSim.UI
             plan.Rules.Add(new SortieFieldWorkReceiptsRuleRow { Id = "source_owned_done_receipt_blocks_stale_and_acknowledgment_spoofing", Label = "Source-Owned Done Receipt Only — Stale Receipts & Acknowledgments Never Finish Tasks", ValueText = "finish matches exact work.ordinal & ActResult::Done · stale receipts & acknowledgments ignored", Detail = "Task completion observes strictly the source-owned surface receipt matching work.ordinal with ActResult::Done (marking mined only on a positive extraction receipt); a stale receipt cannot close a replacement task and an order acknowledgment never counts as execution." });
             return plan;
         }
+
+        public static HaulStorefrontAskSquaringRulesPlan BuildHaulStorefrontAskSquaringRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HaulStorefrontAskSquaringRulesPlan
+            {
+                AdjustmentVariantsCount = 3,
+                MinimumStandingListingFloorUnits = 1,
+                ActsPerStockArmFire = 1,
+                ReadsDurableLegsOnlyRestartIdempotent = true,
+                InFlightDrawWaitSuppressesFalseDriftPages = true,
+                Status = "haul_storefront_ask_squaring_rules_ready",
+                StatusLabel = "1 Act/Fire · Durable Leg Marks · >=1 Unit Floor · Net Haul Delta Cap · Draw-Wait Anti-Drift",
+                AdvisoryNote = "Storefront haul ask squaring reconciles vault-to-vault loads and deliveries via durable 1-act-per-fire shrink_ask and restock_ask steps capped at net haul movement (keeping >= 1 listed unit), using as_listed(net, out, back) to avoid false drift alerts during Draw or sweep waits.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new HaulStorefrontAskSquaringRuleRow { Id = "durable_once_per_fire_ask_squaring_after_haul_legs", Label = "Durable 1-Act-Per-Fire Ask Squaring After Vault-to-Vault Haul Legs", ValueText = "3 outcomes (Lower, Raise, Nothing) · zero RAM state · squares each landed leg once across restarts", Detail = "Because vault-to-vault hauls move storefront pools without touching market listings, the stock clerk reads durable landed legs once per fire (after house purchases, before drift check and list step) and marks each leg squared in the same outbox." });
+            plan.Rules.Add(new HaulStorefrontAskSquaringRuleRow { Id = "lower_preserves_one_unit_floor_and_caps_at_net_haul_delta", Label = "Shrink Ask Keeps 1-Unit Listing Floor & Caps Adjustments Strictly at Haul Delta", ValueText = "shrink_ask capped at min(short, out - back, listed - 1) · restock_ask capped at min(over, back - out)", Detail = "Load legs lower asks via shrink_ask while preserving at least 1 unit so the listing stays readable, and deliveries or returns raise via restock_ask—never exceeding the net haul movement after netting unlisted mill output and drawn consumption." });
+            plan.Rules.Add(new HaulStorefrontAskSquaringRuleRow { Id = "as_listed_pool_view_suppresses_false_drift_during_draw_and_sweep_waits", Label = "Virtual as_listed Pool View Prevents False Drift Alerts During Draw or Sweep Waits", ValueText = "as_listed = net + out - back · waits cleanly while Draw quote in-flight or lapsed listing unswept", Detail = "While an unsettled Draw quote is in flight or a lapsed listing awaits deletion, legs remain owed and drift/readiness checks read as_listed(net, out, back) so the temporary gap never triggers false drift alerts." });
+            return plan;
+        }
+
+        public static PassengerBilateralEscrowRulesPlan BuildPassengerBilateralEscrowRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PassengerBilateralEscrowRulesPlan
+            {
+                MaxCanonicalTermsBytes = 4096,
+                TermsDigestDomain = "tacsim.passenger_terms.v1",
+                LifetimeTreasurySeedsPerPassengerKey = 1,
+                EscrowOutcomeBranchesCount = 2,
+                NoModelActionMovesMoneyDirect = true,
+                Status = "passenger_bilateral_escrow_rules_ready",
+                StatusLabel = "1 Lifetime Seed/Traveler · 4,096 B tacsim.passenger_terms.v1 · 2-Branch Escrow · Zero Direct Model Pay",
+                AdvisoryNote = "Passenger fares use finite credit-forbidden purses seeded once per authored traveler key from the origin treasury, freeze complete trip terms via a 4,096 B tacsim.passenger_terms.v1 digest, and settle strictly through a 2-branch bilateral escrow (delivery payout vs canceled refund) with zero direct model transfers.",
+                CheckPassageCommand = "+passage",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new PassengerBilateralEscrowRuleRow { Id = "single_lifetime_treasury_seed_discovered_from_retained_obligation", Label = "1 Lifetime Treasury Seed Per Authored Traveler — Never Re-Seeded From Balance", ValueText = "Passenger purse/<key> · CreditPolicy::forbid() · RealUtc 1-shot seed · zero re-seed after reuse", Detail = "Each authored traveler receives exactly one lifetime system funding obligation (tacsim.passenger.seed.<key>) into a credit-forbidden purse discovered solely from the retained obligation—never inferred from a low balance, even if the NPC is reused." });
+            plan.Rules.Add(new PassengerBilateralEscrowRuleRow { Id = "canonical_terms_hash_freezes_full_trip_within_four_kib", Label = "Canonical 4,096 B Terms Digest Freezes Full Trip Including Non-Money Terms", ValueText = "Domain tacsim.passenger_terms.v1 · MAX_TERMS_BYTES = 4,096 · freezes origin, dest, hull, deadline & fare", Detail = "External fact references hash the complete canonical booking JSON (including non-money terms like origin, destination, hull, captain, and deadline) under tacsim.passenger_terms.v1 up to 4,096 bytes so names alone can never alter consented terms." });
+            plan.Rules.Add(new PassengerBilateralEscrowRuleRow { Id = "two_branch_bilateral_escrow_contract_zero_direct_model_transfers", Label = "2-Branch Bilateral Escrow Contract — No Model Action Moves Money Directly", ValueText = "2 exact-fare branches (delivery -> captain payee · canceled -> refund to purse) · zero direct model transfers", Detail = "Passenger fares settle strictly through an economy bilateral escrow contract paying the exact escrowed amount to the captain's payee on delivery or refunding the traveler's purse on cancellation—no NPC or model action ever transfers credits directly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40050,5 +40094,53 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class HaulStorefrontAskSquaringRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HaulStorefrontAskSquaringRulesPlan
+    {
+        public int AdjustmentVariantsCount = 3;
+        public int MinimumStandingListingFloorUnits = 1;
+        public int ActsPerStockArmFire = 1;
+        public bool ReadsDurableLegsOnlyRestartIdempotent = true;
+        public bool InFlightDrawWaitSuppressesFalseDriftPages = true;
+        public List<HaulStorefrontAskSquaringRuleRow> Rules { get; } = new List<HaulStorefrontAskSquaringRuleRow>();
+        public string Status = "haul_storefront_ask_squaring_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class PassengerBilateralEscrowRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PassengerBilateralEscrowRulesPlan
+    {
+        public int MaxCanonicalTermsBytes = 4096;
+        public string TermsDigestDomain = "tacsim.passenger_terms.v1";
+        public int LifetimeTreasurySeedsPerPassengerKey = 1;
+        public int EscrowOutcomeBranchesCount = 2;
+        public bool NoModelActionMovesMoneyDirect = true;
+        public List<PassengerBilateralEscrowRuleRow> Rules { get; } = new List<PassengerBilateralEscrowRuleRow>();
+        public string Status = "passenger_bilateral_escrow_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPassageCommand = "+passage";
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
     }
 }

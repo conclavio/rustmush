@@ -458,6 +458,8 @@
     buildDetachmentPersonnelReadinessRulesAdvisor,
     buildPlanningPhysicalStationProofRulesAdvisor,
     buildSortieFieldWorkReceiptsRulesAdvisor,
+    buildHaulStorefrontAskSquaringRulesAdvisor,
+    buildPassengerBilateralEscrowRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3744,6 +3746,12 @@
   );
   const liveSortieFieldWorkReceiptsRules = $derived(
     buildSortieFieldWorkReceiptsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHaulStorefrontAskSquaringRules = $derived(
+    buildHaulStorefrontAskSquaringRulesAdvisor(app.tacsim.trade),
+  );
+  const livePassengerBilateralEscrowRules = $derived(
+    buildPassengerBilateralEscrowRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19943,6 +19951,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSortieFieldWorkReceiptsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Storefront Haul Ask Squaring &amp; Anti-Drift Accounting</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHaulStorefrontAskSquaringRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulStorefrontAskSquaringRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulStorefrontAskSquaringRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="storefront haul ask squaring durable one act per fire shrink ask one unit floor restock ask delta cap and draw wait anti drift rules">
+                  <div class="order-card-head">
+                    <strong>Haul Ask Squaring &amp; Anti-Drift</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHaulStorefrontAskSquaringRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulStorefrontAskSquaringRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Passenger Finite Purse Seed &amp; Canonical Bilateral Escrow</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePassengerBilateralEscrowRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerBilateralEscrowRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerBilateralEscrowRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="passenger finite purse single lifetime treasury seed canonical 4096 byte terms digest and two branch bilateral escrow rules">
+                  <div class="order-card-head">
+                    <strong>Passenger Purse &amp; Bilateral Escrow</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePassengerBilateralEscrowRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerBilateralEscrowRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
