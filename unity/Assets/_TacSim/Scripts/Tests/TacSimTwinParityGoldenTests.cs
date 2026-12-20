@@ -8480,6 +8480,100 @@ namespace TacSim.Tests
                 Assert.AreEqual(cpoAExp.Bool("secondRunSynced", true), cpoS2.Synced);
                 Assert.AreEqual(cpoAExp.Int("secondRunLinksRepaired", -1), cpoS2.LinksRepaired);
             }
+
+            // Batch Rebalance Dry-Run Safety Guard & 1-Click Auto-Heal Regressions (engine #106)
+            {
+                var bsgSec = fx["batchRebalanceSafetyGuardAndAutoHeal"];
+                var bsgGoodsDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""measures"": [
+                        { ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" },
+                        { ""id"": ""si.volume_l"", ""unit"": ""L"", ""word"": ""packed volume"" }
+                    ],
+                    ""goods"": [
+                        { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""metals"", ""class"": ""ore"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.ore"", ""consumable"": null, ""reference_major"": 70, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 } },
+                        { ""id"": ""metals"", ""label"": ""Refined Metals"", ""family"": ""metals"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"", ""consumable"": null, ""reference_major"": 200, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 } },
+                        { ""id"": ""industrial_parts"", ""label"": ""Industrial Parts"", ""family"": ""industrial_parts"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"", ""consumable"": null, ""reference_major"": 400, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 2300 } },
+                        { ""id"": ""propellant"", ""label"": ""reaction mass"", ""family"": ""propellant"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.propellant"", ""consumable"": ""propellant"", ""reference_major"": 40, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1000 } },
+                        { ""id"": ""provisions"", ""label"": ""voyage provisions"", ""family"": null, ""class"": ""ship_supply"", ""ledger_unit"": ""crew_day"", ""quote_unit"": ""crew_day"", ""stowage"": ""stow.provisions"", ""consumable"": ""provisions"", ""reference_major"": 10, ""measures"": { ""si.mass_kg"": 4, ""si.volume_l"": 10 } }
+                    ]
+                }");
+                var bsgCorridorDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.golden_batch"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""ceres"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Ceres"", ""location"": ""ceres"", ""area"": ""neighborhood.ceres_freeport"", ""rooms"": {},
+                                ""orgs"": [{ ""id"": ""org.ceres_port"", ""name"": ""Ceres Port Authority"", ""faction"": ""ceres"", ""capital_major"": 100000 }],
+                                ""vendors"": [{ ""org"": ""org.ceres_port"", ""storefront"": """", ""signatory"": """", ""agent"": """", ""stock"": [{ ""good"": ""propellant"", ""qty"": 500, ""grade"": 0, ""issue"": 0 }, { ""good"": ""provisions"", ""qty"": 500, ""grade"": 0, ""issue"": 0 }], ""asks"": [{ ""good"": ""propellant"", ""price_major"": 45, ""boards"": [] }, { ""good"": ""provisions"", ""price_major"": 12, ""boards"": [] }], ""bids"": [] }]
+                            }
+                        },
+                        ""stickney"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Stickney"", ""location"": ""stickney"", ""area"": ""neighborhood.stickney_yards"", ""rooms"": {},
+                                ""orgs"": [{ ""id"": ""org.stickney_port"", ""name"": ""Stickney Port Authority"", ""faction"": ""stickney"", ""capital_major"": 100000 }],
+                                ""vendors"": [{ ""org"": ""org.stickney_port"", ""storefront"": """", ""signatory"": """", ""agent"": """", ""stock"": [{ ""good"": ""propellant"", ""qty"": 500, ""grade"": 0, ""issue"": 0 }, { ""good"": ""provisions"", ""qty"": 500, ""grade"": 0, ""issue"": 0 }], ""asks"": [{ ""good"": ""propellant"", ""price_major"": 45, ""boards"": [] }, { ""good"": ""provisions"", ""price_major"": 12, ""boards"": [] }], ""bids"": [] }]
+                            }
+                        },
+                        ""route.ceres_stickney"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres"", ""to"": ""stickney"", ""duration_s"": 864000, ""propellant"": 40 } },
+                        ""route.stickney_ceres"": { ""kind"": ""route"", ""def"": { ""from"": ""stickney"", ""to"": ""ceres"", ""duration_s"": 864000, ""propellant"": 40 } }
+                    }
+                }");
+                var bsgStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "tacsim.market.goods", RepoPath = "market/goods.json", CurrentDoc = bsgGoodsDoc, IsChecked = true, Digest = "a" },
+                    new StagedContentFile { Id = "tacsim.lane.golden_batch", RepoPath = "lane/golden_batch.json", CurrentDoc = bsgCorridorDoc, IsChecked = true, Digest = "b" },
+                };
+
+                var bsgBExp = bsgSec["blockedScenario"];
+                var bsgPB = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 300, FilterText = "metal_ore" });
+                var bsgGB = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(bsgStaged, bsgPB.AffectedFiles, null);
+                var bsgHB = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(bsgStaged, bsgPB.AffectedFiles, null);
+                Assert.AreEqual(bsgBExp.Str("safetyVerdict", ""), bsgGB.SafetyVerdict);
+                Assert.AreEqual(bsgBExp.Int("scoreBefore", -1), bsgGB.ScoreBefore);
+                Assert.AreEqual(bsgBExp.Int("scoreAfter", -1), bsgGB.ScoreAfter);
+                Assert.AreEqual(bsgBExp.Int("scoreDelta", -999), bsgGB.ScoreDelta);
+                Assert.AreEqual(bsgBExp.Str("gradeBefore", ""), bsgGB.GradeBefore);
+                Assert.AreEqual(bsgBExp.Str("gradeAfter", ""), bsgGB.GradeAfter);
+                Assert.AreEqual(bsgBExp.Int("newErrorsCount", -1), bsgGB.NewErrorsCount);
+                Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray().Count, bsgGB.BlockedFileIds.Count);
+                Assert.AreEqual(bsgBExp["blockedFileIds"].AsArray()[0].AsString(""), bsgGB.BlockedFileIds[0]);
+                Assert.AreEqual(bsgBExp.Bool("autoHealAvailable", false), bsgGB.AutoHealAvailable);
+                Assert.AreEqual(bsgBExp.Int("healActionsCount", -1), bsgHB.HealActionsCount);
+                Assert.AreEqual(bsgBExp.Int("resolvedRegressionsCount", -1), bsgHB.ResolvedRegressionsCount);
+                Assert.AreEqual(bsgBExp.Str("afterHealVerdict", ""), bsgHB.SafetyAfterHeal.SafetyVerdict);
+                Assert.AreEqual(bsgBExp.Int("afterHealScore", -1), bsgHB.SafetyAfterHeal.ScoreAfter);
+                Assert.AreEqual(bsgBExp.Str("afterHealGrade", ""), bsgHB.SafetyAfterHeal.GradeAfter);
+
+                var bsgCExp = bsgSec["cautionScenario"];
+                var bsgPC = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortOrgCapital, DeltaPct = -90, FilterText = "" });
+                var bsgGC = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(bsgStaged, bsgPC.AffectedFiles, null);
+                var bsgHC = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(bsgStaged, bsgPC.AffectedFiles, null);
+                Assert.AreEqual(bsgCExp.Str("safetyVerdict", ""), bsgGC.SafetyVerdict);
+                Assert.AreEqual(bsgCExp.Int("scoreBefore", -1), bsgGC.ScoreBefore);
+                Assert.AreEqual(bsgCExp.Int("scoreAfter", -1), bsgGC.ScoreAfter);
+                Assert.AreEqual(bsgCExp.Int("scoreDelta", -999), bsgGC.ScoreDelta);
+                Assert.AreEqual(bsgCExp.Str("gradeBefore", ""), bsgGC.GradeBefore);
+                Assert.AreEqual(bsgCExp.Str("gradeAfter", ""), bsgGC.GradeAfter);
+                Assert.AreEqual(bsgCExp.Int("newWarningsCount", -1), bsgGC.NewWarningsCount);
+                Assert.AreEqual(bsgCExp.Bool("autoHealAvailable", false), bsgGC.AutoHealAvailable);
+                Assert.AreEqual(bsgCExp.Int("healActionsCount", -1), bsgHC.HealActionsCount);
+                Assert.AreEqual(bsgCExp.Int("resolvedRegressionsCount", -1), bsgHC.ResolvedRegressionsCount);
+                Assert.AreEqual(bsgCExp.Str("afterHealVerdict", ""), bsgHC.SafetyAfterHeal.SafetyVerdict);
+                Assert.AreEqual(bsgCExp.Int("afterHealScore", -1), bsgHC.SafetyAfterHeal.ScoreAfter);
+                Assert.AreEqual(bsgCExp.Str("afterHealGrade", ""), bsgHC.SafetyAfterHeal.GradeAfter);
+
+                var bsgSExp = bsgSec["safeScenario"];
+                var bsgPS = TacSimBatchRebalanceModel.PreviewBatchMacro(bsgStaged, new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 10, FilterText = "industrial_parts" });
+                var bsgGS = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(bsgStaged, bsgPS.AffectedFiles, null);
+                Assert.AreEqual(bsgSExp.Str("safetyVerdict", ""), bsgGS.SafetyVerdict);
+                Assert.AreEqual(bsgSExp.Int("scoreBefore", -1), bsgGS.ScoreBefore);
+                Assert.AreEqual(bsgSExp.Int("scoreAfter", -1), bsgGS.ScoreAfter);
+                Assert.AreEqual(bsgSExp.Int("scoreDelta", -999), bsgGS.ScoreDelta);
+                Assert.AreEqual(bsgSExp.Int("regressedCount", -1), bsgGS.RegressedFileIds.Count);
+            }
         }
     }
 }

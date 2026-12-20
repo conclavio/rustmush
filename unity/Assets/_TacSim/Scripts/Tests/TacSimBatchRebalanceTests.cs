@@ -153,5 +153,40 @@ namespace TacSim.Tests
             Assert.AreEqual(2480000L, orgP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"][0].Long("capital_major", 0));
             Assert.AreEqual(50000L, orgP.AffectedFiles[0].NextDoc["entries"]["ceres_port"]["def"]["orgs"][1].Long("capital_major", 0));
         }
+
+        [Test]
+        public void EvaluateBatchSafetyGuard_And_ApplyBatchWithRegressionHeal_CatchesAndHealsInvertedValueChain()
+        {
+            var goodsDoc = JsonNode.Parse(@"{
+                ""version"": 10,
+                ""measures"": [
+                    { ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" },
+                    { ""id"": ""si.volume_l"", ""unit"": ""L"", ""word"": ""packed volume"" }
+                ],
+                ""goods"": [
+                    { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""metals"", ""class"": ""ore"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.ore"", ""consumable"": null, ""reference_major"": 70, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 } },
+                    { ""id"": ""metals"", ""label"": ""Refined Metals"", ""family"": ""metals"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.bulk"", ""consumable"": null, ""reference_major"": 200, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 } },
+                    { ""id"": ""propellant"", ""label"": ""reaction mass"", ""family"": ""propellant"", ""class"": ""trade"", ""ledger_unit"": ""t"", ""quote_unit"": ""t"", ""stowage"": ""stow.propellant"", ""consumable"": ""propellant"", ""reference_major"": 40, ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 1000 } },
+                    { ""id"": ""provisions"", ""label"": ""voyage provisions"", ""family"": null, ""class"": ""ship_supply"", ""ledger_unit"": ""crew_day"", ""quote_unit"": ""crew_day"", ""stowage"": ""stow.provisions"", ""consumable"": ""provisions"", ""reference_major"": 10, ""measures"": { ""si.mass_kg"": 4, ""si.volume_l"": 10 } }
+                ]
+            }");
+
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("tacsim.market.goods", "market/goods.json", goodsDoc, goodsDoc);
+
+            var preview = TacSimBatchRebalanceModel.PreviewBatchMacro(
+                ws.GetAllFiles(),
+                new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 300, FilterText = "metal_ore" });
+            var guard = TacSimBatchRebalanceModel.EvaluateBatchSafetyGuard(ws.GetAllFiles(), preview.AffectedFiles, null);
+            Assert.AreEqual("blocked", guard.SafetyVerdict);
+            Assert.AreEqual(1, guard.NewErrorsCount);
+            Assert.IsTrue(guard.AutoHealAvailable);
+
+            var healed = TacSimBatchRebalanceModel.ApplyBatchWithRegressionHeal(ws.GetAllFiles(), preview.AffectedFiles, null);
+            Assert.AreEqual(1, healed.HealActionsCount);
+            Assert.AreEqual(1, healed.ResolvedRegressionsCount);
+            Assert.AreEqual("safe", healed.SafetyAfterHeal.SafetyVerdict);
+            Assert.AreEqual(100, healed.SafetyAfterHeal.ScoreAfter);
+        }
     }
 }

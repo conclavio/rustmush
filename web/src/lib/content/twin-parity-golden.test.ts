@@ -30,7 +30,12 @@ import {
   type ComputeCorePresetId,
   type PowerPlantPresetId,
 } from "./ballistics-power-studio";
-import { previewBatchBundle, previewBatchMacro } from "./batch-rebalance";
+import {
+  applyBatchWithRegressionHeal,
+  evaluateBatchSafetyGuard,
+  previewBatchBundle,
+  previewBatchMacro,
+} from "./batch-rebalance";
 import {
   analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
@@ -9670,6 +9675,99 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const cpoS2 = syncWorkspaceCrossPackRefs(cpoNext, null);
       expect(cpoS2.synced).toBe(cpoSec.after.secondRunSynced);
       expect(cpoS2.linksRepaired).toBe(cpoSec.after.secondRunLinksRepaired);
+    }
+
+    // Batch Rebalance Dry-Run Safety Guard & 1-Click Auto-Heal Regressions (engine #106)
+    {
+      const bsgSec = FIXTURE.batchRebalanceSafetyGuardAndAutoHeal;
+      const bsgGoods: JsonValue = {
+        version: 10,
+        measures: [
+          { id: "si.mass_kg", unit: "kg", word: "mass" },
+          { id: "si.volume_l", unit: "L", word: "packed volume" },
+        ],
+        goods: [
+          { id: "metal_ore", label: "Metal Ore", family: "metals", class: "ore", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", consumable: null, reference_major: 70, measures: { "si.mass_kg": 1000, "si.volume_l": 400 } },
+          { id: "metals", label: "Refined Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", consumable: null, reference_major: 200, measures: { "si.mass_kg": 1000, "si.volume_l": 400 } },
+          { id: "industrial_parts", label: "Industrial Parts", family: "industrial_parts", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", consumable: null, reference_major: 400, measures: { "si.mass_kg": 1000, "si.volume_l": 2300 } },
+          { id: "propellant", label: "reaction mass", family: "propellant", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.propellant", consumable: "propellant", reference_major: 40, measures: { "si.mass_kg": 1000, "si.volume_l": 1000 } },
+          { id: "provisions", label: "voyage provisions", family: null, class: "ship_supply", ledger_unit: "crew_day", quote_unit: "crew_day", stowage: "stow.provisions", consumable: "provisions", reference_major: 10, measures: { "si.mass_kg": 4, "si.volume_l": 10 } },
+        ],
+      };
+      const bsgCorridor: JsonValue = {
+        manifest: { id: "tacsim.lane.golden_batch", version: 1, kind: "campaign_seed" },
+        entries: {
+          ceres: {
+            kind: "port",
+            def: {
+              venue: "Ceres", location: "ceres", area: "neighborhood.ceres_freeport", rooms: {},
+              orgs: [{ id: "org.ceres_port", name: "Ceres Port Authority", faction: "ceres", capital_major: 100000 }],
+              vendors: [{ org: "org.ceres_port", storefront: "", signatory: "", agent: "", stock: [{ good: "propellant", qty: 500, grade: 0, issue: 0 }, { good: "provisions", qty: 500, grade: 0, issue: 0 }], asks: [{ good: "propellant", price_major: 45, boards: [] }, { good: "provisions", price_major: 12, boards: [] }], bids: [] }],
+            },
+          },
+          stickney: {
+            kind: "port",
+            def: {
+              venue: "Stickney", location: "stickney", area: "neighborhood.stickney_yards", rooms: {},
+              orgs: [{ id: "org.stickney_port", name: "Stickney Port Authority", faction: "stickney", capital_major: 100000 }],
+              vendors: [{ org: "org.stickney_port", storefront: "", signatory: "", agent: "", stock: [{ good: "propellant", qty: 500, grade: 0, issue: 0 }, { good: "provisions", qty: 500, grade: 0, issue: 0 }], asks: [{ good: "propellant", price_major: 45, boards: [] }, { good: "provisions", price_major: 12, boards: [] }], bids: [] }],
+            },
+          },
+          "route.ceres_stickney": { kind: "route", def: { from: "ceres", to: "stickney", duration_s: 864000, propellant: 40 } },
+          "route.stickney_ceres": { kind: "route", def: { from: "stickney", to: "ceres", duration_s: 864000, propellant: 40 } },
+        },
+      };
+      const bsgStaged: StagedWorkspaceFile[] = [
+        { id: "tacsim.market.goods", repoPath: "market/goods.json", baselineDoc: bsgGoods, currentDoc: bsgGoods, checked: true, digest: "a", refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false },
+        { id: "tacsim.lane.golden_batch", repoPath: "lane/golden_batch.json", baselineDoc: bsgCorridor, currentDoc: bsgCorridor, checked: true, digest: "b", refusals: [], cascade: false, latchedVersion: null, preserveHistorical: false },
+      ];
+
+      const bsgPB = previewBatchMacro(bsgStaged, { kind: "scale_goods_prices", deltaPct: 300, filterText: "metal_ore" });
+      const bsgGB = evaluateBatchSafetyGuard(bsgStaged, bsgPB.affectedFiles, null);
+      const bsgHB = applyBatchWithRegressionHeal(bsgStaged, bsgPB.affectedFiles, null);
+      expect(bsgGB.safetyVerdict).toBe(bsgSec.blockedScenario.safetyVerdict);
+      expect(bsgGB.scoreBefore).toBe(bsgSec.blockedScenario.scoreBefore);
+      expect(bsgGB.scoreAfter).toBe(bsgSec.blockedScenario.scoreAfter);
+      expect(bsgGB.scoreDelta).toBe(bsgSec.blockedScenario.scoreDelta);
+      expect(bsgGB.gradeBefore).toBe(bsgSec.blockedScenario.gradeBefore);
+      expect(bsgGB.gradeAfter).toBe(bsgSec.blockedScenario.gradeAfter);
+      expect(bsgGB.newErrorsCount).toBe(bsgSec.blockedScenario.newErrorsCount);
+      expect(bsgGB.blockedFileIds).toEqual(bsgSec.blockedScenario.blockedFileIds);
+      expect(bsgGB.regressedFileIds).toEqual(bsgSec.blockedScenario.regressedFileIds);
+      expect(bsgGB.autoHealAvailable).toBe(bsgSec.blockedScenario.autoHealAvailable);
+      expect(bsgHB.healActionsCount).toBe(bsgSec.blockedScenario.healActionsCount);
+      expect(bsgHB.healedFileIds).toEqual(bsgSec.blockedScenario.healedFileIds);
+      expect(bsgHB.resolvedRegressionsCount).toBe(bsgSec.blockedScenario.resolvedRegressionsCount);
+      expect(bsgHB.safetyAfterHeal.safetyVerdict).toBe(bsgSec.blockedScenario.afterHealVerdict);
+      expect(bsgHB.safetyAfterHeal.scoreAfter).toBe(bsgSec.blockedScenario.afterHealScore);
+      expect(bsgHB.safetyAfterHeal.gradeAfter).toBe(bsgSec.blockedScenario.afterHealGrade);
+
+      const bsgPC = previewBatchMacro(bsgStaged, { kind: "scale_port_org_capital", deltaPct: -90, filterText: "" });
+      const bsgGC = evaluateBatchSafetyGuard(bsgStaged, bsgPC.affectedFiles, null);
+      const bsgHC = applyBatchWithRegressionHeal(bsgStaged, bsgPC.affectedFiles, null);
+      expect(bsgGC.safetyVerdict).toBe(bsgSec.cautionScenario.safetyVerdict);
+      expect(bsgGC.scoreBefore).toBe(bsgSec.cautionScenario.scoreBefore);
+      expect(bsgGC.scoreAfter).toBe(bsgSec.cautionScenario.scoreAfter);
+      expect(bsgGC.scoreDelta).toBe(bsgSec.cautionScenario.scoreDelta);
+      expect(bsgGC.gradeBefore).toBe(bsgSec.cautionScenario.gradeBefore);
+      expect(bsgGC.gradeAfter).toBe(bsgSec.cautionScenario.gradeAfter);
+      expect(bsgGC.newWarningsCount).toBe(bsgSec.cautionScenario.newWarningsCount);
+      expect(bsgGC.regressedFileIds).toEqual(bsgSec.cautionScenario.regressedFileIds);
+      expect(bsgGC.autoHealAvailable).toBe(bsgSec.cautionScenario.autoHealAvailable);
+      expect(bsgHC.healActionsCount).toBe(bsgSec.cautionScenario.healActionsCount);
+      expect(bsgHC.healedFileIds).toEqual(bsgSec.cautionScenario.healedFileIds);
+      expect(bsgHC.resolvedRegressionsCount).toBe(bsgSec.cautionScenario.resolvedRegressionsCount);
+      expect(bsgHC.safetyAfterHeal.safetyVerdict).toBe(bsgSec.cautionScenario.afterHealVerdict);
+      expect(bsgHC.safetyAfterHeal.scoreAfter).toBe(bsgSec.cautionScenario.afterHealScore);
+      expect(bsgHC.safetyAfterHeal.gradeAfter).toBe(bsgSec.cautionScenario.afterHealGrade);
+
+      const bsgPS = previewBatchMacro(bsgStaged, { kind: "scale_goods_prices", deltaPct: 10, filterText: "industrial_parts" });
+      const bsgGS = evaluateBatchSafetyGuard(bsgStaged, bsgPS.affectedFiles, null);
+      expect(bsgGS.safetyVerdict).toBe(bsgSec.safeScenario.safetyVerdict);
+      expect(bsgGS.scoreBefore).toBe(bsgSec.safeScenario.scoreBefore);
+      expect(bsgGS.scoreAfter).toBe(bsgSec.safeScenario.scoreAfter);
+      expect(bsgGS.scoreDelta).toBe(bsgSec.safeScenario.scoreDelta);
+      expect(bsgGS.regressedFileIds.length).toBe(bsgSec.safeScenario.regressedCount);
     }
   });
 });

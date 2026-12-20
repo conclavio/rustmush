@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatBatchPreviewSummary, previewBatchMacro } from "./batch-rebalance";
+import {
+  applyBatchWithRegressionHeal,
+  evaluateBatchSafetyGuard,
+  formatBatchPreviewSummary,
+  previewBatchMacro,
+} from "./batch-rebalance";
 import { auditShipLogisticsRail } from "./ship-logistics-rail-audit";
 import type { JsonValue } from "../proto";
 
@@ -518,5 +525,29 @@ describe("batch-rebalance macro engine", () => {
       .entries.ceres_port.def.orgs;
     expect(orgs[0]!.capital_major).toBe(2480000);
     expect(orgs[1]!.capital_major).toBe(50000);
+  });
+
+  it("flags inverted goods value-chain regressions on real shipped market/goods.json and auto-heals them in one click", () => {
+    const goodsDoc = JSON.parse(
+      readFileSync(resolve(process.cwd(), "../crates/tacsim/content/market/goods.json"), "utf8"),
+    ) as JsonValue;
+    const staged = [{ id: "tacsim.market.goods", repoPath: "market/goods.json", currentDoc: goodsDoc }];
+
+    const aggressive = previewBatchMacro(staged, {
+      kind: "scale_goods_prices",
+      deltaPct: 500,
+      filterText: "ore",
+    });
+    const guard = evaluateBatchSafetyGuard(staged, aggressive.affectedFiles, null);
+    expect(guard.safetyVerdict).toBe("blocked");
+    expect(guard.newErrorsCount).toBeGreaterThanOrEqual(1);
+    expect(guard.blockedFileIds).toEqual(["tacsim.market.goods"]);
+    expect(guard.autoHealAvailable).toBe(true);
+
+    const healed = applyBatchWithRegressionHeal(staged, aggressive.affectedFiles, null);
+    expect(healed.healActionsCount).toBeGreaterThanOrEqual(1);
+    expect(healed.resolvedRegressionsCount).toBe(1);
+    expect(healed.safetyAfterHeal.safetyVerdict).toBe("safe");
+    expect(healed.safetyAfterHeal.scoreAfter).toBe(100);
   });
 });
