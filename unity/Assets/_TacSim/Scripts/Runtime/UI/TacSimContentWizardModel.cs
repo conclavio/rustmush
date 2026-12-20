@@ -1723,6 +1723,234 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewArenaDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "crossroads_skirmish",
+            string rawUnitId = null,
+            int? rawHoldSeconds = null)
+        {
+            string slug = SanitizeSlug(rawSlug, "dust_basin");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Dust Basin" : rawLabel.Trim();
+            string arch = archetype == "twin_ridge_assault" || archetype == "proving_duel_ground"
+                ? archetype
+                : "crossroads_skirmish";
+            string unitId = string.IsNullOrWhiteSpace(rawUnitId) ? "tacsim.unit.line_tank" : rawUnitId.Trim();
+            int defaultHoldS = arch == "twin_ridge_assault" ? 180 : arch == "proving_duel_ground" ? 90 : 120;
+            int holdSeconds = rawHoldSeconds.HasValue
+                ? Math.Max(10, Math.Min(3600, rawHoldSeconds.Value))
+                : defaultHoldS;
+
+            string packId = "tacsim.pack." + slug;
+            string entryId = "tacsim.arena." + slug;
+            string repoPath = "arenas/" + slug + ".json";
+            bool isCompact = arch == "proving_duel_ground";
+            int cols = isCompact ? 128 : 256;
+            int rows = isCompact ? 128 : 256;
+            int mid = cols / 2;
+            int redEdgeX = 15;
+            int blueStartX = cols - 16;
+            int radiusCells = arch == "twin_ridge_assault" ? 8 : isCompact ? 5 : 6;
+
+            var nodes = new List<(string id, int x, int y)>();
+            var edges = new List<(string a, string b)>();
+            var spots = new List<(string name, int x, int y)>();
+            if (isCompact)
+            {
+                nodes.Add(("muster_red", 8, 64));
+                nodes.Add(("west_gate", 36, 64));
+                nodes.Add(("xroads", 64, 64));
+                nodes.Add(("east_gate", 92, 64));
+                nodes.Add(("muster_blue", 120, 64));
+                nodes.Add(("north_crest", 64, 28));
+                nodes.Add(("south_crest", 64, 100));
+
+                edges.Add(("muster_red", "west_gate"));
+                edges.Add(("west_gate", "xroads"));
+                edges.Add(("xroads", "east_gate"));
+                edges.Add(("east_gate", "muster_blue"));
+                edges.Add(("xroads", "north_crest"));
+                edges.Add(("xroads", "south_crest"));
+                edges.Add(("west_gate", "north_crest"));
+                edges.Add(("north_crest", "east_gate"));
+                edges.Add(("west_gate", "south_crest"));
+                edges.Add(("south_crest", "east_gate"));
+
+                spots.Add(("West Gate", 36, 64));
+                spots.Add(("Central Crossroads", 64, 64));
+                spots.Add(("East Gate", 92, 64));
+                spots.Add(("North Crest", 64, 28));
+                spots.Add(("South Crest", 64, 100));
+            }
+            else
+            {
+                nodes.Add(("muster_red", 8, 128));
+                nodes.Add(("west_ford", 64, 128));
+                nodes.Add(("xroads", 128, 128));
+                nodes.Add(("east_ford", 192, 128));
+                nodes.Add(("muster_blue", 248, 128));
+                nodes.Add(("north_overlook", 128, 64));
+                nodes.Add(("south_overlook", 128, 192));
+
+                edges.Add(("muster_red", "west_ford"));
+                edges.Add(("west_ford", "xroads"));
+                edges.Add(("xroads", "east_ford"));
+                edges.Add(("east_ford", "muster_blue"));
+                edges.Add(("xroads", "north_overlook"));
+                edges.Add(("xroads", "south_overlook"));
+                edges.Add(("west_ford", "north_overlook"));
+                edges.Add(("north_overlook", "east_ford"));
+                edges.Add(("west_ford", "south_overlook"));
+                edges.Add(("south_overlook", "east_ford"));
+
+                if (arch == "twin_ridge_assault")
+                {
+                    nodes.Add(("nw_ridge", 64, 64));
+                    nodes.Add(("ne_ridge", 192, 64));
+                    nodes.Add(("sw_ridge", 64, 192));
+                    nodes.Add(("se_ridge", 192, 192));
+
+                    edges.Add(("west_ford", "nw_ridge"));
+                    edges.Add(("nw_ridge", "north_overlook"));
+                    edges.Add(("north_overlook", "ne_ridge"));
+                    edges.Add(("ne_ridge", "east_ford"));
+                    edges.Add(("west_ford", "sw_ridge"));
+                    edges.Add(("sw_ridge", "south_overlook"));
+                    edges.Add(("south_overlook", "se_ridge"));
+                    edges.Add(("se_ridge", "east_ford"));
+                }
+
+                spots.Add(("West Ford", 64, 128));
+                spots.Add(("Central Crossroads", 128, 128));
+                spots.Add(("East Ford", 192, 128));
+                spots.Add(("North Overlook", 128, 64));
+                spots.Add(("South Overlook", 128, 192));
+            }
+
+            (int x, int y)[] redOffsets = arch == "twin_ridge_assault"
+                ? new[] { (8, mid), (8, mid - 6), (8, mid + 6), (6, mid - 3), (6, mid + 3), (4, mid) }
+                : isCompact
+                    ? new[] { (8, mid - 2), (8, mid + 2) }
+                    : new[] { (8, mid), (8, mid - 4), (8, mid + 4), (6, mid) };
+
+            var def = JsonNode.NewObject();
+            def["label"] = JsonNode.FromString(label);
+            def["pack"] = JsonNode.FromString("tacsim." + slug);
+            def["region"] = JsonNode.FromString("region." + slug);
+            def["tiles"] = MakeStringArray(new[] { "field.q0_0", "field.q1_0", "field.q0_1", "field.q1_1" });
+            var originArr = JsonNode.NewArray();
+            originArr.Add(JsonNode.FromLong(20000));
+            originArr.Add(JsonNode.FromLong(20000));
+            def["origin_m"] = originArr;
+            def["cols"] = JsonNode.FromLong(cols);
+            def["rows"] = JsonNode.FromLong(rows);
+            def["cell_cm"] = JsonNode.FromLong(1000);
+
+            var zonesArr = JsonNode.NewArray();
+            var zRed = JsonNode.NewObject();
+            zRed["team"] = JsonNode.FromString("red");
+            zRed["x0"] = JsonNode.FromLong(0);
+            zRed["y0"] = JsonNode.FromLong(0);
+            zRed["x1"] = JsonNode.FromLong(redEdgeX);
+            zRed["y1"] = JsonNode.FromLong(rows - 1);
+            zonesArr.Add(zRed);
+            var zBlue = JsonNode.NewObject();
+            zBlue["team"] = JsonNode.FromString("blue");
+            zBlue["x0"] = JsonNode.FromLong(blueStartX);
+            zBlue["y0"] = JsonNode.FromLong(0);
+            zBlue["x1"] = JsonNode.FromLong(cols - 1);
+            zBlue["y1"] = JsonNode.FromLong(rows - 1);
+            zonesArr.Add(zBlue);
+            def["entry_zones"] = zonesArr;
+
+            var spotsArr = JsonNode.NewArray();
+            for (int i = 0; i < spots.Count; i++)
+            {
+                var sp = JsonNode.NewObject();
+                sp["name"] = JsonNode.FromString(spots[i].name);
+                sp["x"] = JsonNode.FromLong(spots[i].x);
+                sp["y"] = JsonNode.FromLong(spots[i].y);
+                spotsArr.Add(sp);
+            }
+            def["key_spots"] = spotsArr;
+
+            var wpObj = JsonNode.NewObject();
+            var nodesArr = JsonNode.NewArray();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                var n = JsonNode.NewObject();
+                n["id"] = JsonNode.FromString(nodes[i].id);
+                n["x"] = JsonNode.FromLong(nodes[i].x);
+                n["y"] = JsonNode.FromLong(nodes[i].y);
+                nodesArr.Add(n);
+            }
+            var edgesArr = JsonNode.NewArray();
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var e = JsonNode.NewArray();
+                e.Add(JsonNode.FromString(edges[i].a));
+                e.Add(JsonNode.FromString(edges[i].b));
+                edgesArr.Add(e);
+            }
+            wpObj["nodes"] = nodesArr;
+            wpObj["edges"] = edgesArr;
+            def["waypoints"] = wpObj;
+
+            var modesArr = JsonNode.NewArray();
+            var mHold = JsonNode.NewObject();
+            mHold["mode"] = JsonNode.FromString("hold");
+            mHold["spot"] = JsonNode.FromString("Central Crossroads");
+            mHold["radius_cells"] = JsonNode.FromLong(radiusCells);
+            mHold["hold_ms"] = JsonNode.FromLong(holdSeconds * 1000L);
+            modesArr.Add(mHold);
+            def["modes"] = modesArr;
+
+            var tanksArr = JsonNode.NewArray();
+            for (int i = 0; i < redOffsets.Length; i++)
+            {
+                var t = JsonNode.NewObject();
+                t["id"] = JsonNode.FromString($"red_{i + 1}");
+                t["name"] = JsonNode.FromString($"Red Tank {i + 1}");
+                t["team"] = JsonNode.FromString("red");
+                t["x"] = JsonNode.FromLong(redOffsets[i].x);
+                t["y"] = JsonNode.FromLong(redOffsets[i].y);
+                t["heading_mdeg"] = JsonNode.FromLong(90000);
+                t["unit"] = JsonNode.FromString(unitId);
+                tanksArr.Add(t);
+            }
+            for (int i = 0; i < redOffsets.Length; i++)
+            {
+                var t = JsonNode.NewObject();
+                t["id"] = JsonNode.FromString($"blue_{i + 1}");
+                t["name"] = JsonNode.FromString($"Blue Tank {i + 1}");
+                t["team"] = JsonNode.FromString("blue");
+                t["x"] = JsonNode.FromLong(cols - redOffsets[i].x);
+                t["y"] = JsonNode.FromLong(redOffsets[i].y);
+                t["heading_mdeg"] = JsonNode.FromLong(270000);
+                t["unit"] = JsonNode.FromString(unitId);
+                tanksArr.Add(t);
+            }
+            def["tanks"] = tanksArr;
+            def["note"] = JsonNode.FromString($"Created via Content Studio Arena Wizard ({arch}, {cols}x{rows}, {redOffsets.Length}v{redOffsets.Length}).");
+
+            var entries = JsonNode.NewObject();
+            entries[entryId] = WrapEntry("arena", def);
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new string[0]);
+
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Components,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} tactical arena {label} ({repoPath}, {cols}x{rows}, {redOffsets.Length}v{redOffsets.Length}).",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

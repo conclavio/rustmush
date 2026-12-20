@@ -9827,6 +9827,52 @@ namespace TacSim.Tests
                 AssertSupplyResilience(scSec["expectedFragile"], scFragile);
                 Assert.AreEqual(scSec.Str("expectedFragileMarkdown", ""), TacSimSupplyChainModel.FormatResilienceMarkdown(scFragile));
             }
+
+            // Visual Tactical Arena Creation Wizard (engine #125)
+            {
+                var awSec = fx["tacticalArenaCreationWizard"];
+                var awCases = awSec["cases"].AsArray();
+                for (int awIdx = 0; awIdx < awCases.Count; awIdx++)
+                {
+                    var awCase = awCases[awIdx];
+                    var awOpts = awCase["opts"];
+                    var awExp = awCase["expected"];
+                    var awDraft = TacSimContentWizardModel.BuildNewArenaDraft(
+                        awOpts.Str("slug", ""),
+                        awOpts.Str("label", ""),
+                        awOpts.Str("archetype", "crossroads_skirmish"),
+                        awOpts.Str("unitId", ""),
+                        awOpts.Int("holdSeconds", 120));
+                    var awPrev = TacSimContentWizardModel.PreviewDraftQuality(awDraft, null);
+                    var awPack = TacSimArenaStudioModel.Analyze(awDraft.Primary.Doc);
+                    var awRoutes = TacSimArenaRouteAuditModel.Analyze(awDraft.Primary.Doc);
+                    var awFair = TacSimArenaRouteAuditModel.AnalyzeMatchFairness(awDraft.Primary.Doc);
+                    var awReady = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(awDraft.Primary.Doc);
+
+                    Assert.AreEqual(awExp.Str("id", ""), awDraft.Primary.Id);
+                    Assert.AreEqual(awExp.Str("repoPath", ""), awDraft.Primary.RepoPath);
+                    Assert.AreEqual(awExp.Str("summary", ""), awDraft.Summary);
+                    Assert.AreEqual(awExp.Bool("previewReadyToStage", false), awPrev.ReadyToStage);
+                    Assert.AreEqual(awExp.Int("previewOverallScore", -1), awPrev.Rollup.OverallScore);
+                    Assert.AreEqual(awExp.Str("previewOverallGrade", ""), awPrev.Rollup.OverallGrade);
+                    Assert.AreEqual(awExp.Str("previewSummary", ""), awPrev.Summary);
+                    Assert.AreEqual(awExp.Int("redCount", -1), awPack.RedCount);
+                    Assert.AreEqual(awExp.Int("blueCount", -1), awPack.BlueCount);
+                    Assert.AreEqual(awExp.Int("connectedComponents", -1), awPack.ConnectedComponents);
+                    Assert.AreEqual(awExp.Bool("mustersConnected", false), awPack.MustersConnected);
+                    Assert.AreEqual(awExp.Int("packDiagCount", -1), awPack.Diagnostics.Count);
+                    Assert.AreEqual(awExp.Int("routeHealthScore", -1), awRoutes.RouteHealthScore);
+                    Assert.AreEqual(awExp.Int("routeFindingCount", -1), awRoutes.Findings.Count);
+                    Assert.AreEqual(awExp.Int("matchFairnessScore", -1), awFair.MatchFairnessScore);
+                    Assert.AreEqual(awExp.Str("fairnessGrade", ""), awFair.FairnessGrade);
+                    Assert.AreEqual(awExp.Int("fairnessFindingCount", -1), awFair.Findings.Count);
+                    Assert.AreEqual(awExp.Int("readinessScore", -1), awReady.ReadinessScore);
+                    Assert.AreEqual(awExp.Str("readinessGrade", ""), awReady.Grade);
+                    Assert.AreEqual(awExp.Bool("readyForRelease", false), awReady.ReadyForRelease);
+                    Assert.AreEqual(awExp.Int("totalErrors", -1), awReady.TotalErrors);
+                    Assert.AreEqual(awExp.Int("totalWarnings", -1), awReady.TotalWarnings);
+                }
+            }
         }
     }
 }

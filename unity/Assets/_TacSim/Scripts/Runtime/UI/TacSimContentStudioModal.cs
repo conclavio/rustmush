@@ -837,6 +837,21 @@ namespace TacSim.UI
                 destination));
         }
 
+        public void CreateNewArenaFromWizard(
+            string slug = "dust_basin",
+            string label = "Dust Basin",
+            string archetype = "crossroads_skirmish",
+            string unitId = null,
+            int? holdSeconds = null)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewArenaDraft(
+                slug,
+                label,
+                archetype,
+                unitId,
+                holdSeconds));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",

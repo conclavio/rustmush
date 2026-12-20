@@ -12409,5 +12409,111 @@
       "summary": "Supply Chain F (25%) · 6 recipes · depth 2 · 1 chokepoints · 2 cycles · 3e/3w"
     },
     "expectedFragileMarkdown": "## Supply-Chain Resilience Audit\n\n- **Score**: Grade F (25%) — Action Required\n- **Topology**: 6 recipes, 2 raw / 3 intermediate / 3 finished commodities, max BOM depth 2 (catalyst_a)\n- **Diagnostics**: 3 error(s), 3 warning(s) (2 cycles, 1 chokepoints)\n\n### Findings\n- **[error] CIRCULAR_CRAFT_CYCLE** (`catalyst_a`): Commodity 'catalyst_a' participates in a circular crafting dependency cycle.\n- **[error] CIRCULAR_CRAFT_CYCLE** (`catalyst_b`): Commodity 'catalyst_b' participates in a circular crafting dependency cycle.\n- **[error] UNDERWATER_RECIPE** (`fab_frames_underwater`): Recipe 'fab_frames_underwater' produces negative gross margin (input cost exceeds output value).\n- **[warn] SINGLE_SOURCE_CHOKEPOINT** (`refined_alloy`): Intermediate 'refined_alloy' feeds 2 downstream recipes via a single producer ('smelt_single').\n- **[warn] RUNAWAY_CRAFT_MARGIN** (`alchemy_spike`): Recipe 'alchemy_spike' exceeds 300% margin cap (900%).\n- **[warn] UNPRICED_COMMODITY** (`mystery_flux`): Commodity 'mystery_flux' has no catalog reference price for BOM economics.\n"
+  },
+  "tacticalArenaCreationWizard": {
+    "cases": [
+      {
+        "name": "crossroads_skirmish",
+        "opts": {
+          "slug": "dust_basin",
+          "label": "Dust Basin",
+          "archetype": "crossroads_skirmish",
+          "unitId": "tacsim.unit.line_tank",
+          "holdSeconds": 120
+        },
+        "expected": {
+          "id": "tacsim.pack.dust_basin",
+          "repoPath": "arenas/dust_basin.json",
+          "summary": "Generated crossroads_skirmish tactical arena Dust Basin (arenas/dust_basin.json, 256x256, 4v4).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "redCount": 4,
+          "blueCount": 4,
+          "connectedComponents": 1,
+          "mustersConnected": true,
+          "packDiagCount": 0,
+          "routeHealthScore": 100,
+          "routeFindingCount": 0,
+          "matchFairnessScore": 100,
+          "fairnessGrade": "A",
+          "fairnessFindingCount": 0,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      },
+      {
+        "name": "twin_ridge_assault",
+        "opts": {
+          "slug": "red_ridge",
+          "label": "Red Ridge",
+          "archetype": "twin_ridge_assault",
+          "unitId": "tacsim.unit.line_tank",
+          "holdSeconds": 180
+        },
+        "expected": {
+          "id": "tacsim.pack.red_ridge",
+          "repoPath": "arenas/red_ridge.json",
+          "summary": "Generated twin_ridge_assault tactical arena Red Ridge (arenas/red_ridge.json, 256x256, 6v6).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "redCount": 6,
+          "blueCount": 6,
+          "connectedComponents": 1,
+          "mustersConnected": true,
+          "packDiagCount": 0,
+          "routeHealthScore": 100,
+          "routeFindingCount": 0,
+          "matchFairnessScore": 100,
+          "fairnessGrade": "A",
+          "fairnessFindingCount": 0,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      },
+      {
+        "name": "proving_duel_ground",
+        "opts": {
+          "slug": "crater_duel",
+          "label": "Crater Duel",
+          "archetype": "proving_duel_ground",
+          "unitId": "tacsim.unit.line_tank",
+          "holdSeconds": 90
+        },
+        "expected": {
+          "id": "tacsim.pack.crater_duel",
+          "repoPath": "arenas/crater_duel.json",
+          "summary": "Generated proving_duel_ground tactical arena Crater Duel (arenas/crater_duel.json, 128x128, 2v2).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "redCount": 2,
+          "blueCount": 2,
+          "connectedComponents": 1,
+          "mustersConnected": true,
+          "packDiagCount": 0,
+          "routeHealthScore": 100,
+          "routeFindingCount": 0,
+          "matchFairnessScore": 100,
+          "fairnessGrade": "A",
+          "fairnessFindingCount": 0,
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      }
+    ]
   }
 }

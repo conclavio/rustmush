@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildNewArenaDraft,
   buildNewComponentDraft,
   buildNewCorridorDraft,
   buildNewLookDraft,
@@ -8,12 +9,14 @@ import {
   buildNewUnitDraft,
   previewWizardDraftQuality,
   sanitizeSlug,
+  type ArenaArchetype,
   type ComponentArchetype,
   type CorridorArchetype,
   type QuestPackArchetype,
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
+import { analyzeArenaReadiness } from "./arena-route-audit";
 import { extractQuestModels } from "./quest-editor";
 import { analyzeQuestPackCampaignReadiness, auditQuestPack } from "./quest-integrity-audit";
 import { auditCorridorArbitrageStability } from "./corridor-arbitrage";
@@ -385,6 +388,38 @@ describe("studio-wizards", () => {
         expect(audit.choiceGroups[0]?.balanced).toBe(true);
         expect(campaign.choiceQuestCount).toBe(2);
       }
+    }
+  });
+
+  it("generates symmetric engine-valid Tactical Arenas scoring Grade A 100% across route, fairness, readiness, and pre-stage gates (PR 243)", () => {
+    const archetypes: ArenaArchetype[] = [
+      "crossroads_skirmish",
+      "twin_ridge_assault",
+      "proving_duel_ground",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewArenaDraft({
+        slug: `map_${archetype}`,
+        label: `Map ${archetype}`,
+        archetype,
+      });
+      expect(draft.primary.id).toBe(`tacsim.pack.map_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`arenas/map_${archetype}.json`);
+      expect(draft.primary.tab).toBe("components");
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+
+      const readiness = analyzeArenaReadiness(draft.primary.doc);
+      expect(readiness.readyForRelease).toBe(true);
+      expect(readiness.grade).toBe("A");
+      expect(readiness.readinessScore).toBe(100);
+      expect(readiness.routeHealthScore).toBe(100);
+      expect(readiness.matchFairnessScore).toBe(100);
+      expect(readiness.totalErrors).toBe(0);
+      expect(readiness.totalWarnings).toBe(0);
     }
   });
 });

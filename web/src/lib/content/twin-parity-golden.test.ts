@@ -259,10 +259,12 @@ import {
   healRegionBiomePack,
 } from "./region-biome-audit";
 import {
+  buildNewArenaDraft,
   buildNewCorridorDraft,
   buildNewQuestPackDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
+  type ArenaArchetype,
   type CorridorArchetype,
   type QuestPackArchetype,
 } from "./studio-wizards";
@@ -10601,6 +10603,53 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const scFragile = auditSupplyChainResilience(buildSupplyChainGraph(scSec.fragileDoc, scSec.goods));
       expect(scFragile).toEqual(scSec.expectedFragile);
       expect(formatSupplyChainResilienceMarkdown(scFragile)).toBe(scSec.expectedFragileMarkdown);
+    }
+
+    // Visual Tactical Arena Creation Wizard (engine #125)
+    {
+      const awSec = FIXTURE.tacticalArenaCreationWizard;
+      for (const tc of awSec.cases as Array<{
+        name: string;
+        opts: {
+          slug: string;
+          label: string;
+          archetype: ArenaArchetype;
+          unitId?: string;
+          holdSeconds?: number;
+        };
+        expected: Record<string, unknown>;
+      }>) {
+        const draft = buildNewArenaDraft(tc.opts);
+        const preview = previewWizardDraftQuality(draft, null);
+        const pack = analyzeArenaPack(draft.primary.doc)!;
+        const routes = auditArenaRoutes(draft.primary.doc)!;
+        const fairness = analyzeArenaMatchFairness(draft.primary.doc)!;
+        const readiness = analyzeArenaReadiness(draft.primary.doc);
+        expect({
+          id: draft.primary.id,
+          repoPath: draft.primary.repoPath,
+          summary: draft.summary,
+          previewReadyToStage: preview.readyToStage,
+          previewOverallScore: preview.rollup.overallScore,
+          previewOverallGrade: preview.rollup.overallGrade,
+          previewSummary: preview.summary,
+          redCount: pack.redCount,
+          blueCount: pack.blueCount,
+          connectedComponents: pack.connectedComponents,
+          mustersConnected: pack.mustersConnected,
+          packDiagCount: pack.diagnostics.length,
+          routeHealthScore: routes.routeHealthScore,
+          routeFindingCount: routes.findings.length,
+          matchFairnessScore: fairness.matchFairnessScore,
+          fairnessGrade: fairness.fairnessGrade,
+          fairnessFindingCount: fairness.findings.length,
+          readinessScore: readiness.readinessScore,
+          readinessGrade: readiness.grade,
+          readyForRelease: readiness.readyForRelease,
+          totalErrors: readiness.totalErrors,
+          totalWarnings: readiness.totalWarnings,
+        }).toEqual(tc.expected);
+      }
     }
   });
 });
