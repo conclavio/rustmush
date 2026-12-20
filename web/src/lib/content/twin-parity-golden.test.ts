@@ -183,6 +183,7 @@ import { buildSupplyChainGraph } from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { applyOccupancyRebalanceToCastDoc, planOccupancyRebalance } from "./station-occupancy";
+import { autoSanitizeStationProse, lintStationProse } from "./station-prose-linter";
 import {
   addEmergencyBulkheadEscape,
   analyzeStationEvacuation,
@@ -3319,5 +3320,79 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(armAfter.spreadRatio).toBe(ftSec.afterNormalize.armourSpreadRatio);
     expect(armAfter.balanceGrade).toBe(ftSec.afterNormalize.armourGrade);
     expect(ftAfter.fleetBalanceScore).toBe(ftSec.afterNormalize.fleetBalanceScore);
+
+    // Station Theme Prose 1-Click Auto-Sanitizer & Cliche Replacer (engine #55)
+    const psSec = FIXTURE.stationProseAutoSanitizer;
+    const dirtyProseDoc: JsonValue = {
+      manifest: { id: "neighborhood.prose_test", version: 1, kind: "neighborhood" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { name: "Prose Hub", floors: [{ index: 0, name: "Dock", z_offset_m: 0, height_m: 4.5 }] },
+        },
+        "room.r1": {
+          kind: "room",
+          def: {
+            name: "Dock Gallery",
+            kind: "indoor",
+            short_desc: "You see warp ships on gravity plating.",
+            desc: "You see a warp drive beside an android near alien cargo and FTL relays.",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[0, 0], [10, 10]] },
+            details: { console: "The teleport pad opens hyperspace lanes." },
+          },
+        },
+        "room.r2": {
+          kind: "room",
+          def: {
+            name: "Empty Hold",
+            kind: "indoor",
+            short_desc: "Empty hold.",
+            desc: "",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[20, 0], [30, 10]] },
+            details: {},
+          },
+        },
+        "room.r3": {
+          kind: "room",
+          def: {
+            name: "Short Airlock",
+            kind: "indoor",
+            short_desc: "A".repeat(270),
+            desc: "Tiny airlock.",
+            surface: { floor: ["structure.hub", 0] },
+            footprint: { rect: [[40, 0], [50, 10]] },
+            details: {},
+          },
+        },
+      },
+    };
+    const psLintBefore = lintStationProse(extractStationBlueprint(dirtyProseDoc));
+    expect(psLintBefore.proseScore).toBe(psSec.beforeProseScore);
+    expect(psLintBefore.findings).toHaveLength(psSec.beforeFindingCount);
+
+    const psRes = autoSanitizeStationProse(dirtyProseDoc);
+    expect(psRes.roomsTouched).toBe(psSec.roomsTouched);
+    expect(psRes.termsReplaced).toBe(psSec.termsReplaced);
+    expect(psRes.stubsFilled).toBe(psSec.stubsFilled);
+    expect(psRes.shortExpanded).toBe(psSec.shortExpanded);
+    expect(psRes.truncatedCount).toBe(psSec.truncatedCount);
+    expect(psRes.totalFixes).toBe(psSec.totalFixes);
+
+    const psLintAfter = lintStationProse(extractStationBlueprint(psRes.doc));
+    expect(psLintAfter.proseScore).toBe(psSec.afterProseScore);
+    expect(psLintAfter.findings).toHaveLength(psSec.afterFindingCount);
+
+    const psEntries = (
+      psRes.doc as {
+        entries: Record<string, { def: { short_desc: string; desc: string; details: Record<string, string> } }>;
+      }
+    ).entries;
+    expect(psEntries["room.r1"]!.def.short_desc).toBe(psSec.r1ShortDescAfter);
+    expect(psEntries["room.r1"]!.def.desc).toBe(psSec.r1DescAfter);
+    expect(psEntries["room.r1"]!.def.details.console).toBe(psSec.r1ConsoleAfter);
+    expect(psEntries["room.r2"]!.def.desc).toBe(psSec.r2DescAfter);
+    expect(psEntries["room.r3"]!.def.short_desc.length).toBe(psSec.r3ShortDescLengthAfter);
   });
 });

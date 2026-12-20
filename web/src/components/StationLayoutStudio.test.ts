@@ -692,4 +692,29 @@ describe("StationLayoutStudio component", () => {
     };
     expect(updatedCast.entries["npc.a"]!.def.room).toBe("room.c03_arrivals");
   });
+
+  it("auto-sanitizes banned theme prose cliches and restores 100% prose score in one click", async () => {
+    const doc = makeStationDoc() as {
+      entries: Record<string, { def: { desc: string; short_desc: string } }>;
+    };
+    doc.entries["room.c01_berth"]!.def.desc = "You see a warp ship docked on gravity plating.";
+
+    const onChange = vi.fn();
+    const { getByRole, getByTestId, rerender } = render(StationLayoutStudio, {
+      props: { documentJson: doc as unknown as JsonValue, catalog: null, rpc: null, onChange },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Prose /i }));
+    await fireEvent.click(getByTestId("station-prose-sanitize-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const fixedDoc = onChange.mock.calls[0]![0] as {
+      entries: Record<string, { def: { desc: string } }>;
+    };
+    expect(fixedDoc.entries["room.c01_berth"]!.def.desc).toBe(
+      "Ahead lies a brachistochrone burn ship docked on spin-deck flooring.",
+    );
+
+    await rerender({ documentJson: fixedDoc as unknown as JsonValue, catalog: null, rpc: null, onChange });
+    expect(getByRole("button", { name: /Prose 100%/i })).toBeTruthy();
+  });
 });

@@ -1711,5 +1711,22 @@
       "armourGrade": "C",
       "fleetBalanceScore": 76
     }
+  },
+  "stationProseAutoSanitizer": {
+    "beforeProseScore": 0,
+    "beforeFindingCount": 13,
+    "roomsTouched": 3,
+    "termsReplaced": 10,
+    "stubsFilled": 1,
+    "shortExpanded": 1,
+    "truncatedCount": 1,
+    "totalFixes": 13,
+    "afterProseScore": 100,
+    "afterFindingCount": 0,
+    "r1ShortDescAfter": "Ahead lies brachistochrone burn ships on spin-deck flooring.",
+    "r1DescAfter": "Ahead lies a brachistochrone burn drive beside an automaton near unfamiliar cargo and high-delta-v relays.",
+    "r1ConsoleAfter": "The shuttle transfer pad opens deep-corridor transit lanes.",
+    "r2DescAfter": "Empty Hold occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.",
+    "r3ShortDescLengthAfter": 256
   }
 }

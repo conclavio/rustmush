@@ -2753,6 +2753,69 @@ namespace TacSim.Tests
                 Assert.AreEqual(expFA.Str("armourGrade", ""), armA.BalanceGrade);
                 Assert.AreEqual(expFA.Int("fleetBalanceScore", -1), ftAudAfter.FleetBalanceScore);
             }
+
+            // Station Theme Prose 1-Click Auto-Sanitizer & Cliche Replacer (engine #55)
+            {
+                var psSec = fx["stationProseAutoSanitizer"];
+                string longShort = new string('A', 270);
+                var dirtyPsDoc = JsonNode.Parse($@"{{
+                    ""manifest"": {{ ""id"": ""neighborhood.prose_test"", ""version"": 1, ""kind"": ""neighborhood"" }},
+                    ""entries"": {{
+                        ""structure.hub"": {{ ""kind"": ""structure"", ""def"": {{ ""name"": ""Prose Hub"", ""floors"": [{{ ""index"": 0, ""name"": ""Dock"", ""z_offset_m"": 0, ""height_m"": 4.5 }}] }} }},
+                        ""room.r1"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Dock Gallery"", ""kind"": ""indoor"",
+                                ""short_desc"": ""You see warp ships on gravity plating."",
+                                ""desc"": ""You see a warp drive beside an android near alien cargo and FTL relays."",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[0, 0], [10, 10]] }},
+                                ""details"": {{ ""console"": ""The teleport pad opens hyperspace lanes."" }}
+                            }}
+                        }},
+                        ""room.r2"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Empty Hold"", ""kind"": ""indoor"",
+                                ""short_desc"": ""Empty hold."", ""desc"": """",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[20, 0], [30, 10]] }},
+                                ""details"": {{}}
+                            }}
+                        }},
+                        ""room.r3"": {{
+                            ""kind"": ""room"",
+                            ""def"": {{
+                                ""name"": ""Short Airlock"", ""kind"": ""indoor"",
+                                ""short_desc"": ""{longShort}"", ""desc"": ""Tiny airlock."",
+                                ""surface"": {{ ""floor"": [""structure.hub"", 0] }},
+                                ""footprint"": {{ ""rect"": [[40, 0], [50, 10]] }},
+                                ""details"": {{}}
+                            }}
+                        }}
+                    }}
+                }}");
+                var psBefore = TacSimStationProseLinterModel.LintStationProse(TacSimStationLayoutModel.ParseBlueprint(dirtyPsDoc));
+                Assert.AreEqual(psSec.Int("beforeProseScore", -1), psBefore.ProseScore);
+                Assert.AreEqual(psSec.Int("beforeFindingCount", -1), psBefore.Findings.Count);
+
+                var psSanDoc = TacSimStationProseLinterModel.AutoSanitizeStationProse(dirtyPsDoc, out var psRes);
+                Assert.AreEqual(psSec.Int("roomsTouched", -1), psRes.RoomsTouched);
+                Assert.AreEqual(psSec.Int("termsReplaced", -1), psRes.TermsReplaced);
+                Assert.AreEqual(psSec.Int("stubsFilled", -1), psRes.StubsFilled);
+                Assert.AreEqual(psSec.Int("shortExpanded", -1), psRes.ShortExpanded);
+                Assert.AreEqual(psSec.Int("truncatedCount", -1), psRes.TruncatedCount);
+                Assert.AreEqual(psSec.Int("totalFixes", -1), psRes.TotalFixes);
+
+                var psAfter = TacSimStationProseLinterModel.LintStationProse(TacSimStationLayoutModel.ParseBlueprint(psSanDoc));
+                Assert.AreEqual(psSec.Int("afterProseScore", -1), psAfter.ProseScore);
+                Assert.AreEqual(psSec.Int("afterFindingCount", -1), psAfter.Findings.Count);
+                Assert.AreEqual(psSec.Str("r1ShortDescAfter", ""), psSanDoc["entries"]["room.r1"]["def"].Str("short_desc", ""));
+                Assert.AreEqual(psSec.Str("r1DescAfter", ""), psSanDoc["entries"]["room.r1"]["def"].Str("desc", ""));
+                Assert.AreEqual(psSec.Str("r1ConsoleAfter", ""), psSanDoc["entries"]["room.r1"]["def"]["details"].Str("console", ""));
+                Assert.AreEqual(psSec.Str("r2DescAfter", ""), psSanDoc["entries"]["room.r2"]["def"].Str("desc", ""));
+                Assert.AreEqual(psSec.Int("r3ShortDescLengthAfter", -1), psSanDoc["entries"]["room.r3"]["def"].Str("short_desc", "").Length);
+            }
         }
     }
 }

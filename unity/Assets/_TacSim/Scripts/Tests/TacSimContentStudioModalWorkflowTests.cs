@@ -2154,5 +2154,46 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void StationLayoutView_AutoSanitizeProse_ReplacesBannedClichesAndRestoresFullScore()
+        {
+            var host = new GameObject("StationProseSanitizeHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimStationLayoutView(host.transform, null, (d, _) => committed = d, _ => { });
+                var stDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""neighborhood.prose_clean"", ""version"": 1, ""kind"": ""neighborhood"" },
+                    ""entries"": {
+                        ""structure.hub"": { ""kind"": ""structure"", ""def"": { ""name"": ""Hub"", ""floors"": [{ ""index"": 0, ""name"": ""Dock"", ""z_offset_m"": 0, ""height_m"": 4.5 }] } },
+                        ""room.berth"": {
+                            ""kind"": ""room"",
+                            ""def"": {
+                                ""name"": ""Berth"", ""kind"": ""indoor"",
+                                ""short_desc"": ""Docking berth."",
+                                ""desc"": ""You see a warp ship docked on gravity plating."",
+                                ""surface"": { ""floor"": [""structure.hub"", 0] },
+                                ""footprint"": { ""rect"": [[0, 0], [10, 10]] },
+                                ""details"": {}
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(stDoc, ContentStudioCatalog.Empty());
+                Assert.Less(view.LastProseLintReport.ProseScore, 100);
+
+                int fixes = view.TriggerAutoSanitizeProse();
+                Assert.AreEqual(3, fixes);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastProseLintReport.ProseScore);
+                Assert.AreEqual(0, view.LastProseLintReport.Findings.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

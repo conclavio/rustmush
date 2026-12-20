@@ -53,6 +53,7 @@
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
   import {
+    autoSanitizeStationProse,
     lintStationProse,
     type StationProseLintReport,
   } from "$lib/content/station-prose-linter";
@@ -1575,6 +1576,25 @@
           <strong>
             Theme Prose Linter ({proseLint.roomsChecked} rooms, {proseLint.detailsChecked} details · Score {proseLint.proseScore}%)
           </strong>
+          {#if proseLint.findings.length > 0 && documentJson}
+            <button
+              type="button"
+              class="mini-btn"
+              data-testid="station-prose-sanitize-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = autoSanitizeStationProse(documentJson);
+                if (res.totalFixes > 0) {
+                  onChange(res.doc);
+                  onStatus?.(
+                    `Sanitized ${res.totalFixes} theme prose issue(s) across ${res.roomsTouched} room(s).`,
+                  );
+                }
+              }}
+            >
+              Auto-Sanitize Prose
+            </button>
+          {/if}
         </div>
         {#if proseLint.findings.length === 0}
           <div class="prose-ok">All room descriptions and observation details pass TacSim 2350 theme style rules.</div>
