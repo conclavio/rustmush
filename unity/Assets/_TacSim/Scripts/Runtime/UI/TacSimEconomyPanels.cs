@@ -766,6 +766,22 @@ namespace TacSim.UI
         private Button _histSignalSellPeakBtn;
         public List<TriangleTradeLoopRow> LatestTriangleTradeLoops { get; private set; } = new List<TriangleTradeLoopRow>();
         public HistoryPriceSignalPlan LatestHistoryPriceSignal { get; private set; }
+        // Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner
+        private Button _payrollRefreshCrewBtn;
+        private Button _payrollRefreshPassagesBtn;
+        private Button _payrollBoardPaxBtn;
+        private Button _payrollTopUpStoresBtn;
+        private Button _coreUpgradeRefreshShopBtn;
+        private Button _coreUpgradeRefreshOffersBtn;
+        private Button _coreUpgradeCheckEndUserBtn;
+        private Button _coreUpgradeApplyEndUserBtn;
+        private Button _coreUpgradeQuoteTradeInBtn;
+        private Button _coreUpgradeConfirmTradeInBtn;
+        private Button _coreUpgradePreviewFitBtn;
+        private readonly Dictionary<string, Button> _coreUpgradeTierQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _coreUpgradeTierOrderBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public CrewPayrollBurnPlan LatestCrewPayrollBurn { get; private set; }
+        public CoreUpgradePlannerPlan LatestCoreUpgradePlanner { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2017,6 +2033,19 @@ namespace TacSim.UI
                 "hist_depth" => _histSignalDepthBtn,
                 "hist_buy_dip" => _histSignalBuyDipBtn,
                 "hist_sell_peak" => _histSignalSellPeakBtn,
+                "payroll_refresh_crew" => _payrollRefreshCrewBtn,
+                "payroll_refresh_passages" => _payrollRefreshPassagesBtn,
+                "payroll_board_pax" => _payrollBoardPaxBtn,
+                "payroll_topup_stores" => _payrollTopUpStoresBtn,
+                "core_refresh_shop" => _coreUpgradeRefreshShopBtn,
+                "core_refresh_offers" => _coreUpgradeRefreshOffersBtn,
+                "core_check_enduser" => _coreUpgradeCheckEndUserBtn,
+                "core_apply_enduser" => _coreUpgradeApplyEndUserBtn,
+                "core_quote_tradein" => _coreUpgradeQuoteTradeInBtn,
+                "core_confirm_tradein" => _coreUpgradeConfirmTradeInBtn,
+                "core_preview_fit" => _coreUpgradePreviewFitBtn,
+                "core_tier_quote" => _coreUpgradeTierQuoteBtns.TryGetValue(k, out var ctq) ? ctq : null,
+                "core_tier_order" => _coreUpgradeTierOrderBtns.TryGetValue(k, out var cto) ? cto : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3434,6 +3463,21 @@ namespace TacSim.UI
             _histSignalDepthBtn = null;
             _histSignalBuyDipBtn = null;
             _histSignalSellPeakBtn = null;
+            LatestCrewPayrollBurn = null;
+            LatestCoreUpgradePlanner = null;
+            _payrollRefreshCrewBtn = null;
+            _payrollRefreshPassagesBtn = null;
+            _payrollBoardPaxBtn = null;
+            _payrollTopUpStoresBtn = null;
+            _coreUpgradeRefreshShopBtn = null;
+            _coreUpgradeRefreshOffersBtn = null;
+            _coreUpgradeCheckEndUserBtn = null;
+            _coreUpgradeApplyEndUserBtn = null;
+            _coreUpgradeQuoteTradeInBtn = null;
+            _coreUpgradeConfirmTradeInBtn = null;
+            _coreUpgradePreviewFitBtn = null;
+            _coreUpgradeTierQuoteBtns.Clear();
+            _coreUpgradeTierOrderBtns.Clear();
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8432,6 +8476,19 @@ namespace TacSim.UI
             _histSignalDepthBtn = null;
             _histSignalBuyDipBtn = null;
             _histSignalSellPeakBtn = null;
+            _payrollRefreshCrewBtn = null;
+            _payrollRefreshPassagesBtn = null;
+            _payrollBoardPaxBtn = null;
+            _payrollTopUpStoresBtn = null;
+            _coreUpgradeRefreshShopBtn = null;
+            _coreUpgradeRefreshOffersBtn = null;
+            _coreUpgradeCheckEndUserBtn = null;
+            _coreUpgradeApplyEndUserBtn = null;
+            _coreUpgradeQuoteTradeInBtn = null;
+            _coreUpgradeConfirmTradeInBtn = null;
+            _coreUpgradePreviewFitBtn = null;
+            _coreUpgradeTierQuoteBtns.Clear();
+            _coreUpgradeTierOrderBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10721,6 +10778,112 @@ namespace TacSim.UI
                         string qCmd = qg.HistoryCommand;
                         var qBtn = CreateButton(qRow.transform, $"SCAN {qg.Label.ToUpperInvariant()}", new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(qCmd));
                         _histScanBtns[qg.GoodId] = qBtn;
+                    }
+                }
+
+                // Wave PB: Crew Payroll & Passage Burn Economics + Governed Core Shop Upgrade & End-User Planner
+                TacSimEconomyParsers.ParseActiveCrewAndPassages(_lastJobsEchoLines, out var cachedCrew, out var cachedPax);
+                LatestCrewPayrollBurn = TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(cachedCrew, cachedPax, tradeForIndustry, LatestRoundTripCircuits);
+                var cpb = LatestCrewPayrollBurn;
+                string fareTxt = cpb.PendingPassengerFareMinor > 0L
+                    ? $" · Fares +{TacSimEconomyParsers.FormatMinorCreditsCompact(cpb.PendingPassengerFareMinor)}"
+                    : string.Empty;
+                var cpbc = CreateCardRow(_industryOrderCardsRoot, "CrewPayrollBurnCard", cpb.Status == "bleeding" ? new Color(0.32f, 0.16f, 0.14f, 0.96f) : new Color(0.08f, 0.24f, 0.26f, 0.96f), 40f);
+                var cpbl = CreateText(cpbc.transform, $"[PAYROLL: {cpb.StatusLabel}] {cpb.TotalSoulsAboard} aboard ({cpb.CrewCount}c/{cpb.ActivePassengerCount}p) · Burn {TacSimEconomyParsers.FormatMinorCreditsCompact(cpb.DailyOperatingBurnMinor)}/d · Galley {cpb.ProvisionsRunwayDays}d{fareTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cpbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-346f, -2f));
+                string pCrewCmd = cpb.RefreshCrewCommand;
+                string pPaxCmd = cpb.RefreshPassagesCommand;
+                _payrollRefreshCrewBtn = CreateButton(cpbc.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pCrewCmd));
+                SetRect(_payrollRefreshCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-340f, 4f), new Vector2(-276f, -4f));
+                _payrollRefreshPassagesBtn = CreateButton(cpbc.transform, "PAX", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pPaxCmd));
+                SetRect(_payrollRefreshPassagesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-270f, 4f), new Vector2(-214f, -4f));
+                if (!string.IsNullOrEmpty(cpb.BoardNextPassengerCommand))
+                {
+                    string bpCmd = cpb.BoardNextPassengerCommand;
+                    _payrollBoardPaxBtn = CreateButton(cpbc.transform, "BOARD PAX", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(bpCmd));
+                    SetRect(_payrollBoardPaxBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-114f, -4f));
+                }
+                if (!string.IsNullOrEmpty(cpb.TopUpProvisionsCommand))
+                {
+                    string tpCmd = cpb.TopUpProvisionsCommand;
+                    _payrollTopUpStoresBtn = CreateButton(cpbc.transform, $"STORES +{cpb.MissingProvisionsDays}", new Color(0.24f, 0.38f, 0.54f), () => _emitCommand?.Invoke(tpCmd));
+                    SetRect(_payrollTopUpStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestCoreUpgradePlanner = TacSimEconomyParsers.BuildCoreUpgradePlanner(core, tradeForIndustry, refitHull);
+                var cup = LatestCoreUpgradePlanner;
+                string bbTxt = cup.BuyBackQuoteMinor > 0L
+                    ? $" · Trade-In {TacSimEconomyParsers.FormatMinorCreditsCompact(cup.BuyBackQuoteMinor)}"
+                    : string.Empty;
+                var cupc = CreateCardRow(_industryOrderCardsRoot, "CoreUpgradeHeadCard", cup.EndUserRegistered ? new Color(0.08f, 0.26f, 0.28f, 0.96f) : new Color(0.18f, 0.16f, 0.30f, 0.96f), 40f);
+                var cupl = CreateText(cupc.transform, $"[CORE PLANNER] {cup.EndUserLabel} · In Hand {cup.CoresInHandCount}{bbTxt} · Offers {cup.StandingOffersCount}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cupl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-384f, -2f));
+                string cShopCmd = cup.RefreshCoreShopCommand;
+                string cOffCmd = cup.RefreshCoreOffersCommand;
+                string cEuCmd = cup.CheckEndUserCommand;
+                _coreUpgradeRefreshShopBtn = CreateButton(cupc.transform, "CORE", new Color(0.24f, 0.30f, 0.50f), () => _emitCommand?.Invoke(cShopCmd));
+                SetRect(_coreUpgradeRefreshShopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-378f, 4f), new Vector2(-322f, -4f));
+                _coreUpgradeRefreshOffersBtn = CreateButton(cupc.transform, "OFFERS", new Color(0.24f, 0.28f, 0.48f), () => _emitCommand?.Invoke(cOffCmd));
+                SetRect(_coreUpgradeRefreshOffersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-316f, 4f), new Vector2(-248f, -4f));
+                _coreUpgradeCheckEndUserBtn = CreateButton(cupc.transform, "REG", new Color(0.28f, 0.24f, 0.48f), () => _emitCommand?.Invoke(cEuCmd));
+                SetRect(_coreUpgradeCheckEndUserBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-242f, 4f), new Vector2(-190f, -4f));
+                if (!string.IsNullOrEmpty(cup.ApplyEndUserCommand))
+                {
+                    string aEuCmd = cup.ApplyEndUserCommand;
+                    _coreUpgradeApplyEndUserBtn = cup.ApplyEndUserRequiresConfirm
+                        ? CreateConfirmButton(cupc.transform, "core_enduser_apply", "APPLY III", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                            () => NotifyIndustryConfirm(aEuCmd),
+                            () => _emitCommand?.Invoke(aEuCmd))
+                        : CreateButton(cupc.transform, "APPLY III", new Color(0.18f, 0.44f, 0.36f), () => _emitCommand?.Invoke(aEuCmd));
+                    SetRect(_coreUpgradeApplyEndUserBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-96f, -4f));
+                }
+                if (!string.IsNullOrEmpty(cup.BuyBackConfirmCommand))
+                {
+                    string bbCmd = cup.BuyBackConfirmCommand;
+                    _coreUpgradeConfirmTradeInBtn = CreateConfirmButton(cupc.transform, $"core_sell_{cup.BuyBackQuoteCoreId}", "TRADE IN", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                        () => NotifyIndustryConfirm(bbCmd),
+                        () => _emitCommand?.Invoke(bbCmd));
+                    SetRect(_coreUpgradeConfirmTradeInBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                }
+                else if (!string.IsNullOrEmpty(cup.QuoteTradeInCommand))
+                {
+                    string qtCmd = cup.QuoteTradeInCommand;
+                    _coreUpgradeQuoteTradeInBtn = CreateButton(cupc.transform, "QUOTE SELL", new Color(0.32f, 0.28f, 0.44f), () => _emitCommand?.Invoke(qtCmd));
+                    SetRect(_coreUpgradeQuoteTradeInBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                }
+                if (!string.IsNullOrEmpty(cup.PreviewFitCommand))
+                {
+                    string pfFitCmd = cup.PreviewFitCommand;
+                    var fitCard = CreateCardRow(_industryOrderCardsRoot, "CoreUpgradeFitCard", new Color(0.14f, 0.20f, 0.28f, 0.94f), 30f);
+                    var fitLbl = CreateText(fitCard.transform, $"  Core In Hand: {cup.FirstCoreInHandRef} (Class {cup.FirstCoreInHandClass}) ready to fit on {refitHull}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(fitLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-120f, -2f));
+                    _coreUpgradePreviewFitBtn = CreateButton(fitCard.transform, "PREVIEW FIT", new Color(0.20f, 0.38f, 0.52f), () => _emitCommand?.Invoke(pfFitCmd));
+                    SetRect(_coreUpgradePreviewFitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 3f), new Vector2(-6f, -3f));
+                }
+                for (int cti = 0; cti < cup.Tiers.Count; cti++)
+                {
+                    var tr = cup.Tiers[cti];
+                    string cls = tr.CoreClass;
+                    string tag = tr.BlockedByEndUser ? " [REG REQ]" : (tr.HeldInHand ? " [HELD]" : string.Empty);
+                    string qTxt = tr.QuotedPriceMinor.HasValue
+                        ? $" · Quote {TacSimEconomyParsers.FormatMinorCreditsCompact(tr.QuotedPriceMinor.Value)}" +
+                          (cup.BuyBackQuoteMinor > 0L && tr.NetOutlayAfterBuyBackMinor.HasValue ? $" (Net {TacSimEconomyParsers.FormatMinorCreditsCompact(tr.NetOutlayAfterBuyBackMinor.Value)})" : string.Empty)
+                        : string.Empty;
+                    var trc = CreateCardRow(_industryOrderCardsRoot, $"CoreTierRow_{cls}", tr.AffordableNow ? new Color(0.08f, 0.26f, 0.22f, 0.94f) : new Color(0.14f, 0.17f, 0.26f, 0.94f), 32f);
+                    var trl = CreateText(trc.transform, $"  {tr.Title}{tag}{qTxt}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(trl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-194f, -2f));
+                    string pqCmd = tr.PreviewBuyCommand;
+                    var pqBtn = CreateButton(trc.transform, $"QUOTE {cls}", new Color(0.20f, 0.38f, 0.52f), () => _emitCommand?.Invoke(pqCmd));
+                    SetRect(pqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 3f), new Vector2(-104f, -3f));
+                    _coreUpgradeTierQuoteBtns[cls] = pqBtn;
+                    if (!string.IsNullOrEmpty(tr.BuyConfirmCommand))
+                    {
+                        string obCmd = tr.BuyConfirmCommand;
+                        var obBtn = CreateConfirmButton(trc.transform, $"core_buy_{cls}", $"ORDER {cls}", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                            () => NotifyIndustryConfirm(obCmd),
+                            () => _emitCommand?.Invoke(obCmd));
+                        SetRect(obBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-6f, -3f));
+                        _coreUpgradeTierOrderBtns[cls] = obBtn;
                     }
                 }
             }

@@ -193,6 +193,8 @@ import {
   parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
   buildBayTriagePlan,
+  buildCoreUpgradePlanner,
+  buildCrewPayrollBurnAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildTriangleTradeLoopPlan,
   rankCorridorTradeOpportunities,
@@ -3820,5 +3822,92 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(peakSig.liveBidVsAvgPct).toBe(20);
     expect(peakSig.stowedQty).toBe(10);
     expect(peakSig.sellPeakCommand).toBe("+market/sell 1610=10");
+  });
+
+  it("Wave PB: computes crew payroll burn vs circuit income and governed core upgrade net outlay with end-user gating", () => {
+    const roster = parseActiveRosterLines([
+      "Crew contract — NPC #301; employer #10; gunner on Phoenix.",
+      "Wage: 200.00cr per IC day.",
+      "Leila Mensah: fare reserved; ready to board. Passage to stickney aboard Phoenix; agreed fare 300.00cr.",
+    ]);
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 1_500_000, // 15,000cr
+      asks: [
+        { listingId: 1701, goodId: "provisions", itemName: "Provisions", quantity: 100, unitPriceMinor: 1_000, funded: true },
+      ],
+      stowage: {
+        provisionsCrewDays: 18, // 18 / 3 souls = 6d runway (< 14d -> needs 42 - 18 = 24d top-up)
+      },
+    };
+    const mockCircuit = {
+      id: "ceres_stickney",
+      originPortId: "ceres",
+      originPortName: "Ceres",
+      destPortId: "stickney",
+      destPortName: "Stickney",
+      corridorId: "ceres_stickney",
+      riskTier: "high" as const,
+      hazardHint: "hazard 4",
+      roundTripIcDays: 24,
+      estPropellantTonnes: 24,
+      estProvisionsCrewDays: 72,
+      propellantCostMinor: 96_000,
+      provisionsCostMinor: 72_000,
+      operatingCostMinor: 168_000,
+      outbound: { goodId: "metals", itemLabel: "Metals", buyPortName: "Ceres", sellPortName: "Stickney", buyUnitMinor: 15_000, sellUnitMinor: 25_000, unitMarginMinor: 10_000, recommendedQty: 100, limitReason: "mass" as const, volumePerUnitL: 400, legGrossProfitMinor: 1_000_000, buyListingId: null, marketQuoteCommand: null },
+      backhaul: null,
+      grossLoopProfitMinor: 1_000_000,
+      coopSharePermille: 0,
+      coopShareDeductionMinor: 0,
+      netTakeHomeMinor: 832_000,
+      netMinorPerIcDay: 35_000, // 350cr/d > 200cr/d crew wages -> +150cr/d net surplus!
+      plotRouteCommand: "+ship/plan stickney",
+      inspectCorridorCommand: "@corridor/rules ceres_stickney",
+    };
+
+    const payroll = buildCrewPayrollBurnAdvisor(roster, trade, [mockCircuit]);
+    expect(payroll.crewCount).toBe(1);
+    expect(payroll.activePassengerCount).toBe(1);
+    expect(payroll.readyToBoardPassengerCount).toBe(1);
+    expect(payroll.totalSoulsAboard).toBe(3);
+    expect(payroll.dailyCrewWageMinor).toBe(20_000);
+    expect(payroll.dailyProvisionsCostMinor).toBe(3_000);
+    expect(payroll.dailyOperatingBurnMinor).toBe(23_000);
+    expect(payroll.pendingPassengerFareMinor).toBe(30_000);
+    expect(payroll.provisionsRunwayDays).toBe(6);
+    expect(payroll.missingProvisionsDays).toBe(24);
+    expect(payroll.topUpProvisionsCommand).toBe("+market/quote 1701=24");
+    expect(payroll.boardNextPassengerCommand).toBeTruthy();
+    expect(payroll.status).toBe("profitable");
+    expect(payroll.dailyNetCashflowMinor).toBe(15_000);
+
+    // Core upgrade planner: Class I in hand (#401), buy-back quoted at 5,000cr, Class II buy quoted at 18,000cr -> net 13,000cr <= 15,000cr cash!
+    // Class III blocked because end-user status is unlisted!
+    const coreDesk = parseCoreLines([
+      "The Ceres Fitting Shop stands at Ceres Freeport.",
+      "In your hands: Core #401, a governed Class I core.",
+      "A governed Class II core: 18,000.00cr, made in 48 IC hours.",
+      "The fitting shop pays 5,000.00cr for core #401 and takes its title.",
+      "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2,500.00cr, once.",
+    ]);
+    const corePlan = buildCoreUpgradePlanner(coreDesk, trade, "#77");
+    expect(corePlan.coresInHandCount).toBe(1);
+    expect(corePlan.buyBackQuoteMinor).toBe(500_000);
+    expect(corePlan.buyBackConfirmCommand).toBe("+core/sell #401=go");
+    expect(corePlan.previewFitCommand).toBe("+core/fit #401=#77");
+    expect(corePlan.endUserRegistered).toBe(false);
+    expect(corePlan.applyEndUserCommand).toBe("+enduser/apply");
+
+    const tier2 = corePlan.tiers.find((t) => t.coreClass === "II");
+    expect(tier2?.quotedPriceMinor).toBe(1_800_000);
+    expect(tier2?.netOutlayAfterBuyBackMinor).toBe(1_300_000);
+    expect(tier2?.affordableNow).toBe(true);
+    expect(tier2?.buyConfirmCommand).toBe("+core/buy II go");
+
+    const tier3 = corePlan.tiers.find((t) => t.coreClass === "III");
+    expect(tier3?.blockedByEndUser).toBe(true);
+    expect(tier3?.buyConfirmCommand).toBeNull();
   });
 });
