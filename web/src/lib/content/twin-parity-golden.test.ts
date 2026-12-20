@@ -41,11 +41,13 @@ import {
   addProvingScenarioFromPreset,
   addRaiderWaveFromPreset,
   analyzeProvingScenarios,
+  analyzeRaiderCampaignCurve,
   analyzeRaidersDoc,
   applyPicketEngagementPreset,
   auditPicketCast,
   auditProvingScenarios,
   auditRaidersEncounter,
+  autoTuneRaiderEscalation,
   evaluateRaiderPartyBudget,
   simulatePicketEngagement,
   type ProvingFormationPresetId,
@@ -3515,5 +3517,94 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(sbBomAfter.endToEndMarginPct).toBe(sbSec.afterFix.endToEndMarginPct);
     expect(sbBomAfter.totalChainWorkUnits).toBe(sbSec.afterFix.totalChainWorkUnits);
     expect(sbBomAfter.endToEndCrPerHour).toBe(sbSec.afterFix.endToEndCrPerHour);
+
+    // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
+    const rcSec = FIXTURE.raiderCampaignEscalationAndTuner;
+    const rcDoc: JsonValue = {
+      schema: 5,
+      raiders: [
+        {
+          id: "raider_heavy",
+          label: "Bastion Spearhead",
+          leader: "Vex Korin",
+          organization: "Red Bastion Reavers",
+          resolve_permille: 800,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Bastion Barge", cell: [32, 0], heading_mdeg: 90000, ramp: [35, 0] },
+          units: [
+            { unit: "tacsim.unit.heavy_mk1", name: "Bastion One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.heavy_mk1", name: "Bastion Two", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Escort One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Escort Two", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 2, ore_kg: 1000, cooldown_ic_s: 1800, threat: 2 },
+        },
+        {
+          id: "raider_scout",
+          label: "Outrider Probe",
+          leader: "Dario Kest",
+          organization: "Belt Outriders",
+          resolve_permille: 400,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Outrider Skiff", cell: [24, 0], heading_mdeg: 90000, ramp: [27, 0] },
+          units: [
+            { unit: "tacsim.unit.line_tank", name: "Scout One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Scout Two", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 1, ore_kg: 500, cooldown_ic_s: 28800, threat: 2 },
+        },
+        {
+          id: "raider_mid",
+          label: "Picket Lance",
+          leader: "Sora Lind",
+          organization: "Iron Picket Guild",
+          resolve_permille: 500,
+          site: "ahuna_port",
+          carrier: { unit: "tacsim.unit.dray", name: "Picket Barge", cell: [28, 4], heading_mdeg: 90000, ramp: [31, 4] },
+          units: [
+            { unit: "tacsim.unit.line_tank", name: "Picket One", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.line_tank", name: "Picket Two", heading_mdeg: 90000 },
+            { unit: "tacsim.unit.heavy_mk1", name: "Picket Hammer", heading_mdeg: 90000 },
+          ],
+          director: { presence_flights: 2, ore_kg: 1000, cooldown_ic_s: 36000, threat: 3 },
+        },
+      ],
+    };
+    const rcBefore = analyzeRaiderCampaignCurve(rcDoc, null);
+    expect(rcBefore.waveCount).toBe(rcSec.beforeTune.waveCount);
+    expect(rcBefore.minBudgetScore).toBe(rcSec.beforeTune.minBudgetScore);
+    expect(rcBefore.maxBudgetScore).toBe(rcSec.beforeTune.maxBudgetScore);
+    expect(rcBefore.maxStepRatio).toBe(rcSec.beforeTune.maxStepRatio);
+    expect(rcBefore.invertedGateCount).toBe(rcSec.beforeTune.invertedGateCount);
+    expect(rcBefore.spikeCount).toBe(rcSec.beforeTune.spikeCount);
+    expect(rcBefore.cooldownWarningCount).toBe(rcSec.beforeTune.cooldownWarningCount);
+    expect(rcBefore.duplicateGateCount).toBe(rcSec.beforeTune.duplicateGateCount);
+    expect(rcBefore.campaignCurveScore).toBe(rcSec.beforeTune.campaignCurveScore);
+    expect(rcBefore.curveGrade).toBe(rcSec.beforeTune.curveGrade);
+    expect(rcBefore.orderedWaves.map((w) => w.id)).toEqual(rcSec.beforeTune.orderedWaveIds);
+    expect(rcBefore.findings.map((f) => f.code)).toEqual(rcSec.beforeTune.findingCodes);
+
+    const rcTuned = autoTuneRaiderEscalation(rcDoc, null);
+    expect(rcTuned.tunedPartyCount).toBe(rcSec.afterTune.tunedPartyCount);
+    expect(autoTuneRaiderEscalation(rcTuned.doc, null).tunedPartyCount).toBe(
+      rcSec.afterTune.secondTuneCount,
+    );
+    const rcAfter = analyzeRaiderCampaignCurve(rcTuned.doc, null);
+    expect(rcAfter.maxStepRatio).toBe(rcSec.afterTune.maxStepRatio);
+    expect(rcAfter.invertedGateCount).toBe(rcSec.afterTune.invertedGateCount);
+    expect(rcAfter.spikeCount).toBe(rcSec.afterTune.spikeCount);
+    expect(rcAfter.cooldownWarningCount).toBe(rcSec.afterTune.cooldownWarningCount);
+    expect(rcAfter.duplicateGateCount).toBe(rcSec.afterTune.duplicateGateCount);
+    expect(rcAfter.campaignCurveScore).toBe(rcSec.afterTune.campaignCurveScore);
+    expect(rcAfter.curveGrade).toBe(rcSec.afterTune.curveGrade);
+    expect(rcAfter.orderedWaves.map((w) => w.id)).toEqual(rcSec.afterTune.orderedWaveIds);
+    const gateOf = (id: string) => {
+      const w = rcAfter.orderedWaves.find((x) => x.id === id)!;
+      return [w.presenceFlights, w.oreKg, w.cooldownIcS, w.directorThreat];
+    };
+    expect(gateOf("raider_scout")).toEqual(rcSec.afterTune.scoutGate);
+    expect(gateOf("raider_mid")).toEqual(rcSec.afterTune.midGate);
+    expect(gateOf("raider_heavy")).toEqual(rcSec.afterTune.heavyGate);
+    expect(auditRaidersEncounter(rcTuned.doc, null).findings).toHaveLength(0);
   });
 });

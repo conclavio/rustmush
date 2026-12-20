@@ -111,6 +111,46 @@ namespace TacSim.UI
         public int RecommendedDirectorThreat = 1;
     }
 
+    public sealed class StudioRaiderCampaignWavePoint
+    {
+        public int PartyIndex;
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Site = string.Empty;
+        public int HullCount;
+        public int ThreatBudgetScore;
+        public string DifficultyTier = "low";
+        public int PresenceFlights;
+        public long OreKg;
+        public int CooldownIcS;
+        public int DirectorThreat;
+        public double StepRatio = 1.0;
+    }
+
+    public sealed class StudioRaiderCampaignFinding
+    {
+        public bool IsError;
+        public string Code = string.Empty;
+        public string PartyId = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioRaiderCampaignCurveReport
+    {
+        public int WaveCount;
+        public int MinBudgetScore;
+        public int MaxBudgetScore;
+        public double MaxStepRatio;
+        public int InvertedGateCount;
+        public int SpikeCount;
+        public int CooldownWarningCount;
+        public int DuplicateGateCount;
+        public int CampaignCurveScore = 100;
+        public string CurveGrade = "A";
+        public readonly List<StudioRaiderCampaignWavePoint> OrderedWaves = new List<StudioRaiderCampaignWavePoint>();
+        public readonly List<StudioRaiderCampaignFinding> Findings = new List<StudioRaiderCampaignFinding>();
+    }
+
     /// <summary>
     /// Pure C# parity analyzer for Frontier Raiders (`field/raiders.json`), Proving Ground
     /// Scenarios (`proving/scenarios.json`), and Space Picket Cast (`space/picket_cast.json`)
@@ -1592,6 +1632,209 @@ namespace TacSim.UI
                         ? "torpedo_duel"
                         : "no_intercept";
             return rep;
+        }
+
+        private const int HeavyWaveMinCooldownS = 28800;
+
+        /// <summary>
+        /// Analyze multi-wave Frontier Raider progression in director unlock order
+        /// (`presence_flights`, `ore_kg`, `threat`), mirroring `analyzeRaiderCampaignCurve`.
+        /// </summary>
+        public static StudioRaiderCampaignCurveReport AnalyzeRaiderCampaignCurve(
+            JsonNode doc,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioRaiderCampaignCurveReport();
+            var raiders = AnalyzeRaiders(doc);
+            if (raiders.Parties.Count == 0)
+            {
+                rep.CampaignCurveScore = 100;
+                rep.CurveGrade = "A";
+                return rep;
+            }
+
+            for (int i = 0; i < raiders.Parties.Count; i++)
+            {
+                var p = raiders.Parties[i];
+                var b = EvaluateRaiderPartyBudget(p, catalog);
+                rep.OrderedWaves.Add(new StudioRaiderCampaignWavePoint
+                {
+                    PartyIndex = i,
+                    Id = p.Id,
+                    Label = string.IsNullOrEmpty(p.Label) ? p.Id : p.Label,
+                    Site = p.Site,
+                    HullCount = b.HullCount,
+                    ThreatBudgetScore = b.ThreatBudgetScore,
+                    DifficultyTier = b.DifficultyTier,
+                    PresenceFlights = p.DirectorPresenceFlights,
+                    OreKg = p.DirectorOreKg,
+                    CooldownIcS = p.DirectorCooldownIcS,
+                    DirectorThreat = p.DirectorThreat,
+                    StepRatio = 1.0,
+                });
+            }
+
+            rep.OrderedWaves.Sort((a, b) =>
+            {
+                int c = a.PresenceFlights.CompareTo(b.PresenceFlights);
+                if (c != 0) return c;
+                c = a.OreKg.CompareTo(b.OreKg);
+                if (c != 0) return c;
+                c = a.DirectorThreat.CompareTo(b.DirectorThreat);
+                if (c != 0) return c;
+                return a.PartyIndex.CompareTo(b.PartyIndex);
+            });
+
+            rep.WaveCount = rep.OrderedWaves.Count;
+            rep.MinBudgetScore = rep.OrderedWaves[0].ThreatBudgetScore;
+            rep.MaxBudgetScore = rep.OrderedWaves[0].ThreatBudgetScore;
+            rep.MaxStepRatio = rep.OrderedWaves.Count == 1 ? 1.0 : 0.0;
+
+            var seenSiteGates = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < rep.OrderedWaves.Count; i++)
+            {
+                var w = rep.OrderedWaves[i];
+                if (w.ThreatBudgetScore < rep.MinBudgetScore) rep.MinBudgetScore = w.ThreatBudgetScore;
+                if (w.ThreatBudgetScore > rep.MaxBudgetScore) rep.MaxBudgetScore = w.ThreatBudgetScore;
+
+                string siteNorm = (w.Site ?? string.Empty).Trim().ToLowerInvariant();
+                string gateKey = $"{siteNorm}|{w.PresenceFlights}|{w.OreKg}";
+                if (seenSiteGates.TryGetValue(gateKey, out string existingWaveId))
+                {
+                    rep.DuplicateGateCount++;
+                    rep.Findings.Add(new StudioRaiderCampaignFinding
+                    {
+                        IsError = false,
+                        Code = "DUPLICATE_DIRECTOR_GATE",
+                        PartyId = w.Id,
+                        Message = $"Wave \"{w.Id}\" shares director gate ({w.PresenceFlights} flights, {w.OreKg} kg) on \"{(string.IsNullOrEmpty(w.Site) ? "any" : w.Site)}\" with \"{existingWaveId}\".",
+                    });
+                }
+                else
+                {
+                    seenSiteGates[gateKey] = w.Id;
+                }
+
+                if ((w.ThreatBudgetScore >= 2000 || w.HullCount >= 4) && w.CooldownIcS < HeavyWaveMinCooldownS)
+                {
+                    rep.CooldownWarningCount++;
+                    rep.Findings.Add(new StudioRaiderCampaignFinding
+                    {
+                        IsError = false,
+                        Code = "COOLDOWN_STARVATION",
+                        PartyId = w.Id,
+                        Message = $"Heavy wave \"{w.Id}\" cooldown ({w.CooldownIcS}s) is below {HeavyWaveMinCooldownS}s minimum respite.",
+                    });
+                }
+
+                if (i > 0)
+                {
+                    var prev = rep.OrderedWaves[i - 1];
+                    double ratio = prev.ThreatBudgetScore > 0
+                        ? Math.Round((double)w.ThreatBudgetScore / prev.ThreatBudgetScore, 2, MidpointRounding.AwayFromZero)
+                        : 1.0;
+                    w.StepRatio = ratio;
+                    if (ratio > rep.MaxStepRatio) rep.MaxStepRatio = ratio;
+
+                    if (w.ThreatBudgetScore < prev.ThreatBudgetScore)
+                    {
+                        rep.InvertedGateCount++;
+                        rep.Findings.Add(new StudioRaiderCampaignFinding
+                        {
+                            IsError = true,
+                            Code = "INVERTED_THREAT_GATE",
+                            PartyId = w.Id,
+                            Message = $"Wave \"{w.Id}\" (budget {w.ThreatBudgetScore}) unlocks after stronger wave \"{prev.Id}\" (budget {prev.ThreatBudgetScore}).",
+                        });
+                    }
+                    else if (prev.ThreatBudgetScore > 0 && (long)w.ThreatBudgetScore * 10L > (long)prev.ThreatBudgetScore * 22L)
+                    {
+                        rep.SpikeCount++;
+                        rep.Findings.Add(new StudioRaiderCampaignFinding
+                        {
+                            IsError = false,
+                            Code = "DIFFICULTY_SPIKE",
+                            PartyId = w.Id,
+                            Message = $"Wave \"{w.Id}\" spikes {ratio:0.##}x above \"{prev.Id}\" (> 2.2x step threshold).",
+                        });
+                    }
+                }
+            }
+
+            int errorCount = rep.InvertedGateCount;
+            int warningCount = rep.SpikeCount + rep.CooldownWarningCount + rep.DuplicateGateCount;
+            rep.CampaignCurveScore = Math.Max(0, 100 - errorCount * 22 - warningCount * 10);
+            rep.CurveGrade = rep.CampaignCurveScore >= 90
+                ? "A"
+                : rep.CampaignCurveScore >= 75
+                    ? "B"
+                    : rep.CampaignCurveScore >= 55
+                        ? "C"
+                        : "D";
+            return rep;
+        }
+
+        /// <summary>
+        /// 1-click director pacing auto-tuner mirroring `autoTuneRaiderEscalation`.
+        /// </summary>
+        public static JsonNode AutoTuneRaiderEscalation(
+            JsonNode doc,
+            ContentStudioCatalog catalog,
+            out int tunedPartyCount)
+        {
+            tunedPartyCount = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var origList = doc["raiders"].AsArray();
+            if (origList == null || origList.Count == 0) return doc;
+
+            var parsed = AnalyzeRaiders(doc);
+            if (parsed.Parties.Count == 0) return doc;
+
+            var ranked = new List<(int partyIndex, int budgetScore, int recThreat)>(parsed.Parties.Count);
+            for (int i = 0; i < parsed.Parties.Count; i++)
+            {
+                var b = EvaluateRaiderPartyBudget(parsed.Parties[i], catalog);
+                ranked.Add((i, b.ThreatBudgetScore, b.RecommendedDirectorThreat));
+            }
+            ranked.Sort((a, b) =>
+            {
+                int c = a.budgetScore.CompareTo(b.budgetScore);
+                return c != 0 ? c : a.partyIndex.CompareTo(b.partyIndex);
+            });
+
+            var clone = doc.Clone();
+            var list = clone["raiders"].AsArray();
+            for (int rank = 0; rank < ranked.Count; rank++)
+            {
+                var item = ranked[rank];
+                if (item.partyIndex < 0 || item.partyIndex >= list.Count) continue;
+                var rawParty = list[item.partyIndex];
+                if (!rawParty.IsObject) continue;
+
+                var dir = rawParty["director"].IsObject ? rawParty["director"] : JsonNode.NewObject();
+                int targetPresence = 2 + rank;
+                long targetOreKg = 600L + (long)rank * 600L;
+                int targetCooldownIcS = HeavyWaveMinCooldownS + rank * 7200;
+                int targetThreat = item.recThreat;
+
+                int curPresence = dir.Int("presence_flights", -1);
+                long curOreKg = dir.Long("ore_kg", -1);
+                int curCooldownIcS = dir.Int("cooldown_ic_s", -1);
+                int curThreat = dir.Int("threat", -1);
+
+                if (curPresence != targetPresence || curOreKg != targetOreKg ||
+                    curCooldownIcS != targetCooldownIcS || curThreat != targetThreat)
+                {
+                    dir["presence_flights"] = JsonNode.FromLong(targetPresence);
+                    dir["ore_kg"] = JsonNode.FromLong(targetOreKg);
+                    dir["cooldown_ic_s"] = JsonNode.FromLong(targetCooldownIcS);
+                    dir["threat"] = JsonNode.FromLong(targetThreat);
+                    rawParty["director"] = dir;
+                    tunedPartyCount++;
+                }
+            }
+
+            return tunedPartyCount > 0 ? clone : doc;
         }
     }
 }

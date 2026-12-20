@@ -1803,5 +1803,41 @@
       "totalChainWorkUnits": 7.5,
       "endToEndCrPerHour": 66.7
     }
+  },
+  "raiderCampaignEscalationAndTuner": {
+    "beforeTune": {
+      "waveCount": 3,
+      "minBudgetScore": 806,
+      "maxBudgetScore": 3024,
+      "maxStepRatio": 3.75,
+      "invertedGateCount": 1,
+      "spikeCount": 1,
+      "cooldownWarningCount": 1,
+      "duplicateGateCount": 1,
+      "campaignCurveScore": 48,
+      "curveGrade": "D",
+      "orderedWaveIds": ["raider_scout", "raider_heavy", "raider_mid"],
+      "findingCodes": [
+        "COOLDOWN_STARVATION",
+        "DIFFICULTY_SPIKE",
+        "DUPLICATE_DIRECTOR_GATE",
+        "INVERTED_THREAT_GATE"
+      ]
+    },
+    "afterTune": {
+      "tunedPartyCount": 3,
+      "secondTuneCount": 0,
+      "maxStepRatio": 2.1,
+      "invertedGateCount": 0,
+      "spikeCount": 0,
+      "cooldownWarningCount": 0,
+      "duplicateGateCount": 0,
+      "campaignCurveScore": 100,
+      "curveGrade": "A",
+      "orderedWaveIds": ["raider_scout", "raider_mid", "raider_heavy"],
+      "scoutGate": [2, 600, 28800, 2],
+      "midGate": [3, 1200, 36000, 3],
+      "heavyGate": [4, 1800, 43200, 4]
+    }
   }
 }

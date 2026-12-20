@@ -430,5 +430,73 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_RaiderCampaignEscalationCurveAndAutoTuner_MatchWebParity()
+        {
+            var host = new GameObject("CompViewRaiderCurveHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var catalog = MakeCatalog();
+                var raidersDoc = JsonNode.Parse(@"{
+                    ""schema"": 5,
+                    ""raiders"": [
+                        {
+                            ""id"": ""raider_heavy"", ""label"": ""Bastion Spearhead"", ""leader"": ""Vex Korin"", ""organization"": ""Red Bastion Reavers"",
+                            ""resolve_permille"": 800, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Bastion Barge"", ""cell"": [32, 0], ""heading_mdeg"": 90000, ""ramp"": [35, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Bastion One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Bastion Two"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort Two"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 2, ""ore_kg"": 1000, ""cooldown_ic_s"": 1800, ""threat"": 2 }
+                        },
+                        {
+                            ""id"": ""raider_scout"", ""label"": ""Outrider Probe"", ""leader"": ""Dario Kest"", ""organization"": ""Belt Outriders"",
+                            ""resolve_permille"": 400, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Outrider Skiff"", ""cell"": [24, 0], ""heading_mdeg"": 90000, ""ramp"": [27, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout Two"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 1, ""ore_kg"": 500, ""cooldown_ic_s"": 28800, ""threat"": 2 }
+                        },
+                        {
+                            ""id"": ""raider_mid"", ""label"": ""Picket Lance"", ""leader"": ""Sora Lind"", ""organization"": ""Iron Picket Guild"",
+                            ""resolve_permille"": 500, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Picket Barge"", ""cell"": [28, 4], ""heading_mdeg"": 90000, ""ramp"": [31, 4] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Picket One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Picket Two"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Picket Hammer"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 2, ""ore_kg"": 1000, ""cooldown_ic_s"": 36000, ""threat"": 3 }
+                        }
+                    ]
+                }");
+
+                view.Refresh(raidersDoc, "raider_heavy", catalog);
+                Assert.IsNotNull(view.LastRaiderCampaignCurve);
+                Assert.AreEqual(48, view.LastRaiderCampaignCurve.CampaignCurveScore);
+                Assert.AreEqual("D", view.LastRaiderCampaignCurve.CurveGrade);
+                Assert.AreEqual(1, view.LastRaiderCampaignCurve.InvertedGateCount);
+
+                Assert.AreEqual(3, view.TriggerAutoTuneRaiderEscalation());
+                Assert.IsNotNull(lastDoc);
+                view.Refresh(lastDoc, "raider_heavy", catalog);
+                Assert.AreEqual(100, view.LastRaiderCampaignCurve.CampaignCurveScore);
+                Assert.AreEqual("A", view.LastRaiderCampaignCurve.CurveGrade);
+                Assert.AreEqual(0, view.LastRaiderCampaignCurve.Findings.Count);
+                Assert.AreEqual(0, view.TriggerAutoTuneRaiderEscalation());
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

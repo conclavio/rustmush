@@ -1866,3 +1866,271 @@ export function simulatePicketEngagement(
     verdict,
   };
 }
+
+export type RaiderCampaignFindingCode =
+  | "INVERTED_THREAT_GATE"
+  | "DIFFICULTY_SPIKE"
+  | "COOLDOWN_STARVATION"
+  | "DUPLICATE_DIRECTOR_GATE";
+
+export interface RaiderCampaignWavePoint {
+  partyIndex: number;
+  id: string;
+  label: string;
+  site: string;
+  hullCount: number;
+  threatBudgetScore: number;
+  difficultyTier: RaiderDifficultyTier;
+  presenceFlights: number;
+  oreKg: number;
+  cooldownIcS: number;
+  directorThreat: number;
+  stepRatio: number;
+}
+
+export interface RaiderCampaignFinding {
+  severity: "error" | "warning";
+  code: RaiderCampaignFindingCode;
+  partyId: string;
+  message: string;
+}
+
+export interface RaiderCampaignCurveReport {
+  waveCount: number;
+  minBudgetScore: number;
+  maxBudgetScore: number;
+  maxStepRatio: number;
+  invertedGateCount: number;
+  spikeCount: number;
+  cooldownWarningCount: number;
+  duplicateGateCount: number;
+  campaignCurveScore: number;
+  curveGrade: "A" | "B" | "C" | "D";
+  orderedWaves: RaiderCampaignWavePoint[];
+  findings: RaiderCampaignFinding[];
+}
+
+const HEAVY_WAVE_MIN_COOLDOWN_S = 28800;
+
+/**
+ * Analyze multi-wave Frontier Raider progression in director unlock order
+ * (`presence_flights`, `ore_kg`, `threat`), flagging inverted power gates,
+ * >2.2x difficulty spikes, cooldown starvation on heavy waves, and same-site
+ * duplicate director trigger gates.
+ */
+export function analyzeRaiderCampaignCurve(
+  doc: JsonValue | null,
+  catalog: CatalogData | null = null,
+): RaiderCampaignCurveReport {
+  const raiders = analyzeRaidersDoc(doc);
+  if (raiders.parties.length === 0) {
+    return {
+      waveCount: 0,
+      minBudgetScore: 0,
+      maxBudgetScore: 0,
+      maxStepRatio: 0,
+      invertedGateCount: 0,
+      spikeCount: 0,
+      cooldownWarningCount: 0,
+      duplicateGateCount: 0,
+      campaignCurveScore: 100,
+      curveGrade: "A",
+      orderedWaves: [],
+      findings: [],
+    };
+  }
+
+  const orderedWaves: RaiderCampaignWavePoint[] = raiders.parties.map((p) => {
+    const budget = evaluateRaiderPartyBudget(p, catalog);
+    return {
+      partyIndex: p.index,
+      id: p.id,
+      label: p.label || p.id,
+      site: p.site,
+      hullCount: budget.hullCount,
+      threatBudgetScore: budget.threatBudgetScore,
+      difficultyTier: budget.difficultyTier,
+      presenceFlights: p.director.presenceFlights,
+      oreKg: p.director.oreKg,
+      cooldownIcS: p.director.cooldownIcS,
+      directorThreat: p.director.threat,
+      stepRatio: 1,
+    };
+  });
+
+  orderedWaves.sort(
+    (a, b) =>
+      a.presenceFlights - b.presenceFlights ||
+      a.oreKg - b.oreKg ||
+      a.directorThreat - b.directorThreat ||
+      a.partyIndex - b.partyIndex,
+  );
+
+  let minBudgetScore = orderedWaves[0]!.threatBudgetScore;
+  let maxBudgetScore = orderedWaves[0]!.threatBudgetScore;
+  let maxStepRatio = orderedWaves.length === 1 ? 1 : 0;
+  let invertedGateCount = 0;
+  let spikeCount = 0;
+  let cooldownWarningCount = 0;
+  let duplicateGateCount = 0;
+  const findings: RaiderCampaignFinding[] = [];
+  const seenSiteGates = new Map<string, string>();
+
+  for (let i = 0; i < orderedWaves.length; i++) {
+    const w = orderedWaves[i]!;
+    if (w.threatBudgetScore < minBudgetScore) minBudgetScore = w.threatBudgetScore;
+    if (w.threatBudgetScore > maxBudgetScore) maxBudgetScore = w.threatBudgetScore;
+
+    const gateKey = `${w.site.trim().toLowerCase()}|${w.presenceFlights}|${w.oreKg}`;
+    const existingWaveId = seenSiteGates.get(gateKey);
+    if (existingWaveId !== undefined) {
+      duplicateGateCount += 1;
+      findings.push({
+        severity: "warning",
+        code: "DUPLICATE_DIRECTOR_GATE",
+        partyId: w.id,
+        message: `Wave "${w.id}" shares director gate (${w.presenceFlights} flights, ${w.oreKg} kg) on "${w.site || "any"}" with "${existingWaveId}".`,
+      });
+    } else {
+      seenSiteGates.set(gateKey, w.id);
+    }
+
+    if (
+      (w.threatBudgetScore >= 2000 || w.hullCount >= 4) &&
+      w.cooldownIcS < HEAVY_WAVE_MIN_COOLDOWN_S
+    ) {
+      cooldownWarningCount += 1;
+      findings.push({
+        severity: "warning",
+        code: "COOLDOWN_STARVATION",
+        partyId: w.id,
+        message: `Heavy wave "${w.id}" cooldown (${w.cooldownIcS}s) is below ${HEAVY_WAVE_MIN_COOLDOWN_S}s minimum respite.`,
+      });
+    }
+
+    if (i > 0) {
+      const prev = orderedWaves[i - 1]!;
+      const ratio =
+        prev.threatBudgetScore > 0
+          ? roundAwayFromZeroPicket((w.threatBudgetScore / prev.threatBudgetScore) * 100) / 100
+          : 1;
+      w.stepRatio = ratio;
+      if (ratio > maxStepRatio) maxStepRatio = ratio;
+
+      if (w.threatBudgetScore < prev.threatBudgetScore) {
+        invertedGateCount += 1;
+        findings.push({
+          severity: "error",
+          code: "INVERTED_THREAT_GATE",
+          partyId: w.id,
+          message: `Wave "${w.id}" (budget ${w.threatBudgetScore}) unlocks after stronger wave "${prev.id}" (budget ${prev.threatBudgetScore}).`,
+        });
+      } else if (
+        prev.threatBudgetScore > 0 &&
+        w.threatBudgetScore * 10 > prev.threatBudgetScore * 22
+      ) {
+        spikeCount += 1;
+        findings.push({
+          severity: "warning",
+          code: "DIFFICULTY_SPIKE",
+          partyId: w.id,
+          message: `Wave "${w.id}" spikes ${ratio}x above "${prev.id}" (> 2.2x step threshold).`,
+        });
+      }
+    }
+  }
+
+  const errorCount = invertedGateCount;
+  const warningCount = spikeCount + cooldownWarningCount + duplicateGateCount;
+  const campaignCurveScore = Math.max(0, 100 - errorCount * 22 - warningCount * 10);
+  const curveGrade: "A" | "B" | "C" | "D" =
+    campaignCurveScore >= 90
+      ? "A"
+      : campaignCurveScore >= 75
+        ? "B"
+        : campaignCurveScore >= 55
+          ? "C"
+          : "D";
+
+  return {
+    waveCount: orderedWaves.length,
+    minBudgetScore,
+    maxBudgetScore,
+    maxStepRatio,
+    invertedGateCount,
+    spikeCount,
+    cooldownWarningCount,
+    duplicateGateCount,
+    campaignCurveScore,
+    curveGrade,
+    orderedWaves,
+    findings,
+  };
+}
+
+/**
+ * 1-click director pacing auto-tuner: ranks all raider parties from weakest to
+ * strongest by combat threat budget and assigns monotonically escalating
+ * `presence_flights`, `ore_kg`, `cooldown_ic_s`, and hull-bounded `threat`.
+ */
+export function autoTuneRaiderEscalation(
+  doc: JsonValue,
+  catalog: CatalogData | null = null,
+): { doc: JsonValue; tunedPartyCount: number } {
+  if (!isRecord(doc) || !Array.isArray(doc.raiders) || doc.raiders.length === 0) {
+    return { doc, tunedPartyCount: 0 };
+  }
+  const parsed = analyzeRaidersDoc(doc);
+  if (parsed.parties.length === 0) return { doc, tunedPartyCount: 0 };
+
+  const ranked = parsed.parties
+    .map((p) => {
+      const b = evaluateRaiderPartyBudget(p, catalog);
+      return {
+        partyIndex: p.index,
+        budgetScore: b.threatBudgetScore,
+        recommendedThreat: b.recommendedDirectorThreat,
+      };
+    })
+    .sort((a, b) => a.budgetScore - b.budgetScore || a.partyIndex - b.partyIndex);
+
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const rawList = clone.raiders as Array<Record<string, unknown>>;
+  let tunedPartyCount = 0;
+
+  for (let rank = 0; rank < ranked.length; rank++) {
+    const item = ranked[rank]!;
+    const rawParty = rawList[item.partyIndex];
+    if (!isRecord(rawParty)) continue;
+
+    const dir = isRecord(rawParty.director) ? rawParty.director : {};
+    const targetPresence = 2 + rank;
+    const targetOreKg = 600 + rank * 600;
+    const targetCooldownIcS = HEAVY_WAVE_MIN_COOLDOWN_S + rank * 7200;
+    const targetThreat = item.recommendedThreat;
+
+    const curPresence = Number(dir.presence_flights ?? -1);
+    const curOreKg = Number(dir.ore_kg ?? -1);
+    const curCooldownIcS = Number(dir.cooldown_ic_s ?? -1);
+    const curThreat = Number(dir.threat ?? -1);
+
+    if (
+      curPresence !== targetPresence ||
+      curOreKg !== targetOreKg ||
+      curCooldownIcS !== targetCooldownIcS ||
+      curThreat !== targetThreat
+    ) {
+      dir.presence_flights = targetPresence;
+      dir.ore_kg = targetOreKg;
+      dir.cooldown_ic_s = targetCooldownIcS;
+      dir.threat = targetThreat;
+      rawParty.director = dir;
+      tunedPartyCount += 1;
+    }
+  }
+
+  return {
+    doc: tunedPartyCount > 0 ? (clone as JsonValue) : doc,
+    tunedPartyCount,
+  };
+}

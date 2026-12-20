@@ -16,11 +16,13 @@
     alignPicketInterceptVector,
     analyzePicketCast,
     analyzeProvingScenarios,
+    analyzeRaiderCampaignCurve,
     analyzeRaidersDoc,
     applyPicketEngagementPreset,
     auditPicketCast,
     auditProvingScenarios,
     auditRaidersEncounter,
+    autoTuneRaiderEscalation,
     duplicateProvingScenario,
     duplicateRaiderParty,
     evaluateRaiderPartyBudget,
@@ -64,6 +66,9 @@
   const activePartyBudget = $derived(
     activeParty ? evaluateRaiderPartyBudget(activeParty, catalog) : null,
   );
+  const raiderCampaignCurve = $derived(
+    shape === "raiders_table" ? analyzeRaiderCampaignCurve(documentJson, catalog) : null,
+  );
 
   const scenariosReport = $derived(
     shape === "proving_scenarios" ? analyzeProvingScenarios(documentJson) : null,
@@ -89,6 +94,11 @@
   function handleRepairRaiders(): void {
     const res = repairRaidersEncounter(documentJson);
     if (res.fixedCount > 0) onChange(res.doc);
+  }
+
+  function handleAutoTuneRaiderCurve(): void {
+    const res = autoTuneRaiderEscalation(documentJson, catalog);
+    if (res.tunedPartyCount > 0) onChange(res.doc);
   }
 
   function handleRepairScenarios(): void {
@@ -175,6 +185,39 @@
             Heavy {activePartyBudget.heavyHullCount}/{activePartyBudget.hullCount} · Morale {activePartyBudget.moraleFactorPct}%
           </span>
         </div>
+      </div>
+    {/if}
+
+    {#if raiderCampaignCurve && raiderCampaignCurve.waveCount > 0}
+      <div
+        class="enc-audit"
+        class:warn={raiderCampaignCurve.findings.length > 0}
+        data-testid="raider-campaign-curve"
+      >
+        <div class="card-head">
+          <span>
+            Campaign Escalation Curve: <strong>{raiderCampaignCurve.campaignCurveScore}% (Grade {raiderCampaignCurve.curveGrade})</strong> ·
+            {raiderCampaignCurve.waveCount} waves ({raiderCampaignCurve.minBudgetScore}–{raiderCampaignCurve.maxBudgetScore}) ·
+            Max Step {raiderCampaignCurve.maxStepRatio}x
+          </span>
+          <button type="button" class="fix-btn" onclick={handleAutoTuneRaiderCurve}>
+            Auto-Tune Director Curve
+          </button>
+        </div>
+        <div class="pill-row">
+          {#each raiderCampaignCurve.orderedWaves as w, wIdx (w.id)}
+            <span class="meta-badge" title={`${w.presenceFlights} flights / ${w.oreKg} kg / ${w.cooldownIcS}s cd`}>
+              #{wIdx + 1} {w.label}: {w.threatBudgetScore}{#if wIdx > 0} ({w.stepRatio}x){/if}
+            </span>
+          {/each}
+        </div>
+        {#if raiderCampaignCurve.findings.length > 0}
+          <ul class="audit-list">
+            {#each raiderCampaignCurve.findings as f, idx (idx)}
+              <li class:err={f.severity === "error"}>[{f.code}] {f.message}</li>
+            {/each}
+          </ul>
+        {/if}
       </div>
     {/if}
 

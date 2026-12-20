@@ -2940,6 +2940,101 @@ namespace TacSim.Tests
                 Assert.AreEqual(expSA.Double("totalChainWorkUnits", -1), bomA.TotalChainWorkUnits, 1e-6);
                 Assert.AreEqual(expSA.Double("endToEndCrPerHour", -1), bomA.EndToEndCrPerHour, 1e-6);
             }
+
+            // Frontier Raider Campaign Escalation Curve & Director Pacing Tuner (engine #58)
+            {
+                var rcSec = fx["raiderCampaignEscalationAndTuner"];
+                var rcDoc = JsonNode.Parse(@"{
+                    ""schema"": 5,
+                    ""raiders"": [
+                        {
+                            ""id"": ""raider_heavy"", ""label"": ""Bastion Spearhead"", ""leader"": ""Vex Korin"", ""organization"": ""Red Bastion Reavers"",
+                            ""resolve_permille"": 800, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Bastion Barge"", ""cell"": [32, 0], ""heading_mdeg"": 90000, ""ramp"": [35, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Bastion One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Bastion Two"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Escort Two"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 2, ""ore_kg"": 1000, ""cooldown_ic_s"": 1800, ""threat"": 2 }
+                        },
+                        {
+                            ""id"": ""raider_scout"", ""label"": ""Outrider Probe"", ""leader"": ""Dario Kest"", ""organization"": ""Belt Outriders"",
+                            ""resolve_permille"": 400, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Outrider Skiff"", ""cell"": [24, 0], ""heading_mdeg"": 90000, ""ramp"": [27, 0] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Scout Two"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 1, ""ore_kg"": 500, ""cooldown_ic_s"": 28800, ""threat"": 2 }
+                        },
+                        {
+                            ""id"": ""raider_mid"", ""label"": ""Picket Lance"", ""leader"": ""Sora Lind"", ""organization"": ""Iron Picket Guild"",
+                            ""resolve_permille"": 500, ""site"": ""ahuna_port"",
+                            ""carrier"": { ""unit"": ""tacsim.unit.dray"", ""name"": ""Picket Barge"", ""cell"": [28, 4], ""heading_mdeg"": 90000, ""ramp"": [31, 4] },
+                            ""units"": [
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Picket One"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.line_tank"", ""name"": ""Picket Two"", ""heading_mdeg"": 90000 },
+                                { ""unit"": ""tacsim.unit.heavy_mk1"", ""name"": ""Picket Hammer"", ""heading_mdeg"": 90000 }
+                            ],
+                            ""director"": { ""presence_flights"": 2, ""ore_kg"": 1000, ""cooldown_ic_s"": 36000, ""threat"": 3 }
+                        }
+                    ]
+                }");
+                var expB = rcSec["beforeTune"];
+                var rcBefore = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(rcDoc, null);
+                Assert.AreEqual(expB.Int("waveCount", -1), rcBefore.WaveCount);
+                Assert.AreEqual(expB.Int("minBudgetScore", -1), rcBefore.MinBudgetScore);
+                Assert.AreEqual(expB.Int("maxBudgetScore", -1), rcBefore.MaxBudgetScore);
+                Assert.AreEqual(expB.Double("maxStepRatio", -1), rcBefore.MaxStepRatio, 1e-6);
+                Assert.AreEqual(expB.Int("invertedGateCount", -1), rcBefore.InvertedGateCount);
+                Assert.AreEqual(expB.Int("spikeCount", -1), rcBefore.SpikeCount);
+                Assert.AreEqual(expB.Int("cooldownWarningCount", -1), rcBefore.CooldownWarningCount);
+                Assert.AreEqual(expB.Int("duplicateGateCount", -1), rcBefore.DuplicateGateCount);
+                Assert.AreEqual(expB.Int("campaignCurveScore", -1), rcBefore.CampaignCurveScore);
+                Assert.AreEqual(expB.Str("curveGrade", ""), rcBefore.CurveGrade);
+                var expOrderB = expB["orderedWaveIds"].AsArray();
+                Assert.AreEqual(expOrderB.Count, rcBefore.OrderedWaves.Count);
+                for (int i = 0; i < expOrderB.Count; i++)
+                    Assert.AreEqual(expOrderB[i].AsString(""), rcBefore.OrderedWaves[i].Id);
+                var expCodes = expB["findingCodes"].AsArray();
+                Assert.AreEqual(expCodes.Count, rcBefore.Findings.Count);
+                for (int i = 0; i < expCodes.Count; i++)
+                    Assert.AreEqual(expCodes[i].AsString(""), rcBefore.Findings[i].Code);
+
+                var expA = rcSec["afterTune"];
+                var rcTunedDoc = TacSimEncounterStudioModel.AutoTuneRaiderEscalation(rcDoc, null, out int tunedCount);
+                Assert.AreEqual(expA.Int("tunedPartyCount", -1), tunedCount);
+                TacSimEncounterStudioModel.AutoTuneRaiderEscalation(rcTunedDoc, null, out int secondCount);
+                Assert.AreEqual(expA.Int("secondTuneCount", -1), secondCount);
+                var rcAfter = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(rcTunedDoc, null);
+                Assert.AreEqual(expA.Double("maxStepRatio", -1), rcAfter.MaxStepRatio, 1e-6);
+                Assert.AreEqual(expA.Int("invertedGateCount", -1), rcAfter.InvertedGateCount);
+                Assert.AreEqual(expA.Int("spikeCount", -1), rcAfter.SpikeCount);
+                Assert.AreEqual(expA.Int("cooldownWarningCount", -1), rcAfter.CooldownWarningCount);
+                Assert.AreEqual(expA.Int("duplicateGateCount", -1), rcAfter.DuplicateGateCount);
+                Assert.AreEqual(expA.Int("campaignCurveScore", -1), rcAfter.CampaignCurveScore);
+                Assert.AreEqual(expA.Str("curveGrade", ""), rcAfter.CurveGrade);
+                var expOrderA = expA["orderedWaveIds"].AsArray();
+                for (int i = 0; i < expOrderA.Count; i++)
+                    Assert.AreEqual(expOrderA[i].AsString(""), rcAfter.OrderedWaves[i].Id);
+
+                void AssertGate(string id, JsonNode expGate)
+                {
+                    var arr = expGate.AsArray();
+                    var w = rcAfter.OrderedWaves.Find(x => x.Id == id);
+                    Assert.IsNotNull(w);
+                    Assert.AreEqual(arr[0].AsInt(), w.PresenceFlights);
+                    Assert.AreEqual(arr[1].AsLong(), w.OreKg);
+                    Assert.AreEqual(arr[2].AsInt(), w.CooldownIcS);
+                    Assert.AreEqual(arr[3].AsInt(), w.DirectorThreat);
+                }
+                AssertGate("raider_scout", expA["scoutGate"]);
+                AssertGate("raider_mid", expA["midGate"]);
+                AssertGate("raider_heavy", expA["heavyGate"]);
+                Assert.AreEqual(0, TacSimEncounterStudioModel.AuditRaiders(rcTunedDoc, null).Findings.Count);
+            }
         }
     }
 }

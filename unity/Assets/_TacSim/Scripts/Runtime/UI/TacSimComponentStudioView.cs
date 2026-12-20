@@ -88,6 +88,7 @@ namespace TacSim.UI
         public StudioHardwareRecipeReport LastHardwareRecipeReport { get; private set; }
         public StudioRaidersReport LastRaidersReport { get; private set; }
         public StudioRaiderBudgetReport LastRaiderBudget { get; private set; }
+        public StudioRaiderCampaignCurveReport LastRaiderCampaignCurve { get; private set; }
         public StudioProvingScenariosReport LastScenariosReport { get; private set; }
         public StudioPicketCastReport LastPicketReport { get; private set; }
         public TacSimEncounterStudioModel.StudioPicketEngagementSimReport LastPicketEngagementSim { get; private set; }
@@ -759,12 +760,14 @@ namespace TacSim.UI
             var rep = TacSimEncounterStudioModel.AnalyzeRaiders(_doc);
             var audit = TacSimEncounterStudioModel.AuditRaiders(_doc, _catalog);
             var leadBudget = rep.Parties.Count > 0 ? TacSimEncounterStudioModel.EvaluateRaiderPartyBudget(rep.Parties[0], _catalog) : null;
+            var curve = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(_doc, _catalog);
             LastRaidersReport = rep;
             LastRaiderBudget = leadBudget;
+            LastRaiderCampaignCurve = curve;
             LastEncounterAudit = audit;
-            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}%)";
+            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade})";
             _telemetryText.text = rep.Parties.Count > 0 && leadBudget != null
-                ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor})"
+                ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor}) | Curve Max Step: {curve.MaxStepRatio:0.##}x"
                 : "No frontier raider parties authored.";
             _chartTitleText.text = "RAIDER PARTY RESOLVE & HULL ROSTER";
             for (int i = 0; i < rep.Parties.Count && bars.Count < MaxBars; i++)
@@ -850,6 +853,14 @@ namespace TacSim.UI
             var next = TacSimEncounterStudioModel.RepairRaiders(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} frontier raider field(s).");
             return fixedCount;
+        }
+
+        public int TriggerAutoTuneRaiderEscalation()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RaidersTable) return 0;
+            var next = TacSimEncounterStudioModel.AutoTuneRaiderEscalation(_doc, _catalog, out int tunedCount);
+            if (tunedCount > 0) _onCommitDoc?.Invoke(next, $"Auto-tuned director escalation curve across {tunedCount} frontier raider wave(s).");
+            return tunedCount;
         }
 
         public int TriggerRepairProvingScenarios()
