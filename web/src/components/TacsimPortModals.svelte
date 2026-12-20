@@ -364,6 +364,8 @@
     buildBoundProfileRulesAdvisor,
     buildSpaceIntentApplierRulesAdvisor,
     buildShipVoyageEpochRulesAdvisor,
+    buildSpaceMindViewRulesAdvisor,
+    buildQueuedDepartureTimingRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3368,6 +3370,12 @@
   );
   const liveShipVoyageEpochRules = $derived(
     buildShipVoyageEpochRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceMindViewRules = $derived(
+    buildSpaceMindViewRulesAdvisor(app.tacsim.trade),
+  );
+  const liveQueuedDepartureTimingRules = $derived(
+    buildQueuedDepartureTimingRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17311,6 +17319,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveShipVoyageEpochRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Mind 3D View, Elevation Helm Word &amp; Private ContactBook</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceMindViewRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceMindViewRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceMindViewRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space mind 3d view helm word and observer contact book">
+                  <div class="order-card-head">
+                    <strong>Space 3D View &amp; ContactBook</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceMindViewRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceMindViewRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Queued Departure UTC Timing, 7d Ahead &amp; Reach-Time Daily Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveQueuedDepartureTimingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveQueuedDepartureTimingRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveQueuedDepartureTimingRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="queued departure utc timing ahead limit and daily resolution">
+                  <div class="order-card-head">
+                    <strong>Queued Departure UTC Timing</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveQueuedDepartureTimingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveQueuedDepartureTimingRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

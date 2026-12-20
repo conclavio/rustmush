@@ -27863,6 +27863,50 @@ namespace TacSim.UI
             plan.Rules.Add(new ShipVoyageEpochRuleRow { Id = "three_retry_cap_and_reboot_idempotency", Label = "Max 3 Submissions/Boot, Launch-Grace Retry Spacing & Idempotent Cursor", ValueText = "Max 3 attempts/boot · ~2 min grace spacing · idempotent record cursor across reboots", Detail = "Each due open or close gets up to 3 submission attempts per boot spaced by launch grace (~2 minutes) before holding and paging staff; duplicate opens or closes refuse with Conflict so reboots never mint duplicate epochs." });
             return plan;
         }
+
+        public static SpaceMindViewRulesPlan BuildSpaceMindViewRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceMindViewRulesPlan
+            {
+                HelmTurnMdeg = 360000,
+                StopStatesCount = 5,
+                EmconPosturesCount = 4,
+                ContactIdsPrivatePerObserver = true,
+                OpenRadioHeardWithoutContacts = true,
+                Status = "space_mind_view_rules_ready",
+                StatusLabel = "360k mdeg/0.1° 3D Helm · Private ContactBook · 5 Stop States · 4 EMCON · Open-Radio Hails",
+                AdvisoryNote = "Every space mind reads one unified 3D SpaceView: helm words pack bearing plus 360,000 mdeg per 0.1° elevation, per-observer ContactBooks prevent stealth ship ID leakage, 5 stop states and 4 EMCON postures track customs status, and picket hails travel on open radio even with zero sensor contacts.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SpaceMindViewRuleRow { Id = "three_d_helm_word_and_closing_speed", Label = "3D Helm Word Packing (360,000 mdeg = 0.1° Pitch) & Integer Closing Speed", ValueText = "Bearing + 360,000 mdeg per 0.1° elevation · integer closing cm/s · 5 target facets", Detail = "A single space helm(mdeg) value packs bearing plus one full 360,000-millidegree turn for each tenth of a degree of elevation (via course/course_of kernels), while every held contact reports elevation, 3D velocity, emission posture, facing facet (including top), and exact integer closing speed." });
+            plan.Rules.Add(new SpaceMindViewRuleRow { Id = "private_observer_contact_book_no_stealth_leak", Label = "Private Per-Observer ContactBook — Zero Stealth Ship Leakage", ValueText = "Observer-local contact IDs for bubble life · undetected hulls take no numbers", Detail = "Each ship's ContactBook assigns sequential contact IDs only when that observer's own sensors first hold a target; an undetected hull consumes zero slots so the mind's view bytes remain bit-identical whether hidden ships exist or not." });
+            plan.Rules.Add(new SpaceMindViewRuleRow { Id = "five_stop_states_four_emcon_open_radio", Label = "5 Stop States (none/hailed/hove_to/cleared/ran), 4 EMCON Postures & Open Radio", ValueText = "5 stops (hailed & hove_to hold) · 4 EMCON (ghost/passive/standard/combat) · open-radio hails", Detail = "Space minds read 4 emission postures (ghost, passive, standard, combat) and 5 customs/interdictor stop states (none, hailed, hove_to, cleared, ran); picket hails and clearances broadcast on open radio so even a hull holding zero sensor contacts still hears them." });
+            return plan;
+        }
+
+        public static QueuedDepartureTimingRulesPlan BuildQueuedDepartureTimingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new QueuedDepartureTimingRulesPlan
+            {
+                MaxAheadDays = 7,
+                MaxWindowHours = 24,
+                AcceptedAtFormatsCount = 5,
+                StoresRealUtcOnlyNoIcRelabel = true,
+                DailyResolvesAtReachNeverMissed = true,
+                Status = "queued_departure_timing_rules_ready",
+                StatusLabel = "5 at= Formats · Max 7d Ahead · 24h until= Cap · Real UTC Storage · Reach-Time Daily",
+                AdvisoryNote = "Queued departures accept now, HH:MM, daily HH:MM, +Nh, or +Nm in real UTC up to 7 days ahead with an optional until= window up to 24 hours. Plans store real UTC instants only (deriving IC dates live across timeline rate changes) and resolve daily schedules at reach time so departures inside their window launch immediately and past-window steps roll to tomorrow.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new QueuedDepartureTimingRuleRow { Id = "seven_day_ahead_and_twenty_four_hour_window", Label = "5 Accepted at= Formats, 7-Day Ahead Limit & 24-Hour until= Window Cap", ValueText = "Formats: now, HH:MM, daily HH:MM, +Nh, +Nm · max 7d ahead · until= max 24h", Detail = "Queued departure at= accepts now, HH:MM (next matching UTC minute), daily HH:MM, +Nh, or +Nm up to 7 days (604,800 s) ahead, while optional until= accepts +Nh or +Nm up to 24 hours (86,400 s)." });
+            plan.Rules.Add(new QueuedDepartureTimingRuleRow { Id = "real_utc_storage_live_ic_derivation", Label = "Real UTC Storage Only — Zero IC-Stamp Drift Across Rate Changes", ValueText = "Stores real UTC unix seconds only · derives IC dates live from timeline generation", Detail = "Sailing plans persist real UTC instants (Now, Utc, or UtcDaily) rather than frozen IC stamps; every IC civil date shown in +ship/orders and +ship/plan derives live from the current timeline generation so rate changes relabel nothing." });
+            plan.Rules.Add(new QueuedDepartureTimingRuleRow { Id = "reach_time_daily_resolution_never_missed", Label = "Reach-Time Daily Resolution — Leaves Immediately in Window, Never Missed", ValueText = "Resolves daily HH:MM when step becomes runnable · inside window leaves now, past waits tomorrow", Detail = "A daily HH:MM departure resolves at the real second the order arm first reaches it: if reached inside its window it departs immediately, and if reached past the window it schedules cleanly for the next UTC day's hour without ever being dropped as missed." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35683,5 +35727,53 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
         public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class SpaceMindViewRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceMindViewRulesPlan
+    {
+        public int HelmTurnMdeg = 360000;
+        public int StopStatesCount = 5;
+        public int EmconPosturesCount = 4;
+        public bool ContactIdsPrivatePerObserver = true;
+        public bool OpenRadioHeardWithoutContacts = true;
+        public List<SpaceMindViewRuleRow> Rules { get; } = new List<SpaceMindViewRuleRow>();
+        public string Status = "space_mind_view_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class QueuedDepartureTimingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class QueuedDepartureTimingRulesPlan
+    {
+        public int MaxAheadDays = 7;
+        public int MaxWindowHours = 24;
+        public int AcceptedAtFormatsCount = 5;
+        public bool StoresRealUtcOnlyNoIcRelabel = true;
+        public bool DailyResolvesAtReachNeverMissed = true;
+        public List<QueuedDepartureTimingRuleRow> Rules { get; } = new List<QueuedDepartureTimingRuleRow>();
+        public string Status = "queued_departure_timing_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
     }
 }
