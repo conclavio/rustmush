@@ -269,6 +269,8 @@ import {
   buildHaulEscortRulesAdvisor,
   buildAbsentMindPostureRulesAdvisor,
   buildArenaMotorPathRulesAdvisor,
+  buildConditionSlotsLawRulesAdvisor,
+  buildProfileSealCertificateRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8050,5 +8052,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(motor.checkBayCommand).toBe("+bay ship");
     expect(motor.checkMindsCommand).toBe("+minds");
     expect(motor.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave SO: computes arena condition slot core ladder/odds law and mind profile seal certificate rules", () => {
+    // 1. Ground Arena Condition Slots, Core Capacity (1/2/4/6) & Refuse-Not-Clamp Law
+    const slots = buildConditionSlotsLawRulesAdvisor({});
+    expect(slots.status).toBe("cond_slot_rules_ready");
+    expect(slots.class0Slots).toBe(1);
+    expect(slots.class1Slots).toBe(2);
+    expect(slots.class2Slots).toBe(4);
+    expect(slots.class3Slots).toBe(6);
+    expect(slots.maxPredicatesPerRule).toBe(4);
+    expect(slots.heldNoticeCooldownMs).toBe(10000);
+    expect(slots.refuseNotClampOddsFloor).toBe(true);
+    expect(slots.reserveBypassedAnsweringFire).toBe(true);
+    expect(slots.rules).toHaveLength(3);
+    expect(slots.checkCoreCommand).toBe("+core");
+    expect(slots.checkMindsCommand).toBe("+minds");
+    expect(slots.checkBayCommand).toBe("+bay ship");
+
+    // 2. Mind Origin Provenance, Filed Certificate Digests & Profile Seal Validation
+    const seal = buildProfileSealCertificateRulesAdvisor({});
+    expect(seal.status).toBe("profile_seal_rules_ready");
+    expect(seal.mindOriginKindsCount).toBe(3);
+    expect(seal.certificateDigestFieldsCount).toBe(6);
+    expect(seal.maxIdentityWordBytes).toBe(128);
+    expect(seal.minimumClassAtLeastDeclared).toBe(true);
+    expect(seal.previewAndCheckoutNeverClamp).toBe(true);
+    expect(seal.rules).toHaveLength(3);
+    expect(seal.checkMindsCommand).toBe("+minds");
+    expect(seal.checkCoreCommand).toBe("+core");
+    expect(seal.checkShipCommand).toBe("+ship");
   });
 });

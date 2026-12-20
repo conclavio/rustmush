@@ -344,6 +344,8 @@
     buildHaulEscortRulesAdvisor,
     buildAbsentMindPostureRulesAdvisor,
     buildArenaMotorPathRulesAdvisor,
+    buildConditionSlotsLawRulesAdvisor,
+    buildProfileSealCertificateRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3288,6 +3290,12 @@
   );
   const liveArenaMotorPathRules = $derived(
     buildArenaMotorPathRulesAdvisor(app.tacsim.trade),
+  );
+  const liveConditionSlotsLawRules = $derived(
+    buildConditionSlotsLawRulesAdvisor(app.tacsim.trade),
+  );
+  const liveProfileSealCertificateRules = $derived(
+    buildProfileSealCertificateRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16751,6 +16759,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMotorPathRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Arena Condition Slots, Core Capacity (1/2/4/6) &amp; Odds Law</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveConditionSlotsLawRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveConditionSlotsLawRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveConditionSlotsLawRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground arena condition slots core capacity and odds law">
+                  <div class="order-card-head">
+                    <strong>Condition Slots &amp; Odds Law</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveConditionSlotsLawRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveConditionSlotsLawRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Origin Provenance, Filed Certificate Digests &amp; Profile Seal</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveProfileSealCertificateRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProfileSealCertificateRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProfileSealCertificateRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind origin provenance filed certificate digests and profile seal">
+                  <div class="order-card-head">
+                    <strong>Mind Origins &amp; Seal Digests</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveProfileSealCertificateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProfileSealCertificateRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

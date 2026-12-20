@@ -38152,3 +38152,133 @@ export function buildArenaMotorPathRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface ConditionSlotsLawRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ConditionSlotsLawRulesPlan {
+  class0Slots: number;
+  class1Slots: number;
+  class2Slots: number;
+  class3Slots: number;
+  maxPredicatesPerRule: number;
+  heldNoticeCooldownMs: number;
+  refuseNotClampOddsFloor: boolean;
+  reserveBypassedAnsweringFire: boolean;
+  rules: ConditionSlotsLawRuleRow[];
+  status: "cond_slot_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildConditionSlotsLawRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ConditionSlotsLawRulesPlan {
+  const rules: ConditionSlotsLawRuleRow[] = [
+    {
+      id: "core_class_slot_ladder",
+      label: "Core-Class Slot Capacity (1 / 2 / 4 / 6) & Multi-Weapon Fit",
+      valueText: "Class 0: 1 · Class I: 2 · Class II: 4 · Class III: 6 · max 4 predicates/rule",
+      detail: "Fire, hold, and lock rules share one hull slot table sized to its compute core class (1, 2, 4, or 6 slots, truncating if a core degrades), with multi-weapon batches fitting in full or refusing NoSlot.",
+    },
+    {
+      id: "refuse_not_clamp_and_warrant",
+      label: "Refuse-Not-Clamp Compact Odds Floor & Unclassified Lock Idle",
+      valueText: "Under-floor odds refuse Unlawful (never clamped) · 10 s held-reason cooldown",
+      detail: "Static arming checks refuse conditions below the match Compact odds floor instead of raising them; unclassified locks stay idle, explicit contact targets verify classification at arming and shot, and held reasons report at most once per 10 s per contact.",
+    },
+    {
+      id: "slot_lifecycle_and_reserve",
+      label: "Controller-Clear Lifecycle & Counter-Fire Reserve Bypass",
+      valueText: "Clears on controller change, wreck, or turret loss · reserve yields to attackers",
+      detail: "Condition slots belong to the active principal—clearing on pilot/mind handoff, hull destruction, or turret removal—while min_rounds_left reserves hold back fire except when answering a unit that has already fired on the hull.",
+    },
+  ];
+  return {
+    class0Slots: 1,
+    class1Slots: 2,
+    class2Slots: 4,
+    class3Slots: 6,
+    maxPredicatesPerRule: 4,
+    heldNoticeCooldownMs: 10000,
+    refuseNotClampOddsFloor: true,
+    reserveBypassedAnsweringFire: true,
+    rules,
+    status: "cond_slot_rules_ready",
+    statusLabel: "Core Slots 1/2/4/6 · Max 4 Predicates · Refuse-Not-Clamp Floor · 10s Held Cooldown",
+    advisoryNote:
+      "Ground arena condition slots scale by compute core class (Class 0 = 1, Class I = 2, Class II = 4, Class III = 6) with up to 4 predicates per rule and 1-based stable slot numbers. Sub-floor odds refuse as Unlawful rather than clamping, held notices rate-limit to 10 s per contact, and ammo reserves bypass only when answering hostile fire.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface ProfileSealCertificateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ProfileSealCertificateRulesPlan {
+  mindOriginKindsCount: number;
+  certificateDigestFieldsCount: number;
+  maxIdentityWordBytes: number;
+  minimumClassAtLeastDeclared: boolean;
+  previewAndCheckoutNeverClamp: boolean;
+  rules: ProfileSealCertificateRuleRow[];
+  status: "profile_seal_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildProfileSealCertificateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ProfileSealCertificateRulesPlan {
+  const rules: ProfileSealCertificateRuleRow[] = [
+    {
+      id: "three_immutable_mind_origins",
+      label: "3 Immutable Mind Origins & 128-Character Identity Bounds",
+      valueText: "Doctrine, personal Draft, Filed · max 128 chars · no control chars · non-zero hash",
+      detail: "Execution identities never resolve mutable display names; each hull seals an immutable Doctrine, personal Draft (never inventing a charter), or Filed license origin with a non-zero 32-byte source digest.",
+    },
+    {
+      id: "six_certificate_digests_and_class",
+      label: "6 Non-Zero Filed Certificate Digests & Core Class Floor Check",
+      valueText: "6 SHA-256 bindings + declared != Zero + minimum >= declared",
+      detail: "Filed certificates validate revision, source, rating ID, rating, compatibility, and definition digests against the sealed source and card definition, rejecting Class Zero declarations or minimum classes below declared class.",
+    },
+    {
+      id: "shared_prepare_never_clamps",
+      label: "Shared Preview & Checkout Validation — Refuses Rather Than Clamps",
+      valueText: "Checks schema, profiles, odds floor, weapons & capacity before publication",
+      detail: "Selection preview and match checkout share the exact same preparation pipeline over selected profiles, bound programs, and ammo thresholds—refusing invalid rules cleanly instead of silently clamping.",
+    },
+  ];
+  return {
+    mindOriginKindsCount: 3,
+    certificateDigestFieldsCount: 6,
+    maxIdentityWordBytes: 128,
+    minimumClassAtLeastDeclared: true,
+    previewAndCheckoutNeverClamp: true,
+    rules,
+    status: "profile_seal_rules_ready",
+    statusLabel: "3 Origins (Doctrine/Draft/Filed) · 6 Non-Zero Digests · 128-Char Limit · Never Clamps",
+    advisoryNote:
+      "Arena mind custody tracks 3 immutable origins (Doctrine, personal Draft, Filed license) with 128-char control-free identity bounds. Filed certificates pin 6 non-zero SHA-256 digests plus minimum >= declared core class, and shared preview/checkout preparation validates every profile and odds floor without ever clamping values.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+  };
+}

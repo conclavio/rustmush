@@ -1599,6 +1599,15 @@ namespace TacSim.UI
         private Button _arenaMotorTvBtn;
         public AbsentMindPostureRulesPlan LatestAbsentMindPostureRules { get; private set; }
         public ArenaMotorPathRulesPlan LatestArenaMotorPathRules { get; private set; }
+        // Wave SO (PR 124): Arena Condition Slots & Odds Law + Mind Origin Provenance & Profile Seal Digests
+        private Button _condSlotCoreBtn;
+        private Button _condSlotMindsBtn;
+        private Button _condSlotBayBtn;
+        private Button _profileSealMindsBtn;
+        private Button _profileSealCoreBtn;
+        private Button _profileSealShipBtn;
+        public ConditionSlotsLawRulesPlan LatestConditionSlotsLawRules { get; private set; }
+        public ProfileSealCertificateRulesPlan LatestProfileSealCertificateRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3409,6 +3418,12 @@ namespace TacSim.UI
                 "arena_motor_bay" => _arenaMotorBayBtn,
                 "arena_motor_minds" => _arenaMotorMindsBtn,
                 "arena_motor_tv" => _arenaMotorTvBtn,
+                "cond_slot_core" => _condSlotCoreBtn,
+                "cond_slot_minds" => _condSlotMindsBtn,
+                "cond_slot_bay" => _condSlotBayBtn,
+                "profile_seal_minds" => _profileSealMindsBtn,
+                "profile_seal_core" => _profileSealCoreBtn,
+                "profile_seal_ship" => _profileSealShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5568,6 +5583,14 @@ namespace TacSim.UI
             _arenaMotorBayBtn = null;
             _arenaMotorMindsBtn = null;
             _arenaMotorTvBtn = null;
+            LatestConditionSlotsLawRules = null;
+            LatestProfileSealCertificateRules = null;
+            _condSlotCoreBtn = null;
+            _condSlotMindsBtn = null;
+            _condSlotBayBtn = null;
+            _profileSealMindsBtn = null;
+            _profileSealCoreBtn = null;
+            _profileSealShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11254,6 +11277,14 @@ namespace TacSim.UI
             _arenaMotorBayBtn = null;
             _arenaMotorMindsBtn = null;
             _arenaMotorTvBtn = null;
+            LatestConditionSlotsLawRules = null;
+            LatestProfileSealCertificateRules = null;
+            _condSlotCoreBtn = null;
+            _condSlotMindsBtn = null;
+            _condSlotBayBtn = null;
+            _profileSealMindsBtn = null;
+            _profileSealCoreBtn = null;
+            _profileSealShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16727,6 +16758,37 @@ namespace TacSim.UI
                 SetRect(_arenaMotorMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arenaMotorTvBtn = CreateButton(motcSn.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(motTvCmdSn));
                 SetRect(_arenaMotorTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SO (PR 124): Arena Condition Slots & Odds Law + Mind Origin Provenance & Profile Seal Digests
+                LatestConditionSlotsLawRules = TacSimEconomyParsers.BuildConditionSlotsLawRulesAdvisor(tradeForIndustry);
+                var cslSo = LatestConditionSlotsLawRules;
+                var cslcSo = CreateCardRow(_industryOrderCardsRoot, "ConditionSlotsLawCard", new Color(0.26f, 0.20f, 0.16f, 0.96f), 40f);
+                var csllSo = CreateText(cslcSo.transform, $"[COND SLOTS: {cslSo.StatusLabel}] {cslSo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(csllSo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cslCoreCmdSo = cslSo.CheckCoreCommand;
+                string cslMindsCmdSo = cslSo.CheckMindsCommand;
+                string cslBayCmdSo = cslSo.CheckBayCommand;
+                _condSlotCoreBtn = CreateButton(cslcSo.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cslCoreCmdSo));
+                SetRect(_condSlotCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _condSlotMindsBtn = CreateButton(cslcSo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cslMindsCmdSo));
+                SetRect(_condSlotMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _condSlotBayBtn = CreateButton(cslcSo.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cslBayCmdSo));
+                SetRect(_condSlotBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestProfileSealCertificateRules = TacSimEconomyParsers.BuildProfileSealCertificateRulesAdvisor(tradeForIndustry);
+                var pscSo = LatestProfileSealCertificateRules;
+                var psccSo = CreateCardRow(_industryOrderCardsRoot, "ProfileSealCertificateCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var psclSo = CreateText(psccSo.transform, $"[PROFILE SEAL: {pscSo.StatusLabel}] {pscSo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(psclSo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pscMindsCmdSo = pscSo.CheckMindsCommand;
+                string pscCoreCmdSo = pscSo.CheckCoreCommand;
+                string pscShipCmdSo = pscSo.CheckShipCommand;
+                _profileSealMindsBtn = CreateButton(psccSo.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pscMindsCmdSo));
+                SetRect(_profileSealMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _profileSealCoreBtn = CreateButton(psccSo.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pscCoreCmdSo));
+                SetRect(_profileSealCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _profileSealShipBtn = CreateButton(psccSo.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pscShipCmdSo));
+                SetRect(_profileSealShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

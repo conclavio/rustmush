@@ -27397,6 +27397,53 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaMotorPathRuleRow { Id = "lru_avoid_memory_zero_contacts", Label = "8-Cell 30s LRU Obstacle Avoid Memory & Zero-Contact Isolation", ValueText = "8 avoid cells · 30,000 ms TTL (paused while held) · reads zero contacts/poses", Detail = "Blocked cells enter an 8-slot least-recently-stopped avoid memory lasting 30 seconds (pausing aging while still pressing against a wreck), and the motor stays strictly isolated from sensor contacts and other units' poses." });
             return plan;
         }
+
+        public static ConditionSlotsLawRulesPlan BuildConditionSlotsLawRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ConditionSlotsLawRulesPlan
+            {
+                Class0Slots = 1,
+                Class1Slots = 2,
+                Class2Slots = 4,
+                Class3Slots = 6,
+                MaxPredicatesPerRule = 4,
+                HeldNoticeCooldownMs = 10000,
+                RefuseNotClampOddsFloor = true,
+                ReserveBypassedAnsweringFire = true,
+                Status = "cond_slot_rules_ready",
+                StatusLabel = "Core Slots 1/2/4/6 · Max 4 Predicates · Refuse-Not-Clamp Floor · 10s Held Cooldown",
+                AdvisoryNote = "Ground arena condition slots scale by compute core class (Class 0 = 1, Class I = 2, Class II = 4, Class III = 6) with up to 4 predicates per rule and 1-based stable slot numbers. Sub-floor odds refuse as Unlawful rather than clamping, held notices rate-limit to 10 s per contact, and ammo reserves bypass only when answering hostile fire.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new ConditionSlotsLawRuleRow { Id = "core_class_slot_ladder", Label = "Core-Class Slot Capacity (1 / 2 / 4 / 6) & Multi-Weapon Fit", ValueText = "Class 0: 1 · Class I: 2 · Class II: 4 · Class III: 6 · max 4 predicates/rule", Detail = "Fire, hold, and lock rules share one hull slot table sized to its compute core class (1, 2, 4, or 6 slots, truncating if a core degrades), with multi-weapon batches fitting in full or refusing NoSlot." });
+            plan.Rules.Add(new ConditionSlotsLawRuleRow { Id = "refuse_not_clamp_and_warrant", Label = "Refuse-Not-Clamp Compact Odds Floor & Unclassified Lock Idle", ValueText = "Under-floor odds refuse Unlawful (never clamped) · 10 s held-reason cooldown", Detail = "Static arming checks refuse conditions below the match Compact odds floor instead of raising them; unclassified locks stay idle, explicit contact targets verify classification at arming and shot, and held reasons report at most once per 10 s per contact." });
+            plan.Rules.Add(new ConditionSlotsLawRuleRow { Id = "slot_lifecycle_and_reserve", Label = "Controller-Clear Lifecycle & Counter-Fire Reserve Bypass", ValueText = "Clears on controller change, wreck, or turret loss · reserve yields to attackers", Detail = "Condition slots belong to the active principal—clearing on pilot/mind handoff, hull destruction, or turret removal—while min_rounds_left reserves hold back fire except when answering a unit that has already fired on the hull." });
+            return plan;
+        }
+
+        public static ProfileSealCertificateRulesPlan BuildProfileSealCertificateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ProfileSealCertificateRulesPlan
+            {
+                MindOriginKindsCount = 3,
+                CertificateDigestFieldsCount = 6,
+                MaxIdentityWordBytes = 128,
+                MinimumClassAtLeastDeclared = true,
+                PreviewAndCheckoutNeverClamp = true,
+                Status = "profile_seal_rules_ready",
+                StatusLabel = "3 Origins (Doctrine/Draft/Filed) · 6 Non-Zero Digests · 128-Char Limit · Never Clamps",
+                AdvisoryNote = "Arena mind custody tracks 3 immutable origins (Doctrine, personal Draft, Filed license) with 128-char control-free identity bounds. Filed certificates pin 6 non-zero SHA-256 digests plus minimum >= declared core class, and shared preview/checkout preparation validates every profile and odds floor without ever clamping values.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ProfileSealCertificateRuleRow { Id = "three_immutable_mind_origins", Label = "3 Immutable Mind Origins & 128-Character Identity Bounds", ValueText = "Doctrine, personal Draft, Filed · max 128 chars · no control chars · non-zero hash", Detail = "Execution identities never resolve mutable display names; each hull seals an immutable Doctrine, personal Draft (never inventing a charter), or Filed license origin with a non-zero 32-byte source digest." });
+            plan.Rules.Add(new ProfileSealCertificateRuleRow { Id = "six_certificate_digests_and_class", Label = "6 Non-Zero Filed Certificate Digests & Core Class Floor Check", ValueText = "6 SHA-256 bindings + declared != Zero + minimum >= declared", Detail = "Filed certificates validate revision, source, rating ID, rating, compatibility, and definition digests against the sealed source and card definition, rejecting Class Zero declarations or minimum classes below declared class." });
+            plan.Rules.Add(new ProfileSealCertificateRuleRow { Id = "shared_prepare_never_clamps", Label = "Shared Preview & Checkout Validation — Refuses Rather Than Clamps", ValueText = "Checks schema, profiles, odds floor, weapons & capacity before publication", Detail = "Selection preview and match checkout share the exact same preparation pipeline over selected profiles, bound programs, and ammo thresholds—refusing invalid rules cleanly instead of silently clamping." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34711,5 +34758,56 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckMindsCommand = "+minds";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ConditionSlotsLawRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ConditionSlotsLawRulesPlan
+    {
+        public int Class0Slots = 1;
+        public int Class1Slots = 2;
+        public int Class2Slots = 4;
+        public int Class3Slots = 6;
+        public int MaxPredicatesPerRule = 4;
+        public int HeldNoticeCooldownMs = 10000;
+        public bool RefuseNotClampOddsFloor = true;
+        public bool ReserveBypassedAnsweringFire = true;
+        public List<ConditionSlotsLawRuleRow> Rules { get; } = new List<ConditionSlotsLawRuleRow>();
+        public string Status = "cond_slot_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class ProfileSealCertificateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ProfileSealCertificateRulesPlan
+    {
+        public int MindOriginKindsCount = 3;
+        public int CertificateDigestFieldsCount = 6;
+        public int MaxIdentityWordBytes = 128;
+        public bool MinimumClassAtLeastDeclared = true;
+        public bool PreviewAndCheckoutNeverClamp = true;
+        public List<ProfileSealCertificateRuleRow> Rules { get; } = new List<ProfileSealCertificateRuleRow>();
+        public string Status = "profile_seal_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckShipCommand = "+ship";
     }
 }
