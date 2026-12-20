@@ -40870,3 +40870,129 @@ export function buildLabelKeyedRngRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave TJ (PR 145): Tycho Mutual Recovery House Arm + Staff Referee Observer Feed Separation ──
+
+export interface RecoveryHouseArmRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RecoveryHouseArmRulesPlan {
+  houseActStatesCount: number;
+  dispatcherSailFloatCr: number;
+  zeroStoredJobProgressStateless: boolean;
+  buysAtRealPortCountersLikePlayers: boolean;
+  asksClaimHolderConsentBeforeOwnedTow: boolean;
+  rules: RecoveryHouseArmRuleRow[];
+  status: "recovery_house_arm_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildRecoveryHouseArmRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RecoveryHouseArmRulesPlan {
+  const rules: RecoveryHouseArmRuleRow[] = [
+    {
+      id: "seventeen_stateless_rederived_house_acts",
+      label: "17 Stateless Re-Derived House Acts — Zero Stored Job Progress Across Restarts",
+      valueText: "17 HouseAct states (Sail..Repair, Wait) · 1 act/fire · re-derives live from world placement",
+      detail: "Tycho Mutual's recovery arm runs 17 distinct acts (Sail, Launch, Drive, Tow, Load, Recover, Home, Berth, Ask, Title, Claim, Scrap, Keep, Supply, Stock, Repair, Wait) storing zero job progress — every port tick re-derives the next step from where casualty, crawler, and lifter physically stand.",
+    },
+    {
+      id: "twenty_k_sailing_float_and_real_port_counters",
+      label: "20,000 cr Dispatcher Sailing Float — Buys Propellant & Supplies at Real Port Counters",
+      valueText: "20,000 cr float (2,000,000 minor) · files real sailing plans & buys at port counters",
+      detail: "Each recovery voyage tops the house dispatcher up to a 20,000 cr float from Tycho's account and files an ordinary captain's sailing plan that buys propellant, provisions, and restoration bale goods at real port counters with zero teleporting or currency minting.",
+    },
+    {
+      id: "landholder_consent_and_lease_shed_return",
+      label: "Owned-Block Consent Requests, Lease-Rig Shed Return & Refusal-Wait Pacing",
+      valueText: "Asks claim holder consent (Ask) · lease rigs return to shed · active field or full berth waits 1 fire",
+      detail: "Before towing a wreck off a claimed block, the recovery arm files a Registry consent notice to the landholder; recovered lease rigs berth directly back into their co-op shed, and temporary obstacles (active combat field, mid-drive, or full workshop berth) wait cleanly for the next fire.",
+    },
+  ];
+  return {
+    houseActStatesCount: 17,
+    dispatcherSailFloatCr: 20000,
+    zeroStoredJobProgressStateless: true,
+    buysAtRealPortCountersLikePlayers: true,
+    asksClaimHolderConsentBeforeOwnedTow: true,
+    rules,
+    status: "recovery_house_arm_rules_ready",
+    statusLabel: "17 Stateless House Acts · 20,000 cr Counter Float · Claim Consent · Shed Return",
+    advisoryNote:
+      "Tycho Mutual executes physical retrievals and wreck restorations across 17 stateless re-derived HouseAct steps (surviving restarts with zero stored progress), funding a 20,000 cr dispatcher float to buy real fuel and parts at port counters, requesting claim-holder consent on owned blocks, and returning lease rigs straight to their shed.",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface StaffObserverFeedRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StaffObserverFeedRulesPlan {
+  maxStaffWatchers: number;
+  maxPublishRatePerArenaSec: number;
+  wirePayloadCeilingBytes: number;
+  contractBlocksPathIntoPilotFeed: boolean;
+  watchedMatchProducesIdenticalHash: boolean;
+  rules: StaffObserverFeedRuleRow[];
+  status: "staff_observer_feed_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildStaffObserverFeedRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StaffObserverFeedRulesPlan {
+  const rules: StaffObserverFeedRuleRow[] = [
+    {
+      id: "contract_isolated_observer_type_vs_pilot_frame",
+      label: "Type-Isolated arena.observer Feed — Contract Test Blocks Any Path Into Pilot Feeds",
+      valueText: "Distinct Observer type (never convertible to Frame) · max 8 staff watchers",
+      detail: "Objective whole-field referee pictures travel exclusively on arena.observer to at most 8 staff watchers via a distinct Observer type that cannot convert into a pilot's per-platform Frame — enforced by engine contract tests so undetected contacts never leak to players.",
+    },
+    {
+      id: "one_hz_arena_second_gate_and_sixteen_kib_cap",
+      label: "Max 1 Picture/Arena Second (While Watched) & 16,384 B Wire Ceiling for 300 Units",
+      valueText: "Max 1/arena second (only when watched) · Copy rows keep 300-unit frame under 16,384 B",
+      detail: "Phase 5 emits an observer picture at most once per pulse and at most once per distinct arena second while watched, using compact Copy integer/enum rows that keep a 300-unit battlefield under 16,384 bytes on the wire.",
+    },
+    {
+      id: "zero_mutation_identical_hash_watched_match",
+      label: "Pure Read-Only View — Watched Matches Produce Bit-Identical Events & State Hashes",
+      valueText: "watched & last_observer_s unhashed · zero state mutation · identical at every tempo",
+      detail: "Observer gating fields stay outside deterministic state hashing and mutate zero simulation state, ensuring a staff-watched battle produces the exact same event stream and state hash sequence as an unwatched match.",
+    },
+  ];
+  return {
+    maxStaffWatchers: 8,
+    maxPublishRatePerArenaSec: 1,
+    wirePayloadCeilingBytes: 16384,
+    contractBlocksPathIntoPilotFeed: true,
+    watchedMatchProducesIdenticalHash: true,
+    rules,
+    status: "staff_observer_feed_rules_ready",
+    statusLabel: "Max 8 Watchers · 1 Hz Arena Gate · <=16 KiB/300 Units · Contract-Isolated · Identical Hash",
+    advisoryNote:
+      "Staff arena observation isolates objective battlefield views onto arena.observer (max 8 watchers, at most 1 picture/arena second, <=16,384 bytes for 300 units) as a distinct Rust type contract-blocked from ever entering pilot cockpit feeds, while keeping watched matches bit-identical in events and state hashes.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}

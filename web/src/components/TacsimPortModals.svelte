@@ -386,6 +386,8 @@
     buildBenchInputTapeRulesAdvisor,
     buildRunningFieldJoinRulesAdvisor,
     buildLabelKeyedRngRulesAdvisor,
+    buildRecoveryHouseArmRulesAdvisor,
+    buildStaffObserverFeedRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3456,6 +3458,12 @@
   );
   const liveLabelKeyedRngRules = $derived(
     buildLabelKeyedRngRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRecoveryHouseArmRules = $derived(
+    buildRecoveryHouseArmRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStaffObserverFeedRules = $derived(
+    buildStaffObserverFeedRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17927,6 +17935,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveLabelKeyedRngRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tycho Mutual Recovery House Arm &amp; 17-Act Stateless Machine</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRecoveryHouseArmRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseArmRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseArmRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tycho mutual recovery house arm and stateless machine">
+                  <div class="order-card-head">
+                    <strong>Recovery House Arm &amp; Float</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRecoveryHouseArmRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRecoveryHouseArmRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Staff Referee Observer Feed Separation &amp; Identical-Hash Watching</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStaffObserverFeedRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStaffObserverFeedRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStaffObserverFeedRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="staff referee observer feed separation and identical hash watching">
+                  <div class="order-card-head">
+                    <strong>Observer Feed Separation</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStaffObserverFeedRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStaffObserverFeedRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -28363,6 +28363,50 @@ namespace TacSim.UI
             plan.Rules.Add(new LabelKeyedRngRuleRow { Id = "cross_platform_and_tempo_independent_mix", Label = "Exact Replay Parity Across Platforms, Compilers & Adaptive Combat Tempos", ValueText = "Explicit FNV-based mix (never std::DefaultHasher) · independent of pulse count", Detail = "Using an explicit in-tree deterministic mix rather than platform-dependent library hashers guarantees identical rolls across operating systems, compiler versions, and adaptive tempo pulse counts." });
             return plan;
         }
+
+        public static RecoveryHouseArmRulesPlan BuildRecoveryHouseArmRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RecoveryHouseArmRulesPlan
+            {
+                HouseActStatesCount = 17,
+                DispatcherSailFloatCr = 20000,
+                ZeroStoredJobProgressStateless = true,
+                BuysAtRealPortCountersLikePlayers = true,
+                AsksClaimHolderConsentBeforeOwnedTow = true,
+                Status = "recovery_house_arm_rules_ready",
+                StatusLabel = "17 Stateless House Acts · 20,000 cr Counter Float · Claim Consent · Shed Return",
+                AdvisoryNote = "Tycho Mutual executes physical retrievals and wreck restorations across 17 stateless re-derived HouseAct steps (surviving restarts with zero stored progress), funding a 20,000 cr dispatcher float to buy real fuel and parts at port counters, requesting claim-holder consent on owned blocks, and returning lease rigs straight to their shed.",
+                CheckSalvageCommand = "+salvage",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new RecoveryHouseArmRuleRow { Id = "seventeen_stateless_rederived_house_acts", Label = "17 Stateless Re-Derived House Acts — Zero Stored Job Progress Across Restarts", ValueText = "17 HouseAct states (Sail..Repair, Wait) · 1 act/fire · re-derives live from world placement", Detail = "Tycho Mutual's recovery arm runs 17 distinct acts (Sail, Launch, Drive, Tow, Load, Recover, Home, Berth, Ask, Title, Claim, Scrap, Keep, Supply, Stock, Repair, Wait) storing zero job progress — every port tick re-derives the next step from where casualty, crawler, and lifter physically stand." });
+            plan.Rules.Add(new RecoveryHouseArmRuleRow { Id = "twenty_k_sailing_float_and_real_port_counters", Label = "20,000 cr Dispatcher Sailing Float — Buys Propellant & Supplies at Real Port Counters", ValueText = "20,000 cr float (2,000,000 minor) · files real sailing plans & buys at port counters", Detail = "Each recovery voyage tops the house dispatcher up to a 20,000 cr float from Tycho's account and files an ordinary captain's sailing plan that buys propellant, provisions, and restoration bale goods at real port counters with zero teleporting or currency minting." });
+            plan.Rules.Add(new RecoveryHouseArmRuleRow { Id = "landholder_consent_and_lease_shed_return", Label = "Owned-Block Consent Requests, Lease-Rig Shed Return & Refusal-Wait Pacing", ValueText = "Asks claim holder consent (Ask) · lease rigs return to shed · active field or full berth waits 1 fire", Detail = "Before towing a wreck off a claimed block, the recovery arm files a Registry consent notice to the landholder; recovered lease rigs berth directly back into their co-op shed, and temporary obstacles (active combat field, mid-drive, or full workshop berth) wait cleanly for the next fire." });
+            return plan;
+        }
+
+        public static StaffObserverFeedRulesPlan BuildStaffObserverFeedRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StaffObserverFeedRulesPlan
+            {
+                MaxStaffWatchers = 8,
+                MaxPublishRatePerArenaSec = 1,
+                WirePayloadCeilingBytes = 16384,
+                ContractBlocksPathIntoPilotFeed = true,
+                WatchedMatchProducesIdenticalHash = true,
+                Status = "staff_observer_feed_rules_ready",
+                StatusLabel = "Max 8 Watchers · 1 Hz Arena Gate · <=16 KiB/300 Units · Contract-Isolated · Identical Hash",
+                AdvisoryNote = "Staff arena observation isolates objective battlefield views onto arena.observer (max 8 watchers, at most 1 picture/arena second, <=16,384 bytes for 300 units) as a distinct Rust type contract-blocked from ever entering pilot cockpit feeds, while keeping watched matches bit-identical in events and state hashes.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new StaffObserverFeedRuleRow { Id = "contract_isolated_observer_type_vs_pilot_frame", Label = "Type-Isolated arena.observer Feed — Contract Test Blocks Any Path Into Pilot Feeds", ValueText = "Distinct Observer type (never convertible to Frame) · max 8 staff watchers", Detail = "Objective whole-field referee pictures travel exclusively on arena.observer to at most 8 staff watchers via a distinct Observer type that cannot convert into a pilot's per-platform Frame — enforced by engine contract tests so undetected contacts never leak to players." });
+            plan.Rules.Add(new StaffObserverFeedRuleRow { Id = "one_hz_arena_second_gate_and_sixteen_kib_cap", Label = "Max 1 Picture/Arena Second (While Watched) & 16,384 B Wire Ceiling for 300 Units", ValueText = "Max 1/arena second (only when watched) · Copy rows keep 300-unit frame under 16,384 B", Detail = "Phase 5 emits an observer picture at most once per pulse and at most once per distinct arena second while watched, using compact Copy integer/enum rows that keep a 300-unit battlefield under 16,384 bytes on the wire." });
+            plan.Rules.Add(new StaffObserverFeedRuleRow { Id = "zero_mutation_identical_hash_watched_match", Label = "Pure Read-Only View — Watched Matches Produce Bit-Identical Events & State Hashes", ValueText = "watched & last_observer_s unhashed · zero state mutation · identical at every tempo", Detail = "Observer gating fields stay outside deterministic state hashing and mutate zero simulation state, ensuring a staff-watched battle produces the exact same event stream and state hash sequence as an unwatched match." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36727,5 +36771,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class RecoveryHouseArmRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RecoveryHouseArmRulesPlan
+    {
+        public int HouseActStatesCount = 17;
+        public int DispatcherSailFloatCr = 20000;
+        public bool ZeroStoredJobProgressStateless = true;
+        public bool BuysAtRealPortCountersLikePlayers = true;
+        public bool AsksClaimHolderConsentBeforeOwnedTow = true;
+        public List<RecoveryHouseArmRuleRow> Rules { get; } = new List<RecoveryHouseArmRuleRow>();
+        public string Status = "recovery_house_arm_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class StaffObserverFeedRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StaffObserverFeedRulesPlan
+    {
+        public int MaxStaffWatchers = 8;
+        public int MaxPublishRatePerArenaSec = 1;
+        public int WirePayloadCeilingBytes = 16384;
+        public bool ContractBlocksPathIntoPilotFeed = true;
+        public bool WatchedMatchProducesIdenticalHash = true;
+        public List<StaffObserverFeedRuleRow> Rules { get; } = new List<StaffObserverFeedRuleRow>();
+        public string Status = "staff_observer_feed_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }

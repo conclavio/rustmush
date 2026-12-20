@@ -311,6 +311,8 @@ import {
   buildBenchInputTapeRulesAdvisor,
   buildRunningFieldJoinRulesAdvisor,
   buildLabelKeyedRngRulesAdvisor,
+  buildRecoveryHouseArmRulesAdvisor,
+  buildStaffObserverFeedRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8722,5 +8724,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rng.checkMindsCommand).toBe("+minds");
     expect(rng.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rng.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave TJ: computes Tycho Mutual recovery house arm rules and staff observer feed separation", () => {
+    // 1. Tycho Mutual Autonomous Recovery House Arm & 17-Act Stateless Machine
+    const hse = buildRecoveryHouseArmRulesAdvisor({});
+    expect(hse.status).toBe("recovery_house_arm_rules_ready");
+    expect(hse.houseActStatesCount).toBe(17);
+    expect(hse.dispatcherSailFloatCr).toBe(20000);
+    expect(hse.zeroStoredJobProgressStateless).toBe(true);
+    expect(hse.buysAtRealPortCountersLikePlayers).toBe(true);
+    expect(hse.asksClaimHolderConsentBeforeOwnedTow).toBe(true);
+    expect(hse.rules).toHaveLength(3);
+    expect(hse.checkSalvageCommand).toBe("+salvage");
+    expect(hse.checkBayCommand).toBe("+bay ship");
+    expect(hse.checkMarketCommand).toBe("+market");
+
+    // 2. Staff Referee Observer Feed Separation & Rate-Independent Watching
+    const obs = buildStaffObserverFeedRulesAdvisor({});
+    expect(obs.status).toBe("staff_observer_feed_rules_ready");
+    expect(obs.maxStaffWatchers).toBe(8);
+    expect(obs.maxPublishRatePerArenaSec).toBe(1);
+    expect(obs.wirePayloadCeilingBytes).toBe(16384);
+    expect(obs.contractBlocksPathIntoPilotFeed).toBe(true);
+    expect(obs.watchedMatchProducesIdenticalHash).toBe(true);
+    expect(obs.rules).toHaveLength(3);
+    expect(obs.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(obs.checkMindsCommand).toBe("+minds");
+    expect(obs.checkGroundChartCommand).toBe("+chart/ground");
   });
 });

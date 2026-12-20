@@ -1788,6 +1788,15 @@ namespace TacSim.UI
         private Button _arRngCoreBtn;
         public RunningFieldJoinRulesPlan LatestRunningFieldJoinRules { get; private set; }
         public LabelKeyedRngRulesPlan LatestLabelKeyedRngRules { get; private set; }
+        // Wave TJ (PR 145): Tycho Mutual Recovery House Arm + Staff Referee Observer Feed Separation
+        private Button _hseArmSalvageBtn;
+        private Button _hseArmBayBtn;
+        private Button _hseArmMarketBtn;
+        private Button _stfObsPlansBtn;
+        private Button _stfObsMindsBtn;
+        private Button _stfObsChartBtn;
+        public RecoveryHouseArmRulesPlan LatestRecoveryHouseArmRules { get; private set; }
+        public StaffObserverFeedRulesPlan LatestStaffObserverFeedRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3724,6 +3733,12 @@ namespace TacSim.UI
                 "ar_rng_minds" => _arRngMindsBtn,
                 "ar_rng_plans" => _arRngPlansBtn,
                 "ar_rng_core" => _arRngCoreBtn,
+                "hse_arm_salvage" => _hseArmSalvageBtn,
+                "hse_arm_bay" => _hseArmBayBtn,
+                "hse_arm_market" => _hseArmMarketBtn,
+                "stf_obs_plans" => _stfObsPlansBtn,
+                "stf_obs_minds" => _stfObsMindsBtn,
+                "stf_obs_chart" => _stfObsChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6051,6 +6066,14 @@ namespace TacSim.UI
             _arRngMindsBtn = null;
             _arRngPlansBtn = null;
             _arRngCoreBtn = null;
+            LatestRecoveryHouseArmRules = null;
+            LatestStaffObserverFeedRules = null;
+            _hseArmSalvageBtn = null;
+            _hseArmBayBtn = null;
+            _hseArmMarketBtn = null;
+            _stfObsPlansBtn = null;
+            _stfObsMindsBtn = null;
+            _stfObsChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11905,6 +11928,14 @@ namespace TacSim.UI
             _arRngMindsBtn = null;
             _arRngPlansBtn = null;
             _arRngCoreBtn = null;
+            LatestRecoveryHouseArmRules = null;
+            LatestStaffObserverFeedRules = null;
+            _hseArmSalvageBtn = null;
+            _hseArmBayBtn = null;
+            _hseArmMarketBtn = null;
+            _stfObsPlansBtn = null;
+            _stfObsMindsBtn = null;
+            _stfObsChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18029,6 +18060,37 @@ namespace TacSim.UI
                 SetRect(_arRngPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arRngCoreBtn = CreateButton(lkrcTi.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lkrCoreCmdTi));
                 SetRect(_arRngCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TJ (PR 145): Tycho Mutual Recovery House Arm + Staff Referee Observer Feed Separation
+                LatestRecoveryHouseArmRules = TacSimEconomyParsers.BuildRecoveryHouseArmRulesAdvisor(tradeForIndustry);
+                var rhaTj = LatestRecoveryHouseArmRules;
+                var rhacTj = CreateCardRow(_industryOrderCardsRoot, "RecoveryHouseArmCard", new Color(0.22f, 0.22f, 0.16f, 0.96f), 40f);
+                var rhalTj = CreateText(rhacTj.transform, $"[HOUSE ARM: {rhaTj.StatusLabel}] {rhaTj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rhalTj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rhaSalvageCmdTj = rhaTj.CheckSalvageCommand;
+                string rhaBayCmdTj = rhaTj.CheckBayCommand;
+                string rhaMarketCmdTj = rhaTj.CheckMarketCommand;
+                _hseArmSalvageBtn = CreateButton(rhacTj.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rhaSalvageCmdTj));
+                SetRect(_hseArmSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hseArmBayBtn = CreateButton(rhacTj.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhaBayCmdTj));
+                SetRect(_hseArmBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hseArmMarketBtn = CreateButton(rhacTj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhaMarketCmdTj));
+                SetRect(_hseArmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestStaffObserverFeedRules = TacSimEconomyParsers.BuildStaffObserverFeedRulesAdvisor(tradeForIndustry);
+                var sofTj = LatestStaffObserverFeedRules;
+                var sofcTj = CreateCardRow(_industryOrderCardsRoot, "StaffObserverFeedCard", new Color(0.16f, 0.20f, 0.26f, 0.96f), 40f);
+                var soflTj = CreateText(sofcTj.transform, $"[OBSERVER FEED: {sofTj.StatusLabel}] {sofTj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(soflTj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sofPlansCmdTj = sofTj.CheckSortiePlansCommand;
+                string sofMindsCmdTj = sofTj.CheckMindsCommand;
+                string sofChartCmdTj = sofTj.CheckGroundChartCommand;
+                _stfObsPlansBtn = CreateButton(sofcTj.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sofPlansCmdTj));
+                SetRect(_stfObsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _stfObsMindsBtn = CreateButton(sofcTj.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sofMindsCmdTj));
+                SetRect(_stfObsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _stfObsChartBtn = CreateButton(sofcTj.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sofChartCmdTj));
+                SetRect(_stfObsChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
