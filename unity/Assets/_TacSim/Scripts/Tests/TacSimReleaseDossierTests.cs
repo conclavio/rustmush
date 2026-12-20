@@ -90,5 +90,72 @@ namespace TacSim.Tests
             Assert.LessOrEqual(broken.ReleaseScore, 74);
             Assert.IsTrue(broken.BlockerReasons.Exists(r => r.Contains("31-Domain Quality Gate")));
         }
+
+        [Test]
+        public void ReleaseDossier_ParsesManifestAndDiffsBaselineAgainstRevisedCandidate()
+        {
+            Assert.IsNull(TacSimReleaseDossierModel.ParseReleaseDossierManifest(""));
+            Assert.IsNull(TacSimReleaseDossierModel.ParseReleaseDossierManifest("{bad"));
+
+            var broken = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
+                new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "region.broken",
+                        RepoPath = "atlas/region.broken.json",
+                        CurrentDoc = JsonNode.Parse(@"{""manifest"":{""id"":""region.broken"",""kind"":""atlas_region"",""version"":1,""requires"":[]},""entries"":{}}"),
+                        IsChecked = true,
+                        Digest = new string('b', 64),
+                    },
+                },
+                null);
+
+            var clean = TacSimReleaseDossierModel.BuildWorkspaceReleaseDossier(
+                new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "region.broken",
+                        RepoPath = "atlas/region.broken.json",
+                        CurrentDoc = JsonNode.Parse(@"{
+                            ""manifest"": { ""id"": ""region.broken"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
+                            ""entries"": {
+                                ""region.broken"": {
+                                    ""kind"": ""region"",
+                                    ""def"": {
+                                        ""name"": ""Broken Basin"", ""kind"": ""surface"", ""body"": ""broken"",
+                                        ""extent"": [[0, 0], [400, 400]], ""datum_m"": 0,
+                                        ""background"": { ""surface"": ""regolith"", ""mix"": [], ""relief_cm"": 0, ""relief_period_cm"": 1000, ""seed"": 2350 },
+                                        ""ground_resolution_cm"": 1000,
+                                        ""theme"": {
+                                            ""name"": ""TacSim 2350"",
+                                            ""banned"": [""warp"", ""hyperspace"", ""FTL"", ""teleport"", ""alien"", ""android"", ""gravity plating"", ""you see""],
+                                            ""desc_length"": ""medium"", ""pov_rules"": ""Present tense, no second person.""
+                                        }
+                                    }
+                                }
+                            }
+                        }"),
+                        IsChecked = true,
+                        Digest = new string('c', 64),
+                    },
+                },
+                null);
+
+            var parsed = TacSimReleaseDossierModel.ParseReleaseDossierManifest(broken.AuditManifestJson);
+            Assert.IsNotNull(parsed);
+            var diff = TacSimReleaseDossierModel.CompareReleaseDossiers(parsed, TacSimReleaseDossierModel.ToSnapshot(clean));
+            Assert.AreEqual("promoted", diff.VerdictTransition);
+            Assert.AreEqual("improved", diff.RevisionVerdict);
+            Assert.Greater(diff.ScoreDelta, 0);
+            Assert.Greater(diff.ResolvedBlockers.Count, 0);
+            Assert.AreEqual(1, diff.ModifiedFilesCount);
+            StringAssert.Contains("### Release Dossier Revision Diff (Improved)", diff.MarkdownChangelog);
+
+            var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(clean, clean);
+            Assert.IsFalse(neutral.HasChanges);
+            Assert.AreEqual("neutral", neutral.RevisionVerdict);
+        }
     }
 }

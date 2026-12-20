@@ -49,7 +49,12 @@
     healWorkspaceStagedPacks,
     runWorkspaceReleasePipeline,
   } from "$lib/content/workspace-quality-rollup";
-  import { buildWorkspaceReleaseDossier } from "$lib/content/release-dossier";
+  import {
+    buildWorkspaceReleaseDossier,
+    compareReleaseDossiers,
+    toReleaseDossierSnapshot,
+    type ReleaseDossierSnapshot,
+  } from "$lib/content/release-dossier";
   import {
     auditWorkspaceCrossPackRefs,
     syncWorkspaceCrossPackRefs,
@@ -121,6 +126,7 @@
   let showQualityRollup = $state<boolean>(false);
   let showCrossPackRefs = $state<boolean>(false);
   let showReleaseDossier = $state<boolean>(false);
+  let pinnedBaselineDossier = $state<ReleaseDossierSnapshot | null>(null);
   const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
   const qualityDelta = $derived(analyzeWorkspaceQualityDelta(stagedFiles, catalog));
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
@@ -371,6 +377,11 @@
           title: prTitle,
           branchSlug,
         })
+      : null,
+  );
+  const dossierDiff = $derived(
+    pinnedBaselineDossier && releaseDossier
+      ? compareReleaseDossiers(pinnedBaselineDossier, releaseDossier)
       : null,
   );
   const releasePrep = $derived(
@@ -952,7 +963,38 @@
         >
           Copy Offline Apply Script (.mjs)
         </button>
+        <button
+          type="button"
+          data-testid="dossier-pin-baseline-btn"
+          onclick={() => {
+            pinnedBaselineDossier = toReleaseDossierSnapshot(releaseDossier);
+            localNotice = `Pinned Release Dossier baseline (Grade ${releaseDossier.releaseGrade} ${releaseDossier.releaseScore}%).`;
+          }}
+        >
+          {pinnedBaselineDossier ? "Update Baseline" : "Pin Baseline"}
+        </button>
+        {#if dossierDiff}
+          <button
+            type="button"
+            data-testid="dossier-copy-diff-btn"
+            onclick={() =>
+              void copyTextToClipboard(
+                dossierDiff.markdownChangelog,
+                "Copied Release Dossier Revision Diff to clipboard.",
+              )}
+          >
+            Copy Revision Diff (.md)
+          </button>
+        {/if}
       </div>
+      {#if dossierDiff}
+        <div class="batch-preview-row" data-testid="dossier-revision-diff-panel">
+          <span class="badge" class:warn={dossierDiff.revisionVerdict === "regressed"}>
+            {dossierDiff.revisionVerdict}
+          </span>
+          <span>{dossierDiff.summary}</span>
+        </div>
+      {/if}
       {#if releaseDossier.blockerReasons.length > 0}
         <div class="batch-preview-list">
           {#each releaseDossier.blockerReasons as br, idx (idx)}

@@ -258,7 +258,9 @@ import {
 } from "./relay-conduct-studio";
 import {
   buildWorkspaceReleaseDossier,
+  compareReleaseDossiers,
   computeFnv1a32Hex,
+  parseReleaseDossierManifest,
 } from "./release-dossier";
 import {
   analyzeRegionBiomeReadiness,
@@ -10857,6 +10859,19 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const csaSec = FIXTURE.catalogStationAtmosphereBenchmark;
       expect(auditCatalogStationAtmosphere(csaSec.mixedCatalog)).toEqual(csaSec.expectedMixed);
       expect(auditCatalogStationAtmosphere(emptyCatalog())).toEqual(csaSec.expectedEmpty);
+    }
+
+    // Release Dossier Revision Diff & Cross-Branch Change-Impact Comparator (engine #134)
+    {
+      const rddSec = FIXTURE.releaseDossierDiffComparator;
+      const baseSnap = parseReleaseDossierManifest(JSON.stringify(rddSec.baselineManifest));
+      const candSnap = parseReleaseDossierManifest(JSON.stringify(rddSec.candidateManifest));
+      const regrSnap = parseReleaseDossierManifest(JSON.stringify(rddSec.regressedManifest));
+      expect(baseSnap).not.toBeNull();
+      expect(candSnap).not.toBeNull();
+      expect(regrSnap).not.toBeNull();
+      expect(compareReleaseDossiers(baseSnap!, candSnap!)).toEqual(rddSec.expectedPromoted);
+      expect(compareReleaseDossiers(candSnap!, regrSnap!)).toEqual(rddSec.expectedRegressed);
     }
   });
 });
