@@ -976,5 +976,639 @@ namespace TacSim.UI
             expectedGainCr = -rep.RevenueDeltaVsBestPresetCr;
             return ApplyMiningToolPreset(doc, rep.BestPresetId);
         }
+
+        // =========================================================================
+        // Resource Table & Mining Tool Readiness Scorecards & 4-Stage Healers (PR 205)
+        // =========================================================================
+
+        public sealed class StudioResourceTableReadinessReport
+        {
+            public StudioResourceTableAuditReport Audit;
+            public int ResourceCount;
+            public int MissingMetadataCount;
+            public int InvalidScaleCount;
+            public readonly List<string> MissingGoodsFamilies = new List<string>();
+            public int GoodsFamilyCoveragePct;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioResourceTableHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedMetadataRows;
+            public int NormalizedScaleRows;
+            public int NormalizedCodeRows;
+            public int SynthesizedFamilyRows;
+            public readonly List<string> SynthesizedFamilies = new List<string>();
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioMiningToolReadinessReport
+        {
+            public StudioToolSortieReport Sortie;
+            public StudioMiningToolBenchmarkReport Benchmark;
+            public bool MissingMetadata;
+            public bool UnknownRole;
+            public readonly List<string> RoleParamIssues = new List<string>();
+            public bool UnroutableShift;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioMiningToolHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedMetadata;
+            public int SynthesizedRole;
+            public int RepairedRoleParams;
+            public int NormalizedSortieFields;
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static string HumanizeFamilyLabel(string family)
+        {
+            if (string.IsNullOrWhiteSpace(family)) return "Resource";
+            var sb = new StringBuilder();
+            bool startWord = true;
+            for (int i = 0; i < family.Length; i++)
+            {
+                char ch = family[i];
+                if (ch == '_' || ch == '-' || char.IsWhiteSpace(ch))
+                {
+                    if (sb.Length > 0 && sb[sb.Length - 1] != ' ') sb.Append(' ');
+                    startWord = true;
+                }
+                else
+                {
+                    sb.Append(startWord ? char.ToUpperInvariant(ch) : char.ToLowerInvariant(ch));
+                    startWord = false;
+                }
+            }
+            string s = sb.ToString().Trim();
+            return string.IsNullOrEmpty(s) ? "Resource" : s;
+        }
+
+        private static string SanitizeSlug(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "resource";
+            var sb = new StringBuilder(raw.Length);
+            bool prevUnderscore = false;
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = char.ToLowerInvariant(raw[i]);
+                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
+                if (ok) { sb.Append(ch); prevUnderscore = ch == '_'; }
+                else if (!prevUnderscore) { sb.Append('_'); prevUnderscore = true; }
+            }
+            string s = sb.ToString().Trim('_');
+            return string.IsNullOrEmpty(s) ? "resource" : s;
+        }
+
+        private static bool IsScaleValid(JsonNode row)
+        {
+            if (row == null || !row.IsObject || !row.ContainsKey("scale") || row["scale"].IsNull) return true;
+            var node = row["scale"];
+            if (node.Kind == JsonKind.Int)
+            {
+                long v = node.AsLong();
+                return v >= 0L && v <= 6L;
+            }
+            if (node.Kind == JsonKind.Float)
+            {
+                double v = node.AsDouble();
+                return !double.IsNaN(v) && !double.IsInfinity(v) && Math.Abs(v - Math.Round(v)) < 1e-9 && v >= 0.0 && v <= 6.0;
+            }
+            return false;
+        }
+
+        public static StudioResourceTableReadinessReport AnalyzeResourceTableReadiness(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods = null)
+        {
+            var audit = AuditResourceTable(doc, goods);
+            var rep = new StudioResourceTableReadinessReport
+            {
+                Audit = audit,
+                ResourceCount = audit.ResourceCount,
+            };
+
+            var presentFamilies = new HashSet<string>(StringComparer.Ordinal);
+            var list = doc != null && doc.IsObject ? doc["resources"].AsArray() : null;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var r = list[i];
+                    if (!r.IsObject) continue;
+                    string id = r.Str("id", string.Empty).Trim();
+                    string label = r.Str("label", string.Empty).Trim();
+                    string family = r.Str("family", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(label) || string.IsNullOrEmpty(family))
+                        rep.MissingMetadataCount++;
+                    if (!IsScaleValid(r))
+                        rep.InvalidScaleCount++;
+                    if (!string.IsNullOrEmpty(family))
+                        presentFamilies.Add(family);
+                }
+            }
+
+            var goodsFamiliesSet = new HashSet<string>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                {
+                    string fam = (goods[i]?.Family ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(fam)) goodsFamiliesSet.Add(fam);
+                }
+            }
+            var goodsFamilies = new List<string>(goodsFamiliesSet);
+            goodsFamilies.Sort(StringComparer.Ordinal);
+
+            int coveredGoodsFamilies = 0;
+            for (int i = 0; i < goodsFamilies.Count; i++)
+            {
+                if (presentFamilies.Contains(goodsFamilies[i])) coveredGoodsFamilies++;
+                else rep.MissingGoodsFamilies.Add(goodsFamilies[i]);
+            }
+
+            int invalidCodeWarnCount = 0;
+            for (int i = 0; i < audit.Findings.Count; i++)
+                if (audit.Findings[i].Code == "INVALID_RESOURCE_CODE") invalidCodeWarnCount++;
+
+            rep.GoodsFamilyCoveragePct = goodsFamilies.Count == 0
+                ? (rep.ResourceCount > 0 ? 100 : 0)
+                : (int)Math.Round((coveredGoodsFamilies / (double)goodsFamilies.Count) * 100.0, MidpointRounding.AwayFromZero);
+
+            rep.TotalErrors = audit.ErrorCount + rep.MissingMetadataCount + rep.InvalidScaleCount;
+            rep.TotalWarnings = audit.WarningCount + rep.MissingGoodsFamilies.Count;
+            rep.AutoFixableCount = rep.TotalErrors + invalidCodeWarnCount + rep.MissingGoodsFamilies.Count;
+            rep.ReadinessScore = rep.ResourceCount == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = rep.ResourceCount > 0 && rep.TotalErrors == 0 && rep.AutoFixableCount == 0 && rep.ReadinessScore >= 90;
+
+            if (rep.ResourceCount == 0 && rep.MissingGoodsFamilies.Count > 0)
+                rep.NextPriorityAction = $"Synthesize resource rows for {rep.MissingGoodsFamilies.Count} market goods family(s).";
+            else if (rep.ResourceCount == 0)
+                rep.NextPriorityAction = "Add mineral resource rows or stamp a resource preset.";
+            else if (rep.MissingMetadataCount > 0)
+                rep.NextPriorityAction = $"Repair missing id/family/label metadata on {rep.MissingMetadataCount} resource row(s).";
+            else if (rep.InvalidScaleCount > 0)
+                rep.NextPriorityAction = $"Normalize invalid decimal scale on {rep.InvalidScaleCount} resource row(s) to 0..6.";
+            else if (audit.ErrorCount > 0)
+                rep.NextPriorityAction = $"Deduplicate {audit.ErrorCount} colliding resource ID(s) / ticker code(s).";
+            else if (invalidCodeWarnCount > 0)
+                rep.NextPriorityAction = $"Format {invalidCodeWarnCount} invalid resource ticker code(s) to 2-4 uppercase alphanumeric chars.";
+            else if (rep.MissingGoodsFamilies.Count > 0)
+                rep.NextPriorityAction = $"Synthesize {rep.MissingGoodsFamilies.Count} missing resource row(s) for market families: {string.Join(", ", rep.MissingGoodsFamilies)}.";
+            else if (audit.OrphanFamilyCount > 0)
+                rep.NextPriorityAction = $"All {rep.ResourceCount} resource row(s) valid ({audit.OrphanFamilyCount} reserved family(s) awaiting market goods).";
+            else
+                rep.NextPriorityAction = $"All {rep.ResourceCount} resource row(s) pass Doc 10 ticker, scale, and market-family checks.";
+
+            return rep;
+        }
+
+        public static StudioResourceTableHealResult HealResourceTable(
+            JsonNode doc,
+            IReadOnlyList<StudioGoodEntry> goods = null)
+        {
+            var before = AnalyzeResourceTableReadiness(doc, goods);
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioResourceTableHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No resource table available to heal.",
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            if (!workingDoc["resources"].IsArray) workingDoc["resources"] = JsonNode.NewArray();
+            var list = workingDoc["resources"].AsArray();
+
+            int repairedMetadataRows = 0;
+            int normalizedScaleRows = 0;
+            int normalizedCodeRows = 0;
+            int synthesizedFamilyRows = 0;
+            var synthesizedFamilies = new List<string>();
+
+            // Stage 1: Repair missing id/family/label metadata & deduplicate IDs
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (!r.IsObject) continue;
+                bool rowChanged = false;
+                string family = r.Str("family", string.Empty).Trim();
+                string id = r.Str("id", string.Empty).Trim();
+                string label = r.Str("label", string.Empty).Trim();
+
+                if (string.IsNullOrEmpty(family))
+                {
+                    string stripped = id.StartsWith("tacsim.", StringComparison.Ordinal) ? id.Substring(7) : id;
+                    family = !string.IsNullOrEmpty(id) ? SanitizeSlug(stripped) : $"resource_{i + 1}";
+                    r["family"] = JsonNode.FromString(family);
+                    rowChanged = true;
+                }
+                if (string.IsNullOrEmpty(id))
+                {
+                    id = "tacsim." + SanitizeSlug(family);
+                    r["id"] = JsonNode.FromString(id);
+                    rowChanged = true;
+                }
+                if (seenIds.Contains(id))
+                {
+                    int suffix = 2;
+                    string cand = $"{id}_{suffix}";
+                    while (seenIds.Contains(cand)) { suffix++; cand = $"{id}_{suffix}"; }
+                    id = cand;
+                    r["id"] = JsonNode.FromString(id);
+                    rowChanged = true;
+                }
+                seenIds.Add(id);
+
+                if (string.IsNullOrEmpty(label))
+                {
+                    string stripped = id.StartsWith("tacsim.", StringComparison.Ordinal) ? id.Substring(7) : id;
+                    label = HumanizeFamilyLabel(stripped);
+                    r["label"] = JsonNode.FromString(label);
+                    rowChanged = true;
+                }
+                if (rowChanged) repairedMetadataRows++;
+            }
+
+            // Stage 2: Normalize decimal scale into integer 0..6
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (!r.IsObject) continue;
+                if (!IsScaleValid(r))
+                {
+                    var node = r["scale"];
+                    long clamped = 0L;
+                    if (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float)
+                    {
+                        double d = node.AsDouble();
+                        if (!double.IsNaN(d) && !double.IsInfinity(d))
+                            clamped = Math.Max(0L, Math.Min(6L, (long)Math.Round(d, MidpointRounding.AwayFromZero)));
+                    }
+                    r["scale"] = JsonNode.FromLong(clamped);
+                    normalizedScaleRows++;
+                }
+            }
+
+            // Stage 3: Format and deduplicate ticker codes
+            var codeFixed = NormalizeResourceCodes(workingDoc, out int codeFixes);
+            if (codeFixes > 0)
+            {
+                workingDoc = codeFixed;
+                normalizedCodeRows = codeFixes;
+            }
+
+            // Stage 4: Synthesize missing rows for uncovered goodsCatalog families
+            var rowsAfterCode = workingDoc["resources"].AsArray();
+            var presentFamilies = new HashSet<string>(StringComparer.Ordinal);
+            var usedIds = new HashSet<string>(StringComparer.Ordinal);
+            var usedCodes = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rowsAfterCode.Count; i++)
+            {
+                var r = rowsAfterCode[i];
+                if (!r.IsObject) continue;
+                string fam = r.Str("family", string.Empty).Trim();
+                string id = r.Str("id", string.Empty).Trim();
+                string code = r.Str("code", string.Empty).Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(fam)) presentFamilies.Add(fam);
+                if (!string.IsNullOrEmpty(id)) usedIds.Add(id);
+                if (!string.IsNullOrEmpty(code)) usedCodes.Add(code);
+            }
+            var goodsFamiliesSet = new HashSet<string>(StringComparer.Ordinal);
+            if (goods != null)
+            {
+                for (int i = 0; i < goods.Count; i++)
+                {
+                    string fam = (goods[i]?.Family ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(fam) && !presentFamilies.Contains(fam))
+                        goodsFamiliesSet.Add(fam);
+                }
+            }
+            var missingFams = new List<string>(goodsFamiliesSet);
+            missingFams.Sort(StringComparer.Ordinal);
+
+            for (int i = 0; i < missingFams.Count; i++)
+            {
+                string fam = missingFams[i];
+                string baseId = "tacsim." + SanitizeSlug(fam);
+                string newId = baseId;
+                int idSfx = 2;
+                while (usedIds.Contains(newId)) newId = $"{baseId}_{idSfx++}";
+                usedIds.Add(newId);
+
+                string alpha = SanitizeAlphaNum(fam.ToUpperInvariant());
+                string baseCode = (alpha.Length >= 3 ? alpha.Substring(0, 3) : (alpha.Length > 0 ? alpha : "RES")).PadRight(3, 'X');
+                string newCode = baseCode;
+                int codeSfx = 2;
+                while (usedCodes.Contains(newCode))
+                {
+                    string sfx = codeSfx.ToString();
+                    codeSfx++;
+                    int prefLen = Math.Max(1, 4 - sfx.Length);
+                    string pref = baseCode.Length > prefLen ? baseCode.Substring(0, prefLen) : baseCode;
+                    newCode = pref + sfx;
+                }
+                usedCodes.Add(newCode);
+
+                var row = JsonNode.NewObject();
+                row["id"] = JsonNode.FromString(newId);
+                row["family"] = JsonNode.FromString(fam);
+                row["code"] = JsonNode.FromString(newCode);
+                row["label"] = JsonNode.FromString(HumanizeFamilyLabel(fam));
+                row["scale"] = JsonNode.FromLong(0L);
+                row["note"] = JsonNode.FromString($"Synthesized resource row for market goods family '{fam}'.");
+                rowsAfterCode.Add(row);
+                presentFamilies.Add(fam);
+                synthesizedFamilies.Add(fam);
+                synthesizedFamilyRows++;
+            }
+
+            int totalActions = repairedMetadataRows + normalizedScaleRows + normalizedCodeRows + synthesizedFamilyRows;
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzeResourceTableReadiness(outDoc, goods);
+            string summary = changed
+                ? $"Healed resource table ({totalActions} action(s): {repairedMetadataRows} metadata row(s), {normalizedScaleRows} scale fix(es), {normalizedCodeRows} ticker code(s), {synthesizedFamilyRows} synthesized family row(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Resource table already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            var res = new StudioResourceTableHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                RepairedMetadataRows = repairedMetadataRows,
+                NormalizedScaleRows = normalizedScaleRows,
+                NormalizedCodeRows = normalizedCodeRows,
+                SynthesizedFamilyRows = synthesizedFamilyRows,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+            res.SynthesizedFamilies.AddRange(synthesizedFamilies);
+            return res;
+        }
+
+        public static StudioMiningToolReadinessReport AnalyzeMiningToolReadiness(
+            JsonNode doc,
+            int shiftHours = 8)
+        {
+            var sortie = AnalyzeToolSortie(doc);
+            var benchmark = BenchmarkMiningToolMatrix(doc, shiftHours);
+            string id = doc != null && doc.IsObject ? doc.Str("id", string.Empty).Trim() : string.Empty;
+            string label = doc != null && doc.IsObject ? doc.Str("label", string.Empty).Trim() : string.Empty;
+
+            var rep = new StudioMiningToolReadinessReport
+            {
+                Sortie = sortie,
+                Benchmark = benchmark,
+                MissingMetadata = string.IsNullOrEmpty(id) || string.IsNullOrEmpty(label),
+                UnknownRole = sortie.RoleKind == "unknown",
+            };
+
+            var role = doc != null && doc.IsObject ? doc["role"] : null;
+            if (role != null && role.IsObject)
+            {
+                if (sortie.RoleKind == "drill" && role["drill"].IsObject)
+                {
+                    var d = role["drill"];
+                    if (d.ContainsKey("rock_factor") && d.Double("rock_factor", 0.0) < 1.0)
+                        rep.RoleParamIssues.Add("NON_POSITIVE_ROCK_FACTOR");
+                }
+                else if (sortie.RoleKind == "battery" && role["battery"].IsObject)
+                {
+                    var b = role["battery"];
+                    if (b.Double("capacity_cu", 0.0) <= 0.0) rep.RoleParamIssues.Add("NON_POSITIVE_CAPACITY");
+                    if (b.Double("bay_recharge_cu_per_ic_hour", 0.0) <= 0.0) rep.RoleParamIssues.Add("NON_POSITIVE_RECHARGE");
+                    if (b.ContainsKey("drive_cu_per_nominal_cell") && b.Double("drive_cu_per_nominal_cell", 0.0) <= 0.0)
+                        rep.RoleParamIssues.Add("NON_POSITIVE_DRIVE_DRAW");
+                }
+                else if (sortie.RoleKind == "scanner" && role["scanner"].IsObject)
+                {
+                    var s = role["scanner"];
+                    if ((s.ContainsKey("scan_s") && s.Double("scan_s", 0.0) <= 0.0) ||
+                        (s.ContainsKey("sound_s") && s.Double("sound_s", 0.0) <= 0.0))
+                        rep.RoleParamIssues.Add("NON_POSITIVE_SURVEY_TIME");
+                    if (s.ContainsKey("mast_cm") && s.Double("mast_cm", 0.0) <= 0.0)
+                        rep.RoleParamIssues.Add("NON_POSITIVE_MAST_HEIGHT");
+                    if ((s.ContainsKey("scan_cu") && s.Double("scan_cu", 0.0) <= 0.0) ||
+                        (s.ContainsKey("sound_cu") && s.Double("sound_cu", 0.0) <= 0.0))
+                        rep.RoleParamIssues.Add("NON_POSITIVE_SURVEY_ENERGY");
+                }
+            }
+
+            rep.UnroutableShift = !rep.UnknownRole && benchmark.ReachableCellCount == 0;
+            rep.TotalErrors = sortie.ErrorCount
+                + (rep.MissingMetadata ? 1 : 0)
+                + (rep.UnknownRole ? 1 : 0)
+                + rep.RoleParamIssues.Count
+                + (rep.UnroutableShift ? 1 : 0);
+            rep.TotalWarnings = sortie.WarningCount;
+            rep.AutoFixableCount = rep.TotalErrors + rep.TotalWarnings;
+            rep.ReadinessScore = rep.UnknownRole
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 18 - rep.TotalWarnings * 8));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = !rep.UnknownRole && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
+
+            if (rep.UnknownRole)
+                rep.NextPriorityAction = "Assign a Doc 20 mining tool role (drill, battery, or scanner).";
+            else if (rep.MissingMetadata)
+                rep.NextPriorityAction = "Populate missing tool id and label metadata.";
+            else if (rep.TotalErrors > 0)
+                rep.NextPriorityAction = $"Repair {rep.TotalErrors} Doc 20 mining tool bound / energy error(s).";
+            else if (rep.TotalWarnings > 0)
+                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} mining tool sortie warning(s) (yield order, reserve floor, recharge, or scan radius).";
+            else
+                rep.NextPriorityAction = $"Mining tool '{sortie.Label}' passes all Doc 20 sortie compliance checks (9-cell benchmark {benchmark.BenchmarkScore}% Grade {benchmark.EfficiencyGrade}).";
+
+            return rep;
+        }
+
+        public static StudioMiningToolHealResult HealMiningTool(
+            JsonNode doc,
+            int shiftHours = 8)
+        {
+            var before = AnalyzeMiningToolReadiness(doc, shiftHours);
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioMiningToolHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No mining tool document available to heal.",
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            int repairedMetadata = 0;
+            int synthesizedRole = 0;
+            int repairedRoleParams = 0;
+            int normalizedSortieFields = 0;
+
+            string resolvedRoleKind = AnalyzeToolSortie(workingDoc).RoleKind;
+            if (resolvedRoleKind == "unknown")
+            {
+                string hay = $"{workingDoc.Str("id", string.Empty)} {workingDoc.Str("label", string.Empty)}".ToLowerInvariant();
+                string presetId =
+                    (hay.IndexOf("battery", StringComparison.Ordinal) >= 0 || hay.IndexOf("cell", StringComparison.Ordinal) >= 0 || hay.IndexOf("pack", StringComparison.Ordinal) >= 0)
+                        ? "battery_mk1_pack"
+                        : (hay.IndexOf("scan", StringComparison.Ordinal) >= 0 || hay.IndexOf("mast", StringComparison.Ordinal) >= 0 || hay.IndexOf("probe", StringComparison.Ordinal) >= 0)
+                            ? "scanner_mk1_mast"
+                            : "drill_mk1_core";
+                workingDoc = ApplyMiningToolPreset(workingDoc, presetId);
+                resolvedRoleKind = AnalyzeToolSortie(workingDoc).RoleKind;
+                synthesizedRole = 1;
+            }
+
+            // Stage 1: Repair missing version/id/label metadata
+            {
+                string id = workingDoc.Str("id", string.Empty).Trim();
+                string label = workingDoc.Str("label", string.Empty).Trim();
+                if (string.IsNullOrEmpty(id))
+                {
+                    workingDoc["id"] = JsonNode.FromString("tacsim.tool." + (resolvedRoleKind == "unknown" ? "drill" : resolvedRoleKind));
+                    repairedMetadata++;
+                }
+                if (string.IsNullOrEmpty(label))
+                {
+                    workingDoc["label"] = JsonNode.FromString(
+                        resolvedRoleKind == "battery"
+                            ? "Mk1 rig battery"
+                            : resolvedRoleKind == "scanner"
+                                ? "Mk1 survey mast"
+                                : "Mk1 core drill");
+                    repairedMetadata++;
+                }
+                if (!workingDoc.ContainsKey("version") || workingDoc.Int("version", 0) < 1)
+                    workingDoc["version"] = JsonNode.FromLong(1L);
+            }
+
+            // Stage 3: Repair role-specific physics bounds & unroutable battery capacity
+            {
+                var role = workingDoc["role"];
+                if (role.IsObject)
+                {
+                    if (resolvedRoleKind == "drill" && role["drill"].IsObject)
+                    {
+                        var d = role["drill"];
+                        if (d.ContainsKey("rock_factor") && d.Double("rock_factor", 0.0) < 1.0)
+                        {
+                            d["rock_factor"] = JsonNode.FromLong(2L);
+                            repairedRoleParams++;
+                        }
+                    }
+                    else if (resolvedRoleKind == "battery" && role["battery"].IsObject)
+                    {
+                        var b = role["battery"];
+                        if (b.ContainsKey("drive_cu_per_nominal_cell") && b.Double("drive_cu_per_nominal_cell", 0.0) <= 0.0)
+                        {
+                            b["drive_cu_per_nominal_cell"] = JsonNode.FromLong(15L);
+                            repairedRoleParams++;
+                        }
+                        var curBench = BenchmarkMiningToolMatrix(workingDoc, shiftHours);
+                        if (curBench.ReachableCellCount == 0 && b.Double("capacity_cu", 0.0) < 100000.0)
+                        {
+                            b["capacity_cu"] = JsonNode.FromLong(100000L);
+                            repairedRoleParams++;
+                        }
+                    }
+                    else if (resolvedRoleKind == "scanner" && role["scanner"].IsObject)
+                    {
+                        var s = role["scanner"];
+                        if (s.ContainsKey("scan_s") && s.Double("scan_s", 0.0) <= 0.0) { s["scan_s"] = JsonNode.FromLong(600L); repairedRoleParams++; }
+                        if (s.ContainsKey("sound_s") && s.Double("sound_s", 0.0) <= 0.0) { s["sound_s"] = JsonNode.FromLong(1200L); repairedRoleParams++; }
+                        if (s.ContainsKey("mast_cm") && s.Double("mast_cm", 0.0) <= 0.0) { s["mast_cm"] = JsonNode.FromLong(250L); repairedRoleParams++; }
+                        if (s.ContainsKey("scan_cu") && s.Double("scan_cu", 0.0) <= 0.0) { s["scan_cu"] = JsonNode.FromLong(1000L); repairedRoleParams++; }
+                        if (s.ContainsKey("sound_cu") && s.Double("sound_cu", 0.0) <= 0.0) { s["sound_cu"] = JsonNode.FromLong(2000L); repairedRoleParams++; }
+                    }
+                }
+            }
+
+            // Stage 4: Run NormalizeToolSortieParams
+            {
+                var normDoc = NormalizeToolSortieParams(workingDoc, out int fixedCount);
+                if (fixedCount > 0)
+                {
+                    workingDoc = normDoc;
+                    normalizedSortieFields = fixedCount;
+                }
+            }
+
+            int totalActions = repairedMetadata + synthesizedRole + repairedRoleParams + normalizedSortieFields;
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzeMiningToolReadiness(outDoc, shiftHours);
+            string summary = changed
+                ? $"Healed mining tool ({totalActions} action(s): {repairedMetadata} metadata, {synthesizedRole} role synthesis, {repairedRoleParams} physics param(s), {normalizedSortieFields} sortie bound(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Mining tool already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            return new StudioMiningToolHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                RepairedMetadata = repairedMetadata,
+                SynthesizedRole = synthesizedRole,
+                RepairedRoleParams = repairedRoleParams,
+                NormalizedSortieFields = normalizedSortieFields,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+        }
     }
 }

@@ -84,7 +84,9 @@ namespace TacSim.UI
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioCabTemplatesReadinessReport LastCabTemplatesReadiness { get; private set; }
         public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
+        public TacSimResourceToolAuditModel.StudioResourceTableReadinessReport LastResourceTableReadiness { get; private set; }
         public StudioToolSortieReport LastToolSortieAudit { get; private set; }
+        public TacSimResourceToolAuditModel.StudioMiningToolReadinessReport LastMiningToolReadiness { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningShiftReport LastMiningShift { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningToolBenchmarkReport LastMiningToolBenchmark { get; private set; }
         public int MiningShiftHours { get; private set; } = 8;
@@ -1559,10 +1561,12 @@ namespace TacSim.UI
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)
         {
             var summary = TacSimComponentStudioModel.ComputeToolRoleSummary(_doc);
-            var sortie = TacSimResourceToolAuditModel.AnalyzeToolSortie(_doc);
+            var toolReadiness = TacSimResourceToolAuditModel.AnalyzeMiningToolReadiness(_doc, MiningShiftHours);
+            var sortie = toolReadiness.Sortie;
             var shift = TacSimResourceToolAuditModel.SimulateMiningShift(
                 _doc, MiningShiftHours, MiningShiftDistanceKm, MiningShiftRichness);
-            var bench = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(_doc, MiningShiftHours);
+            var bench = toolReadiness.Benchmark;
+            LastMiningToolReadiness = toolReadiness;
             LastToolSortieAudit = sortie;
             LastMiningShift = shift;
             LastMiningToolBenchmark = bench;
@@ -1577,7 +1581,7 @@ namespace TacSim.UI
             string shiftLine = shift.Reachable
                 ? $"\nShift ({shift.ShiftHours}h @ {shift.SiteDistanceKm:0.#}km {shift.Richness}): {shift.TotalTonnes}t ({shift.TonnesPerHour:0.#} t/hr, {shift.SortiesPerShift} sorties, limit {shift.LimitingFactor}, {shift.GrossRevenueCr} cr)"
                 : $"\nShift ({shift.SiteDistanceKm:0.#}km): Out of range ({shift.TransitCu} cu > {shift.UsableCu} cu usable)";
-            string benchLine = $"\n9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})";
+            string benchLine = $"\nCompliance: Grade {toolReadiness.Grade} ({toolReadiness.ReadinessScore}%) | 9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})";
             _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine + benchLine;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
             for (int i = 0; i < summary.Highlights.Count && i < MaxBars - 1; i++)
@@ -1622,12 +1626,14 @@ namespace TacSim.UI
 
         private void RenderResourceTable(List<(string label, float pct, string value, Color color)> bars)
         {
-            var resAudit = TacSimResourceToolAuditModel.AuditResourceTable(_doc, _catalog != null ? _catalog.Goods : null);
+            var resReadiness = TacSimResourceToolAuditModel.AnalyzeResourceTableReadiness(_doc, _catalog != null ? _catalog.Goods : null);
+            var resAudit = resReadiness.Audit;
+            LastResourceTableReadiness = resReadiness;
             LastResourceAudit = resAudit;
             var list = _doc["resources"].AsArray();
             int count = list != null ? list.Count : 0;
             _headerText.text = $"Mineral Resource Table ({count} definitions · {resAudit.CoveredFamilyCount} linked to goods)";
-            _telemetryText.text = $"Audit: {resAudit.ErrorCount} errors, {resAudit.WarningCount} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}";
+            _telemetryText.text = $"Resource Readiness: Grade {resReadiness.Grade} ({resReadiness.ReadinessScore}%)  |  Market Coverage: {resReadiness.GoodsFamilyCoveragePct}%  |  Audit: {resReadiness.TotalErrors} errors, {resReadiness.TotalWarnings} warnings  |  Orphan families: {resAudit.OrphanFamilyCount}";
             _chartTitleText.text = "RESOURCE DEFINITIONS";
             if (list != null)
             {
@@ -1659,6 +1665,22 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.ToolDef) return;
             var next = TacSimResourceToolAuditModel.NormalizeToolSortieParams(_doc, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} mining tool parameter bound(s).");
+        }
+
+        public TacSimResourceToolAuditModel.StudioResourceTableHealResult TriggerHealResourceTable()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ResourceTable) return null;
+            var res = TacSimResourceToolAuditModel.HealResourceTable(_doc, _catalog?.Goods);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
+        public TacSimResourceToolAuditModel.StudioMiningToolHealResult TriggerHealMiningTool()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ToolDef) return null;
+            var res = TacSimResourceToolAuditModel.HealMiningTool(_doc, MiningShiftHours);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         public void TriggerNormalizeSpaceMountBounds()

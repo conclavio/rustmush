@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import CatalogStudio from "./CatalogStudio.svelte";
 import type { JsonValue } from "$lib/proto";
+import {
+  analyzeMiningToolReadiness,
+  analyzeResourceTableReadiness,
+} from "$lib/content/resource-tool-audit";
 
 describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR 48)", () => {
   it("flags duplicate resource codes and normalizes them in one click", async () => {
@@ -101,5 +105,54 @@ describe("CatalogStudio Resource Cross-Reference & Mining Tool Sortie Studio (PR
 
     const benchAfter = getByTestId("mining-tool-benchmark");
     expect(benchAfter.textContent).toContain("100% (Grade A · Rank #1)");
+  });
+
+  it("renders resource table and mining tool readiness bars and heals both in one click", async () => {
+    const resDoc: JsonValue = {
+      version: 1,
+      resources: [
+        { id: "tacsim.metals", family: "metals", code: "met", label: "Metals", scale: -2 },
+        { id: "tacsim.metals", family: "metals", code: "MET", label: "", scale: 0 },
+      ],
+    };
+    const onChangeRes = vi.fn();
+    const resView = render(CatalogStudio, {
+      props: { documentJson: resDoc, catalog: null, onChange: onChangeRes },
+    });
+    expect(resView.getByTestId("resource-table-readiness-bar").textContent).toContain(
+      "Resource Table Readiness Grade F",
+    );
+    await fireEvent.click(resView.getByTestId("resource-table-heal-btn"));
+    expect(onChangeRes).toHaveBeenCalledTimes(1);
+    const healedRes = analyzeResourceTableReadiness(onChangeRes.mock.calls[0]![0] as JsonValue);
+    expect(healedRes.readinessScore).toBe(100);
+    expect(healedRes.readyForRelease).toBe(true);
+    resView.unmount();
+
+    const badTool: JsonValue = {
+      version: 1,
+      id: "",
+      label: "Tiny Battery",
+      role: {
+        battery: {
+          capacity_cu: 2000,
+          bay_recharge_cu_per_ic_hour: 100,
+          drive_cu_per_nominal_cell: 0,
+          reserve_permille: 400,
+        },
+      },
+    };
+    const onChangeTool = vi.fn();
+    const toolView = render(CatalogStudio, {
+      props: { documentJson: badTool, catalog: null, onChange: onChangeTool },
+    });
+    expect(toolView.getByTestId("mining-tool-readiness-bar").textContent).toContain(
+      "Tool Compliance Grade F (30%)",
+    );
+    await fireEvent.click(toolView.getByTestId("mining-tool-heal-btn"));
+    expect(onChangeTool).toHaveBeenCalledTimes(1);
+    const healedTool = analyzeMiningToolReadiness(onChangeTool.mock.calls[0]![0] as JsonValue);
+    expect(healedTool.readinessScore).toBe(100);
+    expect(healedTool.readyForRelease).toBe(true);
   });
 });

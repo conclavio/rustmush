@@ -5878,6 +5878,120 @@ namespace TacSim.Tests
                 Assert.AreEqual(sflA.Int("autoFixableCountAfter", -1), sflAfter.AutoFixableCount);
                 Assert.AreEqual(sflA.Bool("secondRunChanged", true), TacSimShipLogisticsRailAuditModel.HealFlightLogistics(sflHeal.Doc, "inner_corridor").Changed);
             }
+
+            // Resource Table & Mining Tool Readiness Scorecards & 4-Stage Healers (engine #87)
+            {
+                var rtmSec = fx["resourceTableAndMiningToolReadinessHealer"];
+                void AssertRtmList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var rtmGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "metals", Label = "Metal Concentrate", Family = "metals", ReferenceMajor = 200 },
+                    new StudioGoodEntry { Id = "water_ice", Label = "Water Ice", Family = "volatiles", ReferenceMajor = 120 },
+                };
+                var rtmResDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""resources"": [
+                        { ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""met"", ""label"": ""Metals"", ""scale"": -1 },
+                        { ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""MET"", ""label"": """", ""scale"": 0 }
+                    ]
+                }");
+
+                var rtmRB = rtmSec["resourceBefore"];
+                var rtmResBefore = TacSimResourceToolAuditModel.AnalyzeResourceTableReadiness(rtmResDoc, rtmGoods);
+                Assert.AreEqual(rtmRB.Int("resourceCount", -1), rtmResBefore.ResourceCount);
+                Assert.AreEqual(rtmRB.Int("missingMetadataCount", -1), rtmResBefore.MissingMetadataCount);
+                Assert.AreEqual(rtmRB.Int("invalidScaleCount", -1), rtmResBefore.InvalidScaleCount);
+                AssertRtmList(rtmRB["missingGoodsFamilies"], rtmResBefore.MissingGoodsFamilies);
+                Assert.AreEqual(rtmRB.Int("goodsFamilyCoveragePct", -1), rtmResBefore.GoodsFamilyCoveragePct);
+                Assert.AreEqual(rtmRB.Int("totalErrors", -1), rtmResBefore.TotalErrors);
+                Assert.AreEqual(rtmRB.Int("totalWarnings", -1), rtmResBefore.TotalWarnings);
+                Assert.AreEqual(rtmRB.Int("autoFixableCount", -1), rtmResBefore.AutoFixableCount);
+                Assert.AreEqual(rtmRB.Int("readinessScore", -1), rtmResBefore.ReadinessScore);
+                Assert.AreEqual(rtmRB.Str("grade", ""), rtmResBefore.Grade);
+                Assert.AreEqual(rtmRB.Bool("readyForRelease", true), rtmResBefore.ReadyForRelease);
+
+                var rtmRA = rtmSec["resourceAfter"];
+                var rtmResHeal = TacSimResourceToolAuditModel.HealResourceTable(rtmResDoc, rtmGoods);
+                Assert.AreEqual(rtmRA.Bool("changed", false), rtmResHeal.Changed);
+                Assert.AreEqual(rtmRA.Int("repairedMetadataRows", -1), rtmResHeal.RepairedMetadataRows);
+                Assert.AreEqual(rtmRA.Int("normalizedScaleRows", -1), rtmResHeal.NormalizedScaleRows);
+                Assert.AreEqual(rtmRA.Int("normalizedCodeRows", -1), rtmResHeal.NormalizedCodeRows);
+                Assert.AreEqual(rtmRA.Int("synthesizedFamilyRows", -1), rtmResHeal.SynthesizedFamilyRows);
+                AssertRtmList(rtmRA["synthesizedFamilies"], rtmResHeal.SynthesizedFamilies);
+                Assert.AreEqual(rtmRA.Int("totalActions", -1), rtmResHeal.TotalActions);
+
+                var rtmResAfter = TacSimResourceToolAuditModel.AnalyzeResourceTableReadiness(rtmResHeal.Doc, rtmGoods);
+                Assert.AreEqual(rtmRA.Int("resourceCountAfter", -1), rtmResAfter.ResourceCount);
+                Assert.AreEqual(rtmRA.Int("goodsFamilyCoveragePctAfter", -1), rtmResAfter.GoodsFamilyCoveragePct);
+                Assert.AreEqual(rtmRA.Int("totalErrorsAfter", -1), rtmResAfter.TotalErrors);
+                Assert.AreEqual(rtmRA.Int("totalWarningsAfter", -1), rtmResAfter.TotalWarnings);
+                Assert.AreEqual(rtmRA.Int("readinessScoreAfter", -1), rtmResAfter.ReadinessScore);
+                Assert.AreEqual(rtmRA.Str("gradeAfter", ""), rtmResAfter.Grade);
+                Assert.AreEqual(rtmRA.Bool("readyForReleaseAfter", false), rtmResAfter.ReadyForRelease);
+                Assert.AreEqual(rtmRA.Int("autoFixableCountAfter", -1), rtmResAfter.AutoFixableCount);
+                Assert.AreEqual(rtmRA.Bool("secondRunChanged", true), TacSimResourceToolAuditModel.HealResourceTable(rtmResHeal.Doc, rtmGoods).Changed);
+
+                var rtmToolDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""id"": """",
+                    ""label"": ""Tiny Battery"",
+                    ""role"": {
+                        ""battery"": {
+                            ""capacity_cu"": 2000,
+                            ""bay_recharge_cu_per_ic_hour"": 100,
+                            ""drive_cu_per_nominal_cell"": 0,
+                            ""reserve_permille"": 400
+                        }
+                    }
+                }");
+
+                var rtmTB = rtmSec["toolBefore"];
+                var rtmToolBefore = TacSimResourceToolAuditModel.AnalyzeMiningToolReadiness(rtmToolDoc, 8);
+                Assert.AreEqual(rtmTB.Str("roleKind", ""), rtmToolBefore.Sortie.RoleKind);
+                Assert.AreEqual(rtmTB.Bool("missingMetadata", false), rtmToolBefore.MissingMetadata);
+                Assert.AreEqual(rtmTB.Bool("unknownRole", true), rtmToolBefore.UnknownRole);
+                AssertRtmList(rtmTB["roleParamIssues"], rtmToolBefore.RoleParamIssues);
+                Assert.AreEqual(rtmTB.Bool("unroutableShift", false), rtmToolBefore.UnroutableShift);
+                Assert.AreEqual(rtmTB.Int("totalErrors", -1), rtmToolBefore.TotalErrors);
+                Assert.AreEqual(rtmTB.Int("totalWarnings", -1), rtmToolBefore.TotalWarnings);
+                Assert.AreEqual(rtmTB.Int("autoFixableCount", -1), rtmToolBefore.AutoFixableCount);
+                Assert.AreEqual(rtmTB.Int("readinessScore", -1), rtmToolBefore.ReadinessScore);
+                Assert.AreEqual(rtmTB.Str("grade", ""), rtmToolBefore.Grade);
+                Assert.AreEqual(rtmTB.Bool("readyForRelease", true), rtmToolBefore.ReadyForRelease);
+
+                var rtmTA = rtmSec["toolAfter"];
+                var rtmToolHeal = TacSimResourceToolAuditModel.HealMiningTool(rtmToolDoc, 8);
+                Assert.AreEqual(rtmTA.Bool("changed", false), rtmToolHeal.Changed);
+                Assert.AreEqual(rtmTA.Int("repairedMetadata", -1), rtmToolHeal.RepairedMetadata);
+                Assert.AreEqual(rtmTA.Int("synthesizedRole", -1), rtmToolHeal.SynthesizedRole);
+                Assert.AreEqual(rtmTA.Int("repairedRoleParams", -1), rtmToolHeal.RepairedRoleParams);
+                Assert.AreEqual(rtmTA.Int("normalizedSortieFields", -1), rtmToolHeal.NormalizedSortieFields);
+                Assert.AreEqual(rtmTA.Int("totalActions", -1), rtmToolHeal.TotalActions);
+
+                var rtmBat = rtmToolHeal.Doc["role"]["battery"];
+                Assert.AreEqual(rtmTA.Str("toolIdAfter", ""), rtmToolHeal.Doc.Str("id", ""));
+                Assert.AreEqual(rtmTA.Int("capacityAfter", -1), rtmBat.Int("capacity_cu", -1));
+                Assert.AreEqual(rtmTA.Int("rechargeAfter", -1), rtmBat.Int("bay_recharge_cu_per_ic_hour", -1));
+                Assert.AreEqual(rtmTA.Int("driveDrawAfter", -1), rtmBat.Int("drive_cu_per_nominal_cell", -1));
+                Assert.AreEqual(rtmTA.Int("reserveAfter", -1), rtmBat.Int("reserve_permille", -1));
+
+                var rtmToolAfter = TacSimResourceToolAuditModel.AnalyzeMiningToolReadiness(rtmToolHeal.Doc, 8);
+                Assert.AreEqual(rtmTA.Int("totalErrorsAfter", -1), rtmToolAfter.TotalErrors);
+                Assert.AreEqual(rtmTA.Int("totalWarningsAfter", -1), rtmToolAfter.TotalWarnings);
+                Assert.AreEqual(rtmTA.Int("readinessScoreAfter", -1), rtmToolAfter.ReadinessScore);
+                Assert.AreEqual(rtmTA.Str("gradeAfter", ""), rtmToolAfter.Grade);
+                Assert.AreEqual(rtmTA.Bool("readyForReleaseAfter", false), rtmToolAfter.ReadyForRelease);
+                Assert.AreEqual(rtmTA.Int("autoFixableCountAfter", -1), rtmToolAfter.AutoFixableCount);
+                Assert.AreEqual(rtmTA.Bool("secondRunChanged", true), TacSimResourceToolAuditModel.HealMiningTool(rtmToolHeal.Doc, 8).Changed);
+            }
         }
     }
 }

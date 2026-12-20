@@ -1,10 +1,17 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
+import type { GoodCatalogEntry } from "./store";
 import {
+  analyzeMiningToolReadiness,
+  analyzeResourceTableReadiness,
   analyzeToolSortie,
   applyOptimalMiningPreset,
   auditResourceTable,
   benchmarkMiningToolMatrix,
+  healMiningTool,
+  healResourceTable,
   normalizeResourceCodes,
   normalizeToolSortieParams,
 } from "./resource-tool-audit";
@@ -188,5 +195,42 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     expect(batOpt.appliedPresetId).toBe("battery_rapid_bay");
     expect(drillAfter.benchmarkScore).toBe(100);
     expect(batAfter.benchmarkScore).toBe(100);
+  });
+
+  it("scores real shipped resources.json and all 3 shipped mining tools at Grade A with zero auto-fixable issues", () => {
+    const resPath = path.resolve(__dirname, "../../../../crates/tacsim/content/resources.json");
+    const goodsPath = path.resolve(__dirname, "../../../../crates/tacsim/content/market/goods.json");
+    const resDoc = JSON.parse(readFileSync(resPath, "utf-8")) as JsonValue;
+    const goodsDoc = JSON.parse(readFileSync(goodsPath, "utf-8")) as { goods: GoodCatalogEntry[] };
+
+    const resRep = analyzeResourceTableReadiness(resDoc, goodsDoc.goods);
+    expect(resRep.resourceCount).toBe(10);
+    expect(resRep.goodsFamilyCoveragePct).toBe(100);
+    expect(resRep.totalErrors).toBe(0);
+    expect(resRep.autoFixableCount).toBe(0);
+    expect(resRep.grade).toBe("A");
+    expect(resRep.readyForRelease).toBe(true);
+    expect(healResourceTable(resDoc, goodsDoc.goods).changed).toBe(false);
+
+    for (const toolFile of ["drill_core_mk1.json", "battery_mk1.json", "scanner_mk1.json"]) {
+      const p = path.resolve(__dirname, "../../../../crates/tacsim/content/tools", toolFile);
+      const tDoc = JSON.parse(readFileSync(p, "utf-8")) as JsonValue;
+      const tRep = analyzeMiningToolReadiness(tDoc, 8);
+      expect(tRep.totalErrors).toBe(0);
+      expect(tRep.totalWarnings).toBe(0);
+      expect(tRep.readinessScore).toBe(100);
+      expect(tRep.grade).toBe("A");
+      expect(tRep.readyForRelease).toBe(true);
+      expect(healMiningTool(tDoc, 8).changed).toBe(false);
+    }
+
+    // Unknown role tool synthesizes canonical role + metadata
+    const unknownTool: JsonValue = { version: 0, id: "custom_scanner", label: "", role: {} };
+    const healed = healMiningTool(unknownTool, 8);
+    expect(healed.changed).toBe(true);
+    expect(healed.synthesizedRole).toBe(1);
+    expect(healed.repairedMetadata).toBe(1);
+    expect(analyzeMiningToolReadiness(healed.doc, 8).readyForRelease).toBe(true);
+    expect(healMiningTool(healed.doc, 8).changed).toBe(false);
   });
 });

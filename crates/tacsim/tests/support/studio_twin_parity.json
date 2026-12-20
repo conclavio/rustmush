@@ -3273,5 +3273,77 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "resourceTableAndMiningToolReadinessHealer": {
+    "resourceBefore": {
+      "resourceCount": 2,
+      "missingMetadataCount": 1,
+      "invalidScaleCount": 1,
+      "missingGoodsFamilies": [
+        "volatiles"
+      ],
+      "goodsFamilyCoveragePct": 50,
+      "totalErrors": 4,
+      "totalWarnings": 2,
+      "autoFixableCount": 6,
+      "readinessScore": 28,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "resourceAfter": {
+      "changed": true,
+      "repairedMetadataRows": 1,
+      "normalizedScaleRows": 1,
+      "normalizedCodeRows": 2,
+      "synthesizedFamilyRows": 1,
+      "synthesizedFamilies": [
+        "volatiles"
+      ],
+      "totalActions": 5,
+      "resourceCountAfter": 3,
+      "goodsFamilyCoveragePctAfter": 100,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    },
+    "toolBefore": {
+      "roleKind": "battery",
+      "missingMetadata": true,
+      "unknownRole": false,
+      "roleParamIssues": [
+        "NON_POSITIVE_DRIVE_DRAW"
+      ],
+      "unroutableShift": true,
+      "totalErrors": 3,
+      "totalWarnings": 2,
+      "autoFixableCount": 5,
+      "readinessScore": 30,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "toolAfter": {
+      "changed": true,
+      "repairedMetadata": 1,
+      "synthesizedRole": 0,
+      "repairedRoleParams": 2,
+      "normalizedSortieFields": 2,
+      "totalActions": 5,
+      "toolIdAfter": "tacsim.tool.battery",
+      "capacityAfter": 100000,
+      "rechargeAfter": 12500,
+      "driveDrawAfter": 15,
+      "reserveAfter": 250,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

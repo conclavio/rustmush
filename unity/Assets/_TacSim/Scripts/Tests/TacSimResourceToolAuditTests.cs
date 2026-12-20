@@ -125,5 +125,70 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_ResourceTableAndMiningToolReadinessHealers_WorkEndToEnd()
+        {
+            var host = new GameObject("ResourceToolReadinessViewHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                var catalog = ContentStudioCatalog.Empty();
+                catalog.Goods.Add(new StudioGoodEntry { Id = "metals", Family = "metals", ReferenceMajor = 200 });
+                catalog.Goods.Add(new StudioGoodEntry { Id = "water_ice", Family = "volatiles", ReferenceMajor = 120 });
+
+                var resDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""resources"": [
+                        { ""id"": ""tacsim.metals"", ""family"": ""metals"", ""code"": ""met"", ""label"": ""Metals"", ""scale"": -1 }
+                    ]
+                }");
+                view.Refresh(resDoc, string.Empty, catalog);
+                Assert.IsNotNull(view.LastResourceTableReadiness);
+                Assert.AreEqual("C", view.LastResourceTableReadiness.Grade);
+                StringAssert.Contains("Resource Readiness: Grade C", view.TelemetryText);
+
+                var resHeal = view.TriggerHealResourceTable();
+                Assert.IsNotNull(resHeal);
+                Assert.IsTrue(resHeal.Changed);
+                Assert.AreEqual(1, resHeal.SynthesizedFamilyRows);
+                Assert.AreEqual(100, resHeal.ScoreAfter);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, string.Empty, catalog);
+                Assert.IsTrue(view.LastResourceTableReadiness.ReadyForRelease);
+
+                committed = null;
+                var toolDoc = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""id"": ""tacsim.tool.bad_scan"",
+                    ""label"": ""Broken Scanner"",
+                    ""role"": {
+                        ""scanner"": {
+                            ""scan_s"": 0, ""sound_s"": 0, ""mast_cm"": 0,
+                            ""scan_cu"": 0, ""sound_cu"": 0,
+                            ""scan_radius_cells"": 10, ""sound_radius_cells"": 20, ""quiet_radius_cells"": 30
+                        }
+                    }
+                }");
+                view.Refresh(toolDoc, "tacsim.tool.bad_scan", catalog);
+                Assert.IsNotNull(view.LastMiningToolReadiness);
+                Assert.AreEqual("F", view.LastMiningToolReadiness.Grade);
+                StringAssert.Contains("Compliance: Grade F", view.TelemetryText);
+
+                var toolHeal = view.TriggerHealMiningTool();
+                Assert.IsNotNull(toolHeal);
+                Assert.IsTrue(toolHeal.Changed);
+                Assert.AreEqual(100, toolHeal.ScoreAfter);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.tool.bad_scan", catalog);
+                Assert.IsTrue(view.LastMiningToolReadiness.ReadyForRelease);
+                Assert.IsFalse(view.TriggerHealMiningTool().Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
