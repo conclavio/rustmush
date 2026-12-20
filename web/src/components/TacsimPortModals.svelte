@@ -274,10 +274,12 @@
     buildCoopBuyoutForecast,
     buildDebtSolvencyPlan,
     buildIndustryQueueTracker,
+    buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
     buildMarketMakerSpreadAdvisor,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
+    buildOptimalCargoMixPlan,
     buildOreHaulPipelinePlan,
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
@@ -1500,6 +1502,19 @@
   );
   const liveDebtSolvency = $derived(
     buildDebtSolvencyPlan(parsedDebtLedger.debts, app.tacsim.trade, liveRoundTripCircuits),
+  );
+  const liveJobAndTradeStack = $derived(
+    buildJobAndTradeStackPlan(
+      parsedJobCards,
+      app.tacsim.trade,
+      preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
+    ),
+  );
+  const liveOptimalCargoMix = $derived(
+    buildOptimalCargoMixPlan(
+      app.tacsim.trade,
+      preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
+    ),
   );
   function triggerArmedPayDebt(debtId: string, cmd: string | null): void {
     if (!cmd) return;
@@ -10451,6 +10466,68 @@
                       </button>
                     {/if}
                   </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Optimal Dense/Bulky Cargo Mix &amp; Contract Stacker ({liveOptimalCargoMix.destPortName})</h4>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(liveJobAndTradeStack.refreshJobsCommand)}>
+                    Refresh Jobs
+                  </button>
+                </div>
+                <div class="order-card" aria-label="optimal cargo mix and contract stacker">
+                  <div class="order-card-head">
+                    <strong>Hold Loadout Optimizer</strong>
+                    <span class="badge" data-tone={liveOptimalCargoMix.mixProfitBonusMinor > 0 ? "ok" : "neutral"}>
+                      {liveOptimalCargoMix.massUtilizationPct}% Mass · {liveOptimalCargoMix.volumeUtilizationPct}% Vol
+                    </span>
+                    <span class="muted">
+                      Est. Profit <strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.totalExpectedProfitMinor)}</strong>
+                      {#if liveOptimalCargoMix.mixProfitBonusMinor > 0}
+                        {" "}(<strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.mixProfitBonusMinor)} mix bonus</strong> vs single good)
+                      {/if}
+                      {#if liveJobAndTradeStack.matchedJobCount > 0}
+                        {" "}· With {liveJobAndTradeStack.matchedJobCount} stacked job(s): <strong>+{formatMinorCreditsCompact(liveJobAndTradeStack.combinedVoyageGrossMinor)}</strong> combined
+                      {/if}
+                    </span>
+                    {#if liveOptimalCargoMix.plotRouteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveOptimalCargoMix.plotRouteCommand!)}>
+                        Plot {liveOptimalCargoMix.destPortName}
+                      </button>
+                    {/if}
+                  </div>
+                  {#if liveOptimalCargoMix.allocations.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveOptimalCargoMix.allocations as al (`cargomix-${al.goodId}`)}
+                        <div class="act-row muted">
+                          <strong>{al.allocatedQty}t {al.label}</strong>:
+                          <span>+{formatMinorCreditsCompact(al.expectedProfitMinor)} (Spend {formatMinorCreditsCompact(al.spendMinor)}, {(al.volumeUsedL / 1000).toFixed(1)} m³)</span>
+                          {#if al.marketQuoteCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(al.marketQuoteCommand!)}>
+                              Quote ×{al.allocatedQty}
+                            </button>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {:else}
+                    <p class="muted" style="margin: 0.25rem 0 0;">
+                      No profitable local asks matched remote bids for {liveOptimalCargoMix.destPortName}.
+                    </p>
+                  {/if}
+                  {#if liveJobAndTradeStack.stackedJobs.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveJobAndTradeStack.stackedJobs as sj (`stackjob-${sj.key}`)}
+                        <div class="act-row muted">
+                          <strong>[{sj.kind}]</strong> {sj.subject} · Pays <strong>{sj.payText}</strong>
+                          {#if sj.primaryCommand}
+                            <button type="button" class="ghost sm" onclick={() => onCmd(sj.primaryCommand)}>
+                              {sj.primaryLabel}
+                            </button>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               </section>
             {/if}

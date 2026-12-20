@@ -313,10 +313,12 @@ import {
   buildCoopBuyoutForecast,
   buildDebtSolvencyPlan,
   buildIndustryQueueTracker,
+  buildJobAndTradeStackPlan,
   buildLockerEconomicsAdvisor,
   buildMarketMakerSpreadAdvisor,
   buildMiningYieldAdvisor,
   buildMunitionsRestockPlan,
+  buildOptimalCargoMixPlan,
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
@@ -3603,5 +3605,63 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // 160,000 / 80,000 = 2 trips * 24d = 48 IC days
     expect(solvency.tripsToDebtFree).toBe(2);
     expect(solvency.estIcDaysToDebtFree).toBe(48);
+  });
+
+  it("Wave OY: solves optimal dense+bulky cargo mix bonus and stacks same-destination haulage contracts", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 10_000_000, // 100,000cr (unconstrained by cash so mass/volume optimization shines)
+      asks: [
+        { listingId: 1401, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 80, unitPriceMinor: 85_000, funded: true },
+        { listingId: 1402, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 100, unitPriceMinor: 35_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 0,
+        cargoMaxKg: 100_000, // 100 t
+        cargoL: 0,
+        cargoMaxL: 120_000, // 120,000 L
+      },
+      marketBulletins: {
+        byGood: {
+          instrument_boards: [
+            // +250cr/t margin, 2,550 L/t -> cubes out alone at 47t (11,750cr)
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 110_000, bidQty: 80, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          structural_alloys: [
+            // +120cr/t margin, 300 L/t -> weighs out alone at 100t (12,000cr)
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 47_000, bidQty: 100, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    // Exact 2-good dense+bulky vertex: 40t instrument_boards (102,000 L) + 60t structural_alloys (18,000 L)
+    // = 100t mass (100%) + 120,000 L volume (100%) = 17,200cr vs single-good best 12,000cr (+5,200cr mix bonus!)
+    const mix = buildOptimalCargoMixPlan(trade, "stickney");
+    expect(mix.massUtilizationPct).toBe(100);
+    expect(mix.volumeUtilizationPct).toBe(100);
+    expect(mix.singleGoodBestProfitMinor).toBe(1_200_000);
+    expect(mix.totalExpectedProfitMinor).toBe(1_720_000);
+    expect(mix.mixProfitBonusMinor).toBe(520_000);
+    expect(mix.allocations).toHaveLength(2);
+    const boardsAlloc = mix.allocations.find((a) => a.goodId === "instrument_boards");
+    const alloysAlloc = mix.allocations.find((a) => a.goodId === "structural_alloys");
+    expect(boardsAlloc?.allocatedQty).toBe(40);
+    expect(boardsAlloc?.marketQuoteCommand).toBe("+market/quote 1401=40");
+    expect(alloysAlloc?.allocatedQty).toBe(60);
+    expect(alloysAlloc?.marketQuoteCommand).toBe("+market/quote 1402=60");
+
+    // Stack a 20t Stickney haulage job (pays 4,000cr, bond 500cr) + ignore a Luna job
+    const jobs = [
+      { id: "h1", kind: "haul", subject: "20 t alloys to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
+      { id: "h2", kind: "haul", subject: "30 t ice to Luna Aitken", payText: "5,000.00cr", bondText: "500.00cr", termText: "14d", poster: "Exchange", takeCommand: "+haul/accept #502", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #502", previewCommand: null },
+    ];
+    const stacked = buildJobAndTradeStackPlan(jobs, trade, "stickney");
+    expect(stacked.matchedJobCount).toBe(1);
+    expect(stacked.guaranteedJobPayMinor).toBe(400_000);
+    expect(stacked.reservedJobMassKg).toBe(20_000);
+    expect(stacked.speculativeCargoProfitMinor).toBeGreaterThan(1_000_000);
+    expect(stacked.combinedVoyageGrossMinor).toBe(stacked.guaranteedJobPayMinor + stacked.speculativeCargoProfitMinor);
   });
 });

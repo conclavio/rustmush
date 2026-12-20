@@ -735,6 +735,13 @@ namespace TacSim.UI
         private readonly List<ParsedDebtCard> _lastParsedDebts = new List<ParsedDebtCard>();
         public VoyagePreflightChecklist LatestVoyagePreflight { get; private set; }
         public DebtSolvencyPlan LatestDebtSolvency { get; private set; }
+        // Wave OY: Optimal Dense/Bulky Cargo Mix Solver & Haulage Contract Stacking Planner
+        private Button _cargoMixPlotBtn;
+        private Button _cargoMixRefreshJobsBtn;
+        private readonly Dictionary<string, Button> _cargoMixQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _stackedJobActionBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        public OptimalCargoMixPlan LatestOptimalCargoMix { get; private set; }
+        public JobAndTradeStackPlan LatestJobAndTradeStack { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1964,6 +1971,10 @@ namespace TacSim.UI
                 "preflight_plot" => _preflightPlotBtn,
                 "solvency_refresh" => _solvencyRefreshDebtsBtn,
                 "solvency_pay_priority" => _solvencyPayPriorityBtn,
+                "cargo_mix_plot" => _cargoMixPlotBtn,
+                "cargo_mix_refresh_jobs" => _cargoMixRefreshJobsBtn,
+                "cargo_mix_quote" => _cargoMixQuoteBtns.TryGetValue(k, out var cmq) ? cmq : null,
+                "stacked_job_take" => _stackedJobActionBtns.TryGetValue(k, out var sjt) ? sjt : null,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3353,6 +3364,12 @@ namespace TacSim.UI
             _preflightPlotBtn = null;
             _solvencyRefreshDebtsBtn = null;
             _solvencyPayPriorityBtn = null;
+            LatestOptimalCargoMix = null;
+            LatestJobAndTradeStack = null;
+            _cargoMixPlotBtn = null;
+            _cargoMixRefreshJobsBtn = null;
+            _cargoMixQuoteBtns.Clear();
+            _stackedJobActionBtns.Clear();
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8329,6 +8346,10 @@ namespace TacSim.UI
             _preflightPlotBtn = null;
             _solvencyRefreshDebtsBtn = null;
             _solvencyPayPriorityBtn = null;
+            _cargoMixPlotBtn = null;
+            _cargoMixRefreshJobsBtn = null;
+            _cargoMixQuoteBtns.Clear();
+            _stackedJobActionBtns.Clear();
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10377,6 +10398,63 @@ namespace TacSim.UI
                         () => NotifyIndustryConfirm(pdCmd),
                         () => _emitCommand?.Invoke(pdCmd));
                     SetRect(_solvencyPayPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave OY: Optimal Dense/Bulky Cargo Mix Solver & Haulage Contract Stacking Planner
+                var cachedJobs = (_lastJobsEchoLines != null && _lastJobsEchoLines.Count > 0)
+                    ? TacSimEconomyParsers.ParseJobBoardLines(_lastJobsEchoLines)
+                    : new List<ParsedJobBoardCard>();
+                LatestOptimalCargoMix = TacSimEconomyParsers.BuildOptimalCargoMixPlan(tradeForIndustry, pfDest);
+                LatestJobAndTradeStack = TacSimEconomyParsers.BuildJobAndTradeStackPlan(cachedJobs, tradeForIndustry, pfDest);
+                var cmx = LatestOptimalCargoMix;
+                var jst = LatestJobAndTradeStack;
+                string bonusTxt = cmx.MixProfitBonusMinor > 0L
+                    ? $" (+{TacSimEconomyParsers.FormatMinorCreditsCompact(cmx.MixProfitBonusMinor)} mix bonus)"
+                    : string.Empty;
+                string stackTxt = jst.MatchedJobCount > 0
+                    ? $" · +{jst.MatchedJobCount} job(s) => {TacSimEconomyParsers.FormatMinorCreditsCompact(jst.CombinedVoyageGrossMinor)} total"
+                    : string.Empty;
+                var cmc = CreateCardRow(_industryOrderCardsRoot, "OptimalCargoMixCard", cmx.MixProfitBonusMinor > 0L ? new Color(0.08f, 0.28f, 0.24f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
+                var cml = CreateText(cmc.transform, $"[CARGO MIX -> {cmx.DestPortName}] {cmx.MassUtilizationPct}%M/{cmx.VolumeUtilizationPct}%V · +{TacSimEconomyParsers.FormatMinorCreditsCompact(cmx.TotalExpectedProfitMinor)}{bonusTxt}{stackTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                string rjCmd = jst.RefreshJobsCommand;
+                _cargoMixRefreshJobsBtn = CreateButton(cmc.transform, "JOBS", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(rjCmd));
+                SetRect(_cargoMixRefreshJobsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-112f, -4f));
+                if (!string.IsNullOrEmpty(cmx.PlotRouteCommand))
+                {
+                    string mpCmd = cmx.PlotRouteCommand;
+                    _cargoMixPlotBtn = CreateButton(cmc.transform, "PLOT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mpCmd));
+                    SetRect(_cargoMixPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+                }
+                for (int ai = 0; ai < cmx.Allocations.Count; ai++)
+                {
+                    var al = cmx.Allocations[ai];
+                    string ag = al.GoodId;
+                    var ac = CreateCardRow(_industryOrderCardsRoot, $"CargoMixAlloc_{ag}", new Color(0.14f, 0.18f, 0.26f, 0.94f), 30f);
+                    var alb = CreateText(ac.transform, $"  Load {al.AllocatedQty}t {al.Label} · +{TacSimEconomyParsers.FormatMinorCreditsCompact(al.ExpectedProfitMinor)} ({al.VolumeUsedL / 1000.0:0.1} m3)", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(alb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
+                    if (!string.IsNullOrEmpty(al.MarketQuoteCommand))
+                    {
+                        string mqCmd = al.MarketQuoteCommand;
+                        var mqBtn = CreateButton(ac.transform, $"QUOTE x{al.AllocatedQty}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(mqCmd));
+                        SetRect(mqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 3f), new Vector2(-6f, -3f));
+                        _cargoMixQuoteBtns[ag] = mqBtn;
+                    }
+                }
+                for (int ji = 0; ji < jst.StackedJobs.Count; ji++)
+                {
+                    var sj = jst.StackedJobs[ji];
+                    string sKey = sj.Key;
+                    var jc = CreateCardRow(_industryOrderCardsRoot, $"StackedJob_{ji}", new Color(0.14f, 0.22f, 0.24f, 0.94f), 30f);
+                    var jl = CreateText(jc.transform, $"  [{sj.Kind}] {sj.Subject} · Pays {sj.PayText}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(jl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
+                    if (!string.IsNullOrEmpty(sj.PrimaryCommand))
+                    {
+                        string jCmd = sj.PrimaryCommand;
+                        var jBtn = CreateButton(jc.transform, sj.PrimaryLabel, new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(jCmd));
+                        SetRect(jBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 3f), new Vector2(-6f, -3f));
+                        _stackedJobActionBtns[sKey] = jBtn;
+                    }
                 }
             }
 

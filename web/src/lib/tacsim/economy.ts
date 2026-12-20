@@ -16601,3 +16601,353 @@ export function buildDebtSolvencyPlan(
     refreshDebtsCommand: "+debts",
   };
 }
+
+// ── Wave OY: Optimal Multi-Commodity Cargo Mix Solver & Haulage Contract Stacking Planner ──
+
+export interface CargoMixAllocationRow {
+  goodId: string;
+  label: string;
+  allocatedQty: number;
+  unitAskMinor: number;
+  unitRemoteBidMinor: number;
+  unitMarginMinor: number;
+  massUsedKg: number;
+  volumeUsedL: number;
+  spendMinor: number;
+  expectedProfitMinor: number;
+  askListingId: number | null;
+  marketQuoteCommand: string | null;
+}
+
+export interface OptimalCargoMixPlan {
+  originPortId: string;
+  destPortId: string;
+  destPortName: string;
+  freeMassKg: number;
+  freeVolumeL: number;
+  availableCreditsMinor: number;
+  usedMassKg: number;
+  usedVolumeL: number;
+  massUtilizationPct: number;
+  volumeUtilizationPct: number;
+  totalSpendMinor: number;
+  totalExpectedProfitMinor: number;
+  singleGoodBestProfitMinor: number;
+  mixProfitBonusMinor: number;
+  allocations: CargoMixAllocationRow[];
+  plotRouteCommand: string | null;
+}
+
+export interface StackedDestinationJob {
+  key: string;
+  kind: string;
+  subject: string;
+  payText: string;
+  payMinor: number;
+  bondMinor: number;
+  reservedMassKg: number;
+  primaryLabel: string;
+  primaryCommand: string;
+}
+
+export interface JobAndTradeStackPlan {
+  destPortId: string;
+  destPortName: string;
+  matchedJobCount: number;
+  guaranteedJobPayMinor: number;
+  reservedJobMassKg: number;
+  reservedJobBondMinor: number;
+  speculativeCargoProfitMinor: number;
+  combinedVoyageGrossMinor: number;
+  stackedJobs: StackedDestinationJob[];
+  remainingCargoMix: OptimalCargoMixPlan;
+  refreshJobsCommand: string;
+}
+
+interface MixCandidate {
+  goodId: string;
+  label: string;
+  askMinor: number;
+  bidMinor: number;
+  marginMinor: number;
+  maxQty: number;
+  volL: number;
+  listingId: number | null;
+}
+
+function greedyFillCargoMix(
+  candidates: readonly MixCandidate[],
+  order: readonly number[],
+  remMassTInit: number,
+  remVolLInit: number,
+  remCreditsInit: number,
+  seedQty?: Map<number, number>,
+): { qtys: Map<number, number>; profit: number; massT: number; volL: number; spend: number } {
+  const qtys = new Map<number, number>();
+  let remMassT = remMassTInit;
+  let remVolL = remVolLInit;
+  let remCredits = remCreditsInit;
+  let profit = 0;
+  let massT = 0;
+  let volL = 0;
+  let spend = 0;
+
+  const take = (idx: number, want: number) => {
+    const c = candidates[idx]!;
+    const already = qtys.get(idx) ?? 0;
+    const bookLeft = Math.max(0, c.maxQty - already);
+    const byVol = Math.floor(remVolL / Math.max(1, c.volL));
+    const byCred = remCredits > 0 ? Math.floor(remCredits / Math.max(1, c.askMinor)) : bookLeft;
+    const add = Math.max(0, Math.min(want, bookLeft, remMassT, byVol, byCred));
+    if (add <= 0) return;
+    qtys.set(idx, already + add);
+    remMassT -= add;
+    remVolL -= add * c.volL;
+    if (remCredits > 0) remCredits -= add * c.askMinor;
+    profit += add * c.marginMinor;
+    massT += add;
+    volL += add * c.volL;
+    spend += add * c.askMinor;
+  };
+
+  if (seedQty) {
+    for (const [idx, q] of seedQty.entries()) take(idx, q);
+  }
+  for (const idx of order) {
+    if (remMassT <= 0 || remVolL <= 0) break;
+    take(idx, candidates[idx]!.maxQty);
+  }
+  return { qtys, profit, massT, volL, spend };
+}
+
+export function buildOptimalCargoMixPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  destPortId?: string | null,
+  reservedMassKg = 0,
+  reservedCreditsMinor = 0,
+): OptimalCargoMixPlan {
+  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
+  const rawDest = normalizeCorridorHubId(destPortId);
+  const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
+  const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
+
+  const freeMassKg = Math.max(
+    0,
+    Math.trunc((trade?.stowage?.cargoMaxKg ?? 100_000) - (trade?.stowage?.cargoKg ?? 0) - Math.max(0, reservedMassKg)),
+  );
+  const freeMassT = Math.floor(freeMassKg / 1_000);
+  const freeVolumeL = Math.max(
+    0,
+    Math.trunc((trade?.stowage?.cargoMaxL ?? 120_000) - (trade?.stowage?.cargoL ?? 0) - Math.max(0, reservedMassKg)),
+  );
+  const availableCreditsMinor = Math.max(
+    0,
+    Math.trunc((trade?.creditsMinor ?? 0) - Math.max(0, reservedCreditsMinor)),
+  );
+
+  const candidates: MixCandidate[] = [];
+  if (trade?.asks?.length && trade?.marketBulletins?.byGood && freeMassT > 0 && freeVolumeL > 0) {
+    const bestAskByGood = new Map<string, { askMinor: number; qty: number; label: string; listingId: number | null }>();
+    for (const a of trade.asks) {
+      const slug = normalizeGoodSlug(a.goodId);
+      if (!slug || slug === "propellant" || slug === "provisions" || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
+      const prev = bestAskByGood.get(slug);
+      if (!prev || a.unitPriceMinor < prev.askMinor) {
+        bestAskByGood.set(slug, {
+          askMinor: a.unitPriceMinor,
+          qty: Math.trunc(a.quantity),
+          label: a.itemName || slug.replace(/_/g, " "),
+          listingId: a.listingId && a.listingId > 0 ? a.listingId : null,
+        });
+      }
+    }
+
+    for (const [slug, ask] of bestAskByGood.entries()) {
+      const quotes = trade.marketBulletins.byGood[slug] ?? [];
+      for (const q of quotes) {
+        if (q.isCurrentPort || q.bestBidMinor === null || q.bestBidMinor <= ask.askMinor) continue;
+        const qHub = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+        if (qHub !== destHub) continue;
+        const maxQty = Math.min(ask.qty, q.bidQty > 0 ? q.bidQty : ask.qty);
+        if (maxQty <= 0) continue;
+        candidates.push({
+          goodId: slug,
+          label: ask.label,
+          askMinor: ask.askMinor,
+          bidMinor: q.bestBidMinor,
+          marginMinor: q.bestBidMinor - ask.askMinor,
+          maxQty,
+          volL: unitVolumeLiters(slug),
+          listingId: ask.listingId,
+        });
+        break;
+      }
+    }
+  }
+
+  let singleGoodBestProfitMinor = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    const res = greedyFillCargoMix(candidates, [i], freeMassT, freeVolumeL, availableCreditsMinor);
+    if (res.profit > singleGoodBestProfitMinor) singleGoodBestProfitMinor = res.profit;
+  }
+
+  const byMassOrder = candidates.map((_, i) => i).sort((a, b) => candidates[b]!.marginMinor - candidates[a]!.marginMinor);
+  const byVolOrder = candidates
+    .map((_, i) => i)
+    .sort((a, b) => candidates[b]!.marginMinor / candidates[b]!.volL - candidates[a]!.marginMinor / candidates[a]!.volL);
+  const byRoiOrder = candidates
+    .map((_, i) => i)
+    .sort((a, b) => candidates[b]!.marginMinor / candidates[b]!.askMinor - candidates[a]!.marginMinor / candidates[a]!.askMinor);
+
+  let bestPlan = greedyFillCargoMix(candidates, byMassOrder, freeMassT, freeVolumeL, availableCreditsMinor);
+  for (const ord of [byVolOrder, byRoiOrder]) {
+    const trial = greedyFillCargoMix(candidates, ord, freeMassT, freeVolumeL, availableCreditsMinor);
+    if (trial.profit > bestPlan.profit) bestPlan = trial;
+  }
+
+  // Exact dense+bulky 2-good boundary vertex solver (maximizes simultaneous mass + volume saturation).
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = 0; j < candidates.length; j++) {
+      if (i === j) continue;
+      const bulky = candidates[i]!;
+      const dense = candidates[j]!;
+      if (bulky.volL <= dense.volL) continue;
+      // Solve q_b * v_b + (M - q_b) * v_d = V  =>  q_b = floor((V - M * v_d) / (v_b - v_d))
+      const rawQb = Math.floor((freeVolumeL - freeMassT * dense.volL) / (bulky.volL - dense.volL));
+      for (const delta of [0, -1, 1]) {
+        const qb = Math.max(0, Math.min(bulky.maxQty, freeMassT, rawQb + delta));
+        if (qb <= 0) continue;
+        const seed = new Map<number, number>([[i, qb]]);
+        const order = [j, ...byMassOrder.filter((k) => k !== i && k !== j)];
+        const trial = greedyFillCargoMix(candidates, order, freeMassT, freeVolumeL, availableCreditsMinor, seed);
+        if (trial.profit > bestPlan.profit) bestPlan = trial;
+      }
+    }
+  }
+
+  const allocations: CargoMixAllocationRow[] = [];
+  for (const [idx, qty] of bestPlan.qtys.entries()) {
+    if (qty <= 0) continue;
+    const c = candidates[idx]!;
+    allocations.push({
+      goodId: c.goodId,
+      label: c.label,
+      allocatedQty: qty,
+      unitAskMinor: c.askMinor,
+      unitRemoteBidMinor: c.bidMinor,
+      unitMarginMinor: c.marginMinor,
+      massUsedKg: qty * 1_000,
+      volumeUsedL: qty * c.volL,
+      spendMinor: qty * c.askMinor,
+      expectedProfitMinor: qty * c.marginMinor,
+      askListingId: c.listingId,
+      marketQuoteCommand: c.listingId !== null ? `+market/quote ${c.listingId}=${qty}` : null,
+    });
+  }
+  allocations.sort((a, b) => b.expectedProfitMinor - a.expectedProfitMinor);
+
+  const usedMassKg = bestPlan.massT * 1_000;
+  const usedVolumeL = bestPlan.volL;
+  const massUtilizationPct = freeMassKg > 0 ? Math.min(100, Math.round((usedMassKg * 100) / freeMassKg)) : 0;
+  const volumeUtilizationPct = freeVolumeL > 0 ? Math.min(100, Math.round((usedVolumeL * 100) / freeVolumeL)) : 0;
+
+  return {
+    originPortId: originHub,
+    destPortId: destHub,
+    destPortName,
+    freeMassKg,
+    freeVolumeL,
+    availableCreditsMinor,
+    usedMassKg,
+    usedVolumeL,
+    massUtilizationPct,
+    volumeUtilizationPct,
+    totalSpendMinor: bestPlan.spend,
+    totalExpectedProfitMinor: bestPlan.profit,
+    singleGoodBestProfitMinor,
+    mixProfitBonusMinor: Math.max(0, bestPlan.profit - singleGoodBestProfitMinor),
+    allocations,
+    plotRouteCommand: CORRIDOR_VENUE_WORD_SET.has(destHub) ? `+ship/plan ${destHub}` : null,
+  };
+}
+
+const JOB_HAUL_TONNES_RE = /\b(\d+)\s*t\b/i;
+
+function jobMatchesDestinationHub(subject: string, destHub: string): boolean {
+  const s = (subject ?? "").toLowerCase();
+  if (!s || !destHub) return false;
+  const aliases = [destHub, ...corridorEndpointAliases(destHub)];
+  if (destHub === "ceres") aliases.push("freeport");
+  if (destHub === "stickney") aliases.push("phobos");
+  return aliases.some((a) => s.includes(a));
+}
+
+export function buildJobAndTradeStackPlan(
+  jobs: readonly ParsedJobBoardCard[] | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  destPortId?: string | null,
+): JobAndTradeStackPlan {
+  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
+  const rawDest = normalizeCorridorHubId(destPortId);
+  const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
+  const destPortName = PREFLIGHT_DEST_LABELS[destHub] ?? destHub;
+
+  const freeMassKg = Math.max(0, Math.trunc((trade?.stowage?.cargoMaxKg ?? 100_000) - (trade?.stowage?.cargoKg ?? 0)));
+  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+
+  const matching: StackedDestinationJob[] = [];
+  for (let i = 0; i < (jobs ?? []).length; i++) {
+    const j = jobs![i]!;
+    if (!jobMatchesDestinationHub(j.subject, destHub)) continue;
+    const payMinor = parseBayQuoteCreditsMinor(j.payText);
+    const bondMinor = j.bondText ? parseBayQuoteCreditsMinor(j.bondText) : 0;
+    const tMatch = JOB_HAUL_TONNES_RE.exec(j.subject);
+    const reservedMassKg = j.kind.toLowerCase() === "haul" && tMatch ? (Number.parseInt(tMatch[1]!, 10) || 0) * 1_000 : 0;
+    matching.push({
+      key: j.id || `${j.kind}_${i}`,
+      kind: j.kind,
+      subject: j.subject,
+      payText: j.payText,
+      payMinor,
+      bondMinor,
+      reservedMassKg,
+      primaryLabel: j.primaryLabel,
+      primaryCommand: j.primaryCommand || j.takeCommand,
+    });
+  }
+
+  matching.sort((a, b) => b.payMinor - a.payMinor);
+
+  const stackedJobs: StackedDestinationJob[] = [];
+  let remMassKg = freeMassKg;
+  let remCredits = creditsMinor;
+  let guaranteedJobPayMinor = 0;
+  let reservedJobMassKg = 0;
+  let reservedJobBondMinor = 0;
+
+  for (const job of matching) {
+    if (job.reservedMassKg > remMassKg) continue;
+    if (creditsMinor > 0 && job.bondMinor > remCredits) continue;
+    stackedJobs.push(job);
+    remMassKg -= job.reservedMassKg;
+    if (creditsMinor > 0) remCredits -= job.bondMinor;
+    guaranteedJobPayMinor += job.payMinor;
+    reservedJobMassKg += job.reservedMassKg;
+    reservedJobBondMinor += job.bondMinor;
+  }
+
+  const remainingCargoMix = buildOptimalCargoMixPlan(trade, destHub, reservedJobMassKg, reservedJobBondMinor);
+  return {
+    destPortId: destHub,
+    destPortName,
+    matchedJobCount: stackedJobs.length,
+    guaranteedJobPayMinor,
+    reservedJobMassKg,
+    reservedJobBondMinor,
+    speculativeCargoProfitMinor: remainingCargoMix.totalExpectedProfitMinor,
+    combinedVoyageGrossMinor: guaranteedJobPayMinor + remainingCargoMix.totalExpectedProfitMinor,
+    stackedJobs,
+    remainingCargoMix,
+    refreshJobsCommand: "+market/jobs",
+  };
+}
