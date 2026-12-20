@@ -1383,6 +1383,15 @@ namespace TacSim.UI
         private Button _magRearmMarketBtn;
         public SurfaceMiningCyclesPlan LatestSurfaceMiningCycles { get; private set; }
         public SpaceMagazineRearmPlan LatestSpaceMagazineRearm { get; private set; }
+        // Wave RQ (PR 100): Port Intake Drip & Lapsed-Hold Release + Co-op Proceeds Share Rules
+        private Button _intakeDripMarketBtn;
+        private Button _intakeDripVendorsBtn;
+        private Button _intakeDripOreBtn;
+        private Button _coopShareCoopBtn;
+        private Button _coopShareMarketBtn;
+        private Button _coopShareShipBtn;
+        public PortIntakeDripAndHoldReleasePlan LatestPortIntakeDripAndHoldRelease { get; private set; }
+        public CoopProceedsShareRulesPlan LatestCoopProceedsShareRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3049,6 +3058,12 @@ namespace TacSim.UI
                 "mag_rearm_bay" => _magRearmBayBtn,
                 "mag_rearm_quote" => _magRearmQuoteBtn,
                 "mag_rearm_market" => _magRearmMarketBtn,
+                "intake_drip_market" => _intakeDripMarketBtn,
+                "intake_drip_vendors" => _intakeDripVendorsBtn,
+                "intake_drip_ore" => _intakeDripOreBtn,
+                "coop_share_coop" => _coopShareCoopBtn,
+                "coop_share_market" => _coopShareMarketBtn,
+                "coop_share_ship" => _coopShareShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5016,6 +5031,14 @@ namespace TacSim.UI
             _magRearmBayBtn = null;
             _magRearmQuoteBtn = null;
             _magRearmMarketBtn = null;
+            LatestPortIntakeDripAndHoldRelease = null;
+            LatestCoopProceedsShareRules = null;
+            _intakeDripMarketBtn = null;
+            _intakeDripVendorsBtn = null;
+            _intakeDripOreBtn = null;
+            _coopShareCoopBtn = null;
+            _coopShareMarketBtn = null;
+            _coopShareShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10510,6 +10533,14 @@ namespace TacSim.UI
             _magRearmBayBtn = null;
             _magRearmQuoteBtn = null;
             _magRearmMarketBtn = null;
+            LatestPortIntakeDripAndHoldRelease = null;
+            LatestCoopProceedsShareRules = null;
+            _intakeDripMarketBtn = null;
+            _intakeDripVendorsBtn = null;
+            _intakeDripOreBtn = null;
+            _coopShareCoopBtn = null;
+            _coopShareMarketBtn = null;
+            _coopShareShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15239,6 +15270,37 @@ namespace TacSim.UI
                 SetRect(_magRearmQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _magRearmMarketBtn = CreateButton(smrcRp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smrMarketCmdRp));
                 SetRect(_magRearmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RQ (PR 100): Port Intake Drip & Lapsed-Hold Release + Co-op Proceeds Share Rules
+                LatestPortIntakeDripAndHoldRelease = TacSimEconomyParsers.BuildPortIntakeDripAndHoldReleaseAdvisor(tradeForIndustry);
+                var sidRq = LatestPortIntakeDripAndHoldRelease;
+                var sidcRq = CreateCardRow(_industryOrderCardsRoot, "PortIntakeDripCard", new Color(0.14f, 0.24f, 0.26f, 0.96f), 40f);
+                var sidlRq = CreateText(sidcRq.transform, $"[INTAKE DRIP: {sidRq.StatusLabel}] {sidRq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sidlRq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sidMarketCmdRq = sidRq.CheckMarketCommand;
+                string sidVendorsCmdRq = sidRq.CheckVendorsCommand;
+                string sidOreCmdRq = sidRq.CheckOreDepthCommand;
+                _intakeDripMarketBtn = CreateButton(sidcRq.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sidMarketCmdRq));
+                SetRect(_intakeDripMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _intakeDripVendorsBtn = CreateButton(sidcRq.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sidVendorsCmdRq));
+                SetRect(_intakeDripVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _intakeDripOreBtn = CreateButton(sidcRq.transform, "ORE DEPTH", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sidOreCmdRq));
+                SetRect(_intakeDripOreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoopProceedsShareRules = TacSimEconomyParsers.BuildCoopProceedsShareRulesAdvisor(tradeForIndustry);
+                var cpsRq = LatestCoopProceedsShareRules;
+                var cpscRq = CreateCardRow(_industryOrderCardsRoot, "CoopProceedsShareCard", new Color(0.22f, 0.16f, 0.28f, 0.96f), 40f);
+                var cpslRq = CreateText(cpscRq.transform, $"[CO-OP SHARE: {cpsRq.StatusLabel}] {cpsRq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cpslRq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cpsCoopCmdRq = cpsRq.CheckCoopCommand;
+                string cpsMarketCmdRq = cpsRq.CheckMarketCommand;
+                string cpsShipCmdRq = cpsRq.CheckShipCommand;
+                _coopShareCoopBtn = CreateButton(cpscRq.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cpsCoopCmdRq));
+                SetRect(_coopShareCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _coopShareMarketBtn = CreateButton(cpscRq.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpsMarketCmdRq));
+                SetRect(_coopShareMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _coopShareShipBtn = CreateButton(cpscRq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpsShipCmdRq));
+                SetRect(_coopShareShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

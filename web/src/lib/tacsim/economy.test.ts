@@ -252,6 +252,8 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
+  buildCoopProceedsShareRulesAdvisor,
+  buildPortIntakeDripAndHoldReleaseAdvisor,
   buildSpaceMagazineRearmAdvisor,
   buildSurfaceMiningCyclesAdvisor,
   buildSurfaceReadingFootingAdvisor,
@@ -7262,5 +7264,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rearm.checkBayCommand).toBe("+bay ship");
     expect(rearm.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(rearm.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave RQ: computes port intake drip / lapsed-hold release and co-op proceeds margin share rules", () => {
+    // 1. Port Stock Clerk Intake Drip & Lapsed-Hold Release Rules
+    const drip = buildPortIntakeDripAndHoldReleaseAdvisor({});
+    expect(drip.status).toBe("port_intake_drip_ready");
+    expect(drip.maxClerkRows).toBe(64);
+    expect(drip.maxStockAttemptsPerBoot).toBe(3);
+    expect(drip.maxDripsPerIcDay).toBe(1);
+    expect(drip.maxBankedDripsAtCap).toBe(1);
+    expect(drip.maxReleasingInFlight).toBe(64);
+    expect(drip.releaseGraceFires).toBe(24);
+    expect(drip.releaseWatchFires).toBe(240);
+    expect(drip.lapsedHoldReleasedAsVaultOwner).toBe(true);
+    expect(drip.downtimeAccruesAtMostOneDrip).toBe(true);
+    expect(drip.rules).toHaveLength(3);
+    expect(drip.checkMarketCommand).toBe("+market");
+    expect(drip.checkVendorsCommand).toBe("+market/vendors");
+    expect(drip.checkOreDepthCommand).toBe("+market/depth tacsim:metal_ore");
+
+    // 2. Co-op Trading Margin Share & Reference Fallback Rules
+    const share = buildCoopProceedsShareRulesAdvisor({});
+    expect(share.status).toBe("coop_proceeds_share_ready");
+    expect(share.defaultSharePermille).toBe(250);
+    expect(share.kirkwoodHoldSharePermille).toBe(300);
+    expect(share.referenceTiersCount).toBe(3);
+    expect(share.floorRoundsInPilotFavor).toBe(true);
+    expect(share.zeroShareAtOrBelowReference).toBe(true);
+    expect(share.orgAskOfCharteredHoldRefused).toBe(true);
+    expect(share.graduatedEnrollmentFoldsZeroShare).toBe(true);
+    expect(share.buyoutPriceFrozenAtEnrollment).toBe(true);
+    expect(share.rules).toHaveLength(3);
+    expect(share.checkCoopCommand).toBe("+coop");
+    expect(share.checkMarketCommand).toBe("+market");
+    expect(share.checkShipCommand).toBe("+ship");
   });
 });
