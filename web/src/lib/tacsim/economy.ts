@@ -26487,3 +26487,373 @@ export function buildHeavyRecoveryFleetAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor ──
+
+/** Shipped workshop labor tariff schedule verbatim from `crates/tacsim/content/market/workshop_tariff.json`. */
+const TARIFF_COST_PER_STRUCTURAL_PT_MINOR = 100; // 1.00cr/pt
+const TARIFF_SEC_PER_STRUCTURAL_PT = 36; // 100 pts/IC hr
+const TARIFF_RECONSTRUCT_SECTION_BASE_MINOR = 80_000; // 800cr
+const TARIFF_RECONSTRUCT_SECTION_SEC = 28_800; // 8 IC hrs
+const TARIFF_REPAIR_COMP_BASE_MINOR = 20_000; // 200cr
+const TARIFF_REPAIR_COMP_SEC = 7_200; // 2 IC hrs
+const TARIFF_REPLACE_COMP_BASE_MINOR = 40_000; // 400cr
+const TARIFF_REPLACE_COMP_SEC = 14_400; // 4 IC hrs
+const TARIFF_REARM_ROUND_BASE_MINOR = 25; // 0.25cr/rd
+const TARIFF_REARM_COMP_SEC = 1_800; // 0.5 IC hr
+
+export interface WorkshopLaborRateRow {
+  opId: "structural_100pts" | "repair_component" | "replace_component" | "reconstruct_section" | "rearm_40rds";
+  label: string;
+  baseCostMinor: number;
+  localCostMinor: number;
+  durationIcMinutes: number;
+}
+
+export interface WorkshopLaborSchedulePlan {
+  localPortId: string;
+  localMultiplierPermille: number;
+  missingStructuralPoints: number;
+  destroyedSectionsCount: number;
+  damagedComponentsCount: number;
+  destroyedComponentsCount: number;
+  missingAmmoRounds: number;
+  estimatedBaseLaborMinor: number;
+  estimatedLocalLaborMinor: number;
+  estimatedStickneyLaborMinor: number;
+  estimatedStickneySavingsMinor: number;
+  estimatedTurnaroundIcMinutes: number;
+  rateRows: WorkshopLaborRateRow[];
+  status: "active_damage_billed" | "tariff_reference_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  inspectBayCommand: string;
+  quoteBayCommand: string;
+  planWorkshopCommand: string;
+}
+
+export function buildWorkshopLaborScheduleAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  bayReport?: ParsedBayReport | null,
+): WorkshopLaborSchedulePlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || "ceres";
+  const localMultiplierPermille = localPortId === "ceres" ? 1_200 : 1_000;
+
+  const scaleLocal = (baseMinor: number): number =>
+    Math.round((baseMinor * localMultiplierPermille) / 1_000);
+
+  let missingStructuralPoints = 0;
+  let destroyedSectionsCount = 0;
+  let damagedComponentsCount = 0;
+  let destroyedComponentsCount = 0;
+  let missingAmmoRounds = 0;
+  let rearmComponentCount = 0;
+
+  if (bayReport?.hasReport) {
+    for (const sec of bayReport.sections ?? []) {
+      const missing = Math.max(0, Math.trunc((sec.max || 0) - (sec.current || 0)));
+      missingStructuralPoints += missing;
+      const cond = (sec.condition || "").toLowerCase();
+      if (cond.includes("destroyed") || cond.includes("wreck") || (sec.max > 0 && sec.current <= 0)) {
+        destroyedSectionsCount++;
+      }
+    }
+    for (const comp of bayReport.components ?? []) {
+      const cond = (comp.condition || "").toLowerCase();
+      if (cond.includes("destroyed") || cond.includes("wreck") || cond.includes("missing")) {
+        destroyedComponentsCount++;
+      } else if (cond.includes("damaged") || cond.includes("degraded") || cond.includes("impaired")) {
+        damagedComponentsCount++;
+      }
+      if (comp.ammoMax && comp.ammoMax > 0 && comp.ammoCurrent !== null && comp.ammoCurrent < comp.ammoMax) {
+        missingAmmoRounds += comp.ammoMax - Math.max(0, comp.ammoCurrent);
+        rearmComponentCount++;
+      }
+    }
+  }
+
+  const estimatedBaseLaborMinor =
+    missingStructuralPoints * TARIFF_COST_PER_STRUCTURAL_PT_MINOR +
+    destroyedSectionsCount * TARIFF_RECONSTRUCT_SECTION_BASE_MINOR +
+    damagedComponentsCount * TARIFF_REPAIR_COMP_BASE_MINOR +
+    destroyedComponentsCount * TARIFF_REPLACE_COMP_BASE_MINOR +
+    missingAmmoRounds * TARIFF_REARM_ROUND_BASE_MINOR;
+
+  const estimatedLocalLaborMinor = scaleLocal(estimatedBaseLaborMinor);
+  const estimatedStickneyLaborMinor = estimatedBaseLaborMinor;
+  const estimatedStickneySavingsMinor = Math.max(0, estimatedLocalLaborMinor - estimatedStickneyLaborMinor);
+
+  const totalSec =
+    missingStructuralPoints * TARIFF_SEC_PER_STRUCTURAL_PT +
+    destroyedSectionsCount * TARIFF_RECONSTRUCT_SECTION_SEC +
+    damagedComponentsCount * TARIFF_REPAIR_COMP_SEC +
+    destroyedComponentsCount * TARIFF_REPLACE_COMP_SEC +
+    rearmComponentCount * TARIFF_REARM_COMP_SEC;
+  const estimatedTurnaroundIcMinutes = Math.ceil(totalSec / 60);
+
+  const rateRows: WorkshopLaborRateRow[] = [
+    {
+      opId: "structural_100pts",
+      label: "100 Structural Pts (1h)",
+      baseCostMinor: 100 * TARIFF_COST_PER_STRUCTURAL_PT_MINOR,
+      localCostMinor: scaleLocal(100 * TARIFF_COST_PER_STRUCTURAL_PT_MINOR),
+      durationIcMinutes: 60,
+    },
+    {
+      opId: "repair_component",
+      label: "Component Repair (2h)",
+      baseCostMinor: TARIFF_REPAIR_COMP_BASE_MINOR,
+      localCostMinor: scaleLocal(TARIFF_REPAIR_COMP_BASE_MINOR),
+      durationIcMinutes: 120,
+    },
+    {
+      opId: "replace_component",
+      label: "Component Replace / Refit (4h)",
+      baseCostMinor: TARIFF_REPLACE_COMP_BASE_MINOR,
+      localCostMinor: scaleLocal(TARIFF_REPLACE_COMP_BASE_MINOR),
+      durationIcMinutes: 240,
+    },
+    {
+      opId: "reconstruct_section",
+      label: "Section Shell Rebuild (8h)",
+      baseCostMinor: TARIFF_RECONSTRUCT_SECTION_BASE_MINOR,
+      localCostMinor: scaleLocal(TARIFF_RECONSTRUCT_SECTION_BASE_MINOR),
+      durationIcMinutes: 480,
+    },
+    {
+      opId: "rearm_40rds",
+      label: "Rearm 40 Rounds (30m)",
+      baseCostMinor: 40 * TARIFF_REARM_ROUND_BASE_MINOR,
+      localCostMinor: scaleLocal(40 * TARIFF_REARM_ROUND_BASE_MINOR),
+      durationIcMinutes: 30,
+    },
+  ];
+
+  const hasDamage = estimatedBaseLaborMinor > 0;
+  const status: WorkshopLaborSchedulePlan["status"] = hasDamage ? "active_damage_billed" : "tariff_reference_ready";
+  const multStr = `${(localMultiplierPermille / 1000).toFixed(2)}x`;
+  const statusLabel = hasDamage
+    ? `Est. Labor ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)}h)`
+    : `Tariff ${multStr} (100cr/h Base)`;
+  const savingsHint =
+    estimatedStickneySavingsMinor > 0
+      ? ` Stickney (1.00x) saves ${formatMinorCreditsCompact(estimatedStickneySavingsMinor)}.`
+      : "";
+  const advisoryNote = hasDamage
+    ? `Parsed hull damage (${missingStructuralPoints} pts, ${destroyedSectionsCount} shell rebuild, ${damagedComponentsCount} comp repair, ${destroyedComponentsCount} replace, ${missingAmmoRounds} rds rearm): est. ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} labor @ ${multStr} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)} IC hrs).${savingsHint}`
+    : `Workshop schedule (${multStr}): 1.00cr/pt (100 pts/h), component repair ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPAIR_COMP_BASE_MINOR))} (2h), replace/refit ${formatMinorCreditsCompact(scaleLocal(TARIFF_REPLACE_COMP_BASE_MINOR))} (4h), section rebuild ${formatMinorCreditsCompact(scaleLocal(TARIFF_RECONSTRUCT_SECTION_BASE_MINOR))} (8h), rearm 0.25cr/rd.`;
+
+  return {
+    localPortId,
+    localMultiplierPermille,
+    missingStructuralPoints,
+    destroyedSectionsCount,
+    damagedComponentsCount,
+    destroyedComponentsCount,
+    missingAmmoRounds,
+    estimatedBaseLaborMinor,
+    estimatedLocalLaborMinor,
+    estimatedStickneyLaborMinor,
+    estimatedStickneySavingsMinor,
+    estimatedTurnaroundIcMinutes,
+    rateRows,
+    status,
+    statusLabel,
+    advisoryNote,
+    inspectBayCommand: "+bay ship",
+    quoteBayCommand: "+bay/quote ship",
+    planWorkshopCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+  };
+}
+
+interface GovernedCoreClassSpec {
+  coreClass: "I" | "II" | "III";
+  label: string;
+  moduleRecipeId: "module_doctrine" | "module_line" | "module_command";
+  corePriceMinor: number;
+  monthlyDies: number;
+  boardsPerDie: number;
+  strategicOrePerDie: number;
+  integrateWu: number;
+  refitWu: number;
+  opsPerThink: number;
+  thinkMs: number;
+  contactRows: number;
+  oddsRows: number;
+  memoryKeys: number;
+}
+
+/** Shipped governed hardware catalogue verbatim from `crates/tacsim/content/hardware/governed_hardware.json` & `cores/cores.json`. */
+const CORE_INTEGRATION_PERMILLE = 100;
+const CORE_FITTING_MINOR = 10_000;
+const CORE_UNGOVERN_MINOR = 10_000;
+
+const WAVE_QA_GOVERNED_CORES: readonly GovernedCoreClassSpec[] = [
+  {
+    coreClass: "I",
+    label: "Class I Doctrine Core",
+    moduleRecipeId: "module_doctrine",
+    corePriceMinor: 300_000,
+    monthlyDies: 64,
+    boardsPerDie: 1,
+    strategicOrePerDie: 1,
+    integrateWu: 24,
+    refitWu: 1,
+    opsPerThink: 1_500,
+    thinkMs: 1_000,
+    contactRows: 12,
+    oddsRows: 2,
+    memoryKeys: 32,
+  },
+  {
+    coreClass: "II",
+    label: "Class II Line Core",
+    moduleRecipeId: "module_line",
+    corePriceMinor: 800_000,
+    monthlyDies: 16,
+    boardsPerDie: 2,
+    strategicOrePerDie: 1,
+    integrateWu: 48,
+    refitWu: 2,
+    opsPerThink: 3_000,
+    thinkMs: 500,
+    contactRows: 16,
+    oddsRows: 4,
+    memoryKeys: 64,
+  },
+  {
+    coreClass: "III",
+    label: "Class III Command Core",
+    moduleRecipeId: "module_command",
+    corePriceMinor: 2_500_000,
+    monthlyDies: 4,
+    boardsPerDie: 4,
+    strategicOrePerDie: 2,
+    integrateWu: 96,
+    refitWu: 4,
+    opsPerThink: 4_500,
+    thinkMs: 250,
+    contactRows: 24,
+    oddsRows: 8,
+    memoryKeys: 128,
+  },
+];
+
+export interface GovernedCoreClassRow {
+  coreClass: "I" | "II" | "III";
+  label: string;
+  moduleRecipeId: "module_doctrine" | "module_line" | "module_command";
+  corePriceMinor: number;
+  integrationFeeMinor: number;
+  fittingFeeMinor: number;
+  totalTurnkeyMinor: number;
+  ungovernFeeMinor: number;
+  monthlyDies: number;
+  dieChainBomMinor: number;
+  integrateWu: number;
+  refitWu: number;
+  opsPerThink: number;
+  thinkMs: number;
+  contactRows: number;
+  oddsRows: number;
+  memoryKeys: number;
+  affordableTurnkey: boolean;
+}
+
+export interface GovernedCoreDieChainPlan {
+  cashMinor: number;
+  rows: GovernedCoreClassRow[];
+  affordableClassCount: number;
+  highestAffordableClass: "III" | "II" | "I" | "none";
+  totalMonthlySystemDies: number;
+  status: "class_iii_funded" | "class_ii_funded" | "class_i_funded" | "build_core_capital";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  quoteModuleCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildGovernedCoreDieChainAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): GovernedCoreDieChainPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const boardsAsk = resolveGoodAskMinorWithRef(trade, "instrument_boards");
+  const stratAsk = resolveGoodAskMinorWithRef(trade, "strategic_ore");
+
+  let totalMonthlySystemDies = 0;
+  let affordableClassCount = 0;
+
+  const rows: GovernedCoreClassRow[] = WAVE_QA_GOVERNED_CORES.map((c) => {
+    totalMonthlySystemDies += c.monthlyDies;
+    const integrationFeeMinor = Math.round((c.corePriceMinor * CORE_INTEGRATION_PERMILLE) / 1_000);
+    const totalTurnkeyMinor = c.corePriceMinor + integrationFeeMinor + CORE_FITTING_MINOR;
+    const dieChainBomMinor = c.boardsPerDie * boardsAsk + c.strategicOrePerDie * stratAsk;
+    const affordableTurnkey = cashMinor >= totalTurnkeyMinor;
+    if (affordableTurnkey) {
+      affordableClassCount++;
+    }
+    return {
+      coreClass: c.coreClass,
+      label: c.label,
+      moduleRecipeId: c.moduleRecipeId,
+      corePriceMinor: c.corePriceMinor,
+      integrationFeeMinor,
+      fittingFeeMinor: CORE_FITTING_MINOR,
+      totalTurnkeyMinor,
+      ungovernFeeMinor: CORE_UNGOVERN_MINOR,
+      monthlyDies: c.monthlyDies,
+      dieChainBomMinor,
+      integrateWu: c.integrateWu,
+      refitWu: c.refitWu,
+      opsPerThink: c.opsPerThink,
+      thinkMs: c.thinkMs,
+      contactRows: c.contactRows,
+      oddsRows: c.oddsRows,
+      memoryKeys: c.memoryKeys,
+      affordableTurnkey,
+    };
+  });
+
+  const c1 = rows[0]!;
+  const c2 = rows[1]!;
+  const c3 = rows[2]!;
+  const highestAffordableClass: GovernedCoreDieChainPlan["highestAffordableClass"] =
+    c3.affordableTurnkey ? "III" : c2.affordableTurnkey ? "II" : c1.affordableTurnkey ? "I" : "none";
+
+  let status: GovernedCoreDieChainPlan["status"] = "build_core_capital";
+  let statusLabel = `Class I Turnkey ${formatMinorCreditsCompact(c1.totalTurnkeyMinor)}`;
+  let quoteRecipe = "module_doctrine";
+  let advisoryNote = `Governed core turnkey (price + 10% cert + 100cr fit): Class I ${formatMinorCreditsCompact(c1.totalTurnkeyMinor)} (64 dies/mo, 1.5k ops), Class II ${formatMinorCreditsCompact(c2.totalTurnkeyMinor)} (16/mo, 3k ops), Class III ${formatMinorCreditsCompact(c3.totalTurnkeyMinor)} (4/mo scarce, 4.5k ops @ 250ms). Die BOM: ${formatMinorCreditsCompact(c1.dieChainBomMinor)} / ${formatMinorCreditsCompact(c2.dieChainBomMinor)} / ${formatMinorCreditsCompact(c3.dieChainBomMinor)}.`;
+
+  if (highestAffordableClass === "III") {
+    status = "class_iii_funded";
+    statusLabel = `Class III Funded (4/mo Quota)`;
+    quoteRecipe = "module_command";
+    advisoryNote = `Cash covers Class III Command Core turnkey (${formatMinorCreditsCompact(c3.totalTurnkeyMinor)}: 25k core + 2.5k integration + 100cr fit; 4,500 ops/250ms, 24 contacts, 8 odds, only 4 dies/mo system-wide). Die-chain BOM ${formatMinorCreditsCompact(c3.dieChainBomMinor)}.`;
+  } else if (highestAffordableClass === "II") {
+    status = "class_ii_funded";
+    statusLabel = `Class II Funded (16/mo Quota)`;
+    quoteRecipe = "module_line";
+    advisoryNote = `Cash covers Class II Line Core turnkey (${formatMinorCreditsCompact(c2.totalTurnkeyMinor)}: 8k core + 800cr cert + 100cr fit; 3,000 ops/500ms, 16 dies/mo). Class III needs ${formatMinorCreditsCompact(c3.totalTurnkeyMinor)} (only 4 dies/mo).`;
+  } else if (highestAffordableClass === "I") {
+    status = "class_i_funded";
+    statusLabel = `Class I Funded (64/mo Quota)`;
+    quoteRecipe = "module_doctrine";
+    advisoryNote = `Cash covers Class I Doctrine Core turnkey (${formatMinorCreditsCompact(c1.totalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo). Ungoverning refit adds 100cr + 1-4 WU.`;
+  }
+
+  return {
+    cashMinor,
+    rows,
+    affordableClassCount,
+    highestAffordableClass,
+    totalMonthlySystemDies,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkCoreCommand: "+core",
+    quoteModuleCommand: `+works/quote ${quoteRecipe}`,
+    checkMindsCommand: "+minds",
+  };
+}

@@ -289,6 +289,7 @@
     buildExportFaucetDemandSinkAdvisor,
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
+    buildGovernedCoreDieChainAdvisor,
     buildGroundMunitionsRefitAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
@@ -332,6 +333,7 @@
     buildSupplyChainBottleneckAdvisor,
     buildSurfaceMiningSiteDirectoryAdvisor,
     buildTreasuryLiquidityAdvisor,
+    buildWorkshopLaborScheduleAdvisor,
     buildTriangleTradeLoopPlan,
     buildVendorOreIntakeSaturationAdvisor,
     buildVoyagePreflightChecklist,
@@ -2760,6 +2762,12 @@
   );
   const liveHeavyRecoveryFleet = $derived(
     buildHeavyRecoveryFleetAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopLaborSchedule = $derived(
+    buildWorkshopLaborScheduleAdvisor(app.tacsim.trade, parsedBayReport),
+  );
+  const liveGovernedCoreDieChain = $derived(
+    buildGovernedCoreDieChainAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13037,6 +13045,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHeavyRecoveryFleet.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Workshop Labor Tariff Schedule &amp; Rebuild Estimator</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
+                      Quote Work
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
+                      {liveWorkshopLaborSchedule.localPortId === "stickney" ? "Plan Ceres" : "Plan Stickney"}
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
+                  <div class="order-card-head">
+                    <strong>Workshop Labor Schedule</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveWorkshopLaborSchedule.status === "active_damage_billed" ? "warn" : "ok"}
+                    >
+                      {liveWorkshopLaborSchedule.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopLaborSchedule.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Governed Core Integration &amp; Monthly Die Quota</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkCoreCommand)}>
+                      Core Shop
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGovernedCoreDieChain.quoteModuleCommand)}>
+                      Quote Module
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkMindsCommand)}>
+                      Mind Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="governed core integration and monthly die quota advisor">
+                  <div class="order-card-head">
+                    <strong>Governed Core Quotas</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveGovernedCoreDieChain.status === "class_iii_funded" || liveGovernedCoreDieChain.status === "class_ii_funded" ? "ok" : liveGovernedCoreDieChain.status === "class_i_funded" ? "warn" : "neutral"}
+                    >
+                      {liveGovernedCoreDieChain.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoreDieChain.advisoryNote}</p>
                 </div>
               </section>
             {/if}

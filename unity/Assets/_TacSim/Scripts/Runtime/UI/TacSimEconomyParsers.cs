@@ -22401,6 +22401,274 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor ──
+
+        private const long TariffCostPerStructuralPtMinor = 100L;
+        private const int TariffSecPerStructuralPt = 36;
+        private const long TariffReconstructSectionBaseMinor = 80000L;
+        private const int TariffReconstructSectionSec = 28800;
+        private const long TariffRepairCompBaseMinor = 20000L;
+        private const int TariffRepairCompSec = 7200;
+        private const long TariffReplaceCompBaseMinor = 40000L;
+        private const int TariffReplaceCompSec = 14400;
+        private const long TariffRearmRoundBaseMinor = 25L;
+        private const int TariffRearmCompSec = 1800;
+
+        public static WorkshopLaborSchedulePlan BuildWorkshopLaborScheduleAdvisor(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bayReport = null)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            int mult = string.Equals(localPortId, "ceres", StringComparison.OrdinalIgnoreCase) ? 1200 : 1000;
+
+            long ScaleLocal(long baseMinor) =>
+                TacSimTradeAndShipState.RoundHalfUp((baseMinor * mult) / 1000.0);
+
+            int missingPts = 0;
+            int destroyedSecs = 0;
+            int damagedComps = 0;
+            int destroyedComps = 0;
+            int missingRds = 0;
+            int rearmComps = 0;
+
+            if (bayReport != null && bayReport.HasReport)
+            {
+                if (bayReport.Sections != null)
+                {
+                    for (int i = 0; i < bayReport.Sections.Count; i++)
+                    {
+                        var sec = bayReport.Sections[i];
+                        int missing = Math.Max(0, sec.Max - sec.Current);
+                        missingPts += missing;
+                        string cond = (sec.Condition ?? string.Empty).ToLowerInvariant();
+                        if (cond.Contains("destroyed") || cond.Contains("wreck") || (sec.Max > 0 && sec.Current <= 0))
+                            destroyedSecs++;
+                    }
+                }
+                if (bayReport.Components != null)
+                {
+                    for (int i = 0; i < bayReport.Components.Count; i++)
+                    {
+                        var comp = bayReport.Components[i];
+                        string cond = (comp.Condition ?? string.Empty).ToLowerInvariant();
+                        if (cond.Contains("destroyed") || cond.Contains("wreck") || cond.Contains("missing"))
+                            destroyedComps++;
+                        else if (cond.Contains("damaged") || cond.Contains("degraded") || cond.Contains("impaired"))
+                            damagedComps++;
+                        if (comp.HasAmmo && comp.AmmoMax > 0 && comp.AmmoCurrent < comp.AmmoMax)
+                        {
+                            missingRds += comp.AmmoMax - Math.Max(0, comp.AmmoCurrent);
+                            rearmComps++;
+                        }
+                    }
+                }
+            }
+
+            long baseLabor =
+                missingPts * TariffCostPerStructuralPtMinor +
+                destroyedSecs * TariffReconstructSectionBaseMinor +
+                damagedComps * TariffRepairCompBaseMinor +
+                destroyedComps * TariffReplaceCompBaseMinor +
+                missingRds * TariffRearmRoundBaseMinor;
+            long localLabor = ScaleLocal(baseLabor);
+            long stickneySavings = Math.Max(0L, localLabor - baseLabor);
+            long totalSec =
+                (long)missingPts * TariffSecPerStructuralPt +
+                (long)destroyedSecs * TariffReconstructSectionSec +
+                (long)damagedComps * TariffRepairCompSec +
+                (long)destroyedComps * TariffReplaceCompSec +
+                (long)rearmComps * TariffRearmCompSec;
+            int turnaroundMins = (int)((totalSec + 59L) / 60L);
+
+            var plan = new WorkshopLaborSchedulePlan
+            {
+                LocalPortId = localPortId,
+                LocalMultiplierPermille = mult,
+                MissingStructuralPoints = missingPts,
+                DestroyedSectionsCount = destroyedSecs,
+                DamagedComponentsCount = damagedComps,
+                DestroyedComponentsCount = destroyedComps,
+                MissingAmmoRounds = missingRds,
+                EstimatedBaseLaborMinor = baseLabor,
+                EstimatedLocalLaborMinor = localLabor,
+                EstimatedStickneyLaborMinor = baseLabor,
+                EstimatedStickneySavingsMinor = stickneySavings,
+                EstimatedTurnaroundIcMinutes = turnaroundMins,
+                PlanWorkshopCommand = string.Equals(localPortId, "stickney", StringComparison.OrdinalIgnoreCase)
+                    ? "+ship/plan ceres"
+                    : "+ship/plan stickney"
+            };
+
+            plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "structural_100pts", Label = "100 Structural Pts (1h)", BaseCostMinor = 10000L, LocalCostMinor = ScaleLocal(10000L), DurationIcMinutes = 60 });
+            plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "repair_component", Label = "Component Repair (2h)", BaseCostMinor = TariffRepairCompBaseMinor, LocalCostMinor = ScaleLocal(TariffRepairCompBaseMinor), DurationIcMinutes = 120 });
+            plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "replace_component", Label = "Component Replace / Refit (4h)", BaseCostMinor = TariffReplaceCompBaseMinor, LocalCostMinor = ScaleLocal(TariffReplaceCompBaseMinor), DurationIcMinutes = 240 });
+            plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "reconstruct_section", Label = "Section Shell Rebuild (8h)", BaseCostMinor = TariffReconstructSectionBaseMinor, LocalCostMinor = ScaleLocal(TariffReconstructSectionBaseMinor), DurationIcMinutes = 480 });
+            plan.RateRows.Add(new WorkshopLaborRateRow { OpId = "rearm_40rds", Label = "Rearm 40 Rounds (30m)", BaseCostMinor = 1000L, LocalCostMinor = ScaleLocal(1000L), DurationIcMinutes = 30 });
+
+            string multStr = string.Format(CultureInfo.InvariantCulture, "{0:0.00}x", mult / 1000.0);
+            if (baseLabor > 0L)
+            {
+                plan.Status = "active_damage_billed";
+                plan.StatusLabel = string.Format(CultureInfo.InvariantCulture, "Est. Labor {0} ({1:0.0}h)", FormatMinorCreditsCompact(localLabor), turnaroundMins / 60.0);
+                string savHint = stickneySavings > 0L ? $" Stickney (1.00x) saves {FormatMinorCreditsCompact(stickneySavings)}." : string.Empty;
+                plan.AdvisoryNote = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Parsed hull damage ({0} pts, {1} shell rebuild, {2} comp repair, {3} replace, {4} rds rearm): est. {5} labor @ {6} ({7:0.0} IC hrs).{8}",
+                    missingPts, destroyedSecs, damagedComps, destroyedComps, missingRds,
+                    FormatMinorCreditsCompact(localLabor), multStr, turnaroundMins / 60.0, savHint);
+            }
+            else
+            {
+                plan.Status = "tariff_reference_ready";
+                plan.StatusLabel = $"Tariff {multStr} (100cr/h Base)";
+                plan.AdvisoryNote = $"Workshop schedule ({multStr}): 1.00cr/pt (100 pts/h), component repair {FormatMinorCreditsCompact(ScaleLocal(TariffRepairCompBaseMinor))} (2h), replace/refit {FormatMinorCreditsCompact(ScaleLocal(TariffReplaceCompBaseMinor))} (4h), section rebuild {FormatMinorCreditsCompact(ScaleLocal(TariffReconstructSectionBaseMinor))} (8h), rearm 0.25cr/rd.";
+            }
+
+            return plan;
+        }
+
+        private const int CoreIntegrationPermille = 100;
+        private const long CoreFittingMinor = 10000L;
+        private const long CoreUngovernMinor = 10000L;
+
+        private readonly struct GovernedCoreClassSpec
+        {
+            public readonly string CoreClass;
+            public readonly string Label;
+            public readonly string ModuleRecipeId;
+            public readonly long CorePriceMinor;
+            public readonly int MonthlyDies;
+            public readonly int BoardsPerDie;
+            public readonly int StrategicOrePerDie;
+            public readonly int IntegrateWu;
+            public readonly int RefitWu;
+            public readonly int OpsPerThink;
+            public readonly int ThinkMs;
+            public readonly int ContactRows;
+            public readonly int OddsRows;
+            public readonly int MemoryKeys;
+
+            public GovernedCoreClassSpec(
+                string coreClass, string label, string moduleRecipeId, long corePriceMinor,
+                int monthlyDies, int boardsPerDie, int strategicOrePerDie, int integrateWu, int refitWu,
+                int opsPerThink, int thinkMs, int contactRows, int oddsRows, int memoryKeys)
+            {
+                CoreClass = coreClass;
+                Label = label;
+                ModuleRecipeId = moduleRecipeId;
+                CorePriceMinor = corePriceMinor;
+                MonthlyDies = monthlyDies;
+                BoardsPerDie = boardsPerDie;
+                StrategicOrePerDie = strategicOrePerDie;
+                IntegrateWu = integrateWu;
+                RefitWu = refitWu;
+                OpsPerThink = opsPerThink;
+                ThinkMs = thinkMs;
+                ContactRows = contactRows;
+                OddsRows = oddsRows;
+                MemoryKeys = memoryKeys;
+            }
+        }
+
+        private static readonly GovernedCoreClassSpec[] WaveQAGovernedCores =
+        {
+            new GovernedCoreClassSpec("I", "Class I Doctrine Core", "module_doctrine", 300000L, 64, 1, 1, 24, 1, 1500, 1000, 12, 2, 32),
+            new GovernedCoreClassSpec("II", "Class II Line Core", "module_line", 800000L, 16, 2, 1, 48, 2, 3000, 500, 16, 4, 64),
+            new GovernedCoreClassSpec("III", "Class III Command Core", "module_command", 2500000L, 4, 4, 2, 96, 4, 4500, 250, 24, 8, 128)
+        };
+
+        public static GovernedCoreDieChainPlan BuildGovernedCoreDieChainAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long boardsAsk = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
+            long stratAsk = ResolveGoodAskMinorWithRef(trade, "strategic_ore");
+
+            var plan = new GovernedCoreDieChainPlan
+            {
+                CashMinor = cashMinor
+            };
+
+            int totalDies = 0;
+            int affordCount = 0;
+            string highest = "none";
+
+            for (int i = 0; i < WaveQAGovernedCores.Length; i++)
+            {
+                var c = WaveQAGovernedCores[i];
+                totalDies += c.MonthlyDies;
+                long intFee = TacSimTradeAndShipState.RoundHalfUp((c.CorePriceMinor * CoreIntegrationPermille) / 1000.0);
+                long turnkey = c.CorePriceMinor + intFee + CoreFittingMinor;
+                long dieBom = c.BoardsPerDie * boardsAsk + c.StrategicOrePerDie * stratAsk;
+                bool afford = cashMinor >= turnkey;
+                if (afford)
+                {
+                    affordCount++;
+                    highest = c.CoreClass;
+                }
+                plan.Rows.Add(new GovernedCoreClassRow
+                {
+                    CoreClass = c.CoreClass,
+                    Label = c.Label,
+                    ModuleRecipeId = c.ModuleRecipeId,
+                    CorePriceMinor = c.CorePriceMinor,
+                    IntegrationFeeMinor = intFee,
+                    FittingFeeMinor = CoreFittingMinor,
+                    TotalTurnkeyMinor = turnkey,
+                    UngovernFeeMinor = CoreUngovernMinor,
+                    MonthlyDies = c.MonthlyDies,
+                    DieChainBomMinor = dieBom,
+                    IntegrateWu = c.IntegrateWu,
+                    RefitWu = c.RefitWu,
+                    OpsPerThink = c.OpsPerThink,
+                    ThinkMs = c.ThinkMs,
+                    ContactRows = c.ContactRows,
+                    OddsRows = c.OddsRows,
+                    MemoryKeys = c.MemoryKeys,
+                    AffordableTurnkey = afford
+                });
+            }
+
+            plan.TotalMonthlySystemDies = totalDies;
+            plan.AffordableClassCount = affordCount;
+            plan.HighestAffordableClass = highest;
+
+            var c1 = plan.Rows[0];
+            var c2 = plan.Rows[1];
+            var c3 = plan.Rows[2];
+
+            if (highest == "III")
+            {
+                plan.Status = "class_iii_funded";
+                plan.StatusLabel = "Class III Funded (4/mo Quota)";
+                plan.QuoteModuleCommand = "+works/quote module_command";
+                plan.AdvisoryNote = $"Cash covers Class III Command Core turnkey ({FormatMinorCreditsCompact(c3.TotalTurnkeyMinor)}: 25k core + 2.5k integration + 100cr fit; 4,500 ops/250ms, 24 contacts, 8 odds, only 4 dies/mo system-wide). Die-chain BOM {FormatMinorCreditsCompact(c3.DieChainBomMinor)}.";
+            }
+            else if (highest == "II")
+            {
+                plan.Status = "class_ii_funded";
+                plan.StatusLabel = "Class II Funded (16/mo Quota)";
+                plan.QuoteModuleCommand = "+works/quote module_line";
+                plan.AdvisoryNote = $"Cash covers Class II Line Core turnkey ({FormatMinorCreditsCompact(c2.TotalTurnkeyMinor)}: 8k core + 800cr cert + 100cr fit; 3,000 ops/500ms, 16 dies/mo). Class III needs {FormatMinorCreditsCompact(c3.TotalTurnkeyMinor)} (only 4 dies/mo).";
+            }
+            else if (highest == "I")
+            {
+                plan.Status = "class_i_funded";
+                plan.StatusLabel = "Class I Funded (64/mo Quota)";
+                plan.QuoteModuleCommand = "+works/quote module_doctrine";
+                plan.AdvisoryNote = $"Cash covers Class I Doctrine Core turnkey ({FormatMinorCreditsCompact(c1.TotalTurnkeyMinor)}: 3k core + 300cr cert + 100cr fit; 1,500 ops/1s, 64 dies/mo). Ungoverning refit adds 100cr + 1-4 WU.";
+            }
+            else
+            {
+                plan.Status = "build_core_capital";
+                plan.StatusLabel = $"Class I Turnkey {FormatMinorCreditsCompact(c1.TotalTurnkeyMinor)}";
+                plan.QuoteModuleCommand = "+works/quote module_doctrine";
+                plan.AdvisoryNote = $"Governed core turnkey (price + 10% cert + 100cr fit): Class I {FormatMinorCreditsCompact(c1.TotalTurnkeyMinor)} (64 dies/mo, 1.5k ops), Class II {FormatMinorCreditsCompact(c2.TotalTurnkeyMinor)} (16/mo, 3k ops), Class III {FormatMinorCreditsCompact(c3.TotalTurnkeyMinor)} (4/mo scarce, 4.5k ops @ 250ms). Die BOM: {FormatMinorCreditsCompact(c1.DieChainBomMinor)} / {FormatMinorCreditsCompact(c2.DieChainBomMinor)} / {FormatMinorCreditsCompact(c3.DieChainBomMinor)}.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -25751,5 +26019,76 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string QuoteCrawlerCommand = "+yard/quote tycho_crawler";
         public string CheckTvCommand = "+tv";
+    }
+
+    // Wave QA: Workshop Labor Tariff Schedule Estimator + Governed Hardware Core Integration & Monthly Die Quota Advisor DTOs
+
+    public sealed class WorkshopLaborRateRow
+    {
+        public string OpId = string.Empty;
+        public string Label = string.Empty;
+        public long BaseCostMinor;
+        public long LocalCostMinor;
+        public int DurationIcMinutes;
+    }
+
+    public sealed class WorkshopLaborSchedulePlan
+    {
+        public string LocalPortId = "ceres";
+        public int LocalMultiplierPermille = 1200;
+        public int MissingStructuralPoints;
+        public int DestroyedSectionsCount;
+        public int DamagedComponentsCount;
+        public int DestroyedComponentsCount;
+        public int MissingAmmoRounds;
+        public long EstimatedBaseLaborMinor;
+        public long EstimatedLocalLaborMinor;
+        public long EstimatedStickneyLaborMinor;
+        public long EstimatedStickneySavingsMinor;
+        public int EstimatedTurnaroundIcMinutes;
+        public List<WorkshopLaborRateRow> RateRows { get; } = new List<WorkshopLaborRateRow>();
+        public string Status = "tariff_reference_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string InspectBayCommand = "+bay ship";
+        public string QuoteBayCommand = "+bay/quote ship";
+        public string PlanWorkshopCommand = "+ship/plan stickney";
+    }
+
+    public sealed class GovernedCoreClassRow
+    {
+        public string CoreClass = string.Empty;
+        public string Label = string.Empty;
+        public string ModuleRecipeId = string.Empty;
+        public long CorePriceMinor;
+        public long IntegrationFeeMinor;
+        public long FittingFeeMinor;
+        public long TotalTurnkeyMinor;
+        public long UngovernFeeMinor;
+        public int MonthlyDies;
+        public long DieChainBomMinor;
+        public int IntegrateWu;
+        public int RefitWu;
+        public int OpsPerThink;
+        public int ThinkMs;
+        public int ContactRows;
+        public int OddsRows;
+        public int MemoryKeys;
+        public bool AffordableTurnkey;
+    }
+
+    public sealed class GovernedCoreDieChainPlan
+    {
+        public long CashMinor;
+        public List<GovernedCoreClassRow> Rows { get; } = new List<GovernedCoreClassRow>();
+        public int AffordableClassCount;
+        public string HighestAffordableClass = "none";
+        public int TotalMonthlySystemDies = 84;
+        public string Status = "build_core_capital";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string QuoteModuleCommand = "+works/quote module_doctrine";
+        public string CheckMindsCommand = "+minds";
     }
 }
