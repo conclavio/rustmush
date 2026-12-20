@@ -1207,6 +1207,7 @@
           {catalog}
           {stagedFiles}
           onOpenPack={openPackInEditor}
+          onApplyWorkspaceFixes={applyBatchWorkspaceEdits}
         />
         <WorkspacePrDrawer
           {stagedFiles}

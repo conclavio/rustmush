@@ -173,4 +173,47 @@ describe("IntegrityAuditPanel Executive Health Dashboard (PR 50)", () => {
     await fireEvent.click(getByRole("button", { name: "Copy Triage Scorecard" }));
     expect(getByRole("status").textContent).toContain("Triage Scorecard");
   });
+
+  it("renders Live Workspace Command Center and applies 1-click domain heal + cross-pack sync fixes (PR 226)", async () => {
+    const brokenRegion = {
+      manifest: { id: "region.test_belt", kind: "atlas_region", version: 1, requires: [] },
+      entries: {},
+    };
+    const staged = [
+      {
+        id: "region.test_belt",
+        repoPath: "atlas/region.test_belt.json",
+        baselineDoc: null,
+        currentDoc: brokenRegion,
+        checked: true,
+        digest: "r1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+    const onOpenPack = vi.fn();
+    const onApplyWorkspaceFixes = vi.fn();
+    const { getByTestId } = render(IntegrityAuditPanel, {
+      props: {
+        catalog: emptyCatalog(),
+        stagedFiles: staged,
+        onOpenPack,
+        onApplyWorkspaceFixes,
+      },
+    });
+
+    const banner = getByTestId("studio-live-command-center");
+    expect(banner.textContent).toContain("Live Workspace Command Center");
+    expect(banner.textContent).toContain("1/1 audited");
+
+    const fixBtn = getByTestId("command-center-fix-btn");
+    await fireEvent.click(fixBtn);
+    expect(onApplyWorkspaceFixes).toHaveBeenCalledTimes(1);
+    const [updates, summary] = onApplyWorkspaceFixes.mock.calls[0]!;
+    expect(updates).toHaveLength(1);
+    expect(updates[0].id).toBe("region.test_belt");
+    expect(summary).toContain("Command Center fixed 1 file(s)");
+  });
 });

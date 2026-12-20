@@ -1,5 +1,6 @@
 <script lang="ts">
   // Whole-Project Content Integrity Auditor & Live-World vs. Source Drift Inspector.
+  import type { JsonValue } from "$lib/proto";
   import type { CatalogData } from "$lib/content/store";
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
@@ -10,18 +11,23 @@
     type AuditPillarFilter,
   } from "$lib/content/integrity-audit";
   import {
-    buildStudioExecutiveDashboard,
-    buildStudioTriageQueue,
+    buildLiveStudioCommandCenter,
+    executeLiveStudioOneClickFix,
   } from "$lib/content/studio-health-dashboard";
 
   let {
     catalog,
     stagedFiles,
     onOpenPack,
+    onApplyWorkspaceFixes,
   }: {
     catalog: CatalogData | null;
     stagedFiles: readonly StagedWorkspaceFile[];
     onOpenPack: (packId: string) => void;
+    onApplyWorkspaceFixes?: (
+      updates: Array<{ id: string; nextDoc: JsonValue }>,
+      summary: string,
+    ) => void;
   } = $props();
 
   let filter = $state<"all" | "error" | "warning" | "drift">("all");
@@ -30,8 +36,17 @@
   let copyNotice = $state<string>("");
 
   const report = $derived(evaluateProjectAudit(catalog, stagedFiles));
-  const triageScorecard = $derived(buildStudioTriageQueue(catalog, stagedFiles));
+  const commandCenter = $derived(buildLiveStudioCommandCenter(catalog, stagedFiles));
+  const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
+
+  function runOneClickCommandCenterFix(): void {
+    const res = executeLiveStudioOneClickFix(catalog, stagedFiles);
+    if (res.applied && onApplyWorkspaceFixes) {
+      onApplyWorkspaceFixes(res.updatedDocs, res.summary);
+    }
+    copyNotice = res.summary;
+  }
 
   const visibleFindings = $derived(
     filterAuditFindings(report, {
@@ -166,6 +181,57 @@
       </div>
     {/each}
   </div>
+
+  {#if commandCenter.stagedPackCount > 0}
+    <div class="triage-box" data-testid="studio-live-command-center">
+      <div class="audit-head">
+        <strong>
+          Live Workspace Command Center · Grade {commandCenter.liveGrade} ({commandCenter.liveReadinessScore}%) ·
+          {commandCenter.auditedStagedCount}/{commandCenter.stagedPackCount} audited ·
+          {commandCenter.regressedPackCount} regressed ·
+          Refs {commandCenter.crossPackAudit.grade}
+        </strong>
+        {#if commandCenter.oneClickFixAvailable && onApplyWorkspaceFixes}
+          <button
+            type="button"
+            class="jump-btn priority-btn"
+            data-testid="command-center-fix-btn"
+            onclick={runOneClickCommandCenterFix}
+          >
+            {commandCenter.oneClickFixSummary}
+          </button>
+        {/if}
+      </div>
+      {#if commandCenter.liveHotspots.length > 0}
+        <div class="triage-rows">
+          {#each commandCenter.liveHotspots.slice(0, 6) as spot (spot.packId)}
+            <div
+              class="audit-row"
+              class:is-error={spot.severityTier === "blocker"}
+              data-testid="live-hotspot-row"
+              title={spot.topMessage}
+            >
+              <div class="row-body">
+                <div class="row-meta">
+                  <span class="sev-badge" class:err={spot.severityTier === "blocker"}>{spot.severityTier}</span>
+                  <span class="cat-badge">{spot.domain}</span>
+                  <code>{spot.packId}</code>
+                  <span class="audit-sub">
+                    Staged {spot.stagedScore}% · E:{spot.stagedErrorCount + spot.catalogErrorCount} W:{spot.stagedWarningCount + spot.catalogWarningCount}
+                    {#if spot.crossPackBreakCount > 0} · Refs:{spot.crossPackBreakCount} broken{/if}
+                    {#if spot.regressed} · Regressed ({spot.scoreDelta}){/if}
+                  </span>
+                </div>
+              </div>
+              <button type="button" class="jump-btn" onclick={() => onOpenPack(spot.packId)}>
+                Inspect
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if triageScorecard.hotspots.length > 0}
     <div class="triage-box" data-testid="studio-triage-queue">

@@ -1746,6 +1746,7 @@ namespace TacSim.UI
 
         public StudioExecutiveDashboardReport LastExecutiveDashboard { get; private set; }
         public StudioReleaseScorecard LastReleaseScorecard { get; private set; }
+        public StudioLiveCommandCenterReport LastLiveCommandCenter { get; private set; }
 
         public StudioExecutiveDashboardReport RunExecutiveDashboard()
         {
@@ -1758,6 +1759,44 @@ namespace TacSim.UI
             LastReleaseScorecard = TacSimStudioHealthDashboardModel.BuildTriageQueue(Catalog, Workspace);
             LastExecutiveDashboard = LastReleaseScorecard.Dashboard;
             return LastReleaseScorecard;
+        }
+
+        public StudioLiveCommandCenterReport RunLiveCommandCenter()
+        {
+            LastLiveCommandCenter = TacSimStudioHealthDashboardModel.BuildLiveCommandCenter(Catalog, Workspace);
+            LastReleaseScorecard = LastLiveCommandCenter.Scorecard;
+            LastExecutiveDashboard = LastReleaseScorecard.Dashboard;
+            return LastLiveCommandCenter;
+        }
+
+        public StudioLiveOneClickFixResult TriggerLiveCommandCenterOneClickFix()
+        {
+            var res = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(Catalog, Workspace);
+            if (res.Applied && Workspace != null)
+            {
+                for (int i = 0; i < res.UpdatedDocs.Count; i++)
+                {
+                    var upd = res.UpdatedDocs[i];
+                    var existing = Workspace.Get(upd.Id);
+                    if (existing == null) continue;
+                    JsonNode baseline = null;
+                    if (!string.IsNullOrWhiteSpace(existing.BaselinePrettyJson))
+                    {
+                        try { baseline = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseline = null; }
+                    }
+                    Workspace.StageEdit(existing.Id, existing.RepoPath, baseline, upd.NextDoc, existing.LatchedVersion);
+                    if (string.Equals(SelectedDocumentId, upd.Id, StringComparison.Ordinal))
+                    {
+                        ActiveDocument = upd.NextDoc;
+                    }
+                }
+            }
+            LastLiveCommandCenter = res.AfterReport;
+            LastReleaseScorecard = res.AfterReport.Scorecard;
+            LastExecutiveDashboard = res.AfterReport.Scorecard.Dashboard;
+            StatusMessage = res.Summary;
+            RefreshBanner();
+            return res;
         }
 
         public string ExportReleaseTriageMarkdown()

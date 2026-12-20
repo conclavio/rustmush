@@ -116,5 +116,34 @@ namespace TacSim.Tests
             var stPillar = dash.Pillars.Find(p => p.Id == "stations");
             Assert.AreEqual("neighborhood.second_three_empty", stPillar.FocusPackId);
         }
+
+        [Test]
+        public void LiveCommandCenter_Surfaces31DomainBlockersAndFixesInOneClickIdempotently()
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            var brokenRegion = TacSim.Core.JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""region.test_belt"", ""kind"": ""atlas_region"", ""version"": 1, ""requires"": [] },
+                ""entries"": {}
+            }");
+            ws.StageEdit("region.test_belt", "atlas/region.test_belt.json", null, brokenRegion, null);
+
+            var before = TacSimStudioHealthDashboardModel.BuildLiveCommandCenter(ContentStudioCatalog.Empty(), ws);
+            Assert.AreEqual(1, before.StagedPackCount);
+            Assert.AreEqual(1, before.AuditedStagedCount);
+            Assert.AreEqual("auto_healable", before.ReleaseVerdict);
+            Assert.IsTrue(before.OneClickFixAvailable);
+            Assert.AreEqual(1, before.LiveHotspots.Count);
+            Assert.AreEqual("region", before.LiveHotspots[0].Domain);
+
+            var fix1 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(ContentStudioCatalog.Empty(), ws);
+            Assert.IsTrue(fix1.Applied);
+            Assert.AreEqual(1, fix1.UpdatedDocs.Count);
+            Assert.AreEqual("A", fix1.AfterGrade);
+            Assert.AreEqual(100, fix1.AfterScore);
+
+            ws.StageEdit("region.test_belt", "atlas/region.test_belt.json", null, fix1.UpdatedDocs[0].NextDoc, null);
+            var fix2 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(ContentStudioCatalog.Empty(), ws);
+            Assert.IsFalse(fix2.Applied);
+        }
     }
 }

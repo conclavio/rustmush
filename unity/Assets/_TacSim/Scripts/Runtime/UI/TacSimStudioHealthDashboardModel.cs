@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -570,6 +571,498 @@ namespace TacSim.UI
             scorecard.MarkdownSummary = sb.ToString().TrimEnd();
             return scorecard;
         }
+
+        private static string QualityGradeForScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string DomainToPillar(string domain)
+        {
+            switch (domain)
+            {
+                case "station":
+                case "region":
+                    return "stations";
+                case "cast":
+                case "quest":
+                case "charter":
+                    return "cast";
+                case "unit":
+                case "look":
+                case "arena":
+                case "encounter":
+                case "mind":
+                case "ship_interior":
+                case "ship_logistics":
+                case "shipyard":
+                case "space_fit":
+                case "space_mount":
+                case "weapon":
+                case "sensor":
+                case "ballistics":
+                case "proving":
+                case "workshop":
+                    return "units";
+                case "goods":
+                case "industry":
+                case "storefront":
+                case "resource":
+                case "tool":
+                case "hardware":
+                case "recipe":
+                    return "economy";
+                case "corridor":
+                case "relay":
+                case "relay_network":
+                case "outer_body":
+                    return "corridor";
+                default:
+                    return "workspace";
+            }
+        }
+
+        private sealed class LiveHotspotBucket
+        {
+            public string PackId = string.Empty;
+            public string Domain = "catalog";
+            public string PillarId = "workspace";
+            public int CatalogErrorCount;
+            public int CatalogWarningCount;
+            public int DriftCount;
+            public int StagedErrorCount;
+            public int StagedWarningCount;
+            public int StagedScore = 100;
+            public bool Regressed;
+            public int ScoreDelta;
+            public int CrossPackBreakCount;
+            public int CrossPackAutoSyncCount;
+            public int StagedAutoFixCount;
+            public string CrossPackMessage = string.Empty;
+            public string StagedErrorMessage = string.Empty;
+            public string CatalogMessage = string.Empty;
+            public string StagedWarnMessage = string.Empty;
+        }
+
+        private static ContentWorkspaceChangeSet ToChangeSet(IReadOnlyList<StagedContentFile> files)
+        {
+            var ws = new ContentWorkspaceChangeSet();
+            if (files == null) return ws;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (f == null || string.IsNullOrEmpty(f.Id)) continue;
+                JsonNode baseline = null;
+                if (!string.IsNullOrWhiteSpace(f.BaselinePrettyJson))
+                {
+                    try { baseline = JsonNode.Parse(f.BaselinePrettyJson); } catch { baseline = null; }
+                }
+                ws.StageEdit(f.Id, f.RepoPath, baseline, f.CurrentDoc, f.LatchedVersion);
+                var staged = ws.Get(f.Id);
+                if (staged != null)
+                {
+                    staged.IsChecked = f.IsChecked;
+                    staged.Digest = f.Digest;
+                    staged.IsCascade = f.IsCascade;
+                    staged.PreserveHistorical = f.PreserveHistorical;
+                    staged.Refusals.Clear();
+                    if (f.Refusals != null) staged.Refusals.AddRange(f.Refusals);
+                }
+            }
+            return ws;
+        }
+
+        public static StudioLiveCommandCenterReport BuildLiveCommandCenter(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var staged = workspace != null ? workspace.GetAllFiles() : new List<StagedContentFile>();
+            return BuildLiveCommandCenter(catalog, staged, workspace);
+        }
+
+        public static StudioLiveCommandCenterReport BuildLiveCommandCenter(
+            ContentStudioCatalog catalog,
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentWorkspaceChangeSet existingWorkspace = null)
+        {
+            var list = stagedFiles ?? new List<StagedContentFile>();
+            var ws = existingWorkspace ?? ToChangeSet(list);
+            var scorecard = BuildTriageQueue(catalog, ws);
+            var workspaceRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(list, catalog);
+            var workspaceDelta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(list, catalog);
+            var crossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(list, catalog);
+
+            var buckets = new Dictionary<string, LiveHotspotBucket>(StringComparer.Ordinal);
+            LiveHotspotBucket Ensure(string packId, string pillar, string domain)
+            {
+                string id = !string.IsNullOrWhiteSpace(packId) ? packId.Trim() : "workspace";
+                if (!buckets.TryGetValue(id, out var b))
+                {
+                    b = new LiveHotspotBucket { PackId = id, PillarId = pillar, Domain = domain };
+                    buckets[id] = b;
+                }
+                return b;
+            }
+
+            for (int i = 0; i < scorecard.Hotspots.Count; i++)
+            {
+                var h = scorecard.Hotspots[i];
+                var b = Ensure(h.PackId, h.PillarId, "catalog");
+                b.CatalogErrorCount += h.ErrorCount;
+                b.CatalogWarningCount += h.WarningCount;
+                b.DriftCount += h.DriftCount;
+                if (string.IsNullOrEmpty(b.CatalogMessage)) b.CatalogMessage = h.TopMessage ?? string.Empty;
+            }
+
+            var deltaById = new Dictionary<string, TacSimWorkspaceQualityRollupModel.StudioWorkspaceFileQualityDeltaRow>(StringComparer.Ordinal);
+            for (int i = 0; i < workspaceDelta.Rows.Count; i++)
+                deltaById[workspaceDelta.Rows[i].Id] = workspaceDelta.Rows[i];
+
+            for (int i = 0; i < workspaceRollup.Rows.Count; i++)
+            {
+                var row = workspaceRollup.Rows[i];
+                deltaById.TryGetValue(row.Id, out var delta);
+                bool isRegressed = delta != null && string.Equals(delta.Trend, "regressed", StringComparison.Ordinal);
+                bool hasIssue = row.ErrorCount > 0 || row.WarningCount > 0 || row.AutoFixableCount > 0 || isRegressed;
+                if (!hasIssue && !buckets.ContainsKey(row.Id)) continue;
+
+                string pillar = DomainToPillar(row.Domain);
+                var b = Ensure(row.Id, pillar, row.Domain);
+                b.Domain = row.Domain;
+                b.PillarId = pillar;
+                b.StagedErrorCount = row.ErrorCount;
+                b.StagedWarningCount = row.WarningCount;
+                b.StagedScore = row.ReadinessScore;
+                b.StagedAutoFixCount = row.AutoFixableCount;
+                if (delta != null)
+                {
+                    b.Regressed = isRegressed;
+                    b.ScoreDelta = delta.ScoreDelta;
+                }
+                if (row.ErrorCount > 0 && !string.IsNullOrEmpty(row.NextAction)) b.StagedErrorMessage = row.NextAction;
+                else if (row.WarningCount > 0 && !string.IsNullOrEmpty(row.NextAction)) b.StagedWarnMessage = row.NextAction;
+            }
+
+            for (int i = 0; i < crossPackAudit.Findings.Count; i++)
+            {
+                var f = crossPackAudit.Findings[i];
+                buckets.TryGetValue(f.SourceFileId, out var existing);
+                var b = Ensure(
+                    f.SourceFileId,
+                    existing != null ? existing.PillarId : "workspace",
+                    existing != null ? existing.Domain : "catalog");
+                b.CrossPackBreakCount++;
+                if (f.AutoSyncable) b.CrossPackAutoSyncCount++;
+                if (string.IsNullOrEmpty(b.CrossPackMessage)) b.CrossPackMessage = f.Message ?? string.Empty;
+            }
+
+            var rep = new StudioLiveCommandCenterReport
+            {
+                Scorecard = scorecard,
+                WorkspaceRollup = workspaceRollup,
+                WorkspaceDelta = workspaceDelta,
+                CrossPackAudit = crossPackAudit,
+                StagedPackCount = list.Count,
+                AuditedStagedCount = workspaceRollup.AuditedFiles,
+                RegressedPackCount = workspaceDelta.RegressedCount,
+                ImprovedPackCount = workspaceDelta.ImprovedCount,
+                CrossPackBrokenCount = crossPackAudit.BrokenLinksCount,
+                AutoFixableTotal = workspaceRollup.TotalAutoFixable + crossPackAudit.AutoSyncableCount,
+            };
+
+            foreach (var b in buckets.Values)
+            {
+                int totalErrs = b.CatalogErrorCount + b.StagedErrorCount + b.CrossPackBreakCount;
+                int totalWarns = b.CatalogWarningCount + b.StagedWarningCount;
+                int autoFixable = b.StagedAutoFixCount + b.CrossPackAutoSyncCount;
+                if (totalErrs == 0 && totalWarns == 0 && b.DriftCount == 0 && !b.Regressed) continue;
+
+                int urgency = totalErrs * 30 + totalWarns * 10 + b.DriftCount * 15 + (b.Regressed ? 25 : 0);
+                string tier = totalErrs > 0
+                    ? "blocker"
+                    : (b.Regressed || b.DriftCount > 0 || urgency >= 30
+                        ? "high"
+                        : (urgency >= 15 ? "medium" : "low"));
+                if (tier == "blocker") rep.BlockerCount++;
+
+                string recAction = b.StagedAutoFixCount > 0
+                    ? "heal_pack"
+                    : (b.CrossPackAutoSyncCount > 0 ? "sync_cross_pack" : "inspect_pack");
+
+                string topMsg = !string.IsNullOrEmpty(b.CrossPackMessage)
+                    ? b.CrossPackMessage
+                    : (!string.IsNullOrEmpty(b.StagedErrorMessage)
+                        ? b.StagedErrorMessage
+                        : (!string.IsNullOrEmpty(b.CatalogMessage)
+                            ? b.CatalogMessage
+                            : (!string.IsNullOrEmpty(b.StagedWarnMessage) ? b.StagedWarnMessage : $"{b.PackId} requires review.")));
+
+                rep.LiveHotspots.Add(new StudioLiveHotspot
+                {
+                    PackId = b.PackId,
+                    Domain = b.Domain,
+                    PillarId = b.PillarId,
+                    CatalogErrorCount = b.CatalogErrorCount,
+                    CatalogWarningCount = b.CatalogWarningCount,
+                    DriftCount = b.DriftCount,
+                    StagedErrorCount = b.StagedErrorCount,
+                    StagedWarningCount = b.StagedWarningCount,
+                    StagedScore = b.StagedScore,
+                    Regressed = b.Regressed,
+                    ScoreDelta = b.ScoreDelta,
+                    CrossPackBreakCount = b.CrossPackBreakCount,
+                    AutoFixableCount = autoFixable,
+                    RecommendedAction = recAction,
+                    UrgencyScore = urgency,
+                    SeverityTier = tier,
+                    TopMessage = topMsg,
+                });
+            }
+
+            rep.LiveHotspots.Sort((a, b) =>
+            {
+                int cmp = b.UrgencyScore.CompareTo(a.UrgencyScore);
+                if (cmp != 0) return cmp;
+                int errsB = b.CatalogErrorCount + b.StagedErrorCount + b.CrossPackBreakCount;
+                int errsA = a.CatalogErrorCount + a.StagedErrorCount + a.CrossPackBreakCount;
+                cmp = errsB.CompareTo(errsA);
+                if (cmp != 0) return cmp;
+                cmp = b.CrossPackBreakCount.CompareTo(a.CrossPackBreakCount);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            if (rep.StagedPackCount == 0)
+            {
+                rep.LiveReadinessScore = scorecard.Dashboard.OverallScore;
+            }
+            else
+            {
+                int weighted = (int)Math.Round(
+                    scorecard.Dashboard.OverallScore * 0.4 +
+                    workspaceRollup.OverallScore * 0.4 +
+                    crossPackAudit.ConsistencyScore * 0.2,
+                    MidpointRounding.AwayFromZero);
+                int penalized = ClampScore(weighted - rep.RegressedPackCount * 5);
+                bool hasHardBlocker = workspaceRollup.TotalErrors > 0 || rep.CrossPackBrokenCount > 0 || scorecard.BlockerPackCount > 0;
+                rep.LiveReadinessScore = hasHardBlocker ? Math.Min(penalized, 74) : penalized;
+            }
+
+            rep.LiveGrade = QualityGradeForScore(rep.LiveReadinessScore);
+            rep.ReleaseVerdict = (rep.LiveHotspots.Count == 0 && workspaceRollup.TotalErrors == 0 && rep.CrossPackBrokenCount == 0)
+                ? "ship_ready"
+                : ((workspaceRollup.TotalErrors > 0 || rep.CrossPackBrokenCount > 0 || rep.RegressedPackCount > 0) && rep.AutoFixableTotal > 0 && scorecard.BlockerPackCount == 0
+                    ? "auto_healable"
+                    : (rep.BlockerCount > 0 ? "blocked" : "needs_triage"));
+            rep.OneClickFixAvailable = rep.AutoFixableTotal > 0;
+            rep.OneClickFixSummary = rep.OneClickFixAvailable
+                ? $"Fix {rep.AutoFixableTotal} auto-healable issue(s) ({workspaceRollup.TotalAutoFixable} domain heal + {crossPackAudit.AutoSyncableCount} cross-pack sync)"
+                : "No automated workspace fixes pending.";
+
+            string verdictLabel = rep.ReleaseVerdict == "ship_ready"
+                ? "Ship Ready"
+                : (rep.ReleaseVerdict == "auto_healable"
+                    ? "Auto-Healable"
+                    : (rep.ReleaseVerdict == "blocked" ? "Blocked" : "Needs Triage"));
+            var sb = new StringBuilder();
+            sb.AppendLine("## Live Content Studio Command Center");
+            sb.AppendLine();
+            sb.AppendLine($"- **Live Readiness:** Grade {rep.LiveGrade} ({rep.LiveReadinessScore}%) · **Verdict:** {verdictLabel}");
+            sb.AppendLine($"- **Workspace 31-Domain Gate:** Grade {workspaceRollup.OverallGrade} ({workspaceRollup.OverallScore}% across {rep.AuditedStagedCount}/{rep.StagedPackCount} staged)");
+            sb.AppendLine($"- **Quality Delta:** {rep.ImprovedPackCount} improved · {rep.RegressedPackCount} regressed");
+            sb.AppendLine($"- **Cross-Pack Consistency:** Grade {crossPackAudit.Grade} ({crossPackAudit.ConsistencyScore}% · {rep.CrossPackBrokenCount} broken link(s))");
+            sb.Append($"- **1-Click Remediation:** {rep.OneClickFixSummary}");
+            rep.MarkdownReport = sb.ToString();
+            return rep;
+        }
+
+        public static StudioLiveOneClickFixResult ExecuteLiveOneClickFix(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var staged = workspace != null ? workspace.GetAllFiles() : new List<StagedContentFile>();
+            return ExecuteLiveOneClickFix(catalog, staged);
+        }
+
+        public static StudioLiveOneClickFixResult ExecuteLiveOneClickFix(
+            ContentStudioCatalog catalog,
+            IReadOnlyList<StagedContentFile> stagedFiles)
+        {
+            var list = stagedFiles ?? new List<StagedContentFile>();
+            var beforeReport = BuildLiveCommandCenter(catalog, list);
+            if (list.Count == 0 || !beforeReport.OneClickFixAvailable)
+            {
+                return new StudioLiveOneClickFixResult
+                {
+                    Applied = false,
+                    BeforeScore = beforeReport.LiveReadinessScore,
+                    AfterScore = beforeReport.LiveReadinessScore,
+                    BeforeGrade = beforeReport.LiveGrade,
+                    AfterGrade = beforeReport.LiveGrade,
+                    BeforeVerdict = beforeReport.ReleaseVerdict,
+                    AfterVerdict = beforeReport.ReleaseVerdict,
+                    BeforeReport = beforeReport,
+                    AfterReport = beforeReport,
+                    Summary = "No automated workspace fixes needed.",
+                };
+            }
+
+            var updatedMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            var healRes = TacSimWorkspaceQualityRollupModel.HealStagedPacks(list, catalog);
+            for (int i = 0; i < healRes.HealedFiles.Count; i++)
+                updatedMap[healRes.HealedFiles[i].Id] = healRes.HealedFiles[i].NextDoc;
+
+            var afterHeal = new List<StagedContentFile>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var f = list[i];
+                var nextDoc = updatedMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc;
+                var clone = new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    BaselinePrettyJson = f.BaselinePrettyJson,
+                    CurrentDoc = nextDoc,
+                    IsChecked = f.IsChecked,
+                    Digest = f.Digest,
+                    IsCascade = f.IsCascade,
+                    LatchedVersion = f.LatchedVersion,
+                    PreserveHistorical = f.PreserveHistorical,
+                };
+                if (f.Refusals != null) clone.Refusals.AddRange(f.Refusals);
+                afterHeal.Add(clone);
+            }
+
+            var syncRes = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(afterHeal, catalog);
+            for (int i = 0; i < syncRes.UpdatedDocs.Count; i++)
+                updatedMap[syncRes.UpdatedDocs[i].Id] = syncRes.UpdatedDocs[i].NextDoc;
+
+            var afterSync = new List<StagedContentFile>(afterHeal.Count);
+            for (int i = 0; i < afterHeal.Count; i++)
+            {
+                var f = afterHeal[i];
+                var nextDoc = updatedMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc;
+                var clone = new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    BaselinePrettyJson = f.BaselinePrettyJson,
+                    CurrentDoc = nextDoc,
+                    IsChecked = f.IsChecked,
+                    Digest = f.Digest,
+                    IsCascade = f.IsCascade,
+                    LatchedVersion = f.LatchedVersion,
+                    PreserveHistorical = f.PreserveHistorical,
+                };
+                if (f.Refusals != null) clone.Refusals.AddRange(f.Refusals);
+                afterSync.Add(clone);
+            }
+
+            var sortedIds = new List<string>(updatedMap.Keys);
+            sortedIds.Sort(StringComparer.Ordinal);
+            var updatedDocs = new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>(sortedIds.Count);
+            for (int i = 0; i < sortedIds.Count; i++)
+            {
+                updatedDocs.Add(new TacSimPrReadinessModel.StudioWorkspaceDocUpdate
+                {
+                    Id = sortedIds[i],
+                    NextDoc = updatedMap[sortedIds[i]],
+                });
+            }
+
+            bool applied = updatedDocs.Count > 0;
+            var afterReport = applied ? BuildLiveCommandCenter(catalog, afterSync) : beforeReport;
+            var res = new StudioLiveOneClickFixResult
+            {
+                Applied = applied,
+                HealedDomainFilesCount = healRes.HealedFilesCount,
+                HealedDomainActions = healRes.TotalActions,
+                SyncedCrossPackFilesCount = syncRes.SyncedFilesCount,
+                SyncedCrossPackLinks = syncRes.LinksRepaired,
+                BeforeScore = beforeReport.LiveReadinessScore,
+                AfterScore = afterReport.LiveReadinessScore,
+                BeforeGrade = beforeReport.LiveGrade,
+                AfterGrade = afterReport.LiveGrade,
+                BeforeVerdict = beforeReport.ReleaseVerdict,
+                AfterVerdict = afterReport.ReleaseVerdict,
+                BeforeReport = beforeReport,
+                AfterReport = afterReport,
+                Summary = applied
+                    ? $"Command Center fixed {updatedDocs.Count} file(s) ({healRes.TotalActions} domain heal + {syncRes.LinksRepaired} cross-pack sync): Grade {beforeReport.LiveGrade} {beforeReport.LiveReadinessScore}% -> Grade {afterReport.LiveGrade} {afterReport.LiveReadinessScore}%."
+                    : "No automated workspace fixes needed.",
+            };
+            res.UpdatedDocs.AddRange(updatedDocs);
+            return res;
+        }
+    }
+
+    public sealed class StudioLiveHotspot
+    {
+        public string PackId = string.Empty;
+        public string Domain = "catalog";
+        public string PillarId = "workspace";
+        public int CatalogErrorCount;
+        public int CatalogWarningCount;
+        public int DriftCount;
+        public int StagedErrorCount;
+        public int StagedWarningCount;
+        public int StagedScore = 100;
+        public bool Regressed;
+        public int ScoreDelta;
+        public int CrossPackBreakCount;
+        public int AutoFixableCount;
+        public string RecommendedAction = "inspect_pack";
+        public int UrgencyScore;
+        public string SeverityTier = "low";
+        public string TopMessage = string.Empty;
+    }
+
+    public sealed class StudioLiveCommandCenterReport
+    {
+        public StudioReleaseScorecard Scorecard = new StudioReleaseScorecard();
+        public StudioWorkspaceQualityRollupReport WorkspaceRollup = new StudioWorkspaceQualityRollupReport();
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport WorkspaceDelta =
+            new TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport();
+        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport CrossPackAudit =
+            new TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport();
+        public readonly List<StudioLiveHotspot> LiveHotspots = new List<StudioLiveHotspot>();
+        public int StagedPackCount;
+        public int AuditedStagedCount;
+        public int RegressedPackCount;
+        public int ImprovedPackCount;
+        public int CrossPackBrokenCount;
+        public int AutoFixableTotal;
+        public int BlockerCount;
+        public int LiveReadinessScore = 100;
+        public string LiveGrade = "A";
+        public string ReleaseVerdict = "ship_ready";
+        public bool OneClickFixAvailable;
+        public string OneClickFixSummary = string.Empty;
+        public string MarkdownReport = string.Empty;
+    }
+
+    public sealed class StudioLiveOneClickFixResult
+    {
+        public bool Applied;
+        public int HealedDomainFilesCount;
+        public int HealedDomainActions;
+        public int SyncedCrossPackFilesCount;
+        public int SyncedCrossPackLinks;
+        public readonly List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> UpdatedDocs =
+            new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
+        public int BeforeScore = 100;
+        public int AfterScore = 100;
+        public string BeforeGrade = "A";
+        public string AfterGrade = "A";
+        public string BeforeVerdict = "ship_ready";
+        public string AfterVerdict = "ship_ready";
+        public StudioLiveCommandCenterReport BeforeReport;
+        public StudioLiveCommandCenterReport AfterReport;
+        public string Summary = string.Empty;
     }
 
     public sealed class StudioPackTriageItem

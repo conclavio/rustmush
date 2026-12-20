@@ -1,9 +1,23 @@
 // Pure DOM-free Studio-Wide Executive Health Dashboard aggregating live scores
 // across Stations, Cast & Quests, Fleet Units & Looks, Economy/Components,
-// Solar Corridor, and Workspace PR Readiness (Content Studio PR 50).
+// Solar Corridor, and Workspace PR Readiness (Content Studio PR 50 & PR 226).
+import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import { evaluateProjectAudit } from "./integrity-audit";
+import {
+  analyzeWorkspaceQualityDelta,
+  analyzeWorkspaceQualityRollup,
+  healWorkspaceStagedPacks,
+  type WorkspaceQualityDeltaReport,
+  type WorkspaceQualityGrade,
+  type WorkspaceQualityRollupReport,
+} from "./workspace-quality-rollup";
+import {
+  auditWorkspaceCrossPackRefs,
+  syncWorkspaceCrossPackRefs,
+  type WorkspaceCrossPackAuditReport,
+} from "./staged-catalog-overlay";
 
 export type HealthPillarId =
   | "stations"
@@ -608,5 +622,459 @@ export function buildStudioTriageQueue(
     releaseGateStatus,
     estimatedTriageMinutes,
     markdownSummary: mdLines.join("\n"),
+  };
+}
+
+export type LiveStudioRemediationAction = "heal_pack" | "sync_cross_pack" | "inspect_pack";
+export type LiveStudioVerdict = "ship_ready" | "auto_healable" | "needs_triage" | "blocked";
+
+export interface LiveStudioHotspot {
+  packId: string;
+  domain: string;
+  pillarId: HealthPillarId;
+  catalogErrorCount: number;
+  catalogWarningCount: number;
+  driftCount: number;
+  stagedErrorCount: number;
+  stagedWarningCount: number;
+  stagedScore: number;
+  regressed: boolean;
+  scoreDelta: number;
+  crossPackBreakCount: number;
+  autoFixableCount: number;
+  recommendedAction: LiveStudioRemediationAction;
+  urgencyScore: number;
+  severityTier: TriageSeverityTier;
+  topMessage: string;
+}
+
+export interface LiveStudioCommandCenterReport {
+  scorecard: StudioReleaseScorecard;
+  workspaceRollup: WorkspaceQualityRollupReport;
+  workspaceDelta: WorkspaceQualityDeltaReport;
+  crossPackAudit: WorkspaceCrossPackAuditReport;
+  liveHotspots: LiveStudioHotspot[];
+  stagedPackCount: number;
+  auditedStagedCount: number;
+  regressedPackCount: number;
+  improvedPackCount: number;
+  crossPackBrokenCount: number;
+  autoFixableTotal: number;
+  blockerCount: number;
+  liveReadinessScore: number;
+  liveGrade: WorkspaceQualityGrade;
+  releaseVerdict: LiveStudioVerdict;
+  oneClickFixAvailable: boolean;
+  oneClickFixSummary: string;
+  markdownReport: string;
+}
+
+export interface LiveStudioOneClickFixResult {
+  applied: boolean;
+  healedDomainFilesCount: number;
+  healedDomainActions: number;
+  syncedCrossPackFilesCount: number;
+  syncedCrossPackLinks: number;
+  updatedDocs: Array<{ id: string; nextDoc: JsonValue }>;
+  beforeScore: number;
+  afterScore: number;
+  beforeGrade: WorkspaceQualityGrade;
+  afterGrade: WorkspaceQualityGrade;
+  beforeVerdict: LiveStudioVerdict;
+  afterVerdict: LiveStudioVerdict;
+  beforeReport: LiveStudioCommandCenterReport;
+  afterReport: LiveStudioCommandCenterReport;
+  summary: string;
+}
+
+function cmpOrdinalHealth(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function qualityGradeForScore(score: number): WorkspaceQualityGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function domainToPillar(domain: string): HealthPillarId {
+  switch (domain) {
+    case "station":
+    case "region":
+      return "stations";
+    case "cast":
+    case "quest":
+    case "charter":
+      return "cast";
+    case "unit":
+    case "look":
+    case "arena":
+    case "encounter":
+    case "mind":
+    case "ship_interior":
+    case "ship_logistics":
+    case "shipyard":
+    case "space_fit":
+    case "space_mount":
+    case "weapon":
+    case "sensor":
+    case "ballistics":
+    case "proving":
+    case "workshop":
+      return "units";
+    case "goods":
+    case "industry":
+    case "storefront":
+    case "resource":
+    case "tool":
+    case "hardware":
+    case "recipe":
+      return "economy";
+    case "corridor":
+    case "relay":
+    case "relay_network":
+    case "outer_body":
+      return "corridor";
+    default:
+      return "workspace";
+  }
+}
+
+/**
+ * Unified Live Studio Command Center combining server catalog health/triage,
+ * all 31 staged Content Studio domain quality gates, baseline-vs-staged quality
+ * delta regressions, and cross-pack staged reference consistency (Engine #108).
+ */
+export function buildLiveStudioCommandCenter(
+  catalog: CatalogData | null,
+  stagedFiles: readonly StagedWorkspaceFile[] = [],
+): LiveStudioCommandCenterReport {
+  const scorecard = buildStudioTriageQueue(catalog, stagedFiles);
+  const workspaceRollup = analyzeWorkspaceQualityRollup(stagedFiles, catalog);
+  const workspaceDelta = analyzeWorkspaceQualityDelta(stagedFiles, catalog);
+  const crossPackAudit = auditWorkspaceCrossPackRefs(stagedFiles, catalog);
+
+  interface LiveBucket {
+    packId: string;
+    domain: string;
+    pillarId: HealthPillarId;
+    catalogErrorCount: number;
+    catalogWarningCount: number;
+    driftCount: number;
+    stagedErrorCount: number;
+    stagedWarningCount: number;
+    stagedScore: number;
+    regressed: boolean;
+    scoreDelta: number;
+    crossPackBreakCount: number;
+    crossPackAutoSyncCount: number;
+    stagedAutoFixCount: number;
+    crossPackMessage: string;
+    stagedErrorMessage: string;
+    catalogMessage: string;
+    stagedWarnMessage: string;
+  }
+
+  const buckets = new Map<string, LiveBucket>();
+  const ensure = (packId: string, pillar: HealthPillarId, domain = "catalog"): LiveBucket => {
+    const id = packId.trim() || "workspace";
+    let b = buckets.get(id);
+    if (!b) {
+      b = {
+        packId: id,
+        domain,
+        pillarId: pillar,
+        catalogErrorCount: 0,
+        catalogWarningCount: 0,
+        driftCount: 0,
+        stagedErrorCount: 0,
+        stagedWarningCount: 0,
+        stagedScore: 100,
+        regressed: false,
+        scoreDelta: 0,
+        crossPackBreakCount: 0,
+        crossPackAutoSyncCount: 0,
+        stagedAutoFixCount: 0,
+        crossPackMessage: "",
+        stagedErrorMessage: "",
+        catalogMessage: "",
+        stagedWarnMessage: "",
+      };
+      buckets.set(id, b);
+    }
+    return b;
+  };
+
+  for (const h of scorecard.hotspots) {
+    const b = ensure(h.packId, h.pillarId, "catalog");
+    b.catalogErrorCount += h.errorCount;
+    b.catalogWarningCount += h.warningCount;
+    b.driftCount += h.driftCount;
+    if (!b.catalogMessage) b.catalogMessage = h.topMessage;
+  }
+
+  const deltaById = new Map(workspaceDelta.rows.map((r) => [r.id, r]));
+  for (const row of workspaceRollup.rows) {
+    const delta = deltaById.get(row.id);
+    const isRegressed = delta?.trend === "regressed";
+    const hasIssue =
+      row.errorCount > 0 || row.warningCount > 0 || row.autoFixableCount > 0 || isRegressed;
+    if (!hasIssue && !buckets.has(row.id)) continue;
+
+    const b = ensure(row.id, domainToPillar(row.domain), row.domain);
+    b.domain = row.domain;
+    b.pillarId = domainToPillar(row.domain);
+    b.stagedErrorCount = row.errorCount;
+    b.stagedWarningCount = row.warningCount;
+    b.stagedScore = row.readinessScore;
+    b.stagedAutoFixCount = row.autoFixableCount;
+    if (delta) {
+      b.regressed = isRegressed;
+      b.scoreDelta = delta.scoreDelta;
+    }
+    if (row.errorCount > 0 && row.nextAction) b.stagedErrorMessage = row.nextAction;
+    else if (row.warningCount > 0 && row.nextAction) b.stagedWarnMessage = row.nextAction;
+  }
+
+  for (const f of crossPackAudit.findings) {
+    const existing = buckets.get(f.sourceFileId);
+    const b = ensure(
+      f.sourceFileId,
+      existing ? existing.pillarId : "workspace",
+      existing ? existing.domain : "catalog",
+    );
+    b.crossPackBreakCount += 1;
+    if (f.autoSyncable) b.crossPackAutoSyncCount += 1;
+    if (!b.crossPackMessage) b.crossPackMessage = f.message;
+  }
+
+  const liveHotspots: LiveStudioHotspot[] = [];
+  let blockerCount = 0;
+  for (const b of buckets.values()) {
+    const totalErrs = b.catalogErrorCount + b.stagedErrorCount + b.crossPackBreakCount;
+    const totalWarns = b.catalogWarningCount + b.stagedWarningCount;
+    const autoFixableCount = b.stagedAutoFixCount + b.crossPackAutoSyncCount;
+    if (totalErrs === 0 && totalWarns === 0 && b.driftCount === 0 && !b.regressed) continue;
+
+    const urgencyScore =
+      totalErrs * 30 + totalWarns * 10 + b.driftCount * 15 + (b.regressed ? 25 : 0);
+    const severityTier: TriageSeverityTier =
+      totalErrs > 0
+        ? "blocker"
+        : b.regressed || b.driftCount > 0 || urgencyScore >= 30
+          ? "high"
+          : urgencyScore >= 15
+            ? "medium"
+            : "low";
+    if (severityTier === "blocker") blockerCount += 1;
+
+    const recommendedAction: LiveStudioRemediationAction =
+      b.stagedAutoFixCount > 0
+        ? "heal_pack"
+        : b.crossPackAutoSyncCount > 0
+          ? "sync_cross_pack"
+          : "inspect_pack";
+
+    const topMessage =
+      b.crossPackMessage ||
+      b.stagedErrorMessage ||
+      b.catalogMessage ||
+      b.stagedWarnMessage ||
+      `${b.packId} requires review.`;
+
+    liveHotspots.push({
+      packId: b.packId,
+      domain: b.domain,
+      pillarId: b.pillarId,
+      catalogErrorCount: b.catalogErrorCount,
+      catalogWarningCount: b.catalogWarningCount,
+      driftCount: b.driftCount,
+      stagedErrorCount: b.stagedErrorCount,
+      stagedWarningCount: b.stagedWarningCount,
+      stagedScore: b.stagedScore,
+      regressed: b.regressed,
+      scoreDelta: b.scoreDelta,
+      crossPackBreakCount: b.crossPackBreakCount,
+      autoFixableCount,
+      recommendedAction,
+      urgencyScore,
+      severityTier,
+      topMessage,
+    });
+  }
+
+  liveHotspots.sort(
+    (a, b) =>
+      b.urgencyScore - a.urgencyScore ||
+      b.catalogErrorCount +
+        b.stagedErrorCount +
+        b.crossPackBreakCount -
+        (a.catalogErrorCount + a.stagedErrorCount + a.crossPackBreakCount) ||
+      b.crossPackBreakCount - a.crossPackBreakCount ||
+      cmpOrdinalHealth(a.packId, b.packId),
+  );
+
+  const stagedPackCount = stagedFiles.length;
+  const auditedStagedCount = workspaceRollup.auditedFiles;
+  const regressedPackCount = workspaceDelta.regressedCount;
+  const improvedPackCount = workspaceDelta.improvedCount;
+  const crossPackBrokenCount = crossPackAudit.brokenLinksCount;
+  const autoFixableTotal = workspaceRollup.totalAutoFixable + crossPackAudit.autoSyncableCount;
+
+  let liveReadinessScore: number;
+  if (stagedPackCount === 0) {
+    liveReadinessScore = scorecard.dashboard.overallScore;
+  } else {
+    const weighted = roundIntAwayHealth(
+      scorecard.dashboard.overallScore * 0.4 +
+        workspaceRollup.overallScore * 0.4 +
+        crossPackAudit.consistencyScore * 0.2,
+    );
+    const penalized = Math.max(0, Math.min(100, weighted - regressedPackCount * 5));
+    const hasHardBlocker =
+      workspaceRollup.totalErrors > 0 ||
+      crossPackBrokenCount > 0 ||
+      scorecard.blockerPackCount > 0;
+    liveReadinessScore = hasHardBlocker ? Math.min(penalized, 74) : penalized;
+  }
+
+  const liveGrade = qualityGradeForScore(liveReadinessScore);
+  const releaseVerdict: LiveStudioVerdict =
+    liveHotspots.length === 0 && workspaceRollup.totalErrors === 0 && crossPackBrokenCount === 0
+      ? "ship_ready"
+      : (workspaceRollup.totalErrors > 0 || crossPackBrokenCount > 0 || regressedPackCount > 0) &&
+          autoFixableTotal > 0 &&
+          scorecard.blockerPackCount === 0
+        ? "auto_healable"
+        : blockerCount > 0
+          ? "blocked"
+          : "needs_triage";
+
+  const oneClickFixAvailable = autoFixableTotal > 0;
+  const oneClickFixSummary = oneClickFixAvailable
+    ? `Fix ${autoFixableTotal} auto-healable issue(s) (${workspaceRollup.totalAutoFixable} domain heal + ${crossPackAudit.autoSyncableCount} cross-pack sync)`
+    : "No automated workspace fixes pending.";
+
+  const verdictLabel =
+    releaseVerdict === "ship_ready"
+      ? "Ship Ready"
+      : releaseVerdict === "auto_healable"
+        ? "Auto-Healable"
+        : releaseVerdict === "blocked"
+          ? "Blocked"
+          : "Needs Triage";
+  const md: string[] = [
+    "## Live Content Studio Command Center",
+    "",
+    `- **Live Readiness:** Grade ${liveGrade} (${liveReadinessScore}%) · **Verdict:** ${verdictLabel}`,
+    `- **Workspace 31-Domain Gate:** Grade ${workspaceRollup.overallGrade} (${workspaceRollup.overallScore}% across ${auditedStagedCount}/${stagedPackCount} staged)`,
+    `- **Quality Delta:** ${improvedPackCount} improved · ${regressedPackCount} regressed`,
+    `- **Cross-Pack Consistency:** Grade ${crossPackAudit.grade} (${crossPackAudit.consistencyScore}% · ${crossPackBrokenCount} broken link(s))`,
+    `- **1-Click Remediation:** ${oneClickFixSummary}`,
+  ];
+
+  return {
+    scorecard,
+    workspaceRollup,
+    workspaceDelta,
+    crossPackAudit,
+    liveHotspots,
+    stagedPackCount,
+    auditedStagedCount,
+    regressedPackCount,
+    improvedPackCount,
+    crossPackBrokenCount,
+    autoFixableTotal,
+    blockerCount,
+    liveReadinessScore,
+    liveGrade,
+    releaseVerdict,
+    oneClickFixAvailable,
+    oneClickFixSummary,
+    markdownReport: md.join("\n"),
+  };
+}
+
+/**
+ * 1-Click Unified Command Center Remediation: runs 31-domain batch quality heal
+ * followed by cross-pack staged reference sync, and returns merged updated docs
+ * along with before-vs-after Live Command Center reports.
+ */
+export function executeLiveStudioOneClickFix(
+  catalog: CatalogData | null,
+  stagedFiles: readonly StagedWorkspaceFile[] = [],
+): LiveStudioOneClickFixResult {
+  const beforeReport = buildLiveStudioCommandCenter(catalog, stagedFiles);
+  if (stagedFiles.length === 0 || !beforeReport.oneClickFixAvailable) {
+    return {
+      applied: false,
+      healedDomainFilesCount: 0,
+      healedDomainActions: 0,
+      syncedCrossPackFilesCount: 0,
+      syncedCrossPackLinks: 0,
+      updatedDocs: [],
+      beforeScore: beforeReport.liveReadinessScore,
+      afterScore: beforeReport.liveReadinessScore,
+      beforeGrade: beforeReport.liveGrade,
+      afterGrade: beforeReport.liveGrade,
+      beforeVerdict: beforeReport.releaseVerdict,
+      afterVerdict: beforeReport.releaseVerdict,
+      beforeReport,
+      afterReport: beforeReport,
+      summary: "No automated workspace fixes needed.",
+    };
+  }
+
+  const updatedMap = new Map<string, JsonValue>();
+
+  // Pass 1: 31-domain batch quality heal
+  const healRes = healWorkspaceStagedPacks(stagedFiles, catalog);
+  for (const hf of healRes.healedFiles) {
+    updatedMap.set(hf.id, hf.nextDoc);
+  }
+  const afterHealStaged: StagedWorkspaceFile[] = stagedFiles.map((f) => {
+    const nextDoc = updatedMap.get(f.id);
+    return nextDoc ? { ...f, currentDoc: nextDoc } : f;
+  });
+
+  // Pass 2: Cross-pack staged reference sync
+  const syncRes = syncWorkspaceCrossPackRefs(afterHealStaged, catalog);
+  for (const u of syncRes.updatedDocs) {
+    updatedMap.set(u.id, u.nextDoc);
+  }
+  const afterSyncStaged: StagedWorkspaceFile[] = afterHealStaged.map((f) => {
+    const nextDoc = updatedMap.get(f.id);
+    return nextDoc ? { ...f, currentDoc: nextDoc } : f;
+  });
+
+  const updatedDocs = [...updatedMap.entries()]
+    .sort((a, b) => cmpOrdinalHealth(a[0], b[0]))
+    .map(([id, nextDoc]) => ({ id, nextDoc }));
+
+  const applied = updatedDocs.length > 0;
+  const afterReport = applied
+    ? buildLiveStudioCommandCenter(catalog, afterSyncStaged)
+    : beforeReport;
+
+  return {
+    applied,
+    healedDomainFilesCount: healRes.healedFilesCount,
+    healedDomainActions: healRes.totalActions,
+    syncedCrossPackFilesCount: syncRes.syncedFilesCount,
+    syncedCrossPackLinks: syncRes.linksRepaired,
+    updatedDocs,
+    beforeScore: beforeReport.liveReadinessScore,
+    afterScore: afterReport.liveReadinessScore,
+    beforeGrade: beforeReport.liveGrade,
+    afterGrade: afterReport.liveGrade,
+    beforeVerdict: beforeReport.releaseVerdict,
+    afterVerdict: afterReport.releaseVerdict,
+    beforeReport,
+    afterReport,
+    summary: applied
+      ? `Command Center fixed ${updatedDocs.length} file(s) (${healRes.totalActions} domain heal + ${syncRes.linksRepaired} cross-pack sync): Grade ${beforeReport.liveGrade} ${beforeReport.liveReadinessScore}% -> Grade ${afterReport.liveGrade} ${afterReport.liveReadinessScore}%.`
+      : "No automated workspace fixes needed.",
   };
 }

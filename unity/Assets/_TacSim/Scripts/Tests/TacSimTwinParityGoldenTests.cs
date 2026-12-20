@@ -8670,6 +8670,116 @@ namespace TacSim.Tests
                 Assert.AreEqual(rbgMbExp.Str("overallGradeAfter", ""), rbgRollHeal.ReportAfter.OverallGrade);
                 Assert.AreEqual(rbgMbExp.Int("overallScoreAfter", -1), rbgRollHeal.ReportAfter.OverallScore);
             }
+
+            // Live Studio Command Center (31-Domain + Quality Delta + Cross-Pack) & 1-Click Fix (engine #108)
+            {
+                var lccSec = fx["liveStudioCommandCenterAndOneClickFix"];
+                var lccStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = lccSec.Str("stationId", ""),
+                        RepoPath = lccSec.Str("stationRepoPath", ""),
+                        BaselinePrettyJson = lccSec["baseStation"].ToJson(),
+                        CurrentDoc = lccSec["editedStation"],
+                        IsChecked = true,
+                        Digest = "s1",
+                    },
+                    new StagedContentFile
+                    {
+                        Id = lccSec.Str("castId", ""),
+                        RepoPath = lccSec.Str("castRepoPath", ""),
+                        BaselinePrettyJson = lccSec["baseCast"].ToJson(),
+                        CurrentDoc = lccSec["brokenCast"],
+                        IsChecked = true,
+                        Digest = "c1",
+                    },
+                    new StagedContentFile
+                    {
+                        Id = lccSec.Str("regionId", ""),
+                        RepoPath = lccSec.Str("regionRepoPath", ""),
+                        BaselinePrettyJson = lccSec["baseRegion"].ToJson(),
+                        CurrentDoc = lccSec["regressedRegion"],
+                        IsChecked = true,
+                        Digest = "r1",
+                    },
+                };
+
+                var lccBExp = lccSec["expectedBefore"];
+                var lccBefore = TacSimStudioHealthDashboardModel.BuildLiveCommandCenter(null, lccStaged);
+                Assert.AreEqual(lccBExp.Int("stagedPackCount", -1), lccBefore.StagedPackCount);
+                Assert.AreEqual(lccBExp.Int("auditedStagedCount", -1), lccBefore.AuditedStagedCount);
+                Assert.AreEqual(lccBExp.Int("regressedPackCount", -1), lccBefore.RegressedPackCount);
+                Assert.AreEqual(lccBExp.Int("improvedPackCount", -1), lccBefore.ImprovedPackCount);
+                Assert.AreEqual(lccBExp.Int("crossPackBrokenCount", -1), lccBefore.CrossPackBrokenCount);
+                Assert.AreEqual(lccBExp.Int("autoFixableTotal", -1), lccBefore.AutoFixableTotal);
+                Assert.AreEqual(lccBExp.Int("blockerCount", -1), lccBefore.BlockerCount);
+                Assert.AreEqual(lccBExp.Int("liveReadinessScore", -1), lccBefore.LiveReadinessScore);
+                Assert.AreEqual(lccBExp.Str("liveGrade", ""), lccBefore.LiveGrade);
+                Assert.AreEqual(lccBExp.Str("releaseVerdict", ""), lccBefore.ReleaseVerdict);
+                Assert.AreEqual(lccBExp.Bool("oneClickFixAvailable", false), lccBefore.OneClickFixAvailable);
+                Assert.AreEqual(lccBExp.Str("oneClickFixSummary", ""), lccBefore.OneClickFixSummary);
+                var lccHotArr = lccBExp["hotspots"].AsArray();
+                Assert.AreEqual(lccHotArr.Count, lccBefore.LiveHotspots.Count);
+                for (int lccHi = 0; lccHi < lccHotArr.Count; lccHi++)
+                {
+                    var expH = lccHotArr[lccHi];
+                    var actH = lccBefore.LiveHotspots[lccHi];
+                    Assert.AreEqual(expH.Str("packId", ""), actH.PackId);
+                    Assert.AreEqual(expH.Str("domain", ""), actH.Domain);
+                    Assert.AreEqual(expH.Str("pillarId", ""), actH.PillarId);
+                    Assert.AreEqual(expH.Int("stagedErrorCount", -1), actH.StagedErrorCount);
+                    Assert.AreEqual(expH.Int("stagedWarningCount", -1), actH.StagedWarningCount);
+                    Assert.AreEqual(expH.Bool("regressed", false), actH.Regressed);
+                    Assert.AreEqual(expH.Int("scoreDelta", -999), actH.ScoreDelta);
+                    Assert.AreEqual(expH.Int("crossPackBreakCount", -1), actH.CrossPackBreakCount);
+                    Assert.AreEqual(expH.Int("autoFixableCount", -1), actH.AutoFixableCount);
+                    Assert.AreEqual(expH.Str("recommendedAction", ""), actH.RecommendedAction);
+                    Assert.AreEqual(expH.Int("urgencyScore", -1), actH.UrgencyScore);
+                    Assert.AreEqual(expH.Str("severityTier", ""), actH.SeverityTier);
+                }
+
+                var lccFExp = lccSec["expectedFix1"];
+                var lccFix1 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(null, lccStaged);
+                Assert.AreEqual(lccFExp.Bool("applied", false), lccFix1.Applied);
+                Assert.AreEqual(lccFExp.Int("healedDomainFilesCount", -1), lccFix1.HealedDomainFilesCount);
+                Assert.AreEqual(lccFExp.Int("healedDomainActions", -1), lccFix1.HealedDomainActions);
+                Assert.AreEqual(lccFExp.Int("syncedCrossPackFilesCount", -1), lccFix1.SyncedCrossPackFilesCount);
+                Assert.AreEqual(lccFExp.Int("syncedCrossPackLinks", -1), lccFix1.SyncedCrossPackLinks);
+                var lccUpdIds = lccFExp["updatedIds"].AsArray();
+                Assert.AreEqual(lccUpdIds.Count, lccFix1.UpdatedDocs.Count);
+                for (int lccUi = 0; lccUi < lccUpdIds.Count; lccUi++)
+                    Assert.AreEqual(lccUpdIds[lccUi].AsString(""), lccFix1.UpdatedDocs[lccUi].Id);
+                Assert.AreEqual(lccFExp.Int("beforeScore", -1), lccFix1.BeforeScore);
+                Assert.AreEqual(lccFExp.Int("afterScore", -1), lccFix1.AfterScore);
+                Assert.AreEqual(lccFExp.Str("beforeGrade", ""), lccFix1.BeforeGrade);
+                Assert.AreEqual(lccFExp.Str("afterGrade", ""), lccFix1.AfterGrade);
+                Assert.AreEqual(lccFExp.Str("beforeVerdict", ""), lccFix1.BeforeVerdict);
+                Assert.AreEqual(lccFExp.Str("afterVerdict", ""), lccFix1.AfterVerdict);
+                Assert.AreEqual(lccFExp.Int("afterRegressedPackCount", -1), lccFix1.AfterReport.RegressedPackCount);
+                Assert.AreEqual(lccFExp.Int("afterCrossPackBrokenCount", -1), lccFix1.AfterReport.CrossPackBrokenCount);
+                Assert.AreEqual(lccFExp.Str("summary", ""), lccFix1.Summary);
+
+                var lccUpdMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+                for (int lccUi = 0; lccUi < lccFix1.UpdatedDocs.Count; lccUi++)
+                    lccUpdMap[lccFix1.UpdatedDocs[lccUi].Id] = lccFix1.UpdatedDocs[lccUi].NextDoc;
+                var lccAfterStaged = new List<StagedContentFile>();
+                for (int lccSi = 0; lccSi < lccStaged.Count; lccSi++)
+                {
+                    var f = lccStaged[lccSi];
+                    lccAfterStaged.Add(new StagedContentFile
+                    {
+                        Id = f.Id,
+                        RepoPath = f.RepoPath,
+                        BaselinePrettyJson = f.BaselinePrettyJson,
+                        CurrentDoc = lccUpdMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                        IsChecked = f.IsChecked,
+                        Digest = f.Digest,
+                    });
+                }
+                var lccFix2 = TacSimStudioHealthDashboardModel.ExecuteLiveOneClickFix(null, lccAfterStaged);
+                Assert.AreEqual(lccSec.Bool("expectedFix2Applied", true), lccFix2.Applied);
+            }
         }
     }
 }

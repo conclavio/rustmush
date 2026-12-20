@@ -316,7 +316,11 @@ import {
   stampStorefrontVendorPreset,
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
-import { buildStudioTriageQueue } from "./studio-health-dashboard";
+import {
+  buildLiveStudioCommandCenter,
+  buildStudioTriageQueue,
+  executeLiveStudioOneClickFix,
+} from "./studio-health-dashboard";
 import {
   buildSupplyChainGraph,
   expandSupplyChainBom,
@@ -9841,6 +9845,103 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rbgRollHeal.totalActions).toBe(rbgSec.expectedMultiBatch.totalActions);
       expect(rbgRollHeal.reportAfter.overallGrade).toBe(rbgSec.expectedMultiBatch.overallGradeAfter);
       expect(rbgRollHeal.reportAfter.overallScore).toBe(rbgSec.expectedMultiBatch.overallScoreAfter);
+    }
+
+    // Live Studio Command Center (31-Domain + Quality Delta + Cross-Pack) & 1-Click Fix (engine #108)
+    {
+      const lccSec = FIXTURE.liveStudioCommandCenterAndOneClickFix;
+      const lccStaged: StagedWorkspaceFile[] = [
+        {
+          id: lccSec.stationId,
+          repoPath: lccSec.stationRepoPath,
+          baselineDoc: lccSec.baseStation,
+          currentDoc: lccSec.editedStation,
+          checked: true,
+          digest: "s1",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+        {
+          id: lccSec.castId,
+          repoPath: lccSec.castRepoPath,
+          baselineDoc: lccSec.baseCast,
+          currentDoc: lccSec.brokenCast,
+          checked: true,
+          digest: "c1",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+        {
+          id: lccSec.regionId,
+          repoPath: lccSec.regionRepoPath,
+          baselineDoc: lccSec.baseRegion,
+          currentDoc: lccSec.regressedRegion,
+          checked: true,
+          digest: "r1",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ];
+
+      const lccBefore = buildLiveStudioCommandCenter(null, lccStaged);
+      expect(lccBefore.stagedPackCount).toBe(lccSec.expectedBefore.stagedPackCount);
+      expect(lccBefore.auditedStagedCount).toBe(lccSec.expectedBefore.auditedStagedCount);
+      expect(lccBefore.regressedPackCount).toBe(lccSec.expectedBefore.regressedPackCount);
+      expect(lccBefore.improvedPackCount).toBe(lccSec.expectedBefore.improvedPackCount);
+      expect(lccBefore.crossPackBrokenCount).toBe(lccSec.expectedBefore.crossPackBrokenCount);
+      expect(lccBefore.autoFixableTotal).toBe(lccSec.expectedBefore.autoFixableTotal);
+      expect(lccBefore.blockerCount).toBe(lccSec.expectedBefore.blockerCount);
+      expect(lccBefore.liveReadinessScore).toBe(lccSec.expectedBefore.liveReadinessScore);
+      expect(lccBefore.liveGrade).toBe(lccSec.expectedBefore.liveGrade);
+      expect(lccBefore.releaseVerdict).toBe(lccSec.expectedBefore.releaseVerdict);
+      expect(lccBefore.oneClickFixAvailable).toBe(lccSec.expectedBefore.oneClickFixAvailable);
+      expect(lccBefore.oneClickFixSummary).toBe(lccSec.expectedBefore.oneClickFixSummary);
+      expect(
+        lccBefore.liveHotspots.map((h) => ({
+          packId: h.packId,
+          domain: h.domain,
+          pillarId: h.pillarId,
+          stagedErrorCount: h.stagedErrorCount,
+          stagedWarningCount: h.stagedWarningCount,
+          regressed: h.regressed,
+          scoreDelta: h.scoreDelta,
+          crossPackBreakCount: h.crossPackBreakCount,
+          autoFixableCount: h.autoFixableCount,
+          recommendedAction: h.recommendedAction,
+          urgencyScore: h.urgencyScore,
+          severityTier: h.severityTier,
+        })),
+      ).toEqual(lccSec.expectedBefore.hotspots);
+
+      const lccFix1 = executeLiveStudioOneClickFix(null, lccStaged);
+      expect(lccFix1.applied).toBe(lccSec.expectedFix1.applied);
+      expect(lccFix1.healedDomainFilesCount).toBe(lccSec.expectedFix1.healedDomainFilesCount);
+      expect(lccFix1.healedDomainActions).toBe(lccSec.expectedFix1.healedDomainActions);
+      expect(lccFix1.syncedCrossPackFilesCount).toBe(lccSec.expectedFix1.syncedCrossPackFilesCount);
+      expect(lccFix1.syncedCrossPackLinks).toBe(lccSec.expectedFix1.syncedCrossPackLinks);
+      expect(lccFix1.updatedDocs.map((u) => u.id)).toEqual(lccSec.expectedFix1.updatedIds);
+      expect(lccFix1.beforeScore).toBe(lccSec.expectedFix1.beforeScore);
+      expect(lccFix1.afterScore).toBe(lccSec.expectedFix1.afterScore);
+      expect(lccFix1.beforeGrade).toBe(lccSec.expectedFix1.beforeGrade);
+      expect(lccFix1.afterGrade).toBe(lccSec.expectedFix1.afterGrade);
+      expect(lccFix1.beforeVerdict).toBe(lccSec.expectedFix1.beforeVerdict);
+      expect(lccFix1.afterVerdict).toBe(lccSec.expectedFix1.afterVerdict);
+      expect(lccFix1.afterReport.regressedPackCount).toBe(lccSec.expectedFix1.afterRegressedPackCount);
+      expect(lccFix1.afterReport.crossPackBrokenCount).toBe(lccSec.expectedFix1.afterCrossPackBrokenCount);
+      expect(lccFix1.summary).toBe(lccSec.expectedFix1.summary);
+
+      const lccAfterStaged = lccStaged.map((f) => {
+        const upd = lccFix1.updatedDocs.find((u) => u.id === f.id);
+        return upd ? { ...f, currentDoc: upd.nextDoc } : f;
+      });
+      const lccFix2 = executeLiveStudioOneClickFix(null, lccAfterStaged);
+      expect(lccFix2.applied).toBe(lccSec.expectedFix2Applied);
     }
   });
 });
