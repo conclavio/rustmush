@@ -1581,6 +1581,15 @@ namespace TacSim.UI
         private Button _siteOpenSurveyBtn;
         public KirkwoodTransitDutyRulesPlan LatestKirkwoodTransitDutyRules { get; private set; }
         public SiteOpeningSpoilRulesPlan LatestSiteOpeningSpoilRules { get; private set; }
+        // Wave SM (PR 122): Claim Tenure Hand-Evidence & Cooling + Haul-Bound Escort Continuity & Linkdead Cap
+        private Button _claimTenureChartBtn;
+        private Button _claimTenureTvBtn;
+        private Button _claimTenureSurveyBtn;
+        private Button _haulEscortMarketBtn;
+        private Button _haulEscortShipBtn;
+        private Button _haulEscortChartBtn;
+        public ClaimTenureEvidenceRulesPlan LatestClaimTenureEvidenceRules { get; private set; }
+        public HaulEscortRulesPlan LatestHaulEscortRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3379,6 +3388,12 @@ namespace TacSim.UI
                 "site_open_chart" => _siteOpenChartBtn,
                 "site_open_tv" => _siteOpenTvBtn,
                 "site_open_survey" => _siteOpenSurveyBtn,
+                "claim_tenure_chart" => _claimTenureChartBtn,
+                "claim_tenure_tv" => _claimTenureTvBtn,
+                "claim_tenure_survey" => _claimTenureSurveyBtn,
+                "haul_escort_market" => _haulEscortMarketBtn,
+                "haul_escort_ship" => _haulEscortShipBtn,
+                "haul_escort_chart" => _haulEscortChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5522,6 +5537,14 @@ namespace TacSim.UI
             _siteOpenChartBtn = null;
             _siteOpenTvBtn = null;
             _siteOpenSurveyBtn = null;
+            LatestClaimTenureEvidenceRules = null;
+            LatestHaulEscortRules = null;
+            _claimTenureChartBtn = null;
+            _claimTenureTvBtn = null;
+            _claimTenureSurveyBtn = null;
+            _haulEscortMarketBtn = null;
+            _haulEscortShipBtn = null;
+            _haulEscortChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11192,6 +11215,14 @@ namespace TacSim.UI
             _siteOpenChartBtn = null;
             _siteOpenTvBtn = null;
             _siteOpenSurveyBtn = null;
+            LatestClaimTenureEvidenceRules = null;
+            LatestHaulEscortRules = null;
+            _claimTenureChartBtn = null;
+            _claimTenureTvBtn = null;
+            _claimTenureSurveyBtn = null;
+            _haulEscortMarketBtn = null;
+            _haulEscortShipBtn = null;
+            _haulEscortChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16603,6 +16634,37 @@ namespace TacSim.UI
                 SetRect(_siteOpenTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _siteOpenSurveyBtn = CreateButton(soscSl.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sosSurveyCmdSl));
                 SetRect(_siteOpenSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SM (PR 122): Claim Tenure Hand-Evidence & Cooling + Haul-Bound Escort Continuity & Linkdead Cap
+                LatestClaimTenureEvidenceRules = TacSimEconomyParsers.BuildClaimTenureEvidenceRulesAdvisor(tradeForIndustry);
+                var cteSm = LatestClaimTenureEvidenceRules;
+                var ctecSm = CreateCardRow(_industryOrderCardsRoot, "ClaimTenureEvidenceCard", new Color(0.18f, 0.24f, 0.18f, 0.96f), 40f);
+                var ctelSm = CreateText(ctecSm.transform, $"[CLAIM TENURE: {cteSm.StatusLabel}] {cteSm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ctelSm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cteChartCmdSm = cteSm.CheckGroundChartCommand;
+                string cteTvCmdSm = cteSm.CheckTvCommand;
+                string cteSurveyCmdSm = cteSm.CheckSurveyCommand;
+                _claimTenureChartBtn = CreateButton(ctecSm.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cteChartCmdSm));
+                SetRect(_claimTenureChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _claimTenureTvBtn = CreateButton(ctecSm.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cteTvCmdSm));
+                SetRect(_claimTenureTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _claimTenureSurveyBtn = CreateButton(ctecSm.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cteSurveyCmdSm));
+                SetRect(_claimTenureSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHaulEscortRules = TacSimEconomyParsers.BuildHaulEscortRulesAdvisor(tradeForIndustry);
+                var herSm = LatestHaulEscortRules;
+                var hercSm = CreateCardRow(_industryOrderCardsRoot, "HaulEscortRulesCard", new Color(0.24f, 0.18f, 0.24f, 0.96f), 40f);
+                var herlSm = CreateText(hercSm.transform, $"[HAUL ESCORTS: {herSm.StatusLabel}] {herSm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(herlSm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string herMarketCmdSm = herSm.CheckMarketCommand;
+                string herShipCmdSm = herSm.CheckShipCommand;
+                string herChartCmdSm = herSm.CheckChartCommand;
+                _haulEscortMarketBtn = CreateButton(hercSm.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(herMarketCmdSm));
+                SetRect(_haulEscortMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _haulEscortShipBtn = CreateButton(hercSm.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(herShipCmdSm));
+                SetRect(_haulEscortShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _haulEscortChartBtn = CreateButton(hercSm.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(herChartCmdSm));
+                SetRect(_haulEscortChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

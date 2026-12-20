@@ -340,6 +340,8 @@
     buildRigExcursionRulesAdvisor,
     buildKirkwoodTransitDutyRulesAdvisor,
     buildSiteOpeningSpoilRulesAdvisor,
+    buildClaimTenureEvidenceRulesAdvisor,
+    buildHaulEscortRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3272,6 +3274,12 @@
   );
   const liveSiteOpeningSpoilRules = $derived(
     buildSiteOpeningSpoilRulesAdvisor(app.tacsim.trade),
+  );
+  const liveClaimTenureEvidenceRules = $derived(
+    buildClaimTenureEvidenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHaulEscortRules = $derived(
+    buildHaulEscortRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16639,6 +16647,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteOpeningSpoilRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Claim Tenure Hand-Evidence, Work-Floor &amp; Cooling</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveClaimTenureEvidenceRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimTenureEvidenceRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimTenureEvidenceRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface claim tenure hand evidence work floor and cooling">
+                  <div class="order-card-head">
+                    <strong>Claim Tenure &amp; Hand Evidence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveClaimTenureEvidenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveClaimTenureEvidenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Haul-Bound Escort Contracts, Multi-Hop Pauses &amp; 2h Linkdead Cap</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHaulEscortRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulEscortRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulEscortRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="haul bound escort contracts multi hop continuity and linkdead cap">
+                  <div class="order-card-head">
+                    <strong>Escort Presence &amp; Multi-Hop</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHaulEscortRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulEscortRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

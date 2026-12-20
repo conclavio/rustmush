@@ -37880,3 +37880,143 @@ export function buildSiteOpeningSpoilRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+export interface ClaimTenureEvidenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ClaimTenureEvidenceRulesPlan {
+  claimTermIcDays: number;
+  coolingTermIcDays: number;
+  contestWindowIcDays: number;
+  workedFloorTonnes: number;
+  registrarPaperSuspendTonnes: number;
+  maxLiveClaimsPerAccount: number;
+  claimFeeWindowRealSecs: number;
+  maxHeardScanRows: number;
+  automatedPlanEvidenceNeverQualifies: boolean;
+  rules: ClaimTenureEvidenceRuleRow[];
+  status: "claim_tenure_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildClaimTenureEvidenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ClaimTenureEvidenceRulesPlan {
+  const rules: ClaimTenureEvidenceRuleRow[] = [
+    {
+      id: "term_cooling_contest_and_cap",
+      label: "168d Term & Cooling, 30d Contest Window & 2-Claim Account Cap",
+      valueText: "168 IC d term · 168 IC d cooling · 30 IC d contest · max 2 live claims/account",
+      detail: "Each staked block runs 168 IC days (7 real days at 24:1), opens a 30-IC-day rival contest window from registration, imposes a full 168-IC-day cooling block after lapse for the same principal, and caps accounts at 2 live claims.",
+    },
+    {
+      id: "worked_floor_and_registrar_paper",
+      label: "50 t Renewal Work Floor & 100 t Syndicate Paper Suspension",
+      valueText: "50 t worked/term normal · 100 t suspends contested paper · 3,600 s fee refund window",
+      detail: "Renewals require 50 tonnes drawn in the term (use it or lose it) or 100 tonnes on a Syndicate-papered block to suspend the paper at first renewal; unaccepted fee offers refund after 3,600 real seconds.",
+    },
+    {
+      id: "hand_made_evidence_and_loud_heard",
+      label: "Hand-Made Reading Evidence Only & 512-Row Loud Sounding Scan",
+      valueText: "via: Hand scan/sound/core only · Plan never qualifies · loud sounds heard (512 cap)",
+      detail: "Only direct hand-executed scans, soundings, or cores qualify a block stake (preserved via first_hand_at so plan trims never evict them), while loud hand soundings register across rivals up to the 512-row preview scan cap.",
+    },
+  ];
+  return {
+    claimTermIcDays: 168,
+    coolingTermIcDays: 168,
+    contestWindowIcDays: 30,
+    workedFloorTonnes: 50,
+    registrarPaperSuspendTonnes: 100,
+    maxLiveClaimsPerAccount: 2,
+    claimFeeWindowRealSecs: 3600,
+    maxHeardScanRows: 512,
+    automatedPlanEvidenceNeverQualifies: true,
+    rules,
+    status: "claim_tenure_rules_ready",
+    statusLabel: "168d Term/Cooling · 30d Contest · 50t/100t Floor · 2 Claims Max · Hand Evidence Only",
+    advisoryNote:
+      "Mining claims run 168 IC days (matching the 168-day lapse cooling period) with a 30-IC-day contest window, 2 live claims per account, and a 50 t renewal work floor (100 t to suspend Syndicate paper). Only hand-made scans, soundings, or cores qualify a stake—automated plan stamps never qualify and never evict hand evidence.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface HaulEscortRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HaulEscortRulesPlan {
+  acceptAndTermIcDays: number;
+  nearPresencePermille: number;
+  departTogetherIcSecs: number;
+  launchGraceWallSecs: number;
+  linkdeadGraceCapIcSecs: number;
+  maxOpenEscortsPerActor: number;
+  maxOpenEscortsGlobal: number;
+  bondThresholdMajorCr: number;
+  dockedBetweenHopsCountsNeitherTotal: boolean;
+  rules: HaulEscortRuleRow[];
+  status: "haul_escort_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildHaulEscortRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HaulEscortRulesPlan {
+  const rules: HaulEscortRuleRow[] = [
+    {
+      id: "ninety_percent_near_and_grace",
+      label: "90% Near Threshold, Launch Grace & 2-Hour Linkdead Cap",
+      valueText: "900‰ near · 3,600 IC s (or 60 real s) launch gap · 7,200 IC s max linkdead",
+      detail: "An escort succeeds when near the protected hull for at least 90% of journey time (same route within 1 IC h or 60 real s launch grace, same bubble, or same field), crediting at most 2 cumulative IC hours of linkdead grace.",
+    },
+    {
+      id: "haul_bound_and_multihop_pauses",
+      label: "Haul-Bound Escorts, Multi-Hop Dock Pauses & Self-Haul Refund",
+      valueText: "Binds when haul taken · docked hops excluded · refunds on untaken/self-haul",
+      detail: "Escorts posted on a haul wait unbound until a hauler takes the job, span every hop to the destination with docked intervals excluded from both totals, and automatically refund fee and bond if the haul closes untaken or uses the escort hull.",
+    },
+    {
+      id: "term_bond_and_board_limits",
+      label: "28-Day Acceptance/Term, 20% High-Fee Bond & Board Caps",
+      valueText: "28 IC d accept/term · >10,000 cr fee asks 20% bond · 16 open/actor (512 world)",
+      detail: "Unstarted journeys call off after 28 IC days returning fee and bond (with a 1-day decision lead before contract expiry); fees over 10,000 cr escrow a one-fifth escort bond, and open escorts cap at 16 per actor and 512 globally.",
+    },
+  ];
+  return {
+    acceptAndTermIcDays: 28,
+    nearPresencePermille: 900,
+    departTogetherIcSecs: 3600,
+    launchGraceWallSecs: 60,
+    linkdeadGraceCapIcSecs: 7200,
+    maxOpenEscortsPerActor: 16,
+    maxOpenEscortsGlobal: 512,
+    bondThresholdMajorCr: 10000,
+    dockedBetweenHopsCountsNeitherTotal: true,
+    rules,
+    status: "haul_escort_rules_ready",
+    statusLabel: "90% Near · 28d Term · 1h Together / 60s Grace · 2h Linkdead Cap · 16 Open/Actor",
+    advisoryNote:
+      "Escort contracts (including haul-bound escorts across multi-hop routes) require 90% near presence within a 28-IC-day term, allowing 1 IC hour or 60 real seconds launch gap and a 2-IC-hour cumulative linkdead cap (16 open/actor, 512 global; fees over 10,000 cr require a 20% bond). Docked hops pause both clocks and untaken or self-hauled jobs refund cleanly.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}

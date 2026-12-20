@@ -265,6 +265,8 @@ import {
   buildRigExcursionRulesAdvisor,
   buildKirkwoodTransitDutyRulesAdvisor,
   buildSiteOpeningSpoilRulesAdvisor,
+  buildClaimTenureEvidenceRulesAdvisor,
+  buildHaulEscortRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7978,5 +7980,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(site.checkGroundChartCommand).toBe("+chart/ground");
     expect(site.checkTvCommand).toBe("+tv");
     expect(site.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave SM: computes claim tenure hand-evidence rules and haul-bound escort contract terms", () => {
+    // 1. Surface Claim Tenure Hand-Evidence, Work-Floor & Cooling
+    const tenure = buildClaimTenureEvidenceRulesAdvisor({});
+    expect(tenure.status).toBe("claim_tenure_rules_ready");
+    expect(tenure.claimTermIcDays).toBe(168);
+    expect(tenure.coolingTermIcDays).toBe(168);
+    expect(tenure.contestWindowIcDays).toBe(30);
+    expect(tenure.workedFloorTonnes).toBe(50);
+    expect(tenure.registrarPaperSuspendTonnes).toBe(100);
+    expect(tenure.maxLiveClaimsPerAccount).toBe(2);
+    expect(tenure.claimFeeWindowRealSecs).toBe(3600);
+    expect(tenure.maxHeardScanRows).toBe(512);
+    expect(tenure.automatedPlanEvidenceNeverQualifies).toBe(true);
+    expect(tenure.rules).toHaveLength(3);
+    expect(tenure.checkGroundChartCommand).toBe("+chart/ground");
+    expect(tenure.checkTvCommand).toBe("+tv");
+    expect(tenure.checkSurveyCommand).toBe("+survey");
+
+    // 2. Haul-Bound Escort Contracts, Multi-Hop Continuity & 2h Linkdead Cap
+    const escort = buildHaulEscortRulesAdvisor({});
+    expect(escort.status).toBe("haul_escort_rules_ready");
+    expect(escort.acceptAndTermIcDays).toBe(28);
+    expect(escort.nearPresencePermille).toBe(900);
+    expect(escort.departTogetherIcSecs).toBe(3600);
+    expect(escort.launchGraceWallSecs).toBe(60);
+    expect(escort.linkdeadGraceCapIcSecs).toBe(7200);
+    expect(escort.maxOpenEscortsPerActor).toBe(16);
+    expect(escort.maxOpenEscortsGlobal).toBe(512);
+    expect(escort.bondThresholdMajorCr).toBe(10000);
+    expect(escort.dockedBetweenHopsCountsNeitherTotal).toBe(true);
+    expect(escort.rules).toHaveLength(3);
+    expect(escort.checkMarketCommand).toBe("+market");
+    expect(escort.checkShipCommand).toBe("+ship");
+    expect(escort.checkChartCommand).toBe("+chart");
   });
 });

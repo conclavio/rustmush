@@ -27297,6 +27297,58 @@ namespace TacSim.UI
             plan.Rules.Add(new SiteOpeningSpoilRuleRow { Id = "server_side_uninformative_band", Label = "Server-Side Derived Truth — Uninformative Surface Survey Band", ValueText = "Band 'surface' · no deposit ID, reserve, or cursor leaked to player text", Detail = "Surface deposits intentionally report an uninformative surface survey band and never serialize reserve plans, preventing generic industry survey queries from leaking hidden pocket tonnages ahead of field work." });
             return plan;
         }
+
+        public static ClaimTenureEvidenceRulesPlan BuildClaimTenureEvidenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ClaimTenureEvidenceRulesPlan
+            {
+                ClaimTermIcDays = 168,
+                CoolingTermIcDays = 168,
+                ContestWindowIcDays = 30,
+                WorkedFloorTonnes = 50,
+                RegistrarPaperSuspendTonnes = 100,
+                MaxLiveClaimsPerAccount = 2,
+                ClaimFeeWindowRealSecs = 3600,
+                MaxHeardScanRows = 512,
+                AutomatedPlanEvidenceNeverQualifies = true,
+                Status = "claim_tenure_rules_ready",
+                StatusLabel = "168d Term/Cooling · 30d Contest · 50t/100t Floor · 2 Claims Max · Hand Evidence Only",
+                AdvisoryNote = "Mining claims run 168 IC days (matching the 168-day lapse cooling period) with a 30-IC-day contest window, 2 live claims per account, and a 50 t renewal work floor (100 t to suspend Syndicate paper). Only hand-made scans, soundings, or cores qualify a stake—automated plan stamps never qualify and never evict hand evidence.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new ClaimTenureEvidenceRuleRow { Id = "term_cooling_contest_and_cap", Label = "168d Term & Cooling, 30d Contest Window & 2-Claim Account Cap", ValueText = "168 IC d term · 168 IC d cooling · 30 IC d contest · max 2 live claims/account", Detail = "Each staked block runs 168 IC days (7 real days at 24:1), opens a 30-IC-day rival contest window from registration, imposes a full 168-IC-day cooling block after lapse for the same principal, and caps accounts at 2 live claims." });
+            plan.Rules.Add(new ClaimTenureEvidenceRuleRow { Id = "worked_floor_and_registrar_paper", Label = "50 t Renewal Work Floor & 100 t Syndicate Paper Suspension", ValueText = "50 t worked/term normal · 100 t suspends contested paper · 3,600 s fee refund window", Detail = "Renewals require 50 tonnes drawn in the term (use it or lose it) or 100 tonnes on a Syndicate-papered block to suspend the paper at first renewal; unaccepted fee offers refund after 3,600 real seconds." });
+            plan.Rules.Add(new ClaimTenureEvidenceRuleRow { Id = "hand_made_evidence_and_loud_heard", Label = "Hand-Made Reading Evidence Only & 512-Row Loud Sounding Scan", ValueText = "via: Hand scan/sound/core only · Plan never qualifies · loud sounds heard (512 cap)", Detail = "Only direct hand-executed scans, soundings, or cores qualify a block stake (preserved via first_hand_at so plan trims never evict them), while loud hand soundings register across rivals up to the 512-row preview scan cap." });
+            return plan;
+        }
+
+        public static HaulEscortRulesPlan BuildHaulEscortRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HaulEscortRulesPlan
+            {
+                AcceptAndTermIcDays = 28,
+                NearPresencePermille = 900,
+                DepartTogetherIcSecs = 3600,
+                LaunchGraceWallSecs = 60,
+                LinkdeadGraceCapIcSecs = 7200,
+                MaxOpenEscortsPerActor = 16,
+                MaxOpenEscortsGlobal = 512,
+                BondThresholdMajorCr = 10000,
+                DockedBetweenHopsCountsNeitherTotal = true,
+                Status = "haul_escort_rules_ready",
+                StatusLabel = "90% Near · 28d Term · 1h Together / 60s Grace · 2h Linkdead Cap · 16 Open/Actor",
+                AdvisoryNote = "Escort contracts (including haul-bound escorts across multi-hop routes) require 90% near presence within a 28-IC-day term, allowing 1 IC hour or 60 real seconds launch gap and a 2-IC-hour cumulative linkdead cap (16 open/actor, 512 global; fees over 10,000 cr require a 20% bond). Docked hops pause both clocks and untaken or self-hauled jobs refund cleanly.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new HaulEscortRuleRow { Id = "ninety_percent_near_and_grace", Label = "90% Near Threshold, Launch Grace & 2-Hour Linkdead Cap", ValueText = "900‰ near · 3,600 IC s (or 60 real s) launch gap · 7,200 IC s max linkdead", Detail = "An escort succeeds when near the protected hull for at least 90% of journey time (same route within 1 IC h or 60 real s launch grace, same bubble, or same field), crediting at most 2 cumulative IC hours of linkdead grace." });
+            plan.Rules.Add(new HaulEscortRuleRow { Id = "haul_bound_and_multihop_pauses", Label = "Haul-Bound Escorts, Multi-Hop Dock Pauses & Self-Haul Refund", ValueText = "Binds when haul taken · docked hops excluded · refunds on untaken/self-haul", Detail = "Escorts posted on a haul wait unbound until a hauler takes the job, span every hop to the destination with docked intervals excluded from both totals, and automatically refund fee and bond if the haul closes untaken or uses the escort hull." });
+            plan.Rules.Add(new HaulEscortRuleRow { Id = "term_bond_and_board_limits", Label = "28-Day Acceptance/Term, 20% High-Fee Bond & Board Caps", ValueText = "28 IC d accept/term · >10,000 cr fee asks 20% bond · 16 open/actor (512 world)", Detail = "Unstarted journeys call off after 28 IC days returning fee and bond (with a 1-day decision lead before contract expiry); fees over 10,000 cr escrow a one-fifth escort bond, and open escorts cap at 16 per actor and 512 globally." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34503,5 +34555,61 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class ClaimTenureEvidenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ClaimTenureEvidenceRulesPlan
+    {
+        public int ClaimTermIcDays = 168;
+        public int CoolingTermIcDays = 168;
+        public int ContestWindowIcDays = 30;
+        public int WorkedFloorTonnes = 50;
+        public int RegistrarPaperSuspendTonnes = 100;
+        public int MaxLiveClaimsPerAccount = 2;
+        public int ClaimFeeWindowRealSecs = 3600;
+        public int MaxHeardScanRows = 512;
+        public bool AutomatedPlanEvidenceNeverQualifies = true;
+        public List<ClaimTenureEvidenceRuleRow> Rules { get; } = new List<ClaimTenureEvidenceRuleRow>();
+        public string Status = "claim_tenure_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class HaulEscortRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HaulEscortRulesPlan
+    {
+        public int AcceptAndTermIcDays = 28;
+        public int NearPresencePermille = 900;
+        public int DepartTogetherIcSecs = 3600;
+        public int LaunchGraceWallSecs = 60;
+        public int LinkdeadGraceCapIcSecs = 7200;
+        public int MaxOpenEscortsPerActor = 16;
+        public int MaxOpenEscortsGlobal = 512;
+        public int BondThresholdMajorCr = 10000;
+        public bool DockedBetweenHopsCountsNeitherTotal = true;
+        public List<HaulEscortRuleRow> Rules { get; } = new List<HaulEscortRuleRow>();
+        public string Status = "haul_escort_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }
