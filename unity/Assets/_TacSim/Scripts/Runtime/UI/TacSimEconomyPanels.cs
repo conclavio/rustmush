@@ -1230,6 +1230,15 @@ namespace TacSim.UI
         private Button _coreGovDrayBtn;
         public SurfaceFieldTerrainPlan LatestSurfaceFieldTerrain { get; private set; }
         public GovernedCoresAndSlipwayPlan LatestGovernedCoresAndSlipway { get; private set; }
+        // Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas + Works 28-Recipe Complete Manufacturing Catalog
+        private Button _spaceRcsShipBtn;
+        private Button _spaceRcsBayBtn;
+        private Button _spaceRcsMarketBtn;
+        private Button _worksCatalogAlloysBtn;
+        private Button _worksCatalogTorpedoBtn;
+        private Button _worksCatalogPlantBtn;
+        public SpaceRcsAndMagazinePlan LatestSpaceRcsAndMagazines { get; private set; }
+        public Works28RecipeCatalogPlan LatestWorks28Recipes { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2794,6 +2803,12 @@ namespace TacSim.UI
                 "core_gov_core" => _coreGovCoreBtn,
                 "core_gov_tank" => _coreGovTankBtn,
                 "core_gov_dray" => _coreGovDrayBtn,
+                "space_rcs_ship" => _spaceRcsShipBtn,
+                "space_rcs_bay" => _spaceRcsBayBtn,
+                "space_rcs_market" => _spaceRcsMarketBtn,
+                "works_cat_alloys" => _worksCatalogAlloysBtn,
+                "works_cat_torpedo" => _worksCatalogTorpedoBtn,
+                "works_cat_plant" => _worksCatalogPlantBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4625,6 +4640,14 @@ namespace TacSim.UI
             _coreGovCoreBtn = null;
             _coreGovTankBtn = null;
             _coreGovDrayBtn = null;
+            LatestSpaceRcsAndMagazines = null;
+            LatestWorks28Recipes = null;
+            _spaceRcsShipBtn = null;
+            _spaceRcsBayBtn = null;
+            _spaceRcsMarketBtn = null;
+            _worksCatalogAlloysBtn = null;
+            _worksCatalogTorpedoBtn = null;
+            _worksCatalogPlantBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9983,6 +10006,14 @@ namespace TacSim.UI
             _coreGovCoreBtn = null;
             _coreGovTankBtn = null;
             _coreGovDrayBtn = null;
+            LatestSpaceRcsAndMagazines = null;
+            LatestWorks28Recipes = null;
+            _spaceRcsShipBtn = null;
+            _spaceRcsBayBtn = null;
+            _spaceRcsMarketBtn = null;
+            _worksCatalogAlloysBtn = null;
+            _worksCatalogTorpedoBtn = null;
+            _worksCatalogPlantBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14185,6 +14216,37 @@ namespace TacSim.UI
                 SetRect(_coreGovTankBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _coreGovDrayBtn = CreateButton(gctcQy.transform, "DRAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gctDrayCmdQy));
                 SetRect(_coreGovDrayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas + Works 28-Recipe Complete Manufacturing Catalog
+                LatestSpaceRcsAndMagazines = TacSimEconomyParsers.BuildSpaceRcsAndMagazineAtlas(tradeForIndustry);
+                var rcsQz = LatestSpaceRcsAndMagazines;
+                var rcscQz = CreateCardRow(_industryOrderCardsRoot, "SpaceRcsMagazinesCard", new Color(0.12f, 0.22f, 0.32f, 0.96f), 40f);
+                var rcslQz = CreateText(rcscQz.transform, $"[SPACE RCS: {rcsQz.StatusLabel}] {rcsQz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rcslQz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rcsShipCmdQz = rcsQz.CheckShipCommand;
+                string rcsBayCmdQz = rcsQz.CheckBayCommand;
+                string rcsMarketCmdQz = rcsQz.CheckMarketCommand;
+                _spaceRcsShipBtn = CreateButton(rcscQz.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rcsShipCmdQz));
+                SetRect(_spaceRcsShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceRcsBayBtn = CreateButton(rcscQz.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcsBayCmdQz));
+                SetRect(_spaceRcsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceRcsMarketBtn = CreateButton(rcscQz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcsMarketCmdQz));
+                SetRect(_spaceRcsMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestWorks28Recipes = TacSimEconomyParsers.BuildWorks28RecipeCatalog(tradeForIndustry);
+                var wctQz = LatestWorks28Recipes;
+                var wctcQz = CreateCardRow(_industryOrderCardsRoot, "Works28RecipeCatalogCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var wctlQz = CreateText(wctcQz.transform, $"[WORKS 28: {wctQz.StatusLabel}] {wctQz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wctlQz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wctAlloysCmdQz = wctQz.QuoteAlloysCommand;
+                string wctTorpCmdQz = wctQz.QuoteTorpedoCommand;
+                string wctPlantCmdQz = wctQz.QuoteHaulerPlantCommand;
+                _worksCatalogAlloysBtn = CreateButton(wctcQz.transform, "ALLOYS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wctAlloysCmdQz));
+                SetRect(_worksCatalogAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _worksCatalogTorpedoBtn = CreateButton(wctcQz.transform, "TORPEDO", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wctTorpCmdQz));
+                SetRect(_worksCatalogTorpedoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _worksCatalogPlantBtn = CreateButton(wctcQz.transform, "PLANT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wctPlantCmdQz));
+                SetRect(_worksCatalogPlantBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

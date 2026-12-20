@@ -25280,6 +25280,72 @@ namespace TacSim.UI
             plan.Tiers.Add(new GovernedCoreTierRow { ClassTier = "III", Label = "Command Core (Class III)", OpsBudget = 4500, ThinkPeriodMs = 250, ContactRows = 24, MemoryKeys = 128, ReferencePriceCr = 25000, MonthlyDieQuota = 4, IntegrateWorkUnits = 96 });
             return plan;
         }
+
+        // ── Wave QZ: 6-DOF Space RCS & Ordnance Magazine Budget Atlas + Works 28-Recipe Complete Manufacturing Catalog ──
+
+        public static SpaceRcsAndMagazinePlan BuildSpaceRcsAndMagazineAtlas(TacSimTradeAndShipState trade)
+        {
+            string activeHullClass = !string.IsNullOrWhiteSpace(trade?.ShipHullClass) ? trade.ShipHullClass.Trim().ToLowerInvariant() : "dray";
+            var plan = new SpaceRcsAndMagazinePlan
+            {
+                ActiveHullClass = activeHullClass,
+                SpaceFitCount = 6,
+                MostAgileFitId = "corvette",
+                HalcyonSpinalMag = 32,
+                HalcyonTorpedoMag = 16,
+                HalcyonPdRoundsTotal = 16000,
+                DrayPTransAdvantageMmps = 2,
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "dray", Label = "Dray Bulk Hauler", Decoys = 4, TransMmpsPerFrame = 30, ClosureMmpsPerFrame = 25, AttitudeMdegPerFrame = 180, RollMdegPerFrame = 240, KgPerPulseBatch = 1, TorpedoMag = 0, SpinalMag = 0, PdRoundsTotal = 4000, FitNote = "4 decoys, 2x2,000 PD rotaries, 2 dual-mode lasers; 30 mm/s trans RCS." });
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "dray_p", Label = "Dray-P Prospector", Decoys = 4, TransMmpsPerFrame = 32, ClosureMmpsPerFrame = 28, AttitudeMdegPerFrame = 195, RollMdegPerFrame = 260, KgPerPulseBatch = 1, TorpedoMag = 0, SpinalMag = 0, PdRoundsTotal = 4000, FitNote = "Quicker RCS than base Dray (+2 mm/s trans, +15 mdeg/s pitch/yaw), 4 decoys, 4,000 PD rds." });
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "corvette", Label = "Republic Customs Corvette", Decoys = 6, TransMmpsPerFrame = 40, ClosureMmpsPerFrame = 35, AttitudeMdegPerFrame = 240, RollMdegPerFrame = 320, KgPerPulseBatch = 1, TorpedoMag = 8, SpinalMag = 24, PdRoundsTotal = 6000, FitNote = "Most agile space hull (40 mm/s trans, 240 mdeg/s att); 8 torps, 24 spinal (20 km/s), 6,000 PD rds." });
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "corvette_interdictor", Label = "Interdictor Picket", Decoys = 6, TransMmpsPerFrame = 40, ClosureMmpsPerFrame = 35, AttitudeMdegPerFrame = 240, RollMdegPerFrame = 320, KgPerPulseBatch = 1, TorpedoMag = 8, SpinalMag = 24, PdRoundsTotal = 6000, FitNote = "Corvette RCS + dual standard turret lasers, 8 torps, 24 spinal, 6,000 PD rds." });
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "raider_heavy", Label = "Belt Raider", Decoys = 6, TransMmpsPerFrame = 35, ClosureMmpsPerFrame = 30, AttitudeMdegPerFrame = 210, RollMdegPerFrame = 280, KgPerPulseBatch = 1, TorpedoMag = 8, SpinalMag = 24, PdRoundsTotal = 6000, FitNote = "Mid-agility 35 mm/s RCS, 6 decoys, 8 torps, 24 slow 12 km/s spinal rounds, 6,000 PD rds." });
+            plan.Fits.Add(new SpaceRcsFitRow { FitId = "halcyon", Label = "Halcyon Cruiser", Decoys = 8, TransMmpsPerFrame = 18, ClosureMmpsPerFrame = 15, AttitudeMdegPerFrame = 100, RollMdegPerFrame = 140, KgPerPulseBatch = 2, TorpedoMag = 16, SpinalMag = 32, PdRoundsTotal = 16000, FitNote = "Heavy 2 kg/pulse RCS (18 mm/s trans), 8 decoys, 16 torps, 32 spinal, 4x4,000 (16,000) PD rds." });
+
+            var cur = plan.Fits.Find(f => activeHullClass == f.FitId) ?? plan.Fits.Find(f => activeHullClass.Contains(f.FitId)) ?? plan.Fits[0];
+            plan.ActiveEntry = cur;
+            plan.Status = cur.SpinalMag > 0 ? "warship_ordnance_fit" : "hauler_defense_fit";
+            plan.StatusLabel = $"{cur.Label} · {cur.TransMmpsPerFrame} mm/s RCS · {cur.Decoys} Decoys / {cur.PdRoundsTotal} PD";
+            plan.AdvisoryNote = $"{cur.Label}: {cur.FitNote} Fleet comparison: Corvette leads agility (40 mm/s trans, 240 mdeg/s att); Dray-P edges base Dray by +2 mm/s RCS; Halcyon spends 2 kg/pulse but carries 8 decoys, 16 torpedoes, 32 spinal rounds, and 16,000 PD rounds.";
+            return plan;
+        }
+
+        public static Works28RecipeCatalogPlan BuildWorks28RecipeCatalog(TacSimTradeAndShipState trade)
+        {
+            var plan = new Works28RecipeCatalogPlan
+            {
+                TotalRecipeCount = 28,
+                CategoryCount = 6,
+                RefiningCount = 5,
+                MunitionsCount = 7,
+                MountsCount = 5,
+                SensorsCount = 4,
+                PlantsCount = 4,
+                CoresCount = 3,
+                FastestWorkUnits = 2,
+                LongestRecipeId = "plant_hauler",
+                LongestWorkUnits = 480,
+                Status = "works_catalog_ready",
+                StatusLabel = "28 Works Recipes / 6 Tiers · 2 WU Refining to 480 WU Hauler Plant",
+                AdvisoryNote = "All 28 tacsim.works recipes span 6 tiers: 5 bulk refining (2-9 WU), 7 munitions (122 WU shared 1 alloy+1 carbon+1 volatiles BOM; torpedo 168 WU), 5 weapon mounts (24-160 WU), 4 sights/EW pods (60-120 WU), 4 power plants (60-480 WU; plant_hauler takes 480 WU = 25 alloys + 8 fittings + 2 carbon_ore), and 3 core modules (24/48/96 WU).",
+                QuoteAlloysCommand = "+works/quote structural_alloys",
+                QuoteTorpedoCommand = "+works/quote torpedo",
+                QuoteHaulerPlantCommand = "+works/quote plant_hauler"
+            };
+
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "refining", Label = "Bulk Refining", RecipeCount = 5, MinWorkUnits = 2, MaxWorkUnits = 9, Highlights = "metals (2 WU), volatiles (2 WU), carbon_feedstock (4 WU), fittings (6 WU), structural_alloys (9 WU)." });
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "munitions", Label = "Ground & Space Munitions", RecipeCount = 7, MinWorkUnits = 122, MaxWorkUnits = 168, Highlights = "6 batches at 122 WU (ap_30, ball_762, he_105, missile, pd_box, spinal_round) + torpedo (168 WU for 2)." });
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "mounts", Label = "Weapon Mounts", RecipeCount = 5, MinWorkUnits = 24, MaxWorkUnits = 160, Highlights = "mount_mg (24 WU), mount_30 (60), rack_lr (72), mount_105 (120), mount_laser (160)." });
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "sensors", Label = "Sights & EW Pods", RecipeCount = 4, MinWorkUnits = 60, MaxWorkUnits = 120, Highlights = "sight_visual (60 WU), sight_thermal (120), pod_ecm (120), pod_eccm (120)." });
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "plants", Label = "Power Plants", RecipeCount = 4, MinWorkUnits = 60, MaxWorkUnits = 480, Highlights = "plant_light (60 WU), plant_vehicle (96), plant_walker (120), plant_hauler (480 WU = 20 d)." });
+            plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "cores", Label = "Core Modules", RecipeCount = 3, MinWorkUnits = 24, MaxWorkUnits = 96, Highlights = "module_doctrine (24 WU), module_line (48 WU), module_command (96 WU)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30406,5 +30472,72 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string QuoteLineTankCommand = "+yard/quote line_tank";
         public string QuoteDrayCommand = "+yard/quote dray";
+    }
+
+    public sealed class SpaceRcsFitRow
+    {
+        public string FitId = string.Empty;
+        public string Label = string.Empty;
+        public int Decoys;
+        public int TransMmpsPerFrame;
+        public int ClosureMmpsPerFrame;
+        public int AttitudeMdegPerFrame;
+        public int RollMdegPerFrame;
+        public int KgPerPulseBatch;
+        public int TorpedoMag;
+        public int SpinalMag;
+        public int PdRoundsTotal;
+        public string FitNote = string.Empty;
+    }
+
+    public sealed class SpaceRcsAndMagazinePlan
+    {
+        public string ActiveHullClass = "dray";
+        public int SpaceFitCount = 6;
+        public string MostAgileFitId = "corvette";
+        public int HalcyonSpinalMag = 32;
+        public int HalcyonTorpedoMag = 16;
+        public int HalcyonPdRoundsTotal = 16000;
+        public int DrayPTransAdvantageMmps = 2;
+        public SpaceRcsFitRow ActiveEntry;
+        public List<SpaceRcsFitRow> Fits { get; } = new List<SpaceRcsFitRow>();
+        public string Status = "hauler_defense_fit";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class WorksRecipeCategoryRow
+    {
+        public string CategoryId = string.Empty;
+        public string Label = string.Empty;
+        public int RecipeCount;
+        public int MinWorkUnits;
+        public int MaxWorkUnits;
+        public string Highlights = string.Empty;
+    }
+
+    public sealed class Works28RecipeCatalogPlan
+    {
+        public int TotalRecipeCount = 28;
+        public int CategoryCount = 6;
+        public int RefiningCount = 5;
+        public int MunitionsCount = 7;
+        public int MountsCount = 5;
+        public int SensorsCount = 4;
+        public int PlantsCount = 4;
+        public int CoresCount = 3;
+        public int FastestWorkUnits = 2;
+        public string LongestRecipeId = "plant_hauler";
+        public int LongestWorkUnits = 480;
+        public List<WorksRecipeCategoryRow> Categories { get; } = new List<WorksRecipeCategoryRow>();
+        public string Status = "works_catalog_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteAlloysCommand = "+works/quote structural_alloys";
+        public string QuoteTorpedoCommand = "+works/quote torpedo";
+        public string QuoteHaulerPlantCommand = "+works/quote plant_hauler";
     }
 }
