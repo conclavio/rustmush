@@ -252,11 +252,13 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
+  buildArenaCatchupReportRulesAdvisor,
   buildBulletinCostBasisAndJobsAdvisor,
   buildCoopProceedsShareRulesAdvisor,
   buildDetachmentPreflightRulesAdvisor,
   buildHaulerHouseDispatchRulesAdvisor,
   buildNpcConsumptionAndExportFaucetAdvisor,
+  buildOrderWatchAttributionRulesAdvisor,
   buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
   buildSortieSeatingAndConsoleRulesAdvisor,
@@ -7430,5 +7432,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seat.checkCrewCommand).toBe("+sortie/crew");
     expect(seat.checkPlansCommand).toBe("+sortie/plans");
     expect(seat.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave RV: computes arena linkdead catch-up baseline and squad order watch tombstone rules", () => {
+    // 1. Arena Linkdead Catch-Up Report & Reclaim Baseline
+    const catchup = buildArenaCatchupReportRulesAdvisor({});
+    expect(catchup.status).toBe("arena_catchup_rules_ready");
+    expect(catchup.linkdeadGraceSecs).toBe(300);
+    expect(catchup.maxCatchupContactsPerList).toBe(12);
+    expect(catchup.maxCatchupSections).toBe(6);
+    expect(catchup.maxCatchupWeapons).toBe(6);
+    expect(catchup.baselineCapturedOnFirstDrop).toBe(true);
+    expect(catchup.measuredBeforeReclaimPulseMotion).toBe(true);
+    expect(catchup.excludedFromMatchStateHash).toBe(true);
+    expect(catchup.rules).toHaveLength(3);
+    expect(catchup.checkCrewCommand).toBe("+sortie/crew");
+    expect(catchup.checkMindsCommand).toBe("+minds");
+    expect(catchup.checkTvCommand).toBe("+tv");
+
+    // 2. Squad Order Watch Attribution & Snapshot Recovery Tombstones
+    const watch = buildOrderWatchAttributionRulesAdvisor({});
+    expect(watch.status).toBe("order_watch_rules_ready");
+    expect(watch.trackedOrderObjectiveCount).toBe(6);
+    expect(watch.tombstoneBlocksSupersededOrders).toBe(true);
+    expect(watch.sha256RequestIdentity).toBe(true);
+    expect(watch.recordOnlyNotCommandAuthority).toBe(true);
+    expect(watch.boundedPairsRejectOverflow).toBe(true);
+    expect(watch.rules).toHaveLength(3);
+    expect(watch.checkPlansCommand).toBe("+sortie/plans");
+    expect(watch.checkMindsCommand).toBe("+minds");
+    expect(watch.checkCrewCommand).toBe("+sortie/crew");
   });
 });

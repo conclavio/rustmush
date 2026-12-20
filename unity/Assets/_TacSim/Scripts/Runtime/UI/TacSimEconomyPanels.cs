@@ -1428,6 +1428,15 @@ namespace TacSim.UI
         private Button _sortieSeatTvBtn;
         public DetachmentPreflightRulesPlan LatestDetachmentPreflightRules { get; private set; }
         public SortieSeatingAndConsoleRulesPlan LatestSortieSeatingAndConsoleRules { get; private set; }
+        // Wave RV (PR 105): Arena Linkdead Catch-Up Report & Reclaim Baseline + Squad Order Watch Attribution Rules
+        private Button _arenaCatchupCrewBtn;
+        private Button _arenaCatchupMindsBtn;
+        private Button _arenaCatchupTvBtn;
+        private Button _orderWatchPlansBtn;
+        private Button _orderWatchMindsBtn;
+        private Button _orderWatchCrewBtn;
+        public ArenaCatchupReportRulesPlan LatestArenaCatchupReportRules { get; private set; }
+        public OrderWatchAttributionRulesPlan LatestOrderWatchAttributionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3124,6 +3133,12 @@ namespace TacSim.UI
                 "sortie_seat_crew" => _sortieSeatCrewBtn,
                 "sortie_seat_plans" => _sortieSeatPlansBtn,
                 "sortie_seat_tv" => _sortieSeatTvBtn,
+                "arena_catchup_crew" => _arenaCatchupCrewBtn,
+                "arena_catchup_minds" => _arenaCatchupMindsBtn,
+                "arena_catchup_tv" => _arenaCatchupTvBtn,
+                "order_watch_plans" => _orderWatchPlansBtn,
+                "order_watch_minds" => _orderWatchMindsBtn,
+                "order_watch_crew" => _orderWatchCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5131,6 +5146,14 @@ namespace TacSim.UI
             _sortieSeatCrewBtn = null;
             _sortieSeatPlansBtn = null;
             _sortieSeatTvBtn = null;
+            LatestArenaCatchupReportRules = null;
+            LatestOrderWatchAttributionRules = null;
+            _arenaCatchupCrewBtn = null;
+            _arenaCatchupMindsBtn = null;
+            _arenaCatchupTvBtn = null;
+            _orderWatchPlansBtn = null;
+            _orderWatchMindsBtn = null;
+            _orderWatchCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10665,6 +10688,14 @@ namespace TacSim.UI
             _sortieSeatCrewBtn = null;
             _sortieSeatPlansBtn = null;
             _sortieSeatTvBtn = null;
+            LatestArenaCatchupReportRules = null;
+            LatestOrderWatchAttributionRules = null;
+            _arenaCatchupCrewBtn = null;
+            _arenaCatchupMindsBtn = null;
+            _arenaCatchupTvBtn = null;
+            _orderWatchPlansBtn = null;
+            _orderWatchMindsBtn = null;
+            _orderWatchCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15549,6 +15580,37 @@ namespace TacSim.UI
                 SetRect(_sortieSeatPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _sortieSeatTvBtn = CreateButton(ssrcRu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ssrTvCmdRu));
                 SetRect(_sortieSeatTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RV (PR 105): Arena Linkdead Catch-Up Report & Reclaim Baseline + Squad Order Watch Attribution Rules
+                LatestArenaCatchupReportRules = TacSimEconomyParsers.BuildArenaCatchupReportRulesAdvisor(tradeForIndustry);
+                var acrRv = LatestArenaCatchupReportRules;
+                var acrcRv = CreateCardRow(_industryOrderCardsRoot, "ArenaCatchupReportCard", new Color(0.18f, 0.24f, 0.28f, 0.96f), 40f);
+                var acrlRv = CreateText(acrcRv.transform, $"[ARENA CATCHUP: {acrRv.StatusLabel}] {acrRv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(acrlRv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string acrCrewCmdRv = acrRv.CheckCrewCommand;
+                string acrMindsCmdRv = acrRv.CheckMindsCommand;
+                string acrTvCmdRv = acrRv.CheckTvCommand;
+                _arenaCatchupCrewBtn = CreateButton(acrcRv.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(acrCrewCmdRv));
+                SetRect(_arenaCatchupCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arenaCatchupMindsBtn = CreateButton(acrcRv.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acrMindsCmdRv));
+                SetRect(_arenaCatchupMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arenaCatchupTvBtn = CreateButton(acrcRv.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acrTvCmdRv));
+                SetRect(_arenaCatchupTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOrderWatchAttributionRules = TacSimEconomyParsers.BuildOrderWatchAttributionRulesAdvisor(tradeForIndustry);
+                var owrRv = LatestOrderWatchAttributionRules;
+                var owrcRv = CreateCardRow(_industryOrderCardsRoot, "OrderWatchAttributionCard", new Color(0.24f, 0.16f, 0.26f, 0.96f), 40f);
+                var owrlRv = CreateText(owrcRv.transform, $"[ORDER WATCH: {owrRv.StatusLabel}] {owrRv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(owrlRv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string owrPlansCmdRv = owrRv.CheckPlansCommand;
+                string owrMindsCmdRv = owrRv.CheckMindsCommand;
+                string owrCrewCmdRv = owrRv.CheckCrewCommand;
+                _orderWatchPlansBtn = CreateButton(owrcRv.transform, "SORTIE PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(owrPlansCmdRv));
+                SetRect(_orderWatchPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _orderWatchMindsBtn = CreateButton(owrcRv.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(owrMindsCmdRv));
+                SetRect(_orderWatchMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _orderWatchCrewBtn = CreateButton(owrcRv.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(owrCrewCmdRv));
+                SetRect(_orderWatchCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

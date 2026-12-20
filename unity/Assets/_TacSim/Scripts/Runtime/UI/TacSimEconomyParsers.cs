@@ -26489,6 +26489,54 @@ namespace TacSim.UI
             plan.Rules.Add(new SortieSeatingRuleRow { Id = "bay_console_and_open_flight_gate", Label = "Vehicle-Bay Placement, Single Helm Console & Open-Flight Lock", ValueText = "Unquarantined in carrier bay · 1 physical helm console · no open flight", Detail = "Boarding requires the unit to sit unquarantined in the carrier's actual vehicle bay with exactly one authored physical helm console and no open flight; leaving also blocks until an open flight returns or cancels." });
             return plan;
         }
+
+        // ── Wave RV (PR 105): Arena Linkdead Catch-Up Report & Reclaim Baseline + Squad Order Watch Attribution Rules ──
+
+        public static ArenaCatchupReportRulesPlan BuildArenaCatchupReportRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaCatchupReportRulesPlan
+            {
+                LinkdeadGraceSecs = 300,
+                MaxCatchupContactsPerList = 12,
+                MaxCatchupSections = 6,
+                MaxCatchupWeapons = 6,
+                BaselineCapturedOnFirstDrop = true,
+                MeasuredBeforeReclaimPulseMotion = true,
+                ExcludedFromMatchStateHash = true,
+                Status = "arena_catchup_rules_ready",
+                StatusLabel = "300 s First-Drop Baseline · 12 Contacts / 6 Sections / 6 Weapons · Unhashed View",
+                AdvisoryNote = "Arena linkdead catch-up captures a ReleaseSnapshot on your first drop (spanning the full 300 s grace; cleared if you revive in grace) and delivers a pre-motion reclaim diff capped at 12 new + 12 lost observer contacts, 6 damaged sections, and 6 weapons (including destroyed turrets' fired rounds) without affecting combat state hashes.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaCatchupRuleRow { Id = "first_drop_baseline_and_grace", Label = "First-Drop Baseline Across the Full 300 s Linkdead Grace", ValueText = "Captured on first Linkdead/Released · revival in grace clears baseline", Detail = "ReleaseSnapshot is captured once when the pilot first loses sight (never overwritten when the 300 s grace ends), so movement, damage, and contacts across the entire disconnect are reported; reviving inside grace clears it cleanly." });
+            plan.Rules.Add(new ArenaCatchupRuleRow { Id = "capped_catchup_diff_lists", Label = "Capped Catch-Up Diffs & Shot-Off Turret Ammo Accounting", ValueText = "12 new + 12 lost contacts · 6 sections · 6 weapons (with overflow counts)", Detail = "Reclaim reports cap at 12 new and 12 lost observer-only contacts, 6 damaged sections (tracking armor/internals drops), and 6 weapons with rounds spent—even if a turret was destroyed, its fired rounds remain recorded." });
+            plan.Rules.Add(new ArenaCatchupRuleRow { Id = "tempo_invariant_reclaim_view", Label = "Pre-Motion Reclaim Snapshot Excluded from Combat State Hash", ValueText = "Measured in phase 1 before reclaim motion · view-only, never hashed", Detail = "Catch-up figures are read at the reclaim beat before that pulse's motion (so reports stay identical across simulation cadences) and remain strictly view-only, never altering deterministic match hashes or observer secrecy." });
+            return plan;
+        }
+
+        public static OrderWatchAttributionRulesPlan BuildOrderWatchAttributionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrderWatchAttributionRulesPlan
+            {
+                TrackedOrderObjectiveCount = 6,
+                TombstoneBlocksSupersededOrders = true,
+                Sha256RequestIdentity = true,
+                RecordOnlyNotCommandAuthority = true,
+                BoundedPairsRejectOverflow = true,
+                Status = "order_watch_rules_ready",
+                StatusLabel = "6 Order Objectives · Empty-Group Tombstones · Versioned Hash · Record-Only",
+                AdvisoryNote = "Squad order watches track all 6 objectives (Hold, Advance, Withdraw, Engage, Screen, Support) using versioned SHA-256 request identities and bounded unique pairs strictly for snapshot recovery attribution. Empty latest groups persist as tombstones so superseded orders cannot regain a watch, and watches never confer authority or enter combat hashes.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new OrderWatchRuleRow { Id = "six_tracked_objectives", Label = "6 Squad Order Objectives & Support-to-Engage Continuity", ValueText = "Hold · Advance · Withdraw · Engage · Screen · Support", Detail = "Order watches track all 6 squad order objectives for snapshot recovery attribution, treating a Support order whose charge is gone as matching a mind's resulting Engage objective without losing attribution." });
+            plan.Rules.Add(new OrderWatchRuleRow { Id = "tombstone_supersession_guard", Label = "Empty-Group Tombstones Block Superseded Held Orders", ValueText = "Superseded order cannot regain watch · versioned SHA-256 request ID", Detail = "Empty latest squad groups remain persisted as tombstones keyed by a versioned SHA-256 request hash so an older held order can never reclaim watch attribution after snapshot reload." });
+            plan.Rules.Add(new OrderWatchRuleRow { Id = "record_only_bounded_storage", Label = "Record-Only Attribution — Never Command Authority or Hash Input", ValueText = "Bounded unique squad/member pairs · zero public mind exposure", Detail = "Order watch records exist purely for snapshot recovery attribution with strict bounded pair ceilings (rejecting duplicates or overflow before allocation), never granting command authority or entering the combat state hash." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32841,5 +32889,55 @@ namespace TacSim.UI
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ArenaCatchupRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaCatchupReportRulesPlan
+    {
+        public int LinkdeadGraceSecs = 300;
+        public int MaxCatchupContactsPerList = 12;
+        public int MaxCatchupSections = 6;
+        public int MaxCatchupWeapons = 6;
+        public bool BaselineCapturedOnFirstDrop = true;
+        public bool MeasuredBeforeReclaimPulseMotion = true;
+        public bool ExcludedFromMatchStateHash = true;
+        public List<ArenaCatchupRuleRow> Rules { get; } = new List<ArenaCatchupRuleRow>();
+        public string Status = "arena_catchup_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class OrderWatchRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrderWatchAttributionRulesPlan
+    {
+        public int TrackedOrderObjectiveCount = 6;
+        public bool TombstoneBlocksSupersededOrders = true;
+        public bool Sha256RequestIdentity = true;
+        public bool RecordOnlyNotCommandAuthority = true;
+        public bool BoundedPairsRejectOverflow = true;
+        public List<OrderWatchRuleRow> Rules { get; } = new List<OrderWatchRuleRow>();
+        public string Status = "order_watch_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCrewCommand = "+sortie/crew";
     }
 }
