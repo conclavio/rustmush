@@ -2084,5 +2084,81 @@
       "resilienceScore": 100,
       "resilienceGrade": "A"
     }
+  },
+  "groundWeaponThermalEnvelopeAndAutoTuner": {
+    "laserBefore": {
+      "theoreticalPullsPerMin": 12,
+      "sustainedPullsPerMin": 8,
+      "sustainedRoundsPerMin": 8,
+      "thermalDutyCyclePct": 66.7,
+      "overheatLockoutsPerMin": 4,
+      "peakHeat": 60.0,
+      "thermalStatus": "throttled",
+      "optimalRangeM": 500,
+      "compositeEffectiveHitsPerMin": 3.3,
+      "closestBenchmarkId": "tacsim.weapon.laser_mk1",
+      "throughputRatioVsPeerPct": 100.0,
+      "balanceScore": 83,
+      "balanceGrade": "B"
+    },
+    "laserAfterHeatTune": {
+      "nextHeatPerShot": 10,
+      "nextCycleMs": 5000,
+      "sustainedPullsPerMin": 12,
+      "thermalDutyCyclePct": 100.0,
+      "overheatLockoutsPerMin": 0,
+      "peakHeat": 10.0,
+      "compositeEffectiveHitsPerMin": 5.1,
+      "throughputRatioVsPeerPct": 154.5,
+      "balanceScore": 100,
+      "balanceGrade": "A"
+    },
+    "laserAfterCycleTune": {
+      "nextHeatPerShot": 20,
+      "nextCycleMs": 10000,
+      "sustainedPullsPerMin": 6,
+      "thermalDutyCyclePct": 100.0,
+      "overheatLockoutsPerMin": 0,
+      "peakHeat": 20.0,
+      "compositeEffectiveHitsPerMin": 2.5,
+      "throughputRatioVsPeerPct": 75.8,
+      "balanceScore": 100,
+      "balanceGrade": "A"
+    },
+    "lockoutBefore": {
+      "singlePullLockout": true,
+      "thermalStatus": "lockout",
+      "theoreticalPullsPerMin": 15,
+      "sustainedPullsPerMin": 0,
+      "thermalDutyCyclePct": 0.0,
+      "compositeEffectiveHitsPerMin": 0.0,
+      "closestBenchmarkId": "tacsim.weapon.autocannon_30",
+      "balanceScore": 5,
+      "balanceGrade": "F"
+    },
+    "lockoutAfterHeatTune": {
+      "nextHeatPerShot": 2,
+      "nextCycleMs": 5000,
+      "sustainedRoundsPerMin": 48,
+      "thermalDutyCyclePct": 100.0,
+      "overheatLockoutsPerMin": 0,
+      "compositeEffectiveHitsPerMin": 11.0,
+      "closestBenchmarkId": "tacsim.weapon.autocannon_30",
+      "throughputRatioVsPeerPct": 177.4,
+      "balanceScore": 85,
+      "balanceGrade": "B"
+    },
+    "lockoutAfterCycleTune": {
+      "nextHeatPerShot": 15,
+      "nextCycleMs": 30000,
+      "sustainedRoundsPerMin": 8,
+      "thermalDutyCyclePct": 100.0,
+      "overheatLockoutsPerMin": 0,
+      "compositeEffectiveHitsPerMin": 1.8,
+      "closestBenchmarkId": "tacsim.weapon.missile_lr",
+      "throughputRatioVsPeerPct": 360.0,
+      "balanceScore": 80,
+      "balanceGrade": "B"
+    }
   }
 }

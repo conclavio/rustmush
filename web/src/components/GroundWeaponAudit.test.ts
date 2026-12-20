@@ -48,4 +48,41 @@ describe("CatalogStudio Ground Weapon Cadence & Loader Audit", () => {
     expect(bands[1]?.max_range_cm).toBe(240000);
     expect(bands[1]?.dispersion_mrad).toBe(1);
   });
+
+  it("displays thermal duty-cycle envelope and auto-tunes heat to 100% duty cycle in one click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.laser_hot", version: 1 },
+      entries: {
+        "tacsim.weapon.laser_hot": {
+          kind: "weapon",
+          def: {
+            label: "Hot Pulse Laser",
+            delivery: "beam",
+            bands: [
+              { max_range_cm: 120000, dispersion_mrad: 2 },
+              { max_range_cm: 240000, dispersion_mrad: 4 },
+            ],
+            cycle_ms: 5000,
+            ammunition: "tacsim.ammunition.laser_charge",
+            burst_rounds: 1,
+            muzzle_speed_cms: 0,
+            heat_per_shot: 20,
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+
+    const { rerender } = render(CatalogStudio, { props: { documentJson: doc, onChange } });
+    const envBox = screen.getByTestId("weapon-thermal-envelope");
+    expect(envBox.textContent).toContain("66.7%");
+    expect(envBox.textContent).toContain("4 lockouts/min");
+
+    await fireEvent.click(screen.getByTestId("weapon-tune-heat-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const tunedDoc = onChange.mock.calls[0]?.[0] as JsonValue;
+    await rerender({ documentJson: tunedDoc, onChange });
+    expect(screen.getByTestId("weapon-thermal-envelope").textContent).toContain("100%");
+    expect(screen.queryByTestId("weapon-tune-heat-btn")).toBeNull();
+  });
 });

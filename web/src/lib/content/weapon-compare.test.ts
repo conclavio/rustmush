@@ -3,7 +3,9 @@ import type { JsonValue } from "../proto";
 import { auditGroundWeaponDef } from "./ground-weapon-audit";
 import {
   WEAPON_ROLE_PRESETS,
+  analyzeWeaponThermalEnvelope,
   applyWeaponRolePreset,
+  autoTuneWeaponThermalEnvelope,
   compareWeaponDefs,
   evaluateWeaponHitAtRange,
 } from "./weapon-compare";
@@ -83,5 +85,95 @@ describe("weapon-compare presets and hit-curve comparison", () => {
     expect(siblingReport.rightLabel).toBe("Short Carbine");
     expect(siblingReport.rightMaxRangeM).toBe(600);
     expect(siblingReport.rightHit1000).toBe(0);
+  });
+
+  it("simulates 60s discrete thermal duty-cycle, matches Doc 49 peers, and auto-tunes heat or cadence idempotently", () => {
+    const laserPack: JsonValue = {
+      manifest: { id: "tacsim.pack.laser", version: 1 },
+      entries: {
+        "tacsim.weapon.laser_exp": {
+          kind: "weapon",
+          def: {
+            label: "Experimental Pulse Laser",
+            delivery: "beam",
+            cycle_ms: 5000,
+            burst_rounds: 1,
+            muzzle_speed_cms: 0,
+            heat_per_shot: 20,
+            ammunition: "tacsim.ammunition.laser_charge",
+            bands: [
+              { max_range_cm: 120000, dispersion_mrad: 2 },
+              { max_range_cm: 240000, dispersion_mrad: 4 },
+            ],
+          },
+        },
+      },
+    };
+    const laserDef = (laserPack as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.laser_exp"]!.def;
+    const beforeLaser = analyzeWeaponThermalEnvelope(laserDef, 3.5);
+    expect(beforeLaser.theoreticalPullsPerMin).toBe(12);
+    expect(beforeLaser.sustainedPullsPerMin).toBe(8);
+    expect(beforeLaser.thermalDutyCyclePct).toBe(66.7);
+    expect(beforeLaser.overheatLockoutsPerMin).toBe(4);
+    expect(beforeLaser.peakHeat).toBe(60);
+    expect(beforeLaser.thermalStatus).toBe("throttled");
+    expect(beforeLaser.closestBenchmarkId).toBe("tacsim.weapon.laser_mk1");
+    expect(beforeLaser.throughputRatioVsPeerPct).toBe(100);
+    expect(beforeLaser.needsThermalTuning).toBe(true);
+
+    const tunedHeat = autoTuneWeaponThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", "preserve_cadence");
+    expect(tunedHeat.tuned).toBe(true);
+    expect(tunedHeat.nextHeatPerShot).toBe(10);
+    expect(tunedHeat.nextCycleMs).toBe(5000);
+    expect(tunedHeat.dutyCycleAfterPct).toBe(100);
+    expect(autoTuneWeaponThermalEnvelope(tunedHeat.doc, "tacsim.weapon.laser_exp", "preserve_cadence").tuned).toBe(false);
+
+    const tunedCycle = autoTuneWeaponThermalEnvelope(laserPack, "tacsim.weapon.laser_exp", "preserve_heat_per_shot");
+    expect(tunedCycle.tuned).toBe(true);
+    expect(tunedCycle.nextHeatPerShot).toBe(20);
+    expect(tunedCycle.nextCycleMs).toBe(10000);
+    expect(tunedCycle.dutyCycleAfterPct).toBe(100);
+
+    // Single-pull lockout + CC.2 cycle floor violation
+    const lockoutPack: JsonValue = {
+      manifest: { id: "tacsim.pack.hot_ac", version: 1 },
+      entries: {
+        "tacsim.weapon.hot_ac": {
+          kind: "weapon",
+          def: {
+            label: "Overheated Autocannon",
+            delivery: "direct",
+            cycle_ms: 4000,
+            burst_rounds: 4,
+            muzzle_speed_cms: 110000,
+            heat_per_shot: 18,
+            ammunition: "tacsim.ammunition.ap_30",
+            bands: [
+              { max_range_cm: 80000, dispersion_mrad: 5 },
+              { max_range_cm: 150000, dispersion_mrad: 10 },
+            ],
+          },
+        },
+      },
+    };
+    const lockDef = (lockoutPack as { entries: Record<string, { def: JsonValue }> }).entries["tacsim.weapon.hot_ac"]!.def;
+    const beforeLock = analyzeWeaponThermalEnvelope(lockDef, 3.5);
+    expect(beforeLock.singlePullLockout).toBe(true);
+    expect(beforeLock.thermalStatus).toBe("lockout");
+    expect(beforeLock.sustainedPullsPerMin).toBe(0);
+    expect(beforeLock.thermalDutyCyclePct).toBe(0);
+    expect(beforeLock.closestBenchmarkId).toBe("tacsim.weapon.autocannon_30");
+
+    const fixedLock = autoTuneWeaponThermalEnvelope(lockoutPack, "tacsim.weapon.hot_ac", "preserve_cadence");
+    expect(fixedLock.tuned).toBe(true);
+    expect(fixedLock.nextCycleMs).toBe(5000);
+    expect(fixedLock.nextHeatPerShot).toBe(2);
+    expect(fixedLock.dutyCycleAfterPct).toBe(100);
+
+    const fixedLockCycle = autoTuneWeaponThermalEnvelope(lockoutPack, "tacsim.weapon.hot_ac", "preserve_heat_per_shot");
+    expect(fixedLockCycle.tuned).toBe(true);
+    expect(fixedLockCycle.nextHeatPerShot).toBe(15);
+    expect(fixedLockCycle.nextCycleMs).toBe(30000);
+    expect(fixedLockCycle.dutyCycleAfterPct).toBe(100);
   });
 });
