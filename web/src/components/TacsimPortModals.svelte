@@ -327,6 +327,8 @@
     buildPortFacilityCapabilitiesAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
+    buildRecoveryHouseResaleRulesAdvisor,
+    buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
     buildRelayLossAndConcordReliefAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
@@ -3192,6 +3194,12 @@
   );
   const liveVoyageClearanceAndLaunchRules = $derived(
     buildVoyageClearanceAndLaunchRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRecoveryHouseSweepRules = $derived(
+    buildRecoveryHouseSweepRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRecoveryHouseResaleRules = $derived(
+    buildRecoveryHouseResaleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16079,6 +16087,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveVoyageClearanceAndLaunchRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Recovery House Abandoned-Wreck Sweep &amp; Restore Margin</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRecoveryHouseSweepRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseSweepRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseSweepRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="recovery house abandoned-wreck sweep and restore margin">
+                  <div class="order-card-head">
+                    <strong>56-Day Sweep &amp; Keep-vs-Scrap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRecoveryHouseSweepRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRecoveryHouseSweepRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Recovery House Restored-Hull Resale &amp; Anti-Spoof Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRecoveryHouseResaleRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseResaleRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecoveryHouseResaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="recovery house restored-hull resale and anti-spoof rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Hull Resale &amp; Guards</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRecoveryHouseResaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRecoveryHouseResaleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

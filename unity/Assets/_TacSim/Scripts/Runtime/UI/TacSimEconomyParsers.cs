@@ -26838,6 +26838,52 @@ namespace TacSim.UI
             plan.Rules.Add(new VoyageClearanceRuleRow { Id = "launch_arm_grace_and_seq", Label = "24-Fire Launch Grace, Monotonic Burn Sequence & Seal Epoch", ValueText = "24-fire grace & watch (~2 m) · frozen leg times · monotonic burn seq", Detail = "The port tick launches directly from the burned ticket using leg times frozen at depart_ic (recording the ship's seal epoch separately), lapsing an unlanded burn or retrying a held launch after 24 fires (~2 min)." });
             return plan;
         }
+
+        // ── Wave SC (PR 112): Recovery House Abandoned-Wreck Sweep + Restored-Hull Resale & Anti-Spoof Rules ──
+
+        public static RecoveryHouseSweepRulesPlan BuildRecoveryHouseSweepRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RecoveryHouseSweepRulesPlan
+            {
+                SweepDelayIcDays = 56,
+                ClaimConsentSilenceIcDays = 28,
+                ClaimRefusalCooldownIcDays = 28,
+                ResaleMarginPermille = 200,
+                OwnerlessWreckTitledBeforeTow = true,
+                Status = "house_sweep_rules_ready",
+                StatusLabel = "56-Day Wreck Sweep · 28-Day Claim Consent · Keep Under 80% Ref (-200‰) Else Scrap",
+                AdvisoryNote = "Recovery houses sweep unclaimed wrecks left 56 IC days without a retrieval (on claimed player blocks, silence after 28 IC days consents and refusal passes over for 28 IC days). Ownerless wrecks are titled pre-tow while titled hulls follow salvage claim windows; at home, hulls whose restore quote beats reference less 200‰ are repaired for resale and all others are scrapped.",
+                CheckSalvageCommand = "+salvage",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new HouseSweepRuleRow { Id = "fifty_six_day_sweep_bar", Label = "56-IC-Day Abandoned Wreck Sweep & Claimed-Block Consent", ValueText = "56 IC days unclaimed · 28-day silence consent · 28-day refusal pass-over", Detail = "When idle, a recovery house sweeps wrecks left 56 IC days with no salvage claim or live retrieval; on a player's claimed block, registry notice grants consent by silence after 28 IC days while refusal skips the block for 28 IC days." });
+            plan.Rules.Add(new HouseSweepRuleRow { Id = "ownerless_vs_titled_tow", Label = "Ownerless Raid Wrecks Titled Pre-Tow vs Titled Salvage Claims", ValueText = "Ownerless titled to dispatcher pre-tow · titled enters +salvage/claim", Detail = "Ownerless wrecks (such as raid hulls) are titled directly to the dispatcher before towing as salvage of the unowned, whereas titled hulls enter house custody under the standard salvage claim window." });
+            plan.Rules.Add(new HouseSweepRuleRow { Id = "restore_vs_scrap_margin", Label = "200‰ Resale Margin Assessment — Restore for Sale vs Scrap", ValueText = "Kept if full restore quote < reference - 200‰ · else scrapped in workshop", Detail = "Back in the home workshop, a swept hull is restored for resale only if its full labor + parts quote sits below design reference price minus 200 permille (80% of ref); costlier or unbilled designs are scrapped instead." });
+            return plan;
+        }
+
+        public static RecoveryHouseResaleRulesPlan BuildRecoveryHouseResaleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RecoveryHouseResaleRulesPlan
+            {
+                SaleWindowSecs = 3600,
+                PricedAtDesignReference = true,
+                HouseOfficersBlockedFromSelfBuy = true,
+                PendingMatchedByContractShapeNotName = true,
+                StaysBerthedUntilStowed = true,
+                Status = "house_resale_rules_ready",
+                StatusLabel = "Design Ref Price · 3,600 s Expiry · No Officer Self-Buy · Anti-Spoof Shape Match",
+                AdvisoryNote = "Restored recovery-house hulls list dynamically from the workshop floor at design reference price (+salvage/forsale, +salvage/buy) under a 3,600 s escrow expiry bound, staying berthed after title settlement until stowed. Officers acting for the house cannot self-buy, and pending sales match strictly by accepted contract shape so custom drafts cannot spoof or hide listings.",
+                CheckSalvageCommand = "+salvage",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HouseResaleRuleRow { Id = "live_reference_resale", Label = "Live Workshop Resale at Design Reference Price (1-Hour Expiry)", ValueText = "Reference price · 3,600 s refund bound · stays berthed until stowed", Detail = "Restored hulls titled to a recovery house and berthed in its workshop list live at design reference price via +salvage/forsale; +salvage/buy escrows funds (3,600 s refund window on title-check failure) and passes title at next settlement while the hull remains berthed until stowed." });
+            plan.Rules.Add(new HouseResaleRuleRow { Id = "self_dealing_refusal", Label = "Self-Dealing Guard Blocking Recovery House Officers", ValueText = "Officers acting for the recovery house cannot buy from it", Detail = "Anyone acting for the selling recovery house is refused from buying its restored stock directly, preventing insider self-dealing through the resale desk." });
+            plan.Rules.Add(new HouseResaleRuleRow { Id = "shape_matched_anti_spoof", Label = "Contract-Shape Pending Detection Blocks Name-Spoof Griefing", ValueText = "Matched by accepted title-transfer shape · never by free contract name", Detail = "Pending resale checks verify non-draft, non-terminal title-transfer contracts accepted by the house through port party caps rather than contract names, so a player's custom draft contract can never hide a hull from sale." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33553,5 +33599,53 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckShipPlanCommand = "+ship/plan ceres";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class HouseSweepRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RecoveryHouseSweepRulesPlan
+    {
+        public int SweepDelayIcDays = 56;
+        public int ClaimConsentSilenceIcDays = 28;
+        public int ClaimRefusalCooldownIcDays = 28;
+        public int ResaleMarginPermille = 200;
+        public bool OwnerlessWreckTitledBeforeTow = true;
+        public List<HouseSweepRuleRow> Rules { get; } = new List<HouseSweepRuleRow>();
+        public string Status = "house_sweep_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class HouseResaleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RecoveryHouseResaleRulesPlan
+    {
+        public int SaleWindowSecs = 3600;
+        public bool PricedAtDesignReference = true;
+        public bool HouseOfficersBlockedFromSelfBuy = true;
+        public bool PendingMatchedByContractShapeNotName = true;
+        public bool StaysBerthedUntilStowed = true;
+        public List<HouseResaleRuleRow> Rules { get; } = new List<HouseResaleRuleRow>();
+        public string Status = "house_resale_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
     }
 }
