@@ -31295,3 +31295,138 @@ export function buildRigLeasePoolAndFacilityCapexAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave QR: System-Wide Daily Export Demand Sinks Atlas + NPC Port Mill Throughput & Restock Floor Atlas ──
+
+export interface ExportDemandSinkRow {
+  portId: string;
+  orgId: string;
+  goodId: string;
+  unitsPerIcDay: number;
+  exportCreditsMajorPerDay: number;
+  daysToAbsorb40tLot: number;
+}
+
+export interface SystemExportSinksPlan {
+  sinkCount: number;
+  totalDailyExportCreditsMajor: number;
+  deimosDailyExportCreditsMajor: number;
+  deimosSharePct: number;
+  titanDailyExportCreditsMajor: number;
+  titanSharePct: number;
+  sinks: ExportDemandSinkRow[];
+  status: "export_sinks_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkBoardsDepthCommand: string;
+  checkAlloysDepthCommand: string;
+}
+
+export function buildSystemExportSinksAtlas(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SystemExportSinksPlan {
+  const sinks: ExportDemandSinkRow[] = [
+    { portId: "deimos", orgId: "syrtis_bonded", goodId: "instrument_boards", unitsPerIcDay: 26, exportCreditsMajorPerDay: 28_600, daysToAbsorb40tLot: 2 },
+    { portId: "deimos", orgId: "syrtis_bonded", goodId: "structural_alloys", unitsPerIcDay: 40, exportCreditsMajorPerDay: 18_400, daysToAbsorb40tLot: 1 },
+    { portId: "titan", orgId: "selk_townships", goodId: "instrument_boards", unitsPerIcDay: 8, exportCreditsMajorPerDay: 12_000, daysToAbsorb40tLot: 5 },
+    { portId: "titan", orgId: "selk_townships", goodId: "structural_alloys", unitsPerIcDay: 12, exportCreditsMajorPerDay: 9_120, daysToAbsorb40tLot: 4 },
+    { portId: "deimos", orgId: "strategic_reserve", goodId: "volatiles", unitsPerIcDay: 15, exportCreditsMajorPerDay: 2_850, daysToAbsorb40tLot: 3 },
+    { portId: "deimos", orgId: "strategic_reserve", goodId: "carbon_feedstock", unitsPerIcDay: 5, exportCreditsMajorPerDay: 1_900, daysToAbsorb40tLot: 8 },
+    { portId: "luna", orgId: "habitat_board", goodId: "provisions", unitsPerIcDay: 16, exportCreditsMajorPerDay: 160, daysToAbsorb40tLot: 3 },
+    { portId: "isidis", orgId: "isidis_tank_farm", goodId: "propellant", unitsPerIcDay: 2, exportCreditsMajorPerDay: 100, daysToAbsorb40tLot: 20 },
+  ];
+
+  const totalDaily = sinks.reduce((sum, s) => sum + s.exportCreditsMajorPerDay, 0); // 73,130 cr/d
+  const deimosDaily = sinks.filter((s) => s.portId === "deimos").reduce((sum, s) => sum + s.exportCreditsMajorPerDay, 0); // 51,750 cr/d
+  const titanDaily = sinks.filter((s) => s.portId === "titan").reduce((sum, s) => sum + s.exportCreditsMajorPerDay, 0); // 21,120 cr/d
+
+  return {
+    sinkCount: sinks.length,
+    totalDailyExportCreditsMajor: totalDaily,
+    deimosDailyExportCreditsMajor: deimosDaily,
+    deimosSharePct: Math.round((deimosDaily * 100) / totalDaily), // 71%
+    titanDailyExportCreditsMajor: titanDaily,
+    titanSharePct: Math.round((titanDaily * 100) / totalDaily), // 29%
+    sinks,
+    status: "export_sinks_ready",
+    statusLabel: "73.1k cr/d Export Faucet · Deimos 71% / Titan 29%",
+    advisoryNote:
+      "System daily export cash faucet totals 73,130cr/IC-day across 8 sinks: Deimos consumes 51,750cr/d (71%: Syrtis Bonded 26t/d boards + 40t/d alloys; Strategic Reserve 15t/d volatiles + 5t/d carbon) and Titan consumes 21,120cr/d (29%: Selk Townships 8t/d boards = 5d per 40t lot, 12t/d alloys). Size multi-ship convoys to daily sink absorption!",
+    checkMarketCommand: "+market",
+    checkBoardsDepthCommand: "+market/depth tacsim:instrument_boards",
+    checkAlloysDepthCommand: "+market/depth tacsim:structural_alloys",
+  };
+}
+
+export interface PortMillLineRow {
+  portId: string;
+  orgId: string;
+  inputGood: string;
+  auxGood: string | null;
+  outputGood: string;
+  ratioIn: number;
+  ratioOut: number;
+  dailyInputCapacity: number;
+  stockFloorUnits: number;
+}
+
+export interface PortMillThroughputPlan {
+  millLineCount: number;
+  ceresMillCount: number;
+  stickneyMillCount: number;
+  lunaMillCount: number;
+  titanMillCount: number;
+  crisiumBoardsFloor: number;
+  occatorPropellantFloor: number;
+  stickneyTorpedoFloor: number;
+  lines: PortMillLineRow[];
+  status: "port_mills_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkVendorsCommand: string;
+  quoteMetalsCommand: string;
+  quoteAlloysCommand: string;
+}
+
+export function buildPortMillThroughputAtlas(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): PortMillThroughputPlan {
+  const lines: PortMillLineRow[] = [
+    { portId: "ceres", orgId: "freeport_exchange", inputGood: "metal_ore", auxGood: null, outputGood: "metals", ratioIn: 5, ratioOut: 2, dailyInputCapacity: 40, stockFloorUnits: 0 },
+    { portId: "ceres", orgId: "occator", inputGood: "ice_ore", auxGood: null, outputGood: "volatiles", ratioIn: 5, ratioOut: 2, dailyInputCapacity: 40, stockFloorUnits: 0 },
+    { portId: "ceres", orgId: "occator", inputGood: "volatiles", auxGood: null, outputGood: "propellant", ratioIn: 5, ratioOut: 4, dailyInputCapacity: 20, stockFloorUnits: 5000 },
+    { portId: "stickney", orgId: "kasei", inputGood: "metals", auxGood: null, outputGood: "structural_alloys", ratioIn: 5, ratioOut: 4, dailyInputCapacity: 40, stockFloorUnits: 0 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "ammo_ap_30", ratioIn: 1, ratioOut: 500, dailyInputCapacity: 1, stockFloorUnits: 4800 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "ammo_ball_762", ratioIn: 1, ratioOut: 240, dailyInputCapacity: 1, stockFloorUnits: 400 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "ammo_he_105", ratioIn: 1, ratioOut: 40, dailyInputCapacity: 1, stockFloorUnits: 800 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "ammo_missile", ratioIn: 1, ratioOut: 4, dailyInputCapacity: 1, stockFloorUnits: 120 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "torpedo", ratioIn: 1, ratioOut: 2, dailyInputCapacity: 1, stockFloorUnits: 8 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "spinal_round", ratioIn: 1, ratioOut: 10, dailyInputCapacity: 1, stockFloorUnits: 48 },
+    { portId: "stickney", orgId: "stickney_yards", inputGood: "structural_alloys", auxGood: "carbon_ore", outputGood: "pd_box", ratioIn: 1, ratioOut: 24, dailyInputCapacity: 1, stockFloorUnits: 12 },
+    { portId: "luna", orgId: "habitat_board", inputGood: "volatiles", auxGood: "carbon_feedstock", outputGood: "provisions", ratioIn: 5, ratioOut: 1000, dailyInputCapacity: 5, stockFloorUnits: 1000 },
+    { portId: "luna", orgId: "crisium_instruments", inputGood: "strategic_ore", auxGood: "metals", outputGood: "instrument_boards", ratioIn: 1, ratioOut: 2, dailyInputCapacity: 2, stockFloorUnits: 2080 },
+    { portId: "titan", orgId: "titan_concession", inputGood: "carbon_ore", auxGood: null, outputGood: "carbon_feedstock", ratioIn: 5, ratioOut: 4, dailyInputCapacity: 20, stockFloorUnits: 600 },
+    { portId: "titan", orgId: "titan_concession", inputGood: "volatiles", auxGood: "carbon_feedstock", outputGood: "provisions", ratioIn: 5, ratioOut: 1000, dailyInputCapacity: 5, stockFloorUnits: 1000 },
+    { portId: "titan", orgId: "titan_concession", inputGood: "ice_ore", auxGood: null, outputGood: "volatiles", ratioIn: 5, ratioOut: 2, dailyInputCapacity: 40, stockFloorUnits: 0 },
+  ];
+
+  return {
+    millLineCount: lines.length,
+    ceresMillCount: 3,
+    stickneyMillCount: 8,
+    lunaMillCount: 2,
+    titanMillCount: 3,
+    crisiumBoardsFloor: 2080,
+    occatorPropellantFloor: 5000,
+    stickneyTorpedoFloor: 8,
+    lines,
+    status: "port_mills_ready",
+    statusLabel: "16 NPC Mill Lines · Crisium 2,080 Floor / Stickney 8 Torps",
+    advisoryNote:
+      "16 automated NPC port mills keep retail shelves stocked: Ceres mills 40t/d metal_ore->metals & ice_ore->volatiles + propellant (5,000t floor); Stickney Kasei refines 40t/d metals->alloys while Yards restock 7 ammo lines (torpedo floor 8, spinal 48, pd_box 12); Luna Crisium presses 4t/d boards (2,080t floor); Titan presses carbon_feedstock (600t floor) & provisions (1,000d floor).",
+    checkVendorsCommand: "+market/vendors",
+    quoteMetalsCommand: "+works/quote metals",
+    quoteAlloysCommand: "+works/quote structural_alloys",
+  };
+}

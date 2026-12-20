@@ -24727,6 +24727,76 @@ namespace TacSim.UI
             plan.Facilities.Add(new PortFacilityCapexRow { FacilityId = "ceres_recovery", PortId = "ceres", Label = "Tycho Mutual Recovery", CapitalMajor = 4000000L, LifetimeYears = 15, UpkeepPermille = 40, StaffCount = 6, MarginPermille = 250, SlotsOrBerths = 1, MultiplierPermille = 1000 });
             return plan;
         }
+
+        // ── Wave QR: System-Wide Daily Export Demand Sinks Atlas + NPC Port Mill Throughput & Restock Floor Atlas ──
+
+        public static SystemExportSinksPlan BuildSystemExportSinksAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new SystemExportSinksPlan
+            {
+                SinkCount = 8,
+                TotalDailyExportCreditsMajor = 73130L,
+                DeimosDailyExportCreditsMajor = 51750L,
+                DeimosSharePct = 71,
+                TitanDailyExportCreditsMajor = 21120L,
+                TitanSharePct = 29,
+                Status = "export_sinks_ready",
+                StatusLabel = "73.1k cr/d Export Faucet · Deimos 71% / Titan 29%",
+                AdvisoryNote = "System daily export cash faucet totals 73,130cr/IC-day across 8 sinks: Deimos consumes 51,750cr/d (71%: Syrtis Bonded 26t/d boards + 40t/d alloys; Strategic Reserve 15t/d volatiles + 5t/d carbon) and Titan consumes 21,120cr/d (29%: Selk Townships 8t/d boards = 5d per 40t lot, 12t/d alloys). Size multi-ship convoys to daily sink absorption!",
+                CheckMarketCommand = "+market",
+                CheckBoardsDepthCommand = "+market/depth tacsim:instrument_boards",
+                CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys"
+            };
+
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "deimos", OrgId = "syrtis_bonded", GoodId = "instrument_boards", UnitsPerIcDay = 26, ExportCreditsMajorPerDay = 28600L, DaysToAbsorb40tLot = 2 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "deimos", OrgId = "syrtis_bonded", GoodId = "structural_alloys", UnitsPerIcDay = 40, ExportCreditsMajorPerDay = 18400L, DaysToAbsorb40tLot = 1 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "titan", OrgId = "selk_townships", GoodId = "instrument_boards", UnitsPerIcDay = 8, ExportCreditsMajorPerDay = 12000L, DaysToAbsorb40tLot = 5 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "titan", OrgId = "selk_townships", GoodId = "structural_alloys", UnitsPerIcDay = 12, ExportCreditsMajorPerDay = 9120L, DaysToAbsorb40tLot = 4 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "deimos", OrgId = "strategic_reserve", GoodId = "volatiles", UnitsPerIcDay = 15, ExportCreditsMajorPerDay = 2850L, DaysToAbsorb40tLot = 3 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "deimos", OrgId = "strategic_reserve", GoodId = "carbon_feedstock", UnitsPerIcDay = 5, ExportCreditsMajorPerDay = 1900L, DaysToAbsorb40tLot = 8 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "luna", OrgId = "habitat_board", GoodId = "provisions", UnitsPerIcDay = 16, ExportCreditsMajorPerDay = 160L, DaysToAbsorb40tLot = 3 });
+            plan.Sinks.Add(new ExportDemandSinkRow { PortId = "isidis", OrgId = "isidis_tank_farm", GoodId = "propellant", UnitsPerIcDay = 2, ExportCreditsMajorPerDay = 100L, DaysToAbsorb40tLot = 20 });
+            return plan;
+        }
+
+        public static PortMillThroughputPlan BuildPortMillThroughputAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortMillThroughputPlan
+            {
+                MillLineCount = 16,
+                CeresMillCount = 3,
+                StickneyMillCount = 8,
+                LunaMillCount = 2,
+                TitanMillCount = 3,
+                CrisiumBoardsFloor = 2080,
+                OccatorPropellantFloor = 5000,
+                StickneyTorpedoFloor = 8,
+                Status = "port_mills_ready",
+                StatusLabel = "16 NPC Mill Lines · Crisium 2,080 Floor / Stickney 8 Torps",
+                AdvisoryNote = "16 automated NPC port mills keep retail shelves stocked: Ceres mills 40t/d metal_ore->metals & ice_ore->volatiles + propellant (5,000t floor); Stickney Kasei refines 40t/d metals->alloys while Yards restock 7 ammo lines (torpedo floor 8, spinal 48, pd_box 12); Luna Crisium presses 4t/d boards (2,080t floor); Titan presses carbon_feedstock (600t floor) & provisions (1,000d floor).",
+                CheckVendorsCommand = "+market/vendors",
+                QuoteMetalsCommand = "+works/quote metals",
+                QuoteAlloysCommand = "+works/quote structural_alloys"
+            };
+
+            plan.Lines.Add(new PortMillLineRow { PortId = "ceres", OrgId = "freeport_exchange", InputGood = "metal_ore", AuxGood = null, OutputGood = "metals", RatioIn = 5, RatioOut = 2, DailyInputCapacity = 40, StockFloorUnits = 0 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "ceres", OrgId = "occator", InputGood = "ice_ore", AuxGood = null, OutputGood = "volatiles", RatioIn = 5, RatioOut = 2, DailyInputCapacity = 40, StockFloorUnits = 0 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "ceres", OrgId = "occator", InputGood = "volatiles", AuxGood = null, OutputGood = "propellant", RatioIn = 5, RatioOut = 4, DailyInputCapacity = 20, StockFloorUnits = 5000 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "kasei", InputGood = "metals", AuxGood = null, OutputGood = "structural_alloys", RatioIn = 5, RatioOut = 4, DailyInputCapacity = 40, StockFloorUnits = 0 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "ammo_ap_30", RatioIn = 1, RatioOut = 500, DailyInputCapacity = 1, StockFloorUnits = 4800 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "ammo_ball_762", RatioIn = 1, RatioOut = 240, DailyInputCapacity = 1, StockFloorUnits = 400 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "ammo_he_105", RatioIn = 1, RatioOut = 40, DailyInputCapacity = 1, StockFloorUnits = 800 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "ammo_missile", RatioIn = 1, RatioOut = 4, DailyInputCapacity = 1, StockFloorUnits = 120 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "torpedo", RatioIn = 1, RatioOut = 2, DailyInputCapacity = 1, StockFloorUnits = 8 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "spinal_round", RatioIn = 1, RatioOut = 10, DailyInputCapacity = 1, StockFloorUnits = 48 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "stickney", OrgId = "stickney_yards", InputGood = "structural_alloys", AuxGood = "carbon_ore", OutputGood = "pd_box", RatioIn = 1, RatioOut = 24, DailyInputCapacity = 1, StockFloorUnits = 12 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "luna", OrgId = "habitat_board", InputGood = "volatiles", AuxGood = "carbon_feedstock", OutputGood = "provisions", RatioIn = 5, RatioOut = 1000, DailyInputCapacity = 5, StockFloorUnits = 1000 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "luna", OrgId = "crisium_instruments", InputGood = "strategic_ore", AuxGood = "metals", OutputGood = "instrument_boards", RatioIn = 1, RatioOut = 2, DailyInputCapacity = 2, StockFloorUnits = 2080 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "titan", OrgId = "titan_concession", InputGood = "carbon_ore", AuxGood = null, OutputGood = "carbon_feedstock", RatioIn = 5, RatioOut = 4, DailyInputCapacity = 20, StockFloorUnits = 600 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "titan", OrgId = "titan_concession", InputGood = "volatiles", AuxGood = "carbon_feedstock", OutputGood = "provisions", RatioIn = 5, RatioOut = 1000, DailyInputCapacity = 5, StockFloorUnits = 1000 });
+            plan.Lines.Add(new PortMillLineRow { PortId = "titan", OrgId = "titan_concession", InputGood = "ice_ore", AuxGood = null, OutputGood = "volatiles", RatioIn = 5, RatioOut = 2, DailyInputCapacity = 40, StockFloorUnits = 0 });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29335,5 +29405,65 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string QuoteBayCommand = "+bay/quote ship";
         public string CheckCoopCommand = "+coop";
+    }
+
+    // Wave QR: System-Wide Daily Export Demand Sinks Atlas + NPC Port Mill Throughput & Restock Floor Atlas DTOs
+    public sealed class ExportDemandSinkRow
+    {
+        public string PortId = string.Empty;
+        public string OrgId = string.Empty;
+        public string GoodId = string.Empty;
+        public int UnitsPerIcDay;
+        public long ExportCreditsMajorPerDay;
+        public int DaysToAbsorb40tLot;
+    }
+
+    public sealed class SystemExportSinksPlan
+    {
+        public int SinkCount = 8;
+        public long TotalDailyExportCreditsMajor = 73130L;
+        public long DeimosDailyExportCreditsMajor = 51750L;
+        public int DeimosSharePct = 71;
+        public long TitanDailyExportCreditsMajor = 21120L;
+        public int TitanSharePct = 29;
+        public List<ExportDemandSinkRow> Sinks { get; } = new List<ExportDemandSinkRow>();
+        public string Status = "export_sinks_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckBoardsDepthCommand = "+market/depth tacsim:instrument_boards";
+        public string CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys";
+    }
+
+    public sealed class PortMillLineRow
+    {
+        public string PortId = string.Empty;
+        public string OrgId = string.Empty;
+        public string InputGood = string.Empty;
+        public string AuxGood;
+        public string OutputGood = string.Empty;
+        public int RatioIn;
+        public int RatioOut;
+        public int DailyInputCapacity;
+        public int StockFloorUnits;
+    }
+
+    public sealed class PortMillThroughputPlan
+    {
+        public int MillLineCount = 16;
+        public int CeresMillCount = 3;
+        public int StickneyMillCount = 8;
+        public int LunaMillCount = 2;
+        public int TitanMillCount = 3;
+        public int CrisiumBoardsFloor = 2080;
+        public int OccatorPropellantFloor = 5000;
+        public int StickneyTorpedoFloor = 8;
+        public List<PortMillLineRow> Lines { get; } = new List<PortMillLineRow>();
+        public string Status = "port_mills_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckVendorsCommand = "+market/vendors";
+        public string QuoteMetalsCommand = "+works/quote metals";
+        public string QuoteAlloysCommand = "+works/quote structural_alloys";
     }
 }

@@ -322,6 +322,7 @@
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
+    buildPortMillThroughputAtlas,
     buildRelayServiceTariffAndSlaAdvisor,
     buildRigBatteryAndMastBudgetPlanner,
     buildRigLeasePoolAndFacilityCapexAdvisor,
@@ -329,6 +330,7 @@
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
+    buildSystemExportSinksAtlas,
     buildTychoRecoveryAndRelayRiskAdvisor,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
@@ -2896,6 +2898,12 @@
   );
   const liveRigLeaseCapex = $derived(
     buildRigLeasePoolAndFacilityCapexAdvisor(app.tacsim.trade),
+  );
+  const liveSystemExportSinks = $derived(
+    buildSystemExportSinksAtlas(app.tacsim.trade),
+  );
+  const livePortMillThroughput = $derived(
+    buildPortMillThroughputAtlas(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14007,6 +14015,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRigLeaseCapex.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>System-Wide Daily Export Demand Sinks &amp; Cash Faucet Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSystemExportSinks.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSystemExportSinks.checkBoardsDepthCommand)}>
+                      Boards Depth
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSystemExportSinks.checkAlloysDepthCommand)}>
+                      Alloys Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="system-wide daily export demand sinks and cash faucet atlas">
+                  <div class="order-card-head">
+                    <strong>Export Cash Sinks</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSystemExportSinks.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSystemExportSinks.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>NPC Port Mill Throughput &amp; Restock Floor Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortMillThroughput.checkVendorsCommand)}>
+                      Port Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortMillThroughput.quoteMetalsCommand)}>
+                      Quote Metals
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortMillThroughput.quoteAlloysCommand)}>
+                      Quote Alloys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="npc port mill throughput and restock floor atlas">
+                  <div class="order-card-head">
+                    <strong>Port Mill Floors</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortMillThroughput.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortMillThroughput.advisoryNote}</p>
                 </div>
               </section>
             {/if}

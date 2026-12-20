@@ -226,6 +226,7 @@ import {
   buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
+  buildPortMillThroughputAtlas,
   buildRelayServiceTariffAndSlaAdvisor,
   buildRigBatteryAndMastBudgetPlanner,
   buildRigLeasePoolAndFacilityCapexAdvisor,
@@ -233,6 +234,7 @@ import {
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
+  buildSystemExportSinksAtlas,
   buildTychoRecoveryAndRelayRiskAdvisor,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
@@ -6296,5 +6298,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(capex.checkTvCommand).toBe("+tv");
     expect(capex.quoteBayCommand).toBe("+bay/quote ship");
     expect(capex.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave QR: totals 73.1k cr/d system export demand sinks and catalogs all 16 NPC port mill lines", () => {
+    // 1. System-Wide Daily Export Demand Sinks Atlas
+    const sinks = buildSystemExportSinksAtlas({});
+    expect(sinks.sinkCount).toBe(8);
+    expect(sinks.totalDailyExportCreditsMajor).toBe(73_130);
+    expect(sinks.deimosDailyExportCreditsMajor).toBe(51_750);
+    expect(sinks.deimosSharePct).toBe(71);
+    expect(sinks.titanDailyExportCreditsMajor).toBe(21_120);
+    expect(sinks.titanSharePct).toBe(29);
+    expect(sinks.sinks.find((s) => s.portId === "titan" && s.goodId === "instrument_boards")!.daysToAbsorb40tLot).toBe(5);
+    expect(sinks.checkMarketCommand).toBe("+market");
+    expect(sinks.checkBoardsDepthCommand).toBe("+market/depth tacsim:instrument_boards");
+    expect(sinks.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
+
+    // 2. NPC Port Mill Throughput & Restock Floor Atlas
+    const mills = buildPortMillThroughputAtlas({});
+    expect(mills.millLineCount).toBe(16);
+    expect(mills.ceresMillCount).toBe(3);
+    expect(mills.stickneyMillCount).toBe(8);
+    expect(mills.lunaMillCount).toBe(2);
+    expect(mills.titanMillCount).toBe(3);
+    expect(mills.crisiumBoardsFloor).toBe(2080);
+    expect(mills.occatorPropellantFloor).toBe(5000);
+    expect(mills.stickneyTorpedoFloor).toBe(8);
+    expect(mills.checkVendorsCommand).toBe("+market/vendors");
+    expect(mills.quoteMetalsCommand).toBe("+works/quote metals");
+    expect(mills.quoteAlloysCommand).toBe("+works/quote structural_alloys");
   });
 });
