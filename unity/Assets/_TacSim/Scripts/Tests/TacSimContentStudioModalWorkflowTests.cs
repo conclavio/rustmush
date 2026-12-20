@@ -2227,5 +2227,42 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_SupplyChainBomAndUnderwaterRebalancer_ExpandsChainAndFixesMargin()
+        {
+            var host = new GameObject("SupplyChainBomHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Goods.Add(new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", GoodClass = "raw", ReferenceMajor = 100.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "metals", Label = "Metals", GoodClass = "trade", ReferenceMajor = 250.0 });
+                cat.Goods.Add(new StudioGoodEntry { Id = "alloys", Label = "Alloys", GoodClass = "trade", ReferenceMajor = 450.0 });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.bom"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""rec.smelt"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Smelt"", ""requires"": [""tacsim.smelter""], ""work_units"": 2, ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""metals"", ""units"": 1 }] } },
+                        ""rec.alloy"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Forge"", ""requires"": [""tacsim.foundry""], ""work_units"": 3, ""inputs"": [{ ""commodity"": ""metals"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""alloys"", ""units"": 1 }] } }
+                    }
+                }");
+                view.Refresh(doc, "rec.alloy", cat);
+                Assert.IsNotNull(view.LastSupplyChainBom);
+                Assert.AreEqual(2, view.LastSupplyChainBom.ChainDepth);
+                Assert.AreEqual(4.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
+
+                int fixedCount = view.TriggerRebalanceUnderwaterRecipes(25.0);
+                Assert.AreEqual(1, fixedCount);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "rec.alloy", cat);
+                Assert.AreEqual(0, view.LastSupplyChainGraph.UnderwaterRecipeIds.Count);
+                Assert.AreEqual(2.0, view.LastSupplyChainBom.RawFeedstock[0].Units, 1e-6);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

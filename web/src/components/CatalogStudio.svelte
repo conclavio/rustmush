@@ -39,7 +39,11 @@
     updateWeaponBand,
     updateWorkshopTariff,
   } from "$lib/content/catalog-editor";
-  import { buildSupplyChainGraph } from "$lib/content/supply-chain-graph";
+  import {
+    buildSupplyChainGraph,
+    expandSupplyChainBom,
+    rebalanceUnderwaterRecipes,
+  } from "$lib/content/supply-chain-graph";
   import {
     INDUSTRY_RECIPE_PRESETS,
     analyzeSupplyChainBottlenecks,
@@ -2363,11 +2367,28 @@
               {/if}
               {@const indAudit = auditIndustryPack(documentJson, goodsCatalog)}
               {@const chainFlow = analyzeSupplyChainBottlenecks(documentJson)}
+              {@const activeRecNode = supplyGraph?.recipes.find((r) => r.id === activeRuleEntry.id) ?? null}
+              {@const activePrimaryOut = activeRecNode?.outputs[0]?.commodity ?? ""}
+              {@const activeBom = supplyGraph && activePrimaryOut ? expandSupplyChainBom(supplyGraph, activePrimaryOut, 1) : null}
               <div class="calc-box" aria-label="Industry facility and margin balance audit">
                 <div class="calc-head">
                   <strong>
                     Industry Balance: {indAudit.balanceScore}% · Median {indAudit.medianCrPerHour} cr/hr · {indAudit.underwaterCount} underwater · {indAudit.outlierCount} outlier(s) · Chain Flow {chainFlow.balancedChainScore}%
                   </strong>
+                  {#if supplyGraph && supplyGraph.underwaterRecipeIds.length > 0}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="fix-underwater-recipes-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = rebalanceUnderwaterRecipes(documentJson, goodsCatalog, 25);
+                        if (res.fixedRecipeCount > 0) onChange(res.doc);
+                      }}
+                    >
+                      Fix Underwater Recipes ({supplyGraph.underwaterRecipeIds.length})
+                    </button>
+                  {/if}
                   <button
                     type="button"
                     class="mini-btn"
@@ -2445,6 +2466,16 @@
                     </span>
                   {/each}
                 </div>
+                {#if activeBom && activeBom.chainDepth > 0}
+                  <div class="mind-chip-row" data-testid="supply-chain-bom">
+                    <span class="band-pill">
+                      End-to-End BOM ({activeBom.targetCommodity}, depth {activeBom.chainDepth}): Raw {activeBom.totalRawCostCr} cr · Margin {activeBom.endToEndMarginCr} cr ({activeBom.endToEndMarginPct}%) · {activeBom.totalChainWorkUnits}h ({activeBom.endToEndCrPerHour} cr/hr)
+                    </span>
+                    {#each activeBom.rawFeedstock as rf (rf.commodity)}
+                      <span class="band-pill">Raw: {rf.units}x {rf.commodity} ({rf.totalCostCr} cr)</span>
+                    {/each}
+                  </div>
+                {/if}
                 {#if chainFlow.intermediates.length > 0}
                   <div class="mind-chip-row" aria-label="Supply-chain intermediate bottlenecks">
                     {#each chainFlow.intermediates as row (row.commodity)}
