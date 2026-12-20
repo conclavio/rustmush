@@ -27108,6 +27108,54 @@ namespace TacSim.UI
             plan.Rules.Add(new VendorStorefrontVaultRuleRow { Id = "no_direct_draw_and_bid_revision", Label = "Stock Arm Draw Listing Separation & Non-Retiring Bids", ValueText = "Applier makes no Draw ask · bids revise in place & saturate at 0", Detail = "Port updates never post Draw asks directly (withdrawing re-priced asks for the stock arm to relist once pools exist) and never drop recorded stock rows or standing bids, revising intake in place and saturating reductions at 0." });
             return plan;
         }
+
+        public static PortContrabandAuditRulesPlan BuildPortContrabandAuditRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortContrabandAuditRulesPlan
+            {
+                TrustedChancePermille = 0,
+                FriendlyChancePermille = 125,
+                NeutralOrOrgChancePermille = 250,
+                UnfriendlyChancePermille = 500,
+                HostileChancePermille = 1000,
+                GoodsStayAboardFinedByTonne = true,
+                RollsOncePerDockingKeyedHash = true,
+                Status = "port_audit_rules_ready",
+                StatusLabel = "Trusted 0‰ · Friendly 125‰ · Neutral/Org 250‰ · Unfriendly 500‰ · Hostile 1000‰",
+                AdvisoryNote = "Docked hulls at ports restricting goods roll once per docking on the next port tick by answerer standing band (trusted 0‰, friendly 125‰, neutral or organization 250‰, unfriendly 500‰, hostile 1000‰). Unlicensed restricted cargo in pools or lots is fined immediately by the tonne while staying aboard; standing drops only if unpaid.",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new PortContrabandAuditRuleRow { Id = "standing_band_audit_chances", Label = "Standing-Band Audit Odds & Neutral Organization Rate", ValueText = "0‰ trusted · 125‰ friendly · 250‰ neutral/org · 500‰ unfriendly · 1000‰ hostile", Detail = "Port customs audit odds scale strictly by the hull answerer's public standing with the port holder, while organization-owned hulls carry no personal standing and roll at the neutral 250‰ (1 in 4) rate." });
+            plan.Rules.Add(new PortContrabandAuditRuleRow { Id = "keyed_once_per_docking_roll", Label = "Deterministic Once-Per-Docking Roll Over Full Hold", ValueText = "Keyed hash (hull, port, docking instant) · checks pools & lots", Detail = "Each docking rolls once on the first port tick after berthing using a keyed hash over hull, port, and arrival time, scanning both pooled bulk and discrete cargo lots against valid clearance papers." });
+            plan.Rules.Add(new PortContrabandAuditRuleRow { Id = "immediate_fine_goods_stay", Label = "Immediate Per-Tonne Fine — Goods Stay Aboard", ValueText = "UnlicensedPossession fined by tonne · goods remain · standing loss only if unpaid", Detail = "Port audits record one unlicensed-possession offense per restricted good, fine the answerer immediately by the tonne without confiscating the hold, and impose standing loss only when the fine is not settled at once." });
+            return plan;
+        }
+
+        public static BayFacilityClassesRulesPlan BuildBayFacilityClassesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BayFacilityClassesRulesPlan
+            {
+                CarrierBayTimeFactor = 2,
+                TotalBayJobKinds = 7,
+                CarrierBayEligibleKindsCount = 5,
+                WorkshopOnlyKindsCount = 2,
+                SelectorWordsCount = 6,
+                CarrierBayDoublesTimeNotCost = true,
+                HoldFittedPartCostsZeroCatalogFee = true,
+                Status = "bay_facility_classes_ready",
+                StatusLabel = "Carrier Bay 2x Time / Same Cost (5 Jobs) · Workshop Only: Rebuild & Replace",
+                AdvisoryNote = "Across 7 bay job kinds (6 +bay/order selectors), carrier vehicle bays handle 5 minor tasks (armor, mend, unjam, rearm, magazine) at 2x workshop duration with identical labor cost. Rebuilding destroyed sections and replacing missing parts require a port workshop—where store parts add catalog price while hold-traced parts pay labor only.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new BayFacilityClassRuleRow { Id = "carrier_bay_vs_workshop_split", Label = "Carrier Bay (5 Minor Jobs) vs Port Workshop (2 Structural Jobs)", ValueText = "Bay: armor, mend, unjam, rearm, magazine · Workshop: rebuild & replace", Detail = "Carrier bays perform armor patching, in-place mending, unjamming, ground rearming, and space magazine loads; rebuilding a destroyed section shell or replacing a missing component is routed strictly to a port workshop." });
+            plan.Rules.Add(new BayFacilityClassRuleRow { Id = "carrier_time_factor_same_cost", Label = "2x Carrier Bay Duration at Identical Labor Tariff", ValueText = "2x workshop seconds · 1x labor cost · rearm/magazine excluded from repair", Detail = "Performing eligible work in a carrier bay doubles workshop time without inflating labor cost, while ground rearm and space magazine jobs share the rearm selector and do not count as structural repairs." });
+            plan.Rules.Add(new BayFacilityClassRuleRow { Id = "store_part_fee_and_bale_draw", Label = "Store Replacement Catalog Fee vs Hold-Lot Fit & Bale Material Draw", ValueText = "Fee = labor + store part catalog price · hold lot = 0 part fee", Detail = "Replacing a part from workshop stores bills its catalog price alongside labor, whereas fitting a traced part lot from the carrier hold bills zero part fee; structural points draw alloys and fittings through the hull bale rounded up." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34108,6 +34156,58 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class PortContrabandAuditRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortContrabandAuditRulesPlan
+    {
+        public int TrustedChancePermille = 0;
+        public int FriendlyChancePermille = 125;
+        public int NeutralOrOrgChancePermille = 250;
+        public int UnfriendlyChancePermille = 500;
+        public int HostileChancePermille = 1000;
+        public bool GoodsStayAboardFinedByTonne = true;
+        public bool RollsOncePerDockingKeyedHash = true;
+        public List<PortContrabandAuditRuleRow> Rules { get; } = new List<PortContrabandAuditRuleRow>();
+        public string Status = "port_audit_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class BayFacilityClassRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BayFacilityClassesRulesPlan
+    {
+        public int CarrierBayTimeFactor = 2;
+        public int TotalBayJobKinds = 7;
+        public int CarrierBayEligibleKindsCount = 5;
+        public int WorkshopOnlyKindsCount = 2;
+        public int SelectorWordsCount = 6;
+        public bool CarrierBayDoublesTimeNotCost = true;
+        public bool HoldFittedPartCostsZeroCatalogFee = true;
+        public List<BayFacilityClassRuleRow> Rules { get; } = new List<BayFacilityClassRuleRow>();
+        public string Status = "bay_facility_classes_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckWorksCommand = "+works";
     }
 }

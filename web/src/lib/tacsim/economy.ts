@@ -37358,3 +37358,135 @@ export function buildVendorStorefrontVaultRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+export interface PortContrabandAuditRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortContrabandAuditRulesPlan {
+  trustedChancePermille: number;
+  friendlyChancePermille: number;
+  neutralOrOrgChancePermille: number;
+  unfriendlyChancePermille: number;
+  hostileChancePermille: number;
+  goodsStayAboardFinedByTonne: boolean;
+  rollsOncePerDockingKeyedHash: boolean;
+  rules: PortContrabandAuditRuleRow[];
+  status: "port_audit_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPortContrabandAuditRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortContrabandAuditRulesPlan {
+  const rules: PortContrabandAuditRuleRow[] = [
+    {
+      id: "standing_band_audit_chances",
+      label: "Standing-Band Audit Odds & Neutral Organization Rate",
+      valueText: "0‰ trusted · 125‰ friendly · 250‰ neutral/org · 500‰ unfriendly · 1000‰ hostile",
+      detail: "Port customs audit odds scale strictly by the hull answerer's public standing with the port holder, while organization-owned hulls carry no personal standing and roll at the neutral 250‰ (1 in 4) rate.",
+    },
+    {
+      id: "keyed_once_per_docking_roll",
+      label: "Deterministic Once-Per-Docking Roll Over Full Hold",
+      valueText: "Keyed hash (hull, port, docking instant) · checks pools & lots",
+      detail: "Each docking rolls once on the first port tick after berthing using a keyed hash over hull, port, and arrival time, scanning both pooled bulk and discrete cargo lots against valid clearance papers.",
+    },
+    {
+      id: "immediate_fine_goods_stay",
+      label: "Immediate Per-Tonne Fine — Goods Stay Aboard",
+      valueText: "UnlicensedPossession fined by tonne · goods remain · standing loss only if unpaid",
+      detail: "Port audits record one unlicensed-possession offense per restricted good, fine the answerer immediately by the tonne without confiscating the hold, and impose standing loss only when the fine is not settled at once.",
+    },
+  ];
+  return {
+    trustedChancePermille: 0,
+    friendlyChancePermille: 125,
+    neutralOrOrgChancePermille: 250,
+    unfriendlyChancePermille: 500,
+    hostileChancePermille: 1000,
+    goodsStayAboardFinedByTonne: true,
+    rollsOncePerDockingKeyedHash: true,
+    rules,
+    status: "port_audit_rules_ready",
+    statusLabel: "Trusted 0‰ · Friendly 125‰ · Neutral/Org 250‰ · Unfriendly 500‰ · Hostile 1000‰",
+    advisoryNote:
+      "Docked hulls at ports restricting goods roll once per docking on the next port tick by answerer standing band (trusted 0‰, friendly 125‰, neutral or organization 250‰, unfriendly 500‰, hostile 1000‰). Unlicensed restricted cargo in pools or lots is fined immediately by the tonne while staying aboard; standing drops only if unpaid.",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface BayFacilityClassRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BayFacilityClassesRulesPlan {
+  carrierBayTimeFactor: number;
+  totalBayJobKinds: number;
+  carrierBayEligibleKindsCount: number;
+  workshopOnlyKindsCount: number;
+  selectorWordsCount: number;
+  carrierBayDoublesTimeNotCost: boolean;
+  holdFittedPartCostsZeroCatalogFee: boolean;
+  rules: BayFacilityClassRuleRow[];
+  status: "bay_facility_classes_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildBayFacilityClassesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BayFacilityClassesRulesPlan {
+  const rules: BayFacilityClassRuleRow[] = [
+    {
+      id: "carrier_bay_vs_workshop_split",
+      label: "Carrier Bay (5 Minor Jobs) vs Port Workshop (2 Structural Jobs)",
+      valueText: "Bay: armor, mend, unjam, rearm, magazine · Workshop: rebuild & replace",
+      detail: "Carrier bays perform armor patching, in-place mending, unjamming, ground rearming, and space magazine loads; rebuilding a destroyed section shell or replacing a missing component is routed strictly to a port workshop.",
+    },
+    {
+      id: "carrier_time_factor_same_cost",
+      label: "2x Carrier Bay Duration at Identical Labor Tariff",
+      valueText: "2x workshop seconds · 1x labor cost · rearm/magazine excluded from repair",
+      detail: "Performing eligible work in a carrier bay doubles workshop time without inflating labor cost, while ground rearm and space magazine jobs share the rearm selector and do not count as structural repairs.",
+    },
+    {
+      id: "store_part_fee_and_bale_draw",
+      label: "Store Replacement Catalog Fee vs Hold-Lot Fit & Bale Material Draw",
+      valueText: "Fee = labor + store part catalog price · hold lot = 0 part fee",
+      detail: "Replacing a part from workshop stores bills its catalog price alongside labor, whereas fitting a traced part lot from the carrier hold bills zero part fee; structural points draw alloys and fittings through the hull bale rounded up.",
+    },
+  ];
+  return {
+    carrierBayTimeFactor: 2,
+    totalBayJobKinds: 7,
+    carrierBayEligibleKindsCount: 5,
+    workshopOnlyKindsCount: 2,
+    selectorWordsCount: 6,
+    carrierBayDoublesTimeNotCost: true,
+    holdFittedPartCostsZeroCatalogFee: true,
+    rules,
+    status: "bay_facility_classes_ready",
+    statusLabel: "Carrier Bay 2x Time / Same Cost (5 Jobs) · Workshop Only: Rebuild & Replace",
+    advisoryNote:
+      "Across 7 bay job kinds (6 +bay/order selectors), carrier vehicle bays handle 5 minor tasks (armor, mend, unjam, rearm, magazine) at 2x workshop duration with identical labor cost. Rebuilding destroyed sections and replacing missing parts require a port workshop—where store parts add catalog price while hold-traced parts pay labor only.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkWorksCommand: "+works",
+  };
+}
