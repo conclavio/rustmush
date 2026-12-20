@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioFleetBalanceReport LastFleetBalanceReport { get; private set; }
         public StudioFleetClassTierAuditReport LastClassTierAudit { get; private set; }
         public UnitVulnerabilityReport LastVulnerabilityReport { get; private set; }
+        public TacSimUnitVulnerabilityModel.UnitSurvivabilityProfile LastSurvivabilityProfile { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
@@ -463,6 +464,14 @@ namespace TacSim.UI
             return fixedCount;
         }
 
+        public TacSimUnitVulnerabilityModel.UnitVulnerabilityHealResult TriggerHealVulnerabilityIntegrity()
+        {
+            if (_doc == null) return new TacSimUnitVulnerabilityModel.UnitVulnerabilityHealResult();
+            var healed = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(_doc, out var res);
+            if (res.Healed) _onCommitDoc?.Invoke(healed, res.Summary);
+            return res;
+        }
+
         public void TriggerSyncShipBerths()
         {
             if (_doc == null) return;
@@ -593,12 +602,13 @@ namespace TacSim.UI
             LastFleetBalanceReport = TacSimFleetBalanceModel.BuildReport(_fleetUnits, _model);
             LastClassTierAudit = TacSimFleetBalanceModel.AuditClassTiers(LastFleetBalanceReport);
             sb.AppendLine($"Fleet Balance ({LastFleetBalanceReport.Rows.Count} units): {LastFleetBalanceReport.ActiveArmorPercentile}th class pct  |  Class median {LastFleetBalanceReport.ClassMedianArmor} ({LastFleetBalanceReport.ActiveVsClassMedianPct:+#;-#;0}%)  |  Tier {LastClassTierAudit.FleetBalanceScore}% ({LastClassTierAudit.ActiveVerdict})  |  Anomalies: {LastFleetBalanceReport.AnomalyCount}");
-            LastVulnerabilityReport = TacSimUnitVulnerabilityModel.Analyze(_doc);
-            if (LastVulnerabilityReport != null)
+            LastSurvivabilityProfile = TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(_doc);
+            LastVulnerabilityReport = LastSurvivabilityProfile?.Report;
+            if (LastVulnerabilityReport != null && LastSurvivabilityProfile != null)
             {
                 string strong = string.IsNullOrEmpty(LastVulnerabilityReport.StrongestBand) ? "n/a" : LastVulnerabilityReport.StrongestBand;
                 string weak = string.IsNullOrEmpty(LastVulnerabilityReport.WeakestBand) ? "n/a" : LastVulnerabilityReport.WeakestBand;
-                sb.AppendLine($"Vulnerability: Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor:0.#})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor:0.#}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
+                sb.AppendLine($"Vulnerability ({LastSurvivabilityProfile.SurvivabilityGrade} {LastSurvivabilityProfile.SurvivabilityScore}%, {LastSurvivabilityProfile.PresentStandardBandCount}/5 bands): Strong {strong} ({LastVulnerabilityReport.MaxEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)})  |  Weak {weak} ({LastVulnerabilityReport.MinEffectiveArmor.ToString("0.#", CultureInfo.InvariantCulture)}, {LastVulnerabilityReport.FlankArmorRatioPct}%)  |  Diag: {LastVulnerabilityReport.Diagnostics.Count}");
             }
             LastInteriorAudit = TacSimShipInteriorAuditModel.Analyze(_doc);
             if (LastInteriorAudit.HasInterior)
