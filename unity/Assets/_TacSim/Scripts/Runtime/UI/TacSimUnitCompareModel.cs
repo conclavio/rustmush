@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using TacSim.Core;
 
 namespace TacSim.UI
 {
@@ -423,6 +424,389 @@ namespace TacSim.UI
                 sb.AppendLine($"| {row.Label} | {lv} | {rv} | {dv} |");
             }
             return sb.ToString().TrimEnd();
+        }
+
+        public sealed class StudioUnitMatchupFinding
+        {
+            public string Code = string.Empty;
+            public string Severity = "warn";
+            public bool AutoFixable;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioUnitMatchupRangeBandRow
+        {
+            public int RangeM;
+            public string BandLabel = string.Empty;
+            public string Verdict = "even";
+            public double? LeftTtkS;
+            public double? RightTtkS;
+            public double? TtkRatio;
+        }
+
+        public sealed class StudioUnitMatchupParityOptions
+        {
+            public double RangeM = 1000.0;
+            public string Facet = "front";
+            public string GoalMode = "parity";
+            public int TargetSurvivalS = 25;
+            public bool RightIsExact = true;
+        }
+
+        public sealed class StudioUnitMatchupParityReport
+        {
+            public string LeftUnitId = string.Empty;
+            public string RightUnitId = string.Empty;
+            public string LeftLabel = string.Empty;
+            public string RightLabel = string.Empty;
+            public int RangeM = 1000;
+            public string Facet = "front";
+            public string GoalMode = "parity";
+            public int TargetSurvivalS = 25;
+            public string Verdict = "even";
+            public double? LeftTtkS;
+            public double? RightTtkS;
+            public double? TtkRatio;
+            public readonly List<StudioUnitMatchupRangeBandRow> RangeBands = new List<StudioUnitMatchupRangeBandRow>();
+            public int RangeBandsWon;
+            public int RangeBandsEven;
+            public int RangeBandsLost;
+            public int ErrorCount;
+            public int WarnCount;
+            public int AutoFixableCount;
+            public int MatchupScore = 100;
+            public string Grade = "A";
+            public bool MeetsGoal = true;
+            public readonly List<StudioUnitMatchupFinding> Findings = new List<StudioUnitMatchupFinding>();
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioUnitMatchupAutoTuneResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int FixesApplied;
+            public bool TunedThermal;
+            public bool TunedHullScale;
+            public double HullScaleFactor = 1.0;
+            public int? HeatDissipationBefore;
+            public int? HeatDissipationAfter;
+            public readonly List<string> Actions = new List<string>();
+            public StudioUnitMatchupParityReport BeforeReport;
+            public StudioUnitMatchupParityReport AfterReport;
+        }
+
+        private static string NormalizeGoalMode(string raw)
+        {
+            if (string.Equals(raw, "counter", StringComparison.Ordinal)) return "counter";
+            if (string.Equals(raw, "survivor", StringComparison.Ordinal)) return "survivor";
+            return "parity";
+        }
+
+        private static string MatchupGradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioUnitMatchupParityReport AnalyzeMatchupParity(
+            UnitShipModel left,
+            UnitShipModel right,
+            StudioUnitMatchupParityOptions options = null)
+        {
+            int rangeM = (int)Math.Max(50.0, Math.Min(4000.0, Math.Round(options != null ? options.RangeM : 1000.0, MidpointRounding.AwayFromZero)));
+            string rawFacet = options != null ? options.Facet : "front";
+            string facet = rawFacet == "side" || rawFacet == "rear" ? rawFacet : "front";
+            string goalMode = NormalizeGoalMode(options != null ? options.GoalMode : "parity");
+            int targetSurvivalS = Math.Max(5, Math.Min(300, options != null ? options.TargetSurvivalS : 25));
+            bool rightIsExact = options == null || options.RightIsExact;
+
+            var primary = Compare(left, right, rangeM, facet, rightIsExact);
+            double? leftTtkS = primary.LeftDuel.TimeToKillS;
+            double? rightTtkS = primary.RightDuel.TimeToKillS;
+            double? ttkRatio = leftTtkS.HasValue && rightTtkS.HasValue && rightTtkS.Value > 0.0
+                ? (double?)Round2(leftTtkS.Value / rightTtkS.Value)
+                : null;
+
+            var report = new StudioUnitMatchupParityReport
+            {
+                LeftUnitId = left.UnitId,
+                RightUnitId = right.UnitId,
+                LeftLabel = left.Label,
+                RightLabel = right.Label,
+                RangeM = rangeM,
+                Facet = facet,
+                GoalMode = goalMode,
+                TargetSurvivalS = targetSurvivalS,
+                Verdict = primary.Verdict,
+                LeftTtkS = leftTtkS,
+                RightTtkS = rightTtkS,
+                TtkRatio = ttkRatio,
+            };
+
+            (int r, string lbl)[] bands =
+            {
+                (500, "Close (500 m)"),
+                (1000, "Mid (1000 m)"),
+                (2000, "Long (2000 m)"),
+            };
+            for (int bi = 0; bi < bands.Length; bi++)
+            {
+                var cmp = Compare(left, right, bands[bi].r, facet, rightIsExact);
+                double? lT = cmp.LeftDuel.TimeToKillS;
+                double? rT = cmp.RightDuel.TimeToKillS;
+                double? ratio = lT.HasValue && rT.HasValue && rT.Value > 0.0 ? (double?)Round2(lT.Value / rT.Value) : null;
+                if (cmp.Verdict == "left_advantage") report.RangeBandsWon++;
+                else if (cmp.Verdict == "even") report.RangeBandsEven++;
+                else if (cmp.Verdict == "right_advantage") report.RangeBandsLost++;
+                report.RangeBands.Add(new StudioUnitMatchupRangeBandRow
+                {
+                    RangeM = bands[bi].r,
+                    BandLabel = bands[bi].lbl,
+                    Verdict = cmp.Verdict,
+                    LeftTtkS = lT,
+                    RightTtkS = rT,
+                    TtkRatio = ratio,
+                });
+            }
+
+            if (!leftTtkS.HasValue && !rightTtkS.HasValue)
+            {
+                report.Findings.Add(new StudioUnitMatchupFinding
+                {
+                    Code = "MUTUAL_STALEMATE",
+                    Severity = "warn",
+                    AutoFixable = false,
+                    Message = $"Neither {left.Label} nor {right.Label} can score a kill at {rangeM} m ({facet}).",
+                });
+            }
+            else if (!leftTtkS.HasValue && rightTtkS.HasValue)
+            {
+                report.Findings.Add(new StudioUnitMatchupFinding
+                {
+                    Code = "UNARMED_OR_OUTRANGED",
+                    Severity = "error",
+                    AutoFixable = false,
+                    Message = $"{left.Label} cannot engage {right.Label} at {rangeM} m while taking lethal fire ({rightTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s).",
+                });
+            }
+
+            if (goalMode == "parity")
+            {
+                if (ttkRatio.HasValue && ttkRatio.Value > 1.18)
+                {
+                    report.Findings.Add(new StudioUnitMatchupFinding
+                    {
+                        Code = "SEVERE_TTK_DEFICIT",
+                        Severity = "error",
+                        AutoFixable = true,
+                        Message = $"{left.Label} trails parity vs {right.Label} (ratio {ttkRatio.Value.ToString("0.00", CultureInfo.InvariantCulture)} > 1.18: {leftTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s vs {rightTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s).",
+                    });
+                }
+                else if (ttkRatio.HasValue && ttkRatio.Value < 0.85)
+                {
+                    report.Findings.Add(new StudioUnitMatchupFinding
+                    {
+                        Code = "SEVERE_TTK_OVERTUNE",
+                        Severity = "warn",
+                        AutoFixable = true,
+                        Message = $"{left.Label} outclasses parity target vs {right.Label} (ratio {ttkRatio.Value.ToString("0.00", CultureInfo.InvariantCulture)} < 0.85: {leftTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s vs {rightTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s).",
+                    });
+                }
+            }
+            else if (goalMode == "counter")
+            {
+                if (ttkRatio.HasValue && ttkRatio.Value > 0.85)
+                {
+                    report.Findings.Add(new StudioUnitMatchupFinding
+                    {
+                        Code = "SEVERE_TTK_DEFICIT",
+                        Severity = "error",
+                        AutoFixable = true,
+                        Message = $"{left.Label} fails counter goal vs {right.Label} (ratio {ttkRatio.Value.ToString("0.00", CultureInfo.InvariantCulture)} > 0.85: {leftTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s vs {rightTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s).",
+                    });
+                }
+            }
+            else if (goalMode == "survivor")
+            {
+                if (rightTtkS.HasValue && rightTtkS.Value < targetSurvivalS)
+                {
+                    report.Findings.Add(new StudioUnitMatchupFinding
+                    {
+                        Code = "SEVERE_TTK_DEFICIT",
+                        Severity = "error",
+                        AutoFixable = true,
+                        Message = $"{left.Label} survives only {rightTtkS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s against {right.Label} (target >= {targetSurvivalS}s).",
+                    });
+                }
+            }
+
+            double? overheatS = primary.LeftDuel.OverheatTimeS;
+            if (overheatS.HasValue && (!leftTtkS.HasValue || overheatS.Value < leftTtkS.Value))
+            {
+                report.Findings.Add(new StudioUnitMatchupFinding
+                {
+                    Code = "THERMAL_OVERHEAT_BEFORE_KILL",
+                    Severity = "warn",
+                    AutoFixable = true,
+                    Message = $"{left.Label} overheats in {overheatS.Value.ToString("0.0", CultureInfo.InvariantCulture)}s before finishing {right.Label} (+{primary.LeftDuel.NetHeatPerSec.ToString("0.0", CultureInfo.InvariantCulture)} heat/s).",
+                });
+            }
+
+            if (primary.LeftDuel.RunsDryBeforeKill)
+            {
+                report.Findings.Add(new StudioUnitMatchupFinding
+                {
+                    Code = "AMMO_DRY_BEFORE_KILL",
+                    Severity = "warn",
+                    AutoFixable = false,
+                    Message = $"{left.Label} runs dry of ammunition before defeating {right.Label} at {rangeM} m.",
+                });
+            }
+
+            report.Findings.Sort((a, b) =>
+            {
+                int sa = a.Severity == "error" ? 0 : 1;
+                int sb = b.Severity == "error" ? 0 : 1;
+                if (sa != sb) return sa.CompareTo(sb);
+                return string.CompareOrdinal(a.Code, b.Code);
+            });
+
+            int penalty = 0;
+            bool hasOvertune = false;
+            for (int i = 0; i < report.Findings.Count; i++)
+            {
+                var f = report.Findings[i];
+                if (f.Severity == "error") report.ErrorCount++;
+                else report.WarnCount++;
+                if (f.AutoFixable) report.AutoFixableCount++;
+                if (f.Code == "UNARMED_OR_OUTRANGED") penalty += 40;
+                else if (f.Code == "SEVERE_TTK_DEFICIT") penalty += 32;
+                else if (f.Code == "SEVERE_TTK_OVERTUNE") { penalty += 15; hasOvertune = true; }
+                else if (f.Code == "THERMAL_OVERHEAT_BEFORE_KILL") penalty += 14;
+                else if (f.Code == "AMMO_DRY_BEFORE_KILL") penalty += 12;
+                else if (f.Code == "MUTUAL_STALEMATE") penalty += 20;
+            }
+
+            report.MatchupScore = Math.Max(0, 100 - Math.Min(100, penalty));
+            report.Grade = MatchupGradeFromScore(report.MatchupScore);
+            report.MeetsGoal = report.ErrorCount == 0 && !hasOvertune;
+            report.Summary = $"Grade {report.Grade} ({report.MatchupScore}%): {goalMode} vs {right.Label} at {rangeM} m ({facet}) | Bands {report.RangeBandsWon}W/{report.RangeBandsEven}E/{report.RangeBandsLost}L";
+            return report;
+        }
+
+        public static StudioUnitMatchupAutoTuneResult AutoTuneUnitDocForMatchup(
+            JsonNode doc,
+            UnitShipModel right,
+            StudioUnitMatchupParityOptions options = null)
+        {
+            var initialLeft = TacSimUnitDesignerModel.Parse(doc);
+            if (initialLeft == null)
+            {
+                var emptyRep = AnalyzeMatchupParity(right, right, options);
+                return new StudioUnitMatchupAutoTuneResult
+                {
+                    Doc = doc,
+                    BeforeReport = emptyRep,
+                    AfterReport = emptyRep,
+                };
+            }
+
+            var beforeReport = AnalyzeMatchupParity(initialLeft, right, options);
+            var res = new StudioUnitMatchupAutoTuneResult
+            {
+                Doc = doc,
+                HeatDissipationBefore = initialLeft.HeatDissipationPerS,
+                HeatDissipationAfter = initialLeft.HeatDissipationPerS,
+                BeforeReport = beforeReport,
+            };
+            if (beforeReport.AutoFixableCount == 0)
+            {
+                res.AfterReport = beforeReport;
+                return res;
+            }
+
+            var curDoc = doc;
+            bool rightIsExact = options == null || options.RightIsExact;
+            var primaryBefore = Compare(initialLeft, right, beforeReport.RangeM, beforeReport.Facet, rightIsExact);
+
+            // Pass 1: Fix thermal overheat before kill
+            bool hasOverheat = false;
+            for (int i = 0; i < beforeReport.Findings.Count; i++)
+                if (beforeReport.Findings[i].Code == "THERMAL_OVERHEAT_BEFORE_KILL") { hasOverheat = true; break; }
+            if (hasOverheat)
+            {
+                int curDiss = initialLeft.HeatDissipationPerS ?? 0;
+                int nextDiss = Math.Max(curDiss + 1, (int)Math.Ceiling(curDiss + Math.Max(1.0, primaryBefore.LeftDuel.NetHeatPerSec) + 1.0));
+                int curHeatMax = initialLeft.HeatMax ?? 0;
+                int nextHeatMax = Math.Max(curHeatMax, Math.Max(100, nextDiss * 4));
+                curDoc = TacSimUnitDesignerModel.UpdateUnitIdentity(
+                    curDoc,
+                    heatMax: nextHeatMax,
+                    heatDissipationPerS: nextDiss);
+                res.TunedThermal = true;
+                res.HeatDissipationAfter = nextDiss;
+                res.Actions.Add($"Raised thermal dissipation to {nextDiss}/s (capacity {nextHeatMax}) to eliminate combat overheat.");
+            }
+
+            // Pass 2: Scale armor & internals proportionally to achieve TTK goal
+            var curLeft = TacSimUnitDesignerModel.Parse(curDoc) ?? initialLeft;
+            var midReport = AnalyzeMatchupParity(curLeft, right, options);
+            bool needsScale = false;
+            for (int i = 0; i < midReport.Findings.Count; i++)
+            {
+                string c = midReport.Findings[i].Code;
+                if (c == "SEVERE_TTK_DEFICIT" || c == "SEVERE_TTK_OVERTUNE") { needsScale = true; break; }
+            }
+            if (needsScale && midReport.RightTtkS.HasValue && midReport.RightTtkS.Value > 0.0)
+            {
+                double? desiredRightTtkS = null;
+                if (midReport.GoalMode == "parity" && midReport.LeftTtkS.HasValue)
+                    desiredRightTtkS = midReport.LeftTtkS.Value;
+                else if (midReport.GoalMode == "counter" && midReport.LeftTtkS.HasValue)
+                    desiredRightTtkS = midReport.LeftTtkS.Value * 1.25;
+                else if (midReport.GoalMode == "survivor")
+                    desiredRightTtkS = midReport.TargetSurvivalS * 1.05;
+
+                if (desiredRightTtkS.HasValue && desiredRightTtkS.Value > 0.0)
+                {
+                    double rawFactor = desiredRightTtkS.Value / midReport.RightTtkS.Value;
+                    double clampedFactor = Round2(Math.Max(0.25, Math.Min(4.0, rawFactor)));
+                    if (Math.Abs(clampedFactor - 1.0) >= 0.02)
+                    {
+                        var candidateDoc = TacSimUnitDesignerModel.ScaleUnitArmor(curDoc, clampedFactor);
+                        for (int si = 0; si < curLeft.Sections.Count; si++)
+                        {
+                            var sec = curLeft.Sections[si];
+                            int nextInt = Math.Max(40, (int)Math.Round(sec.Internals * clampedFactor, MidpointRounding.AwayFromZero));
+                            if (nextInt != sec.Internals)
+                                candidateDoc = TacSimUnitDesignerModel.UpdateSectionInternals(candidateDoc, sec.Id, nextInt);
+                        }
+                        var candLeft = TacSimUnitDesignerModel.Parse(candidateDoc);
+                        if (candLeft != null)
+                        {
+                            var candRep = AnalyzeMatchupParity(candLeft, right, options);
+                            if (candRep.MatchupScore > midReport.MatchupScore || candRep.MeetsGoal != midReport.MeetsGoal)
+                            {
+                                curDoc = candidateDoc;
+                                res.TunedHullScale = true;
+                                res.HullScaleFactor = clampedFactor;
+                                res.Actions.Add($"Scaled armor and section internals by {clampedFactor.ToString("0.00", CultureInfo.InvariantCulture)}x to hit {midReport.GoalMode} target vs {right.Label}.");
+                            }
+                        }
+                    }
+                }
+            }
+
+            var finalLeft = TacSimUnitDesignerModel.Parse(curDoc) ?? initialLeft;
+            res.AfterReport = AnalyzeMatchupParity(finalLeft, right, options);
+            res.FixesApplied = (res.TunedThermal ? 1 : 0) + (res.TunedHullScale ? 1 : 0);
+            res.Changed = res.FixesApplied > 0;
+            res.Doc = res.Changed ? curDoc : doc;
+            return res;
         }
     }
 }

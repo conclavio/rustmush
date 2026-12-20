@@ -368,7 +368,12 @@ import {
   findShortestRoomPath,
   linkRedundantBypassCorridor,
 } from "./station-walkability";
-import { buildBenchmarkComparisonUnit, compareUnits } from "./unit-compare";
+import {
+  analyzeUnitMatchupParity,
+  autoTuneUnitDocForMatchup,
+  buildBenchmarkComparisonUnit,
+  compareUnits,
+} from "./unit-compare";
 import {
   analyzeUnitLoadoutReadiness,
   healUnitHardpointLoadout,
@@ -10293,6 +10298,62 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(casStab1.actions.length).toBe(casSec.expectedStabilize1.actionsCount);
       expect(casStab1.afterReport).toEqual(casSec.expectedStabilize1.afterReport);
       expect(casStab2.changed).toBe(casSec.expectedStabilize2Changed);
+    }
+
+    // Combat Unit Matchup Parity Gate & 1-Click Counter-Tuner (engine #115)
+    {
+      const umpSec = FIXTURE.unitMatchupParityAndCounterTuner;
+      const umpLeft = extractUnitShipModel(umpSec.protoDoc)!;
+      const umpParityOpp = buildBenchmarkComparisonUnit(umpSec.parityTargetPreset);
+      const umpParityBefore = analyzeUnitMatchupParity(umpLeft, umpParityOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "parity",
+      });
+      expect(umpParityBefore).toEqual(umpSec.expectedParityBefore);
+
+      const umpParityTune1 = autoTuneUnitDocForMatchup(umpSec.protoDoc, umpParityOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "parity",
+      });
+      const umpParityTune2 = autoTuneUnitDocForMatchup(umpParityTune1.doc, umpParityOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "parity",
+      });
+      expect(umpParityTune1.changed).toBe(umpSec.expectedParityTune1.changed);
+      expect(umpParityTune1.fixesApplied).toBe(umpSec.expectedParityTune1.fixesApplied);
+      expect(umpParityTune1.tunedThermal).toBe(umpSec.expectedParityTune1.tunedThermal);
+      expect(umpParityTune1.tunedHullScale).toBe(umpSec.expectedParityTune1.tunedHullScale);
+      expect(umpParityTune1.hullScaleFactor).toBe(umpSec.expectedParityTune1.hullScaleFactor);
+      expect(umpParityTune1.heatDissipationBefore).toBe(umpSec.expectedParityTune1.heatDissipationBefore);
+      expect(umpParityTune1.heatDissipationAfter).toBe(umpSec.expectedParityTune1.heatDissipationAfter);
+      expect(umpParityTune1.afterReport).toEqual(umpSec.expectedParityTune1.afterReport);
+      expect(umpParityTune2.changed).toBe(umpSec.expectedParityTune2Changed);
+
+      const umpCounterOpp = buildBenchmarkComparisonUnit(umpSec.counterTargetPreset);
+      const umpCounterBefore = analyzeUnitMatchupParity(umpLeft, umpCounterOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "counter",
+      });
+      expect(umpCounterBefore).toEqual(umpSec.expectedCounterBefore);
+      const umpCounterTune1 = autoTuneUnitDocForMatchup(umpSec.protoDoc, umpCounterOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "counter",
+      });
+      const umpCounterTune2 = autoTuneUnitDocForMatchup(umpCounterTune1.doc, umpCounterOpp, {
+        rangeM: 1000,
+        facet: "front",
+        goalMode: "counter",
+      });
+      expect(umpCounterTune1.changed).toBe(umpSec.expectedCounterTune1.changed);
+      expect(umpCounterTune1.fixesApplied).toBe(umpSec.expectedCounterTune1.fixesApplied);
+      expect(umpCounterTune1.hullScaleFactor).toBe(umpSec.expectedCounterTune1.hullScaleFactor);
+      expect(umpCounterTune1.afterReport).toEqual(umpSec.expectedCounterTune1.afterReport);
+      expect(umpCounterTune2.changed).toBe(umpSec.expectedCounterTune2Changed);
     }
   });
 });

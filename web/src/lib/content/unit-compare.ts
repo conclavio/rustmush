@@ -1,5 +1,6 @@
 // Pure DOM-free Side-by-Side Unit & Ship Comparison Workbench model
 // (1:1 twin of Unity TacSimUnitCompareModel.cs).
+import type { JsonValue } from "../proto";
 import {
   CATALOG_DUEL_TARGET_PREFIX,
   DUEL_TARGET_PRESETS,
@@ -8,7 +9,14 @@ import {
   type DuelSimulationResult,
 } from "./combat-duel-sim";
 import type { UnitCatalogEntry } from "./store";
-import { computeShipPerformance, type UnitShipModel } from "./unit-ship-editor";
+import {
+  computeShipPerformance,
+  extractUnitShipModel,
+  scaleUnitArmor,
+  updateSectionInternals,
+  updateUnitIdentity,
+  type UnitShipModel,
+} from "./unit-ship-editor";
 
 export type ComparisonWinner = "left" | "right" | "tie";
 export type ComparisonVerdict =
@@ -428,4 +436,422 @@ export function formatUnitComparisonMarkdown(report: UnitComparisonReport): stri
     lines.push(`| ${row.label} | ${lv} | ${rv} | ${dv} |`);
   }
   return lines.join("\n");
+}
+
+export type UnitMatchupGoalMode = "parity" | "counter" | "survivor";
+
+export type UnitMatchupFindingCode =
+  | "UNARMED_OR_OUTRANGED"
+  | "SEVERE_TTK_DEFICIT"
+  | "SEVERE_TTK_OVERTUNE"
+  | "THERMAL_OVERHEAT_BEFORE_KILL"
+  | "AMMO_DRY_BEFORE_KILL"
+  | "MUTUAL_STALEMATE";
+
+export interface UnitMatchupFinding {
+  code: UnitMatchupFindingCode;
+  severity: "error" | "warn";
+  autoFixable: boolean;
+  message: string;
+}
+
+export interface UnitMatchupRangeBandRow {
+  rangeM: number;
+  bandLabel: string;
+  verdict: ComparisonVerdict;
+  leftTtkS: number | null;
+  rightTtkS: number | null;
+  ttkRatio: number | null;
+}
+
+export interface UnitMatchupParityOptions {
+  rangeM?: number;
+  facet?: "front" | "side" | "rear";
+  goalMode?: UnitMatchupGoalMode;
+  targetSurvivalS?: number;
+  rightIsExact?: boolean;
+}
+
+export interface UnitMatchupParityReport {
+  leftUnitId: string;
+  rightUnitId: string;
+  leftLabel: string;
+  rightLabel: string;
+  rangeM: number;
+  facet: "front" | "side" | "rear";
+  goalMode: UnitMatchupGoalMode;
+  targetSurvivalS: number;
+  verdict: ComparisonVerdict;
+  leftTtkS: number | null;
+  rightTtkS: number | null;
+  ttkRatio: number | null;
+  rangeBands: UnitMatchupRangeBandRow[];
+  rangeBandsWon: number;
+  rangeBandsEven: number;
+  rangeBandsLost: number;
+  errorCount: number;
+  warnCount: number;
+  autoFixableCount: number;
+  matchupScore: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  meetsGoal: boolean;
+  findings: UnitMatchupFinding[];
+  summary: string;
+}
+
+export interface UnitMatchupAutoTuneResult {
+  doc: JsonValue;
+  changed: boolean;
+  fixesApplied: number;
+  tunedThermal: boolean;
+  tunedHullScale: boolean;
+  hullScaleFactor: number;
+  heatDissipationBefore: number | null;
+  heatDissipationAfter: number | null;
+  actions: string[];
+  beforeReport: UnitMatchupParityReport;
+  afterReport: UnitMatchupParityReport;
+}
+
+function cmpOrdinalCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function normalizeGoalMode(raw?: string): UnitMatchupGoalMode {
+  if (raw === "counter" || raw === "survivor") return raw;
+  return "parity";
+}
+
+function matchupGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+const MATCHUP_RANGE_BANDS: ReadonlyArray<{ rangeM: number; label: string }> = [
+  { rangeM: 500, label: "Close (500 m)" },
+  { rangeM: 1000, label: "Mid (1000 m)" },
+  { rangeM: 2000, label: "Long (2000 m)" },
+];
+
+/**
+ * Evaluate a combat unit's head-to-head matchup against a rival or benchmark across
+ * a 3-range tactical envelope (500 m / 1000 m / 2000 m) and audit TTK parity/counter/survivor
+ * targets plus thermal & ammunition sustainability.
+ */
+export function analyzeUnitMatchupParity(
+  left: UnitShipModel,
+  right: UnitShipModel,
+  options: UnitMatchupParityOptions = {},
+): UnitMatchupParityReport {
+  const rangeM = Math.max(50, Math.min(4000, Math.round(options.rangeM ?? 1000)));
+  const facet = options.facet === "side" || options.facet === "rear" ? options.facet : "front";
+  const goalMode = normalizeGoalMode(options.goalMode);
+  const targetSurvivalS = Math.max(5, Math.min(300, Math.round(options.targetSurvivalS ?? 25)));
+  const rightIsExact = options.rightIsExact ?? true;
+
+  const primary = compareUnits(left, right, { rangeM, facet, rightIsExact });
+  const leftTtkS = primary.leftDuel.timeToKillS;
+  const rightTtkS = primary.rightDuel.timeToKillS;
+  const ttkRatio =
+    leftTtkS !== null && rightTtkS !== null && rightTtkS > 0
+      ? round2(leftTtkS / rightTtkS)
+      : null;
+
+  const rangeBands: UnitMatchupRangeBandRow[] = [];
+  let rangeBandsWon = 0;
+  let rangeBandsEven = 0;
+  let rangeBandsLost = 0;
+  for (const b of MATCHUP_RANGE_BANDS) {
+    const cmp = compareUnits(left, right, { rangeM: b.rangeM, facet, rightIsExact });
+    const lT = cmp.leftDuel.timeToKillS;
+    const rT = cmp.rightDuel.timeToKillS;
+    const ratio = lT !== null && rT !== null && rT > 0 ? round2(lT / rT) : null;
+    if (cmp.verdict === "left_advantage") rangeBandsWon++;
+    else if (cmp.verdict === "even") rangeBandsEven++;
+    else if (cmp.verdict === "right_advantage") rangeBandsLost++;
+    rangeBands.push({
+      rangeM: b.rangeM,
+      bandLabel: b.label,
+      verdict: cmp.verdict,
+      leftTtkS: lT,
+      rightTtkS: rT,
+      ttkRatio: ratio,
+    });
+  }
+
+  const findings: UnitMatchupFinding[] = [];
+  if (leftTtkS === null && rightTtkS === null) {
+    findings.push({
+      code: "MUTUAL_STALEMATE",
+      severity: "warn",
+      autoFixable: false,
+      message: `Neither ${left.label} nor ${right.label} can score a kill at ${rangeM} m (${facet}).`,
+    });
+  } else if (leftTtkS === null && rightTtkS !== null) {
+    findings.push({
+      code: "UNARMED_OR_OUTRANGED",
+      severity: "error",
+      autoFixable: false,
+      message: `${left.label} cannot engage ${right.label} at ${rangeM} m while taking lethal fire (${rightTtkS.toFixed(1)}s).`,
+    });
+  }
+
+  if (goalMode === "parity") {
+    if (ttkRatio !== null && ttkRatio > 1.18) {
+      findings.push({
+        code: "SEVERE_TTK_DEFICIT",
+        severity: "error",
+        autoFixable: true,
+        message: `${left.label} trails parity vs ${right.label} (ratio ${ttkRatio.toFixed(2)} > 1.18: ${leftTtkS!.toFixed(1)}s vs ${rightTtkS!.toFixed(1)}s).`,
+      });
+    } else if (ttkRatio !== null && ttkRatio < 0.85) {
+      findings.push({
+        code: "SEVERE_TTK_OVERTUNE",
+        severity: "warn",
+        autoFixable: true,
+        message: `${left.label} outclasses parity target vs ${right.label} (ratio ${ttkRatio.toFixed(2)} < 0.85: ${leftTtkS!.toFixed(1)}s vs ${rightTtkS!.toFixed(1)}s).`,
+      });
+    }
+  } else if (goalMode === "counter") {
+    if (ttkRatio !== null && ttkRatio > 0.85) {
+      findings.push({
+        code: "SEVERE_TTK_DEFICIT",
+        severity: "error",
+        autoFixable: true,
+        message: `${left.label} fails counter goal vs ${right.label} (ratio ${ttkRatio.toFixed(2)} > 0.85: ${leftTtkS!.toFixed(1)}s vs ${rightTtkS!.toFixed(1)}s).`,
+      });
+    }
+  } else if (goalMode === "survivor") {
+    if (rightTtkS !== null && rightTtkS < targetSurvivalS) {
+      findings.push({
+        code: "SEVERE_TTK_DEFICIT",
+        severity: "error",
+        autoFixable: true,
+        message: `${left.label} survives only ${rightTtkS.toFixed(1)}s against ${right.label} (target >= ${targetSurvivalS}s).`,
+      });
+    }
+  }
+
+  const overheatS = primary.leftDuel.overheatTimeS;
+  if (overheatS !== null && (leftTtkS === null || overheatS < leftTtkS)) {
+    findings.push({
+      code: "THERMAL_OVERHEAT_BEFORE_KILL",
+      severity: "warn",
+      autoFixable: true,
+      message: `${left.label} overheats in ${overheatS.toFixed(1)}s before finishing ${right.label} (+${primary.leftDuel.netHeatPerSec.toFixed(1)} heat/s).`,
+    });
+  }
+
+  if (primary.leftDuel.runsDryBeforeKill) {
+    findings.push({
+      code: "AMMO_DRY_BEFORE_KILL",
+      severity: "warn",
+      autoFixable: false,
+      message: `${left.label} runs dry of ammunition before defeating ${right.label} at ${rangeM} m.`,
+    });
+  }
+
+  findings.sort((a, b) => {
+    const sa = a.severity === "error" ? 0 : 1;
+    const sb = b.severity === "error" ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    return cmpOrdinalCompare(a.code, b.code);
+  });
+
+  let errorCount = 0;
+  let warnCount = 0;
+  let autoFixableCount = 0;
+  let penalty = 0;
+  for (const f of findings) {
+    if (f.severity === "error") errorCount++;
+    else warnCount++;
+    if (f.autoFixable) autoFixableCount++;
+    if (f.code === "UNARMED_OR_OUTRANGED") penalty += 40;
+    else if (f.code === "SEVERE_TTK_DEFICIT") penalty += 32;
+    else if (f.code === "SEVERE_TTK_OVERTUNE") penalty += 15;
+    else if (f.code === "THERMAL_OVERHEAT_BEFORE_KILL") penalty += 14;
+    else if (f.code === "AMMO_DRY_BEFORE_KILL") penalty += 12;
+    else if (f.code === "MUTUAL_STALEMATE") penalty += 20;
+  }
+
+  const matchupScore = Math.max(0, 100 - Math.min(100, penalty));
+  const grade = matchupGradeFromScore(matchupScore);
+  const hasOvertune = findings.some((f) => f.code === "SEVERE_TTK_OVERTUNE");
+  const meetsGoal = errorCount === 0 && !hasOvertune;
+  const summary = `Grade ${grade} (${matchupScore}%): ${goalMode} vs ${right.label} at ${rangeM} m (${facet}) | Bands ${rangeBandsWon}W/${rangeBandsEven}E/${rangeBandsLost}L`;
+
+  return {
+    leftUnitId: left.unitId,
+    rightUnitId: right.unitId,
+    leftLabel: left.label,
+    rightLabel: right.label,
+    rangeM,
+    facet,
+    goalMode,
+    targetSurvivalS,
+    verdict: primary.verdict,
+    leftTtkS,
+    rightTtkS,
+    ttkRatio,
+    rangeBands,
+    rangeBandsWon,
+    rangeBandsEven,
+    rangeBandsLost,
+    errorCount,
+    warnCount,
+    autoFixableCount,
+    matchupScore,
+    grade,
+    meetsGoal,
+    findings,
+    summary,
+  };
+}
+
+/**
+ * 1-click strictly idempotent Combat Unit matchup counter-tuner: fixes thermal
+ * dissipation bottlenecks and scales armor & internals proportionally so the
+ * edited unit hits its parity, counter, or survivor TTK target cleanly in 1 pass.
+ */
+export function autoTuneUnitDocForMatchup(
+  doc: JsonValue,
+  right: UnitShipModel,
+  options: UnitMatchupParityOptions = {},
+): UnitMatchupAutoTuneResult {
+  const initialLeft = extractUnitShipModel(doc);
+  if (!initialLeft) {
+    const emptyRep = analyzeUnitMatchupParity(right, right, options);
+    return {
+      doc,
+      changed: false,
+      fixesApplied: 0,
+      tunedThermal: false,
+      tunedHullScale: false,
+      hullScaleFactor: 1,
+      heatDissipationBefore: null,
+      heatDissipationAfter: null,
+      actions: [],
+      beforeReport: emptyRep,
+      afterReport: emptyRep,
+    };
+  }
+
+  const beforeReport = analyzeUnitMatchupParity(initialLeft, right, options);
+  const heatDissipationBefore = initialLeft.heatDissipationPerS;
+  if (beforeReport.autoFixableCount === 0) {
+    return {
+      doc,
+      changed: false,
+      fixesApplied: 0,
+      tunedThermal: false,
+      tunedHullScale: false,
+      hullScaleFactor: 1,
+      heatDissipationBefore,
+      heatDissipationAfter: heatDissipationBefore,
+      actions: [],
+      beforeReport,
+      afterReport: beforeReport,
+    };
+  }
+
+  let curDoc = doc;
+  let tunedThermal = false;
+  let tunedHullScale = false;
+  let hullScaleFactor = 1;
+  let heatDissipationAfter = heatDissipationBefore;
+  const actions: string[] = [];
+
+  const primaryBefore = compareUnits(initialLeft, right, {
+    rangeM: beforeReport.rangeM,
+    facet: beforeReport.facet,
+    rightIsExact: options.rightIsExact ?? true,
+  });
+
+  // Pass 1: Fix thermal overheat before kill
+  if (beforeReport.findings.some((f) => f.code === "THERMAL_OVERHEAT_BEFORE_KILL")) {
+    const curDiss = initialLeft.heatDissipationPerS ?? 0;
+    const nextDiss = Math.max(
+      curDiss + 1,
+      Math.ceil(curDiss + Math.max(1, primaryBefore.leftDuel.netHeatPerSec) + 1),
+    );
+    const curHeatMax = initialLeft.heatMax ?? 0;
+    const nextHeatMax = Math.max(curHeatMax, Math.max(100, nextDiss * 4));
+    curDoc = updateUnitIdentity(curDoc, {
+      heatDissipationPerS: nextDiss,
+      heatMax: nextHeatMax,
+    });
+    tunedThermal = true;
+    heatDissipationAfter = nextDiss;
+    actions.push(
+      `Raised thermal dissipation to ${nextDiss}/s (capacity ${nextHeatMax}) to eliminate combat overheat.`,
+    );
+  }
+
+  // Pass 2: Scale armor & internals proportionally to achieve TTK goal
+  const curLeft = extractUnitShipModel(curDoc) ?? initialLeft;
+  const midReport = analyzeUnitMatchupParity(curLeft, right, options);
+  const needsScale = midReport.findings.some(
+    (f) => f.code === "SEVERE_TTK_DEFICIT" || f.code === "SEVERE_TTK_OVERTUNE",
+  );
+  if (needsScale && midReport.rightTtkS !== null && midReport.rightTtkS > 0) {
+    let desiredRightTtkS: number | null = null;
+    if (midReport.goalMode === "parity" && midReport.leftTtkS !== null) {
+      desiredRightTtkS = midReport.leftTtkS;
+    } else if (midReport.goalMode === "counter" && midReport.leftTtkS !== null) {
+      desiredRightTtkS = midReport.leftTtkS * 1.25;
+    } else if (midReport.goalMode === "survivor") {
+      desiredRightTtkS = midReport.targetSurvivalS * 1.05;
+    }
+
+    if (desiredRightTtkS !== null && desiredRightTtkS > 0) {
+      const rawFactor = desiredRightTtkS / midReport.rightTtkS;
+      const clampedFactor = round2(Math.max(0.25, Math.min(4.0, rawFactor)));
+      if (Math.abs(clampedFactor - 1.0) >= 0.02) {
+        let candidateDoc = scaleUnitArmor(curDoc, clampedFactor);
+        for (const sec of curLeft.sections) {
+          const nextInt = Math.max(40, Math.round(sec.internals * clampedFactor));
+          if (nextInt !== sec.internals) {
+            candidateDoc = updateSectionInternals(candidateDoc, sec.id, nextInt);
+          }
+        }
+        const candLeft = extractUnitShipModel(candidateDoc);
+        if (candLeft) {
+          const candRep = analyzeUnitMatchupParity(candLeft, right, options);
+          if (
+            candRep.matchupScore > midReport.matchupScore ||
+            candRep.meetsGoal !== midReport.meetsGoal
+          ) {
+            curDoc = candidateDoc;
+            tunedHullScale = true;
+            hullScaleFactor = clampedFactor;
+            actions.push(
+              `Scaled armor and section internals by ${clampedFactor.toFixed(2)}x to hit ${midReport.goalMode} target vs ${right.label}.`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  const finalLeft = extractUnitShipModel(curDoc) ?? initialLeft;
+  const afterReport = analyzeUnitMatchupParity(finalLeft, right, options);
+  const fixesApplied = (tunedThermal ? 1 : 0) + (tunedHullScale ? 1 : 0);
+  const changed = fixesApplied > 0;
+
+  return {
+    doc: changed ? curDoc : doc,
+    changed,
+    fixesApplied,
+    tunedThermal,
+    tunedHullScale,
+    hullScaleFactor,
+    heatDissipationBefore,
+    heatDissipationAfter,
+    actions,
+    beforeReport,
+    afterReport,
+  };
 }

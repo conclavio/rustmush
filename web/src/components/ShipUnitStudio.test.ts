@@ -645,4 +645,66 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("unit-release-gate-pill").textContent).toContain("Release Gate A (100%");
     expect(queryByTestId("unit-heal-full-btn")).toBeNull();
   });
+
+  it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes unit in 1 click", async () => {
+    const protoDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.proto_ui", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.proto_ui": {
+          kind: "unit",
+          def: {
+            label: "Proto Tank UI",
+            class: "armour",
+            sensor_height_cm: 210,
+            heat_max: 24,
+            heat_dissipation_per_s: 1,
+            sections: [
+              {
+                id: "hull",
+                internals: 140,
+                facets: [
+                  { id: "front", armor: 220 },
+                  { id: "left", armor: 150 },
+                  { id: "right", armor: 150 },
+                  { id: "rear", armor: 90 },
+                ],
+                consequences: [{ kind: "destroy_unit" }],
+              },
+            ],
+            components: [
+              { id: "main_gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+              { id: "coax", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+            ],
+            silhouettes: [
+              { band: "front", width_cm: 350, height_cm: 230 },
+              { band: "left", width_cm: 700, height_cm: 230 },
+              { band: "right", width_cm: 700, height_cm: 230 },
+              { band: "rear", width_cm: 350, height_cm: 230 },
+            ],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByRole, getByLabelText, getByTestId, queryByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: protoDoc, onChange, onStatus },
+    });
+
+    await fireEvent.click(getByRole("button", { name: "Side-by-Side Compare" }));
+    await fireEvent.change(getByLabelText("Compare against unit"), { target: { value: "heavy_mk1" } });
+
+    const parityCard = getByTestId("unit-matchup-parity");
+    expect(parityCard.textContent).toContain("Close (500 m)");
+    expect(parityCard.textContent).toContain("SEVERE_TTK_DEFICIT");
+
+    await fireEvent.click(getByTestId("unit-matchup-autotune-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-tuned unit"));
+
+    const tunedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: tunedDoc, onChange, onStatus });
+    expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup Grade A (100%)");
+    expect(queryByTestId("unit-matchup-autotune-btn")).toBeNull();
+  });
 });

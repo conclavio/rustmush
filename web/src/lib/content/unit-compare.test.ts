@@ -1,10 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  analyzeUnitMatchupParity,
+  autoTuneUnitDocForMatchup,
   buildBenchmarkComparisonUnit,
   compareUnits,
   formatUnitComparisonMarkdown,
   resolveComparisonOpponent,
 } from "./unit-compare";
+import { extractUnitShipModel } from "./unit-ship-editor";
 import type { UnitCatalogEntry } from "./store";
 
 describe("unit-compare workbench model", () => {
@@ -73,5 +78,83 @@ describe("unit-compare workbench model", () => {
     });
     expect(loaded.isExact).toBe(true);
     expect(loaded.unit.label).toBe("Custom Heavy Exact");
+  });
+
+  it("analyzes 3-range matchup parity and auto-tunes thermal & hull scaling idempotently across parity, counter, and survivor modes", () => {
+    const protoDoc = {
+      manifest: { id: "tacsim.pack.proto_tank", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.proto_tank": {
+          kind: "unit",
+          def: {
+            label: "Proto Tank Mk0",
+            class: "armour",
+            sensor_height_cm: 210,
+            heat_max: 24,
+            heat_dissipation_per_s: 1,
+            sections: [
+              {
+                id: "hull",
+                internals: 140,
+                facets: [
+                  { id: "front", armor: 220 },
+                  { id: "left", armor: 150 },
+                  { id: "right", armor: 150 },
+                  { id: "rear", armor: 90 },
+                ],
+                consequences: [{ kind: "destroy_unit" }],
+              },
+            ],
+            components: [
+              { id: "main_gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+              { id: "coax", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+            ],
+            silhouettes: [
+              { band: "front", width_cm: 350, height_cm: 230 },
+              { band: "left", width_cm: 700, height_cm: 230 },
+              { band: "right", width_cm: 700, height_cm: 230 },
+              { band: "rear", width_cm: 350, height_cm: 230 },
+            ],
+          },
+        },
+      },
+    };
+    const heavy = buildBenchmarkComparisonUnit("heavy_mk1");
+    const left = extractUnitShipModel(protoDoc)!;
+    const before = analyzeUnitMatchupParity(left, heavy, { rangeM: 1000, facet: "front", goalMode: "parity" });
+    expect(before.meetsGoal).toBe(false);
+    expect(before.rangeBands).toHaveLength(3);
+    expect(before.findings.some((f) => f.code === "SEVERE_TTK_DEFICIT")).toBe(true);
+    expect(before.findings.some((f) => f.code === "THERMAL_OVERHEAT_BEFORE_KILL")).toBe(true);
+
+    const tune1 = autoTuneUnitDocForMatchup(protoDoc, heavy, { rangeM: 1000, facet: "front", goalMode: "parity" });
+    expect(tune1.changed).toBe(true);
+    expect(tune1.tunedThermal).toBe(true);
+    expect(tune1.tunedHullScale).toBe(true);
+    expect(tune1.afterReport.meetsGoal).toBe(true);
+    expect(tune1.afterReport.grade).toBe("A");
+    expect(tune1.afterReport.matchupScore).toBe(100);
+
+    const tune2 = autoTuneUnitDocForMatchup(tune1.doc, heavy, { rangeM: 1000, facet: "front", goalMode: "parity" });
+    expect(tune2.changed).toBe(false);
+
+    // Survivor mode & shipped line_tank.json
+    const shippedPath = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", "units", "line_tank.json");
+    const shippedDoc = JSON.parse(fs.readFileSync(shippedPath, "utf8"));
+    const surv1 = autoTuneUnitDocForMatchup(shippedDoc, heavy, {
+      rangeM: 1000,
+      facet: "front",
+      goalMode: "survivor",
+      targetSurvivalS: 45,
+    });
+    expect(surv1.afterReport.meetsGoal).toBe(true);
+    expect(surv1.afterReport.rightTtkS!).toBeGreaterThanOrEqual(45);
+    const surv2 = autoTuneUnitDocForMatchup(surv1.doc, heavy, {
+      rangeM: 1000,
+      facet: "front",
+      goalMode: "survivor",
+      targetSurvivalS: 45,
+    });
+    expect(surv2.changed).toBe(false);
   });
 });
