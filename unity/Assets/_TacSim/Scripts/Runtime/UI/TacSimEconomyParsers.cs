@@ -14207,6 +14207,348 @@ namespace TacSim.UI
             plan.PriorityDebt = plan.OrderedDebts.Count > 0 ? plan.OrderedDebts[0] : null;
             return plan;
         }
+
+        // ── Wave OY: Optimal Multi-Commodity Cargo Mix Solver & Haulage Contract Stacking Planner ──
+
+        private sealed class CargoMixCandidate
+        {
+            public string GoodId;
+            public string Label;
+            public long AskMinor;
+            public long BidMinor;
+            public long MarginMinor;
+            public int MaxQty;
+            public int VolL;
+            public ulong? ListingId;
+        }
+
+        private sealed class CargoMixTrial
+        {
+            public Dictionary<int, int> Qtys = new Dictionary<int, int>();
+            public long Profit;
+            public int MassT;
+            public long VolL;
+            public long Spend;
+        }
+
+        private static CargoMixTrial GreedyFillCargoMix(
+            List<CargoMixCandidate> candidates,
+            List<int> order,
+            int remMassTInit,
+            long remVolLInit,
+            long remCreditsInit,
+            Dictionary<int, int> seedQty = null)
+        {
+            var trial = new CargoMixTrial();
+            int remMassT = remMassTInit;
+            long remVolL = remVolLInit;
+            long remCredits = remCreditsInit;
+
+            void Take(int idx, int want)
+            {
+                var c = candidates[idx];
+                trial.Qtys.TryGetValue(idx, out int already);
+                int bookLeft = Math.Max(0, c.MaxQty - already);
+                int byVol = (int)Math.Min(int.MaxValue, remVolL / Math.Max(1, c.VolL));
+                int byCred = remCredits > 0L ? (int)Math.Min(int.MaxValue, remCredits / Math.Max(1L, c.AskMinor)) : bookLeft;
+                int add = Math.Max(0, Math.Min(want, Math.Min(bookLeft, Math.Min(remMassT, Math.Min(byVol, byCred)))));
+                if (add <= 0) return;
+                trial.Qtys[idx] = already + add;
+                remMassT -= add;
+                remVolL -= (long)add * c.VolL;
+                if (remCredits > 0L) remCredits -= add * c.AskMinor;
+                trial.Profit += add * c.MarginMinor;
+                trial.MassT += add;
+                trial.VolL += (long)add * c.VolL;
+                trial.Spend += add * c.AskMinor;
+            }
+
+            if (seedQty != null)
+            {
+                foreach (var kv in seedQty) Take(kv.Key, kv.Value);
+            }
+            for (int i = 0; i < order.Count; i++)
+            {
+                if (remMassT <= 0 || remVolL <= 0L) break;
+                Take(order[i], candidates[order[i]].MaxQty);
+            }
+            return trial;
+        }
+
+        public static OptimalCargoMixPlan BuildOptimalCargoMixPlan(
+            TacSimTradeAndShipState trade,
+            string destPortId = null,
+            long reservedMassKg = 0L,
+            long reservedCreditsMinor = 0L)
+        {
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
+            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
+            string rawDest = NormalizeCorridorHubId(destPortId);
+            string destHub = (!string.IsNullOrEmpty(rawDest) && rawDest != originHub)
+                ? rawDest
+                : (originHub == "ceres" ? "stickney" : "ceres");
+            string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
+
+            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
+                ? trade.HoldMassLimitKg
+                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = (trade != null && trade.HoldMassKg > 0L)
+                ? trade.HoldMassKg
+                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
+            long freeMassKg = Math.Max(0L, maxKg - usedKg - Math.Max(0L, reservedMassKg));
+            int freeMassT = (int)(freeMassKg / 1000L);
+
+            long maxVolL = (trade != null && trade.HoldVolumeLimitL > 0L)
+                ? trade.HoldVolumeLimitL
+                : (trade != null && trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            long usedVolL = (trade != null && trade.HoldVolumeL > 0L)
+                ? trade.HoldVolumeL
+                : (trade != null ? (long)Math.Round(trade.HoldVolumeM3 * 1000f) : 0L);
+            long freeVolL = Math.Max(0L, maxVolL - usedVolL - Math.Max(0L, reservedMassKg));
+            long availCredits = Math.Max(0L, (trade != null ? trade.CreditsMinor : 0L) - Math.Max(0L, reservedCreditsMinor));
+
+            var candidates = new List<CargoMixCandidate>();
+            if (trade?.Listings != null && trade.BulletinByGood != null && freeMassT > 0 && freeVolL > 0L)
+            {
+                var bestAsks = new Dictionary<string, (long AskMinor, int Qty, string Label, ulong? ListingId)>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                    if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+                    string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
+                    if (!bestAsks.TryGetValue(slug, out var prev) || row.UnitPriceMinor < prev.AskMinor)
+                        bestAsks[slug] = (row.UnitPriceMinor, row.Quantity, label, row.ListingId > 0UL ? (ulong?)row.ListingId : null);
+                }
+
+                foreach (var kv in bestAsks)
+                {
+                    string slug = kv.Key;
+                    var ask = kv.Value;
+                    if (!trade.BulletinByGood.TryGetValue(slug, out var quotes) || quotes == null) continue;
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= ask.AskMinor) continue;
+                        string qHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                        if (qHub != destHub) continue;
+                        int maxQty = Math.Min(ask.Qty, q.BidQuantity > 0 ? q.BidQuantity : ask.Qty);
+                        if (maxQty <= 0) continue;
+                        candidates.Add(new CargoMixCandidate
+                        {
+                            GoodId = slug,
+                            Label = ask.Label,
+                            AskMinor = ask.AskMinor,
+                            BidMinor = q.BestBidMinor.Value,
+                            MarginMinor = q.BestBidMinor.Value - ask.AskMinor,
+                            MaxQty = maxQty,
+                            VolL = UnitVolumeLiters(slug),
+                            ListingId = ask.ListingId
+                        });
+                        break;
+                    }
+                }
+            }
+
+            long singleBestProfit = 0L;
+            var singleOrder = new List<int>(1) { 0 };
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                singleOrder[0] = i;
+                var tr = GreedyFillCargoMix(candidates, singleOrder, freeMassT, freeVolL, availCredits);
+                if (tr.Profit > singleBestProfit) singleBestProfit = tr.Profit;
+            }
+
+            var byMassOrder = new List<int>(candidates.Count);
+            var byVolOrder = new List<int>(candidates.Count);
+            var byRoiOrder = new List<int>(candidates.Count);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                byMassOrder.Add(i);
+                byVolOrder.Add(i);
+                byRoiOrder.Add(i);
+            }
+            byMassOrder.Sort((a, b) => candidates[b].MarginMinor.CompareTo(candidates[a].MarginMinor));
+            byVolOrder.Sort((a, b) => ((double)candidates[b].MarginMinor / candidates[b].VolL).CompareTo((double)candidates[a].MarginMinor / candidates[a].VolL));
+            byRoiOrder.Sort((a, b) => ((double)candidates[b].MarginMinor / candidates[b].AskMinor).CompareTo((double)candidates[a].MarginMinor / candidates[a].AskMinor));
+
+            var bestTrial = GreedyFillCargoMix(candidates, byMassOrder, freeMassT, freeVolL, availCredits);
+            var volTrial = GreedyFillCargoMix(candidates, byVolOrder, freeMassT, freeVolL, availCredits);
+            if (volTrial.Profit > bestTrial.Profit) bestTrial = volTrial;
+            var roiTrial = GreedyFillCargoMix(candidates, byRoiOrder, freeMassT, freeVolL, availCredits);
+            if (roiTrial.Profit > bestTrial.Profit) bestTrial = roiTrial;
+
+            int[] deltas = { 0, -1, 1 };
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                for (int j = 0; j < candidates.Count; j++)
+                {
+                    if (i == j) continue;
+                    var bulky = candidates[i];
+                    var dense = candidates[j];
+                    if (bulky.VolL <= dense.VolL) continue;
+                    long numer = freeVolL - (long)freeMassT * dense.VolL;
+                    long denom = bulky.VolL - dense.VolL;
+                    long rawQb = numer >= 0L ? (numer / denom) : 0L;
+                    for (int d = 0; d < deltas.Length; d++)
+                    {
+                        int qb = (int)Math.Max(0L, Math.Min(bulky.MaxQty, Math.Min(freeMassT, rawQb + deltas[d])));
+                        if (qb <= 0) continue;
+                        var seed = new Dictionary<int, int> { { i, qb } };
+                        var ord = new List<int>(candidates.Count) { j };
+                        for (int k = 0; k < byMassOrder.Count; k++)
+                        {
+                            int idx = byMassOrder[k];
+                            if (idx != i && idx != j) ord.Add(idx);
+                        }
+                        var tr = GreedyFillCargoMix(candidates, ord, freeMassT, freeVolL, availCredits, seed);
+                        if (tr.Profit > bestTrial.Profit) bestTrial = tr;
+                    }
+                }
+            }
+
+            var plan = new OptimalCargoMixPlan
+            {
+                OriginPortId = originHub,
+                DestPortId = destHub,
+                DestPortName = destName,
+                FreeMassKg = freeMassKg,
+                FreeVolumeL = freeVolL,
+                AvailableCreditsMinor = availCredits,
+                UsedMassKg = (long)bestTrial.MassT * 1000L,
+                UsedVolumeL = bestTrial.VolL,
+                MassUtilizationPct = freeMassKg > 0L ? Math.Min(100, (int)Math.Round(bestTrial.MassT * 1000.0 * 100.0 / freeMassKg)) : 0,
+                VolumeUtilizationPct = freeVolL > 0L ? Math.Min(100, (int)Math.Round(bestTrial.VolL * 100.0 / freeVolL)) : 0,
+                TotalSpendMinor = bestTrial.Spend,
+                TotalExpectedProfitMinor = bestTrial.Profit,
+                SingleGoodBestProfitMinor = singleBestProfit,
+                MixProfitBonusMinor = Math.Max(0L, bestTrial.Profit - singleBestProfit),
+                PlotRouteCommand = CorridorVenueWordSet.Contains(destHub) ? $"+ship/plan {destHub}" : string.Empty
+            };
+
+            foreach (var kv in bestTrial.Qtys)
+            {
+                if (kv.Value <= 0) continue;
+                var c = candidates[kv.Key];
+                plan.Allocations.Add(new CargoMixAllocationRow
+                {
+                    GoodId = c.GoodId,
+                    Label = c.Label,
+                    AllocatedQty = kv.Value,
+                    UnitAskMinor = c.AskMinor,
+                    UnitRemoteBidMinor = c.BidMinor,
+                    UnitMarginMinor = c.MarginMinor,
+                    MassUsedKg = (long)kv.Value * 1000L,
+                    VolumeUsedL = (long)kv.Value * c.VolL,
+                    SpendMinor = kv.Value * c.AskMinor,
+                    ExpectedProfitMinor = kv.Value * c.MarginMinor,
+                    AskListingId = c.ListingId,
+                    MarketQuoteCommand = c.ListingId.HasValue ? $"+market/quote {c.ListingId.Value}={kv.Value}" : string.Empty
+                });
+            }
+            plan.Allocations.Sort((a, b) => b.ExpectedProfitMinor.CompareTo(a.ExpectedProfitMinor));
+            return plan;
+        }
+
+        private static readonly Regex RxJobHaulTonnes = new Regex(@"\b(\d+)\s*t\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static bool JobMatchesDestinationHub(string subject, string destHub)
+        {
+            string s = (subject ?? string.Empty).ToLowerInvariant();
+            if (string.IsNullOrEmpty(s) || string.IsNullOrEmpty(destHub)) return false;
+            if (s.Contains(destHub)) return true;
+            var aliases = CorridorEndpointAliases(destHub);
+            for (int i = 0; i < aliases.Length; i++)
+                if (s.Contains(aliases[i])) return true;
+            if (destHub == "ceres" && s.Contains("freeport")) return true;
+            if (destHub == "stickney" && s.Contains("phobos")) return true;
+            return false;
+        }
+
+        public static JobAndTradeStackPlan BuildJobAndTradeStackPlan(
+            IReadOnlyList<ParsedJobBoardCard> jobs,
+            TacSimTradeAndShipState trade,
+            string destPortId = null)
+        {
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
+            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
+            string rawDest = NormalizeCorridorHubId(destPortId);
+            string destHub = (!string.IsNullOrEmpty(rawDest) && rawDest != originHub)
+                ? rawDest
+                : (originHub == "ceres" ? "stickney" : "ceres");
+            string destName = PreflightDestLabels.TryGetValue(destHub, out string lbl) ? lbl : destHub;
+
+            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
+                ? trade.HoldMassLimitKg
+                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = (trade != null && trade.HoldMassKg > 0L)
+                ? trade.HoldMassKg
+                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
+            long freeMassKg = Math.Max(0L, maxKg - usedKg);
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            var matching = new List<StackedDestinationJob>();
+            if (jobs != null)
+            {
+                for (int i = 0; i < jobs.Count; i++)
+                {
+                    var j = jobs[i];
+                    if (j == null || !JobMatchesDestinationHub(j.Subject, destHub)) continue;
+                    long payMinor = ParseBayQuoteCreditsMinor(j.PayText);
+                    long bondMinor = !string.IsNullOrEmpty(j.BondText) ? ParseBayQuoteCreditsMinor(j.BondText) : 0L;
+                    long resKg = 0L;
+                    if (string.Equals(j.Kind, "haul", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var tm = RxJobHaulTonnes.Match(j.Subject ?? string.Empty);
+                        if (tm.Success && int.TryParse(tm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t))
+                            resKg = t * 1000L;
+                    }
+                    string cmd = !string.IsNullOrEmpty(j.PrimaryCommand) ? j.PrimaryCommand : j.TakeCommand;
+                    matching.Add(new StackedDestinationJob
+                    {
+                        Key = !string.IsNullOrEmpty(cmd) ? cmd : $"{j.Kind}_{i}",
+                        Kind = j.Kind,
+                        Subject = j.Subject,
+                        PayText = j.PayText,
+                        PayMinor = payMinor,
+                        BondMinor = bondMinor,
+                        ReservedMassKg = resKg,
+                        PrimaryLabel = j.PrimaryLabel,
+                        PrimaryCommand = cmd
+                    });
+                }
+            }
+            matching.Sort((a, b) => b.PayMinor.CompareTo(a.PayMinor));
+
+            var plan = new JobAndTradeStackPlan
+            {
+                DestPortId = destHub,
+                DestPortName = destName,
+                RefreshJobsCommand = "+market/jobs"
+            };
+
+            long remMassKg = freeMassKg;
+            long remCred = creditsMinor;
+            for (int i = 0; i < matching.Count; i++)
+            {
+                var job = matching[i];
+                if (job.ReservedMassKg > remMassKg) continue;
+                if (creditsMinor > 0L && job.BondMinor > remCred) continue;
+                plan.StackedJobs.Add(job);
+                remMassKg -= job.ReservedMassKg;
+                if (creditsMinor > 0L) remCred -= job.BondMinor;
+                plan.GuaranteedJobPayMinor += job.PayMinor;
+                plan.ReservedJobMassKg += job.ReservedMassKg;
+                plan.ReservedJobBondMinor += job.BondMinor;
+            }
+
+            plan.MatchedJobCount = plan.StackedJobs.Count;
+            plan.RemainingCargoMix = BuildOptimalCargoMixPlan(trade, destHub, plan.ReservedJobMassKg, plan.ReservedJobBondMinor);
+            plan.SpeculativeCargoProfitMinor = plan.RemainingCargoMix.TotalExpectedProfitMinor;
+            plan.CombinedVoyageGrossMinor = plan.GuaranteedJobPayMinor + plan.SpeculativeCargoProfitMinor;
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -15427,6 +15769,70 @@ namespace TacSim.UI
         public DebtPaydownItem PriorityDebt;
         public string RefreshDebtsCommand = "+debts";
         public List<DebtPaydownItem> OrderedDebts { get; } = new List<DebtPaydownItem>();
+    }
+
+    public sealed class CargoMixAllocationRow
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public int AllocatedQty;
+        public long UnitAskMinor;
+        public long UnitRemoteBidMinor;
+        public long UnitMarginMinor;
+        public long MassUsedKg;
+        public long VolumeUsedL;
+        public long SpendMinor;
+        public long ExpectedProfitMinor;
+        public ulong? AskListingId;
+        public string MarketQuoteCommand = string.Empty;
+    }
+
+    public sealed class OptimalCargoMixPlan
+    {
+        public string OriginPortId = string.Empty;
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public long FreeMassKg;
+        public long FreeVolumeL;
+        public long AvailableCreditsMinor;
+        public long UsedMassKg;
+        public long UsedVolumeL;
+        public int MassUtilizationPct;
+        public int VolumeUtilizationPct;
+        public long TotalSpendMinor;
+        public long TotalExpectedProfitMinor;
+        public long SingleGoodBestProfitMinor;
+        public long MixProfitBonusMinor;
+        public string PlotRouteCommand = string.Empty;
+        public List<CargoMixAllocationRow> Allocations { get; } = new List<CargoMixAllocationRow>();
+    }
+
+    public sealed class StackedDestinationJob
+    {
+        public string Key = string.Empty;
+        public string Kind = string.Empty;
+        public string Subject = string.Empty;
+        public string PayText = string.Empty;
+        public long PayMinor;
+        public long BondMinor;
+        public long ReservedMassKg;
+        public string PrimaryLabel = "Accept";
+        public string PrimaryCommand = string.Empty;
+    }
+
+    public sealed class JobAndTradeStackPlan
+    {
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public int MatchedJobCount;
+        public long GuaranteedJobPayMinor;
+        public long ReservedJobMassKg;
+        public long ReservedJobBondMinor;
+        public long SpeculativeCargoProfitMinor;
+        public long CombinedVoyageGrossMinor;
+        public string RefreshJobsCommand = "+market/jobs";
+        public OptimalCargoMixPlan RemainingCargoMix = new OptimalCargoMixPlan();
+        public List<StackedDestinationJob> StackedJobs { get; } = new List<StackedDestinationJob>();
     }
 
     public sealed class ParsedOreDepositRow
