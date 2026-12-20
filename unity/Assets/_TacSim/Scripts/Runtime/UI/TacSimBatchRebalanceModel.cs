@@ -770,5 +770,300 @@ namespace TacSim.UI
             }
             return false;
         }
+
+        public static readonly StudioBatchBundlePreset[] BundlePresets =
+        {
+            new StudioBatchBundlePreset
+            {
+                Id = "high_lethality_pass",
+                Label = "High-Lethality Combat Pass",
+                Description = "Armor -15%, ammo damage +15%, space mounts +10%.",
+                Steps = new[]
+                {
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleUnitArmor, DeltaPct = -15.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleAmmoDamageLoad, DeltaPct = 15.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleSpaceMountDamageRange, DeltaPct = 10.0 },
+                },
+            },
+            new StudioBatchBundlePreset
+            {
+                Id = "durable_brawler_pass",
+                Label = "Durable Brawler Pass",
+                Description = "Armor +20%, weapon cycle & heat +10%.",
+                Steps = new[]
+                {
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleUnitArmor, DeltaPct = 20.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleWeaponCycleHeat, DeltaPct = 10.0 },
+                },
+            },
+            new StudioBatchBundlePreset
+            {
+                Id = "economic_boom_pass",
+                Label = "Economic Boom Pass",
+                Description = "Goods +15%, vendor spreads +15%, port capital +20%, fares +10%.",
+                Steps = new[]
+                {
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = 15.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleVendorSpreads, DeltaPct = 15.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortOrgCapital, DeltaPct = 20.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePassengerFares, DeltaPct = 10.0 },
+                },
+            },
+            new StudioBatchBundlePreset
+            {
+                Id = "industrial_austerity_pass",
+                Label = "Industrial Austerity Pass",
+                Description = "Goods -10%, recipe work units +15%, mill throughput -10%.",
+                Steps = new[]
+                {
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleGoodsPrices, DeltaPct = -10.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScaleRecipeWorkUnits, DeltaPct = 15.0 },
+                    new StudioBatchMacroSpec { Kind = StudioBatchMacroKind.ScalePortMillThroughput, DeltaPct = -10.0 },
+                },
+            },
+        };
+
+        private sealed class WorkingBundleFile
+        {
+            public string Id;
+            public string RepoPath;
+            public JsonNode CurrentDoc;
+            public int ChangesCount;
+            public readonly List<string> SampleChanges = new List<string>();
+        }
+
+        public static StudioBatchBundlePreview PreviewBatchBundle(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            string bundleId,
+            string filterText = "")
+        {
+            StudioBatchBundlePreset preset = BundlePresets[0];
+            for (int i = 0; i < BundlePresets.Length; i++)
+            {
+                if (string.Equals(BundlePresets[i].Id, bundleId, StringComparison.Ordinal))
+                {
+                    preset = BundlePresets[i];
+                    break;
+                }
+            }
+            return PreviewBatchStepSequence(stagedFiles, preset.Id, preset.Label, preset.Steps, filterText);
+        }
+
+        public static StudioBatchBundlePreview PreviewBatchStepSequence(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            string bundleId,
+            string label,
+            IReadOnlyList<StudioBatchMacroSpec> steps,
+            string filterText = "")
+        {
+            var preview = new StudioBatchBundlePreview
+            {
+                BundleId = bundleId ?? string.Empty,
+                Label = label ?? string.Empty,
+                FilterText = filterText ?? string.Empty,
+            };
+            string filterLower = (filterText ?? string.Empty).Trim().ToLowerInvariant();
+
+            var working = new List<WorkingBundleFile>();
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f == null || string.IsNullOrEmpty(f.CurrentPrettyJson)) continue;
+                    var parsed = JsonNode.Parse(f.CurrentPrettyJson);
+                    if (parsed == null || !parsed.IsObject) continue;
+                    working.Add(new WorkingBundleFile
+                    {
+                        Id = f.Id,
+                        RepoPath = f.RepoPath,
+                        CurrentDoc = parsed,
+                    });
+                }
+            }
+
+            int stepCount = steps != null ? steps.Count : 0;
+            for (int si = 0; si < stepCount; si++)
+            {
+                var step = steps[si];
+                int stepFiles = 0;
+                int stepFields = 0;
+                if (step != null && !double.IsNaN(step.DeltaPct) && !double.IsInfinity(step.DeltaPct) && Math.Abs(step.DeltaPct) >= 1e-9)
+                {
+                    for (int wi = 0; wi < working.Count; wi++)
+                    {
+                        var wf = working[wi];
+                        var clone = wf.CurrentDoc.Clone();
+                        var samples = new List<string>();
+                        int ch = ApplyToDoc(clone, step.Kind, step.DeltaPct, filterLower, samples);
+                        if (ch > 0)
+                        {
+                            wf.CurrentDoc = clone;
+                            wf.ChangesCount += ch;
+                            for (int k = 0; k < samples.Count && wf.SampleChanges.Count < 8; k++)
+                                wf.SampleChanges.Add(samples[k]);
+                            stepFiles++;
+                            stepFields += ch;
+                        }
+                    }
+                }
+                if (stepFields > 0) preview.ActiveStepCount++;
+                preview.Steps.Add(new StudioBatchBundleStepReport
+                {
+                    StepIndex = si,
+                    Kind = step != null ? step.Kind : StudioBatchMacroKind.ScaleGoodsPrices,
+                    DeltaPct = step != null ? step.DeltaPct : 0.0,
+                    AffectedFileCount = stepFiles,
+                    FieldsChanged = stepFields,
+                });
+            }
+
+            string maxFilePath = string.Empty;
+            for (int wi = 0; wi < working.Count; wi++)
+            {
+                var wf = working[wi];
+                if (wf.ChangesCount <= 0) continue;
+                preview.TotalFieldsChanged += wf.ChangesCount;
+                if (wf.ChangesCount > preview.MaxFileChanges)
+                {
+                    preview.MaxFileChanges = wf.ChangesCount;
+                    maxFilePath = wf.RepoPath;
+                }
+                var af = new StudioBatchAffectedFile
+                {
+                    Id = wf.Id,
+                    RepoPath = wf.RepoPath,
+                    ChangesCount = wf.ChangesCount,
+                    NextDoc = wf.CurrentDoc,
+                };
+                af.SampleChanges.AddRange(wf.SampleChanges);
+                preview.AffectedFiles.Add(af);
+            }
+
+            if (preview.AffectedFiles.Count == 0)
+            {
+                preview.Guardrails.Add(new StudioBatchBundleGuardrail
+                {
+                    Severity = "warning",
+                    Code = "EMPTY_BUNDLE_NOOP",
+                    Message = "Bundle matched 0 staged files; stage target packs before applying.",
+                });
+            }
+            else
+            {
+                if (preview.ActiveStepCount < stepCount)
+                {
+                    preview.Guardrails.Add(new StudioBatchBundleGuardrail
+                    {
+                        Severity = "warning",
+                        Code = "PARTIAL_BUNDLE_COVERAGE",
+                        Message = $"Only {preview.ActiveStepCount}/{stepCount} bundle steps matched staged packs; companion packs may drift out of sync.",
+                    });
+                }
+                if (preview.MaxFileChanges > 20)
+                {
+                    preview.Guardrails.Add(new StudioBatchBundleGuardrail
+                    {
+                        Severity = "warning",
+                        Code = "HIGH_SINGLE_FILE_CHURN",
+                        Message = $"File '{maxFilePath}' has {preview.MaxFileChanges} field mutations in one pass; review diff carefully.",
+                    });
+                }
+                StudioBatchBundleStepReport goodsStep = null;
+                StudioBatchBundleStepReport vendorStep = null;
+                for (int i = 0; i < preview.Steps.Count; i++)
+                {
+                    if (preview.Steps[i].Kind == StudioBatchMacroKind.ScaleGoodsPrices && goodsStep == null)
+                        goodsStep = preview.Steps[i];
+                    if (preview.Steps[i].Kind == StudioBatchMacroKind.ScaleVendorSpreads && vendorStep == null)
+                        vendorStep = preview.Steps[i];
+                }
+                if (goodsStep != null && vendorStep != null &&
+                    ((goodsStep.FieldsChanged > 0) != (vendorStep.FieldsChanged > 0)))
+                {
+                    preview.Guardrails.Add(new StudioBatchBundleGuardrail
+                    {
+                        Severity = "warning",
+                        Code = "ASYMMETRIC_ECONOMY_SHIFT",
+                        Message = "Commodity reference prices and port vendor spreads moved asymmetrically; stage both market/goods.json and lane/*.json together.",
+                    });
+                }
+            }
+
+            bool hasErr = false;
+            for (int i = 0; i < preview.Guardrails.Count; i++)
+                if (preview.Guardrails[i].Severity == "error") { hasErr = true; break; }
+            preview.SafetyGrade = hasErr
+                ? "blocked"
+                : (preview.AffectedFiles.Count == 0 ? "noop" : (preview.Guardrails.Count > 0 ? "caution" : "safe"));
+            preview.Summary = $"{preview.Label}: {preview.TotalFieldsChanged} field(s) across {preview.AffectedFiles.Count} file(s) ({preview.ActiveStepCount}/{stepCount} steps active, {preview.SafetyGrade}).";
+            return preview;
+        }
+
+        public static int ApplyBatchBundleToWorkspace(
+            ContentWorkspaceChangeSet workspace,
+            string bundleId,
+            string filterText,
+            out StudioBatchBundlePreview preview)
+        {
+            preview = PreviewBatchBundle(workspace?.GetAllFiles(), bundleId, filterText);
+            if (workspace == null || preview.AffectedFiles.Count == 0) return 0;
+
+            int applied = 0;
+            var existingById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            var all = workspace.GetAllFiles();
+            for (int i = 0; i < all.Count; i++) existingById[all[i].Id] = all[i];
+
+            for (int i = 0; i < preview.AffectedFiles.Count; i++)
+            {
+                var af = preview.AffectedFiles[i];
+                existingById.TryGetValue(af.Id, out var prev);
+                JsonNode baseline = prev != null && !string.IsNullOrEmpty(prev.BaselinePrettyJson)
+                    ? JsonNode.Parse(prev.BaselinePrettyJson)
+                    : null;
+                workspace.StageEdit(af.Id, af.RepoPath, baseline, af.NextDoc);
+                applied++;
+            }
+            return applied;
+        }
+    }
+
+    public sealed class StudioBatchBundlePreset
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Description = string.Empty;
+        public StudioBatchMacroSpec[] Steps = Array.Empty<StudioBatchMacroSpec>();
+    }
+
+    public sealed class StudioBatchBundleStepReport
+    {
+        public int StepIndex;
+        public StudioBatchMacroKind Kind;
+        public double DeltaPct;
+        public int AffectedFileCount;
+        public int FieldsChanged;
+    }
+
+    public sealed class StudioBatchBundleGuardrail
+    {
+        public string Severity = "warning";
+        public string Code = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioBatchBundlePreview
+    {
+        public string BundleId = string.Empty;
+        public string Label = string.Empty;
+        public string FilterText = string.Empty;
+        public readonly List<StudioBatchBundleStepReport> Steps = new List<StudioBatchBundleStepReport>();
+        public readonly List<StudioBatchAffectedFile> AffectedFiles = new List<StudioBatchAffectedFile>();
+        public int TotalFieldsChanged;
+        public int ActiveStepCount;
+        public int MaxFileChanges;
+        public readonly List<StudioBatchBundleGuardrail> Guardrails = new List<StudioBatchBundleGuardrail>();
+        public string SafetyGrade = "noop";
+        public string Summary = string.Empty;
     }
 }

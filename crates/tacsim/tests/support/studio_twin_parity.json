@@ -1618,5 +1618,45 @@
       "totalModelBytesWasted": 0,
       "cleanlinessScore": 100
     }
+  },
+  "batchRebalanceBundlePresets": {
+    "economicBoomFull": {
+      "affectedFileCount": 3,
+      "totalFieldsChanged": 8,
+      "activeStepCount": 4,
+      "maxFileChanges": 3,
+      "guardrailCodes": [],
+      "safetyGrade": "safe",
+      "ironOreAfter": 115,
+      "alloysAfter": 460,
+      "orgCapitalAfter": 60000,
+      "openingFareAfter": 1100
+    },
+    "economicBoomGoodsOnly": {
+      "affectedFileCount": 1,
+      "totalFieldsChanged": 2,
+      "activeStepCount": 1,
+      "maxFileChanges": 2,
+      "guardrailCodes": ["PARTIAL_BUNDLE_COVERAGE", "ASYMMETRIC_ECONOMY_SHIFT"],
+      "safetyGrade": "caution"
+    },
+    "durableBrawlerFull": {
+      "affectedFileCount": 2,
+      "totalFieldsChanged": 5,
+      "activeStepCount": 2,
+      "maxFileChanges": 3,
+      "guardrailCodes": [],
+      "safetyGrade": "safe",
+      "frontArmorAfter": 480,
+      "cycleMsAfter": 16500,
+      "heatAfter": 22
+    },
+    "emptyWorkspace": {
+      "affectedFileCount": 0,
+      "totalFieldsChanged": 0,
+      "activeStepCount": 0,
+      "guardrailCodes": ["EMPTY_BUNDLE_NOOP"],
+      "safetyGrade": "noop"
+    }
   }
 }
