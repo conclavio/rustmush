@@ -26741,6 +26741,55 @@ namespace TacSim.UI
             plan.Rules.Add(new PortFacilityCapRuleRow { Id = "owner_held_facility_sale", Label = "Owner-Held Facility Sales Preserve Buyer Terms & Growth", ValueText = "Buyer terms persist across lane updates · capabilities may grow only", Detail = "Once a port facility is sold via market asset sale into owner-held hands, buyer ownership and custom terms stay preserved across re-terms; lane updates can widen capability sets in place without dropping existing ones." });
             return plan;
         }
+
+        // ── Wave SA (PR 110): Collector Drone Sortie Bubble & Endurance + Space Linkdead Backup Mind Seat Rules ──
+
+        public static CollectorDroneSortieRulesPlan BuildCollectorDroneSortieRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CollectorDroneSortieRulesPlan
+            {
+                DroneHoldTonnes = 4,
+                CollectorReachMeters = 150,
+                DroneBayRangeMeters = 60,
+                DroneLaunchStandoffMeters = 250,
+                DroneStepWallMs = 1000,
+                DroneEnduranceSteps = 240,
+                UnlandedOreNeverDebitsDeposit = true,
+                Status = "collector_sortie_ready",
+                StatusLabel = "4 t Hold · >=250 m Launch Standoff · 240-Step Endurance · Conserved Deposit",
+                AdvisoryNote = "Collector drones fly real 3-ship mind bubbles (bay, rock, drone) in fixed 1,000 ms steps: launch requires >=250 m rock standoff (150 m collector reach + 60 m bay + 40 m; cluster approach parks at 600 m), each holds 4 t (1 t/lift) with a 240-step endurance before reeling in empty, and deposit ore is debited strictly on landing.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new CollectorSortieRuleRow { Id = "standoff_and_reach_geometry", Label = "250 m Minimum Launch Standoff, 150 m Collector Reach & 60 m Bay", ValueText = "Launch standoff >=250 m (approach 600 m) · 150 m reach · 60 m bay range", Detail = "A drone must leave its 60 m bay reach to harvest within 150 m of the rock and fly back to land; launching closer than 250 m (150 + 60 + 40 m) is refused so drones cannot harvest without undocking." });
+            plan.Rules.Add(new CollectorSortieRuleRow { Id = "hold_endurance_and_step_cadence", Label = "4 t Hold Capacity & 240-Step (4-Minute) Empty-Reel Endurance", ValueText = "4 t hold (1 t/lift) · 1,000 ms fixed step · 240 steps max -> reeled empty", Detail = "Each collector drone holds 4 t (1,000 kg per lift) and flies deterministic 1-second bubble steps under its mind; any drone still outside bay reach after 240 steps is reeled in with an empty hold." });
+            plan.Rules.Add(new CollectorSortieRuleRow { Id = "conserved_deposit_reservation", Label = "Deposit Reservation in Flight — Debited Strictly on Landing", ValueText = "Reserved while carried · debited on landing · lost lift stays in rock", Detail = "Ore lifted by a drone is reserved against the rock's deposit during flight so no second actor double-draws it, yet the deposit is debited only when the drone lands—unreturned tonnes never leave the rock." });
+            return plan;
+        }
+
+        public static SpaceBackupMindSeatRulesPlan BuildSpaceBackupMindSeatRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceBackupMindSeatRulesPlan
+            {
+                MindFallbackTiersCount = 3,
+                ReturnRetryWallSecs = 60,
+                AbsentPostureCount = 3,
+                SealedMindHasNoFireChannel = true,
+                AlwaysCompliesWithCustomsStops = true,
+                GuardDowngradesWhenUnarmedOrDisabled = true,
+                Status = "space_backup_mind_ready",
+                StatusLabel = "3-Tier Mind Fallback · Return/Hold/Guard · 60 s Retry · Customs Compliant",
+                AdvisoryNote = "Space link-loss backup uses a 3-tier mind fallback (sealed mind -> store default -> compiled linkdead_return) where a sealed mind holds helm/sensors while the house default answers incoming fire without shifting its lock. Honors Return, Hold, and Guard postures (60 s no-route retry; unarmed/disabled Guard auto-downgrades), always heaves to for customs, and never fires first, mines, or trades.",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new SpaceBackupRuleRow { Id = "three_tier_backup_fallback", Label = "3-Tier Link-Loss Mind Fallback & Dual Sealed + House Answer", ValueText = "1. Sealed aboard -> 2. Store house default -> 3. Built-in doctrine", Detail = "After linkdead grace expires, the seat flies your sealed ship mind (helm + sensors only; no fire channel) while the house default runs beside it strictly to answer incoming fire without moving your sealed mind's lock." });
+            plan.Rules.Add(new SpaceBackupRuleRow { Id = "return_hold_guard_postures", Label = "Return, Hold & Guard Absent Postures with 60 s Route Retry", ValueText = "3 postures (Return/Hold/Guard) · 60 s no-route retry · auto downgrade", Detail = "Return seeks the filed port then nearest open port (retrying every 60 s after no_route before holding for retrieval); Hold stays put (keeping corridor passages); Guard also defends sibling hulls in-bubble and automatically flies as Hold/Return if unarmed or drive-disabled." });
+            plan.Rules.Add(new SpaceBackupRuleRow { Id = "customs_compliance_and_no_first_fire", Label = "Strict Customs Compliance, Defensive-Only Fire & Zero Commerce", ValueText = "Heaves to for customs on all postures · never fires first · no trade/mine", Detail = "Under every absent posture, the backup seat complies with picket/interdictor customs stops (never firing on the stopping ship), answers fire only after hostile shots land, and holds zero verbs that mine or trade." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33355,5 +33404,56 @@ namespace TacSim.UI
         public string CheckYardCommand = "+yard";
         public string CheckWorksCommand = "+works";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class CollectorSortieRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CollectorDroneSortieRulesPlan
+    {
+        public int DroneHoldTonnes = 4;
+        public int CollectorReachMeters = 150;
+        public int DroneBayRangeMeters = 60;
+        public int DroneLaunchStandoffMeters = 250;
+        public int DroneStepWallMs = 1000;
+        public int DroneEnduranceSteps = 240;
+        public bool UnlandedOreNeverDebitsDeposit = true;
+        public List<CollectorSortieRuleRow> Rules { get; } = new List<CollectorSortieRuleRow>();
+        public string Status = "collector_sortie_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class SpaceBackupRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceBackupMindSeatRulesPlan
+    {
+        public int MindFallbackTiersCount = 3;
+        public int ReturnRetryWallSecs = 60;
+        public int AbsentPostureCount = 3;
+        public bool SealedMindHasNoFireChannel = true;
+        public bool AlwaysCompliesWithCustomsStops = true;
+        public bool GuardDowngradesWhenUnarmedOrDisabled = true;
+        public List<SpaceBackupRuleRow> Rules { get; } = new List<SpaceBackupRuleRow>();
+        public string Status = "space_backup_mind_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
     }
 }

@@ -257,9 +257,11 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceAsteroidMiningRulesAdvisor,
+  buildSpaceBackupMindSeatRulesAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildArenaCatchupReportRulesAdvisor,
   buildBulletinCostBasisAndJobsAdvisor,
+  buildCollectorDroneSortieRulesAdvisor,
   buildCoopProceedsShareRulesAdvisor,
   buildDetachmentPreflightRulesAdvisor,
   buildHaulerHouseDispatchRulesAdvisor,
@@ -7602,5 +7604,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fac.checkYardCommand).toBe("+yard");
     expect(fac.checkWorksCommand).toBe("+works");
     expect(fac.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave SA: computes collector drone sortie standoff/endurance and space linkdead backup mind rules", () => {
+    // 1. Autonomous Collector Drone Sortie Bubble, Standoff & Endurance
+    const drone = buildCollectorDroneSortieRulesAdvisor({});
+    expect(drone.status).toBe("collector_sortie_ready");
+    expect(drone.droneHoldTonnes).toBe(4);
+    expect(drone.collectorReachMeters).toBe(150);
+    expect(drone.droneBayRangeMeters).toBe(60);
+    expect(drone.droneLaunchStandoffMeters).toBe(250);
+    expect(drone.droneStepWallMs).toBe(1000);
+    expect(drone.droneEnduranceSteps).toBe(240);
+    expect(drone.unlandedOreNeverDebitsDeposit).toBe(true);
+    expect(drone.rules).toHaveLength(3);
+    expect(drone.checkShipCommand).toBe("+ship");
+    expect(drone.checkChartCommand).toBe("+chart");
+    expect(drone.checkMindsCommand).toBe("+minds");
+
+    // 2. Space Linkdead Backup Mind Seat, 3-Tier Fallback & Absent Postures
+    const backup = buildSpaceBackupMindSeatRulesAdvisor({});
+    expect(backup.status).toBe("space_backup_mind_ready");
+    expect(backup.mindFallbackTiersCount).toBe(3);
+    expect(backup.returnRetryWallSecs).toBe(60);
+    expect(backup.absentPostureCount).toBe(3);
+    expect(backup.sealedMindHasNoFireChannel).toBe(true);
+    expect(backup.alwaysCompliesWithCustomsStops).toBe(true);
+    expect(backup.guardDowngradesWhenUnarmedOrDisabled).toBe(true);
+    expect(backup.rules).toHaveLength(3);
+    expect(backup.checkShipCommand).toBe("+ship");
+    expect(backup.checkMindsCommand).toBe("+minds");
+    expect(backup.checkCoreCommand).toBe("+core");
   });
 });
