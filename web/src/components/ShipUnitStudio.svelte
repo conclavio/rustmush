@@ -5,6 +5,7 @@
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
+  import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import {
     ARMOR_DISTRIBUTION_PROFILES,
     KNOWN_CORES,
@@ -92,7 +93,10 @@
   } from "$lib/content/unit-compare";
   import {
     analyzeUnitReleaseGate,
+    auditCatalogUnitFleetMatrix,
     healUnitReleaseGateFull,
+    isUnitPackDoc,
+    type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
@@ -110,12 +114,14 @@
   let {
     documentJson,
     catalog = null,
+    stagedFiles = [],
     rpc = null,
     onChange,
     onStatus,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
@@ -174,9 +180,46 @@
   let convoyCargoLoadPct = $state<number>(100);
   let convoyAllowPortRefuel = $state<boolean>(true);
   let showUnitReleaseGate = $state<boolean>(false);
+  let unitFleetCopyNote = $state<string>("");
   const unitReleaseGate = $derived<UnitReleaseGateReport | null>(
     documentJson ? analyzeUnitReleaseGate(documentJson, missionProfileId) : null,
   );
+  const catalogUnitFleetMatrix = $derived.by(() => {
+    const packs: UnitCatalogPackInput[] = [];
+    let activeManifestId = "";
+    if (documentJson && isUnitPackDoc(documentJson)) {
+      const m = (documentJson as Record<string, unknown>).manifest;
+      if (m && typeof m === "object" && !Array.isArray(m)) {
+        activeManifestId = String((m as Record<string, unknown>).id ?? "").trim();
+      }
+      packs.push({ packId: activeManifestId || "active_unit", doc: documentJson });
+    }
+    let skippedSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc || !isUnitPackDoc(sf.currentDoc)) continue;
+      if (sf.currentDoc === documentJson) continue;
+      if (!skippedSelf && activeManifestId && sf.id === activeManifestId) {
+        skippedSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id, doc: sf.currentDoc });
+    }
+    return packs.length > 0 ? auditCatalogUnitFleetMatrix(packs, missionProfileId) : null;
+  });
+
+  async function copyUnitFleetMatrixMarkdown(): Promise<void> {
+    if (!catalogUnitFleetMatrix) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(catalogUnitFleetMatrix.markdownReport);
+        unitFleetCopyNote = "Copied Fleet Matrix (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    unitFleetCopyNote = "Generated Fleet Matrix (.md)";
+  }
   const flightReadiness = $derived(
     documentJson ? analyzeShipFlightReadiness(documentJson, missionProfileId) : null,
   );
@@ -516,6 +559,28 @@
             [{f.pillar}] {f.message}
           </span>
         {/each}
+      </div>
+    {/if}
+
+    {#if catalogUnitFleetMatrix}
+      <div class="diag-bar" data-testid="catalog-unit-fleet-matrix-bar" role="region" aria-label="Multi-pack unit fleet release matrix">
+        <span>
+          <strong>
+            Multi-Pack Fleet Matrix: Grade {catalogUnitFleetMatrix.grade} ({catalogUnitFleetMatrix.fleetScore}%)
+          </strong>
+          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}%
+        </span>
+        <button
+          type="button"
+          class="chip"
+          data-testid="copy-unit-fleet-matrix-md-btn"
+          onclick={copyUnitFleetMatrixMarkdown}
+        >
+          Copy Fleet Matrix (.md)
+        </button>
+        {#if unitFleetCopyNote}
+          <span data-testid="unit-fleet-matrix-copy-note">{unitFleetCopyNote}</span>
+        {/if}
       </div>
     {/if}
 

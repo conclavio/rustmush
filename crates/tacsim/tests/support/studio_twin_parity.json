@@ -23099,5 +23099,3414 @@
       "summary": "Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w",
       "markdownReport": "## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix\n\n- **Score:** Grade B (88%) — 0 error(s), 2 warning(s)\n- **Suite:** 1 entry(s) across 1 pack(s) (1/1 release-ready) · 1 sight / 0 jammer / 0 filter\n- **Role Coverage:** 1/3 (sight) · full triad: no\n- **Cross-Pack Triad Duel:** 540 m clear -> 81 m (1 pod) -> 121 m (1 pod + filter, +7%) · 2 pods + filter: 52 m · light woods restored: yes · balanced: no\n\n### Sensor & Countermeasure Roster (Weakest First)\n\n| Entry | Role | Clear | 1-Pod Jammed | 1-Pod Filtered | Atten | Sig (pm) | Pack Score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.sensor.visual_mk1` (Mk1 visual sight) | sight | 540 m | 81 m | 121 m | 40 | 1000 | 100% |\n\n### Findings\n\n- **[WARNING / MISSING_EW_ROLE]** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[WARNING / MISSING_EW_ROLE]** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
     }
+  },
+  "catalogUnitFleetMatrix": {
+    "representativeSixClassFleet": [
+      {
+        "packId": "units/line_tank.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.line_tank",
+            "version": 4,
+            "kind": "rules_definition",
+            "digest": "5c3382e11efc7df5b99ce229a50839e7ad385e687355c918004ff44479b0ded1",
+            "requires": [
+              {
+                "id": "tacsim.pack.cannon_105",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.mg_coax",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.visual_mk1",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.cores",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "line tank",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 400
+                      },
+                      {
+                        "id": "left",
+                        "armor": 250
+                      },
+                      {
+                        "id": "right",
+                        "armor": 250
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 150
+                      },
+                      {
+                        "id": "top",
+                        "armor": 100
+                      }
+                    ],
+                    "internals": 200,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "turret",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 350
+                      },
+                      {
+                        "id": "left",
+                        "armor": 220
+                      },
+                      {
+                        "id": "right",
+                        "armor": 220
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 140
+                      }
+                    ],
+                    "internals": 150,
+                    "consequences": [
+                      {
+                        "kind": "remove_weapons",
+                        "section": "turret"
+                      },
+                      {
+                        "kind": "destroy_core"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "left_track",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "left"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "right_track",
+                    "facets": [
+                      {
+                        "id": "right",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "right"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "engine",
+                    "facets": [],
+                    "internals": 120,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    }
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "cannon",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.cannon_105",
+                      "coaxial": false
+                    }
+                  },
+                  {
+                    "id": "machine_gun",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.mg_coax",
+                      "coaxial": true
+                    }
+                  },
+                  {
+                    "id": "visual_sensor",
+                    "section": "turret",
+                    "role": {
+                      "kind": "sensor",
+                      "sensor": "tacsim.sensor.visual_mk1"
+                    }
+                  },
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.vehicle_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  },
+                  {
+                    "id": "core",
+                    "section": "turret",
+                    "role": {
+                      "kind": "core",
+                      "core": "tacsim.core.line"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 1500,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 30000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "left_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "right_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "engine",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 700,
+                    "height_cm": 350
+                  }
+                ],
+                "sensor_height_cm": 150,
+                "note": "The five sections, their facets, their components and the tracked mode are doc 16 section 3.3's table verbatim; sensor_height_cm 150 and the five mobility numbers are doc 16's and the brief's. Everything else is cut C's. The armour reads front-heavy and thin behind on purpose: 400 front hull against 150 rear hull is what makes the facet-attribution table of section 3.3 a tactical fact rather than a formality, and 120 on each track against 400 on the front is why a flank shot is worth manoeuvring for. The default facet table of section 3.3 is authored literally: front to hull and turret, rear to hull, engine and turret, a side to hull, that side's track and the turret, top to hull and turret. The silhouettes are a real tank's box: 3.5 m across the bow, 7 m down the flank, 2.5 m tall, 3.5 m presented from above. Version 2 (16b cut M.4): both tracks carry the pair rule. Version 3 (17b cut M3.1): a line core in the turret. Version 4 (17b cut M3.6): losing the turret destroys its core."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/corvette.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.corvette",
+            "version": 3,
+            "kind": "rules_definition",
+            "digest": "1a853008186b4df6387b128409eb5936dcc64af2f4cd7684b4f61299c381cb5c",
+            "requires": [
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.corvette": {
+              "kind": "unit",
+              "def": {
+                "label": "Corvette-class customs patrol cutter",
+                "class": "capital",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 120
+                      },
+                      {
+                        "id": "left",
+                        "armor": 80
+                      },
+                      {
+                        "id": "right",
+                        "armor": 80
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 60
+                      }
+                    ],
+                    "internals": 600,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hold",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 60
+                      },
+                      {
+                        "id": "right",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 50
+                      }
+                    ],
+                    "internals": 400,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 75
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drive",
+                    "facets": [],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    },
+                    "internals": 250,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ]
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.capital_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "online"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 0,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 1000,
+                    "reverse_factor_pct": 0
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "drive",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 60
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 6000,
+                    "height_cm": 1800
+                  }
+                ],
+                "sensor_height_cm": 1500,
+                "heat_max": 1000,
+                "heat_dissipation_per_s": 30,
+                "logistics": {
+                  "dry_mass_t": 240,
+                  "drive": {
+                    "class": "patrol_corvette",
+                    "law": {
+                      "flip": {
+                        "accel_mg": 3000,
+                        "exhaust_kms": 29394,
+                        "landing_accel_mg": 500
+                      }
+                    }
+                  },
+                  "stowage": {
+                    "cargo": {
+                      "accepts": [
+                        "stow.bulk"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 100000,
+                        "si.volume_l": 120000
+                      }
+                    },
+                    "propellant": {
+                      "accepts": [
+                        "stow.propellant"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 80000
+                      }
+                    },
+                    "provisions": {
+                      "accepts": [
+                        "stow.provisions"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 480,
+                        "si.volume_l": 1200
+                      }
+                    }
+                  },
+                  "berths": 2,
+                  "occupant_allowance_kg": 100,
+                  "payload_ceiling_kg": 181000
+                },
+                "interior": {
+                  "space": "airlock",
+                  "store": "stowage",
+                  "berths_slot": {
+                    "id": "berths",
+                    "maximum_items": 2
+                  },
+                  "rooms": [
+                    {
+                      "id": "airlock",
+                      "name": "Cutter Airlock",
+                      "kind": "walkable",
+                      "short_desc": "A two-place boarding lock with naval inspection stencils.",
+                      "desc": "A two-place boarding lock with naval inspection stencils and a pressure gauge."
+                    },
+                    {
+                      "id": "passage",
+                      "name": "Cutter Spine",
+                      "kind": "walkable",
+                      "short_desc": "A narrow armored spine linking lock, bridge, quarters, and hold.",
+                      "desc": "A narrow armored spine linking lock, bridge, quarters, and hold."
+                    },
+                    {
+                      "id": "bridge",
+                      "name": "Picket Bridge",
+                      "kind": "walkable",
+                      "short_desc": "Two acceleration couches face customs inspection and fire-control slates.",
+                      "desc": "Two acceleration couches face customs inspection and fire-control slates."
+                    },
+                    {
+                      "id": "crew",
+                      "name": "Watch Bunkroom",
+                      "kind": "walkable",
+                      "short_desc": "Two watch bunks and a compact ration locker.",
+                      "desc": "Two watch bunks and a compact ration locker."
+                    },
+                    {
+                      "id": "hold",
+                      "name": "Ordnance & Prize Hold",
+                      "kind": "walkable",
+                      "short_desc": "A compact hold framed for customs seizure cages and magazine reloads.",
+                      "desc": "A compact hold framed for customs seizure cages and magazine reloads."
+                    },
+                    {
+                      "id": "engineering",
+                      "name": "Drive Crawlway",
+                      "kind": "walkable",
+                      "short_desc": "Reaction-mass feed lines and high-thrust trim valves.",
+                      "desc": "Reaction-mass feed lines and high-thrust trim valves."
+                    },
+                    {
+                      "id": "stowage",
+                      "name": "Cutter Stowage",
+                      "kind": "store",
+                      "desc": "Sealed stores frames and propellant tankage behind the bulkhead plating."
+                    }
+                  ],
+                  "exits": [
+                    {
+                      "from": "airlock",
+                      "to": "passage",
+                      "names": [
+                        "Inner Hatch <IN>;in;inner;passage",
+                        "Airlock <AL>;al;airlock;forward"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "bridge",
+                      "names": [
+                        "Bridge <U>;bridge;up;u",
+                        "Passage <D>;passage;down;d"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "crew",
+                      "names": [
+                        "Crew Compartment <C>;c;crew;galley;bunks;aft",
+                        "Passage <O>;o;passage;out;forward"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "hold",
+                      "names": [
+                        "Cargo Hold <H>;h;hold;down;d",
+                        "Passage <U>;passage;up;u"
+                      ]
+                    },
+                    {
+                      "from": "hold",
+                      "to": "engineering",
+                      "names": [
+                        "Engineering <E>;e;engineering;eng;down;d",
+                        "Hold <H>;h;hold;up;u"
+                      ]
+                    }
+                  ],
+                  "gauges": {
+                    "cargo": [
+                      "hold",
+                      "passage",
+                      "bridge"
+                    ],
+                    "propellant": [
+                      "engineering",
+                      "passage",
+                      "bridge"
+                    ],
+                    "provisions": [
+                      "crew",
+                      "passage",
+                      "bridge"
+                    ]
+                  }
+                },
+                "note": "SF.R12: Armed customs patrol corvette / interdiction cutter (class capital, never fielded in a ground arena) with hull, hold, and drive sections matching SpaceShipState::new_corvette so NPC corvettes and interdictors check out through custody from a real UnitSpec."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/drone_mk1.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.drone_mk1",
+            "version": 4,
+            "kind": "rules_definition",
+            "digest": "6d60eea30769c61bd3c1f4627314bcb7b5ad4306de0e075f0509ed437f1b2302",
+            "requires": [
+              {
+                "id": "tacsim.pack.visual_mk1",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.cores",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.drone_mk1": {
+              "kind": "unit",
+              "def": {
+                "label": "Mk1 ground drone",
+                "class": "drone",
+                "sections": [
+                  {
+                    "id": "body",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 60
+                      },
+                      {
+                        "id": "left",
+                        "armor": 50
+                      },
+                      {
+                        "id": "right",
+                        "armor": 50
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 40
+                      },
+                      {
+                        "id": "top",
+                        "armor": 40
+                      }
+                    ],
+                    "internals": 60,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "visual_sensor",
+                    "section": "body",
+                    "role": {
+                      "kind": "sensor",
+                      "sensor": "tacsim.sensor.visual_mk1"
+                    }
+                  },
+                  {
+                    "id": "power",
+                    "section": "body",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.light_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  },
+                  {
+                    "id": "core",
+                    "section": "body",
+                    "role": {
+                      "kind": "core",
+                      "core": "tacsim.core.doctrine"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 2000,
+                    "accel_cms2": 200,
+                    "brake_cms2": 300,
+                    "turn_rate_mdeg_s": 90000,
+                    "reverse_factor_pct": 100
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "body",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "body",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "body",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "body",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "body",
+                        "weight": 100
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 150,
+                    "height_cm": 100
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 250,
+                    "height_cm": 100
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 250,
+                    "height_cm": 100
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 150,
+                    "height_cm": 100
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 250,
+                    "height_cm": 150
+                  }
+                ],
+                "sensor_height_cm": 250,
+                "note": "The ground drone of 16b cut AE.3 (16c N15; doc 16 section 2 W2): a small tracked sensor platform with no gun. What it sees its side sees, through the mesh like any teammate's plot, and a laser kills it: 60 on the bow is under one 105 round, and its silhouette is a fifth of a tank's. One section, the body, which destroy_unit ends: no mast section, because no closed consequence kills a sight and this cut adds none, so a drone is killed or it is not. Its eye sits on a 250 cm mast. Tracked at 2,000 cm/s so it goes where a tank goes, quicker. It is class drone, and a side fields at most one. Under the machine it patrols, crosses to the far zone like any machine holding no hostile, and in a Hold match drives for the spot while idle but neither holds nor contests it; a side whose guns are all gone is out of the match though its drone still runs. Version 2 (17b cut M3.1): a doctrine core in the body. Version 4 (M5r): public Hold geometry restores the idle drive to the spot; holding and contesting stay disabled."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/dray.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.dray",
+            "version": 5,
+            "kind": "rules_definition",
+            "digest": "fc8056f30fa2af36a26cb150507b09fd3701d28d9a53c565cc103f3c56579209",
+            "requires": [
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.dray": {
+              "kind": "unit",
+              "def": {
+                "label": "Dray-class bulk hauler",
+                "class": "hauler",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 120
+                      },
+                      {
+                        "id": "left",
+                        "armor": 80
+                      },
+                      {
+                        "id": "right",
+                        "armor": 80
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 60
+                      }
+                    ],
+                    "internals": 600,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hold",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 60
+                      },
+                      {
+                        "id": "right",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 50
+                      }
+                    ],
+                    "internals": 400,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 75
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drive",
+                    "facets": [],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    },
+                    "internals": 250,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ]
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.hauler_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 0,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 1000,
+                    "reverse_factor_pct": 0
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "drive",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 60
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 6000,
+                    "height_cm": 1800
+                  }
+                ],
+                "sensor_height_cm": 1500,
+                "heat_max": 1000,
+                "heat_dissipation_per_s": 30,
+                "logistics": {
+                  "dry_mass_t": 240,
+                  "stowage": {
+                    "cargo": {
+                      "accepts": [
+                        "stow.bulk"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 100000,
+                        "si.volume_l": 120000
+                      }
+                    },
+                    "propellant": {
+                      "accepts": [
+                        "stow.propellant"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 80000
+                      }
+                    },
+                    "provisions": {
+                      "accepts": [
+                        "stow.provisions"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 480,
+                        "si.volume_l": 1200
+                      }
+                    }
+                  },
+                  "berths": 2,
+                  "occupant_allowance_kg": 100,
+                  "payload_ceiling_kg": 181000,
+                  "drive": {
+                    "class": "coast_hauler",
+                    "law": {
+                      "flip": {
+                        "accel_mg": 1000,
+                        "exhaust_kms": 26833,
+                        "landing_accel_mg": 50
+                      }
+                    }
+                  }
+                },
+                "interior": {
+                  "space": "airlock",
+                  "store": "stowage",
+                  "berths_slot": {
+                    "id": "berths",
+                    "maximum_items": 2
+                  },
+                  "rooms": [
+                    {
+                      "id": "airlock",
+                      "name": "Airlock",
+                      "kind": "walkable",
+                      "short_desc": "A two-person lock, scuffed white, a suit locker and a pressure gauge.",
+                      "desc": "A two-person lock, scuffed white, with a suit locker and a pressure gauge whose needle never quite settles. The outer door carries a Stickney Yards builder's plate and a Co-op registry mark stencilled over an older one; its seal light reads the state of the berth beyond. Grab rails are worn to bare metal at hand height. The air is the station's or the ship's depending on which door cycled last, and smells faintly of both. The inner hatch stands open on the passage.",
+                      "details": {
+                        "outer door": "The seal light: green when a berth gallery is on the other side and the clamps are on, red and steady under way. Beyond it, under way, there is nothing but the dark and the ship's own running lights.",
+                        "builders plate": "STICKNEY YARDS, PHOBOS, DRAY-CLASS BULK HAULER, a hull number and a year. Under it a second stencil, newer, the Co-op's linked hands and a registry mark.",
+                        "suit locker": "Two suits, inspected and tagged, and the space for a third.",
+                        "pressure gauge": "Station-normal, ship-normal, and a hand-painted line between them that somebody labeled \"fine\"."
+                      }
+                    },
+                    {
+                      "id": "passage",
+                      "name": "Central Passage",
+                      "kind": "walkable",
+                      "short_desc": "A low spine of grab-rails and cable trays, hatches opening off it.",
+                      "desc": "The Dray's spine: a narrow pressurised run of grab-rails and cable trays, with a ladder well up to the bridge and a deck hatch down to the hold, the crew compartment's hatch aft and the lock forward. Cargo tie-points stud the deck along the whole length. The hum of the drive is felt through the handrails more than heard, and the air moves with a steady draft from the scrubbers. A manifest slate is clipped by the bridge ladder, its figures the hold's own.",
+                      "details": {
+                        "manifest slate": "The hold's contents by good, in tonnes and in cubic meters, two columns with the hold's two limits at their feet, and the tank and the locker under a line.",
+                        "tie points": "Recessed rings every meter, for the day the passage is cargo too.",
+                        "cable trays": "Power, data, air, in color-banded runs; a tag on each says which deck plate to lift."
+                      }
+                    },
+                    {
+                      "id": "bridge",
+                      "name": "Bridge",
+                      "kind": "walkable",
+                      "short_desc": "Two couches before a curve of displays, the drive ROM's amber pane among them.",
+                      "desc": "Two acceleration couches face a curve of flat displays: course and ETA, tankage, the stores locker, the hold manifest, the berth link. The drive ROM's amber pane sits under a sealed plate and reads CLASS 0 — FLIES THE PLAN, DECIDES NOTHING. A clipboard holds a paper copy of the sailing plan, because the dockmaster likes a signature; a Co-op checklist is clipped beside the drive panel. The air is cooler here and smells of warm electronics; the only sound is the fans and, docked, the tick of the berth clamps settling.",
+                      "details": {
+                        "displays": "COURSE: the route, the leg, the ETA, docked or under way. TANKAGE: reaction mass aboard and the burn the plan needs. STORES: crew-days against the passage. HOLD: tonnes and cubic meters by good against both limits, FULL lit under whichever reads it, or both. BERTH: the gallery's name, or SEALED.",
+                        "ROM pane": "CLASS 0. It flies a filed sailing plan to the second and contracts for nothing; the signature on the plan is the captain's, and under the Warrant so is the liability.",
+                        "sailing plan": "A paper copy of the sailing plan, the orders numbered, the departure hour circled.",
+                        "checklist": "BEFORE CLEARANCE: tank ≥ burn. Locker ≥ days. Payload under the rail. Crew of record aboard. Plan filed. Someone has ticked every box in pen and then added \"sleep\"."
+                      }
+                    },
+                    {
+                      "id": "crew",
+                      "name": "Crew Compartment",
+                      "kind": "walkable",
+                      "short_desc": "Two curtained bunks, a fold-down galley, a water still that ticks as it cools.",
+                      "desc": "Two bunks behind privacy curtains, a fold-down galley table with a two-ring heater, and a water still that ticks as it cools. The stores locker is set into the bulkhead, its tally card in a plastic sleeve beside the hatch. Someone has taped a Kirkwood Depot shift roster above the left bunk and never taken it down. The air is warmer and softer than the passage and smells of coffee, sealant and the vanilla note of ration bars; the only place aboard that smells of anything but metal. The passage is forward.",
+                      "details": {
+                        "locker tally": "Crew-days aboard, the passage's need beside it, and a line in the chandler's hand: TWO ABOARD, TWICE THE DAYS.",
+                        "bunks": "The left one has a bag on it and a reading lamp; the right one is made with Co-op corners and has never been slept in.",
+                        "still": "Station water in, ship water out, a tick every few seconds as the coil cools.",
+                        "shift roster": "Kirkwood Depot, a month old, with one name circled and no reason given."
+                      }
+                    },
+                    {
+                      "id": "hold",
+                      "name": "Cargo Hold",
+                      "kind": "walkable",
+                      "short_desc": "A tall, cold bay of bins and lashing rails, lit blue, the load cells glowing by the hatch.",
+                      "desc": "A tall, cold bay of bulk bins, canister racks and lashing rails under blue work light, crossed by a catwalk from the deck hatch to the engineering ladder. The load cells' readout glows on the forward bulkhead: tonnes and cubic meters by good, and the hold's two limits under them. Frost forms on the ice canisters and nowhere else; the concentrate bins are dusted gray; yard crates, when there are any, take the bay the bins leave. The air is dry and tastes of metal, and every footfall on the catwalk rings down into the stowage frames below. The passage is up; engineering is down.",
+                      "details": {
+                        "load cells": "One line per good the hold accepts, tonnes and cubic meters side by side, a TOTAL line under them and a LIMIT line under that, with FULL lit under whichever limit reads it, or both; cubic meters to a tenth, truncated, never rounded up. The figures are the cargo's own and change with every lot that comes aboard or leaves.",
+                        "bins": "Strapped bulk containers in stowage frames, numbered; behind them the racks nobody walks, where the cargo physically is.",
+                        "racks": "The canister racks fill before the bins weigh out: ice runs out of room, concentrate runs out of rating.",
+                        "crates": "Yard crates, mostly air and dunnage; four of them fill a bay a single bin of concentrate outweighs.",
+                        "lashing rails": "Rated and stencilled; a captain who overloads the hold will not get past the rail, and the cells say so first.",
+                        "frost": "On the water-ice canisters only. It is how a crew tells ice from concentrate in the dark."
+                      }
+                    },
+                    {
+                      "id": "engineering",
+                      "name": "Engineering Access",
+                      "kind": "walkable",
+                      "short_desc": "A cramped, warm, loud crawlway of pump housings and tank gauges.",
+                      "desc": "A crawlway under the hold: pump housings, the reaction-mass feed manifold and its isolation valves, the drive's service panels behind warning stencils, and a row of tank gauges along the aft bulkhead. It is warm and loud, the drive's hum a pressure in the ears, and the air smells of lubricant and hot insulation. A stencil on the reactor shield's bulkhead says not to lean on it. The hold is up the ladder; there is no other way out.",
+                      "details": {
+                        "tank gauges": "Reaction mass aboard against the tank's rating, and under it BURN FOR THE FILED PLAN and RESERVE AFTER. Carrying reserve costs reserve; the gauge does not say so, but the plan does.",
+                        "manifold": "The feed from the tankage to the drive, with isolation valves tagged by date. The bunkering hoses connect out here, at the berth, on the schedule.",
+                        "service panels": "Sealed, stencilled DRIVE — STICKNEY YARDS — NO USER-SERVICEABLE PARTS, and under it, smaller, in pen, \"ha\".",
+                        "shield bulkhead": "Warm to the touch. DO NOT LEAN. Somebody has."
+                      }
+                    },
+                    {
+                      "id": "stowage",
+                      "name": "Hold Stowage",
+                      "kind": "store",
+                      "desc": "The bulk bins, the tankage and the stores locker behind the hold's frames and the compartment bulkheads: racks, pipes and sealed cases, reached by panels and hoses, not by hatches. The frames are the volume: the rated bay behind the cells, the second limit the load cells read beside the tonnes. Not a place anyone walks."
+                    }
+                  ],
+                  "exits": [
+                    {
+                      "from": "airlock",
+                      "to": "passage",
+                      "names": [
+                        "Inner Hatch <IN>;in;inner;passage",
+                        "Airlock <AL>;al;airlock;forward"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "bridge",
+                      "names": [
+                        "Bridge <U>;bridge;up;u",
+                        "Passage <D>;passage;down;d"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "crew",
+                      "names": [
+                        "Crew Compartment <C>;c;crew;galley;bunks;aft",
+                        "Passage <O>;o;passage;out;forward"
+                      ]
+                    },
+                    {
+                      "from": "passage",
+                      "to": "hold",
+                      "names": [
+                        "Cargo Hold <H>;h;hold;down;d",
+                        "Passage <U>;passage;up;u"
+                      ]
+                    },
+                    {
+                      "from": "hold",
+                      "to": "engineering",
+                      "names": [
+                        "Engineering <E>;e;engineering;eng;down;d",
+                        "Hold <H>;h;hold;up;u"
+                      ]
+                    }
+                  ],
+                  "gauges": {
+                    "cargo": [
+                      "hold",
+                      "passage",
+                      "bridge"
+                    ],
+                    "propellant": [
+                      "engineering",
+                      "passage",
+                      "bridge"
+                    ],
+                    "provisions": [
+                      "crew",
+                      "passage",
+                      "bridge"
+                    ]
+                  }
+                },
+                "note": "Stickney-built hauler (doc 11 section 7): slow, efficient, unarmed, Class 0 (no core: the drive ROM of doc 17 section 9; nothing separately titled). The port verbs read logistics and interior only; the combat anatomy is authored for later and never fielded (class hauler is kept out of SIM UNIT; tracked max_speed 0 is the immobile stand-in). Room descs are 18a section 3's; the airlock is FORWARD of the passage and the crew compartment AFT, and this JSON is the authority 18a section 3.1 matches alias for alias. The hold binds on 100 t AND 120 m3 (R7); stowage limits are doc 06 D3's measure map (a later measure is a data key). drive.law is a tagged enum; since doc 19 cut A.2 the Dray flies flip {accel_mg, exhaust_kms}: accel_mg is the acceleration at the RATED mass (dry + payload_ceiling_kg), thrust-limited, so lighter is faster; a leg is 2*sqrt(d/a), the burn the rocket equation over the dv, both from plan_passage (coast {226, 105} was v3's). payload_ceiling_kg is the rail and rated payload, >= 180,680."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/relay_station.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.relay_station",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": [
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ],
+            "digest": "eadf31296816ca5fa914e5bf4691c648d3ce779ed012473e1d39d888ad35d4c5"
+          },
+          "entries": {
+            "tacsim.unit.relay_station": {
+              "kind": "unit",
+              "def": {
+                "label": "relay station",
+                "sections": [
+                  {
+                    "id": "core",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 400
+                      },
+                      {
+                        "id": "left",
+                        "armor": 250
+                      },
+                      {
+                        "id": "right",
+                        "armor": 250
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 150
+                      },
+                      {
+                        "id": "top",
+                        "armor": 100
+                      }
+                    ],
+                    "internals": 1000,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "power",
+                    "facets": [],
+                    "internals": 200,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ],
+                    "struck_through": {
+                      "section": "core",
+                      "facet": "rear"
+                    }
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "power",
+                    "section": "core",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.station_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "online"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 0,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 30000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "core",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "core",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "core",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "core",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "core",
+                        "weight": 100
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 700,
+                    "height_cm": 350
+                  }
+                ],
+                "sensor_height_cm": 150,
+                "note": "Fixed relay installation. Core destruction permanently kills every installed half; power structure loss disables service until repaired. Structural repairs never recreate entanglement. Not fielded by the simulator lobby.",
+                "class": "station"
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/tv_prospector.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.tv_prospector",
+            "version": 1,
+            "kind": "rules_definition",
+            "digest": "10fd633345f7680498024544fb18faaa6249f42cb302e80579bc1b1a5c87444e",
+            "requires": [
+              {
+                "id": "tacsim.pack.visual_mk1",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.tv_prospector": {
+              "kind": "unit",
+              "def": {
+                "label": "Prospector terrain vehicle",
+                "class": "vehicle",
+                "sections": [
+                  {
+                    "id": "chassis",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 40
+                      },
+                      {
+                        "id": "left",
+                        "armor": 30
+                      },
+                      {
+                        "id": "right",
+                        "armor": 30
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 30
+                      },
+                      {
+                        "id": "top",
+                        "armor": 20
+                      }
+                    ],
+                    "internals": 120,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hopper",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 20
+                      },
+                      {
+                        "id": "right",
+                        "armor": 20
+                      },
+                      {
+                        "id": "top",
+                        "armor": 20
+                      }
+                    ],
+                    "internals": 80,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      }
+                    ]
+                  },
+                  {
+                    "id": "boom",
+                    "facets": [],
+                    "struck_through": {
+                      "section": "chassis",
+                      "facet": "top"
+                    },
+                    "internals": 40,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 90
+                      }
+                    ]
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "power",
+                    "section": "chassis",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.light_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  },
+                  {
+                    "id": "visual_sensor",
+                    "section": "boom",
+                    "role": {
+                      "kind": "sensor",
+                      "sensor": "tacsim.sensor.visual_mk1"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 300,
+                    "accel_cms2": 50,
+                    "brake_cms2": 100,
+                    "turn_rate_mdeg_s": 20000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "chassis",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "chassis",
+                        "weight": 60
+                      },
+                      {
+                        "section": "hopper",
+                        "weight": 40
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "chassis",
+                        "weight": 60
+                      },
+                      {
+                        "section": "hopper",
+                        "weight": 40
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "chassis",
+                        "weight": 60
+                      },
+                      {
+                        "section": "hopper",
+                        "weight": 40
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "chassis",
+                        "weight": 40
+                      },
+                      {
+                        "section": "hopper",
+                        "weight": 40
+                      },
+                      {
+                        "section": "boom",
+                        "weight": 20
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 300,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 600,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 600,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 300,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 600,
+                    "height_cm": 300
+                  }
+                ],
+                "sensor_height_cm": 250,
+                "stowage_volume_l": 24000,
+                "logistics": {
+                  "dry_mass_t": 6,
+                  "stowage": {
+                    "hopper": {
+                      "accepts": [
+                        "stow.ore"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 12000,
+                        "si.volume_l": 13200
+                      }
+                    }
+                  },
+                  "berths": 1,
+                  "occupant_allowance_kg": 100,
+                  "payload_ceiling_kg": 12100
+                },
+                "interior": {
+                  "space": "cab",
+                  "store": "hopper",
+                  "berths_slot": {
+                    "id": "berths",
+                    "maximum_items": 1
+                  },
+                  "rooms": [
+                    {
+                      "id": "cab",
+                      "name": "Cab",
+                      "kind": "walkable",
+                      "short_desc": "One empty seat behind a scratched canopy, a repeater blinking where the hands would go.",
+                      "desc": "A one-seat cab under a scratched canopy, the seat empty and its harness clipped back. Where a driver's hands would rest a teleoperation repeater blinks green, carrying the bridge's commands down the link and the rig's cameras back up it; the controls themselves are locked under a plate. A hopper gauge sits by the canopy frame, and an Occator Water & Propellant lease tag is riveted under it. The air is whatever the cab last held, thin and cold, and smells of dust and warm circuit board.",
+                      "details": {
+                        "seat": "Empty, its harness clipped back. A stencil on the headrest says CREW SEAT; the buckle has never been fastened, because rigs like this one are driven from the bridge, and somebody has scratched a question mark after the stencil.",
+                        "repeater": "A sealed box with a green link light and a red one. Green means the bridge has the rig; red means nobody does, and the rig sits still until somebody does.",
+                        "hopper gauge": "Tonnes and cubic meters of ore aboard against the hopper's two limits, 12 t and 13.2 m3, and FULL lit under whichever binds first."
+                      }
+                    },
+                    {
+                      "id": "hopper",
+                      "name": "Hopper",
+                      "kind": "store",
+                      "desc": "The ore hopper behind the cab: a lined steel bin under a hinged lid, filled by the drill's chute and emptied by the tipping ram. Not a place anyone walks."
+                    }
+                  ],
+                  "exits": [],
+                  "gauges": {
+                    "hopper": [
+                      "cab"
+                    ]
+                  }
+                },
+                "note": "Doc 20 section 4.1's terrain vehicle, class vehicle, never fielded in phase 1 (the promotion cut flips it). Tracked at 300 cm/s: 2.0 m/s on regolith, 1.0 on rock, 1.5 on ice by the locomotion table's tracked row. Teleoperated from the settled hull in phase 1 (Q-20-4): the cab is empty. Stowage-only logistics, no drive, so it never plans a passage; 6 t dry, a 12 t / 13.2 m3 hopper that takes ore only. Its hopper vault is owned by the system principal tacsim.vehicles (section 4.2), so no player may take from it. Its drill, mast and battery are the tools kind's (content/tools), not components. No core: Class 0, as the Dray. A broken boom slows it; the mast's loss of the scan is a later cut's, since no closed consequence names a sight."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedSixClass": {
+      "missionTargetId": "inner_corridor",
+      "totalPacks": 6,
+      "readyPackCount": 6,
+      "blockedPackCount": 0,
+      "shipCount": 3,
+      "groundCount": 3,
+      "interiorCount": 3,
+      "logisticsCount": 3,
+      "coveredClasses": [
+        "armour",
+        "capital",
+        "drone",
+        "hauler",
+        "station",
+        "vehicle"
+      ],
+      "missingClasses": [],
+      "averageReadinessScore": 100,
+      "minReadinessScore": 98,
+      "maxReadinessScore": 100,
+      "totalArmorPool": 5060,
+      "totalInternalsPool": 4670,
+      "totalHardpoints": 13,
+      "totalAutoFixableCount": 1,
+      "errorCount": 0,
+      "warningCount": 0,
+      "fleetScore": 100,
+      "grade": "A",
+      "units": [
+        {
+          "packId": "units/tv_prospector.json",
+          "unitId": "tacsim.unit.tv_prospector",
+          "label": "Prospector terrain vehicle",
+          "unitClass": "vehicle",
+          "isShip": true,
+          "hasInterior": true,
+          "hasLogistics": true,
+          "totalArmor": 210,
+          "totalInternals": 240,
+          "sectionCount": 3,
+          "hardpointCount": 2,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 92,
+          "readinessScore": 98,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 1,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "units/corvette.json",
+          "unitId": "tacsim.unit.corvette",
+          "label": "Corvette-class customs patrol cutter",
+          "unitClass": "capital",
+          "isShip": true,
+          "hasInterior": true,
+          "hasLogistics": true,
+          "totalArmor": 570,
+          "totalInternals": 1250,
+          "sectionCount": 3,
+          "hardpointCount": 1,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "units/dray.json",
+          "unitId": "tacsim.unit.dray",
+          "label": "Dray-class bulk hauler",
+          "unitClass": "hauler",
+          "isShip": true,
+          "hasInterior": true,
+          "hasLogistics": true,
+          "totalArmor": 570,
+          "totalInternals": 1250,
+          "sectionCount": 3,
+          "hardpointCount": 1,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "units/drone_mk1.json",
+          "unitId": "tacsim.unit.drone_mk1",
+          "label": "Mk1 ground drone",
+          "unitClass": "drone",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 240,
+          "totalInternals": 60,
+          "sectionCount": 1,
+          "hardpointCount": 3,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "units/line_tank.json",
+          "unitId": "tacsim.unit.line_tank",
+          "label": "line tank",
+          "unitClass": "armour",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 2320,
+          "totalInternals": 670,
+          "sectionCount": 5,
+          "hardpointCount": 5,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        },
+        {
+          "packId": "units/relay_station.json",
+          "unitId": "tacsim.unit.relay_station",
+          "label": "relay station",
+          "unitClass": "station",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 1150,
+          "totalInternals": 1200,
+          "sectionCount": 2,
+          "hardpointCount": 1,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w",
+      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Fleet:** 6 unit(s) (6/6 release-ready · 3 ship / 3 ground · 3 interior · 3 logistics · target `inner_corridor`)\n- **Class Coverage:** 6/6 (armour, capital, drone, hauler, station, vehicle) · missing: none\n- **Readiness & Pool:** avg 100% (range 98%..100%) · 5060 armor · 4670 internals · 13 hardpoint(s) · 1 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.tv_prospector` (Prospector terrain vehicle) | vehicle | ship | 210 / 240 | 2 | 100% | 100% | A (98%) | ready |\n| `tacsim.unit.corvette` (Corvette-class customs patrol cutter) | capital | ship | 570 / 1250 | 1 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.drone_mk1` (Mk1 ground drone) | drone | ground | 240 / 60 | 3 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.line_tank` (line tank) | armour | ground | 2320 / 670 | 5 | 100% | 100% | A (100%) | ready |\n| `tacsim.unit.relay_station` (relay station) | station | ground | 1150 / 1200 | 1 | 100% | 100% | A (100%) | ready |"
+    },
+    "degradedFleet": [
+      {
+        "packId": "units/broken_tank_a.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.broken_tank_a",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "Shared Tank Hull",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 400
+                      },
+                      {
+                        "id": "left",
+                        "armor": 250
+                      },
+                      {
+                        "id": "right",
+                        "armor": 250
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 150
+                      },
+                      {
+                        "id": "top",
+                        "armor": 100
+                      }
+                    ],
+                    "internals": 200,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "turret",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 350
+                      },
+                      {
+                        "id": "left",
+                        "armor": 220
+                      },
+                      {
+                        "id": "right",
+                        "armor": 220
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 140
+                      }
+                    ],
+                    "internals": 150,
+                    "consequences": [
+                      {
+                        "kind": "remove_weapons",
+                        "section": "turret"
+                      },
+                      {
+                        "kind": "destroy_core"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "left_track",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "left"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "right_track",
+                    "facets": [
+                      {
+                        "id": "right",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "right"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "engine",
+                    "facets": [],
+                    "internals": 120,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    }
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "bad_gun",
+                    "role": "weapon",
+                    "weapon": "tacsim.weapon.cannon_105",
+                    "section": "nonexistent_section"
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 1500,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 30000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "left_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "right_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "engine",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 700,
+                    "height_cm": 350
+                  }
+                ],
+                "sensor_height_cm": 150,
+                "note": "The five sections, their facets, their components and the tracked mode are doc 16 section 3.3's table verbatim; sensor_height_cm 150 and the five mobility numbers are doc 16's and the brief's. Everything else is cut C's. The armour reads front-heavy and thin behind on purpose: 400 front hull against 150 rear hull is what makes the facet-attribution table of section 3.3 a tactical fact rather than a formality, and 120 on each track against 400 on the front is why a flank shot is worth manoeuvring for. The default facet table of section 3.3 is authored literally: front to hull and turret, rear to hull, engine and turret, a side to hull, that side's track and the turret, top to hull and turret. The silhouettes are a real tank's box: 3.5 m across the bow, 7 m down the flank, 2.5 m tall, 3.5 m presented from above. Version 2 (16b cut M.4): both tracks carry the pair rule. Version 3 (17b cut M3.1): a line core in the turret. Version 4 (17b cut M3.6): losing the turret destroys its core."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/dup_tank_b.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.dup_tank_b",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "Shared Tank Hull",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 400
+                      },
+                      {
+                        "id": "left",
+                        "armor": 250
+                      },
+                      {
+                        "id": "right",
+                        "armor": 250
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 150
+                      },
+                      {
+                        "id": "top",
+                        "armor": 100
+                      }
+                    ],
+                    "internals": 200,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "turret",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 350
+                      },
+                      {
+                        "id": "left",
+                        "armor": 220
+                      },
+                      {
+                        "id": "right",
+                        "armor": 220
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 140
+                      }
+                    ],
+                    "internals": 150,
+                    "consequences": [
+                      {
+                        "kind": "remove_weapons",
+                        "section": "turret"
+                      },
+                      {
+                        "kind": "destroy_core"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "left_track",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "left"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "right_track",
+                    "facets": [
+                      {
+                        "id": "right",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "right"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "engine",
+                    "facets": [],
+                    "internals": 120,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    }
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "cannon",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.cannon_105",
+                      "coaxial": false
+                    }
+                  },
+                  {
+                    "id": "machine_gun",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.mg_coax",
+                      "coaxial": true
+                    }
+                  },
+                  {
+                    "id": "visual_sensor",
+                    "section": "turret",
+                    "role": {
+                      "kind": "sensor",
+                      "sensor": "tacsim.sensor.visual_mk1"
+                    }
+                  },
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.vehicle_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  },
+                  {
+                    "id": "core",
+                    "section": "turret",
+                    "role": {
+                      "kind": "core",
+                      "core": "tacsim.core.line"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 1500,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 30000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "left_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "right_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "engine",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 700,
+                    "height_cm": 350
+                  }
+                ],
+                "sensor_height_cm": 150,
+                "note": "The five sections, their facets, their components and the tracked mode are doc 16 section 3.3's table verbatim; sensor_height_cm 150 and the five mobility numbers are doc 16's and the brief's. Everything else is cut C's. The armour reads front-heavy and thin behind on purpose: 400 front hull against 150 rear hull is what makes the facet-attribution table of section 3.3 a tactical fact rather than a formality, and 120 on each track against 400 on the front is why a flank shot is worth manoeuvring for. The default facet table of section 3.3 is authored literally: front to hull and turret, rear to hull, engine and turret, a side to hull, that side's track and the turret, top to hull and turret. The silhouettes are a real tank's box: 3.5 m across the bow, 7 m down the flank, 2.5 m tall, 3.5 m presented from above. Version 2 (16b cut M.4): both tracks carry the pair rule. Version 3 (17b cut M3.1): a line core in the turret. Version 4 (17b cut M3.6): losing the turret destroys its core."
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "units/bare_dray.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.bare_dray",
+            "version": 1,
+            "kind": "rules_definition"
+          },
+          "entries": {
+            "tacsim.unit.dray": {
+              "kind": "unit",
+              "def": {
+                "label": "Dray-class bulk hauler",
+                "class": "hauler",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 120
+                      },
+                      {
+                        "id": "left",
+                        "armor": 80
+                      },
+                      {
+                        "id": "right",
+                        "armor": 80
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 60
+                      }
+                    ],
+                    "internals": 600,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hold",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 60
+                      },
+                      {
+                        "id": "right",
+                        "armor": 60
+                      },
+                      {
+                        "id": "top",
+                        "armor": 50
+                      }
+                    ],
+                    "internals": 400,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 75
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drive",
+                    "facets": [],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    },
+                    "internals": 250,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ]
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.hauler_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 0,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 1000,
+                    "reverse_factor_pct": 0
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 100
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "drive",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "hold",
+                        "weight": 60
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 6000,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 1800,
+                    "height_cm": 1600
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 6000,
+                    "height_cm": 1800
+                  }
+                ],
+                "sensor_height_cm": 1500,
+                "heat_max": 1000,
+                "heat_dissipation_per_s": 30,
+                "logistics": {
+                  "dry_mass_t": 240,
+                  "stowage": {
+                    "cargo": {
+                      "accepts": [
+                        "stow.bulk"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 100000,
+                        "si.volume_l": 120000
+                      }
+                    },
+                    "propellant": {
+                      "accepts": [
+                        "stow.propellant"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 80000
+                      }
+                    },
+                    "provisions": {
+                      "accepts": [
+                        "stow.provisions"
+                      ],
+                      "limits": {
+                        "si.mass_kg": 480,
+                        "si.volume_l": 1200
+                      }
+                    }
+                  },
+                  "berths": 2,
+                  "occupant_allowance_kg": 100,
+                  "payload_ceiling_kg": 181000,
+                  "drive": {
+                    "class": "coast_hauler",
+                    "law": {
+                      "flip": {
+                        "accel_mg": 1000,
+                        "exhaust_kms": 26833,
+                        "landing_accel_mg": 50
+                      }
+                    }
+                  }
+                },
+                "note": "Stickney-built hauler (doc 11 section 7): slow, efficient, unarmed, Class 0 (no core: the drive ROM of doc 17 section 9; nothing separately titled). The port verbs read logistics and interior only; the combat anatomy is authored for later and never fielded (class hauler is kept out of SIM UNIT; tracked max_speed 0 is the immobile stand-in). Room descs are 18a section 3's; the airlock is FORWARD of the passage and the crew compartment AFT, and this JSON is the authority 18a section 3.1 matches alias for alias. The hold binds on 100 t AND 120 m3 (R7); stowage limits are doc 06 D3's measure map (a later measure is a data key). drive.law is a tagged enum; since doc 19 cut A.2 the Dray flies flip {accel_mg, exhaust_kms}: accel_mg is the acceleration at the RATED mass (dry + payload_ceiling_kg), thrust-limited, so lighter is faster; a leg is 2*sqrt(d/a), the burn the rocket equation over the dv, both from plan_passage (coast {226, 105} was v3's). payload_ceiling_kg is the rail and rated payload, >= 180,680."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "missionTargetId": "inner_corridor",
+      "totalPacks": 3,
+      "readyPackCount": 0,
+      "blockedPackCount": 3,
+      "shipCount": 1,
+      "groundCount": 2,
+      "interiorCount": 0,
+      "logisticsCount": 1,
+      "coveredClasses": [
+        "armour",
+        "hauler"
+      ],
+      "missingClasses": [
+        "capital",
+        "drone",
+        "station",
+        "vehicle"
+      ],
+      "averageReadinessScore": 89,
+      "minReadinessScore": 88,
+      "maxReadinessScore": 89,
+      "totalArmorPool": 5210,
+      "totalInternalsPool": 2590,
+      "totalHardpoints": 7,
+      "totalAutoFixableCount": 4,
+      "errorCount": 4,
+      "warningCount": 6,
+      "fleetScore": 0,
+      "grade": "F",
+      "units": [
+        {
+          "packId": "units/broken_tank_a.json",
+          "unitId": "tacsim.unit.line_tank",
+          "label": "Shared Tank Hull",
+          "unitClass": "armour",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 2320,
+          "totalInternals": 670,
+          "sectionCount": 5,
+          "hardpointCount": 1,
+          "loadoutScore": 75,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 88,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 1,
+          "autoFixableCount": 2
+        },
+        {
+          "packId": "units/bare_dray.json",
+          "unitId": "tacsim.unit.dray",
+          "label": "Dray-class bulk hauler",
+          "unitClass": "hauler",
+          "isShip": true,
+          "hasInterior": false,
+          "hasLogistics": true,
+          "totalArmor": 570,
+          "totalInternals": 1250,
+          "sectionCount": 3,
+          "hardpointCount": 1,
+          "loadoutScore": 90,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0,
+          "autoFixableCount": 1
+        },
+        {
+          "packId": "units/dup_tank_b.json",
+          "unitId": "tacsim.unit.line_tank",
+          "label": "Shared Tank Hull",
+          "unitClass": "armour",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 2320,
+          "totalInternals": 670,
+          "sectionCount": 5,
+          "hardpointCount": 5,
+          "loadoutScore": 80,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 89,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0,
+          "autoFixableCount": 1
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "UNIT_PACK_NOT_READY",
+          "targetId": "units/broken_tank_a.json",
+          "message": "Unit pack 'units/broken_tank_a.json' (tacsim.unit.line_tank) is not release-ready (Grade B 88%, 1e/1w)."
+        },
+        {
+          "severity": "error",
+          "code": "UNIT_PACK_NOT_READY",
+          "targetId": "units/bare_dray.json",
+          "message": "Unit pack 'units/bare_dray.json' (tacsim.unit.dray) is not release-ready (Grade B 89%, 1e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "UNIT_PACK_NOT_READY",
+          "targetId": "units/dup_tank_b.json",
+          "message": "Unit pack 'units/dup_tank_b.json' (tacsim.unit.line_tank) is not release-ready (Grade B 89%, 1e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_UNIT_ID",
+          "targetId": "tacsim.unit.line_tank",
+          "message": "Duplicate unit entry 'tacsim.unit.line_tank' declared across packs: units/broken_tank_a.json, units/dup_tank_b.json."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_UNIT_LABEL",
+          "targetId": "tacsim.unit.line_tank",
+          "message": "Duplicate unit label 'Shared Tank Hull' shared by: tacsim.unit.line_tank, tacsim.unit.line_tank."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "capital",
+          "message": "Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "drone",
+          "message": "Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "station",
+          "message": "Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "vehicle",
+          "message": "Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "SHIP_WITHOUT_LOGISTICS_OR_INTERIOR",
+          "targetId": "tacsim.unit.dray",
+          "message": "Spacecraft 'tacsim.unit.dray' is missing interior deck graph."
+        }
+      ],
+      "summary": "Unit Fleet Matrix Grade F (0%) · 0/3 ready (1 ship / 2 ground) · Classes 2/6 · Avg 89% · 4e/6w",
+      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Score:** Grade F (0%) — 4 error(s), 6 warning(s)\n- **Fleet:** 3 unit(s) (0/3 release-ready · 1 ship / 2 ground · 0 interior · 1 logistics · target `inner_corridor`)\n- **Class Coverage:** 2/6 (armour, hauler) · missing: capital, drone, station, vehicle\n- **Readiness & Pool:** avg 89% (range 88%..89%) · 5210 armor · 2590 internals · 7 hardpoint(s) · 4 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 1 | 75% | 100% | B (88%) | blocked |\n| `tacsim.unit.dray` (Dray-class bulk hauler) | hauler | ship | 570 / 1250 | 1 | 90% | 100% | B (89%) | blocked |\n| `tacsim.unit.line_tank` (Shared Tank Hull) | armour | ground | 2320 / 670 | 5 | 80% | 100% | B (89%) | blocked |\n\n### Findings\n\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/broken_tank_a.json' (tacsim.unit.line_tank) is not release-ready (Grade B 88%, 1e/1w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/bare_dray.json' (tacsim.unit.dray) is not release-ready (Grade B 89%, 1e/0w).\n- **[ERROR / UNIT_PACK_NOT_READY]** Unit pack 'units/dup_tank_b.json' (tacsim.unit.line_tank) is not release-ready (Grade B 89%, 1e/0w).\n- **[ERROR / DUPLICATE_UNIT_ID]** Duplicate unit entry 'tacsim.unit.line_tank' declared across packs: units/broken_tank_a.json, units/dup_tank_b.json.\n- **[WARNING / DUPLICATE_UNIT_LABEL]** Duplicate unit label 'Shared Tank Hull' shared by: tacsim.unit.line_tank, tacsim.unit.line_tank.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes.\n- **[WARNING / SHIP_WITHOUT_LOGISTICS_OR_INTERIOR]** Spacecraft 'tacsim.unit.dray' is missing interior deck graph."
+    },
+    "singleGroundOnly": [
+      {
+        "packId": "units/line_tank.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.line_tank",
+            "version": 4,
+            "kind": "rules_definition",
+            "digest": "5c3382e11efc7df5b99ce229a50839e7ad385e687355c918004ff44479b0ded1",
+            "requires": [
+              {
+                "id": "tacsim.pack.cannon_105",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.mg_coax",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.visual_mk1",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.cores",
+                "version": 1
+              },
+              {
+                "id": "tacsim.pack.plants",
+                "version": 1
+              }
+            ]
+          },
+          "entries": {
+            "tacsim.unit.line_tank": {
+              "kind": "unit",
+              "def": {
+                "label": "line tank",
+                "sections": [
+                  {
+                    "id": "hull",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 400
+                      },
+                      {
+                        "id": "left",
+                        "armor": 250
+                      },
+                      {
+                        "id": "right",
+                        "armor": 250
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 150
+                      },
+                      {
+                        "id": "top",
+                        "armor": 100
+                      }
+                    ],
+                    "internals": 200,
+                    "consequences": [
+                      {
+                        "kind": "destroy_unit"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "turret",
+                    "facets": [
+                      {
+                        "id": "front",
+                        "armor": 350
+                      },
+                      {
+                        "id": "left",
+                        "armor": 220
+                      },
+                      {
+                        "id": "right",
+                        "armor": 220
+                      },
+                      {
+                        "id": "rear",
+                        "armor": 140
+                      }
+                    ],
+                    "internals": 150,
+                    "consequences": [
+                      {
+                        "kind": "remove_weapons",
+                        "section": "turret"
+                      },
+                      {
+                        "kind": "destroy_core"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "left_track",
+                    "facets": [
+                      {
+                        "id": "left",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "left"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "right_track",
+                    "facets": [
+                      {
+                        "id": "right",
+                        "armor": 120
+                      }
+                    ],
+                    "internals": 100,
+                    "consequences": [
+                      {
+                        "kind": "slow",
+                        "percent": 50
+                      },
+                      {
+                        "kind": "no_turn_toward",
+                        "side": "right"
+                      },
+                      {
+                        "kind": "disable_motion_when_all_of",
+                        "sections": [
+                          "left_track",
+                          "right_track"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "engine",
+                    "facets": [],
+                    "internals": 120,
+                    "consequences": [
+                      {
+                        "kind": "disable_motion"
+                      }
+                    ],
+                    "struck_through": {
+                      "section": "hull",
+                      "facet": "rear"
+                    }
+                  }
+                ],
+                "components": [
+                  {
+                    "id": "cannon",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.cannon_105",
+                      "coaxial": false
+                    }
+                  },
+                  {
+                    "id": "machine_gun",
+                    "section": "turret",
+                    "role": {
+                      "kind": "weapon",
+                      "weapon": "tacsim.weapon.mg_coax",
+                      "coaxial": true
+                    }
+                  },
+                  {
+                    "id": "visual_sensor",
+                    "section": "turret",
+                    "role": {
+                      "kind": "sensor",
+                      "sensor": "tacsim.sensor.visual_mk1"
+                    }
+                  },
+                  {
+                    "id": "power",
+                    "section": "hull",
+                    "role": {
+                      "kind": "power",
+                      "plant": "tacsim.plant.vehicle_mk1",
+                      "capability": "tacsim.power",
+                      "states": [
+                        "off",
+                        "starting",
+                        "online"
+                      ],
+                      "initial": "off"
+                    }
+                  },
+                  {
+                    "id": "core",
+                    "section": "turret",
+                    "role": {
+                      "kind": "core",
+                      "core": "tacsim.core.line"
+                    }
+                  }
+                ],
+                "mobility": {
+                  "tracked": {
+                    "max_speed_cms": 1500,
+                    "accel_cms2": 100,
+                    "brake_cms2": 200,
+                    "turn_rate_mdeg_s": 30000,
+                    "reverse_factor_pct": 50
+                  }
+                },
+                "facets": [
+                  {
+                    "band": "front",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  },
+                  {
+                    "band": "left",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "left_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "right",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "right_track",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "rear",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 40
+                      },
+                      {
+                        "section": "engine",
+                        "weight": 30
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 30
+                      }
+                    ]
+                  },
+                  {
+                    "band": "top",
+                    "sections": [
+                      {
+                        "section": "hull",
+                        "weight": 50
+                      },
+                      {
+                        "section": "turret",
+                        "weight": 50
+                      }
+                    ]
+                  }
+                ],
+                "silhouettes": [
+                  {
+                    "band": "front",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "left",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "right",
+                    "width_cm": 700,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "rear",
+                    "width_cm": 350,
+                    "height_cm": 250
+                  },
+                  {
+                    "band": "top",
+                    "width_cm": 700,
+                    "height_cm": 350
+                  }
+                ],
+                "sensor_height_cm": 150,
+                "note": "The five sections, their facets, their components and the tracked mode are doc 16 section 3.3's table verbatim; sensor_height_cm 150 and the five mobility numbers are doc 16's and the brief's. Everything else is cut C's. The armour reads front-heavy and thin behind on purpose: 400 front hull against 150 rear hull is what makes the facet-attribution table of section 3.3 a tactical fact rather than a formality, and 120 on each track against 400 on the front is why a flank shot is worth manoeuvring for. The default facet table of section 3.3 is authored literally: front to hull and turret, rear to hull, engine and turret, a side to hull, that side's track and the turret, top to hull and turret. The silhouettes are a real tank's box: 3.5 m across the bow, 7 m down the flank, 2.5 m tall, 3.5 m presented from above. Version 2 (16b cut M.4): both tracks carry the pair rule. Version 3 (17b cut M3.1): a line core in the turret. Version 4 (17b cut M3.6): losing the turret destroys its core."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedSingleGround": {
+      "missionTargetId": "inner_corridor",
+      "totalPacks": 1,
+      "readyPackCount": 1,
+      "blockedPackCount": 0,
+      "shipCount": 0,
+      "groundCount": 1,
+      "interiorCount": 0,
+      "logisticsCount": 0,
+      "coveredClasses": [
+        "armour"
+      ],
+      "missingClasses": [
+        "capital",
+        "drone",
+        "hauler",
+        "station",
+        "vehicle"
+      ],
+      "averageReadinessScore": 100,
+      "minReadinessScore": 100,
+      "maxReadinessScore": 100,
+      "totalArmorPool": 2320,
+      "totalInternalsPool": 670,
+      "totalHardpoints": 5,
+      "totalAutoFixableCount": 0,
+      "errorCount": 0,
+      "warningCount": 6,
+      "fleetScore": 70,
+      "grade": "C",
+      "units": [
+        {
+          "packId": "units/line_tank.json",
+          "unitId": "tacsim.unit.line_tank",
+          "label": "line tank",
+          "unitClass": "armour",
+          "isShip": false,
+          "hasInterior": false,
+          "hasLogistics": false,
+          "totalArmor": 2320,
+          "totalInternals": 670,
+          "sectionCount": 5,
+          "hardpointCount": 5,
+          "loadoutScore": 100,
+          "survivabilityScore": 100,
+          "interiorScore": 100,
+          "flightScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "autoFixableCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warning",
+          "code": "MISSING_FLEET_DOMAIN",
+          "targetId": "ship",
+          "message": "Fleet catalog has zero spacecraft/interior-capable ships; author hauler, vehicle, or capital ship packs."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "capital",
+          "message": "Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "drone",
+          "message": "Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "hauler",
+          "message": "Fleet catalog has zero 'hauler' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "station",
+          "message": "Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes."
+        },
+        {
+          "severity": "warning",
+          "code": "MISSING_UNIT_CLASS",
+          "targetId": "vehicle",
+          "message": "Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes."
+        }
+      ],
+      "summary": "Unit Fleet Matrix Grade C (70%) · 1/1 ready (0 ship / 1 ground) · Classes 1/6 · Avg 100% · 0e/6w",
+      "markdownReport": "## Ship & Combat Unit Catalog Fleet Release Matrix\n\n- **Score:** Grade C (70%) — 0 error(s), 6 warning(s)\n- **Fleet:** 1 unit(s) (1/1 release-ready · 0 ship / 1 ground · 0 interior · 0 logistics · target `inner_corridor`)\n- **Class Coverage:** 1/6 (armour) · missing: capital, drone, hauler, station, vehicle\n- **Readiness & Pool:** avg 100% (range 100%..100%) · 2320 armor · 670 internals · 5 hardpoint(s) · 0 auto-fixable\n\n### Unit Release Roster (Weakest First)\n\n| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.unit.line_tank` (line tank) | armour | ground | 2320 / 670 | 5 | 100% | 100% | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_FLEET_DOMAIN]** Fleet catalog has zero spacecraft/interior-capable ships; author hauler, vehicle, or capital ship packs.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'capital' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'drone' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'hauler' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'station' class units across the 6 canonical TacSim classes.\n- **[WARNING / MISSING_UNIT_CLASS]** Fleet catalog has zero 'vehicle' class units across the 6 canonical TacSim classes."
+    }
   }
 }

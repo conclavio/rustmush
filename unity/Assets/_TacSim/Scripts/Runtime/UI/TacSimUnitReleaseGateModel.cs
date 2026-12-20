@@ -2,6 +2,7 @@
 // for Unity Content Studio (parity with web/src/lib/content/unit-release-gate.ts — Engine #101).
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -454,6 +455,449 @@ namespace TacSim.UI
                 ReportAfter = reportAfter,
                 Summary = $"Healed unit \"{reportAfter.UnitLabel}\" ({totalActions} action(s): {string.Join(", ", parts)}) — Grade {reportBefore.Grade} ({reportBefore.ReadinessScore}%) -> Grade {reportAfter.Grade} ({reportAfter.ReadinessScore}%).",
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Ship & Combat Unit Catalog Fleet Release Matrix
+        // (PR 269 / Engine #151)
+        // =========================================================================
+
+        public sealed class StudioUnitCatalogPackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioUnitFleetMatrixFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioUnitFleetMatrixRow
+        {
+            public string PackId = string.Empty;
+            public string UnitId = string.Empty;
+            public string Label = string.Empty;
+            public string UnitClass = string.Empty;
+            public bool IsShip;
+            public bool HasInterior;
+            public bool HasLogistics;
+            public int TotalArmor;
+            public int TotalInternals;
+            public int SectionCount;
+            public int HardpointCount;
+            public int LoadoutScore;
+            public int SurvivabilityScore;
+            public int InteriorScore;
+            public int FlightScore;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+            public int AutoFixableCount;
+        }
+
+        public sealed class StudioCatalogUnitFleetMatrixReport
+        {
+            public string MissionTargetId = "inner_corridor";
+            public int TotalPacks;
+            public int ReadyPackCount;
+            public int BlockedPackCount;
+            public int ShipCount;
+            public int GroundCount;
+            public int InteriorCount;
+            public int LogisticsCount;
+            public readonly List<string> CoveredClasses = new List<string>();
+            public readonly List<string> MissingClasses = new List<string>();
+            public int AverageReadinessScore;
+            public int MinReadinessScore;
+            public int MaxReadinessScore;
+            public int TotalArmorPool;
+            public int TotalInternalsPool;
+            public int TotalHardpoints;
+            public int TotalAutoFixableCount;
+            public int ErrorCount;
+            public int WarningCount;
+            public int FleetScore;
+            public string Grade = "F";
+            public readonly List<StudioUnitFleetMatrixRow> Units = new List<StudioUnitFleetMatrixRow>();
+            public readonly List<StudioUnitFleetMatrixFinding> Findings = new List<StudioUnitFleetMatrixFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] CanonicalFleetClasses =
+        {
+            "armour",
+            "capital",
+            "drone",
+            "hauler",
+            "station",
+            "vehicle",
+        };
+
+        private static int RoundIntAwayUnit(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        private static string NormalizeFleetMissionTarget(string targetId)
+        {
+            if (string.Equals(targetId, "belt_local", StringComparison.Ordinal) ||
+                string.Equals(targetId, "deep_roundtrip", StringComparison.Ordinal))
+            {
+                return targetId;
+            }
+            return "inner_corridor";
+        }
+
+        public static bool IsUnitPackDoc(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return false;
+            var entries = doc["entries"];
+            if (entries == null || !entries.IsObject) return false;
+            var dict = entries.AsObject();
+            if (dict == null) return false;
+            foreach (var kv in dict)
+            {
+                var rec = kv.Value;
+                if (rec == null || !rec.IsObject) continue;
+                if (string.Equals(rec.Str("kind", string.Empty), "unit", StringComparison.Ordinal) &&
+                    rec["def"] != null && rec["def"].IsObject)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static StudioCatalogUnitFleetMatrixReport AuditCatalogUnitFleetMatrix(
+            IReadOnlyList<StudioUnitCatalogPackInput> inputs,
+            string missionTargetId = "inner_corridor")
+        {
+            string effectiveTarget = NormalizeFleetMissionTarget(missionTargetId);
+            var rep = new StudioCatalogUnitFleetMatrixReport
+            {
+                MissionTargetId = effectiveTarget,
+            };
+
+            var unitIdOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var labelOwners = new Dictionary<string, (string display, List<string> ids)>(StringComparer.Ordinal);
+
+            if (inputs != null)
+            {
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (input == null || !IsUnitPackDoc(input.Doc)) continue;
+
+                    var manifest = input.Doc["manifest"];
+                    string manifestId = manifest != null && manifest.IsObject ? manifest.Str("id", string.Empty).Trim() : string.Empty;
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(manifestId) ? manifestId : $"unit_{i + 1}");
+
+                    var model = TacSimUnitDesignerModel.Parse(input.Doc);
+                    var gate = AnalyzeReleaseGate(input.Doc, effectiveTarget);
+                    if (model == null || !gate.HasUnit) continue;
+
+                    string unitId = !string.IsNullOrEmpty(gate.UnitId)
+                        ? gate.UnitId
+                        : (!string.IsNullOrEmpty(model.UnitId) ? model.UnitId : packId);
+                    string rawLabel = (!string.IsNullOrEmpty(gate.UnitLabel) ? gate.UnitLabel : model.Label) ?? string.Empty;
+                    string label = !string.IsNullOrEmpty(rawLabel.Trim()) ? rawLabel.Trim() : unitId;
+                    string rawClass = (!string.IsNullOrEmpty(gate.UnitClass) ? gate.UnitClass : model.UnitClass) ?? string.Empty;
+                    string unitClass = !string.IsNullOrEmpty(rawClass.Trim()) ? rawClass.Trim().ToLowerInvariant() : "armour";
+
+                    if (!unitIdOwners.TryGetValue(unitId, out var idBucket))
+                    {
+                        idBucket = new List<string>();
+                        unitIdOwners[unitId] = idBucket;
+                    }
+                    idBucket.Add(packId);
+
+                    string lowerLabel = label.ToLowerInvariant();
+                    if (!labelOwners.TryGetValue(lowerLabel, out var lblBucket))
+                    {
+                        lblBucket = (label, new List<string>());
+                        labelOwners[lowerLabel] = lblBucket;
+                    }
+                    lblBucket.ids.Add(unitId);
+
+                    rep.Units.Add(new StudioUnitFleetMatrixRow
+                    {
+                        PackId = packId,
+                        UnitId = unitId,
+                        Label = label,
+                        UnitClass = unitClass,
+                        IsShip = gate.IsShip,
+                        HasInterior = gate.HasInterior,
+                        HasLogistics = gate.HasLogistics,
+                        TotalArmor = model.TotalArmor,
+                        TotalInternals = model.TotalInternals,
+                        SectionCount = model.Sections.Count,
+                        HardpointCount = model.Components.Count,
+                        LoadoutScore = gate.LoadoutScore,
+                        SurvivabilityScore = gate.SurvivabilityScore,
+                        InteriorScore = gate.InteriorScore,
+                        FlightScore = gate.FlightScore,
+                        ReadinessScore = gate.ReadinessScore,
+                        Grade = gate.Grade,
+                        ReadyForRelease = gate.ReadyForRelease,
+                        ErrorCount = gate.ErrorCount,
+                        WarningCount = gate.WarningCount,
+                        AutoFixableCount = gate.AutoFixableCount,
+                    });
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Units.Sort((a, b) =>
+            {
+                int c = (a.ReadyForRelease ? 1 : 0).CompareTo(b.ReadyForRelease ? 1 : 0);
+                if (c != 0) return c;
+                c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (c != 0) return c;
+                c = b.WarningCount.CompareTo(a.WarningCount);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.UnitId, b.UnitId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int totalPacks = rep.Units.Count;
+            int readyPackCount = 0;
+            int shipCount = 0;
+            int groundCount = 0;
+            int interiorCount = 0;
+            int logisticsCount = 0;
+            int sumReadiness = 0;
+            int minReadinessScore = totalPacks > 0 ? 100 : 0;
+            int maxReadinessScore = 0;
+            int totalArmorPool = 0;
+            int totalInternalsPool = 0;
+            int totalHardpoints = 0;
+            int totalAutoFixableCount = 0;
+            var classCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < rep.Units.Count; i++)
+            {
+                var r = rep.Units[i];
+                if (r.ReadyForRelease) readyPackCount++;
+                if (r.IsShip) shipCount++;
+                else groundCount++;
+                if (r.HasInterior) interiorCount++;
+                if (r.HasLogistics) logisticsCount++;
+                sumReadiness += r.ReadinessScore;
+                if (r.ReadinessScore < minReadinessScore) minReadinessScore = r.ReadinessScore;
+                if (r.ReadinessScore > maxReadinessScore) maxReadinessScore = r.ReadinessScore;
+                totalArmorPool += r.TotalArmor;
+                totalInternalsPool += r.TotalInternals;
+                totalHardpoints += r.HardpointCount;
+                totalAutoFixableCount += r.AutoFixableCount;
+                classCounts[r.UnitClass] = (classCounts.TryGetValue(r.UnitClass, out int cc) ? cc : 0) + 1;
+            }
+
+            int blockedPackCount = totalPacks - readyPackCount;
+            int averageReadinessScore = totalPacks > 0 ? RoundIntAwayUnit((double)sumReadiness / totalPacks) : 0;
+
+            for (int ci = 0; ci < CanonicalFleetClasses.Length; ci++)
+            {
+                string cls = CanonicalFleetClasses[ci];
+                if (classCounts.TryGetValue(cls, out int cnt) && cnt > 0) rep.CoveredClasses.Add(cls);
+                else rep.MissingClasses.Add(cls);
+            }
+
+            if (totalPacks == 0)
+            {
+                rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_UNIT_FLEET",
+                    TargetId = "fleet",
+                    Message = "No valid ship or combat unit packs were supplied to audit.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Units.Count; i++)
+                {
+                    var r = rep.Units[i];
+                    if (!r.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                        {
+                            Severity = "error",
+                            Code = "UNIT_PACK_NOT_READY",
+                            TargetId = r.PackId,
+                            Message = $"Unit pack '{r.PackId}' ({r.UnitId}) is not release-ready (Grade {r.Grade} {r.ReadinessScore}%, {r.ErrorCount}e/{r.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedIds = new List<string>(unitIdOwners.Keys);
+                sortedIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedIds.Count; i++)
+                {
+                    string uid = sortedIds[i];
+                    var owners = unitIdOwners[uid];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_UNIT_ID",
+                            TargetId = uid,
+                            Message = $"Duplicate unit entry '{uid}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedLabels = new List<string>(labelOwners.Keys);
+                sortedLabels.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedLabels.Count; i++)
+                {
+                    string lk = sortedLabels[i];
+                    var bucket = labelOwners[lk];
+                    if (bucket.ids.Count > 1)
+                    {
+                        var sortedIdsForLbl = new List<string>(bucket.ids);
+                        sortedIdsForLbl.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_UNIT_LABEL",
+                            TargetId = sortedIdsForLbl.Count > 0 ? sortedIdsForLbl[0] : lk,
+                            Message = $"Duplicate unit label '{bucket.display}' shared by: {string.Join(", ", sortedIdsForLbl)}.",
+                        });
+                    }
+                }
+
+                if (shipCount == 0)
+                {
+                    rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_FLEET_DOMAIN",
+                        TargetId = "ship",
+                        Message = "Fleet catalog has zero spacecraft/interior-capable ships; author hauler, vehicle, or capital ship packs.",
+                    });
+                }
+                if (groundCount == 0)
+                {
+                    rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_FLEET_DOMAIN",
+                        TargetId = "ground",
+                        Message = "Fleet catalog has zero ground combat or structure units; author combat tank, drone, or station packs.",
+                    });
+                }
+
+                for (int i = 0; i < rep.MissingClasses.Count; i++)
+                {
+                    string mc = rep.MissingClasses[i];
+                    rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_UNIT_CLASS",
+                        TargetId = mc,
+                        Message = $"Fleet catalog has zero '{mc}' class units across the 6 canonical TacSim classes.",
+                    });
+                }
+
+                for (int i = 0; i < rep.Units.Count; i++)
+                {
+                    var r = rep.Units[i];
+                    if (r.IsShip && (!r.HasInterior || !r.HasLogistics))
+                    {
+                        var missingParts = new List<string>();
+                        if (!r.HasInterior) missingParts.Add("interior deck graph");
+                        if (!r.HasLogistics) missingParts.Add("flight logistics block");
+                        rep.Findings.Add(new StudioUnitFleetMatrixFinding
+                        {
+                            Severity = "warning",
+                            Code = "SHIP_WITHOUT_LOGISTICS_OR_INTERIOR",
+                            TargetId = r.UnitId,
+                            Message = $"Spacecraft '{r.UnitId}' is missing {string.Join(" and ", missingParts)}.",
+                        });
+                    }
+                }
+            }
+
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (string.Equals(rep.Findings[i].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            int fleetScore = totalPacks == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, averageReadinessScore - errorCount * 15 - warningCount * 5));
+            string grade = GradeForScore(fleetScore);
+
+            rep.TotalPacks = totalPacks;
+            rep.ReadyPackCount = readyPackCount;
+            rep.BlockedPackCount = blockedPackCount;
+            rep.ShipCount = shipCount;
+            rep.GroundCount = groundCount;
+            rep.InteriorCount = interiorCount;
+            rep.LogisticsCount = logisticsCount;
+            rep.AverageReadinessScore = averageReadinessScore;
+            rep.MinReadinessScore = minReadinessScore;
+            rep.MaxReadinessScore = maxReadinessScore;
+            rep.TotalArmorPool = totalArmorPool;
+            rep.TotalInternalsPool = totalInternalsPool;
+            rep.TotalHardpoints = totalHardpoints;
+            rep.TotalAutoFixableCount = totalAutoFixableCount;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.FleetScore = fleetScore;
+            rep.Grade = grade;
+            rep.Summary = $"Unit Fleet Matrix Grade {grade} ({fleetScore}%) · {readyPackCount}/{totalPacks} ready ({shipCount} ship / {groundCount} ground) · Classes {rep.CoveredClasses.Count}/6 · Avg {averageReadinessScore}% · {errorCount}e/{warningCount}w";
+
+            var md = new StringBuilder();
+            md.Append("## Ship & Combat Unit Catalog Fleet Release Matrix\n\n");
+            md.Append($"- **Score:** Grade {grade} ({fleetScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Fleet:** {totalPacks} unit(s) ({readyPackCount}/{totalPacks} release-ready · {shipCount} ship / {groundCount} ground · {interiorCount} interior · {logisticsCount} logistics · target `{effectiveTarget}`)\n");
+            md.Append($"- **Class Coverage:** {rep.CoveredClasses.Count}/6 ({(rep.CoveredClasses.Count > 0 ? string.Join(", ", rep.CoveredClasses) : "none")}) · missing: {(rep.MissingClasses.Count > 0 ? string.Join(", ", rep.MissingClasses) : "none")}\n");
+            md.Append($"- **Readiness & Pool:** avg {averageReadinessScore}% (range {minReadinessScore}%..{maxReadinessScore}%) · {totalArmorPool} armor · {totalInternalsPool} internals · {totalHardpoints} hardpoint(s) · {totalAutoFixableCount} auto-fixable");
+
+            if (rep.Units.Count > 0)
+            {
+                md.Append("\n\n### Unit Release Roster (Weakest First)\n\n");
+                md.Append("| Unit | Class | Domain | Armor / Int | Hardpoints | Loadout | Surv | Readiness | Status |\n");
+                md.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Units.Count; i++)
+                {
+                    var r = rep.Units[i];
+                    md.Append($"\n| `{r.UnitId}` ({r.Label}) | {r.UnitClass} | {(r.IsShip ? "ship" : "ground")} | {r.TotalArmor} / {r.TotalInternals} | {r.HardpointCount} | {r.LoadoutScore}% | {r.SurvivabilityScore}% | {r.Grade} ({r.ReadinessScore}%) | {(r.ReadyForRelease ? "ready" : "blocked")} |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                md.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    md.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = md.ToString();
+            return rep;
         }
     }
 }

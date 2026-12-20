@@ -815,4 +815,74 @@ describe("ShipUnitStudio component", () => {
     expect(planner.textContent).toContain("Mars Corridor Express (4 legs)");
     expect(planner.textContent).toContain("ORBITAL_ONLY_DESTINATION");
   });
+
+  it("renders Multi-Pack Fleet Matrix bar across active ship + staged ground unit and copies Markdown report (PR 269)", async () => {
+    const shipDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.dray_test", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.dray_test": {
+          kind: "unit",
+          def: {
+            label: "Dray Test Hauler",
+            class: "hauler",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 40 }], internals: 80 }],
+            components: [],
+            logistics: {
+              dry_mass_t: 240,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 100000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 150000, "si.volume_l": 150000 } },
+                provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 600, "si.volume_l": 1500 } },
+              },
+              berths: 4,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 260000,
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 50 } } },
+            },
+          },
+        },
+      },
+    };
+    const tankDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.tank_test", version: 1, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.tank_test": {
+          kind: "unit",
+          def: {
+            label: "Line Tank Test",
+            class: "armour",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 300 }], internals: 150 }],
+            components: [],
+          },
+        },
+      },
+    };
+
+    const stagedFiles = [
+      {
+        id: "tacsim.pack.tank_test",
+        repoPath: "units/tank_test.json",
+        baselineDoc: tankDoc,
+        currentDoc: tankDoc,
+        checked: true,
+        digest: "t1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: 1,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(ShipUnitStudio, {
+      props: { documentJson: shipDoc, stagedFiles, onChange: vi.fn(), onStatus: vi.fn() },
+    });
+
+    const bar = getByTestId("catalog-unit-fleet-matrix-bar");
+    expect(bar.textContent).toContain("Multi-Pack Fleet Matrix:");
+    expect(bar.textContent).toContain("1 ship / 1 ground");
+    expect(bar.textContent).toContain("Classes 2/6");
+
+    await fireEvent.click(getByTestId("copy-unit-fleet-matrix-md-btn"));
+    expect(getByTestId("unit-fleet-matrix-copy-note").textContent).toMatch(/Fleet Matrix \(\.md\)/);
+  });
 });

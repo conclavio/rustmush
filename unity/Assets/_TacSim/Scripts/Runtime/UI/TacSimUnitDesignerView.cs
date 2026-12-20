@@ -67,6 +67,7 @@ namespace TacSim.UI
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport LastFlightReadiness { get; private set; }
         public TacSimShipLogisticsRailAuditModel.StudioMultiLegShipMissionReport LastMultiLegMissionPlan { get; private set; }
         public StudioUnitReleaseGateReport LastReleaseGateReport { get; private set; }
+        public TacSimUnitReleaseGateModel.StudioCatalogUnitFleetMatrixReport LastCatalogUnitFleetMatrix { get; private set; }
         public string CompareGoalMode { get; private set; } = "parity";
         public TacSimUnitCompareModel.StudioUnitMatchupParityReport LastMatchupParity { get; private set; }
         public string SelectedSectionId { get; private set; } = string.Empty;
@@ -751,9 +752,26 @@ namespace TacSim.UI
                 ? TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(_doc, ConvoyRouteId, ConvoyCargoLoadPct, ConvoyAllowPortRefuel)
                 : null;
             LastReleaseGateReport = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(_doc, MissionProfileId);
+            string activeUnitPackId = _doc != null && _doc["manifest"] != null && _doc["manifest"].IsObject
+                ? _doc["manifest"].Str("id", "active_unit")
+                : "active_unit";
+            LastCatalogUnitFleetMatrix = TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(
+                new[]
+                {
+                    new TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput
+                    {
+                        PackId = string.IsNullOrEmpty(activeUnitPackId) ? "active_unit" : activeUnitPackId,
+                        Doc = _doc,
+                    },
+                },
+                MissionProfileId);
             if (LastReleaseGateReport != null && LastReleaseGateReport.HasUnit)
             {
                 sb.AppendLine($"Unit Release Gate: Grade {LastReleaseGateReport.Grade} ({LastReleaseGateReport.ReadinessScore}%, {LastReleaseGateReport.ErrorCount} err, {LastReleaseGateReport.WarningCount} warn)  |  Loadout {LastReleaseGateReport.LoadoutScore}%  |  Surv {LastReleaseGateReport.SurvivabilityScore}%{(LastReleaseGateReport.HasInterior ? $"  |  Interior {LastReleaseGateReport.InteriorScore}%" : string.Empty)}{(LastReleaseGateReport.HasLogistics ? $"  |  Flight {LastReleaseGateReport.FlightScore}%" : string.Empty)}");
+            }
+            if (LastCatalogUnitFleetMatrix != null && LastCatalogUnitFleetMatrix.TotalPacks > 0)
+            {
+                sb.AppendLine(LastCatalogUnitFleetMatrix.Summary);
             }
             if (LastLogisticsRailAudit.HasLogistics)
             {

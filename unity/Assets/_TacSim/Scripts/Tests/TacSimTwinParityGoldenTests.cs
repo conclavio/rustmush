@@ -11738,6 +11738,108 @@ namespace TacSim.Tests
                     sewSec["expectedPartial"],
                     TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(ParseSewPacks(sewSec["partialSightOnlyPacks"])));
             }
+
+            // Multi-Pack Ship & Combat Unit Catalog Fleet Release Matrix (engine #151)
+            {
+                var ufmSec = fx["catalogUnitFleetMatrix"];
+                List<TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput> ParseUfmPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertUfmStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertUfmReport(JsonNode expUfm, TacSimUnitReleaseGateModel.StudioCatalogUnitFleetMatrixReport actUfm)
+                {
+                    Assert.AreEqual(expUfm.Str("missionTargetId", ""), actUfm.MissionTargetId);
+                    Assert.AreEqual(expUfm.Int("totalPacks", -1), actUfm.TotalPacks);
+                    Assert.AreEqual(expUfm.Int("readyPackCount", -1), actUfm.ReadyPackCount);
+                    Assert.AreEqual(expUfm.Int("blockedPackCount", -1), actUfm.BlockedPackCount);
+                    Assert.AreEqual(expUfm.Int("shipCount", -1), actUfm.ShipCount);
+                    Assert.AreEqual(expUfm.Int("groundCount", -1), actUfm.GroundCount);
+                    Assert.AreEqual(expUfm.Int("interiorCount", -1), actUfm.InteriorCount);
+                    Assert.AreEqual(expUfm.Int("logisticsCount", -1), actUfm.LogisticsCount);
+                    AssertUfmStringList(expUfm["coveredClasses"], actUfm.CoveredClasses);
+                    AssertUfmStringList(expUfm["missingClasses"], actUfm.MissingClasses);
+                    Assert.AreEqual(expUfm.Int("averageReadinessScore", -1), actUfm.AverageReadinessScore);
+                    Assert.AreEqual(expUfm.Int("minReadinessScore", -1), actUfm.MinReadinessScore);
+                    Assert.AreEqual(expUfm.Int("maxReadinessScore", -1), actUfm.MaxReadinessScore);
+                    Assert.AreEqual(expUfm.Int("totalArmorPool", -1), actUfm.TotalArmorPool);
+                    Assert.AreEqual(expUfm.Int("totalInternalsPool", -1), actUfm.TotalInternalsPool);
+                    Assert.AreEqual(expUfm.Int("totalHardpoints", -1), actUfm.TotalHardpoints);
+                    Assert.AreEqual(expUfm.Int("totalAutoFixableCount", -1), actUfm.TotalAutoFixableCount);
+                    Assert.AreEqual(expUfm.Int("errorCount", -1), actUfm.ErrorCount);
+                    Assert.AreEqual(expUfm.Int("warningCount", -1), actUfm.WarningCount);
+                    Assert.AreEqual(expUfm.Int("fleetScore", -1), actUfm.FleetScore);
+                    Assert.AreEqual(expUfm.Str("grade", ""), actUfm.Grade);
+                    Assert.AreEqual(expUfm.Str("summary", ""), actUfm.Summary);
+                    Assert.AreEqual(expUfm.Str("markdownReport", ""), actUfm.MarkdownReport);
+
+                    var expUnits = expUfm["units"].AsArray();
+                    Assert.AreEqual(expUnits.Count, actUfm.Units.Count);
+                    for (int ui = 0; ui < expUnits.Count; ui++)
+                    {
+                        var eu = expUnits[ui];
+                        var au = actUfm.Units[ui];
+                        Assert.AreEqual(eu.Str("packId", ""), au.PackId);
+                        Assert.AreEqual(eu.Str("unitId", ""), au.UnitId);
+                        Assert.AreEqual(eu.Str("label", ""), au.Label);
+                        Assert.AreEqual(eu.Str("unitClass", ""), au.UnitClass);
+                        Assert.AreEqual(eu.Bool("isShip", false), au.IsShip);
+                        Assert.AreEqual(eu.Bool("hasInterior", false), au.HasInterior);
+                        Assert.AreEqual(eu.Bool("hasLogistics", false), au.HasLogistics);
+                        Assert.AreEqual(eu.Int("totalArmor", -1), au.TotalArmor);
+                        Assert.AreEqual(eu.Int("totalInternals", -1), au.TotalInternals);
+                        Assert.AreEqual(eu.Int("sectionCount", -1), au.SectionCount);
+                        Assert.AreEqual(eu.Int("hardpointCount", -1), au.HardpointCount);
+                        Assert.AreEqual(eu.Int("loadoutScore", -1), au.LoadoutScore);
+                        Assert.AreEqual(eu.Int("survivabilityScore", -1), au.SurvivabilityScore);
+                        Assert.AreEqual(eu.Int("interiorScore", -1), au.InteriorScore);
+                        Assert.AreEqual(eu.Int("flightScore", -1), au.FlightScore);
+                        Assert.AreEqual(eu.Int("readinessScore", -1), au.ReadinessScore);
+                        Assert.AreEqual(eu.Str("grade", ""), au.Grade);
+                        Assert.AreEqual(eu.Bool("readyForRelease", false), au.ReadyForRelease);
+                        Assert.AreEqual(eu.Int("errorCount", -1), au.ErrorCount);
+                        Assert.AreEqual(eu.Int("warningCount", -1), au.WarningCount);
+                        Assert.AreEqual(eu.Int("autoFixableCount", -1), au.AutoFixableCount);
+                    }
+
+                    var expFinds = expUfm["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actUfm.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actUfm.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actUfm.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actUfm.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actUfm.Findings[fi].Message);
+                    }
+                }
+
+                AssertUfmReport(
+                    ufmSec["expectedSixClass"],
+                    TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(ParseUfmPacks(ufmSec["representativeSixClassFleet"]), "inner_corridor"));
+                AssertUfmReport(
+                    ufmSec["expectedDegraded"],
+                    TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(ParseUfmPacks(ufmSec["degradedFleet"]), "inner_corridor"));
+                AssertUfmReport(
+                    ufmSec["expectedSingleGround"],
+                    TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(ParseUfmPacks(ufmSec["singleGroundOnly"]), "inner_corridor"));
+            }
         }
     }
 }
