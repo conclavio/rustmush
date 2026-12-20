@@ -1032,6 +1032,15 @@ namespace TacSim.UI
         private Button _yardSchedPlanBtn;
         public SpaceInterdictionThreatPlan LatestSpaceInterdictionThreat { get; private set; }
         public ShipyardHullCommissionPlan LatestShipyardHullCommission { get; private set; }
+        // Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Refit Advisor + House Mind & Proving Ground Certification Planner
+        private Button _weaponMountTopBtn;
+        private Button _weaponMountLaserBtn;
+        private Button _weaponMountBayBtn;
+        private Button _mindProvingCatalogBtn;
+        private Button _mindProvingCoreBtn;
+        private Button _mindProvingShipBtn;
+        public GroundWeaponMountCraftPlan LatestGroundWeaponMountCraft { get; private set; }
+        public ProvingGroundCertificationPlan LatestHouseMindProving { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2464,6 +2473,12 @@ namespace TacSim.UI
                 "yard_sched_quote" => _yardSchedQuoteBtn,
                 "yard_sched_alloys" => _yardSchedAlloysBtn,
                 "yard_sched_plan" => _yardSchedPlanBtn,
+                "weapon_mount_top" => _weaponMountTopBtn,
+                "weapon_mount_laser" => _weaponMountLaserBtn,
+                "weapon_mount_bay" => _weaponMountBayBtn,
+                "mind_proving_catalog" => _mindProvingCatalogBtn,
+                "mind_proving_core" => _mindProvingCoreBtn,
+                "mind_proving_ship" => _mindProvingShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4119,6 +4134,14 @@ namespace TacSim.UI
             _yardSchedQuoteBtn = null;
             _yardSchedAlloysBtn = null;
             _yardSchedPlanBtn = null;
+            LatestGroundWeaponMountCraft = null;
+            LatestHouseMindProving = null;
+            _weaponMountTopBtn = null;
+            _weaponMountLaserBtn = null;
+            _weaponMountBayBtn = null;
+            _mindProvingCatalogBtn = null;
+            _mindProvingCoreBtn = null;
+            _mindProvingShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9301,6 +9324,14 @@ namespace TacSim.UI
             _yardSchedQuoteBtn = null;
             _yardSchedAlloysBtn = null;
             _yardSchedPlanBtn = null;
+            LatestGroundWeaponMountCraft = null;
+            LatestHouseMindProving = null;
+            _weaponMountTopBtn = null;
+            _weaponMountLaserBtn = null;
+            _weaponMountBayBtn = null;
+            _mindProvingCatalogBtn = null;
+            _mindProvingCoreBtn = null;
+            _mindProvingShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12821,6 +12852,37 @@ namespace TacSim.UI
                 SetRect(_yardSchedAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _yardSchedPlanBtn = CreateButton(shcc.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shcPlanCmd));
                 SetRect(_yardSchedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Refit Advisor + House Mind & Proving Ground Certification Planner
+                LatestGroundWeaponMountCraft = TacSimEconomyParsers.BuildGroundWeaponMountCraftAdvisor(tradeForIndustry);
+                var gwm = LatestGroundWeaponMountCraft;
+                var gwmc = CreateCardRow(_industryOrderCardsRoot, "GroundWeaponMountCraftCard", gwm.Status == "works_profit_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var gwml = CreateText(gwmc.transform, $"[MOUNTS: {gwm.StatusLabel}] {gwm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gwml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gwmTopCmd = gwm.QuoteTopMarginCommand;
+                string gwmLaserCmd = gwm.QuoteLaserMountCommand;
+                string gwmBayCmd = gwm.CheckBayCommand;
+                _weaponMountTopBtn = CreateButton(gwmc.transform, "TOP MOUNT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gwmTopCmd));
+                SetRect(_weaponMountTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _weaponMountLaserBtn = CreateButton(gwmc.transform, "LASER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gwmLaserCmd));
+                SetRect(_weaponMountLaserBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _weaponMountBayBtn = CreateButton(gwmc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gwmBayCmd));
+                SetRect(_weaponMountBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHouseMindProving = TacSimEconomyParsers.BuildHouseMindProvingPlanner(tradeForIndustry);
+                var hmp = LatestHouseMindProving;
+                var hmpc = CreateCardRow(_industryOrderCardsRoot, "HouseMindProvingCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var hmpl = CreateText(hmpc.transform, $"[PROVING: {hmp.StatusLabel}] {hmp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hmpl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hmpMindsCmd = hmp.CheckMindsCommand;
+                string hmpCoreCmd = hmp.CheckCoreCommand;
+                string hmpShipCmd = hmp.CheckShipCommand;
+                _mindProvingCatalogBtn = CreateButton(hmpc.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hmpMindsCmd));
+                SetRect(_mindProvingCatalogBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mindProvingCoreBtn = CreateButton(hmpc.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmpCoreCmd));
+                SetRect(_mindProvingCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mindProvingShipBtn = CreateButton(hmpc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hmpShipCmd));
+                SetRect(_mindProvingShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

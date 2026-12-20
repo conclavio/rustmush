@@ -27477,3 +27477,327 @@ export function buildShipyardHullCommissionScheduler(
     planHeavyYardCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
   };
 }
+
+// ── Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Anti-Drone Refit Advisor + House Mind & Proving Ground Certification Planner ──
+
+interface WeaponMountCraftDef {
+  recipeId: string;
+  partId: string;
+  label: string;
+  alloysQty: number;
+  partsQty: number;
+  boardsQty: number;
+  workUnits: number;
+  outputQty: number;
+  massKg: number;
+  referenceMinor: number;
+  vendorBuybackMinor: number;
+  cycleMs: number;
+  damagePerVolley: number;
+  loadRounds: number;
+  roleSummary: string;
+}
+
+/** Verbatim weapon mount recipes (`recipes-v2.json`), part refs (`goods.json`), buybacks (`ceres_phobos.json`), and weapon specs (`weapons/*.json`). */
+const WAVE_QD_WEAPON_MOUNTS: readonly WeaponMountCraftDef[] = [
+  {
+    recipeId: "mount_mg",
+    partId: "tacsim.part.weapon.mg_coax",
+    label: "Coaxial MG (10x Batch)",
+    alloysQty: 0,
+    partsQty: 1,
+    boardsQty: 0,
+    workUnits: 24,
+    outputQty: 10,
+    massKg: 40,
+    referenceMinor: 250_000,
+    vendorBuybackMinor: 150_000,
+    cycleMs: 5_000,
+    damagePerVolley: 30, // 10 * 3 dmg
+    loadRounds: 600,
+    roleSummary: "10x3 ball burst / 5s (600 rds): soft targets, drones & track wear; 4/day buyback at Ceres & Stickney.",
+  },
+  {
+    recipeId: "rack_lr",
+    partId: "tacsim.part.weapon.missile_lr",
+    label: "Long-Range Missile Rack",
+    alloysQty: 1,
+    partsQty: 1,
+    boardsQty: 0,
+    workUnits: 72,
+    outputQty: 1,
+    massKg: 800,
+    referenceMinor: 1_800_000,
+    vendorBuybackMinor: 1_080_000,
+    cycleMs: 30_000,
+    damagePerVolley: 350,
+    loadRounds: 4,
+    roleSummary: "350 shaped dmg / 30s (4 rds, 250 m/s, 3.0 km): lethal to stationary hulls; moving targets dodge.",
+  },
+  {
+    recipeId: "mount_105",
+    partId: "tacsim.part.weapon.cannon_105",
+    label: "105 mm Cannon Mount",
+    alloysQty: 3,
+    partsQty: 1,
+    boardsQty: 0,
+    workUnits: 120,
+    outputQty: 1,
+    massKg: 2_400,
+    referenceMinor: 2_800_000,
+    vendorBuybackMinor: 1_680_000,
+    cycleMs: 15_000,
+    damagePerVolley: 120,
+    loadRounds: 24,
+    roleSummary: "120 HE dmg / 15s (24 rds, 1 km/s, 3.0 km): primary anti-armor main gun (4 rounds breach 400 front).",
+  },
+  {
+    recipeId: "mount_laser",
+    partId: "tacsim.part.weapon.laser_mk1",
+    label: "Mk1 Pulse Laser Mount",
+    alloysQty: 2,
+    partsQty: 2,
+    boardsQty: 1,
+    workUnits: 160,
+    outputQty: 1,
+    massKg: 1_200,
+    referenceMinor: 3_600_000,
+    vendorBuybackMinor: 2_160_000,
+    cycleMs: 5_000,
+    damagePerVolley: 120,
+    loadRounds: 500,
+    roleSummary: "Beam anti-drone specialist: 20% dmg (24) vs armor, 100% (120) vs internals, 20 heat/60 cap; keep kinetic gun for armor.",
+  },
+  {
+    recipeId: "mount_30",
+    partId: "tacsim.part.weapon.autocannon_30",
+    label: "30 mm Autocannon Mount",
+    alloysQty: 1,
+    partsQty: 1,
+    boardsQty: 0,
+    workUnits: 60,
+    outputQty: 1,
+    massKg: 500,
+    referenceMinor: 1_200_000,
+    vendorBuybackMinor: 720_000,
+    cycleMs: 10_000,
+    damagePerVolley: 60, // 3 * 20 AP
+    loadRounds: 120,
+    roleSummary: "3x20 AP burst / 10s (120 rds, 1,050 m/s, 2.0 km): sustained scout fire (~6.5 min ammo endurance).",
+  },
+];
+
+export interface WeaponMountCraftRow {
+  recipeId: string;
+  partId: string;
+  label: string;
+  workUnits: number;
+  outputQty: number;
+  massKg: number;
+  bomCostMinor: number;
+  buybackUnitMinor: number;
+  batchBuybackMinor: number;
+  batchNetProfitMinor: number;
+  profitPerWuMinor: number;
+  cycleMs: number;
+  damagePerVolley: number;
+  loadRounds: number;
+  affordable: boolean;
+  roleSummary: string;
+  quoteCommand: string;
+}
+
+export interface GroundWeaponMountCraftPlan {
+  alloysAskMinor: number;
+  partsAskMinor: number;
+  boardsAskMinor: number;
+  cashMinor: number;
+  beamArmorMultiplierPct: number;
+  beamInternalMultiplierPct: number;
+  laserHeatPerShot: number;
+  laserHeatCeiling: number;
+  bestProfitPerWuRecipeId: string;
+  bestProfitPerWuMinor: number;
+  highestBatchNetRecipeId: string;
+  highestBatchNetMinor: number;
+  rows: WeaponMountCraftRow[];
+  status: "works_profit_ready" | "low_cash_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteTopMarginCommand: string;
+  quoteLaserMountCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildGroundWeaponMountCraftAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): GroundWeaponMountCraftPlan {
+  const cashMinor = Math.max(0, Math.round(trade?.creditsMinor ?? 0));
+
+  const resolveAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const l of trade?.asks ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
+        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const resolveBid = (partId: string, fallback: number): number => {
+    let best: number | null = null;
+    const normTarget = partId.replace(/^tacsim:/i, "").trim().toLowerCase();
+    for (const l of trade?.bids ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      const slug = l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase();
+      if (slug === normTarget && (best === null || l.unitPriceMinor > best)) best = l.unitPriceMinor;
+    }
+    return best ?? fallback;
+  };
+
+  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
+  const partsAskMinor = resolveAsk("industrial_parts", 40_000);
+  const boardsAskMinor = resolveAsk("instrument_boards", 90_000);
+
+  const rows: WeaponMountCraftRow[] = WAVE_QD_WEAPON_MOUNTS.map((m) => {
+    const bomCostMinor = m.alloysQty * alloysAskMinor + m.partsQty * partsAskMinor + m.boardsQty * boardsAskMinor;
+    const buybackUnitMinor = resolveBid(m.partId, m.vendorBuybackMinor);
+    const batchBuybackMinor = buybackUnitMinor * m.outputQty;
+    const batchNetProfitMinor = batchBuybackMinor - bomCostMinor;
+    const profitPerWuMinor = Math.round(batchNetProfitMinor / m.workUnits);
+    return {
+      recipeId: m.recipeId,
+      partId: m.partId,
+      label: m.label,
+      workUnits: m.workUnits,
+      outputQty: m.outputQty,
+      massKg: m.massKg,
+      bomCostMinor,
+      buybackUnitMinor,
+      batchBuybackMinor,
+      batchNetProfitMinor,
+      profitPerWuMinor,
+      cycleMs: m.cycleMs,
+      damagePerVolley: m.damagePerVolley,
+      loadRounds: m.loadRounds,
+      affordable: cashMinor >= bomCostMinor,
+      roleSummary: m.roleSummary,
+      quoteCommand: `+works/quote ${m.recipeId}`,
+    };
+  });
+
+  const bestWu = rows.reduce((a, b) => (b.profitPerWuMinor > a.profitPerWuMinor ? b : a), rows[0]!);
+  const bestNet = rows.reduce((a, b) => (b.batchNetProfitMinor > a.batchNetProfitMinor ? b : a), rows[0]!);
+  const canCraftBest = bestWu.affordable;
+
+  return {
+    alloysAskMinor,
+    partsAskMinor,
+    boardsAskMinor,
+    cashMinor,
+    beamArmorMultiplierPct: 20,
+    beamInternalMultiplierPct: 100,
+    laserHeatPerShot: 20,
+    laserHeatCeiling: 60,
+    bestProfitPerWuRecipeId: bestWu.recipeId,
+    bestProfitPerWuMinor: bestWu.profitPerWuMinor,
+    highestBatchNetRecipeId: bestNet.recipeId,
+    highestBatchNetMinor: bestNet.batchNetProfitMinor,
+    rows,
+    status: canCraftBest ? "works_profit_ready" : "low_cash_advisory",
+    statusLabel: `Top Works Yield: ${bestWu.recipeId} (${formatMinorCreditsCompact(bestWu.profitPerWuMinor)}/WU)`,
+    advisoryNote: `Best Works yield: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback, +${formatMinorCreditsCompact(bestWu.batchNetProfitMinor)} / ${formatMinorCreditsCompact(bestWu.profitPerWuMinor)}/WU; cap 4/day per port). Highest single-unit profit: ${bestNet.label} (+${formatMinorCreditsCompact(bestNet.batchNetProfitMinor)}). Beam refit rule: Mk1 laser deals 20% dmg to armor (24) vs 100% (120) to internals (20 heat/60 cap) — pair with 105 mm cannon for armor.`,
+    quoteTopMarginCommand: `+works/quote ${bestWu.recipeId}`,
+    quoteLaserMountCommand: "+works/quote mount_laser",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface HouseMindPackageRow {
+  contentId: string;
+  name: string;
+  declaredClass: "I" | "II" | "III";
+  opsCeiling: number;
+  sourceBytes: number;
+  form: "open" | "sealed";
+  profiles: string[];
+  tacticalSummary: string;
+}
+
+export interface ProvingGroundCertificationPlan {
+  mindAbi: string;
+  housePackages: HouseMindPackageRow[];
+  classIChassis: string;
+  classIIChassis: string;
+  classIIIChassis: string;
+  provingScenarios: string[];
+  conductTotalCases: number;
+  conductEscortCases: number;
+  conductTransitCases: number;
+  conductSeedCount: number;
+  conductMaxDurationSecs: number;
+  status: "proving_catalog_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildHouseMindProvingPlanner(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ProvingGroundCertificationPlan {
+  const housePackages: HouseMindPackageRow[] = [
+    {
+      contentId: "territorial_force.coprates_drill",
+      name: "Coprates Drill",
+      declaredClass: "II",
+      opsCeiling: 3_000,
+      sourceBytes: 4_986,
+      form: "open",
+      profiles: ["Drill", "Guard"],
+      tacticalSummary: "Stationary confirmed-lock fire discipline; Advance & Support never fire; Guard tightens withdrawal & ammo reserve.",
+    },
+    {
+      contentId: "meridiani.field_series",
+      name: "Meridiani Field Series",
+      declaredClass: "II",
+      opsCeiling: 3_000,
+      sourceBytes: 5_441,
+      form: "sealed",
+      profiles: ["Field", "Reserve"],
+      tacticalSummary: "Sealed discretion combat mind retaining 1 round/weapon; Hold disarms; Support defends inside leash; Screen fires only in arc.",
+    },
+    {
+      contentId: "tycho.safe_conduct",
+      name: "Safe Conduct",
+      declaredClass: "II",
+      opsCeiling: 3_000,
+      sourceBytes: 4_049,
+      form: "open",
+      profiles: ["Escort", "Transit"],
+      tacticalSummary: "Convoy escort (Support) & non-firing cargo transit (Advance) proved across 8 cases x 5 seeds (120s limit) with line_tank + conduct_carrier.",
+    },
+  ];
+
+  return {
+    mindAbi: "rhai=1.26.0;api=10;stock=3",
+    housePackages,
+    classIChassis: "line_tank",
+    classIIChassis: "line_tank",
+    classIIIChassis: "heavy_mk1",
+    provingScenarios: ["duel", "muster", "hold"],
+    conductTotalCases: 8,
+    conductEscortCases: 6,
+    conductTransitCases: 6,
+    conductSeedCount: 5,
+    conductMaxDurationSecs: 120,
+    status: "proving_catalog_ready",
+    statusLabel: "3 Class II House Minds · 8 Conduct Cases",
+    advisoryNote: "Authored Class II house minds (3,000 ops ceiling, rhai=1.26.0;api=10;stock=3): Coprates Drill (Drill/Guard), Meridiani Field Series (sealed Field/Reserve), and Safe Conduct (Escort/Transit — 8 cases x 5 seeds, 120s cap). Proving Ground trials: duel/muster/hold on line_tank (Class I/II) & heavy_mk1 (Class III).",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+  };
+}
