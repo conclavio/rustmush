@@ -308,6 +308,7 @@
     buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
     buildGroundFleetMobilityMatrix,
+    buildGroundWeaponCycleAndHeatMatrix,
     buildHouseMindEnvelopesCatalog,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
@@ -330,6 +331,7 @@
     buildPortMillThroughputAtlas,
     buildPortOrgLiquidityAtlas,
     buildRelayServiceTariffAndSlaAdvisor,
+    buildRelayTrunkCoverageAtlas,
     buildRigBatteryAndMastBudgetPlanner,
     buildRigLeasePoolAndFacilityCapexAdvisor,
     buildSensorEcmConcealmentCalculator,
@@ -2944,6 +2946,12 @@
   );
   const liveHouseMindEnvelopes = $derived(
     buildHouseMindEnvelopesCatalog(app.tacsim.trade),
+  );
+  const liveGroundWeaponCycle = $derived(
+    buildGroundWeaponCycleAndHeatMatrix(app.tacsim.trade),
+  );
+  const liveRelayTrunkCoverage = $derived(
+    buildRelayTrunkCoverageAtlas(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14343,6 +14351,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseMindEnvelopes.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Weapons Cycle-Floor, Dispersion &amp; Heat Lockout Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundWeaponCycle.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponCycle.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponCycle.quoteHe105Command)}>
+                      Quote HE 105
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground weapons cycle-floor dispersion and heat lockout matrix">
+                  <div class="order-card-head">
+                    <strong>Ground Weapon Cadence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGroundWeaponCycle.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundWeaponCycle.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Malapert Relay Trunk Network &amp; Station Room Coverage Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayPairCommand)}>
+                      Relay Pair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="malapert relay trunk network and station room coverage atlas">
+                  <div class="order-card-head">
+                    <strong>Relay Trunk Coverage</strong>
+                    <span class="badge" data-tone={liveRelayTrunkCoverage.status === "dark_port_private_relay_needed" ? "warn" : "ok"}>
+                      {liveRelayTrunkCoverage.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayTrunkCoverage.advisoryNote}</p>
                 </div>
               </section>
             {/if}

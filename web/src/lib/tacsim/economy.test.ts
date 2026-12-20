@@ -224,6 +224,7 @@ import {
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
   buildGroundFleetMobilityMatrix,
+  buildGroundWeaponCycleAndHeatMatrix,
   buildHouseMindEnvelopesCatalog,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -234,6 +235,7 @@ import {
   buildPortMillThroughputAtlas,
   buildPortOrgLiquidityAtlas,
   buildRelayServiceTariffAndSlaAdvisor,
+  buildRelayTrunkCoverageAtlas,
   buildRigBatteryAndMastBudgetPlanner,
   buildRigLeasePoolAndFacilityCapexAdvisor,
   buildSensorEcmConcealmentCalculator,
@@ -6522,5 +6524,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(minds.checkMindsCommand).toBe("+minds");
     expect(minds.checkCoreCommand).toBe("+core");
     expect(minds.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave QX: audits 5 ground weapon cycle/heat rules and maps 4 Malapert relay trunks covering 57 rooms while flagging dark ports", () => {
+    // 1. Ground Weapons Cycle-Floor & Heat Lockout Matrix
+    const wpn = buildGroundWeaponCycleAndHeatMatrix({});
+    expect(wpn.status).toBe("weapon_cycle_matrix_ready");
+    expect(wpn.weaponCount).toBe(5);
+    expect(wpn.minCycleFloorMs).toBe(5000);
+    expect(wpn.laserHeatPerShot).toBe(20);
+    expect(wpn.laserHeatCeiling).toBe(60);
+    expect(wpn.laserShotsBeforeLockout).toBe(3);
+    expect(wpn.missileSpeedMs).toBe(250);
+    expect(wpn.missileInnerDispMrad).toBe(12);
+    expect(wpn.missileOuterDispMrad).toBe(2);
+    expect(wpn.weapons.find((w) => w.weaponId === "autocannon_30")?.burstRounds).toBe(3);
+    expect(wpn.checkBayCommand).toBe("+bay ship");
+    expect(wpn.checkMarketCommand).toBe("+market");
+    expect(wpn.quoteHe105Command).toBe("+works/quote he_105");
+
+    // 2. Malapert Relay Trunk Network Coverage Atlas
+    const atTitan = buildRelayTrunkCoverageAtlas({ venueId: "titan" });
+    expect(atTitan.status).toBe("dark_port_private_relay_needed");
+    expect(atTitan.isLocalPortCovered).toBe(false);
+    expect(atTitan.fixedTrunkPairCount).toBe(4);
+    expect(atTitan.fixedNodeCount).toBe(5);
+    expect(atTitan.totalCoveredRooms).toBe(57);
+    expect(atTitan.trunkBytesPerIcSec).toBe(1024);
+    expect(atTitan.blankWorkUnits).toBe(48);
+    expect(atTitan.privatePairWorkUnits).toBe(120);
+    expect(atTitan.checkRelayPairCommand).toBe("+relaypair");
+    expect(atTitan.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(atTitan.checkChartCommand).toBe("+chart");
+
+    const atDeimos = buildRelayTrunkCoverageAtlas({ venueId: "deimos" });
+    expect(atDeimos.status).toBe("covered_by_fixed_trunk");
+    expect(atDeimos.isLocalPortCovered).toBe(true);
   });
 });

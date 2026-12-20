@@ -25147,6 +25147,75 @@ namespace TacSim.UI
             plan.Envelopes.Add(new HouseMindEnvelopeRow { Id = "safe_conduct", Name = "Safe Conduct", DeclaredClass = "II", StatusKind = "unfiled_role_content", ParameterCount = 8, ProfileCount = 2, ProfileNames = "Escort / Transit", DefaultOddsPermille = 500, DefaultWithdrawPermille = 300, Summary = "Convoy escort and transit doctrine (8 fields): 150 m charge leash, 30 m station, 300 m threat stop, 500 permille min odds, 300 permille withdrawal." });
             return plan;
         }
+
+        // ── Wave QX: Ground Weapons Cycle-Floor & Heat Lockout Matrix + Malapert Relay Trunk Network Coverage Atlas ──
+
+        public static GroundWeaponCycleMatrixPlan BuildGroundWeaponCycleAndHeatMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new GroundWeaponCycleMatrixPlan
+            {
+                WeaponCount = 5,
+                MinCycleFloorMs = 5000,
+                LaserHeatPerShot = 20,
+                LaserHeatCeiling = 60,
+                LaserShotsBeforeLockout = 3,
+                MissileSpeedMs = 250,
+                MissileInnerDispMrad = 12,
+                MissileOuterDispMrad = 2,
+                Status = "weapon_cycle_matrix_ready",
+                StatusLabel = "5 Ground Weapons · 5 s Cycle Floor · Laser 3-Shot Heat Lockout",
+                AdvisoryNote = "Ground weapon cadence spans 5 s floor (Mk1 Laser instant beam 20 heat/shot vs 60 ceiling = 3-shot heat lockout; Coax MG 10-rd bursts) to 10 s (30 mm 3-rd pulls), 15 s (105 mm 1 km/s, 3 km reach), and 30 s (LR Missile 250 m/s: moving tanks walk out, stationary targets take 350 dmg; inverted 12 mrad <= 600 m vs 2 mrad past 600 m).",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market",
+                QuoteHe105Command = "+works/quote he_105"
+            };
+
+            plan.Weapons.Add(new GroundWeaponCycleRow { WeaponId = "cannon_105", Label = "105 mm Cannon", Delivery = "direct", CycleMs = 15000, BurstRounds = 1, MuzzleSpeedMs = 1000, HeatPerShot = 0, InnerRangeM = 1500, InnerDispMrad = 3, OuterRangeM = 3000, OuterDispMrad = 6, TacticalNote = "15 s cycle, 1 km/s shell, 0 heat; 24 rounds = 6 min of main-gun fire." });
+            plan.Weapons.Add(new GroundWeaponCycleRow { WeaponId = "laser_mk1", Label = "Mk1 Pulse Laser", Delivery = "beam", CycleMs = 5000, BurstRounds = 1, MuzzleSpeedMs = 0, HeatPerShot = 20, InnerRangeM = 1200, InnerDispMrad = 2, OuterRangeM = 2400, OuterDispMrad = 5, TacticalNote = "5 s floor, instant beam hit; 20 heat/shot vs 60 ceiling locks out after 3 rapid pulses." });
+            plan.Weapons.Add(new GroundWeaponCycleRow { WeaponId = "autocannon_30", Label = "30 mm Autocannon", Delivery = "direct", CycleMs = 10000, BurstRounds = 3, MuzzleSpeedMs = 1050, HeatPerShot = 0, InnerRangeM = 1000, InnerDispMrad = 4, OuterRangeM = 2000, OuterDispMrad = 8, TacticalNote = "10 s cycle, 3 independent hit draws per pull; 120 rounds = 40 pulls (6.5 min)." });
+            plan.Weapons.Add(new GroundWeaponCycleRow { WeaponId = "mg_coax", Label = "Coaxial Machine Gun", Delivery = "direct", CycleMs = 5000, BurstRounds = 10, MuzzleSpeedMs = 850, HeatPerShot = 0, InnerRangeM = 600, InnerDispMrad = 8, OuterRangeM = 1200, OuterDispMrad = 16, TacticalNote = "5 s cycle, 10 rounds/burst; 600-round belt = 60 bursts inside visual range." });
+            plan.Weapons.Add(new GroundWeaponCycleRow { WeaponId = "missile_lr", Label = "Long-Range Missile Rack", Delivery = "direct", CycleMs = 30000, BurstRounds = 1, MuzzleSpeedMs = 250, HeatPerShot = 0, InnerRangeM = 600, InnerDispMrad = 12, OuterRangeM = 3000, OuterDispMrad = 2, TacticalNote = "30 s cycle, slow 250 m/s (2.4 s @ 600 m); inverted 12 mrad close vs 2 mrad standoff on stopped targets (350 dmg)." });
+            return plan;
+        }
+
+        public static RelayTrunkCoveragePlan BuildRelayTrunkCoverageAtlas(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            bool covered = localPortId != "titan" && localPortId != "isidis";
+
+            var plan = new RelayTrunkCoveragePlan
+            {
+                LocalPortId = localPortId,
+                FixedTrunkPairCount = 4,
+                FixedNodeCount = 5,
+                TotalCoveredRooms = 57,
+                TrunkUnitsPerIcSec = 8,
+                TrunkBytesPerIcSec = 1024,
+                BlankWorkUnits = 48,
+                PrivatePairWorkUnits = 120,
+                IsLocalPortCovered = covered,
+                Status = covered ? "covered_by_fixed_trunk" : "dark_port_private_relay_needed",
+                StatusLabel = covered
+                    ? "Fixed Malapert Trunk Live · 4 Pairs / 57 Rooms (8 u/s = 1,024 B/s)"
+                    : "Dark Port (Zero Fixed Trunk) · Private Entangled Pair Required",
+                AdvisoryNote = covered
+                    ? "Malapert Exchange runs 4 hub-and-spoke trunk pairs from Luna (luna_ceres, luna_phobos, luna_kirkwood, luna_mercury) at 8 u/s (1,024 B/s) across 57 rooms — note Phobos covers both Stickney and Deimos. Titan and Isidis are dark ports requiring a private relay pair (48 WU blank + 120 WU pair)."
+                    : "Ligeia Terminal (Titan) and Isidis Concession (Mars) have zero fixed Malapert trunk coverage! Manufacture a private entangled pair at Luna (relay_blank 48 WU: 2 alloys + 1 board; private_pair 120 WU: 1 blank + 2 boards) for instant outer-system links.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckChartCommand = "+chart"
+            };
+
+            plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "phobos", Label = "Phobos Relay Endpoint", CoveredRoomCount = 25, TrunkPairId = "luna_phobos", CapacityUnitsPerSec = 8, CoverageNote = "Covers both Stickney Yards (12 rooms) and Voltaire Anchorage on Deimos (11 rooms) plus Phobos Exchange (2)." });
+            plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "malapert", Label = "Malapert Relay Endpoint (Hub)", CoveredRoomCount = 15, TrunkPairId = null, CapacityUnitsPerSec = 32, CoverageNote = "Central lunar hub for all 4 fixed trunks; covers Aitken Highport (12 rooms) and Malapert Exchange (3)." });
+            plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "ceres", Label = "Ceres Relay Endpoint", CoveredRoomCount = 13, TrunkPairId = "luna_ceres", CapacityUnitsPerSec = 8, CoverageNote = "Maintained at room.c15_maintenance; covers all 13 Ceres Freeport concourse and authority rooms." });
+            plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "kirkwood", Label = "Kirkwood Relay Endpoint", CoveredRoomCount = 2, TrunkPairId = "luna_kirkwood", CapacityUnitsPerSec = 8, CoverageNote = "Covers Kirkwood Depot counter and relay rooms for mid-belt transit messages." });
+            plan.Nodes.Add(new RelayTrunkNodeRow { NodeId = "mercury", Label = "Mercury Relay Endpoint", CoveredRoomCount = 2, TrunkPairId = "luna_mercury", CapacityUnitsPerSec = 8, CoverageNote = "Covers Mercury Relay counter and relay rooms." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30137,5 +30206,70 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class GroundWeaponCycleRow
+    {
+        public string WeaponId = string.Empty;
+        public string Label = string.Empty;
+        public string Delivery = "direct";
+        public int CycleMs;
+        public int BurstRounds;
+        public int MuzzleSpeedMs;
+        public int HeatPerShot;
+        public int InnerRangeM;
+        public int InnerDispMrad;
+        public int OuterRangeM;
+        public int OuterDispMrad;
+        public string TacticalNote = string.Empty;
+    }
+
+    public sealed class GroundWeaponCycleMatrixPlan
+    {
+        public int WeaponCount = 5;
+        public int MinCycleFloorMs = 5000;
+        public int LaserHeatPerShot = 20;
+        public int LaserHeatCeiling = 60;
+        public int LaserShotsBeforeLockout = 3;
+        public int MissileSpeedMs = 250;
+        public int MissileInnerDispMrad = 12;
+        public int MissileOuterDispMrad = 2;
+        public List<GroundWeaponCycleRow> Weapons { get; } = new List<GroundWeaponCycleRow>();
+        public string Status = "weapon_cycle_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+        public string QuoteHe105Command = "+works/quote he_105";
+    }
+
+    public sealed class RelayTrunkNodeRow
+    {
+        public string NodeId = string.Empty;
+        public string Label = string.Empty;
+        public int CoveredRoomCount;
+        public string TrunkPairId;
+        public int CapacityUnitsPerSec;
+        public string CoverageNote = string.Empty;
+    }
+
+    public sealed class RelayTrunkCoveragePlan
+    {
+        public string LocalPortId = "ceres";
+        public int FixedTrunkPairCount = 4;
+        public int FixedNodeCount = 5;
+        public int TotalCoveredRooms = 57;
+        public int TrunkUnitsPerIcSec = 8;
+        public int TrunkBytesPerIcSec = 1024;
+        public int BlankWorkUnits = 48;
+        public int PrivatePairWorkUnits = 120;
+        public bool IsLocalPortCovered = true;
+        public List<RelayTrunkNodeRow> Nodes { get; } = new List<RelayTrunkNodeRow>();
+        public string Status = "covered_by_fixed_trunk";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckChartCommand = "+chart";
     }
 }
