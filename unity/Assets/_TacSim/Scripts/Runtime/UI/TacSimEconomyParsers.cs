@@ -20059,6 +20059,326 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PS: NPC Hauler Competition Radar + Facility Ownership Upkeep & Mothball Reserve Calculator ──
+
+        private const int VestaHaulerLotTonnes = 40;
+        private const int VestaHaulerMarginPermille = 100;
+        private const int VestaHaulerHullCount = 3;
+
+        private static readonly HashSet<string> VestaHaulerGoods =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "volatiles",
+                "carbon_feedstock",
+                "structural_alloys",
+                "instrument_boards"
+            };
+
+        public static NpcHaulerCompetitionPlan BuildNpcHaulerCompetitionAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new NpcHaulerCompetitionPlan
+            {
+                VestaHullCount = VestaHaulerHullCount,
+                VestaMarginFloorPermille = VestaHaulerMarginPermille
+            };
+
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            string localPortName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue)
+                ? trade.ActiveVenue.Trim()
+                : (!string.IsNullOrEmpty(localPortId) ? localPortId : "Local");
+
+            var asksByGood = new Dictionary<string, List<(string PortId, string PortName, long UnitMinor, int Qty)>>(StringComparer.OrdinalIgnoreCase);
+            var bidsByGood = new Dictionary<string, List<(string PortId, string PortName, long UnitMinor, int Qty)>>(StringComparer.OrdinalIgnoreCase);
+
+            void PushAsk(string slug, string pid, string pname, long unit, int qty)
+            {
+                if (string.IsNullOrEmpty(slug) || string.IsNullOrEmpty(pid) || unit <= 0L) return;
+                if (!asksByGood.TryGetValue(slug, out var list))
+                {
+                    list = new List<(string, string, long, int)>();
+                    asksByGood[slug] = list;
+                }
+                int idx = list.FindIndex(x => string.Equals(x.PortId, pid, StringComparison.OrdinalIgnoreCase));
+                if (idx < 0) list.Add((pid, pname, unit, Math.Max(0, qty)));
+                else if (unit < list[idx].UnitMinor) list[idx] = (pid, pname, unit, Math.Max(0, qty));
+            }
+
+            void PushBid(string slug, string pid, string pname, long unit, int qty)
+            {
+                if (string.IsNullOrEmpty(slug) || string.IsNullOrEmpty(pid) || unit <= 0L) return;
+                if (!bidsByGood.TryGetValue(slug, out var list))
+                {
+                    list = new List<(string, string, long, int)>();
+                    bidsByGood[slug] = list;
+                }
+                int idx = list.FindIndex(x => string.Equals(x.PortId, pid, StringComparison.OrdinalIgnoreCase));
+                if (idx < 0) list.Add((pid, pname, unit, Math.Max(0, qty)));
+                else if (unit > list[idx].UnitMinor) list[idx] = (pid, pname, unit, Math.Max(0, qty));
+            }
+
+            if (trade?.Listings != null)
+            {
+                string lpid = string.IsNullOrEmpty(localPortId) ? "local" : localPortId;
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.UnitPriceMinor <= 0L) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (l.IsWantedBid && l.IsFunded) PushBid(s, lpid, localPortName, l.UnitPriceMinor, l.Quantity);
+                    else if (!l.IsWantedBid && l.Quantity > 0) PushAsk(s, lpid, localPortName, l.UnitPriceMinor, l.Quantity);
+                }
+            }
+
+            if (trade?.BulletinByGood != null)
+            {
+                foreach (var kv in trade.BulletinByGood)
+                {
+                    string s = (kv.Key ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    var quotes = kv.Value;
+                    if (string.IsNullOrEmpty(s) || quotes == null) continue;
+                    for (int i = 0; i < quotes.Count; i++)
+                    {
+                        var q = quotes[i];
+                        string pid = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        string pname = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : pid);
+                        if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L) PushAsk(s, pid, pname, q.BestAskMinor.Value, q.AskQuantity);
+                        if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L) PushBid(s, pid, pname, q.BestBidMinor.Value, q.BidQuantity);
+                    }
+                }
+            }
+
+            int contestedCount = 0;
+            int uncontestedCount = 0;
+
+            foreach (var kv in asksByGood)
+            {
+                string slug = kv.Key;
+                var asks = kv.Value;
+                if (!bidsByGood.TryGetValue(slug, out var bids) || bids.Count == 0) continue;
+
+                bool found = false;
+                (string PortId, string PortName, long UnitMinor, int Qty) bestAsk = default;
+                (string PortId, string PortName, long UnitMinor, int Qty) bestBid = default;
+                long bestSpread = 0L;
+
+                for (int i = 0; i < asks.Count; i++)
+                {
+                    for (int j = 0; j < bids.Count; j++)
+                    {
+                        if (string.Equals(asks[i].PortId, bids[j].PortId, StringComparison.OrdinalIgnoreCase)) continue;
+                        long sp = bids[j].UnitMinor - asks[i].UnitMinor;
+                        if (sp > bestSpread)
+                        {
+                            bestSpread = sp;
+                            bestAsk = asks[i];
+                            bestBid = bids[j];
+                            found = true;
+                        }
+                    }
+                }
+                if (!found || bestSpread <= 0L) continue;
+
+                int marginPermille = (int)((bestSpread * 1000L) / bestAsk.UnitMinor);
+                int askCap = bestAsk.Qty > 0 ? bestAsk.Qty : VestaHaulerLotTonnes;
+                int bidCap = bestBid.Qty > 0 ? bestBid.Qty : VestaHaulerLotTonnes;
+                int lotTonnes = Math.Min(VestaHaulerLotTonnes, Math.Min(askCap, bidCap));
+                long lotProfit = bestSpread * lotTonnes;
+                bool isVesta = VestaHaulerGoods.Contains(slug);
+
+                string tier = "player_uncontested";
+                string tierLbl = "Player Niche (No NPC)";
+                int pct = TacSimTradeAndShipState.RoundHalfUpInt(marginPermille / 10.0);
+                if (isVesta && marginPermille >= VestaHaulerMarginPermille)
+                {
+                    tier = "npc_contested";
+                    tierLbl = $"Vesta NPC Active ({pct}%)";
+                    contestedCount++;
+                }
+                else if (isVesta)
+                {
+                    tier = "npc_watch";
+                    tierLbl = $"Below Vesta 10% ({pct}%)";
+                }
+                else
+                {
+                    uncontestedCount++;
+                }
+
+                bool canPlan = !string.IsNullOrEmpty(bestBid.PortId) &&
+                               !string.Equals(bestBid.PortId, localPortId, StringComparison.OrdinalIgnoreCase) &&
+                               CorridorVenueWordSet.Contains(bestBid.PortId);
+
+                plan.Rows.Add(new NpcHaulerLaneRow
+                {
+                    GoodSlug = slug,
+                    OriginPortId = bestAsk.PortId,
+                    OriginPortName = bestAsk.PortName,
+                    DestPortId = bestBid.PortId,
+                    DestPortName = bestBid.PortName,
+                    AskUnitMinor = bestAsk.UnitMinor,
+                    BidUnitMinor = bestBid.UnitMinor,
+                    UnitSpreadMinor = bestSpread,
+                    GrossMarginPermille = marginPermille,
+                    LotTonnes = lotTonnes,
+                    LotProfitMinor = lotProfit,
+                    IsVestaManifestGood = isVesta,
+                    CompetitionTier = tier,
+                    TierLabel = tierLbl,
+                    PlanDestCommand = canPlan ? $"+ship/plan {bestBid.PortId}" : string.Empty
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.LotProfitMinor.CompareTo(a.LotProfitMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.GoodSlug, b.GoodSlug);
+            });
+
+            NpcHaulerLaneRow topContested = null;
+            NpcHaulerLaneRow topUncontested = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                if (topContested == null && plan.Rows[i].CompetitionTier == "npc_contested") topContested = plan.Rows[i];
+                if (topUncontested == null && plan.Rows[i].CompetitionTier == "player_uncontested") topUncontested = plan.Rows[i];
+            }
+            var topAct = topUncontested ?? topContested ?? (plan.Rows.Count > 0 ? plan.Rows[0] : null);
+
+            plan.NpcContestedCount = contestedCount;
+            plan.PlayerUncontestedCount = uncontestedCount;
+            plan.TopContestedRow = topContested;
+            plan.TopUncontestedRow = topUncontested;
+            plan.TopPlanCommand = topAct != null ? topAct.PlanDestCommand : string.Empty;
+
+            if (topContested != null)
+            {
+                plan.Status = "npc_front_run_alert";
+                plan.StatusLabel = $"{contestedCount} NPC-Contested Lane(s)";
+                string nicheHint = topUncontested != null
+                    ? $" Uncontested niche: {topUncontested.GoodSlug} -> {topUncontested.DestPortName} (+{FormatMinorCreditsCompact(topUncontested.LotProfitMinor)} / {topUncontested.LotTonnes}t)."
+                    : string.Empty;
+                int cPct = TacSimTradeAndShipState.RoundHalfUpInt(topContested.GrossMarginPermille / 10.0);
+                plan.AdvisoryNote = $"Vesta VCC-01/02/03 target {topContested.GoodSlug} ({topContested.OriginPortName} -> {topContested.DestPortName}, +{cPct}% >= 10% hurdle) — lock cargo early.{nicheHint}";
+            }
+            else if (topUncontested != null)
+            {
+                plan.Status = "player_niche_open";
+                plan.StatusLabel = $"{uncontestedCount} Player-Only Lane(s)";
+                plan.AdvisoryNote = $"{topUncontested.GoodSlug} ({topUncontested.OriginPortName} -> {topUncontested.DestPortName}, +{FormatMinorCreditsCompact(topUncontested.LotProfitMinor)} / {topUncontested.LotTonnes}t) is outside Vesta Carriers' manifest — zero NPC bid drain.";
+            }
+            else
+            {
+                plan.Status = "no_active_spreads";
+                plan.StatusLabel = "No Active Spreads";
+                plan.AdvisoryNote = "Load cross-port bulletins to detect Vesta Carrying Company (3 Drays, 40t lots >= 10% margin on volatiles, carbon_feedstock, structural_alloys, instrument_boards) vs uncontested player niches.";
+            }
+
+            return plan;
+        }
+
+        private const int FacilityIdlePermille = 100;
+        private const int FacilityReopenDays = 7;
+        private const long FacilityDaysPerYear = 365L;
+        private const long FacilityWorkUnitsPerDay = 24L;
+
+        private readonly struct PortFacilityCostSpec
+        {
+            public readonly string Id;
+            public readonly string Label;
+            public readonly string Operator;
+            public readonly int Slots;
+            public readonly long CapitalMajor;
+            public readonly int LifetimeYears;
+            public readonly int UpkeepPermille;
+            public readonly int Staff;
+            public readonly long WageMajor;
+            public readonly int MarginPermille;
+
+            public PortFacilityCostSpec(
+                string id, string label, string op, int slots, long capitalMajor,
+                int lifetimeYears, int upkeepPermille, int staff, long wageMajor, int marginPermille)
+            {
+                Id = id;
+                Label = label;
+                Operator = op;
+                Slots = slots;
+                CapitalMajor = capitalMajor;
+                LifetimeYears = lifetimeYears;
+                UpkeepPermille = upkeepPermille;
+                Staff = staff;
+                WageMajor = wageMajor;
+                MarginPermille = marginPermille;
+            }
+        }
+
+        private static readonly PortFacilityCostSpec[] WavePSCeresFacilities =
+        {
+            new PortFacilityCostSpec("workshop", "Occator Workshop (2 Berths)", "Occator", 2, 1500000L, 20, 30, 6, 150L, 250),
+            new PortFacilityCostSpec("refinery", "Occator Refinery (1 Slot)", "Occator", 1, 3000000L, 30, 20, 6, 150L, 0),
+            new PortFacilityCostSpec("works", "Freeport Works (2 Slots)", "Freeport Works", 2, 3000000L, 25, 20, 8, 150L, 250),
+            new PortFacilityCostSpec("yard", "Freeport Shipyard (2 Slots)", "Freeport Works", 2, 5000000L, 30, 20, 8, 150L, 250),
+            new PortFacilityCostSpec("recovery", "Tycho Recovery (1 Slot)", "Tycho Mutual", 1, 4000000L, 15, 40, 6, 150L, 250)
+        };
+
+        public static FacilityUpkeepOwnershipPlan BuildFacilityUpkeepOwnershipAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            var plan = new FacilityUpkeepOwnershipPlan { CashMinor = cashMinor };
+            int coversCount = 0;
+
+            for (int i = 0; i < WavePSCeresFacilities.Length; i++)
+            {
+                var spec = WavePSCeresFacilities[i];
+                long capMinor = spec.CapitalMajor * 100L;
+                long lifeDays = Math.Max(1L, spec.LifetimeYears * FacilityDaysPerYear);
+                long writeOff = (capMinor + lifeDays - 1L) / lifeDays;
+                long upkeepDenom = 1000L * FacilityDaysPerYear;
+                long upkeep = (capMinor * spec.UpkeepPermille + upkeepDenom - 1L) / upkeepDenom;
+                long payroll = spec.Staff * spec.WageMajor * 100L;
+                long dailyCost = writeOff + upkeep + payroll;
+                long idleDaily = (dailyCost * FacilityIdlePermille) / 1000L;
+                long reopen7d = idleDaily * FacilityReopenDays;
+                long slotHrsDay = Math.Max(1, spec.Slots) * FacilityWorkUnitsPerDay;
+                long slotHrBase = dailyCost / slotHrsDay;
+                long feeDenom = slotHrsDay * 1000L * 100L;
+                long slotHrFee = ((dailyCost * (1000L + spec.MarginPermille) + feeDenom - 1L) / feeDenom) * 100L;
+                bool covers = cashMinor >= reopen7d;
+                if (covers) coversCount++;
+
+                plan.Rows.Add(new FacilityUpkeepRow
+                {
+                    FacilityId = spec.Id,
+                    Label = spec.Label,
+                    Operator = spec.Operator,
+                    Slots = spec.Slots,
+                    CapitalMinor = capMinor,
+                    DailyCostMinor = dailyCost,
+                    IdleDailyCostMinor = idleDaily,
+                    ReopenReserve7dMinor = reopen7d,
+                    SlotHourBaseMinor = slotHrBase,
+                    SlotHourFeeWithMarginMinor = slotHrFee,
+                    MarginPermille = spec.MarginPermille,
+                    CashCoversReopen7d = covers
+                });
+            }
+
+            plan.Rows.Sort((a, b) => a.DailyCostMinor.CompareTo(b.DailyCostMinor));
+            var lowest = plan.Rows.Count > 0 ? plan.Rows[0] : null;
+            plan.CashCoversReopenCount = coversCount;
+            plan.LowestUpkeepFacility = lowest;
+            plan.Status = coversCount > 0 ? "reserve_funded" : "build_reserve";
+            plan.StatusLabel = coversCount > 0
+                ? $"7d Reserve Covers {coversCount}/{plan.Rows.Count}"
+                : $"Need {FormatMinorCreditsCompact(lowest?.ReopenReserve7dMinor ?? 0L)} Reserve";
+            plan.AdvisoryNote = lowest != null
+                ? $"Lowest Ceres burn: {lowest.Label} at {FormatMinorCreditsCompact(lowest.DailyCostMinor)}/d full ({FormatMinorCreditsCompact(lowest.IdleDailyCostMinor)}/d 10% idle, {FormatMinorCreditsCompact(lowest.ReopenReserve7dMinor)} 7d reopen buffer; {FormatMinorCreditsCompact(lowest.SlotHourFeeWithMarginMinor)}/WU fee). Mothballed owners suffer +10%/wk ask throttle & frozen bids."
+                : "Track daily facility upkeep, 10% idle slot share, and 7-day mothball reopen reserves.";
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -22827,5 +23147,73 @@ namespace TacSim.UI
         public string CoreShopCommand = "+core";
         public string InspectBayCommand = "+bay ship";
         public string TopPlantQuoteCommand = "+works/quote plant_light";
+    }
+
+    // Wave PS: NPC Hauler Competition Radar + Facility Ownership Upkeep & Mothball Reserve Calculator DTOs
+
+    public sealed class NpcHaulerLaneRow
+    {
+        public string GoodSlug = string.Empty;
+        public string OriginPortId = string.Empty;
+        public string OriginPortName = string.Empty;
+        public string DestPortId = string.Empty;
+        public string DestPortName = string.Empty;
+        public long AskUnitMinor;
+        public long BidUnitMinor;
+        public long UnitSpreadMinor;
+        public int GrossMarginPermille;
+        public int LotTonnes;
+        public long LotProfitMinor;
+        public bool IsVestaManifestGood;
+        public string CompetitionTier = "player_uncontested";
+        public string TierLabel = string.Empty;
+        public string PlanDestCommand = string.Empty;
+    }
+
+    public sealed class NpcHaulerCompetitionPlan
+    {
+        public List<NpcHaulerLaneRow> Rows { get; } = new List<NpcHaulerLaneRow>();
+        public int NpcContestedCount;
+        public int PlayerUncontestedCount;
+        public int VestaHullCount = 3;
+        public int VestaMarginFloorPermille = 100;
+        public NpcHaulerLaneRow TopContestedRow;
+        public NpcHaulerLaneRow TopUncontestedRow;
+        public string Status = "no_active_spreads";
+        public string StatusLabel = "No Active Spreads";
+        public string AdvisoryNote = string.Empty;
+        public string RefreshMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+        public string TopPlanCommand = string.Empty;
+    }
+
+    public sealed class FacilityUpkeepRow
+    {
+        public string FacilityId = string.Empty;
+        public string Label = string.Empty;
+        public string Operator = string.Empty;
+        public int Slots = 1;
+        public long CapitalMinor;
+        public long DailyCostMinor;
+        public long IdleDailyCostMinor;
+        public long ReopenReserve7dMinor;
+        public long SlotHourBaseMinor;
+        public long SlotHourFeeWithMarginMinor;
+        public int MarginPermille;
+        public bool CashCoversReopen7d;
+    }
+
+    public sealed class FacilityUpkeepOwnershipPlan
+    {
+        public List<FacilityUpkeepRow> Rows { get; } = new List<FacilityUpkeepRow>();
+        public long CashMinor;
+        public int CashCoversReopenCount;
+        public FacilityUpkeepRow LowestUpkeepFacility;
+        public string Status = "build_reserve";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string ListFacilitiesCommand = "@facility/list";
+        public string ListWorkOrdersCommand = "@wo/list";
+        public string ListAccountsCommand = "@account/list";
     }
 }

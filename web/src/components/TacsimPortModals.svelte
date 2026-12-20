@@ -284,6 +284,7 @@
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
     buildEmergencyReachPremiumAdvisor,
+    buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullSelfSmeltAdvisor,
@@ -300,6 +301,7 @@
     buildModuleCraftVsBuyAdvisor,
     buildMunitionsRestockPlan,
     buildNetWorthAllocationAdvisor,
+    buildNpcHaulerCompetitionAdvisor,
     buildOptimalCargoMixPlan,
     buildOrbitalClusterMiningPlanner,
     buildOreHaulPipelinePlan,
@@ -2693,6 +2695,12 @@
   );
   const liveRefitPlantAndCore = $derived(
     buildRefitPlantAndCoreBudgetAdvisor(app.tacsim.trade),
+  );
+  const liveNpcHaulerCompetition = $derived(
+    buildNpcHaulerCompetitionAdvisor(app.tacsim.trade),
+  );
+  const liveFacilityUpkeepOwnership = $derived(
+    buildFacilityUpkeepOwnershipAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12526,6 +12534,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitPlantAndCore.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>NPC Hauler Competition &amp; Lane Margin Radar</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcHaulerCompetition.refreshMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcHaulerCompetition.checkChartCommand)}>
+                      Chart
+                    </button>
+                    {#if liveNpcHaulerCompetition.topPlanCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveNpcHaulerCompetition.topPlanCommand)}>
+                        Plan Route
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="npc hauler competition and lane margin radar">
+                  <div class="order-card-head">
+                    <strong>Vesta Hauler Radar</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveNpcHaulerCompetition.status === "player_niche_open" ? "ok" : liveNpcHaulerCompetition.status === "npc_front_run_alert" ? "warn" : "neutral"}
+                    >
+                      {liveNpcHaulerCompetition.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcHaulerCompetition.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Facility Ownership Upkeep &amp; Mothball Reserve</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listFacilitiesCommand)}>
+                      Facilities
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listWorkOrdersCommand)}>
+                      Work Orders
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listAccountsCommand)}>
+                      Accounts
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="facility ownership daily upkeep and mothball reserve calculator">
+                  <div class="order-card-head">
+                    <strong>Facility Burn &amp; Reserve</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveFacilityUpkeepOwnership.status === "reserve_funded" ? "ok" : "warn"}
+                    >
+                      {liveFacilityUpkeepOwnership.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFacilityUpkeepOwnership.advisoryNote}</p>
                 </div>
               </section>
             {/if}

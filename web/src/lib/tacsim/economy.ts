@@ -23464,3 +23464,406 @@ export function buildRefitPlantAndCoreBudgetAdvisor(
     topPlantQuoteCommand: topPlantCraftRow ? topPlantCraftRow.worksQuoteCommand : "+works/quote plant_light",
   };
 }
+
+// ── Wave PS: NPC Hauler Competition Radar + Facility Ownership Upkeep & Mothball Reserve Calculator ──
+
+/** Vesta Carrying Company NPC hauler parameters verbatim from `ceres_phobos.json:2947-2950` and `crates/tacsim/src/port/hauler.rs`. */
+const VESTA_HAULER_LOT_TONNES = 40;
+const VESTA_HAULER_MARGIN_PERMILLE = 100;
+const VESTA_HAULER_HULL_COUNT = 3;
+const VESTA_HAULER_GOODS: ReadonlySet<string> = new Set([
+  "volatiles",
+  "carbon_feedstock",
+  "structural_alloys",
+  "instrument_boards",
+]);
+
+export type HaulerCompetitionTier = "npc_contested" | "npc_watch" | "player_uncontested";
+
+export interface NpcHaulerLaneRow {
+  goodSlug: string;
+  originPortId: string;
+  originPortName: string;
+  destPortId: string;
+  destPortName: string;
+  askUnitMinor: number;
+  bidUnitMinor: number;
+  unitSpreadMinor: number;
+  grossMarginPermille: number;
+  lotTonnes: number;
+  lotProfitMinor: number;
+  isVestaManifestGood: boolean;
+  competitionTier: HaulerCompetitionTier;
+  tierLabel: string;
+  planDestCommand: string;
+}
+
+export interface NpcHaulerCompetitionPlan {
+  rows: NpcHaulerLaneRow[];
+  npcContestedCount: number;
+  playerUncontestedCount: number;
+  vestaHullCount: number;
+  vestaMarginFloorPermille: number;
+  topContestedRow: NpcHaulerLaneRow | null;
+  topUncontestedRow: NpcHaulerLaneRow | null;
+  status: "npc_front_run_alert" | "player_niche_open" | "no_active_spreads";
+  statusLabel: string;
+  advisoryNote: string;
+  refreshMarketCommand: string;
+  checkChartCommand: string;
+  topPlanCommand: string;
+}
+
+export function buildNpcHaulerCompetitionAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): NpcHaulerCompetitionPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const localPortName = trade?.portName?.trim() || trade?.venueId?.trim() || localPortId || "Local";
+
+  const asksByGood = new Map<string, { portId: string; portName: string; unitMinor: number; qty: number }[]>();
+  const bidsByGood = new Map<string, { portId: string; portName: string; unitMinor: number; qty: number }[]>();
+
+  const pushAsk = (slug: string, pid: string, pname: string, unit: number, qty: number) => {
+    if (!slug || !pid || unit <= 0) return;
+    let arr = asksByGood.get(slug);
+    if (!arr) {
+      arr = [];
+      asksByGood.set(slug, arr);
+    }
+    const existing = arr.find((x) => x.portId === pid);
+    if (!existing) arr.push({ portId: pid, portName: pname, unitMinor: unit, qty: Math.max(0, Math.trunc(qty)) });
+    else if (unit < existing.unitMinor) {
+      existing.unitMinor = unit;
+      existing.qty = Math.max(0, Math.trunc(qty));
+    }
+  };
+  const pushBid = (slug: string, pid: string, pname: string, unit: number, qty: number) => {
+    if (!slug || !pid || unit <= 0) return;
+    let arr = bidsByGood.get(slug);
+    if (!arr) {
+      arr = [];
+      bidsByGood.set(slug, arr);
+    }
+    const existing = arr.find((x) => x.portId === pid);
+    if (!existing) arr.push({ portId: pid, portName: pname, unitMinor: unit, qty: Math.max(0, Math.trunc(qty)) });
+    else if (unit > existing.unitMinor) {
+      existing.unitMinor = unit;
+      existing.qty = Math.max(0, Math.trunc(qty));
+    }
+  };
+
+  for (const a of trade?.asks ?? []) {
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    pushAsk(s, localPortId || "local", localPortName, a.unitPriceMinor, a.quantity);
+  }
+  for (const b of trade?.bids ?? []) {
+    if (b.funded === false || b.unitPriceMinor <= 0) continue;
+    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    pushBid(s, localPortId || "local", localPortName, b.unitPriceMinor, b.quantity);
+  }
+
+  const byGood = trade?.marketBulletins?.byGood;
+  if (byGood) {
+    for (const [rawGood, quotes] of Object.entries(byGood)) {
+      const s = rawGood.trim().toLowerCase().replace(/^tacsim:/, "");
+      if (!s || !quotes) continue;
+      for (const q of quotes) {
+        const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
+        const pname = (q.portName || q.portId || q.venue || pid).trim();
+        if (q.bestAskMinor && q.bestAskMinor > 0) pushAsk(s, pid, pname, q.bestAskMinor, q.askQty);
+        if (q.bestBidMinor && q.bestBidMinor > 0) pushBid(s, pid, pname, q.bestBidMinor, q.bidQty);
+      }
+    }
+  }
+
+  const rows: NpcHaulerLaneRow[] = [];
+  let npcContestedCount = 0;
+  let playerUncontestedCount = 0;
+
+  for (const [slug, asks] of asksByGood.entries()) {
+    const bids = bidsByGood.get(slug);
+    if (!bids || bids.length === 0) continue;
+
+    let bestAsk: { portId: string; portName: string; unitMinor: number; qty: number } | null = null;
+    let bestBid: { portId: string; portName: string; unitMinor: number; qty: number } | null = null;
+    let bestSpread = 0;
+
+    for (const a of asks) {
+      for (const b of bids) {
+        if (a.portId === b.portId) continue;
+        const sp = b.unitMinor - a.unitMinor;
+        if (sp > bestSpread) {
+          bestSpread = sp;
+          bestAsk = a;
+          bestBid = b;
+        }
+      }
+    }
+    if (!bestAsk || !bestBid || bestSpread <= 0) continue;
+
+    const grossMarginPermille = Math.floor((bestSpread * 1000) / bestAsk.unitMinor);
+    const askCap = bestAsk.qty > 0 ? bestAsk.qty : VESTA_HAULER_LOT_TONNES;
+    const bidCap = bestBid.qty > 0 ? bestBid.qty : VESTA_HAULER_LOT_TONNES;
+    const lotTonnes = Math.min(VESTA_HAULER_LOT_TONNES, askCap, bidCap);
+    const lotProfitMinor = bestSpread * lotTonnes;
+    const isVesta = VESTA_HAULER_GOODS.has(slug);
+
+    let tier: HaulerCompetitionTier = "player_uncontested";
+    let tierLabel = "Player Niche (No NPC)";
+    if (isVesta && grossMarginPermille >= VESTA_HAULER_MARGIN_PERMILLE) {
+      tier = "npc_contested";
+      tierLabel = `Vesta NPC Active (${Math.round(grossMarginPermille / 10)}%)`;
+      npcContestedCount += 1;
+    } else if (isVesta) {
+      tier = "npc_watch";
+      tierLabel = `Below Vesta 10% (${Math.round(grossMarginPermille / 10)}%)`;
+    } else {
+      playerUncontestedCount += 1;
+    }
+
+    const canPlan =
+      Boolean(bestBid.portId) &&
+      bestBid.portId !== localPortId &&
+      CORRIDOR_VENUE_WORD_SET.has(bestBid.portId);
+    rows.push({
+      goodSlug: slug,
+      originPortId: bestAsk.portId,
+      originPortName: bestAsk.portName,
+      destPortId: bestBid.portId,
+      destPortName: bestBid.portName,
+      askUnitMinor: bestAsk.unitMinor,
+      bidUnitMinor: bestBid.unitMinor,
+      unitSpreadMinor: bestSpread,
+      grossMarginPermille,
+      lotTonnes,
+      lotProfitMinor,
+      isVestaManifestGood: isVesta,
+      competitionTier: tier,
+      tierLabel,
+      planDestCommand: canPlan ? `+ship/plan ${bestBid.portId}` : "",
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (b.lotProfitMinor !== a.lotProfitMinor) return b.lotProfitMinor - a.lotProfitMinor;
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  const topContestedRow = rows.find((r) => r.competitionTier === "npc_contested") ?? null;
+  const topUncontestedRow = rows.find((r) => r.competitionTier === "player_uncontested") ?? null;
+  const topActionRow = topUncontestedRow ?? topContestedRow ?? rows[0] ?? null;
+
+  let status: NpcHaulerCompetitionPlan["status"] = "no_active_spreads";
+  let statusLabel = "No Active Spreads";
+  let advisoryNote =
+    "Load cross-port bulletins to detect Vesta Carrying Company (3 Drays, 40t lots >= 10% margin on volatiles, carbon_feedstock, structural_alloys, instrument_boards) vs uncontested player niches.";
+
+  if (topContestedRow) {
+    status = "npc_front_run_alert";
+    statusLabel = `${npcContestedCount} NPC-Contested Lane(s)`;
+    const nicheHint = topUncontestedRow
+      ? ` Uncontested niche: ${topUncontestedRow.goodSlug} -> ${topUncontestedRow.destPortName} (+${formatMinorCreditsCompact(topUncontestedRow.lotProfitMinor)} / ${topUncontestedRow.lotTonnes}t).`
+      : "";
+    advisoryNote = `Vesta VCC-01/02/03 target ${topContestedRow.goodSlug} (${topContestedRow.originPortName} -> ${topContestedRow.destPortName}, +${Math.round(topContestedRow.grossMarginPermille / 10)}% >= 10% hurdle) — lock cargo early.${nicheHint}`;
+  } else if (topUncontestedRow) {
+    status = "player_niche_open";
+    statusLabel = `${playerUncontestedCount} Player-Only Lane(s)`;
+    advisoryNote = `${topUncontestedRow.goodSlug} (${topUncontestedRow.originPortName} -> ${topUncontestedRow.destPortName}, +${formatMinorCreditsCompact(topUncontestedRow.lotProfitMinor)} / ${topUncontestedRow.lotTonnes}t) is outside Vesta Carriers' manifest — zero NPC bid drain.`;
+  }
+
+  return {
+    rows,
+    npcContestedCount,
+    playerUncontestedCount,
+    vestaHullCount: VESTA_HAULER_HULL_COUNT,
+    vestaMarginFloorPermille: VESTA_HAULER_MARGIN_PERMILLE,
+    topContestedRow,
+    topUncontestedRow,
+    status,
+    statusLabel,
+    advisoryNote,
+    refreshMarketCommand: "+market",
+    checkChartCommand: "+chart",
+    topPlanCommand: topActionRow?.planDestCommand ?? "",
+  };
+}
+
+/** Upkeep & facility cost constants verbatim from `crates/mush-industry/src/cost.rs` & `crates/tacsim/src/port/upkeep.rs`. */
+const FACILITY_IDLE_PERMILLE = 100;
+const FACILITY_REOPEN_DAYS = 7;
+const FACILITY_DAYS_PER_YEAR = 365;
+const FACILITY_WORK_UNITS_PER_DAY = 24;
+
+interface PortFacilityCostSpec {
+  id: string;
+  label: string;
+  operator: string;
+  slots: number;
+  capitalMajor: number;
+  lifetimeYears: number;
+  upkeepPermille: number;
+  staff: number;
+  wageMajor: number;
+  marginPermille: number;
+}
+
+/** All 5 costed Ceres Freeport facilities verbatim from `crates/tacsim/content/lane/ceres_phobos.json:2925-2946`. */
+const WAVE_PS_CERES_FACILITIES: readonly PortFacilityCostSpec[] = [
+  {
+    id: "workshop",
+    label: "Occator Workshop (2 Berths)",
+    operator: "Occator",
+    slots: 2,
+    capitalMajor: 1_500_000,
+    lifetimeYears: 20,
+    upkeepPermille: 30,
+    staff: 6,
+    wageMajor: 150,
+    marginPermille: 250,
+  },
+  {
+    id: "refinery",
+    label: "Occator Refinery (1 Slot)",
+    operator: "Occator",
+    slots: 1,
+    capitalMajor: 3_000_000,
+    lifetimeYears: 30,
+    upkeepPermille: 20,
+    staff: 6,
+    wageMajor: 150,
+    marginPermille: 0,
+  },
+  {
+    id: "works",
+    label: "Freeport Works (2 Slots)",
+    operator: "Freeport Works",
+    slots: 2,
+    capitalMajor: 3_000_000,
+    lifetimeYears: 25,
+    upkeepPermille: 20,
+    staff: 8,
+    wageMajor: 150,
+    marginPermille: 250,
+  },
+  {
+    id: "yard",
+    label: "Freeport Shipyard (2 Slots)",
+    operator: "Freeport Works",
+    slots: 2,
+    capitalMajor: 5_000_000,
+    lifetimeYears: 30,
+    upkeepPermille: 20,
+    staff: 8,
+    wageMajor: 150,
+    marginPermille: 250,
+  },
+  {
+    id: "recovery",
+    label: "Tycho Recovery (1 Slot)",
+    operator: "Tycho Mutual",
+    slots: 1,
+    capitalMajor: 4_000_000,
+    lifetimeYears: 15,
+    upkeepPermille: 40,
+    staff: 6,
+    wageMajor: 150,
+    marginPermille: 250,
+  },
+];
+
+export interface FacilityUpkeepRow {
+  facilityId: string;
+  label: string;
+  operator: string;
+  slots: number;
+  capitalMinor: number;
+  dailyCostMinor: number;
+  idleDailyCostMinor: number;
+  reopenReserve7dMinor: number;
+  slotHourBaseMinor: number;
+  slotHourFeeWithMarginMinor: number;
+  marginPermille: number;
+  cashCoversReopen7d: boolean;
+}
+
+export interface FacilityUpkeepOwnershipPlan {
+  rows: FacilityUpkeepRow[];
+  cashMinor: number;
+  cashCoversReopenCount: number;
+  lowestUpkeepFacility: FacilityUpkeepRow | null;
+  status: "reserve_funded" | "build_reserve";
+  statusLabel: string;
+  advisoryNote: string;
+  listFacilitiesCommand: string;
+  listWorkOrdersCommand: string;
+  listAccountsCommand: string;
+}
+
+export function buildFacilityUpkeepOwnershipAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): FacilityUpkeepOwnershipPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  let cashCoversReopenCount = 0;
+
+  const rows: FacilityUpkeepRow[] = WAVE_PS_CERES_FACILITIES.map((spec) => {
+    // Exact integer math matching crates/mush-industry/src/cost.rs::daily_cost_minor
+    const capitalMinor = spec.capitalMajor * 100;
+    const lifetimeDays = Math.max(1, spec.lifetimeYears * FACILITY_DAYS_PER_YEAR);
+    const writeOff = Math.floor((capitalMinor + lifetimeDays - 1) / lifetimeDays);
+    const upkeepDenom = 1000 * FACILITY_DAYS_PER_YEAR;
+    const upkeep = Math.floor((capitalMinor * spec.upkeepPermille + upkeepDenom - 1) / upkeepDenom);
+    const payroll = spec.staff * spec.wageMajor * 100;
+    const dailyCostMinor = writeOff + upkeep + payroll;
+    const idleDailyCostMinor = Math.floor((dailyCostMinor * FACILITY_IDLE_PERMILLE) / 1000);
+    const reopenReserve7dMinor = idleDailyCostMinor * FACILITY_REOPEN_DAYS;
+    const slotHoursPerDay = Math.max(1, spec.slots) * FACILITY_WORK_UNITS_PER_DAY;
+    const slotHourBaseMinor = Math.floor(dailyCostMinor / slotHoursPerDay);
+    const feeDenom = slotHoursPerDay * 1000 * 100;
+    const slotHourFeeWithMarginMinor =
+      Math.floor((dailyCostMinor * (1000 + spec.marginPermille) + feeDenom - 1) / feeDenom) * 100;
+    const cashCoversReopen7d = cashMinor >= reopenReserve7dMinor;
+    if (cashCoversReopen7d) cashCoversReopenCount += 1;
+
+    return {
+      facilityId: spec.id,
+      label: spec.label,
+      operator: spec.operator,
+      slots: spec.slots,
+      capitalMinor,
+      dailyCostMinor,
+      idleDailyCostMinor,
+      reopenReserve7dMinor,
+      slotHourBaseMinor,
+      slotHourFeeWithMarginMinor,
+      marginPermille: spec.marginPermille,
+      cashCoversReopen7d,
+    };
+  });
+
+  rows.sort((a, b) => a.dailyCostMinor - b.dailyCostMinor);
+  const lowest = rows[0] ?? null;
+
+  const status: FacilityUpkeepOwnershipPlan["status"] =
+    cashCoversReopenCount > 0 ? "reserve_funded" : "build_reserve";
+  const statusLabel =
+    cashCoversReopenCount > 0
+      ? `7d Reserve Covers ${cashCoversReopenCount}/${rows.length}`
+      : `Need ${formatMinorCreditsCompact(lowest?.reopenReserve7dMinor ?? 0)} Reserve`;
+  const advisoryNote = lowest
+    ? `Lowest Ceres burn: ${lowest.label} at ${formatMinorCreditsCompact(lowest.dailyCostMinor)}/d full (${formatMinorCreditsCompact(lowest.idleDailyCostMinor)}/d 10% idle, ${formatMinorCreditsCompact(lowest.reopenReserve7dMinor)} 7d reopen buffer; ${formatMinorCreditsCompact(lowest.slotHourFeeWithMarginMinor)}/WU fee). Mothballed owners suffer +10%/wk ask throttle & frozen bids.`
+    : "Track daily facility upkeep, 10% idle slot share, and 7-day mothball reopen reserves.";
+
+  return {
+    rows,
+    cashMinor,
+    cashCoversReopenCount,
+    lowestUpkeepFacility: lowest,
+    status,
+    statusLabel,
+    advisoryNote,
+    listFacilitiesCommand: "@facility/list",
+    listWorkOrdersCommand: "@wo/list",
+    listAccountsCommand: "@account/list",
+  };
+}
