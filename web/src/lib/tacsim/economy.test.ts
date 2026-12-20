@@ -204,8 +204,10 @@ import {
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
   buildPassengerBerthEconomicsAdvisor,
+  buildCargoDensityCubeOutOptimizer,
   buildCoopDormancyAndReleaseGuard,
   buildGroundMunitionsRefitAdvisor,
+  buildHeavyRecoveryFleetAdvisor,
   buildPolityCustomsDutyAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
   buildProcessMillFeedstockAdvisor,
@@ -5423,5 +5425,61 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedPod.status).toBe("stowed_pods_liquidate");
     expect(stowedPod.totalStowedPods).toBe(2);
     expect(stowedPod.stowedBuybackValueMinor).toBe(2_880_000);
+  });
+
+  it("Wave PZ: solves exact bulk density cube-out/weigh-out pairings and compares heavy recovery fleet tiers", () => {
+    // 1. Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer (100t / 120,000L Dray = 1,200 L/t neutral)
+    const emptyDray = buildCargoDensityCubeOutOptimizer({
+      venueId: "stickney",
+      hullClass: "dray",
+      stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000 },
+    });
+    expect(emptyDray.holdCapTonnes).toBe(100);
+    expect(emptyDray.holdNeutralLPerT).toBe(1_200);
+    expect(emptyDray.status).toBe("empty_pairing_ready");
+    // Ceres -> Stickney: 20t metals (400 L/t) + 80t volatiles (1,400 L/t) = 100t / 120,000L!
+    const outPair = emptyDray.pairSplits.find((p) => p.pairId === "ceres_stickney")!;
+    expect(outPair.denseTonnes).toBe(20);
+    expect(outPair.bulkyTonnes).toBe(80);
+    expect(outPair.totalVolumeL).toBe(120_000);
+    // Stickney -> Ceres: 55t alloys (300 L/t) + 45t industrial_parts (2,300 L/t) = 100t / 120,000L!
+    const retPair = emptyDray.pairSplits.find((p) => p.pairId === "stickney_ceres")!;
+    expect(retPair.denseTonnes).toBe(55);
+    expect(retPair.bulkyTonnes).toBe(45);
+    expect(retPair.soloBulkyMaxTonnes).toBe(52);
+    expect(retPair.extraTonnesUtilized).toBe(48);
+    // Luna -> Deimos: 60t alloys (300 L/t) + 40t instrument_boards (2,550 L/t) = 100t / 120,000L!
+    const lunaPair = emptyDray.pairSplits.find((p) => p.pairId === "luna_deimos")!;
+    expect(lunaPair.denseTonnes).toBe(60);
+    expect(lunaPair.bulkyTonnes).toBe(40);
+    expect(lunaPair.soloBulkyMaxTonnes).toBe(47);
+
+    // Cubing-out hold (50t industrial_parts = 115,000L -> 2,300 L/t) flags hold_cubing_out
+    const cubing = buildCargoDensityCubeOutOptimizer({
+      stowage: { cargoKg: 50_000, cargoMaxKg: 100_000, cargoL: 115_000, cargoMaxL: 120_000 },
+    });
+    expect(cubing.status).toBe("hold_cubing_out");
+    expect(cubing.liveDensityLPerT).toBe(2_300);
+
+    // 2. Heavy Recovery & Salvage Fleet Comparison
+    const recPlan = buildHeavyRecoveryFleetAdvisor({
+      venueId: "ceres",
+      creditsMinor: 6_000_000, // 60,000cr -> covers Tycho Crawler BOM (100*400 + 34*400 = 53,600cr = 5.36M minor)!
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 500 },
+        { listingId: 2, goodId: "industrial_parts", unitPriceMinor: 40_000, quantity: 200 },
+      ],
+    });
+    expect(recPlan.rows).toHaveLength(5);
+    expect(recPlan.wreckerLeaseMinor).toBe(1_120_000);
+    expect(recPlan.tychoCrawlerBomMinor).toBe(5_360_000);
+    expect(recPlan.tychoLifterBomMinor).toBe(23_520_000); // (441 + 147) * 40k
+    expect(recPlan.fullTychoPairBomMinor).toBe(28_880_000);
+    expect(recPlan.status).toBe("crawler_funded");
+    expect(recPlan.cashCoversCrawlerBom).toBe(true);
+    expect(recPlan.cashCoversFullTychoPair).toBe(false);
+    expect(recPlan.checkSalvageCommand).toBe("+salvage");
+    expect(recPlan.quoteCrawlerCommand).toBe("+yard/quote tycho_crawler");
+    expect(recPlan.checkTvCommand).toBe("+tv");
   });
 });

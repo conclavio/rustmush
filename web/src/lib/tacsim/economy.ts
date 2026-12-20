@@ -26126,3 +26126,364 @@ export function buildSensorEwRefitAdvisor(
     checkVendorsCommand: "+market/vendors",
   };
 }
+
+// ── Wave PZ: Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer + Heavy Recovery & Salvage Fleet Comparison Advisor ──
+
+interface CargoDensityGoodSpec {
+  goodSlug: string;
+  label: string;
+  volLPerTonne: number;
+  oreOnly: boolean;
+}
+
+/** Shipped bulk/ore specific volumes verbatim from `crates/tacsim/content/market/goods.json:8-163`. */
+const WAVE_PZ_CARGO_DENSITIES: readonly CargoDensityGoodSpec[] = [
+  { goodSlug: "structural_alloys", label: "Structural Alloys", volLPerTonne: 300, oreOnly: false },
+  { goodSlug: "metals", label: "Metal Concentrate", volLPerTonne: 400, oreOnly: false },
+  { goodSlug: "metal_ore", label: "Metal Ore", volLPerTonne: 500, oreOnly: true },
+  { goodSlug: "carbon_feedstock", label: "Carbon Feedstock", volLPerTonne: 600, oreOnly: false },
+  { goodSlug: "strategic_ore", label: "Strategic Ore", volLPerTonne: 600, oreOnly: true },
+  { goodSlug: "ice_ore", label: "Ice Ore", volLPerTonne: 1_000, oreOnly: true },
+  { goodSlug: "carbon_ore", label: "Carbon Ore", volLPerTonne: 1_200, oreOnly: true },
+  { goodSlug: "volatiles", label: "Volatiles (Ice)", volLPerTonne: 1_400, oreOnly: false },
+  { goodSlug: "industrial_parts", label: "Industrial Parts", volLPerTonne: 2_300, oreOnly: false },
+  { goodSlug: "instrument_boards", label: "Instrument Boards", volLPerTonne: 2_550, oreOnly: false },
+];
+
+export interface CargoDensityGoodRow {
+  goodSlug: string;
+  label: string;
+  volLPerTonne: number;
+  soloMaxTonnes: number;
+  massUtilPct: number;
+  volumeUtilPct: number;
+  limitKind: "weigh_out" | "cube_out" | "balanced";
+}
+
+export interface BalancedCargoPairSplit {
+  pairId: string;
+  laneLabel: string;
+  denseGood: string;
+  bulkyGood: string;
+  denseTonnes: number;
+  bulkyTonnes: number;
+  totalTonnes: number;
+  totalVolumeL: number;
+  soloBulkyMaxTonnes: number;
+  extraTonnesUtilized: number;
+}
+
+export interface CargoDensityCubeOutPlan {
+  holdCapTonnes: number;
+  holdCapL: number;
+  holdNeutralLPerT: number;
+  liveCargoKg: number;
+  liveCargoL: number;
+  liveDensityLPerT: number | null;
+  goodRows: CargoDensityGoodRow[];
+  pairSplits: BalancedCargoPairSplit[];
+  status: "hold_cubing_out" | "hold_weighing_out" | "hold_balanced" | "empty_pairing_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+function solveBalancedDensitySplit(
+  pairId: string,
+  laneLabel: string,
+  denseGood: string,
+  denseLPerT: number,
+  bulkyGood: string,
+  bulkyLPerT: number,
+  capTonnes: number,
+  capL: number,
+): BalancedCargoPairSplit {
+  // Solve denseLPerT * d + bulkyLPerT * (capTonnes - d) = capL
+  const denom = Math.max(1, bulkyLPerT - denseLPerT);
+  const rawDense = Math.ceil((bulkyLPerT * capTonnes - capL) / denom);
+  const denseTonnes = Math.max(0, Math.min(capTonnes, rawDense));
+  const bulkyTonnes = Math.max(0, capTonnes - denseTonnes);
+  const totalTonnes = denseTonnes + bulkyTonnes;
+  const totalVolumeL = denseTonnes * denseLPerT + bulkyTonnes * bulkyLPerT;
+  const soloBulkyMaxTonnes = Math.min(capTonnes, Math.floor(capL / bulkyLPerT));
+  const extraTonnesUtilized = Math.max(0, totalTonnes - soloBulkyMaxTonnes);
+  return {
+    pairId,
+    laneLabel,
+    denseGood,
+    bulkyGood,
+    denseTonnes,
+    bulkyTonnes,
+    totalTonnes,
+    totalVolumeL,
+    soloBulkyMaxTonnes,
+    extraTonnesUtilized,
+  };
+}
+
+export function buildCargoDensityCubeOutOptimizer(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CargoDensityCubeOutPlan {
+  const isDrayP = (trade?.hullClass ?? "").toLowerCase().includes("dray_p") ||
+    (trade?.hullClass ?? "").toLowerCase().includes("prospector");
+  const defaultCapKg = isDrayP ? 86_000 : 100_000;
+  const defaultCapL = isDrayP ? 103_200 : 120_000;
+
+  const capKg = Math.max(1_000, Math.trunc(trade?.stowage?.cargoMaxKg || defaultCapKg));
+  const capL = Math.max(1_000, Math.trunc(trade?.stowage?.cargoMaxL || defaultCapL));
+  const holdCapTonnes = Math.max(1, Math.floor(capKg / 1_000));
+  const holdNeutralLPerT = Math.round(capL / holdCapTonnes);
+
+  const liveCargoKg = Math.max(0, Math.trunc(trade?.stowage?.cargoKg ?? 0));
+  const liveCargoL = Math.max(0, Math.trunc(trade?.stowage?.cargoL ?? 0));
+  const liveDensityLPerT = liveCargoKg > 0 && liveCargoL > 0 ? Math.round((liveCargoL * 1_000) / liveCargoKg) : null;
+
+  const goodRows: CargoDensityGoodRow[] = WAVE_PZ_CARGO_DENSITIES.map((g) => {
+    const soloMaxTonnes = Math.min(holdCapTonnes, Math.floor(capL / g.volLPerTonne));
+    const massUtilPct = Math.round((soloMaxTonnes * 100) / holdCapTonnes);
+    const volumeUtilPct = Math.min(100, Math.round((soloMaxTonnes * g.volLPerTonne * 100) / capL));
+    const limitKind: CargoDensityGoodRow["limitKind"] =
+      g.volLPerTonne > holdNeutralLPerT
+        ? "cube_out"
+        : g.volLPerTonne < holdNeutralLPerT
+          ? "weigh_out"
+          : "balanced";
+    return {
+      goodSlug: g.goodSlug,
+      label: g.label,
+      volLPerTonne: g.volLPerTonne,
+      soloMaxTonnes,
+      massUtilPct,
+      volumeUtilPct,
+      limitKind,
+    };
+  });
+
+  const pairSplits: BalancedCargoPairSplit[] = [
+    solveBalancedDensitySplit("ceres_stickney", "Ceres -> Stickney", "metals", 400, "volatiles", 1_400, holdCapTonnes, capL),
+    solveBalancedDensitySplit("stickney_ceres", "Stickney -> Ceres", "structural_alloys", 300, "industrial_parts", 2_300, holdCapTonnes, capL),
+    solveBalancedDensitySplit("luna_deimos", "Luna -> Deimos", "structural_alloys", 300, "instrument_boards", 2_550, holdCapTonnes, capL),
+  ];
+
+  const retSplit = pairSplits[1]!;
+  const outSplit = pairSplits[0]!;
+
+  let status: CargoDensityCubeOutPlan["status"] = "empty_pairing_ready";
+  let statusLabel = `Hold ${holdNeutralLPerT} L/t · Pair ${retSplit.denseTonnes}t/${retSplit.bulkyTonnes}t`;
+  let advisoryNote = `${holdCapTonnes}t/${Math.round(capL / 1000)}m³ hold (${holdNeutralLPerT} L/t neutral): solo industrial_parts cubes out at ${retSplit.soloBulkyMaxTonnes}t & boards at ${pairSplits[2]!.soloBulkyMaxTonnes}t. Pair ${retSplit.denseTonnes}t alloys + ${retSplit.bulkyTonnes}t parts (Stickney->Ceres) or ${outSplit.denseTonnes}t metals + ${outSplit.bulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!`;
+
+  if (liveDensityLPerT !== null) {
+    if (liveDensityLPerT > holdNeutralLPerT + 200) {
+      status = "hold_cubing_out";
+      statusLabel = `Cubing Out (${liveDensityLPerT} L/t)`;
+      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — volume will cap before mass. Top off remaining capacity with dense alloys (300 L/t), metals (400 L/t), or carbon_feedstock (600 L/t).`;
+    } else if (liveDensityLPerT < holdNeutralLPerT - 200) {
+      status = "hold_weighing_out";
+      statusLabel = `Weighing Out (${liveDensityLPerT} L/t)`;
+      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — mass will cap with spare cubic volume. Pair with bulky industrial_parts (2,300 L/t), boards (2,550 L/t), or volatiles (1,400 L/t).`;
+    } else {
+      status = "hold_balanced";
+      statusLabel = `Balanced Hold (${liveDensityLPerT} L/t)`;
+      advisoryNote = `Current hold density (${liveDensityLPerT} L/t) closely matches your ${holdNeutralLPerT} L/t hold ratio — maximizing both tonnage and cubic volume simultaneously.`;
+    }
+  }
+
+  return {
+    holdCapTonnes,
+    holdCapL: capL,
+    holdNeutralLPerT,
+    liveCargoKg,
+    liveCargoL,
+    liveDensityLPerT,
+    goodRows,
+    pairSplits,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}
+
+interface RecoveryAssetTierSpec {
+  id: "tv_prospector" | "tv_tender" | "tv_wrecker" | "tycho_crawler" | "tycho_lifter";
+  label: string;
+  acquisitionMode: "occator_lease" | "heavy_yard_build";
+  dryMassTonnes: number;
+  towCapTonnes: number;
+  leaseUpfrontMinor: number;
+  yardAlloysQty: number;
+  yardPartsQty: number;
+  workUnits: number;
+  capabilityNote: string;
+}
+
+/** Shipped recovery fleet specs verbatim from `tv_*.json`, `tycho_*.json`, `hulls-v2.json:424-478`, `ceres_phobos.json:2909-2932`. */
+const WAVE_PZ_RECOVERY_TIERS: readonly RecoveryAssetTierSpec[] = [
+  {
+    id: "tv_prospector",
+    label: "Prospector Rig",
+    acquisitionMode: "occator_lease",
+    dryMassTonnes: 6,
+    towCapTonnes: 12,
+    leaseUpfrontMinor: 640_000,
+    yardAlloysQty: 5,
+    yardPartsQty: 2,
+    workUnits: 48,
+    capabilityNote: "2x tow (12t): recovers drones & light prospectors",
+  },
+  {
+    id: "tv_tender",
+    label: "Tender Support TV",
+    acquisitionMode: "occator_lease",
+    dryMassTonnes: 7,
+    towCapTonnes: 21,
+    leaseUpfrontMinor: 880_000,
+    yardAlloysQty: 6,
+    yardPartsQty: 2,
+    workUnits: 48,
+    capabilityNote: "3x tow (21t) + 2.7t/4.8kL field repair bale",
+  },
+  {
+    id: "tv_wrecker",
+    label: "Wrecker Recovery TV",
+    acquisitionMode: "occator_lease",
+    dryMassTonnes: 12,
+    towCapTonnes: 36,
+    leaseUpfrontMinor: 1_120_000,
+    yardAlloysQty: 9,
+    yardPartsQty: 3,
+    workUnits: 48,
+    capabilityNote: "3x tow (36t): takes raider Line Tanks (29.9t); rides Dray-P 20t bay beside prospector",
+  },
+  {
+    id: "tycho_crawler",
+    label: "Tycho Recovery Crawler",
+    acquisitionMode: "heavy_yard_build",
+    dryMassTonnes: 130,
+    towCapTonnes: 400,
+    leaseUpfrontMinor: 0,
+    yardAlloysQty: 100,
+    yardPartsQty: 34,
+    workUnits: 168,
+    capabilityNote: "400t laden casualty cap: recovers fueled Dray-P with bay rigs aboard",
+  },
+  {
+    id: "tycho_lifter",
+    label: "Tycho Heavy Lifter",
+    acquisitionMode: "heavy_yard_build",
+    dryMassTonnes: 600,
+    towCapTonnes: 430,
+    leaseUpfrontMinor: 0,
+    yardAlloysQty: 441,
+    yardPartsQty: 147,
+    workUnits: 720,
+    capabilityNote: "430t / 1,600m³ bay (130t crawler + 300t hauler casualty); Stickney Heavy Yard",
+  },
+];
+
+export interface RecoveryFleetTierRow {
+  id: "tv_prospector" | "tv_tender" | "tv_wrecker" | "tycho_crawler" | "tycho_lifter";
+  label: string;
+  acquisitionMode: "occator_lease" | "heavy_yard_build";
+  dryMassTonnes: number;
+  towCapTonnes: number;
+  leaseUpfrontMinor: number;
+  yardBomMinor: number;
+  workUnits: number;
+  affordableNow: boolean;
+  capabilityNote: string;
+}
+
+export interface HeavyRecoveryFleetPlan {
+  cashMinor: number;
+  rows: RecoveryFleetTierRow[];
+  wreckerLeaseMinor: number;
+  tychoCrawlerBomMinor: number;
+  tychoLifterBomMinor: number;
+  fullTychoPairBomMinor: number;
+  cashCoversWreckerLease: boolean;
+  cashCoversCrawlerBom: boolean;
+  cashCoversFullTychoPair: boolean;
+  ceresHouseMarks: string;
+  status: "tycho_pair_funded" | "crawler_funded" | "wrecker_lease_funded" | "use_tycho_house";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  quoteCrawlerCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildHeavyRecoveryFleetAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): HeavyRecoveryFleetPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const alloysAsk = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const partsAsk = resolveGoodAskMinorWithRef(trade, "industrial_parts");
+
+  const rows: RecoveryFleetTierRow[] = WAVE_PZ_RECOVERY_TIERS.map((t) => {
+    const yardBomMinor = t.yardAlloysQty * alloysAsk + t.yardPartsQty * partsAsk;
+    const entryCost = t.acquisitionMode === "occator_lease" ? t.leaseUpfrontMinor : yardBomMinor;
+    return {
+      id: t.id,
+      label: t.label,
+      acquisitionMode: t.acquisitionMode,
+      dryMassTonnes: t.dryMassTonnes,
+      towCapTonnes: t.towCapTonnes,
+      leaseUpfrontMinor: t.leaseUpfrontMinor,
+      yardBomMinor,
+      workUnits: t.workUnits,
+      affordableNow: cashMinor >= entryCost,
+      capabilityNote: t.capabilityNote,
+    };
+  });
+
+  const wreckerRow = rows.find((r) => r.id === "tv_wrecker")!;
+  const crawlerRow = rows.find((r) => r.id === "tycho_crawler")!;
+  const lifterRow = rows.find((r) => r.id === "tycho_lifter")!;
+  const fullTychoPairBomMinor = crawlerRow.yardBomMinor + lifterRow.yardBomMinor;
+
+  const cashCoversWreckerLease = wreckerRow.affordableNow;
+  const cashCoversCrawlerBom = crawlerRow.affordableNow;
+  const cashCoversFullTychoPair = cashMinor >= fullTychoPairBomMinor;
+
+  let status: HeavyRecoveryFleetPlan["status"] = "use_tycho_house";
+  let statusLabel = "Use Tycho Mutual House";
+  let advisoryNote = `Hauler casualties (>36t) exceed Occator TVs (Wrecker 36t max = raider Line Tank 29.9t @ 11,200cr lease). Tycho Mutual at Ceres (TMA-LF-01 / TMA-CR-01, 400t crawler tow) handles heavy lifts until you fund Stickney Heavy Yard Crawler (${formatMinorCreditsCompact(crawlerRow.yardBomMinor)} BOM) + Lifter (${formatMinorCreditsCompact(lifterRow.yardBomMinor)} BOM).`;
+
+  if (cashCoversFullTychoPair) {
+    status = "tycho_pair_funded";
+    statusLabel = `Tycho Pair Funded (${formatMinorCreditsCompact(fullTychoPairBomMinor)})`;
+    advisoryNote = `Cash covers a complete self-owned Tycho heavy recovery pair at Stickney Heavy Yard: Crawler (${formatMinorCreditsCompact(crawlerRow.yardBomMinor)}, 400t tow) + Lifter (${formatMinorCreditsCompact(lifterRow.yardBomMinor)}, 430t/1,600m³ bay) = ${formatMinorCreditsCompact(fullTychoPairBomMinor)} BOM.`;
+  } else if (cashCoversCrawlerBom) {
+    status = "crawler_funded";
+    statusLabel = `Crawler BOM Funded (${formatMinorCreditsCompact(crawlerRow.yardBomMinor)})`;
+    advisoryNote = `Cash covers Stickney Heavy Yard Tycho Crawler BOM (${formatMinorCreditsCompact(crawlerRow.yardBomMinor)}, 130t dry / 400t tow cap for fueled Dray-Ps) or Occator Wrecker lease (${formatMinorCreditsCompact(wreckerRow.leaseUpfrontMinor)}, 36t tow for raider Line Tanks).`;
+  } else if (cashCoversWreckerLease) {
+    status = "wrecker_lease_funded";
+    statusLabel = "Wrecker Lease Funded (36t Tow)";
+    advisoryNote = `Cash covers Occator Wrecker lease (${formatMinorCreditsCompact(wreckerRow.leaseUpfrontMinor)}, 36t tow — hauls raider 29.9t Line Tanks & fits Dray-P 20t bay beside a 6t Prospector). Heavy hauler lifts need Tycho Mutual house (TMA-LF-01/CR-01) or Crawler (${formatMinorCreditsCompact(crawlerRow.yardBomMinor)} BOM).`;
+  }
+
+  return {
+    cashMinor,
+    rows,
+    wreckerLeaseMinor: wreckerRow.leaseUpfrontMinor,
+    tychoCrawlerBomMinor: crawlerRow.yardBomMinor,
+    tychoLifterBomMinor: lifterRow.yardBomMinor,
+    fullTychoPairBomMinor,
+    cashCoversWreckerLease,
+    cashCoversCrawlerBom,
+    cashCoversFullTychoPair,
+    ceresHouseMarks: "TMA-LF-01 / TMA-CR-01",
+    status,
+    statusLabel,
+    advisoryNote,
+    checkSalvageCommand: "+salvage",
+    quoteCrawlerCommand: "+yard/quote tycho_crawler",
+    checkTvCommand: "+tv",
+  };
+}

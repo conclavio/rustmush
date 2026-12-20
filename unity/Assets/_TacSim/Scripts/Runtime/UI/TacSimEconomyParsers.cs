@@ -22132,6 +22132,275 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PZ: Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer + Heavy Recovery & Salvage Fleet Comparison Advisor ──
+
+        private readonly struct CargoDensityGoodSpec
+        {
+            public readonly string GoodSlug;
+            public readonly string Label;
+            public readonly int VolLPerTonne;
+
+            public CargoDensityGoodSpec(string goodSlug, string label, int volLPerTonne)
+            {
+                GoodSlug = goodSlug;
+                Label = label;
+                VolLPerTonne = volLPerTonne;
+            }
+        }
+
+        private static readonly CargoDensityGoodSpec[] WavePZCargoDensities =
+        {
+            new CargoDensityGoodSpec("structural_alloys", "Structural Alloys", 300),
+            new CargoDensityGoodSpec("metals", "Metal Concentrate", 400),
+            new CargoDensityGoodSpec("metal_ore", "Metal Ore", 500),
+            new CargoDensityGoodSpec("carbon_feedstock", "Carbon Feedstock", 600),
+            new CargoDensityGoodSpec("strategic_ore", "Strategic Ore", 600),
+            new CargoDensityGoodSpec("ice_ore", "Ice Ore", 1000),
+            new CargoDensityGoodSpec("carbon_ore", "Carbon Ore", 1200),
+            new CargoDensityGoodSpec("volatiles", "Volatiles (Ice)", 1400),
+            new CargoDensityGoodSpec("industrial_parts", "Industrial Parts", 2300),
+            new CargoDensityGoodSpec("instrument_boards", "Instrument Boards", 2550)
+        };
+
+        private static BalancedCargoPairSplit SolveBalancedDensitySplit(
+            string pairId, string laneLabel,
+            string denseGood, int denseLPerT,
+            string bulkyGood, int bulkyLPerT,
+            int capTonnes, long capL)
+        {
+            long denom = Math.Max(1L, bulkyLPerT - denseLPerT);
+            long numer = (long)bulkyLPerT * capTonnes - capL;
+            int rawDense = numer > 0L ? (int)((numer + denom - 1L) / denom) : 0;
+            int denseTonnes = Math.Max(0, Math.Min(capTonnes, rawDense));
+            int bulkyTonnes = Math.Max(0, capTonnes - denseTonnes);
+            int totalTonnes = denseTonnes + bulkyTonnes;
+            long totalVolumeL = (long)denseTonnes * denseLPerT + (long)bulkyTonnes * bulkyLPerT;
+            int soloBulkyMax = (int)Math.Min(capTonnes, capL / bulkyLPerT);
+            return new BalancedCargoPairSplit
+            {
+                PairId = pairId,
+                LaneLabel = laneLabel,
+                DenseGood = denseGood,
+                BulkyGood = bulkyGood,
+                DenseTonnes = denseTonnes,
+                BulkyTonnes = bulkyTonnes,
+                TotalTonnes = totalTonnes,
+                TotalVolumeL = totalVolumeL,
+                SoloBulkyMaxTonnes = soloBulkyMax,
+                ExtraTonnesUtilized = Math.Max(0, totalTonnes - soloBulkyMax)
+            };
+        }
+
+        public static CargoDensityCubeOutPlan BuildCargoDensityCubeOutOptimizer(TacSimTradeAndShipState trade)
+        {
+            string hc = (trade?.ShipHullClass ?? string.Empty).ToLowerInvariant();
+            bool isDrayP = hc.Contains("dray_p") || hc.Contains("prospector");
+            long defaultCapKg = isDrayP ? 86000L : 100000L;
+            long defaultCapL = isDrayP ? 103200L : 120000L;
+
+            long capKg = (trade != null && trade.HoldMassLimitKg > 0L) ? trade.HoldMassLimitKg : defaultCapKg;
+            long capL = (trade != null && trade.HoldVolumeLimitL > 0L) ? trade.HoldVolumeLimitL : defaultCapL;
+            int holdCapTonnes = (int)Math.Max(1L, capKg / 1000L);
+            int holdNeutralLPerT = TacSimTradeAndShipState.RoundHalfUpInt(capL / (double)holdCapTonnes);
+
+            long liveCargoKg = trade != null ? Math.Max(0L, trade.HoldMassKg) : 0L;
+            long liveCargoL = trade != null ? Math.Max(0L, trade.HoldVolumeL) : 0L;
+            int? liveDensity = (liveCargoKg > 0L && liveCargoL > 0L)
+                ? TacSimTradeAndShipState.RoundHalfUpInt((liveCargoL * 1000.0) / liveCargoKg)
+                : (int?)null;
+
+            var plan = new CargoDensityCubeOutPlan
+            {
+                HoldCapTonnes = holdCapTonnes,
+                HoldCapL = capL,
+                HoldNeutralLPerT = holdNeutralLPerT,
+                LiveCargoKg = liveCargoKg,
+                LiveCargoL = liveCargoL,
+                LiveDensityLPerT = liveDensity
+            };
+
+            for (int i = 0; i < WavePZCargoDensities.Length; i++)
+            {
+                var g = WavePZCargoDensities[i];
+                int soloMax = (int)Math.Min(holdCapTonnes, capL / g.VolLPerTonne);
+                int massPct = TacSimTradeAndShipState.RoundHalfUpInt((soloMax * 100.0) / holdCapTonnes);
+                int volPct = Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(((long)soloMax * g.VolLPerTonne * 100.0) / capL));
+                string kind = g.VolLPerTonne > holdNeutralLPerT
+                    ? "cube_out"
+                    : (g.VolLPerTonne < holdNeutralLPerT ? "weigh_out" : "balanced");
+                plan.GoodRows.Add(new CargoDensityGoodRow
+                {
+                    GoodSlug = g.GoodSlug,
+                    Label = g.Label,
+                    VolLPerTonne = g.VolLPerTonne,
+                    SoloMaxTonnes = soloMax,
+                    MassUtilPct = massPct,
+                    VolumeUtilPct = volPct,
+                    LimitKind = kind
+                });
+            }
+
+            var outSplit = SolveBalancedDensitySplit("ceres_stickney", "Ceres -> Stickney", "metals", 400, "volatiles", 1400, holdCapTonnes, capL);
+            var retSplit = SolveBalancedDensitySplit("stickney_ceres", "Stickney -> Ceres", "structural_alloys", 300, "industrial_parts", 2300, holdCapTonnes, capL);
+            var lunaSplit = SolveBalancedDensitySplit("luna_deimos", "Luna -> Deimos", "structural_alloys", 300, "instrument_boards", 2550, holdCapTonnes, capL);
+            plan.PairSplits.Add(outSplit);
+            plan.PairSplits.Add(retSplit);
+            plan.PairSplits.Add(lunaSplit);
+
+            if (liveDensity.HasValue)
+            {
+                if (liveDensity.Value > holdNeutralLPerT + 200)
+                {
+                    plan.Status = "hold_cubing_out";
+                    plan.StatusLabel = $"Cubing Out ({liveDensity.Value} L/t)";
+                    plan.AdvisoryNote = $"Current cargo averages {liveDensity.Value} L/t vs {holdNeutralLPerT} L/t hold ratio — volume will cap before mass. Top off remaining capacity with dense alloys (300 L/t), metals (400 L/t), or carbon_feedstock (600 L/t).";
+                }
+                else if (liveDensity.Value < holdNeutralLPerT - 200)
+                {
+                    plan.Status = "hold_weighing_out";
+                    plan.StatusLabel = $"Weighing Out ({liveDensity.Value} L/t)";
+                    plan.AdvisoryNote = $"Current cargo averages {liveDensity.Value} L/t vs {holdNeutralLPerT} L/t hold ratio — mass will cap with spare cubic volume. Pair with bulky industrial_parts (2,300 L/t), boards (2,550 L/t), or volatiles (1,400 L/t).";
+                }
+                else
+                {
+                    plan.Status = "hold_balanced";
+                    plan.StatusLabel = $"Balanced Hold ({liveDensity.Value} L/t)";
+                    plan.AdvisoryNote = $"Current hold density ({liveDensity.Value} L/t) closely matches your {holdNeutralLPerT} L/t hold ratio — maximizing both tonnage and cubic volume simultaneously.";
+                }
+            }
+            else
+            {
+                plan.Status = "empty_pairing_ready";
+                plan.StatusLabel = $"Hold {holdNeutralLPerT} L/t · Pair {retSplit.DenseTonnes}t/{retSplit.BulkyTonnes}t";
+                plan.AdvisoryNote = $"{holdCapTonnes}t/{Math.Round(capL / 1000.0)}m3 hold ({holdNeutralLPerT} L/t neutral): solo industrial_parts cubes out at {retSplit.SoloBulkyMaxTonnes}t & boards at {lunaSplit.SoloBulkyMaxTonnes}t. Pair {retSplit.DenseTonnes}t alloys + {retSplit.BulkyTonnes}t parts (Stickney->Ceres) or {outSplit.DenseTonnes}t metals + {outSplit.BulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!";
+            }
+
+            return plan;
+        }
+
+        private readonly struct RecoveryAssetTierSpec
+        {
+            public readonly string Id;
+            public readonly string Label;
+            public readonly string AcquisitionMode;
+            public readonly int DryMassTonnes;
+            public readonly int TowCapTonnes;
+            public readonly long LeaseUpfrontMinor;
+            public readonly int YardAlloysQty;
+            public readonly int YardPartsQty;
+            public readonly int WorkUnits;
+            public readonly string CapabilityNote;
+
+            public RecoveryAssetTierSpec(
+                string id, string label, string acquisitionMode, int dryMassTonnes, int towCapTonnes,
+                long leaseUpfrontMinor, int yardAlloysQty, int yardPartsQty, int workUnits, string capabilityNote)
+            {
+                Id = id;
+                Label = label;
+                AcquisitionMode = acquisitionMode;
+                DryMassTonnes = dryMassTonnes;
+                TowCapTonnes = towCapTonnes;
+                LeaseUpfrontMinor = leaseUpfrontMinor;
+                YardAlloysQty = yardAlloysQty;
+                YardPartsQty = yardPartsQty;
+                WorkUnits = workUnits;
+                CapabilityNote = capabilityNote;
+            }
+        }
+
+        private static readonly RecoveryAssetTierSpec[] WavePZRecoveryTiers =
+        {
+            new RecoveryAssetTierSpec("tv_prospector", "Prospector Rig", "occator_lease", 6, 12, 640000L, 5, 2, 48, "2x tow (12t): recovers drones & light prospectors"),
+            new RecoveryAssetTierSpec("tv_tender", "Tender Support TV", "occator_lease", 7, 21, 880000L, 6, 2, 48, "3x tow (21t) + 2.7t/4.8kL field repair bale"),
+            new RecoveryAssetTierSpec("tv_wrecker", "Wrecker Recovery TV", "occator_lease", 12, 36, 1120000L, 9, 3, 48, "3x tow (36t): takes raider Line Tanks (29.9t); rides Dray-P 20t bay beside prospector"),
+            new RecoveryAssetTierSpec("tycho_crawler", "Tycho Recovery Crawler", "heavy_yard_build", 130, 400, 0L, 100, 34, 168, "400t laden casualty cap: recovers fueled Dray-P with bay rigs aboard"),
+            new RecoveryAssetTierSpec("tycho_lifter", "Tycho Heavy Lifter", "heavy_yard_build", 600, 430, 0L, 441, 147, 720, "430t / 1,600m3 bay (130t crawler + 300t hauler casualty); Stickney Heavy Yard")
+        };
+
+        public static HeavyRecoveryFleetPlan BuildHeavyRecoveryFleetAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long partsAsk = ResolveGoodAskMinorWithRef(trade, "industrial_parts");
+
+            var plan = new HeavyRecoveryFleetPlan
+            {
+                CashMinor = cashMinor
+            };
+
+            RecoveryFleetTierRow wreckerRow = null;
+            RecoveryFleetTierRow crawlerRow = null;
+            RecoveryFleetTierRow lifterRow = null;
+
+            for (int i = 0; i < WavePZRecoveryTiers.Length; i++)
+            {
+                var t = WavePZRecoveryTiers[i];
+                long bom = t.YardAlloysQty * alloysAsk + t.YardPartsQty * partsAsk;
+                long entryCost = t.AcquisitionMode == "occator_lease" ? t.LeaseUpfrontMinor : bom;
+                var row = new RecoveryFleetTierRow
+                {
+                    Id = t.Id,
+                    Label = t.Label,
+                    AcquisitionMode = t.AcquisitionMode,
+                    DryMassTonnes = t.DryMassTonnes,
+                    TowCapTonnes = t.TowCapTonnes,
+                    LeaseUpfrontMinor = t.LeaseUpfrontMinor,
+                    YardBomMinor = bom,
+                    WorkUnits = t.WorkUnits,
+                    AffordableNow = cashMinor >= entryCost,
+                    CapabilityNote = t.CapabilityNote
+                };
+                plan.Rows.Add(row);
+                if (t.Id == "tv_wrecker") wreckerRow = row;
+                else if (t.Id == "tycho_crawler") crawlerRow = row;
+                else if (t.Id == "tycho_lifter") lifterRow = row;
+            }
+
+            long wreckerLease = wreckerRow != null ? wreckerRow.LeaseUpfrontMinor : 1120000L;
+            long crawlerBom = crawlerRow != null ? crawlerRow.YardBomMinor : 5360000L;
+            long lifterBom = lifterRow != null ? lifterRow.YardBomMinor : 23520000L;
+            long fullPairBom = crawlerBom + lifterBom;
+
+            bool coversWrecker = wreckerRow != null && wreckerRow.AffordableNow;
+            bool coversCrawler = crawlerRow != null && crawlerRow.AffordableNow;
+            bool coversPair = cashMinor >= fullPairBom;
+
+            plan.WreckerLeaseMinor = wreckerLease;
+            plan.TychoCrawlerBomMinor = crawlerBom;
+            plan.TychoLifterBomMinor = lifterBom;
+            plan.FullTychoPairBomMinor = fullPairBom;
+            plan.CashCoversWreckerLease = coversWrecker;
+            plan.CashCoversCrawlerBom = coversCrawler;
+            plan.CashCoversFullTychoPair = coversPair;
+
+            if (coversPair)
+            {
+                plan.Status = "tycho_pair_funded";
+                plan.StatusLabel = $"Tycho Pair Funded ({FormatMinorCreditsCompact(fullPairBom)})";
+                plan.AdvisoryNote = $"Cash covers a complete self-owned Tycho heavy recovery pair at Stickney Heavy Yard: Crawler ({FormatMinorCreditsCompact(crawlerBom)}, 400t tow) + Lifter ({FormatMinorCreditsCompact(lifterBom)}, 430t/1,600m3 bay) = {FormatMinorCreditsCompact(fullPairBom)} BOM.";
+            }
+            else if (coversCrawler)
+            {
+                plan.Status = "crawler_funded";
+                plan.StatusLabel = $"Crawler BOM Funded ({FormatMinorCreditsCompact(crawlerBom)})";
+                plan.AdvisoryNote = $"Cash covers Stickney Heavy Yard Tycho Crawler BOM ({FormatMinorCreditsCompact(crawlerBom)}, 130t dry / 400t tow cap for fueled Dray-Ps) or Occator Wrecker lease ({FormatMinorCreditsCompact(wreckerLease)}, 36t tow for raider Line Tanks).";
+            }
+            else if (coversWrecker)
+            {
+                plan.Status = "wrecker_lease_funded";
+                plan.StatusLabel = "Wrecker Lease Funded (36t Tow)";
+                plan.AdvisoryNote = $"Cash covers Occator Wrecker lease ({FormatMinorCreditsCompact(wreckerLease)}, 36t tow — hauls raider 29.9t Line Tanks & fits Dray-P 20t bay beside a 6t Prospector). Heavy hauler lifts need Tycho Mutual house (TMA-LF-01/CR-01) or Crawler ({FormatMinorCreditsCompact(crawlerBom)} BOM).";
+            }
+            else
+            {
+                plan.Status = "use_tycho_house";
+                plan.StatusLabel = "Use Tycho Mutual House";
+                plan.AdvisoryNote = $"Hauler casualties (>36t) exceed Occator TVs (Wrecker 36t max = raider Line Tank 29.9t @ 11,200cr lease). Tycho Mutual at Ceres (TMA-LF-01 / TMA-CR-01, 400t crawler tow) handles heavy lifts until you fund Stickney Heavy Yard Crawler ({FormatMinorCreditsCompact(crawlerBom)} BOM) + Lifter ({FormatMinorCreditsCompact(lifterBom)} BOM).";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -25403,5 +25672,84 @@ namespace TacSim.UI
         public string QuoteTopPodCommand = "+works/quote pod_ecm";
         public string CheckBayCommand = "+bay ship";
         public string CheckVendorsCommand = "+market/vendors";
+    }
+
+    // Wave PZ: Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer + Heavy Recovery & Salvage Fleet Comparison Advisor DTOs
+
+    public sealed class CargoDensityGoodRow
+    {
+        public string GoodSlug = string.Empty;
+        public string Label = string.Empty;
+        public int VolLPerTonne;
+        public int SoloMaxTonnes;
+        public int MassUtilPct;
+        public int VolumeUtilPct;
+        public string LimitKind = "balanced";
+    }
+
+    public sealed class BalancedCargoPairSplit
+    {
+        public string PairId = string.Empty;
+        public string LaneLabel = string.Empty;
+        public string DenseGood = string.Empty;
+        public string BulkyGood = string.Empty;
+        public int DenseTonnes;
+        public int BulkyTonnes;
+        public int TotalTonnes;
+        public long TotalVolumeL;
+        public int SoloBulkyMaxTonnes;
+        public int ExtraTonnesUtilized;
+    }
+
+    public sealed class CargoDensityCubeOutPlan
+    {
+        public int HoldCapTonnes = 100;
+        public long HoldCapL = 120000L;
+        public int HoldNeutralLPerT = 1200;
+        public long LiveCargoKg;
+        public long LiveCargoL;
+        public int? LiveDensityLPerT;
+        public List<CargoDensityGoodRow> GoodRows { get; } = new List<CargoDensityGoodRow>();
+        public List<BalancedCargoPairSplit> PairSplits { get; } = new List<BalancedCargoPairSplit>();
+        public string Status = "empty_pairing_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class RecoveryFleetTierRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string AcquisitionMode = string.Empty;
+        public int DryMassTonnes;
+        public int TowCapTonnes;
+        public long LeaseUpfrontMinor;
+        public long YardBomMinor;
+        public int WorkUnits;
+        public bool AffordableNow;
+        public string CapabilityNote = string.Empty;
+    }
+
+    public sealed class HeavyRecoveryFleetPlan
+    {
+        public long CashMinor;
+        public List<RecoveryFleetTierRow> Rows { get; } = new List<RecoveryFleetTierRow>();
+        public long WreckerLeaseMinor;
+        public long TychoCrawlerBomMinor;
+        public long TychoLifterBomMinor;
+        public long FullTychoPairBomMinor;
+        public bool CashCoversWreckerLease;
+        public bool CashCoversCrawlerBom;
+        public bool CashCoversFullTychoPair;
+        public string CeresHouseMarks = "TMA-LF-01 / TMA-CR-01";
+        public string Status = "use_tycho_house";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string QuoteCrawlerCommand = "+yard/quote tycho_crawler";
+        public string CheckTvCommand = "+tv";
     }
 }
