@@ -30228,6 +30228,50 @@ namespace TacSim.UI
             plan.Rules.Add(new IsidisOpPageRuleRow { Id = "job_board_freeport_arm_tags_and_lane_hull_owner_notices", Label = "Freeport Arm Job Board Tags & Queued Lane Hull-Owner Official Notices", ValueText = "Notice/Running arm hauls & escorts tagged · notices pushed to hull owners (queued offline, no dupes)", Detail = "Open Freeport arm haul and escort jobs carry operation tags throughout Notice and Running phases, while declaration and resolution notices dispatch to all lane hull owners (queued for offline login and deduplicated against defender organization notices)." });
             return plan;
         }
+
+        public static OnboardingChargenGateRulesPlan BuildOnboardingChargenGateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OnboardingChargenGateRulesPlan
+            {
+                AllowedVerbsCount = 19,
+                AllowedQueriesCount = 6,
+                RunsBeforeComsysAliasStage = true,
+                BlocksAnyLineResolvingToExit = true,
+                RespectsOpenInputContextDepth = true,
+                Status = "onboarding_chargen_gate_rules_ready",
+                StatusLabel = "19 Allowed Verbs · 6 Read-Only Queries · Pre-Comsys Gate · Exit-Collision Block · Approval Move",
+                AdvisoryNote = "When character approval gating is enabled, unapproved non-staff players remain in the unapproved start room behind a pre-comsys allowlist of 19 onboarding verbs and 6 read-only hydration queries (blocking any line resolving to an exit even on alias collision), respecting open input contexts and moving approved characters directly to the start room.",
+                CheckQuestCommand = "+quest",
+                CheckShipCommand = "+ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new OnboardingChargenGateRuleRow { Id = "nineteen_verb_six_query_allowlist_and_pre_comsys_gate", Label = "Pre-Comsys Onboarding Gate — 19 Allowed Verbs & 6 Read-Only Hydration Queries", ValueText = "Inert unless chargen_required · 19 verbs (look/say/pose/chargen/comsys mgmt) · 6 hydration queries", Detail = "The onboarding gate runs before the comsys alias stage—gating channel speech while leaving channel management open—admitting strictly 19 onboarding verbs and 6 read-only hydration queries (room, who, commands.list, tacsim.sheet, tacsim.avatar, comsys.state)." });
+            plan.Rules.Add(new OnboardingChargenGateRuleRow { Id = "exit_resolution_override_blocks_alias_collisions", Label = "Exit-Resolution Override Blocks Any Exit Alias Collision", ValueText = "Any input matching find_exit is blocked · overrides allowlisted verbs · holds in unapproved start room", Detail = "Unapproved non-staff characters stay held inside start_room_unapproved, and any command resolving to an exit via find_exit is blocked unconditionally even if an exit alias collides with an allowlisted verb." });
+            plan.Rules.Add(new OnboardingChargenGateRuleRow { Id = "input_context_depth_pending_status_and_approval_transition", Label = "Open Input Context Respect, Pending Approval State & Start-Room Transition", ValueText = "Honors input_depth > 0 · distinguishes Pending approval · on_approved moves to start_room", Detail = "OnboardingHook passes through open interactive input contexts (input_depth > 0), distinguishes pending approval jobs from unstarted drafts, and moves newly approved characters to start_room with a staff warning guard if the room is missing." });
+            return plan;
+        }
+
+        public static UnderwritingCoverageWindowRulesPlan BuildUnderwritingCoverageWindowRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingCoverageWindowRulesPlan
+            {
+                RequiresNonzeroClockGeneration = true,
+                StartInclusiveEndExclusive = true,
+                RollbackCannotPullPreStartLoss = true,
+                PostExpiryClaimDelayStillMatures = true,
+                ExpiryNeverReleasesRetainedLiability = true,
+                Status = "underwriting_coverage_window_rules_ready",
+                StatusLabel = "Nonzero WorldIc Generation Lock · Half-Open [start, end) · Checked Claim Delay · Post-Expiry Maturity",
+                AdvisoryNote = "Underwriting coverage windows lock start, end, loss_at, and now onto a single nonzero WorldIc clock generation (refusing mismatches), enforce half-open [start, end) terms immune to clock rollbacks, and mature covered losses through checked claim_delay_seconds even after policy expiry without ever releasing retained claim liability.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingCoverageWindowRuleRow { Id = "nonzero_world_ic_generation_lock_across_timestamps", Label = "Nonzero WorldIc Generation Lock Across Start, End, Loss & Now Timestamps", ValueText = "Requires generation != 0 on all 4 timestamps · any clock generation mismatch refuses with Clock error", Detail = "CoverageWindow verifies every timestamp (start, end, loss_at, now) carries a matching nonzero WorldIc generation so clock resets or cross-world timestamps refuse immediately with CoverageError::Clock." });
+            plan.Rules.Add(new UnderwritingCoverageWindowRuleRow { Id = "half_open_term_interval_and_rollback_immunity", Label = "Half-Open [start, end) Coverage Term — Start Inclusive, End Exclusive, Rollback-Proof", ValueText = "Covered iff start <= loss_at < end · losses at/after end refuse OutsideTerm · rollback safe", Detail = "Coverage binds strictly on the half-open interval [start, end) where start is inclusive and end is exclusive: losses at or past end refuse with OutsideTerm, and a clock rollback can never drag a pre-start loss into coverage." });
+            plan.Rules.Add(new UnderwritingCoverageWindowRuleRow { Id = "checked_claim_delay_and_post_expiry_liability_retention", Label = "Checked Claim Delay Maturity Past Policy Expiry — Retained Liability Intact", ValueText = "loss_payment_due = loss_at + claim_delay_seconds (checked) · matures past end · liability retained", Detail = "Covered losses compute payment maturity via checked addition of claim_delay_seconds to loss_at and can cross delay_elapsed after the policy expires, ensuring policy expiry never discharges retained claim liability." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40618,5 +40662,53 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart";
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class OnboardingChargenGateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OnboardingChargenGateRulesPlan
+    {
+        public int AllowedVerbsCount = 19;
+        public int AllowedQueriesCount = 6;
+        public bool RunsBeforeComsysAliasStage = true;
+        public bool BlocksAnyLineResolvingToExit = true;
+        public bool RespectsOpenInputContextDepth = true;
+        public List<OnboardingChargenGateRuleRow> Rules { get; } = new List<OnboardingChargenGateRuleRow>();
+        public string Status = "onboarding_chargen_gate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class UnderwritingCoverageWindowRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingCoverageWindowRulesPlan
+    {
+        public bool RequiresNonzeroClockGeneration = true;
+        public bool StartInclusiveEndExclusive = true;
+        public bool RollbackCannotPullPreStartLoss = true;
+        public bool PostExpiryClaimDelayStillMatures = true;
+        public bool ExpiryNeverReleasesRetainedLiability = true;
+        public List<UnderwritingCoverageWindowRuleRow> Rules { get; } = new List<UnderwritingCoverageWindowRuleRow>();
+        public string Status = "underwriting_coverage_window_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
     }
 }

@@ -470,6 +470,8 @@
     buildStrictDiceRollRulesAdvisor,
     buildOperationFrameCloseProbeRulesAdvisor,
     buildIsidisOpPageRulesAdvisor,
+    buildOnboardingChargenGateRulesAdvisor,
+    buildUnderwritingCoverageWindowRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3792,6 +3794,12 @@
   );
   const liveIsidisOpPageRules = $derived(
     buildIsidisOpPageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOnboardingChargenGateRules = $derived(
+    buildOnboardingChargenGateRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingCoverageWindowRules = $derived(
+    buildUnderwritingCoverageWindowRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20279,6 +20287,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisOpPageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Chargen Onboarding Command/Query Gate &amp; Approval Lift</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOnboardingChargenGateRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOnboardingChargenGateRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOnboardingChargenGateRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="chargen onboarding command query gate 19 allowed verbs 6 read only queries pre comsys exit override and approval lift rules">
+                  <div class="order-card-head">
+                    <strong>Onboarding Chargen Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOnboardingChargenGateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOnboardingChargenGateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Coverage Window, Generation Lock &amp; Post-Expiry Claim Maturity</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingCoverageWindowRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingCoverageWindowRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingCoverageWindowRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting coverage window nonzero clock generation half open term rollback immunity and post expiry claim maturity rules">
+                  <div class="order-card-head">
+                    <strong>Coverage Window &amp; Maturity</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingCoverageWindowRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingCoverageWindowRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

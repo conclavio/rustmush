@@ -2166,6 +2166,15 @@ namespace TacSim.UI
         private Button _opPagShipBtn;
         public OperationFrameCloseProbeRulesPlan LatestOperationFrameCloseProbeRules { get; private set; }
         public IsidisOpPageRulesPlan LatestIsidisOpPageRules { get; private set; }
+        // Wave UZ (PR 187 — completes U-series): Onboarding Chargen Gate + Underwriting Coverage Window
+        private Button _onbGatQuestBtn;
+        private Button _onbGatShipBtn;
+        private Button _onbGatCoopBtn;
+        private Button _uwWndShipBtn;
+        private Button _uwWndCreditBtn;
+        private Button _uwWndMarketBtn;
+        public OnboardingChargenGateRulesPlan LatestOnboardingChargenGateRules { get; private set; }
+        public UnderwritingCoverageWindowRulesPlan LatestUnderwritingCoverageWindowRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4354,6 +4363,12 @@ namespace TacSim.UI
                 "op_pag_chart" => _opPagChartBtn,
                 "op_pag_market" => _opPagMarketBtn,
                 "op_pag_ship" => _opPagShipBtn,
+                "onb_gat_quest" => _onbGatQuestBtn,
+                "onb_gat_ship" => _onbGatShipBtn,
+                "onb_gat_coop" => _onbGatCoopBtn,
+                "uw_wnd_ship" => _uwWndShipBtn,
+                "uw_wnd_credit" => _uwWndCreditBtn,
+                "uw_wnd_market" => _uwWndMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7017,6 +7032,14 @@ namespace TacSim.UI
             _opPagChartBtn = null;
             _opPagMarketBtn = null;
             _opPagShipBtn = null;
+            LatestOnboardingChargenGateRules = null;
+            LatestUnderwritingCoverageWindowRules = null;
+            _onbGatQuestBtn = null;
+            _onbGatShipBtn = null;
+            _onbGatCoopBtn = null;
+            _uwWndShipBtn = null;
+            _uwWndCreditBtn = null;
+            _uwWndMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13207,6 +13230,14 @@ namespace TacSim.UI
             _opPagChartBtn = null;
             _opPagMarketBtn = null;
             _opPagShipBtn = null;
+            LatestOnboardingChargenGateRules = null;
+            LatestUnderwritingCoverageWindowRules = null;
+            _onbGatQuestBtn = null;
+            _onbGatShipBtn = null;
+            _onbGatCoopBtn = null;
+            _uwWndShipBtn = null;
+            _uwWndCreditBtn = null;
+            _uwWndMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20619,6 +20650,37 @@ namespace TacSim.UI
                 SetRect(_opPagMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _opPagShipBtn = CreateButton(pagcUy.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pagShipCmdUy));
                 SetRect(_opPagShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UZ (PR 187 — completes U-series): Onboarding Chargen Gate + Underwriting Coverage Window
+                LatestOnboardingChargenGateRules = TacSimEconomyParsers.BuildOnboardingChargenGateRulesAdvisor(tradeForIndustry);
+                var onbUz = LatestOnboardingChargenGateRules;
+                var onbcUz = CreateCardRow(_industryOrderCardsRoot, "OnboardingChargenGateCard", new Color(0.18f, 0.24f, 0.22f, 0.96f), 40f);
+                var onblUz = CreateText(onbcUz.transform, $"[ONBOARDING GATE: {onbUz.StatusLabel}] {onbUz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(onblUz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string onbQuestCmdUz = onbUz.CheckQuestCommand;
+                string onbShipCmdUz = onbUz.CheckShipCommand;
+                string onbCoopCmdUz = onbUz.CheckCoopCommand;
+                _onbGatQuestBtn = CreateButton(onbcUz.transform, "QUEST", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(onbQuestCmdUz));
+                SetRect(_onbGatQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _onbGatShipBtn = CreateButton(onbcUz.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(onbShipCmdUz));
+                SetRect(_onbGatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _onbGatCoopBtn = CreateButton(onbcUz.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(onbCoopCmdUz));
+                SetRect(_onbGatCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnderwritingCoverageWindowRules = TacSimEconomyParsers.BuildUnderwritingCoverageWindowRulesAdvisor(tradeForIndustry);
+                var wndUz = LatestUnderwritingCoverageWindowRules;
+                var wndcUz = CreateCardRow(_industryOrderCardsRoot, "UnderwritingCoverageWindowCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var wndlUz = CreateText(wndcUz.transform, $"[COVERAGE WINDOW: {wndUz.StatusLabel}] {wndUz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wndlUz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wndShipCmdUz = wndUz.CheckShipCommand;
+                string wndCreditCmdUz = wndUz.CheckCreditCommand;
+                string wndMarketCmdUz = wndUz.CheckMarketCommand;
+                _uwWndShipBtn = CreateButton(wndcUz.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wndShipCmdUz));
+                SetRect(_uwWndShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _uwWndCreditBtn = CreateButton(wndcUz.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wndCreditCmdUz));
+                SetRect(_uwWndCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _uwWndMarketBtn = CreateButton(wndcUz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wndMarketCmdUz));
+                SetRect(_uwWndMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -395,6 +395,8 @@ import {
   buildStrictDiceRollRulesAdvisor,
   buildOperationFrameCloseProbeRulesAdvisor,
   buildIsidisOpPageRulesAdvisor,
+  buildOnboardingChargenGateRulesAdvisor,
+  buildUnderwritingCoverageWindowRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9992,5 +9994,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pag.checkChartCommand).toBe("+chart");
     expect(pag.checkMarketCommand).toBe("+market");
     expect(pag.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave UZ: computes onboarding chargen gate rules and underwriting coverage window rules", () => {
+    // 1. Chargen Onboarding Command/Query Gate & Approval Lift
+    const onb = buildOnboardingChargenGateRulesAdvisor({});
+    expect(onb.status).toBe("onboarding_chargen_gate_rules_ready");
+    expect(onb.allowedVerbsCount).toBe(19);
+    expect(onb.allowedQueriesCount).toBe(6);
+    expect(onb.runsBeforeComsysAliasStage).toBe(true);
+    expect(onb.blocksAnyLineResolvingToExit).toBe(true);
+    expect(onb.respectsOpenInputContextDepth).toBe(true);
+    expect(onb.rules).toHaveLength(3);
+    expect(onb.checkQuestCommand).toBe("+quest");
+    expect(onb.checkShipCommand).toBe("+ship");
+    expect(onb.checkCoopCommand).toBe("+coop");
+
+    // 2. Underwriting Coverage Window, Generation Lock & Post-Expiry Claim Maturity
+    const wnd = buildUnderwritingCoverageWindowRulesAdvisor({});
+    expect(wnd.status).toBe("underwriting_coverage_window_rules_ready");
+    expect(wnd.requiresNonzeroClockGeneration).toBe(true);
+    expect(wnd.startInclusiveEndExclusive).toBe(true);
+    expect(wnd.rollbackCannotPullPreStartLoss).toBe(true);
+    expect(wnd.postExpiryClaimDelayStillMatures).toBe(true);
+    expect(wnd.expiryNeverReleasesRetainedLiability).toBe(true);
+    expect(wnd.rules).toHaveLength(3);
+    expect(wnd.checkShipCommand).toBe("+ship");
+    expect(wnd.checkCreditCommand).toBe("+credit");
+    expect(wnd.checkMarketCommand).toBe("+market");
   });
 });
