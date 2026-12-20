@@ -319,7 +319,9 @@
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildMindAuthorRulesAndRetirementAdvisor,
+    buildMindKernelFeeScheduleAdvisor,
     buildMindProcurementRankingAdvisor,
+    buildOccatorSurveyBoardTermsAdvisor,
     buildOwnStockMillCadenceAdvisor,
     buildPassagePlannerPhysicsAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
@@ -3152,6 +3154,12 @@
   );
   const liveRegistryFineAndSeizureRules = $derived(
     buildRegistryFineAndSeizureRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindKernelFeeSchedule = $derived(
+    buildMindKernelFeeScheduleAdvisor(app.tacsim.trade),
+  );
+  const liveOccatorSurveyBoardTerms = $derived(
+    buildOccatorSurveyBoardTermsAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15799,6 +15807,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRegistryFineAndSeizureRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Sandbox Kernel Operation Fee Schedule</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindKernelFeeSchedule.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindKernelFeeSchedule.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindKernelFeeSchedule.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind sandbox kernel operation fee schedule">
+                  <div class="order-card-head">
+                    <strong>Kernel Op Budget Fees</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindKernelFeeSchedule.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindKernelFeeSchedule.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Occator Finite Survey Commission Board Terms</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOccatorSurveyBoardTerms.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOccatorSurveyBoardTerms.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOccatorSurveyBoardTerms.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="occator finite survey commission board terms">
+                  <div class="order-card-head">
+                    <strong>Block Survey Contracts &amp; Standing</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOccatorSurveyBoardTerms.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOccatorSurveyBoardTerms.advisoryNote}</p>
                 </div>
               </section>
             {/if}

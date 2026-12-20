@@ -35934,3 +35934,147 @@ export function buildRegistryFineAndSeizureRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave RX (PR 107): Mind Kernel Operation Fee Schedule + Occator Finite Survey Commission Board Terms ──
+
+export interface MindKernelFeeRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindKernelFeeSchedulePlan {
+  feeThinkSetup: number;
+  feeReadPlot: number;
+  feeHealthOrRangesOrRand: number;
+  feeHostileBase: number;
+  feeHostilePerRow: number;
+  feeTerrainOrSpot: number;
+  feeLineToTrace: number;
+  feeNavPicker: number;
+  maxTerrainReadsPerThink: number;
+  gettersAndStationsFree: boolean;
+  rules: MindKernelFeeRuleRow[];
+  status: "mind_kernel_fees_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindKernelFeeScheduleAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindKernelFeeSchedulePlan {
+  const rules: MindKernelFeeRuleRow[] = [
+    {
+      id: "think_setup_and_reads",
+      label: "Per-Think Setup Fee, Plot Reads & Free Getters/Stations",
+      valueText: "20 setup · 1 plot read · 2 health/ranges/rand · 0 getters & stations",
+      detail: "Every think pays 20 setup ops before its first instruction; odds, aspect, contact, is_dry, would_overheat, and fight_limit_cm cost 1 op, health_permille/ranges/rand cost 2 ops, and plain getters, integer helpers, and station functions cost zero.",
+    },
+    {
+      id: "contact_scan_and_map_reads",
+      label: "Linear Contact Scan Pricing & Capped Terrain Lookups",
+      valueText: "best_hostile 4 + 3/row · holds_a_hostile 1 + 1/row · terrain/spot 4 (max 16)",
+      detail: "Scanning contacts scales linearly with visible contact rows (4 + 3 per row for best_hostile, 1 + 1 per row for holds_a_hostile), while terrain_at and spot_cell cost 4 ops each (terrain_at capped at 16 local reads per think).",
+    },
+    {
+      id: "trace_and_nav_kernel_fees",
+      label: "Heavy Trace & Navigation Picker Kernel Costs",
+      valueText: "line_to 20 (tier-capped) · nav pickers 30 · calibrated ~42 ns/op",
+      detail: "Line-of-sight traces (line_to) cost 20 ops with a tier cap per think, and motor navigation pickers (entry_cell, far_entry_cell, stand_off_cell, patrol_step, fall_back_to_waypoint) cost 30 ops each against the class budget.",
+    },
+  ];
+  return {
+    feeThinkSetup: 20,
+    feeReadPlot: 1,
+    feeHealthOrRangesOrRand: 2,
+    feeHostileBase: 4,
+    feeHostilePerRow: 3,
+    feeTerrainOrSpot: 4,
+    feeLineToTrace: 20,
+    feeNavPicker: 30,
+    maxTerrainReadsPerThink: 16,
+    gettersAndStationsFree: true,
+    rules,
+    status: "mind_kernel_fees_ready",
+    statusLabel: "20 Setup · 1 Read · 4+3/Row Hostile · 20 Trace · 30 Nav · Free Getters",
+    advisoryNote:
+      "Mind sandbox kernels charge explicit op fees against your core class budget (~42 ns/op): 20 setup per think, 1 plot read, 2 health/ranges/rand, 4 + 3/row best_hostile, 4 terrain/spot (max 16 terrain reads/think), 20 line_to trace (tier-capped), and 30 nav picker, while plain getters and station calls cost 0.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface OccatorSurveyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OccatorSurveyBoardTermsPlan {
+  shippedOfferCount: number;
+  pocketsPerCommission: number;
+  rewardMajorCredits: number;
+  termIcDays: number;
+  settlementGraceIcDays: number;
+  occatorStandingGain: number;
+  maxConcurrentPerAccount: number;
+  workMustStartAfterAcceptance: boolean;
+  paidOfferNeverReopens: boolean;
+  rules: OccatorSurveyRuleRow[];
+  status: "occator_survey_board_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildOccatorSurveyBoardTermsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OccatorSurveyBoardTermsPlan {
+  const rules: OccatorSurveyRuleRow[] = [
+    {
+      id: "four_finite_block_commissions",
+      label: "4 Globally Finite Block Commissions at 500.00cr & +10 Standing",
+      valueText: "ahuna-a · kerwan-f · juling-k · occator-p · 256 pockets · 500cr · +10 standing",
+      detail: "Occator's board lists 4 one-time block commissions (Ahuna Flank A, Kerwan Floor F, Juling Shadow K, Occator Rim P), each paying 500.00cr and +10 Occator standing with zero adverse secondary standing penalties; paid entries never reopen.",
+    },
+    {
+      id: "fresh_post_acceptance_soundings",
+      label: "Fresh Detailed Soundings Strictly After Acceptance (Hand or Plan)",
+      valueText: "28 IC-day term + 1 IC-day grace · loud or quiet sound · post-accept only",
+      detail: "All 256 pockets in the commissioned block must receive fresh detailed soundings strictly after the acceptance timestamp (both loud and quiet soundings count, by hand or fill plan), with 28 IC days to complete plus 1 IC day to settle.",
+    },
+    {
+      id: "one_per_account_and_cancel",
+      label: "Single Active Commission per Account & Clean Cancellation Refund",
+      valueText: "1 active per account · active credit account required · cancel returns funds",
+      detail: "Each registered pilot account may hold at most one unfinished survey commission at a time (requiring an active credit account), and canceling an unfinished commission returns Occator's reserved reward cleanly without disclosing your chart.",
+    },
+  ];
+  return {
+    shippedOfferCount: 4,
+    pocketsPerCommission: 256,
+    rewardMajorCredits: 500,
+    termIcDays: 28,
+    settlementGraceIcDays: 1,
+    occatorStandingGain: 10,
+    maxConcurrentPerAccount: 1,
+    workMustStartAfterAcceptance: true,
+    paidOfferNeverReopens: true,
+    rules,
+    status: "occator_survey_board_ready",
+    statusLabel: "4 Finite Offers · 256 Pockets · 500cr + 10 Standing · 28+1 IC Days · 1/Account",
+    advisoryNote:
+      "Occator offers 4 globally finite block survey commissions (ahuna-a, kerwan-f, juling-k, occator-p): 500.00cr and +10 Occator standing for fresh detailed soundings (loud or quiet, hand or plan) of all 256 pockets started strictly after acceptance within 28 IC days (+1 IC day settlement grace). Limit 1 active commission per account; paid offers never reopen.",
+    checkSurveyCommand: "+survey",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+  };
+}
