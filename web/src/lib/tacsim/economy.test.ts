@@ -361,6 +361,8 @@ import {
   buildPortMedicalFacilityRulesAdvisor,
   buildArenaRuntimeFloorsRulesAdvisor,
   buildUnderwritingPolicyChainRulesAdvisor,
+  buildUnderwritingPreMoneyCapacityRulesAdvisor,
+  buildRelayBillingGraceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9474,5 +9476,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pol.checkShipCommand).toBe("+ship");
     expect(pol.checkCreditCommand).toBe("+credit");
     expect(pol.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave UI: computes underwriting pre-money capacity rules and relay billing grace/cure rules", () => {
+    // 1. Underwriting Pre-Money Capacity Accounting Across 5 State Families
+    const cap = buildUnderwritingPreMoneyCapacityRulesAdvisor({});
+    expect(cap.status).toBe("underwriting_pre_money_capacity_rules_ready");
+    expect(cap.checkedStateFamiliesCount).toBe(5);
+    expect(cap.reservedCloseProofSlotBytes).toBe(4096);
+    expect(cap.schemaVersionRequired).toBe(1);
+    expect(cap.accountingRunsBeforeMoneyMoves).toBe(true);
+    expect(cap.nullAccountingSlotsNeverPersisted).toBe(true);
+    expect(cap.rules).toHaveLength(3);
+    expect(cap.checkShipCommand).toBe("+ship");
+    expect(cap.checkCreditCommand).toBe("+credit");
+    expect(cap.checkMarketCommand).toBe("+market");
+
+    // 2. Relay Billing Authority, 1-Period Grace & Cure Rules
+    const bil = buildRelayBillingGraceRulesAdvisor({});
+    expect(bil.status).toBe("relay_billing_grace_rules_ready");
+    expect(bil.ownerNamespace).toBe("relay.billing");
+    expect(bil.maxRecognizedGovernments).toBe(8);
+    expect(bil.gracePeriodsCount).toBe(1);
+    expect(bil.sovereignRequiresRecognizedGovernmentOrg).toBe(true);
+    expect(bil.inactiveOrgPausesAndOrphanObligationRefusesBoot).toBe(true);
+    expect(bil.rules).toHaveLength(3);
+    expect(bil.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(bil.checkCreditCommand).toBe("+credit");
+    expect(bil.checkCoopCommand).toBe("+coop");
   });
 });

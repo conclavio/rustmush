@@ -43992,3 +43992,127 @@ export function buildUnderwritingPolicyChainRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface UnderwritingPreMoneyCapacityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingPreMoneyCapacityRulesPlan {
+  checkedStateFamiliesCount: number;
+  reservedCloseProofSlotBytes: number;
+  schemaVersionRequired: number;
+  accountingRunsBeforeMoneyMoves: boolean;
+  nullAccountingSlotsNeverPersisted: boolean;
+  rules: UnderwritingPreMoneyCapacityRuleRow[];
+  status: "underwriting_pre_money_capacity_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingPreMoneyCapacityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingPreMoneyCapacityRulesPlan {
+  const rules: UnderwritingPreMoneyCapacityRuleRow[] = [
+    {
+      id: "pre_money_five_family_canonical_size_budget",
+      label: "Pre-Money Canonical Size Check Across All 5 Coverage State Families",
+      valueText: "5 families (policies, exposures, hulls, terminals, receipts) · schema v1 · runs before premium debit",
+      detail: "before_money verifies worst-case canonical JSON sizes across policies, exposures, hulls, terminals, and receipts (confirming owner namespace, schema version 1, and family max_record_bytes) before any premium funds move.",
+    },
+    {
+      id: "worst_case_history_close_proof_and_u64_max_width_reservation",
+      label: "Worst-Case MAX_HISTORY_BYTES, 4,096 B CloseProof & u64::MAX Receipt Width",
+      valueText: "Reserves MAX_HISTORY_BYTES + 4,096 B terminal close slot + u64::MAX transaction/journal_seq width",
+      detail: "Accounting replaces null placeholder slots with MAX_HISTORY_BYTES on the policy and 4,096 bytes for the future CloseProof on the terminal (subtracting 4-byte null width) and models u64::MAX transaction and journal sequence widths on the receipt so close-time writes can never overflow.",
+    },
+    {
+      id: "null_slots_accounting_only_never_persisted_or_authorized",
+      label: "Null Accounting Slots Never Persisted or Decoded as Receipts or Authority",
+      valueText: "Pure pre-bind size proof · rejects any already-terminal policy · zero persistence of placeholder nulls",
+      detail: "Placeholder null slots stand strictly for separately enforced native bounds during pre-bind size accounting—they are never persisted or decoded as receipts, authorizations, host evidence, or participant outputs.",
+    },
+  ];
+  return {
+    checkedStateFamiliesCount: 5,
+    reservedCloseProofSlotBytes: 4096,
+    schemaVersionRequired: 1,
+    accountingRunsBeforeMoneyMoves: true,
+    nullAccountingSlotsNeverPersisted: true,
+    rules,
+    status: "underwriting_pre_money_capacity_rules_ready",
+    statusLabel: "5 Families Pre-Money Check · MAX_HISTORY + 4,096 B CloseProof · u64::MAX Width · Zero Null Persistence",
+    advisoryNote:
+      "Underwriting runs pre-money canonical size accounting across all 5 state families (schema v1) reserving MAX_HISTORY_BYTES, a 4,096 B CloseProof slot, and u64::MAX receipt widths before premium debit—guaranteeing terminal writes never overflow without ever persisting null placeholders.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface RelayBillingGraceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RelayBillingGraceRulesPlan {
+  ownerNamespace: string;
+  maxRecognizedGovernments: number;
+  gracePeriodsCount: number;
+  sovereignRequiresRecognizedGovernmentOrg: boolean;
+  inactiveOrgPausesAndOrphanObligationRefusesBoot: boolean;
+  rules: RelayBillingGraceRuleRow[];
+  status: "relay_billing_grace_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayFleetCommand: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildRelayBillingGraceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RelayBillingGraceRulesPlan {
+  const rules: RelayBillingGraceRuleRow[] = [
+    {
+      id: "payer_representation_and_eight_recognized_government_authorities",
+      label: "Principal Representation & Up to 8 Recognized Government Authorities",
+      valueText: "Owner namespace relay.billing · 1..=8 recognized governments (<=64 B name) · Sovereign requires gov org",
+      detail: "Relay billing verifies actor representation for the object or active organization principal, resolves up to 8 recognized governments directly off checked PortMap organization rows, and restricts Sovereign class enrollments exclusively to recognized government organizations.",
+    },
+    {
+      id: "world_ic_schedule_one_period_grace_and_inactive_org_pause",
+      label: "WorldIc Obligation Schedule, 1-Period Grace & Inactive-Organization Pause",
+      valueText: "EconomicClock::WorldIc · cadence = tariff.period_secs · grace.periods = 1 · zero minting",
+      detail: "Each relay subscription binds a non-minted WorldIc service obligation on the tariff cadence with 1 grace period; an inactive owning organization pauses service until reactivated, while cancellation or until_ic ends the term cleanly.",
+    },
+    {
+      id: "cure_with_approval_fallback_and_orphan_obligation_boot_refusal",
+      label: "Missed-Period Cure (With Approval Fallback) & Orphan-Obligation Boot Refusal",
+      valueText: "cure_service_obligation supports NeedsApproval #id retry · boot refuses > MAX_SUBSCRIPTIONS or orphans",
+      detail: "Missed billing periods can be cured via cure_service_obligation (returning an approval ID when dual-control approval is required), while boot audits every relay.billing service obligation against MAX_SUBSCRIPTIONS and refuses startup if any orphan exists.",
+    },
+  ];
+  return {
+    ownerNamespace: "relay.billing",
+    maxRecognizedGovernments: 8,
+    gracePeriodsCount: 1,
+    sovereignRequiresRecognizedGovernmentOrg: true,
+    inactiveOrgPausesAndOrphanObligationRefusesBoot: true,
+    rules,
+    status: "relay_billing_grace_rules_ready",
+    statusLabel: "relay.billing · Max 8 Govs · 1-Period Grace · Sovereign Gov Gate · Cure & Orphan Boot Audit",
+    advisoryNote:
+      "Relay billing (relay.billing) enforces principal authority and up to 8 PortMap-verified recognized governments for Sovereign class, schedules WorldIc obligations with 1-period grace and inactive-organization pause, supports approval-gated cures, and blocks boot on orphaned obligations.",
+    checkRelayFleetCommand: "+relayfleet",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+  };
+}

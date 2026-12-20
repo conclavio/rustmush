@@ -2013,6 +2013,15 @@ namespace TacSim.UI
         private Button _uwPolMarketBtn;
         public ArenaRuntimeFloorsRulesPlan LatestArenaRuntimeFloorsRules { get; private set; }
         public UnderwritingPolicyChainRulesPlan LatestUnderwritingPolicyChainRules { get; private set; }
+        // Wave UI (PR 170): Underwriting Pre-Money Capacity + Relay Billing Grace & Cure
+        private Button _uwCapShipBtn;
+        private Button _uwCapCreditBtn;
+        private Button _uwCapMarketBtn;
+        private Button _rlyBilFleetBtn;
+        private Button _rlyBilCreditBtn;
+        private Button _rlyBilCoopBtn;
+        public UnderwritingPreMoneyCapacityRulesPlan LatestUnderwritingPreMoneyCapacityRules { get; private set; }
+        public RelayBillingGraceRulesPlan LatestRelayBillingGraceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4099,6 +4108,12 @@ namespace TacSim.UI
                 "uw_pol_ship" => _uwPolShipBtn,
                 "uw_pol_credit" => _uwPolCreditBtn,
                 "uw_pol_market" => _uwPolMarketBtn,
+                "uw_cap_ship" => _uwCapShipBtn,
+                "uw_cap_credit" => _uwCapCreditBtn,
+                "uw_cap_market" => _uwCapMarketBtn,
+                "rly_bil_fleet" => _rlyBilFleetBtn,
+                "rly_bil_credit" => _rlyBilCreditBtn,
+                "rly_bil_coop" => _rlyBilCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6626,6 +6641,14 @@ namespace TacSim.UI
             _uwPolShipBtn = null;
             _uwPolCreditBtn = null;
             _uwPolMarketBtn = null;
+            LatestUnderwritingPreMoneyCapacityRules = null;
+            LatestRelayBillingGraceRules = null;
+            _uwCapShipBtn = null;
+            _uwCapCreditBtn = null;
+            _uwCapMarketBtn = null;
+            _rlyBilFleetBtn = null;
+            _rlyBilCreditBtn = null;
+            _rlyBilCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12680,6 +12703,14 @@ namespace TacSim.UI
             _uwPolShipBtn = null;
             _uwPolCreditBtn = null;
             _uwPolMarketBtn = null;
+            LatestUnderwritingPreMoneyCapacityRules = null;
+            LatestRelayBillingGraceRules = null;
+            _uwCapShipBtn = null;
+            _uwCapCreditBtn = null;
+            _uwCapMarketBtn = null;
+            _rlyBilFleetBtn = null;
+            _rlyBilCreditBtn = null;
+            _rlyBilCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19565,6 +19596,37 @@ namespace TacSim.UI
                 SetRect(_uwPolCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _uwPolMarketBtn = CreateButton(polcUh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polMarketCmdUh));
                 SetRect(_uwPolMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UI (PR 170): Underwriting Pre-Money Capacity + Relay Billing Grace & Cure
+                LatestUnderwritingPreMoneyCapacityRules = TacSimEconomyParsers.BuildUnderwritingPreMoneyCapacityRulesAdvisor(tradeForIndustry);
+                var capUi = LatestUnderwritingPreMoneyCapacityRules;
+                var capcUi = CreateCardRow(_industryOrderCardsRoot, "UnderwritingPreMoneyCapacityCard", new Color(0.22f, 0.18f, 0.26f, 0.96f), 40f);
+                var caplUi = CreateText(capcUi.transform, $"[CAPACITY BUDGET: {capUi.StatusLabel}] {capUi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(caplUi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string capShipCmdUi = capUi.CheckShipCommand;
+                string capCreditCmdUi = capUi.CheckCreditCommand;
+                string capMarketCmdUi = capUi.CheckMarketCommand;
+                _uwCapShipBtn = CreateButton(capcUi.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capShipCmdUi));
+                SetRect(_uwCapShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _uwCapCreditBtn = CreateButton(capcUi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capCreditCmdUi));
+                SetRect(_uwCapCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _uwCapMarketBtn = CreateButton(capcUi.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(capMarketCmdUi));
+                SetRect(_uwCapMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRelayBillingGraceRules = TacSimEconomyParsers.BuildRelayBillingGraceRulesAdvisor(tradeForIndustry);
+                var bilUi = LatestRelayBillingGraceRules;
+                var bilcUi = CreateCardRow(_industryOrderCardsRoot, "RelayBillingGraceCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var billUi = CreateText(bilcUi.transform, $"[RELAY BILLING: {bilUi.StatusLabel}] {bilUi.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(billUi.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bilFleetCmdUi = bilUi.CheckRelayFleetCommand;
+                string bilCreditCmdUi = bilUi.CheckCreditCommand;
+                string bilCoopCmdUi = bilUi.CheckCoopCommand;
+                _rlyBilFleetBtn = CreateButton(bilcUi.transform, "FLEET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bilFleetCmdUi));
+                SetRect(_rlyBilFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rlyBilCreditBtn = CreateButton(bilcUi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bilCreditCmdUi));
+                SetRect(_rlyBilCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rlyBilCoopBtn = CreateButton(bilcUi.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bilCoopCmdUi));
+                SetRect(_rlyBilCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
