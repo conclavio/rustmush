@@ -41752,3 +41752,127 @@ export function buildPocketCursorRerollRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+// ── Wave TQ (PR 152): Per-Site Mined Fact Ring & Barren Privacy + 22-Binding Port Readiness Report ──
+
+export interface SiteMinedRingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteMinedRingRulesPlan {
+  maxMinedRingEntries: number;
+  minTonnesPerFact: number;
+  outOfOrderInsertDeduplicatesByTvOrdinalCycle: boolean;
+  writtenOnlyAfterProjectionWriteLands: boolean;
+  rules: SiteMinedRingRuleRow[];
+  status: "site_mined_ring_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildSiteMinedRingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteMinedRingRulesPlan {
+  const rules: SiteMinedRingRuleRow[] = [
+    {
+      id: "sixty_four_fact_site_ring_barren_privacy",
+      label: "64-Fact Per-Site Mined Ring — Barren 0-Tonne Cycles Never Published",
+      valueText: "tacsim:mined:{site} · max 64 entries · min 1 t moved · barren pockets never leak",
+      detail: "Each mining site maintains a bounded 64-entry fact ring recording cycles that moved at least 1 tonne of ore; barren cycles moving zero tonnes are never pushed so no future public reader can infer a pocket is barren.",
+    },
+    {
+      id: "out_of_order_insertion_and_triple_deduplication",
+      label: "Out-of-Order Sorted Insert & (tv, ordinal, k) Replay Deduplication",
+      valueText: "Strictly increasing (at_ic, tv, ordinal, k) · retold cycles ignored · oldest dropped past 64",
+      detail: "Because surface tells can retry out of timestamp order, ring insertion places each fact into strictly increasing (at_ic, tv, ordinal, k) order, ignores duplicates matching (tv, ordinal, k), and evicts only the oldest entry past 64.",
+    },
+    {
+      id: "written_after_projection_never_industry_family",
+      label: "Written Strictly After Projection Lands — Separate From Industry Families",
+      valueText: "Only tacsim.surface tick writes ring · after projection write lands · never industry.extraction.cycled",
+      detail: "The mined ring is written solely by the tacsim.surface tick's tell after the projection write has landed (preventing double publication) and lives on the normal lane rather than mutating industry-owned families.",
+    },
+  ];
+  return {
+    maxMinedRingEntries: 64,
+    minTonnesPerFact: 1,
+    outOfOrderInsertDeduplicatesByTvOrdinalCycle: true,
+    writtenOnlyAfterProjectionWriteLands: true,
+    rules,
+    status: "site_mined_ring_rules_ready",
+    statusLabel: "64-Fact Ring · >=1 t Only (Barren Private) · Out-of-Order Deduplicated · Post-Projection Write",
+    advisoryNote:
+      "Each site's mined ring (tacsim:mined:{site}) keeps up to 64 facts for cycles moving at least 1 tonne—never pushing barren 0-tonne cores so barren pockets stay private. Out-of-order tells insert in strict (at_ic, tv, ordinal, k) order with triple deduplication only after the projection write lands.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+  };
+}
+
+export interface PortReadinessBindingsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortReadinessBindingsRulesPlan {
+  bindingKindsCount: number;
+  lineStatesCount: number;
+  worldPlayRateIcPerReal: number;
+  miningSitesNeverGateCoopEnroll: boolean;
+  exactPackVersionLookupOnly: boolean;
+  rules: PortReadinessBindingsRuleRow[];
+  status: "port_readiness_bindings_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPortReadinessBindingsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortReadinessBindingsRulesPlan {
+  const rules: PortReadinessBindingsRuleRow[] = [
+    {
+      id: "twenty_two_typed_bindings_and_four_line_states",
+      label: "22 Typed Readiness Bindings Across 4 States & 24x IC World Rate",
+      valueText: "22 bindings (Lane..Dispatch) · 4 states (ready/pending/missing/flagged) · 24 IC s per real s",
+      detail: "Port readiness inspects 22 typed bindings—from latched lane version, sky, 24x play rate, treasury, rooms, hulls, pools, listings, and bids through geology, site, vehicles, license, mill, and dispatch—counting only ready lines as ready.",
+    },
+    {
+      id: "mining_sites_never_gate_trade_front_door",
+      label: "Mining Sites Never Gate Co-op Enrollment — Unready Sites Refuse Departure Instead",
+      valueText: "Sites excluded from +coop/enroll gate · departure planning refuses unready destination site",
+      detail: "Ports carrying a mining site block report readiness lines alongside trade ports yet never block +coop/enroll; instead, passage planning refuses departures bound for a site whose own readiness lines are not all ready.",
+    },
+    {
+      id: "exact_pack_version_lookup_and_unfunded_bid_pending",
+      label: "Exact (id, version) Pack Lookup & Unfunded Bids Read Pending Never Closing Desk",
+      valueText: "Latched or shipped exact version lookup · unfunded/reposting bid = pending (not missing)",
+      detail: "Readiness resolves the lane pack strictly by exact (id, version) rather than bare ID lookup, and standing bids whose house temporarily lacks funds to buy a tonne report pending so the Co-op desk never closes unexpectedly.",
+    },
+  ];
+  return {
+    bindingKindsCount: 22,
+    lineStatesCount: 4,
+    worldPlayRateIcPerReal: 24,
+    miningSitesNeverGateCoopEnroll: true,
+    exactPackVersionLookupOnly: true,
+    rules,
+    status: "port_readiness_bindings_rules_ready",
+    statusLabel: "22 Bindings · 4 States · 24x Play Rate · Sites Never Gate Co-op · Exact Pack Lookup",
+    advisoryNote:
+      "Port readiness evaluates 22 typed bindings across 4 states (ready, pending, missing, flagged) against the 24x IC play rate using exact (id, version) pack lookup. Mining sites never close +coop/enroll (instead refusing departures to unready sites), and unfunded standing bids read pending rather than closing the desk.",
+    checkCoopCommand: "+coop",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+  };
+}

@@ -400,6 +400,8 @@
     buildMicroradianResolutionRulesAdvisor,
     buildStationRuleGrammarRulesAdvisor,
     buildPocketCursorRerollRulesAdvisor,
+    buildSiteMinedRingRulesAdvisor,
+    buildPortReadinessBindingsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3512,6 +3514,12 @@
   );
   const livePocketCursorRerollRules = $derived(
     buildPocketCursorRerollRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteMinedRingRules = $derived(
+    buildSiteMinedRingRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortReadinessBindingsRules = $derived(
+    buildPortReadinessBindingsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18319,6 +18327,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePocketCursorRerollRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Per-Site Mined Fact Ring &amp; Barren-Core Privacy</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteMinedRingRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteMinedRingRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteMinedRingRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="per site mined fact ring sixty four entries and barren core privacy rules">
+                  <div class="order-card-head">
+                    <strong>Site Mined Ring &amp; Barren Privacy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteMinedRingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteMinedRingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>22-Binding Port Readiness Report &amp; Site Non-Gating</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortReadinessBindingsRules.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortReadinessBindingsRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortReadinessBindingsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port readiness twenty two bindings twenty four x rate and site non gating rules">
+                  <div class="order-card-head">
+                    <strong>Port Readiness &amp; Site Non-Gating</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortReadinessBindingsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortReadinessBindingsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

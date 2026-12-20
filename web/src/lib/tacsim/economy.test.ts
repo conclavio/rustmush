@@ -325,6 +325,8 @@ import {
   buildMicroradianResolutionRulesAdvisor,
   buildStationRuleGrammarRulesAdvisor,
   buildPocketCursorRerollRulesAdvisor,
+  buildSiteMinedRingRulesAdvisor,
+  buildPortReadinessBindingsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8932,5 +8934,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cur.checkGroundChartCommand).toBe("+chart/ground");
     expect(cur.checkTvCommand).toBe("+tv");
     expect(cur.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave TQ: computes site mined ring privacy rules and 22-binding port readiness gates", () => {
+    // 1. Per-Site Mined Fact Ring & Barren-Core Privacy
+    const rng = buildSiteMinedRingRulesAdvisor({});
+    expect(rng.status).toBe("site_mined_ring_rules_ready");
+    expect(rng.maxMinedRingEntries).toBe(64);
+    expect(rng.minTonnesPerFact).toBe(1);
+    expect(rng.outOfOrderInsertDeduplicatesByTvOrdinalCycle).toBe(true);
+    expect(rng.writtenOnlyAfterProjectionWriteLands).toBe(true);
+    expect(rng.rules).toHaveLength(3);
+    expect(rng.checkGroundChartCommand).toBe("+chart/ground");
+    expect(rng.checkTvCommand).toBe("+tv");
+    expect(rng.checkSalvageCommand).toBe("+salvage");
+
+    // 2. 22-Binding Port Readiness Report & Site Non-Gating
+    const rdy = buildPortReadinessBindingsRulesAdvisor({});
+    expect(rdy.status).toBe("port_readiness_bindings_rules_ready");
+    expect(rdy.bindingKindsCount).toBe(22);
+    expect(rdy.lineStatesCount).toBe(4);
+    expect(rdy.worldPlayRateIcPerReal).toBe(24);
+    expect(rdy.miningSitesNeverGateCoopEnroll).toBe(true);
+    expect(rdy.exactPackVersionLookupOnly).toBe(true);
+    expect(rdy.rules).toHaveLength(3);
+    expect(rdy.checkCoopCommand).toBe("+coop");
+    expect(rdy.checkChartCommand).toBe("+chart");
+    expect(rdy.checkShipCommand).toBe("+ship");
   });
 });

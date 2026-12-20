@@ -28676,6 +28676,50 @@ namespace TacSim.UI
             plan.Rules.Add(new PocketCursorRerollRuleRow { Id = "worked_out_deposit_reroll_ledger_preserves_totals", Label = "Worked-Out Deposit Re-Roll Ledger — Preserves Renewal Tonnes & Active Locks", ValueText = "After ore_reroll_ic_days · credits reserve · moves drawn_t -> carried_t · rerolled_t <= carried_t", Detail = "Once worked out and past ore_reroll_ic_days, a deposit re-rolls in one bundle: crediting its reserve, shifting cleared drawn_t into carried_t so claim renewal worked tonnes never drop, keeping locked rows intact, and holding rerolled_t at or below carried_t." });
             return plan;
         }
+
+        // Wave TQ (PR 152): Per-Site Mined Fact Ring & Barren Privacy + 22-Binding Port Readiness Report
+        public static SiteMinedRingRulesPlan BuildSiteMinedRingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteMinedRingRulesPlan
+            {
+                MaxMinedRingEntries = 64,
+                MinTonnesPerFact = 1,
+                OutOfOrderInsertDeduplicatesByTvOrdinalCycle = true,
+                WrittenOnlyAfterProjectionWriteLands = true,
+                Status = "site_mined_ring_rules_ready",
+                StatusLabel = "64-Fact Ring · >=1 t Only (Barren Private) · Out-of-Order Deduplicated · Post-Projection Write",
+                AdvisoryNote = "Each site's mined ring (tacsim:mined:{site}) keeps up to 64 facts for cycles moving at least 1 tonne—never pushing barren 0-tonne cores so barren pockets stay private. Out-of-order tells insert in strict (at_ic, tv, ordinal, k) order with triple deduplication only after the projection write lands.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new SiteMinedRingRuleRow { Id = "sixty_four_fact_site_ring_barren_privacy", Label = "64-Fact Per-Site Mined Ring — Barren 0-Tonne Cycles Never Published", ValueText = "tacsim:mined:{site} · max 64 entries · min 1 t moved · barren pockets never leak", Detail = "Each mining site maintains a bounded 64-entry fact ring recording cycles that moved at least 1 tonne of ore; barren cycles moving zero tonnes are never pushed so no future public reader can infer a pocket is barren." });
+            plan.Rules.Add(new SiteMinedRingRuleRow { Id = "out_of_order_insertion_and_triple_deduplication", Label = "Out-of-Order Sorted Insert & (tv, ordinal, k) Replay Deduplication", ValueText = "Strictly increasing (at_ic, tv, ordinal, k) · retold cycles ignored · oldest dropped past 64", Detail = "Because surface tells can retry out of timestamp order, ring insertion places each fact into strictly increasing (at_ic, tv, ordinal, k) order, ignores duplicates matching (tv, ordinal, k), and evicts only the oldest entry past 64." });
+            plan.Rules.Add(new SiteMinedRingRuleRow { Id = "written_after_projection_never_industry_family", Label = "Written Strictly After Projection Lands — Separate From Industry Families", ValueText = "Only tacsim.surface tick writes ring · after projection write lands · never industry.extraction.cycled", Detail = "The mined ring is written solely by the tacsim.surface tick's tell after the projection write has landed (preventing double publication) and lives on the normal lane rather than mutating industry-owned families." });
+            return plan;
+        }
+
+        public static PortReadinessBindingsRulesPlan BuildPortReadinessBindingsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortReadinessBindingsRulesPlan
+            {
+                BindingKindsCount = 22,
+                LineStatesCount = 4,
+                WorldPlayRateIcPerReal = 24,
+                MiningSitesNeverGateCoopEnroll = true,
+                ExactPackVersionLookupOnly = true,
+                Status = "port_readiness_bindings_rules_ready",
+                StatusLabel = "22 Bindings · 4 States · 24x Play Rate · Sites Never Gate Co-op · Exact Pack Lookup",
+                AdvisoryNote = "Port readiness evaluates 22 typed bindings across 4 states (ready, pending, missing, flagged) against the 24x IC play rate using exact (id, version) pack lookup. Mining sites never close +coop/enroll (instead refusing departures to unready sites), and unfunded standing bids read pending rather than closing the desk.",
+                CheckCoopCommand = "+coop",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PortReadinessBindingsRuleRow { Id = "twenty_two_typed_bindings_and_four_line_states", Label = "22 Typed Readiness Bindings Across 4 States & 24x IC World Rate", ValueText = "22 bindings (Lane..Dispatch) · 4 states (ready/pending/missing/flagged) · 24 IC s per real s", Detail = "Port readiness inspects 22 typed bindings—from latched lane version, sky, 24x play rate, treasury, rooms, hulls, pools, listings, and bids through geology, site, vehicles, license, mill, and dispatch—counting only ready lines as ready." });
+            plan.Rules.Add(new PortReadinessBindingsRuleRow { Id = "mining_sites_never_gate_trade_front_door", Label = "Mining Sites Never Gate Co-op Enrollment — Unready Sites Refuse Departure Instead", ValueText = "Sites excluded from +coop/enroll gate · departure planning refuses unready destination site", Detail = "Ports carrying a mining site block report readiness lines alongside trade ports yet never block +coop/enroll; instead, passage planning refuses departures bound for a site whose own readiness lines are not all ready." });
+            plan.Rules.Add(new PortReadinessBindingsRuleRow { Id = "exact_pack_version_lookup_and_unfunded_bid_pending", Label = "Exact (id, version) Pack Lookup & Unfunded Bids Read Pending Never Closing Desk", ValueText = "Latched or shipped exact version lookup · unfunded/reposting bid = pending (not missing)", Detail = "Readiness resolves the lane pack strictly by exact (id, version) rather than bare ID lookup, and standing bids whose house temporarily lacks funds to buy a tonne report pending so the Co-op desk never closes unexpectedly." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37376,5 +37420,52 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class SiteMinedRingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteMinedRingRulesPlan
+    {
+        public int MaxMinedRingEntries = 64;
+        public int MinTonnesPerFact = 1;
+        public bool OutOfOrderInsertDeduplicatesByTvOrdinalCycle = true;
+        public bool WrittenOnlyAfterProjectionWriteLands = true;
+        public List<SiteMinedRingRuleRow> Rules { get; } = new List<SiteMinedRingRuleRow>();
+        public string Status = "site_mined_ring_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class PortReadinessBindingsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortReadinessBindingsRulesPlan
+    {
+        public int BindingKindsCount = 22;
+        public int LineStatesCount = 4;
+        public int WorldPlayRateIcPerReal = 24;
+        public bool MiningSitesNeverGateCoopEnroll = true;
+        public bool ExactPackVersionLookupOnly = true;
+        public List<PortReadinessBindingsRuleRow> Rules { get; } = new List<PortReadinessBindingsRuleRow>();
+        public string Status = "port_readiness_bindings_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
     }
 }
