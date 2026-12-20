@@ -1887,6 +1887,15 @@ namespace TacSim.UI
         private Button _strHotSalvageBtn;
         public WorkshopScrapBuybackRulesPlan LatestWorkshopScrapBuybackRules { get; private set; }
         public WorkshopStripHotPartRulesPlan LatestWorkshopStripHotPartRules { get; private set; }
+        // Wave TU (PR 156): Ungoverned Mind Seal & 4 Black-Box Admissions + Mind Parameter Schema Bounds
+        private Button _ungMslMindsBtn;
+        private Button _ungMslCoreBtn;
+        private Button _ungMslPlansBtn;
+        private Button _mndSchMindsBtn;
+        private Button _mndSchCoreBtn;
+        private Button _mndSchPlansBtn;
+        public UngovernedMindSealRulesPlan LatestUngovernedMindSealRules { get; private set; }
+        public MindParameterSchemaRulesPlan LatestMindParameterSchemaRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3889,6 +3898,12 @@ namespace TacSim.UI
                 "str_hot_bay" => _strHotBayBtn,
                 "str_hot_quote" => _strHotQuoteBtn,
                 "str_hot_salvage" => _strHotSalvageBtn,
+                "ung_msl_minds" => _ungMslMindsBtn,
+                "ung_msl_core" => _ungMslCoreBtn,
+                "ung_msl_plans" => _ungMslPlansBtn,
+                "mnd_sch_minds" => _mndSchMindsBtn,
+                "mnd_sch_core" => _mndSchCoreBtn,
+                "mnd_sch_plans" => _mndSchPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6304,6 +6319,14 @@ namespace TacSim.UI
             _strHotBayBtn = null;
             _strHotQuoteBtn = null;
             _strHotSalvageBtn = null;
+            LatestUngovernedMindSealRules = null;
+            LatestMindParameterSchemaRules = null;
+            _ungMslMindsBtn = null;
+            _ungMslCoreBtn = null;
+            _ungMslPlansBtn = null;
+            _mndSchMindsBtn = null;
+            _mndSchCoreBtn = null;
+            _mndSchPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12246,6 +12269,14 @@ namespace TacSim.UI
             _strHotBayBtn = null;
             _strHotQuoteBtn = null;
             _strHotSalvageBtn = null;
+            LatestUngovernedMindSealRules = null;
+            LatestMindParameterSchemaRules = null;
+            _ungMslMindsBtn = null;
+            _ungMslCoreBtn = null;
+            _ungMslPlansBtn = null;
+            _mndSchMindsBtn = null;
+            _mndSchCoreBtn = null;
+            _mndSchPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18709,6 +18740,36 @@ namespace TacSim.UI
                 SetRect(_strHotQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _strHotSalvageBtn = CreateButton(strcTt.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(strSalvageCmdTt));
                 SetRect(_strHotSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUngovernedMindSealRules = TacSimEconomyParsers.BuildUngovernedMindSealRulesAdvisor(tradeForIndustry);
+                var mslTu = LatestUngovernedMindSealRules;
+                var mslcTu = CreateCardRow(_industryOrderCardsRoot, "UngovernedMindSealCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var msllTu = CreateText(mslcTu.transform, $"[MIND SEAL: {mslTu.StatusLabel}] {mslTu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(msllTu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mslMindsCmdTu = mslTu.CheckMindsCommand;
+                string mslCoreCmdTu = mslTu.CheckCoreCommand;
+                string mslPlansCmdTu = mslTu.CheckSortiePlansCommand;
+                _ungMslMindsBtn = CreateButton(mslcTu.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mslMindsCmdTu));
+                SetRect(_ungMslMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ungMslCoreBtn = CreateButton(mslcTu.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mslCoreCmdTu));
+                SetRect(_ungMslCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ungMslPlansBtn = CreateButton(mslcTu.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mslPlansCmdTu));
+                SetRect(_ungMslPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindParameterSchemaRules = TacSimEconomyParsers.BuildMindParameterSchemaRulesAdvisor(tradeForIndustry);
+                var schTu = LatestMindParameterSchemaRules;
+                var schcTu = CreateCardRow(_industryOrderCardsRoot, "MindParameterSchemaCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var schlTu = CreateText(schcTu.transform, $"[MIND SCHEMA: {schTu.StatusLabel}] {schTu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(schlTu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string schMindsCmdTu = schTu.CheckMindsCommand;
+                string schCoreCmdTu = schTu.CheckCoreCommand;
+                string schPlansCmdTu = schTu.CheckSortiePlansCommand;
+                _mndSchMindsBtn = CreateButton(schcTu.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(schMindsCmdTu));
+                SetRect(_mndSchMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndSchCoreBtn = CreateButton(schcTu.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(schCoreCmdTu));
+                SetRect(_mndSchCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndSchPlansBtn = CreateButton(schcTu.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(schPlansCmdTu));
+                SetRect(_mndSchPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -42250,3 +42250,129 @@ export function buildWorkshopStripHotPartRulesAdvisor(
     checkSalvageCommand: "+salvage",
   };
 }
+
+export interface UngovernedMindSealRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UngovernedMindSealRulesPlan {
+  admissionKindsCount: number;
+  onlyUngovernedCoreLiftsCompactFloor: boolean;
+  podCoresAndNoCoreRomAlwaysGoverned: boolean;
+  admissionsAreBlackBoxEvidenceOnly: boolean;
+  romFallbackSkipsDraftAndLicenseAdmissions: boolean;
+  rules: UngovernedMindSealRuleRow[];
+  status: "ungoverned_mind_seal_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildUngovernedMindSealRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UngovernedMindSealRulesPlan {
+  const rules: UngovernedMindSealRuleRow[] = [
+    {
+      id: "ungoverned_core_lifts_compact_floor_while_pods_and_rom_stay_governed",
+      label: "Only Ungoverned Fitted Cores Lift Compact Floor — Pods & ROM Always Governed",
+      valueText: "Ungoverned fitted core -> effective_floor = 0 · pod cores & no-core ROM always governed",
+      detail: "Only a fitted ungoverned compute core lifts the Compact odds floor (setting effective_floor to 0 while keeping odds_floor_permille recorded); every pod core and every coreless hull running drive ROM remains strictly governed.",
+    },
+    {
+      id: "four_black_box_admissions_evidence_only",
+      label: "4 Black-Box Admission Flags (UnderFloor, Unfiled, Unlicensed, OverClass)",
+      valueText: "UnderFloor · Unfiled · Unlicensed · OverClass -> MindSealed black-box evidence only, zero player notice",
+      detail: "Each check lifted by an ungoverned seal is stamped as one of 4 admission words (UnderFloor, Unfiled, Unlicensed, OverClass) on the MindSealed black-box open line for forensic inspection—never emitted as a player notice and omitted entirely on governed seals.",
+    },
+    {
+      id: "rom_fallback_class_zero_skips_draft_and_license_admissions",
+      label: "Class-0 ROM Fallback Runs Neither Draft Nor Unlicensed Mind",
+      valueText: "CoreClass::Zero fallback preserves requested provenance · executes frozen lawful ROM only",
+      detail: "When a seal falls back to drive ROM at class 0, the SealRef preserves the requested revision as provenance while executing only the server-owned lawful ROM, incurring neither personal-draft nor unlicensed admissions.",
+    },
+  ];
+  return {
+    admissionKindsCount: 4,
+    onlyUngovernedCoreLiftsCompactFloor: true,
+    podCoresAndNoCoreRomAlwaysGoverned: true,
+    admissionsAreBlackBoxEvidenceOnly: true,
+    romFallbackSkipsDraftAndLicenseAdmissions: true,
+    rules,
+    status: "ungoverned_mind_seal_rules_ready",
+    statusLabel: "4 Black-Box Admissions · Ungoverned Core Only Lifts Floor · Pods/ROM Always Governed",
+    advisoryNote:
+      "Only a fitted ungoverned core lifts the Compact odds floor (pods and no-core ROM stay strictly governed), stamping any of 4 lifted checks (UnderFloor, Unfiled, Unlicensed, OverClass) onto black-box MindSealed evidence alone with zero player notice, while class-0 ROM fallback runs lawful ROM only.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface MindParameterSchemaRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindParameterSchemaRulesPlan {
+  maxSchemaBytes: number;
+  maxSections: number;
+  maxFields: number;
+  maxChoices: number;
+  maxHitWithinMs: number;
+  widgetKindsCount: number;
+  rules: MindParameterSchemaRuleRow[];
+  status: "mind_parameter_schema_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildMindParameterSchemaRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindParameterSchemaRulesPlan {
+  const rules: MindParameterSchemaRuleRow[] = [
+    {
+      id: "bounded_sixty_four_kib_schema_envelope_and_station_inertness",
+      label: "64 KiB Schema Cap (16 Sections, 64 Fields, 32 Choices) & Inert Missing Stations",
+      valueText: "65,536 B max · <=16 sections · <=64 fields · <=32 choices · absent station inert, not invalid",
+      detail: "Authored mind card schemas are bounded to 65,536 bytes, 16 station sections (helm, sensors, fire), 64 globally unique fields, and 32 options per choice widget; a hull lacking a station renders its section inert rather than invalidating the schema.",
+    },
+    {
+      id: "six_integer_only_widget_kinds_zero_floats",
+      label: "6 Closed Integer-Only Widget Kinds — Zero Floating Point & Strict Canonical Sets",
+      valueText: "Slider (scale 1/10/100/1000) · Choice · Toggle · Bearing (0–359) · FacetSet · ContactClassSet",
+      detail: "All 6 widget kinds operate on integers and closed canonical words with zero floating point: sliders display decimals via integer scales (1, 10, 100, or 1000), bearings enforce 0–359 with no wrap or clamp, and sets require canonical sorted arrays without silent normalization.",
+    },
+    {
+      id: "three_hundred_second_recent_hit_window_and_explicit_presets",
+      label: "300 s Arena-Time Recent-Hit Ceiling & Zero Hidden Preset Behavior",
+      valueText: "MAX_HIT_WITHIN_MS = 300,000 ms (300 s) · presets copy visible values only",
+      detail: "Recent-hit rule predicates cap at 300,000 arena milliseconds (300 s), and presets simply copy explicit values into a profile without hidden behavior, decoded by the single schema validator shared across save, check, UI, and sealing.",
+    },
+  ];
+  return {
+    maxSchemaBytes: 65536,
+    maxSections: 16,
+    maxFields: 64,
+    maxChoices: 32,
+    maxHitWithinMs: 300000,
+    widgetKindsCount: 6,
+    rules,
+    status: "mind_parameter_schema_rules_ready",
+    statusLabel: "64 KiB Schema · 16 Sections · 64 Fields · 32 Choices · 6 Integer Widgets · 300 s Hit Cap",
+    advisoryNote:
+      "Authored mind parameter schemas enforce a single zero-float decoder bounded to 65,536 bytes, 16 station sections, 64 unique fields, 32 choices, 6 closed widget kinds (Slider, Choice, Toggle, Bearing, FacetSet, ContactClassSet), and a 300,000 ms recent-hit predicate ceiling.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
