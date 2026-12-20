@@ -996,6 +996,15 @@ namespace TacSim.UI
         private Button _sensorEwVendorsBtn;
         public ProcessMillFeedstockPlan LatestProcessMillFeedstock { get; private set; }
         public SensorEwRefitPlan LatestSensorEwRefit { get; private set; }
+        // Wave PZ: Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer + Heavy Recovery & Salvage Fleet Comparison Advisor
+        private Button _cargoDensShipBtn;
+        private Button _cargoDensMarketBtn;
+        private Button _cargoDensChartBtn;
+        private Button _heavyRecSalvageBtn;
+        private Button _heavyRecCrawlerBtn;
+        private Button _heavyRecTvBtn;
+        public CargoDensityCubeOutPlan LatestCargoDensityCubeOut { get; private set; }
+        public HeavyRecoveryFleetPlan LatestHeavyRecoveryFleet { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2404,6 +2413,12 @@ namespace TacSim.UI
                 "sensor_ew_quote" => _sensorEwQuoteBtn,
                 "sensor_ew_bay" => _sensorEwBayBtn,
                 "sensor_ew_vendors" => _sensorEwVendorsBtn,
+                "cargo_dens_ship" => _cargoDensShipBtn,
+                "cargo_dens_market" => _cargoDensMarketBtn,
+                "cargo_dens_chart" => _cargoDensChartBtn,
+                "heavy_rec_salvage" => _heavyRecSalvageBtn,
+                "heavy_rec_crawler" => _heavyRecCrawlerBtn,
+                "heavy_rec_tv" => _heavyRecTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4027,6 +4042,14 @@ namespace TacSim.UI
             _sensorEwQuoteBtn = null;
             _sensorEwBayBtn = null;
             _sensorEwVendorsBtn = null;
+            LatestCargoDensityCubeOut = null;
+            LatestHeavyRecoveryFleet = null;
+            _cargoDensShipBtn = null;
+            _cargoDensMarketBtn = null;
+            _cargoDensChartBtn = null;
+            _heavyRecSalvageBtn = null;
+            _heavyRecCrawlerBtn = null;
+            _heavyRecTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9183,6 +9206,12 @@ namespace TacSim.UI
             _sensorEwQuoteBtn = null;
             _sensorEwBayBtn = null;
             _sensorEwVendorsBtn = null;
+            _cargoDensShipBtn = null;
+            _cargoDensMarketBtn = null;
+            _cargoDensChartBtn = null;
+            _heavyRecSalvageBtn = null;
+            _heavyRecCrawlerBtn = null;
+            _heavyRecTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12579,6 +12608,37 @@ namespace TacSim.UI
                 SetRect(_sensorEwBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _sensorEwVendorsBtn = CreateButton(sewc.transform, "BUYBACK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sewVendorsCmd));
                 SetRect(_sensorEwVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PZ: Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer + Heavy Recovery & Salvage Fleet Comparison Advisor
+                LatestCargoDensityCubeOut = TacSimEconomyParsers.BuildCargoDensityCubeOutOptimizer(tradeForIndustry);
+                var cdc = LatestCargoDensityCubeOut;
+                var cdcc = CreateCardRow(_industryOrderCardsRoot, "CargoDensityCubeOutCard", (cdc.Status == "hold_balanced" || cdc.Status == "empty_pairing_ready") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var cdcl = CreateText(cdcc.transform, $"[HOLD DENSITY: {cdc.StatusLabel}] {cdc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdcShipCmd = cdc.CheckShipCommand;
+                string cdcMktCmd = cdc.CheckMarketCommand;
+                string cdcChartCmd = cdc.CheckChartCommand;
+                _cargoDensShipBtn = CreateButton(cdcc.transform, "HOLD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdcShipCmd));
+                SetRect(_cargoDensShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _cargoDensMarketBtn = CreateButton(cdcc.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdcMktCmd));
+                SetRect(_cargoDensMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _cargoDensChartBtn = CreateButton(cdcc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdcChartCmd));
+                SetRect(_cargoDensChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHeavyRecoveryFleet = TacSimEconomyParsers.BuildHeavyRecoveryFleetAdvisor(tradeForIndustry);
+                var hrf = LatestHeavyRecoveryFleet;
+                var hrfc = CreateCardRow(_industryOrderCardsRoot, "HeavyRecoveryFleetCard", (hrf.Status == "tycho_pair_funded" || hrf.Status == "crawler_funded") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (hrf.Status == "wrecker_lease_funded" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var hrfl = CreateText(hrfc.transform, $"[RECOVERY FLEET: {hrf.StatusLabel}] {hrf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hrfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hrfSalvCmd = hrf.CheckSalvageCommand;
+                string hrfCrawlCmd = hrf.QuoteCrawlerCommand;
+                string hrfTvCmd = hrf.CheckTvCommand;
+                _heavyRecSalvageBtn = CreateButton(hrfc.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrfSalvCmd));
+                SetRect(_heavyRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _heavyRecCrawlerBtn = CreateButton(hrfc.transform, "CRAWLER", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hrfCrawlCmd));
+                SetRect(_heavyRecCrawlerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _heavyRecTvBtn = CreateButton(hrfc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hrfTvCmd));
+                SetRect(_heavyRecTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

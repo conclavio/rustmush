@@ -272,6 +272,7 @@
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
     buildBidVsAskNetProceedsAdvisor,
+    buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
     buildCarrierJourneyAdvisor,
     buildClaimWorkFloorReserveAdvisor,
@@ -289,6 +290,7 @@
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
     buildGroundMunitionsRefitAdvisor,
+    buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
@@ -2752,6 +2754,12 @@
   );
   const liveSensorEwRefit = $derived(
     buildSensorEwRefitAdvisor(app.tacsim.trade),
+  );
+  const liveCargoDensityCubeOut = $derived(
+    buildCargoDensityCubeOutOptimizer(app.tacsim.trade),
+  );
+  const liveHeavyRecoveryFleet = $derived(
+    buildHeavyRecoveryFleetAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12975,6 +12983,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEwRefit.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bulk Cargo Density Cube-Out vs Weigh-Out Optimizer</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCargoDensityCubeOut.checkShipCommand)}>
+                      Hold Limits
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCargoDensityCubeOut.checkMarketCommand)}>
+                      Pair Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCargoDensityCubeOut.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bulk cargo density cube-out vs weigh-out optimizer">
+                  <div class="order-card-head">
+                    <strong>Hold Density Optimizer</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveCargoDensityCubeOut.status === "hold_balanced" || liveCargoDensityCubeOut.status === "empty_pairing_ready" ? "ok" : "warn"}
+                    >
+                      {liveCargoDensityCubeOut.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCargoDensityCubeOut.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Heavy Recovery &amp; Salvage Fleet Comparison</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHeavyRecoveryFleet.checkSalvageCommand)}>
+                      Salvage Desk
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHeavyRecoveryFleet.quoteCrawlerCommand)}>
+                      Quote Crawler
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHeavyRecoveryFleet.checkTvCommand)}>
+                      Rig Leases
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="heavy recovery and salvage fleet comparison advisor">
+                  <div class="order-card-head">
+                    <strong>Recovery Fleet ROI</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveHeavyRecoveryFleet.status === "tycho_pair_funded" || liveHeavyRecoveryFleet.status === "crawler_funded" ? "ok" : liveHeavyRecoveryFleet.status === "wrecker_lease_funded" ? "warn" : "neutral"}
+                    >
+                      {liveHeavyRecoveryFleet.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHeavyRecoveryFleet.advisoryNote}</p>
                 </div>
               </section>
             {/if}
