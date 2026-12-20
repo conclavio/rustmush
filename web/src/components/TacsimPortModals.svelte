@@ -304,7 +304,9 @@
     buildGroundWeaponMountCraftAdvisor,
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
+    buildFacilityUpkeepAndMothballAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildSixDofDockingEnvelopeAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
@@ -2984,6 +2986,12 @@
   );
   const liveBerthLockerDuty = $derived(
     buildBerthLockerAndImportDutyAdvisor(app.tacsim.trade),
+  );
+  const liveSixDofDockingEnvelope = $derived(
+    buildSixDofDockingEnvelopeAdvisor(app.tacsim.trade),
+  );
+  const liveFacilityUpkeepMothball = $derived(
+    buildFacilityUpkeepAndMothballAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14623,6 +14631,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBerthLockerDuty.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>6-DOF Docking Approach Envelope &amp; Hard-Bounce Guard</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSixDofDockingEnvelope.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixDofDockingEnvelope.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSixDofDockingEnvelope.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="6-dof docking approach envelope and hard-bounce guard">
+                  <div class="order-card-head">
+                    <strong>6-DOF Collar Lock &amp; Tow Cap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSixDofDockingEnvelope.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSixDofDockingEnvelope.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Facility Upkeep, Idle Slot Discount &amp; Mothball Recovery</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilityUpkeepMothball.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepMothball.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFacilityUpkeepMothball.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="facility upkeep idle slot discount and mothball recovery">
+                  <div class="order-card-head">
+                    <strong>Running Costs &amp; Mothball Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFacilityUpkeepMothball.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFacilityUpkeepMothball.advisoryNote}</p>
                 </div>
               </section>
             {/if}

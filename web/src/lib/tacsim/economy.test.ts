@@ -229,7 +229,9 @@ import {
   buildHouseMindEnvelopesCatalog,
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
+  buildFacilityUpkeepAndMothballAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildSixDofDockingEnvelopeAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
@@ -6720,5 +6722,47 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fees.checkMarketCommand).toBe("+market");
     expect(fees.checkShipCommand).toBe("+ship");
     expect(fees.checkVendorsCommand).toBe("+market/vendors");
+  });
+
+  it("Wave RC: computes 6-DOF docking approach envelope gates and facility upkeep/mothball rules", () => {
+    // 1. 6-DOF Docking Approach Envelope & Hard-Bounce Guard
+    const dock = buildSixDofDockingEnvelopeAdvisor({});
+    expect(dock.status).toBe("docking_envelope_ready");
+    expect(dock.dockingFps).toBe(60);
+    expect(dock.maxTapeFrames).toBe(3600);
+    expect(dock.sessionTimeoutWallSecs).toBe(60);
+    expect(dock.maxInitRangeM).toBe(500);
+    expect(dock.maxInitRelSpeedMmps).toBe(15000);
+    expect(dock.maxRangeZMm).toBe(500);
+    expect(dock.maxLateralMm).toBe(250);
+    expect(dock.maxLateralVelMmps).toBe(300);
+    expect(dock.maxAttitudeMdeg).toBe(2000);
+    expect(dock.maxRollMdeg).toBe(3000);
+    expect(dock.maxAngRateMdegS).toBe(500);
+    expect(dock.minClosureMmps).toBe(100);
+    expect(dock.maxClosureMmps).toBe(800);
+    expect(dock.collarScrapeFrontArmorDamage).toBe(15);
+    expect(dock.towLineDryMassMultiple).toBe(2);
+    expect(dock.gates).toHaveLength(5);
+    expect(dock.checkShipCommand).toBe("+ship");
+    expect(dock.checkBayCommand).toBe("+bay ship");
+    expect(dock.checkSalvageCommand).toBe("+salvage");
+
+    // 2. Facility Upkeep, Idle Slot Discount & Mothball Recovery
+    const upkeep = buildFacilityUpkeepAndMothballAdvisor({});
+    expect(upkeep.status).toBe("upkeep_mothball_ready");
+    expect(upkeep.payrollPerHeadCr).toBe(150);
+    expect(upkeep.idleSlotPermille).toBe(100);
+    expect(upkeep.reopenStandingReserveDays).toBe(7);
+    expect(upkeep.maxCatchUpDays).toBe(7);
+    expect(upkeep.tallyCheckpointIcSecs).toBe(3600);
+    expect(upkeep.arrearsAskThrottlePctPerIcWeek).toBe(10);
+    expect(upkeep.customerEscrowRunsWhileMothballed).toBe(true);
+    expect(upkeep.mothballPausesStandingShare).toBe(true);
+    expect(upkeep.upkeepPaidToSink).toBe(true);
+    expect(upkeep.rules).toHaveLength(4);
+    expect(upkeep.checkMarketCommand).toBe("+market");
+    expect(upkeep.checkVendorsCommand).toBe("+market/vendors");
+    expect(upkeep.checkCoopCommand).toBe("+coop");
   });
 });

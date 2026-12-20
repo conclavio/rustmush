@@ -32966,3 +32966,175 @@ export function buildBerthLockerAndImportDutyAdvisor(
     checkVendorsCommand: "+market/vendors",
   };
 }
+
+// ── Wave RC: 6-DOF Docking Approach Envelope & Hard-Bounce Guard + Facility Upkeep & Mothball Rules ──
+
+export interface DockingEnvelopeGateRow {
+  id: string;
+  label: string;
+  limitText: string;
+  detail: string;
+}
+
+export interface SixDofDockingEnvelopePlan {
+  dockingFps: number;
+  maxTapeFrames: number;
+  sessionTimeoutWallSecs: number;
+  maxInitRangeM: number;
+  maxInitRelSpeedMmps: number;
+  maxRangeZMm: number;
+  maxLateralMm: number;
+  maxLateralVelMmps: number;
+  maxAttitudeMdeg: number;
+  maxRollMdeg: number;
+  maxAngRateMdegS: number;
+  minClosureMmps: number;
+  maxClosureMmps: number;
+  collarScrapeFrontArmorDamage: number;
+  towLineDryMassMultiple: number;
+  gates: DockingEnvelopeGateRow[];
+  status: "docking_envelope_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildSixDofDockingEnvelopeAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SixDofDockingEnvelopePlan {
+  const gates: DockingEnvelopeGateRow[] = [
+    {
+      id: "init_gate",
+      label: "Approach Init Window",
+      limitText: "<=500 m & <=15.0 m/s",
+      detail: "Manual 60 Hz docking session opens only inside 500 m range and 15,000 mm/s (15.0 m/s) relative speed; hard 60 s (3,600-frame) wall timeout.",
+    },
+    {
+      id: "lateral_range",
+      label: "Clamp Range & Lateral Alignment",
+      limitText: "Z <=500 mm · XY <=250 mm · Vxy <=300 mm/s",
+      detail: "Collar engages inside 500 mm forward range with lateral offset <=250 mm and residual lateral drift <=300 mm/s.",
+    },
+    {
+      id: "attitude_roll",
+      label: "Attitude, Roll & Angular Rate",
+      limitText: "Pitch/Yaw <=2 deg · Roll <=3 deg · <=0.5 deg/s",
+      detail: "Pitch and yaw errors must stay within 2,000 mdeg, roll within 3,000 mdeg, and all angular rates <=500 mdeg/s at lock.",
+    },
+    {
+      id: "closure_bounce",
+      label: "Closure Speed & Hard-Bounce Damage",
+      limitText: "100-800 mm/s · >800 mm/s = 15 Front Armor",
+      detail: "Safe clamp closure spans 100 to 800 mm/s; exceeding 800 mm/s or scraping unaligned at Z = 0 inflicts 15 Front-facet armor damage.",
+    },
+    {
+      id: "salvage_tow_cap",
+      label: "Space Salvage Tow-Line Limit",
+      limitText: "<=2x canonical dry mass",
+      detail: "Space tow-line attachment enforces the 2x canonical dry-mass cap; RCS burns debit live propellant during approach.",
+    },
+  ];
+  return {
+    dockingFps: 60,
+    maxTapeFrames: 3600,
+    sessionTimeoutWallSecs: 60,
+    maxInitRangeM: 500,
+    maxInitRelSpeedMmps: 15000,
+    maxRangeZMm: 500,
+    maxLateralMm: 250,
+    maxLateralVelMmps: 300,
+    maxAttitudeMdeg: 2000,
+    maxRollMdeg: 3000,
+    maxAngRateMdegS: 500,
+    minClosureMmps: 100,
+    maxClosureMmps: 800,
+    collarScrapeFrontArmorDamage: 15,
+    towLineDryMassMultiple: 2,
+    gates,
+    status: "docking_envelope_ready",
+    statusLabel: "Init <=500 m / 15 m/s · Lock 100-800 mm/s · Hard Bounce 15 Front Armor",
+    advisoryNote:
+      "6-DOF docking runs at 60 Hz for up to 60 s (3,600 frames) once inside <=500 m and <=15.0 m/s. Clamp lock checks 5 gates: Z <=500 mm, XY <=250 mm, lateral vel <=300 mm/s, pitch/yaw <=2,000 mdeg, roll <=3,000 mdeg, angular rate <=500 mdeg/s, and closure 100-800 mm/s. Contact above 800 mm/s or misaligned scrapes 15 Front-facet armor; space tow-lines cap at 2x canonical dry mass.",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
+
+export interface UpkeepMothballRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FacilityUpkeepAndMothballPlan {
+  payrollPerHeadCr: number;
+  idleSlotPermille: number;
+  reopenStandingReserveDays: number;
+  maxCatchUpDays: number;
+  tallyCheckpointIcSecs: number;
+  arrearsAskThrottlePctPerIcWeek: number;
+  customerEscrowRunsWhileMothballed: boolean;
+  mothballPausesStandingShare: boolean;
+  upkeepPaidToSink: boolean;
+  rules: UpkeepMothballRuleRow[];
+  status: "upkeep_mothball_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildFacilityUpkeepAndMothballAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FacilityUpkeepAndMothballPlan {
+  const rules: UpkeepMothballRuleRow[] = [
+    {
+      id: "worked_vs_idle",
+      label: "Worked vs Idle Slot-Hour Cost",
+      valueText: "100% worked · 10% (100 permille) idle",
+      detail: "Authored daily cost (including 150 cr/head payroll) routes to the upkeep sink: active orders pay full slot-hour share while idle slots cost 10%.",
+    },
+    {
+      id: "mothball_insolvency",
+      label: "Insolvency Mothball & Customer Escrow",
+      valueText: "0 standing share · customer orders still run",
+      detail: "Unpaid daily upkeep posts as debt and mothballs the facility: standing share pauses and owner orders halt, while customer-escrowed work continues and fee margins repay debt first.",
+    },
+    {
+      id: "arrears_throttle",
+      label: "Arrears Pricing Throttle",
+      valueText: "+10% asks/IC-wk · no new bids",
+      detail: "An organization in upkeep arrears raises standing asks by 10% per IC week and posts no new bids until arrears clear.",
+    },
+    {
+      id: "reopen_catchup",
+      label: "Reopen Reserve & Restart Tally",
+      valueText: "Debt 0 + 7 d reserve · max 7 d catch-up · 1 hr checkpoint",
+      detail: "Reopening requires zero debt plus 7 IC days of standing share in account; catch-up caps at 7 IC days and slot tallies checkpoint every 3,600 IC seconds.",
+    },
+  ];
+  return {
+    payrollPerHeadCr: 150,
+    idleSlotPermille: 100,
+    reopenStandingReserveDays: 7,
+    maxCatchUpDays: 7,
+    tallyCheckpointIcSecs: 3600,
+    arrearsAskThrottlePctPerIcWeek: 10,
+    customerEscrowRunsWhileMothballed: true,
+    mothballPausesStandingShare: true,
+    upkeepPaidToSink: true,
+    rules,
+    status: "upkeep_mothball_ready",
+    statusLabel: "Idle 10% · Payroll 150 cr/head · Reopen 7 d Reserve · Arrears +10%/wk",
+    advisoryNote:
+      "Port facilities pay daily upkeep (including 150 cr/head payroll) into the upkeep sink: idle slot-hours cost 10% (100 permille) of worked slot-hours and tallies checkpoint every 3,600 IC s. Unpaid debt mothballs the facility—pausing standing share and owner orders while customer-escrowed jobs still run to repay debt—throttles owner asks +10%/IC-wk with no new bids, and reopens once debt is 0 with 7 IC days standing reserve (max 7 d catch-up).",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkCoopCommand: "+coop",
+  };
+}

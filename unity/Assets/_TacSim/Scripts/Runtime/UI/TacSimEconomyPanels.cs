@@ -1257,6 +1257,15 @@ namespace TacSim.UI
         private Button _lockerDutyVendorsBtn;
         public BuyoutAndHullResaleGatePlan LatestBuyoutResaleGates { get; private set; }
         public BerthLockerAndImportDutyPlan LatestBerthLockerDuty { get; private set; }
+        // Wave RC: 6-DOF Docking Approach Envelope & Hard-Bounce Guard + Facility Upkeep & Mothball Rules
+        private Button _dockingGateShipBtn;
+        private Button _dockingGateBayBtn;
+        private Button _dockingGateSalvageBtn;
+        private Button _upkeepMothMarketBtn;
+        private Button _upkeepMothVendorsBtn;
+        private Button _upkeepMothCoopBtn;
+        public SixDofDockingEnvelopePlan LatestSixDofDockingEnvelope { get; private set; }
+        public FacilityUpkeepAndMothballPlan LatestFacilityUpkeepMothball { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2839,6 +2848,12 @@ namespace TacSim.UI
                 "locker_duty_market" => _lockerDutyMarketBtn,
                 "locker_duty_ship" => _lockerDutyShipBtn,
                 "locker_duty_vendors" => _lockerDutyVendorsBtn,
+                "docking_gate_ship" => _dockingGateShipBtn,
+                "docking_gate_bay" => _dockingGateBayBtn,
+                "docking_gate_salvage" => _dockingGateSalvageBtn,
+                "upkeep_moth_market" => _upkeepMothMarketBtn,
+                "upkeep_moth_vendors" => _upkeepMothVendorsBtn,
+                "upkeep_moth_coop" => _upkeepMothCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4694,6 +4709,14 @@ namespace TacSim.UI
             _lockerDutyMarketBtn = null;
             _lockerDutyShipBtn = null;
             _lockerDutyVendorsBtn = null;
+            LatestSixDofDockingEnvelope = null;
+            LatestFacilityUpkeepMothball = null;
+            _dockingGateShipBtn = null;
+            _dockingGateBayBtn = null;
+            _dockingGateSalvageBtn = null;
+            _upkeepMothMarketBtn = null;
+            _upkeepMothVendorsBtn = null;
+            _upkeepMothCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10076,6 +10099,14 @@ namespace TacSim.UI
             _lockerDutyMarketBtn = null;
             _lockerDutyShipBtn = null;
             _lockerDutyVendorsBtn = null;
+            LatestSixDofDockingEnvelope = null;
+            LatestFacilityUpkeepMothball = null;
+            _dockingGateShipBtn = null;
+            _dockingGateBayBtn = null;
+            _dockingGateSalvageBtn = null;
+            _upkeepMothMarketBtn = null;
+            _upkeepMothVendorsBtn = null;
+            _upkeepMothCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14371,6 +14402,37 @@ namespace TacSim.UI
                 SetRect(_lockerDutyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _lockerDutyVendorsBtn = CreateButton(bldcRb.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bldVendorsCmdRb));
                 SetRect(_lockerDutyVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RC: 6-DOF Docking Approach Envelope & Hard-Bounce Guard + Facility Upkeep & Mothball Rules
+                LatestSixDofDockingEnvelope = TacSimEconomyParsers.BuildSixDofDockingEnvelopeAdvisor(tradeForIndustry);
+                var sdeRc = LatestSixDofDockingEnvelope;
+                var sdecRc = CreateCardRow(_industryOrderCardsRoot, "SixDofDockingEnvelopeCard", new Color(0.12f, 0.24f, 0.32f, 0.96f), 40f);
+                var sdelRc = CreateText(sdecRc.transform, $"[6-DOF DOCKING: {sdeRc.StatusLabel}] {sdeRc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sdelRc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sdeShipCmdRc = sdeRc.CheckShipCommand;
+                string sdeBayCmdRc = sdeRc.CheckBayCommand;
+                string sdeSalvageCmdRc = sdeRc.CheckSalvageCommand;
+                _dockingGateShipBtn = CreateButton(sdecRc.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sdeShipCmdRc));
+                SetRect(_dockingGateShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dockingGateBayBtn = CreateButton(sdecRc.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdeBayCmdRc));
+                SetRect(_dockingGateBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dockingGateSalvageBtn = CreateButton(sdecRc.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sdeSalvageCmdRc));
+                SetRect(_dockingGateSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFacilityUpkeepMothball = TacSimEconomyParsers.BuildFacilityUpkeepAndMothballAdvisor(tradeForIndustry);
+                var fumRc = LatestFacilityUpkeepMothball;
+                var fumcRc = CreateCardRow(_industryOrderCardsRoot, "FacilityUpkeepMothballCard", new Color(0.26f, 0.18f, 0.14f, 0.96f), 40f);
+                var fumlRc = CreateText(fumcRc.transform, $"[FACILITY UPKEEP: {fumRc.StatusLabel}] {fumRc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fumlRc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fumMarketCmdRc = fumRc.CheckMarketCommand;
+                string fumVendorsCmdRc = fumRc.CheckVendorsCommand;
+                string fumCoopCmdRc = fumRc.CheckCoopCommand;
+                _upkeepMothMarketBtn = CreateButton(fumcRc.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fumMarketCmdRc));
+                SetRect(_upkeepMothMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _upkeepMothVendorsBtn = CreateButton(fumcRc.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fumVendorsCmdRc));
+                SetRect(_upkeepMothVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _upkeepMothCoopBtn = CreateButton(fumcRc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fumCoopCmdRc));
+                SetRect(_upkeepMothCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
