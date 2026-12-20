@@ -259,6 +259,8 @@ import {
   buildVendorStorefrontVaultRulesAdvisor,
   buildPortContrabandAuditRulesAdvisor,
   buildBayFacilityClassesRulesAdvisor,
+  buildSpaceCombatCustodyRulesAdvisor,
+  buildPicketCustomsRulingRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7879,5 +7881,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bay.checkBayCommand).toBe("+bay ship");
     expect(bay.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(bay.checkWorksCommand).toBe("+works");
+  });
+
+  it("Wave SJ: computes space combat custody magazine persistence and Kirkwood picket ruling queue rules", () => {
+    // 1. Space Combat Custody & Separate Spent-Magazine Persistence
+    const custody = buildSpaceCombatCustodyRulesAdvisor({});
+    expect(custody.status).toBe("space_custody_rules_ready");
+    expect(custody.persistedSubsystemCritsCount).toBe(4);
+    expect(custody.persistedWeaponMagazineGroupsCount).toBe(3);
+    expect(custody.repairClearsSubsystemsNotMagazines).toBe(true);
+    expect(custody.fullMagazinesCarryZeroRecordBytes).toBe(true);
+    expect(custody.spaceSalvageSharesGroundClaimWindow).toBe(true);
+    expect(custody.rules).toHaveLength(3);
+    expect(custody.checkBayCommand).toBe("+bay ship");
+    expect(custody.checkShipCommand).toBe("+ship");
+    expect(custody.checkSalvageCommand).toBe("+salvage");
+
+    // 2. Kirkwood Customs Picket Atomic Ruling & Seizure Queue
+    const picket = buildPicketCustomsRulingRulesAdvisor({});
+    expect(picket.status).toBe("picket_ruling_rules_ready");
+    expect(picket.rulingFindingsCount).toBe(4);
+    expect(picket.maxLandedRulingsPerHull).toBe(16);
+    expect(picket.maxPendingRulingsWorld).toBe(32);
+    expect(picket.retryAfterTicks).toBe(3);
+    expect(picket.maxRetryAttempts).toBe(3);
+    expect(picket.seizureMovesOreInSameTxn).toBe(true);
+    expect(picket.uncollectedFineOrLapseDeniesClearance).toBe(true);
+    expect(picket.rules).toHaveLength(3);
+    expect(picket.checkShipCommand).toBe("+ship");
+    expect(picket.checkChartCommand).toBe("+chart");
+    expect(picket.checkMarketCommand).toBe("+market");
   });
 });
