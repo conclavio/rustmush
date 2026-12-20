@@ -276,6 +276,7 @@
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildFacilityWorkOrderRouter,
+    buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildIndustryQueueTracker,
@@ -287,6 +288,7 @@
     buildMunitionsRestockPlan,
     buildOptimalCargoMixPlan,
     buildOreHaulPipelinePlan,
+    buildPersonalOrderBookAdvisor,
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
@@ -605,6 +607,7 @@
   let armedRigLoanAcceptConfirm = $state<boolean>(false);
   let armedFleetUnsealConfirm = $state<boolean>(false);
   let armedFleetReturnLoanerConfirm = $state<boolean>(false);
+  let armedPersonalWithdrawId = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1630,6 +1633,21 @@
       return;
     }
     armedFleetReturnLoanerConfirm = false;
+    onCmd(cmd);
+  }
+  const livePersonalOrderBook = $derived(
+    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade),
+  );
+  const liveFieldRepairBale = $derived(
+    buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
+  );
+  function triggerArmedPersonalWithdraw(listingId: string, cmd: string): void {
+    if (!cmd) return;
+    if (armedPersonalWithdrawId !== listingId) {
+      armedPersonalWithdrawId = listingId;
+      return;
+    }
+    armedPersonalWithdrawId = null;
     onCmd(cmd);
   }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
@@ -11172,6 +11190,115 @@
                         onclick={() => triggerArmedFleetReturnLoaner(liveFleetBayReadiness.returnLoanerCommand)}
                       >
                         {armedFleetReturnLoanerConfirm ? "Confirm Return Loaner" : "Return Loaner"}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Personal Order Book Competitiveness Auditor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePersonalOrderBook.refreshMineCommand)}>
+                      My Listings
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePersonalOrderBook.refreshOrdersCommand)}>
+                      Open Quotes ({livePersonalOrderBook.openQuoteCount})
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="personal order book competitiveness advisor">
+                  <div class="order-card-head">
+                    <strong>Active Listings: {livePersonalOrderBook.listingCount}</strong>
+                    <span
+                      class="badge"
+                      data-tone={livePersonalOrderBook.undercutCount > 0 ? "warn" : "ok"}
+                    >
+                      {livePersonalOrderBook.undercutCount > 0 ? `${livePersonalOrderBook.undercutCount} Undercut / Outbid` : "All Top of Book"}
+                    </span>
+                    <span class="muted">
+                      Asks {formatMinorCreditsCompact(livePersonalOrderBook.totalAskInventoryMinor)} · Bid Escrow {formatMinorCreditsCompact(livePersonalOrderBook.totalEscrowedBidMinor)}
+                    </span>
+                  </div>
+                  {#if livePersonalOrderBook.rows.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each livePersonalOrderBook.rows as pl (`plaud-${pl.listingId}`)}
+                        <div class="act-row muted">
+                          <strong>#{pl.listingId} {pl.side.toUpperCase()} {pl.quantity}× {pl.itemName}</strong>
+                          <span class="badge" data-tone={pl.status === "competitive" ? "ok" : "warn"}>
+                            {pl.statusLabel}
+                          </span>
+                          <span>
+                            Yours {formatMinorCreditsCompact(pl.unitPriceMinor)}
+                            {#if pl.suggestedPriceMinor !== null}
+                              {" "}· Beat @ {formatMinorCreditsCompact(pl.suggestedPriceMinor)}
+                            {/if}
+                          </span>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(pl.depthCommand)}>
+                            Depth
+                          </button>
+                          <button
+                            type="button"
+                            class={armedPersonalWithdrawId === pl.listingId ? "sellbtn sm" : "ghost sm"}
+                            onclick={() => triggerArmedPersonalWithdraw(pl.listingId, pl.withdrawCommand)}
+                          >
+                            {armedPersonalWithdrawId === pl.listingId ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
+                          </button>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Repair Bale &amp; Workshop Spares Planner</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.craftAlloysCommand)}>
+                      Craft Alloys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.craftPartsCommand)}>
+                      Craft Parts
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field repair bale and workshop spares planner">
+                  <div class="order-card-head">
+                    <strong>Field Spares ({liveFieldRepairBale.hullRef})</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveFieldRepairBale.status === "ready" ? "ok" : "warn"}
+                    >
+                      {liveFieldRepairBale.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Stowed {liveFieldRepairBale.stowedAlloysTonnes}t alloys / {liveFieldRepairBale.stowedPartsTonnes}t parts
+                      {#if liveFieldRepairBale.hasBale}
+                        {" "}· Open Bale {liveFieldRepairBale.baleAlloysKg}kg/{liveFieldRepairBale.baleFittingsKg}kg ({formatMinorCreditsCompact(liveFieldRepairBale.baleLiquidationMinor)})
+                      {/if}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRepairBale.advisoryNote}</p>
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveFieldRepairBale.takeBerthCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.takeBerthCommand!)}>
+                        Take Workshop Berth
+                      </button>
+                    {/if}
+                    {#if liveFieldRepairBale.returnBaleCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.returnBaleCommand!)}>
+                        Return Bale to Hold
+                      </button>
+                    {/if}
+                    {#if liveFieldRepairBale.quoteAlloysCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quoteAlloysCommand!)}>
+                        Quote Alloys (+{liveFieldRepairBale.missingAlloysTonnes}t)
+                      </button>
+                    {/if}
+                    {#if liveFieldRepairBale.quotePartsCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quotePartsCommand!)}>
+                        Quote Parts (+{liveFieldRepairBale.missingPartsTonnes}t)
                       </button>
                     {/if}
                   </div>

@@ -15802,6 +15802,222 @@ namespace TacSim.UI
             }
             return plan;
         }
+
+        // ── Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner ──
+
+        public static PersonalOrderBookAdvisorPlan BuildPersonalOrderBookAdvisor(
+            ParsedPersonalMarketDesk personalDesk,
+            TacSimTradeAndShipState trade)
+        {
+            var plan = new PersonalOrderBookAdvisorPlan
+            {
+                OpenQuoteCount = personalDesk != null ? personalDesk.Quotes.Count : 0,
+                SlotSummary = personalDesk != null ? personalDesk.SlotSummary : string.Empty
+            };
+
+            if (personalDesk != null && personalDesk.Listings != null)
+            {
+                for (int i = 0; i < personalDesk.Listings.Count; i++)
+                {
+                    var item = personalDesk.Listings[i];
+                    if (item == null) continue;
+                    int qty = 1;
+                    if (!string.IsNullOrWhiteSpace(item.QuantityText))
+                    {
+                        int.TryParse(item.QuantityText.Replace(",", string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pq);
+                        if (pq > 0) qty = pq;
+                    }
+                    long unitMinor = ParseBayQuoteCreditsMinor(item.UnitPriceText);
+                    long exposure = qty * unitMinor;
+                    string goodId = NormalizeGoodSlug(item.ItemName);
+
+                    if (!item.IsBid) plan.TotalAskInventoryMinor += exposure;
+                    else plan.TotalEscrowedBidMinor += exposure;
+
+                    long? bestComp = null;
+                    if (trade?.Listings != null)
+                    {
+                        for (int ti = 0; ti < trade.Listings.Count; ti++)
+                        {
+                            var row = trade.Listings[ti];
+                            if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                            if (row.ListingId.ToString(CultureInfo.InvariantCulture) == item.ListingId) continue;
+                            if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != goodId) continue;
+                            if (!item.IsBid && !row.IsWantedBid)
+                            {
+                                if (!bestComp.HasValue || row.UnitPriceMinor < bestComp.Value)
+                                    bestComp = row.UnitPriceMinor;
+                            }
+                            else if (item.IsBid && row.IsWantedBid && row.IsFunded)
+                            {
+                                if (!bestComp.HasValue || row.UnitPriceMinor > bestComp.Value)
+                                    bestComp = row.UnitPriceMinor;
+                            }
+                        }
+                    }
+
+                    string status = "competitive";
+                    string statusLabel = "Top of Book";
+                    long gap = 0L;
+                    long? suggested = null;
+
+                    if (!item.IsBid && bestComp.HasValue && unitMinor > bestComp.Value)
+                    {
+                        status = "undercut";
+                        statusLabel = "Undercut";
+                        gap = unitMinor - bestComp.Value;
+                        suggested = Math.Max(100L, bestComp.Value - 100L);
+                        plan.UndercutCount++;
+                    }
+                    else if (item.IsBid && bestComp.HasValue && unitMinor < bestComp.Value)
+                    {
+                        status = "outbid";
+                        statusLabel = "Outbid";
+                        gap = bestComp.Value - unitMinor;
+                        suggested = bestComp.Value + 100L;
+                        plan.UndercutCount++;
+                    }
+
+                    plan.Rows.Add(new PersonalListingAuditRow
+                    {
+                        ListingId = item.ListingId,
+                        Side = item.IsBid ? "bid" : "ask",
+                        GoodId = goodId,
+                        ItemName = item.ItemName,
+                        Quantity = qty,
+                        UnitPriceMinor = unitMinor,
+                        TotalExposureMinor = exposure,
+                        BestCompetitorMinor = bestComp,
+                        GapMinor = gap,
+                        SuggestedPriceMinor = suggested,
+                        Status = status,
+                        StatusLabel = statusLabel,
+                        WithdrawCommand = !string.IsNullOrEmpty(item.WithdrawCommand) ? item.WithdrawCommand : $"+market/withdraw {item.ListingId}",
+                        DepthCommand = !string.IsNullOrEmpty(goodId) ? $"+market/depth tacsim:{goodId}" : "+market/show"
+                    });
+                }
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int aBad = a.Status != "competitive" ? 1 : 0;
+                int bBad = b.Status != "competitive" ? 1 : 0;
+                if (aBad != bBad) return bBad.CompareTo(aBad);
+                return b.TotalExposureMinor.CompareTo(a.TotalExposureMinor);
+            });
+            plan.ListingCount = plan.Rows.Count;
+            return plan;
+        }
+
+        public static FieldRepairBalePlan BuildFieldRepairBalePlanner(
+            ParsedBayReport bayReport,
+            TacSimTradeAndShipState trade,
+            string fallbackHullRef = "ship")
+        {
+            string hullRef = (bayReport != null && !string.IsNullOrEmpty(bayReport.HullRef))
+                ? bayReport.HullRef
+                : (!string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship");
+
+            int baleAlloys = bayReport != null ? Math.Max(0, bayReport.BaleAlloysKg) : 0;
+            int baleFittings = bayReport != null ? Math.Max(0, bayReport.BaleFittingsKg) : 0;
+            int baleTotal = baleAlloys + baleFittings;
+            bool hasBale = (bayReport != null && bayReport.HasBale) || baleTotal > 0;
+
+            long alloyBid = TryBestBidQuoteForGood(trade, "structural_alloys", out long ab, out _) ? ab : 40000L;
+            long partsBid = TryBestBidQuoteForGood(trade, "industrial_parts", out long pb, out _) ? pb : 40000L;
+            long baleLiq =
+                (long)Math.Round((baleAlloys / 1000.0) * alloyBid, MidpointRounding.AwayFromZero) +
+                (long)Math.Round((baleFittings / 1000.0) * partsBid, MidpointRounding.AwayFromZero);
+
+            var stowed = CollectStowedQuantities(trade);
+            stowed.TryGetValue("structural_alloys", out int stowedAlloys);
+            stowed.TryGetValue("industrial_parts", out int stowedParts);
+
+            int missAlloys = Math.Max(0, 2 - stowedAlloys - (baleAlloys / 1000));
+            int missParts = Math.Max(0, 1 - stowedParts - (baleFittings / 1000));
+
+            string FindAskQuote(string slug, int qty)
+            {
+                if (qty <= 0 || trade?.Listings == null) return string.Empty;
+                ulong? bestId = null;
+                long bestPrice = long.MaxValue;
+                int bestAvail = 0;
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != slug) continue;
+                    if (row.UnitPriceMinor < bestPrice)
+                    {
+                        bestPrice = row.UnitPriceMinor;
+                        bestId = row.ListingId > 0UL ? (ulong?)row.ListingId : null;
+                        bestAvail = row.Quantity;
+                    }
+                }
+                if (!bestId.HasValue || bestAvail <= 0) return string.Empty;
+                return $"+market/quote {bestId.Value}={Math.Min(qty, bestAvail)}";
+            }
+
+            bool hullDamaged = bayReport != null && bayReport.HasReport && bayReport.HasDamage;
+            bool inWorkshop = bayReport != null && bayReport.InWorkshop;
+            bool inCarrierBay = bayReport != null && bayReport.InCarrierBay;
+            bool awayFromPort = bayReport != null && bayReport.AwayFromPort;
+
+            long totalRepairCost = 0L;
+            if (bayReport?.QuotedJobs != null)
+            {
+                for (int i = 0; i < bayReport.QuotedJobs.Count; i++)
+                    totalRepairCost += ParseBayQuoteCreditsMinor(bayReport.QuotedJobs[i].CostText);
+            }
+
+            string status = "ready";
+            string statusLabel = "Spares Ready";
+            string note = $"Hold carries {stowedAlloys}t alloys + {stowedParts}t parts for field patching.";
+            if (hasBale && !hullDamaged && baleTotal > 0)
+            {
+                status = "return_bale";
+                statusLabel = "Return Unused Bale";
+                note = $"Opened bale holds {baleAlloys} kg alloys + {baleFittings} kg fittings ({FormatMinorCreditsCompact(baleLiq)}) — return to hold before departure.";
+            }
+            else if (hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort)
+            {
+                status = "take_berth";
+                statusLabel = "Berth Required";
+                note = $"Hull shows damage ({FormatMinorCreditsCompact(totalRepairCost)} quoted) — claim a workshop berth for repairs.";
+            }
+            else if (!hasBale && (missAlloys > 0 || missParts > 0))
+            {
+                status = "stock_bale";
+                statusLabel = "Stock Field Spares";
+                note = $"Recommended 2t alloys / 1t parts field kit short by {missAlloys}t alloys and {missParts}t parts.";
+            }
+
+            return new FieldRepairBalePlan
+            {
+                HullRef = hullRef,
+                HasBale = hasBale,
+                BaleAlloysKg = baleAlloys,
+                BaleFittingsKg = baleFittings,
+                BaleTotalKg = baleTotal,
+                BaleLiquidationMinor = baleLiq,
+                StowedAlloysTonnes = stowedAlloys,
+                StowedPartsTonnes = stowedParts,
+                MissingAlloysTonnes = missAlloys,
+                MissingPartsTonnes = missParts,
+                HullDamaged = hullDamaged,
+                InWorkshop = inWorkshop,
+                AwayFromPort = awayFromPort,
+                TotalRepairCostMinor = totalRepairCost,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note,
+                InspectBayCommand = $"+bay {hullRef}",
+                TakeBerthCommand = (hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort) ? $"+bay/berth {hullRef}" : string.Empty,
+                ReturnBaleCommand = (hasBale && baleTotal > 0) ? $"+bay/return {hullRef}" : string.Empty,
+                QuoteAlloysCommand = FindAskQuote("structural_alloys", missAlloys),
+                QuotePartsCommand = FindAskQuote("industrial_parts", missParts)
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -17358,6 +17574,65 @@ namespace TacSim.UI
         public string ReturnLoanerCommand = string.Empty;
         public string RearmBayCommand = string.Empty;
         public List<string> Blockers { get; } = new List<string>();
+    }
+
+    public sealed class PersonalListingAuditRow
+    {
+        public string ListingId = string.Empty;
+        public string Side = "ask";
+        public string GoodId = string.Empty;
+        public string ItemName = string.Empty;
+        public int Quantity = 1;
+        public long UnitPriceMinor;
+        public long TotalExposureMinor;
+        public long? BestCompetitorMinor;
+        public long GapMinor;
+        public long? SuggestedPriceMinor;
+        public string Status = "competitive";
+        public string StatusLabel = "Top of Book";
+        public string WithdrawCommand = string.Empty;
+        public string DepthCommand = string.Empty;
+    }
+
+    public sealed class PersonalOrderBookAdvisorPlan
+    {
+        public int ListingCount;
+        public int UndercutCount;
+        public int OpenQuoteCount;
+        public long TotalAskInventoryMinor;
+        public long TotalEscrowedBidMinor;
+        public string SlotSummary = string.Empty;
+        public string RefreshMineCommand = "+market/mine";
+        public string RefreshOrdersCommand = "+market/orders";
+        public List<PersonalListingAuditRow> Rows { get; } = new List<PersonalListingAuditRow>();
+    }
+
+    public sealed class FieldRepairBalePlan
+    {
+        public string HullRef = string.Empty;
+        public bool HasBale;
+        public int BaleAlloysKg;
+        public int BaleFittingsKg;
+        public int BaleTotalKg;
+        public long BaleLiquidationMinor;
+        public int StowedAlloysTonnes;
+        public int StowedPartsTonnes;
+        public int MissingAlloysTonnes;
+        public int MissingPartsTonnes;
+        public bool HullDamaged;
+        public bool InWorkshop;
+        public bool AwayFromPort;
+        public long TotalRepairCostMinor;
+        public string Status = "ready";
+        public string StatusLabel = "Spares Ready";
+        public string AdvisoryNote = string.Empty;
+        public string InspectBayCommand = string.Empty;
+        public string TakeBerthCommand = string.Empty;
+        public string ReturnBaleCommand = string.Empty;
+        public string QuoteAlloysCommand = string.Empty;
+        public string QuotePartsCommand = string.Empty;
+        public string CraftAlloysCommand = "+works/quote structural_alloys 1";
+        public string CraftPartsCommand = "+works/quote fittings 1";
     }
 
     public sealed class ParsedOreDepositRow

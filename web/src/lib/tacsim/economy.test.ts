@@ -195,9 +195,11 @@ import {
   buildBayTriagePlan,
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
+  buildFieldRepairBalePlanner,
   buildFleetBayReadinessAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildMiningRigCyclePlanner,
+  buildPersonalOrderBookAdvisor,
   buildTriangleTradeLoopPlan,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
@@ -3991,5 +3993,75 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readiness.unsealMindConfirmCommand).toBe("+ship/mind off go");
     expect(readiness.returnLoanerCommand).toBe("@recovery/return");
     expect(readiness.rearmBayCommand).toBe("+bay/order #77=rearm");
+  });
+
+  it("Wave PD: flags undercut/outbid personal listings and plans field repair bale return or spares restock", () => {
+    const personalDesk = parsePersonalMarketLines([
+      "Your listings:",
+      "#2001 Metals — 20 × 180.00cr [ceres]",
+      "#2002 Volatiles — wanted 10 × 90.00cr [ceres]",
+      "You hold 2 of the 6 listings a seller may.",
+    ]);
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 2_000_000,
+      asks: [
+        { listingId: 2001, goodId: "metals", itemName: "Metals", quantity: 20, unitPriceMinor: 18_000, funded: true },
+        { listingId: 2099, goodId: "metals", itemName: "Metals", quantity: 50, unitPriceMinor: 16_000, funded: true }, // undercuts #2001!
+        { listingId: 2101, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 20, unitPriceMinor: 40_000, funded: true },
+        { listingId: 2102, goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 20, unitPriceMinor: 45_000, funded: true },
+      ],
+      bids: [
+        { listingId: 2002, goodId: "volatiles", itemName: "Volatiles", quantity: 10, unitPriceMinor: 9_000, funded: true },
+        { listingId: 2098, goodId: "volatiles", itemName: "Volatiles", quantity: 30, unitPriceMinor: 11_000, funded: true }, // outbids #2002!
+        { listingId: 2103, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 50, unitPriceMinor: 38_000, funded: true },
+      ],
+      stowage: {
+        cargoLines: [],
+      },
+    };
+
+    const book = buildPersonalOrderBookAdvisor(personalDesk, trade);
+    expect(book.listingCount).toBe(2);
+    expect(book.undercutCount).toBe(2);
+    expect(book.totalAskInventoryMinor).toBe(360_000);
+    expect(book.totalEscrowedBidMinor).toBe(90_000);
+
+    const askRow = book.rows.find((r) => r.listingId === "2001");
+    expect(askRow?.status).toBe("undercut");
+    expect(askRow?.gapMinor).toBe(2_000);
+    expect(askRow?.suggestedPriceMinor).toBe(15_900);
+    expect(askRow?.withdrawCommand).toBe("+market/withdraw 2001");
+
+    const bidRow = book.rows.find((r) => r.listingId === "2002");
+    expect(bidRow?.status).toBe("outbid");
+    expect(bidRow?.suggestedPriceMinor).toBe(11_100);
+
+    // No bale and 0 stowed spares -> stock_bale with quote commands for 2t alloys & 1t parts!
+    const cleanBay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: intact.",
+      "Nothing needs doing.",
+    ]);
+    const stockPlan = buildFieldRepairBalePlanner(cleanBay, trade, "#77");
+    expect(stockPlan.status).toBe("stock_bale");
+    expect(stockPlan.missingAlloysTonnes).toBe(2);
+    expect(stockPlan.missingPartsTonnes).toBe(1);
+    expect(stockPlan.quoteAlloysCommand).toBe("+market/quote 2101=2");
+    expect(stockPlan.quotePartsCommand).toBe("+market/quote 2102=1");
+
+    // Intact ship with an opened unused bale -> return_bale with +bay/return #77!
+    const baleBay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: intact.",
+      "Her bale after it: 1500 kg of alloys and 500 kg of fittings left.",
+    ]);
+    const returnPlan = buildFieldRepairBalePlanner(baleBay, trade, "#77");
+    expect(returnPlan.hasBale).toBe(true);
+    expect(returnPlan.status).toBe("return_bale");
+    expect(returnPlan.baleAlloysKg).toBe(1500);
+    expect(returnPlan.baleFittingsKg).toBe(500);
+    expect(returnPlan.returnBaleCommand).toBe("+bay/return #77");
   });
 });

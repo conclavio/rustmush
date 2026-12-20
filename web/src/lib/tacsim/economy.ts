@@ -18396,3 +18396,265 @@ export function buildFleetBayReadinessAdvisor(
     rearmBayCommand: ordnanceShort ? `+bay/order ${hullRef}=rearm` : null,
   };
 }
+
+// ── Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner ──
+
+export type PersonalListingCompStatus = "competitive" | "undercut" | "outbid";
+
+export interface PersonalListingAuditRow {
+  listingId: string;
+  side: "ask" | "bid";
+  goodId: string;
+  itemName: string;
+  quantity: number;
+  unitPriceMinor: number;
+  totalExposureMinor: number;
+  bestCompetitorMinor: number | null;
+  gapMinor: number;
+  suggestedPriceMinor: number | null;
+  status: PersonalListingCompStatus;
+  statusLabel: string;
+  withdrawCommand: string;
+  depthCommand: string;
+}
+
+export interface PersonalOrderBookAdvisorPlan {
+  listingCount: number;
+  undercutCount: number;
+  openQuoteCount: number;
+  totalAskInventoryMinor: number;
+  totalEscrowedBidMinor: number;
+  slotSummary: string | null;
+  refreshMineCommand: string;
+  refreshOrdersCommand: string;
+  rows: PersonalListingAuditRow[];
+}
+
+export function buildPersonalOrderBookAdvisor(
+  personalDesk: ParsedPersonalMarketDesk | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): PersonalOrderBookAdvisorPlan {
+  const listings = personalDesk?.listings ?? [];
+  const openQuoteCount = personalDesk?.quotes?.length ?? 0;
+
+  let undercutCount = 0;
+  let totalAskInventoryMinor = 0;
+  let totalEscrowedBidMinor = 0;
+  const rows: PersonalListingAuditRow[] = [];
+
+  for (const item of listings) {
+    const qty = Math.max(1, Number.parseInt(item.quantityText.replace(/,/g, ""), 10) || 1);
+    const unitMinor = parseBayQuoteCreditsMinor(item.unitPriceText);
+    const exposure = qty * unitMinor;
+    const goodId = normalizeGoodSlug(item.itemName);
+
+    if (item.side === "ask") totalAskInventoryMinor += exposure;
+    else totalEscrowedBidMinor += exposure;
+
+    let bestCompetitorMinor: number | null = null;
+    if (item.side === "ask") {
+      for (const a of trade?.asks ?? []) {
+        if (!a || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
+        if (String(a.listingId ?? "") === item.listingId) continue;
+        if (normalizeGoodSlug(a.goodId || a.itemName) !== goodId) continue;
+        if (bestCompetitorMinor === null || a.unitPriceMinor < bestCompetitorMinor) {
+          bestCompetitorMinor = Math.trunc(a.unitPriceMinor);
+        }
+      }
+    } else {
+      for (const b of trade?.bids ?? []) {
+        if (!b || b.quantity <= 0 || b.unitPriceMinor <= 0 || b.funded === false) continue;
+        if (String(b.listingId ?? "") === item.listingId) continue;
+        if (normalizeGoodSlug(b.goodId || b.itemName) !== goodId) continue;
+        if (bestCompetitorMinor === null || b.unitPriceMinor > bestCompetitorMinor) {
+          bestCompetitorMinor = Math.trunc(b.unitPriceMinor);
+        }
+      }
+    }
+
+    let status: PersonalListingCompStatus = "competitive";
+    let statusLabel = "Top of Book";
+    let gapMinor = 0;
+    let suggestedPriceMinor: number | null = null;
+
+    if (item.side === "ask" && bestCompetitorMinor !== null && unitMinor > bestCompetitorMinor) {
+      status = "undercut";
+      statusLabel = "Undercut";
+      gapMinor = unitMinor - bestCompetitorMinor;
+      suggestedPriceMinor = Math.max(100, bestCompetitorMinor - 100);
+      undercutCount += 1;
+    } else if (item.side === "bid" && bestCompetitorMinor !== null && unitMinor < bestCompetitorMinor) {
+      status = "outbid";
+      statusLabel = "Outbid";
+      gapMinor = bestCompetitorMinor - unitMinor;
+      suggestedPriceMinor = bestCompetitorMinor + 100;
+      undercutCount += 1;
+    }
+
+    rows.push({
+      listingId: item.listingId,
+      side: item.side,
+      goodId,
+      itemName: item.itemName,
+      quantity: qty,
+      unitPriceMinor: unitMinor,
+      totalExposureMinor: exposure,
+      bestCompetitorMinor,
+      gapMinor,
+      suggestedPriceMinor,
+      status,
+      statusLabel,
+      withdrawCommand: item.withdrawCommand || `+market/withdraw ${item.listingId}`,
+      depthCommand: goodId ? `+market/depth tacsim:${goodId}` : "+market/show",
+    });
+  }
+
+  rows.sort((a, b) => {
+    const aBad = a.status !== "competitive" ? 1 : 0;
+    const bBad = b.status !== "competitive" ? 1 : 0;
+    if (aBad !== bBad) return bBad - aBad;
+    return b.totalExposureMinor - a.totalExposureMinor;
+  });
+
+  return {
+    listingCount: rows.length,
+    undercutCount,
+    openQuoteCount,
+    totalAskInventoryMinor,
+    totalEscrowedBidMinor,
+    slotSummary: personalDesk?.slotSummary ?? null,
+    refreshMineCommand: "+market/mine",
+    refreshOrdersCommand: "+market/orders",
+    rows,
+  };
+}
+
+export type FieldBaleLogisticsStatus = "return_bale" | "take_berth" | "stock_bale" | "ready";
+
+export interface FieldRepairBalePlan {
+  hullRef: string;
+  hasBale: boolean;
+  baleAlloysKg: number;
+  baleFittingsKg: number;
+  baleTotalKg: number;
+  baleLiquidationMinor: number;
+  stowedAlloysTonnes: number;
+  stowedPartsTonnes: number;
+  missingAlloysTonnes: number;
+  missingPartsTonnes: number;
+  hullDamaged: boolean;
+  inWorkshop: boolean;
+  awayFromPort: boolean;
+  totalRepairCostMinor: number;
+  status: FieldBaleLogisticsStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  inspectBayCommand: string;
+  takeBerthCommand: string | null;
+  returnBaleCommand: string | null;
+  quoteAlloysCommand: string | null;
+  quotePartsCommand: string | null;
+  craftAlloysCommand: string;
+  craftPartsCommand: string;
+}
+
+export function buildFieldRepairBalePlanner(
+  bayReport: ParsedBayReport | null | undefined,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  fallbackHullRef = "ship",
+): FieldRepairBalePlan {
+  const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
+  const baleAlloysKg = Math.max(0, Math.trunc(bayReport?.baleAlloysKg ?? 0));
+  const baleFittingsKg = Math.max(0, Math.trunc(bayReport?.baleFittingsKg ?? 0));
+  const baleTotalKg = baleAlloysKg + baleFittingsKg;
+  const hasBale =
+    baleTotalKg > 0 ||
+    (bayReport?.baleAlloysKg !== null && bayReport?.baleAlloysKg !== undefined) ||
+    (bayReport?.baleFittingsKg !== null && bayReport?.baleFittingsKg !== undefined);
+
+  const alloyBid = bestBidQuoteForGood(trade, "structural_alloys")?.unitMinor ?? 40_000;
+  const partsBid = bestBidQuoteForGood(trade, "industrial_parts")?.unitMinor ?? 40_000;
+  const baleLiquidationMinor =
+    Math.round((baleAlloysKg / 1_000) * alloyBid) +
+    Math.round((baleFittingsKg / 1_000) * partsBid);
+
+  const stowed = collectStowedQuantities(trade);
+  const stowedAlloysTonnes = stowed.get("structural_alloys") ?? 0;
+  const stowedPartsTonnes = stowed.get("industrial_parts") ?? 0;
+
+  const missingAlloysTonnes = Math.max(0, 2 - stowedAlloysTonnes - Math.floor(baleAlloysKg / 1_000));
+  const missingPartsTonnes = Math.max(0, 1 - stowedPartsTonnes - Math.floor(baleFittingsKg / 1_000));
+
+  const findBestAskQuote = (slug: string, qty: number): string | null => {
+    if (qty <= 0 || !trade?.asks?.length) return null;
+    let bestId: number | null = null;
+    let bestPrice = Number.MAX_SAFE_INTEGER;
+    let bestAvail = 0;
+    for (const a of trade.asks) {
+      if (!a || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
+      if (normalizeGoodSlug(a.goodId || a.itemName) !== slug) continue;
+      if (a.unitPriceMinor < bestPrice) {
+        bestPrice = a.unitPriceMinor;
+        bestId = typeof a.listingId === "number" && a.listingId > 0 ? Math.trunc(a.listingId) : null;
+        bestAvail = Math.trunc(a.quantity);
+      }
+    }
+    if (bestId === null || bestAvail <= 0) return null;
+    return `+market/quote ${bestId}=${Math.min(qty, bestAvail)}`;
+  };
+
+  const hullDamaged = Boolean(bayReport?.hasReport && bayReport?.hasDamage);
+  const inWorkshop = Boolean(bayReport?.inWorkshop);
+  const inCarrierBay = Boolean(bayReport?.inCarrierBay);
+  const awayFromPort = Boolean(bayReport?.awayFromPort);
+
+  let totalRepairCostMinor = 0;
+  for (const j of bayReport?.quotedJobs ?? []) {
+    totalRepairCostMinor += parseBayQuoteCreditsMinor(j.costText);
+  }
+
+  let status: FieldBaleLogisticsStatus = "ready";
+  let statusLabel = "Spares Ready";
+  let advisoryNote = `Hold carries ${stowedAlloysTonnes}t alloys + ${stowedPartsTonnes}t parts for field patching.`;
+
+  if (hasBale && !hullDamaged && baleTotalKg > 0) {
+    status = "return_bale";
+    statusLabel = "Return Unused Bale";
+    advisoryNote = `Opened bale holds ${baleAlloysKg} kg alloys + ${baleFittingsKg} kg fittings (${formatMinorCreditsCompact(baleLiquidationMinor)}) — return to hold before departure.`;
+  } else if (hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort) {
+    status = "take_berth";
+    statusLabel = "Berth Required";
+    advisoryNote = `Hull shows damage (${formatMinorCreditsCompact(totalRepairCostMinor)} quoted) — claim a workshop berth for repairs.`;
+  } else if (!hasBale && (missingAlloysTonnes > 0 || missingPartsTonnes > 0)) {
+    status = "stock_bale";
+    statusLabel = "Stock Field Spares";
+    advisoryNote = `Recommended 2t alloys / 1t parts field kit short by ${missingAlloysTonnes}t alloys and ${missingPartsTonnes}t parts.`;
+  }
+
+  return {
+    hullRef,
+    hasBale,
+    baleAlloysKg,
+    baleFittingsKg,
+    baleTotalKg,
+    baleLiquidationMinor,
+    stowedAlloysTonnes,
+    stowedPartsTonnes,
+    missingAlloysTonnes,
+    missingPartsTonnes,
+    hullDamaged,
+    inWorkshop,
+    awayFromPort,
+    totalRepairCostMinor,
+    status,
+    statusLabel,
+    advisoryNote,
+    inspectBayCommand: `+bay ${hullRef}`,
+    takeBerthCommand: hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort ? `+bay/berth ${hullRef}` : null,
+    returnBaleCommand: hasBale && baleTotalKg > 0 ? `+bay/return ${hullRef}` : null,
+    quoteAlloysCommand: findBestAskQuote("structural_alloys", missingAlloysTonnes),
+    quotePartsCommand: findBestAskQuote("industrial_parts", missingPartsTonnes),
+    craftAlloysCommand: "+works/quote structural_alloys 1",
+    craftPartsCommand: "+works/quote fittings 1",
+  };
+}
