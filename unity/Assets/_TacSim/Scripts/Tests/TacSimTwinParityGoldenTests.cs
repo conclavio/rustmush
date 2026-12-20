@@ -10944,6 +10944,81 @@ namespace TacSim.Tests
                 AssertSmlReport(smlSec["expectedMarsExpress"], TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(smlSec["drayDoc"], "mars_corridor_express", 100, true));
                 AssertSmlReport(smlSec["expectedOuterBlocked"], TacSimShipLogisticsRailAuditModel.PlanMultiLegMission(smlSec["shortTankDoc"], "outer_frontier_loop", 100, true));
             }
+
+            // Fleet-Wide Mind Doctrine Suite Compatibility & ABI Coverage Matrix (engine #142)
+            {
+                var mfmSec = fx["mindDoctrineFleetMatrix"];
+                List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput> ParseMfmBundles(JsonNode arrNode)
+                {
+                    var list = new List<TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput>();
+                    var arr = arrNode.AsArray();
+                    for (int i = 0; i < arr.Count; i++)
+                    {
+                        var bn = arr[i];
+                        list.Add(new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
+                        {
+                            Id = bn.Str("id", ""),
+                            ManifestDoc = bn["manifestDoc"].IsObject ? bn["manifestDoc"] : null,
+                            EnvelopeDoc = bn["envelopeDoc"].IsObject ? bn["envelopeDoc"] : null,
+                            EnvelopeRawText = bn["envelopeRawText"].AsString(null),
+                            ScriptSource = bn["scriptSource"].AsString(null),
+                        });
+                    }
+                    return list;
+                }
+
+                void AssertMfmReport(JsonNode expMfm, TacSimMindEnvelopeModel.StudioMindDoctrineFleetMatrixReport actMfm)
+                {
+                    Assert.AreEqual(expMfm.Str("canonicalAbi", ""), actMfm.CanonicalAbi);
+                    Assert.AreEqual(expMfm.Int("totalDoctrines", -1), actMfm.TotalDoctrines);
+                    Assert.AreEqual(expMfm.Int("completeTriadCount", -1), actMfm.CompleteTriadCount);
+                    Assert.AreEqual(expMfm.Int("abiAlignedCount", -1), actMfm.AbiAlignedCount);
+                    Assert.AreEqual(expMfm.Int("abiDriftedCount", -1), actMfm.AbiDriftedCount);
+                    Assert.AreEqual(expMfm.Int("readyDoctrineCount", -1), actMfm.ReadyDoctrineCount);
+                    Assert.AreEqual(expMfm.Int("coveredClassCount", -1), actMfm.CoveredClassCount);
+                    var expMissing = expMfm["missingClasses"].AsArray();
+                    Assert.AreEqual(expMissing.Count, actMfm.MissingClasses.Count);
+                    for (int mi = 0; mi < expMissing.Count; mi++)
+                        Assert.AreEqual(expMissing[mi].AsString(""), actMfm.MissingClasses[mi]);
+                    Assert.AreEqual(expMfm.Int("avgReadinessScore", -1), actMfm.AvgReadinessScore);
+                    Assert.AreEqual(expMfm.Int("errorCount", -1), actMfm.ErrorCount);
+                    Assert.AreEqual(expMfm.Int("warningCount", -1), actMfm.WarningCount);
+                    Assert.AreEqual(expMfm.Int("fleetScore", -1), actMfm.FleetScore);
+                    Assert.AreEqual(expMfm.Str("grade", ""), actMfm.Grade);
+                    Assert.AreEqual(expMfm.Str("summary", ""), actMfm.Summary);
+                    Assert.AreEqual(expMfm.Str("markdownMatrix", ""), actMfm.MarkdownMatrix);
+
+                    var expRows = expMfm["rows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actMfm.Rows.Count);
+                    for (int ri = 0; ri < expRows.Count; ri++)
+                    {
+                        var er = expRows[ri];
+                        var ar = actMfm.Rows[ri];
+                        Assert.AreEqual(er.Str("id", ""), ar.Id);
+                        Assert.AreEqual(er.Str("declaredClass", ""), ar.DeclaredClass);
+                        Assert.AreEqual(er.Long("opsCeiling", -1L), ar.OpsCeiling);
+                        Assert.AreEqual(er.Bool("abiAligned", false), ar.AbiAligned);
+                        Assert.AreEqual(er.Bool("triadComplete", false), ar.TriadComplete);
+                        Assert.AreEqual(er.Int("presetCount", -1), ar.PresetCount);
+                        Assert.AreEqual(er.Int("readinessScore", -1), ar.ReadinessScore);
+                        Assert.AreEqual(er.Str("readinessGrade", ""), ar.ReadinessGrade);
+                        Assert.AreEqual(er.Bool("readyForFleet", false), ar.ReadyForFleet);
+                    }
+
+                    var expFinds = expMfm["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actMfm.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actMfm.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actMfm.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("doctrineId", ""), actMfm.Findings[fi].DoctrineId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actMfm.Findings[fi].Message);
+                    }
+                }
+
+                AssertMfmReport(mfmSec["expectedHealthy"], TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(ParseMfmBundles(mfmSec["healthyBundles"])));
+                AssertMfmReport(mfmSec["expectedDrifted"], TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(ParseMfmBundles(mfmSec["driftedBundles"])));
+            }
         }
     }
 }

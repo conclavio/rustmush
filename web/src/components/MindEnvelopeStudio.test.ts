@@ -357,4 +357,50 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(barAfter.textContent).toContain("1 preset(s)");
     expect(queryByTestId("mind-suite-heal-btn")).toBeNull();
   });
+
+  it("renders Fleet-Wide Mind Doctrine Compatibility & ABI Matrix across active and staged minds (PR 260)", () => {
+    const activeManifest: JsonValue = {
+      name: "Scout Picket",
+      content_id: "house.scout_picket",
+      declared_class: "I",
+      ops_ceiling: 1500,
+      mind_abi: "rhai=1.26.0;api=10;stock=3",
+      functions: ["think"],
+      memory_keys: [],
+    };
+    const stagedFiles = [
+      {
+        id: "mind.vanguard",
+        repoPath: "minds/house/vanguard.manifest.json",
+        currentDoc: {
+          name: "Line Vanguard",
+          content_id: "house.line_vanguard",
+          declared_class: "II",
+          ops_ceiling: 3000,
+          mind_abi: "rhai=1.26.0;api=10;stock=3",
+          functions: ["think"],
+          memory_keys: [],
+        } as JsonValue,
+        baselineDoc: null,
+        latchedVersion: null,
+        checked: false,
+        refusals: [],
+        digest: null,
+        preserveHistorical: false,
+      },
+    ];
+    const { getByTestId } = render(CatalogStudio, {
+      props: {
+        documentJson: activeManifest,
+        catalog: null,
+        stagedFiles: stagedFiles as never,
+        onChange: vi.fn(),
+      },
+    });
+    const matrixBar = getByTestId("mind-fleet-matrix-bar");
+    expect(matrixBar.textContent).toContain("Mind Fleet Grade");
+    expect(matrixBar.textContent).toContain("2 doctrine(s)");
+    expect(matrixBar.textContent).toContain("2/2 ABI OK");
+    expect(matrixBar.textContent).toContain("2/3 classes");
+  });
 });

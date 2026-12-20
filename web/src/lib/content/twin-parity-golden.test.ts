@@ -164,6 +164,7 @@ import {
   analyzeMindEnvelope,
   analyzeMindSuiteReadiness,
   applyDoctrineManifestClassPreset,
+  auditMindDoctrineFleetMatrix,
   generateEnvelopePosturePreset,
   healMindSuite,
   type EnvelopePostureKind,
@@ -11101,6 +11102,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           allowPortRefuel: true,
         }),
       ).toEqual(smlSec.expectedOuterBlocked);
+    }
+
+    // Fleet-Wide Mind Doctrine Suite Compatibility & ABI Coverage Matrix (engine #142)
+    {
+      const mfmSec = FIXTURE.mindDoctrineFleetMatrix;
+      expect(auditMindDoctrineFleetMatrix(mfmSec.healthyBundles)).toEqual(mfmSec.expectedHealthy);
+      expect(auditMindDoctrineFleetMatrix(mfmSec.driftedBundles)).toEqual(mfmSec.expectedDrifted);
     }
   });
 });

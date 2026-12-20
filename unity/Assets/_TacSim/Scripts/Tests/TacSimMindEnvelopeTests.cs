@@ -328,6 +328,9 @@ namespace TacSim.Tests
             view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
             Assert.AreEqual(100, view.LastMindSuiteReadiness.ReadinessScore);
             Assert.IsTrue(view.LastMindSuiteReadiness.ReadyForRelease);
+            Assert.IsNotNull(view.LastMindFleetMatrix);
+            Assert.AreEqual(1, view.LastMindFleetMatrix.TotalDoctrines);
+            Assert.That(view.TelemetryText, Does.Contain("Mind Fleet Grade"));
 
             Object.DestroyImmediate(host);
         }

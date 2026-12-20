@@ -132,6 +132,7 @@ namespace TacSim.UI
         public StudioMindEnvelopeReport LastMindEnvelopeReport { get; private set; }
         public StudioDoctrineManifestReport LastDoctrineManifestReport { get; private set; }
         public TacSimMindEnvelopeModel.StudioMindSuiteReadinessReport LastMindSuiteReadiness { get; private set; }
+        public TacSimMindEnvelopeModel.StudioMindDoctrineFleetMatrixReport LastMindFleetMatrix { get; private set; }
         public StudioPowerPlantAnalysis LastPowerPlantAnalysis { get; private set; }
         public string CompareWeaponTargetId { get; private set; } = "tacsim.weapon.cannon_105";
         public double CompareWeaponTargetWidthM { get; private set; } = 3.5;
@@ -1320,6 +1321,14 @@ namespace TacSim.UI
             var suiteReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(_doc, "mind_envelope");
             LastMindEnvelopeReport = rep;
             LastMindSuiteReadiness = suiteReady;
+            LastMindFleetMatrix = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(new[]
+            {
+                new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
+                {
+                    Id = string.IsNullOrEmpty(_entryId) ? "active_envelope" : _entryId,
+                    EnvelopeDoc = _doc,
+                },
+            });
             string activePreset = rep.PresetNames.Count > 0 ? rep.PresetNames[0] : string.Empty;
             _headerText.text = $"Mind Doctrine Envelope (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
             _telemetryText.text = $"Controls: {rep.Fields.Count} ({rep.SectionCount} sections)  |  Presets: {string.Join(", ", rep.PresetNames)}  |  ABI: {rep.MindAbi}";
@@ -1348,8 +1357,16 @@ namespace TacSim.UI
             var suiteReady = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(_doc, "mind_manifest");
             LastDoctrineManifestReport = rep;
             LastMindSuiteReadiness = suiteReady;
+            LastMindFleetMatrix = TacSimMindEnvelopeModel.AuditMindDoctrineFleetMatrix(new[]
+            {
+                new TacSimMindEnvelopeModel.StudioMindDoctrineBundleInput
+                {
+                    Id = !string.IsNullOrEmpty(rep.ContentId) ? rep.ContentId : (string.IsNullOrEmpty(rep.Name) ? "active_doctrine" : rep.Name),
+                    ManifestDoc = _doc,
+                },
+            });
             _headerText.text = $"Mind Doctrine Manifest: {rep.Name} (Class {rep.DeclaredClass})  [Readiness {suiteReady.ReadinessScore}% {suiteReady.Grade}]";
-            _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}";
+            _telemetryText.text = $"Ops Ceiling: {rep.OpsCeiling}  |  Profiles: {rep.ProfileCount}  |  Functions: {rep.FunctionCount}  |  Memory Keys: {rep.MemoryKeyCount}\n{LastMindFleetMatrix.Summary}";
             _chartTitleText.text = "DOCTRINE MANIFEST FOOTPRINT";
             long cap = rep.DeclaredClass == "III" ? 4500L : rep.DeclaredClass == "II" ? 3000L : 1500L;
             bars.Add(("Ops Budget", (float)Math.Min(1.0, (double)rep.OpsCeiling / cap), $"{rep.OpsCeiling} / {cap} ops", rep.OpsCeiling > cap ? new Color(0.84f, 0.25f, 0.25f) : new Color(0.24f, 0.74f, 0.42f)));
