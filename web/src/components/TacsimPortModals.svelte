@@ -148,6 +148,14 @@
     type IndustryClaimEnforceAction,
     type IndustryClaimExclusivity,
     type IndustryClaimTransferability,
+    parseWreckAndLedgerLines,
+    formatInvReservationsCommand,
+    formatInvSalvageRecoverCommand,
+    formatInvSalvageStatusCommand,
+    formatInvShowCommand,
+    formatShipMindSealCommand,
+    formatShipMindStatusCommand,
+    formatShipMindUnsealCommand,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -340,6 +348,16 @@
   let indClaimTransDraft = $state<IndustryClaimTransferability>("transferable");
   let indClaimEnforceDraft = $state<IndustryClaimEnforceAction>("contest");
   let armedExtractActionKey = $state<string | null>(null);
+  // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
+  let wreckLedgerOpen = $state<boolean>(false);
+  let wreckIdDraft = $state<string>("");
+  let wreckFromEpDraft = $state<string>("");
+  let wreckLotIdDraft = $state<string>("");
+  let wreckToEpDraft = $state<string>("");
+  let invLedgerEpDraft = $state<string>("");
+  let shipMindLicDraft = $state<string>("");
+  let shipMindOrgDraft = $state<string>("");
+  let armedWreckMindActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -931,6 +949,39 @@
       return;
     }
     armedExtractActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedWreckAndLedger = $derived(
+    parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
+  );
+  const effectiveInvLedgerEndpoint = $derived(
+    invLedgerEpDraft.trim() ||
+      (app.tacsim.trade.locker?.open && app.tacsim.trade.locker.vaultId
+        ? String(app.tacsim.trade.locker.vaultId)
+        : "") ||
+      (parsedFleetCustody.vaults[0]?.id ? String(parsedFleetCustody.vaults[0].id) : ""),
+  );
+  const effectiveWreckDestEndpoint = $derived(
+    wreckToEpDraft.trim() || effectiveInvLedgerEndpoint,
+  );
+  const wreckRecoverPreviewCmd = $derived(
+    formatInvSalvageRecoverCommand(
+      wreckIdDraft,
+      wreckFromEpDraft,
+      wreckLotIdDraft,
+      effectiveWreckDestEndpoint,
+    ),
+  );
+  const shipMindSealPreviewCmd = $derived(
+    formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, true),
+  );
+  function triggerArmedWreckMindAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedWreckMindActionKey !== key) {
+      armedWreckMindActionKey = key;
+      return;
+    }
+    armedWreckMindActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6313,7 +6364,200 @@
               >
                 Ore Deposits
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  wreckLedgerOpen = true;
+                  runQuery(formatShipMindStatusCommand());
+                }}
+              >
+                Ship Mind &amp; Wrecks
+              </button>
             </div>
+
+            {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
+              <section class="card-section bay-panel" aria-label="ship mind berth sealing wreck salvage and vault ledger">
+                <div class="card-section-head">
+                  <h3>Ship Mind Berth, Wreck Lot Salvage &amp; Vault Ledger (+ship/mind · @salvage · @inv)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipMindStatusCommand())}>
+                      Check Ship Mind
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatInvSalvageStatusCommand())}>
+                      Scan Wrecks
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={formatInvShowCommand(effectiveInvLedgerEndpoint) === null}
+                      onclick={() => {
+                        const c = formatInvShowCommand(effectiveInvLedgerEndpoint);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Pool Ledger
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={formatInvReservationsCommand(effectiveInvLedgerEndpoint) === null}
+                      onclick={() => {
+                        const c = formatInvReservationsCommand(effectiveInvLedgerEndpoint);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Reservations
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => (wreckLedgerOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedWreckAndLedger.shipMind.state !== "unknown"}
+                  <div class="bay-alert" class:warn-txt={parsedWreckAndLedger.shipMind.refitBlocked}>
+                    <strong>Ship Mind:</strong> {parsedWreckAndLedger.shipMind.summaryText}
+                    {#if parsedWreckAndLedger.shipMind.refitBlocked}
+                      {" "}· <em>Unseal before refitting, stripping, or scrapping this hull.</em>
+                    {/if}
+                  </div>
+                {/if}
+                {#if parsedWreckAndLedger.latestNotice && parsedWreckAndLedger.latestNotice !== parsedWreckAndLedger.shipMind.summaryText}
+                  <div class="bay-alert muted">{parsedWreckAndLedger.latestNotice}</div>
+                {/if}
+
+                <div class="act-row" aria-label="ship mind berth sealing controls">
+                  <input type="text" class="mini-input" placeholder="Mind License #" bind:value={shipMindLicDraft} />
+                  <input type="text" class="mini-input" placeholder="Org (opt)" bind:value={shipMindOrgDraft} />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false) === null}
+                    onclick={() => {
+                      const c = formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false);
+                      if (c) onCmd(c);
+                    }}
+                  >
+                    Preview Seal
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedWreckMindActionKey === "mind_seal"}
+                    disabled={shipMindSealPreviewCmd === null}
+                    title={shipMindSealPreviewCmd ?? "Enter filed mind license # to seal aboard berthed hull"}
+                    onclick={() => triggerArmedWreckMindAction("mind_seal", shipMindSealPreviewCmd)}
+                  >
+                    {armedWreckMindActionKey === "mind_seal" ? "Confirm Seal Mind" : "Seal Mind"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    class:armed={armedWreckMindActionKey === "mind_unseal"}
+                    onclick={() => triggerArmedWreckMindAction("mind_unseal", formatShipMindUnsealCommand(true))}
+                  >
+                    {armedWreckMindActionKey === "mind_unseal" ? "Confirm Unseal" : "Unseal Mind"}
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="wreck stranded lot recovery controls">
+                  <input type="text" class="mini-input" placeholder="Wreck #" bind:value={wreckIdDraft} />
+                  <input type="text" class="mini-input" placeholder="Wreck Ep #" bind:value={wreckFromEpDraft} />
+                  <input type="text" class="mini-input" placeholder="lot#<16hex>" bind:value={wreckLotIdDraft} />
+                  <input type="text" class="mini-input" placeholder="Dest Vault # (opt)" bind:value={wreckToEpDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedWreckMindActionKey === "wreck_recover"}
+                    disabled={wreckRecoverPreviewCmd === null}
+                    title={wreckRecoverPreviewCmd ?? "Enter Wreck #, Wreck Endpoint #, Lot ID, and Destination Vault #"}
+                    onclick={() => triggerArmedWreckMindAction("wreck_recover", wreckRecoverPreviewCmd)}
+                  >
+                    {armedWreckMindActionKey === "wreck_recover" ? "Confirm Recover Lot" : "Recover Stranded Lot"}
+                  </button>
+                </div>
+
+                {#if parsedWreckAndLedger.wreckSites.length > 0}
+                  <div class="treasury-sublist" aria-label="recoverable wreck endpoints">
+                    {#each parsedWreckAndLedger.wreckSites as ws (ws.siteToken)}
+                      <div class="act-row">
+                        <span>
+                          <strong>Wreck #{ws.wreckId}</strong> (in #{ws.siteId}) · Endpoint #{ws.endpointId}
+                        </span>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => {
+                            wreckIdDraft = ws.wreckId;
+                            wreckFromEpDraft = ws.endpointId;
+                            invLedgerEpDraft = ws.endpointId;
+                          }}
+                        >
+                          Select Site
+                        </button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(ws.listLotsCommand)}>
+                          List Wreck Lots
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="inventory endpoint ledger inspector">
+                  <input type="text" class="mini-input" placeholder="Vault Endpoint # (opt)" bind:value={invLedgerEpDraft} />
+                  {#if parsedWreckAndLedger.endpointHeader}
+                    <span class="muted">
+                      <strong>{parsedWreckAndLedger.endpointHeader}</strong>
+                      {#if parsedWreckAndLedger.quarantineReason}{" "}· <strong class="warn">QUARANTINED: {parsedWreckAndLedger.quarantineReason}</strong>{/if}
+                      {#if parsedWreckAndLedger.poolEmpty}{" "}· (nothing pooled){/if}
+                    </span>
+                  {/if}
+                  {#if parsedWreckAndLedger.poolNextAfter}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatInvShowCommand(effectiveInvLedgerEndpoint, parsedWreckAndLedger.poolNextAfter);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      More Pool
+                    </button>
+                  {/if}
+                  {#if parsedWreckAndLedger.reservationsNextAfter}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        const c = formatInvReservationsCommand(effectiveInvLedgerEndpoint, parsedWreckAndLedger.reservationsNextAfter);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      More Reservations
+                    </button>
+                  {/if}
+                </div>
+
+                {#if parsedWreckAndLedger.poolRows.length > 0}
+                  <div class="treasury-sublist" aria-label="pooled endpoint commodities">
+                    {#each parsedWreckAndLedger.poolRows as pr, idx (idx)}
+                      <div class="act-row">
+                        <span><strong>{pr.commodity}</strong> · {pr.heldReservations} held reservation(s)</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedWreckAndLedger.reservations.length > 0}
+                  <div class="treasury-sublist" aria-label="active inventory reservations">
+                    {#each parsedWreckAndLedger.reservations as rr (rr.reservationHex)}
+                      <div class="act-row">
+                        <span><strong>{rr.commodity}</strong> · {rr.amount} × {rr.reservationHex} · [{rr.state}]</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </section>
+            {/if}
 
             {#if extractionDeskOpen || parsedExtractionDesk.hasData}
               <section class="card-section bay-panel" aria-label="ore deposits claims extraction and license desk">

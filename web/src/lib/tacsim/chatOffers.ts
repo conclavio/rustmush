@@ -322,6 +322,9 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@claim/show",
   "@license/show",
   "@license",
+  "@salvage/status",
+  "@inv/show",
+  "@inv/reservations",
   "+salvage",
   "+salvage/forsale",
   "+salvage/inspect",
@@ -384,6 +387,7 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+field",
   "+tv",
   "+build",
+  "+ship/mind",
 ]);
 
 /**

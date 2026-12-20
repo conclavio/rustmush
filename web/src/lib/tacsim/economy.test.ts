@@ -72,6 +72,16 @@ import {
   normalizeIndustryClaimId,
   normalizeOreDepositId,
   parseExtractionDeskLines,
+  foldWreckAndLedgerLines,
+  formatInvReservationsCommand,
+  formatInvSalvageRecoverCommand,
+  formatInvSalvageStatusCommand,
+  formatInvShowCommand,
+  formatShipMindSealCommand,
+  formatShipMindStatusCommand,
+  formatShipMindUnsealCommand,
+  normalizeInventoryLotId,
+  parseWreckAndLedgerLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2157,5 +2167,62 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.claims[0]?.holder).toBe("org:3");
     expect(desk.claims[0]?.isPledged).toBe(true);
     expect(desk.licenseStatus).toBe("Extraction license in tacsim:extract: Active.");
+  });
+
+  it("Wave OI: formats @salvage/*, @inv/show|reservations, & +ship/mind commands and parses server replies", () => {
+    expect(normalizeInventoryLotId("00000000000000a9")).toBe("lot#00000000000000a9");
+    expect(formatInvSalvageStatusCommand()).toBe("@salvage/status");
+    expect(formatInvSalvageStatusCommand("412")).toBe("@salvage/status #412");
+    expect(formatInvSalvageRecoverCommand("#412", "#7", "00000000000000a9", "#9")).toBe(
+      "@salvage/recover 412/7/lot#00000000000000a9=9",
+    );
+    expect(formatInvSalvageRecoverCommand("412", "7", "00000000000000a9", "7")).toBeNull();
+
+    expect(formatInvShowCommand("#9")).toBe("@inv/show 9");
+    expect(formatInvShowCommand("9", "cur_abc")).toBe("@inv/show 9 after=cur_abc");
+    expect(formatInvReservationsCommand("#9")).toBe("@inv/reservations 9");
+    expect(formatInvReservationsCommand("9", "cur_xyz")).toBe("@inv/reservations 9 after=cur_xyz");
+
+    expect(formatShipMindStatusCommand()).toBe("+ship/mind");
+    expect(formatShipMindSealCommand("21", "house_kestrel", false)).toBe(
+      "+ship/mind filed:21 org=house_kestrel",
+    );
+    expect(formatShipMindSealCommand("21", "house_kestrel", true)).toBe(
+      "+ship/mind filed:21 org=house_kestrel go",
+    );
+    expect(formatShipMindUnsealCommand(false)).toBe("+ship/mind off");
+    expect(formatShipMindUnsealCommand(true)).toBe("+ship/mind off go");
+
+    const rawLines = [
+      "Wreck #412 (in #305): endpoint 7 — @salvage/recover 412/7/<lot>=<endpoint>",
+      "vault#9 — Active",
+      "  tacsim:metals — 2 held reservation(s)",
+      "  … 64 records visited and more remain; continue with @inv/show 9 after=cur_abc",
+      "Reservations at vault#9:",
+      "  tacsim:metals 12 × 0123abcd — Held",
+      "  … 64 records visited and more remain; continue with @inv/reservations 9 after=cur_xyz",
+      "Vanguard-IV is sealed aboard the M/V Kestrel under license 21, at Class II.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldWreckAndLedgerLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseWreckAndLedgerLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.wreckSites).toHaveLength(1);
+    expect(desk.wreckSites[0]?.listLotsCommand).toBe("@inv/lots 7");
+    expect(desk.endpointHeader).toBe("Vault #9 — Active");
+    expect(desk.poolRows).toHaveLength(1);
+    expect(desk.poolRows[0]?.heldReservations).toBe(2);
+    expect(desk.poolNextAfter).toBe("cur_abc");
+    expect(desk.reservations).toHaveLength(1);
+    expect(desk.reservations[0]?.reservationHex).toBe("0123abcd");
+    expect(desk.reservationsNextAfter).toBe("cur_xyz");
+    expect(desk.shipMind.state).toBe("sealed");
+    expect(desk.shipMind.refitBlocked).toBe(true);
+    expect(desk.shipMind.licenseId).toBe("21");
+    expect(desk.shipMind.coreClass).toBe("II");
   });
 });
