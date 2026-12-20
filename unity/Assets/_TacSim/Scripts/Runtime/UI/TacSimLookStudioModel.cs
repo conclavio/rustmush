@@ -1185,6 +1185,332 @@ namespace TacSim.UI
             }
             return changed;
         }
+
+        private static string LookSlugFromUnitId(string unitId)
+        {
+            string s = unitId ?? string.Empty;
+            if (s.StartsWith("tacsim.unit.", StringComparison.Ordinal))
+                s = s.Substring("tacsim.unit.".Length);
+            s = s.Trim().ToLowerInvariant();
+            var sb = new StringBuilder();
+            bool prevUnderscore = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
+                if (ok)
+                {
+                    if (ch == '_')
+                    {
+                        if (sb.Length > 0 && !prevUnderscore) { sb.Append('_'); prevUnderscore = true; }
+                    }
+                    else
+                    {
+                        sb.Append(ch);
+                        prevUnderscore = false;
+                    }
+                }
+                else if (sb.Length > 0 && !prevUnderscore)
+                {
+                    sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string res = sb.ToString().Trim('_');
+            return string.IsNullOrEmpty(res) ? "unit_look" : res;
+        }
+
+        private static string LookShortCodeFromSlug(string slug)
+        {
+            var sb = new StringBuilder();
+            string s = slug ?? string.Empty;
+            for (int i = 0; i < s.Length && sb.Length < 3; i++)
+            {
+                char ch = s[i];
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                    sb.Append(char.ToUpperInvariant(ch));
+            }
+            return sb.Length > 0 ? sb.ToString() : "UNT";
+        }
+
+        public static StudioCatalogLookCoverageReport AuditCatalogLookCoverage(ContentStudioCatalog catalog)
+        {
+            var units = catalog != null ? new List<StudioUnitCatalogEntry>(catalog.Units) : new List<StudioUnitCatalogEntry>();
+            units.Sort((a, b) => string.CompareOrdinal(a.UnitId, b.UnitId));
+            var looks = catalog != null ? new List<StudioLookCatalogEntry>(catalog.Looks) : new List<StudioLookCatalogEntry>();
+            looks.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            var models = catalog != null ? catalog.Models : new List<StudioModelCatalogEntry>();
+
+            var unitById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            for (int i = 0; i < units.Count; i++) unitById[units[i].UnitId] = units[i];
+
+            var knownModels = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < models.Count; i++) knownModels.Add(models[i].Id);
+
+            var looksByUnit = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var looksByShort = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var rep = new StudioCatalogLookCoverageReport { TotalLookCount = looks.Count };
+
+            for (int i = 0; i < looks.Count; i++)
+            {
+                var lk = looks[i];
+                string modelId = (lk.Model ?? string.Empty).Trim();
+                if (lk.HasSprites) rep.SpritesLookCount++;
+                if (!string.IsNullOrEmpty(modelId)) rep.ModelLookCount++;
+                if (lk.HasDoll) rep.DollReadyLookCount++;
+
+                if (!lk.HasSprites && string.IsNullOrEmpty(modelId))
+                {
+                    rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                    {
+                        Severity = "error",
+                        Code = "LOOK_MISSING_VISUAL_ASSET",
+                        TargetId = lk.Id,
+                        Message = $"Look '{lk.Id}' has neither hand-drawn sprites nor a baked 3D model.",
+                    });
+                }
+                if (!string.IsNullOrEmpty(modelId) && knownModels.Count > 0 && !knownModels.Contains(modelId))
+                {
+                    rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                    {
+                        Severity = "error",
+                        Code = "LOOK_UNKNOWN_MODEL",
+                        TargetId = lk.Id,
+                        Message = $"Look '{lk.Id}' references unknown baked model '{modelId}'.",
+                    });
+                }
+                if (!lk.HasDoll)
+                {
+                    rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                    {
+                        Severity = "warn",
+                        Code = "LOOK_MISSING_DOLL",
+                        TargetId = lk.Id,
+                        Message = $"Look '{lk.Id}' is missing a damage paper-doll grid.",
+                    });
+                }
+
+                string shortKey = (lk.Short ?? string.Empty).Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(shortKey))
+                {
+                    if (!looksByShort.TryGetValue(shortKey, out var sl))
+                    {
+                        sl = new List<string>();
+                        looksByShort[shortKey] = sl;
+                    }
+                    sl.Add(lk.Id);
+                }
+
+                int boundWalkerCount = 0;
+                int boundNonWalkerGroundCount = 0;
+                var seenOnThisLook = new HashSet<string>(StringComparer.Ordinal);
+                for (int j = 0; j < lk.Units.Count; j++)
+                {
+                    string uid = (lk.Units[j] ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(uid) || uid == "*" || !seenOnThisLook.Add(uid)) continue;
+
+                    if (!looksByUnit.TryGetValue(uid, out var bl))
+                    {
+                        bl = new List<string>();
+                        looksByUnit[uid] = bl;
+                    }
+                    bl.Add(lk.Id);
+
+                    if (!unitById.TryGetValue(uid, out var u))
+                    {
+                        if (units.Count > 0)
+                        {
+                            rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                            {
+                                Severity = "error",
+                                Code = "ORPHAN_LOOK_BINDING",
+                                TargetId = lk.Id + ":" + uid,
+                                Message = $"Look '{lk.Id}' binds unknown unit '{uid}'.",
+                            });
+                        }
+                    }
+                    else if (!u.IsShip)
+                    {
+                        if (string.Equals((u.UnitClass ?? string.Empty).ToLowerInvariant(), "walker", StringComparison.Ordinal))
+                            boundWalkerCount++;
+                        else
+                            boundNonWalkerGroundCount++;
+                    }
+                }
+
+                string dollView = (lk.DollView ?? string.Empty).Trim().ToLowerInvariant();
+                if (lk.HasDoll && !string.IsNullOrEmpty(dollView))
+                {
+                    if (boundWalkerCount > 0 && dollView == "top")
+                    {
+                        rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                        {
+                            Severity = "warn",
+                            Code = "LOOK_VIEW_MISMATCH",
+                            TargetId = lk.Id,
+                            Message = $"Look '{lk.Id}' binds walker unit(s) with 'top' doll view (expected 'upright').",
+                        });
+                    }
+                    else if (boundWalkerCount == 0 && boundNonWalkerGroundCount > 0 && dollView == "upright")
+                    {
+                        rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                        {
+                            Severity = "warn",
+                            Code = "LOOK_VIEW_MISMATCH",
+                            TargetId = lk.Id,
+                            Message = $"Look '{lk.Id}' binds non-walker ground unit(s) with 'upright' doll view (expected 'top').",
+                        });
+                    }
+                }
+            }
+
+            var conflictUnits = new List<KeyValuePair<string, List<string>>>();
+            foreach (var kv in looksByUnit)
+                if (kv.Value.Count > 1) conflictUnits.Add(kv);
+            conflictUnits.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            for (int i = 0; i < conflictUnits.Count; i++)
+            {
+                rep.ConflictUnitCount++;
+                rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                {
+                    Severity = "error",
+                    Code = "DUPLICATE_LOOK_BINDING",
+                    TargetId = conflictUnits[i].Key,
+                    Message = $"Unit '{conflictUnits[i].Key}' is claimed by {conflictUnits[i].Value.Count} looks ({string.Join(", ", conflictUnits[i].Value)}).",
+                });
+            }
+
+            var dupShorts = new List<KeyValuePair<string, List<string>>>();
+            foreach (var kv in looksByShort)
+                if (kv.Value.Count > 1) dupShorts.Add(kv);
+            dupShorts.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            for (int i = 0; i < dupShorts.Count; i++)
+            {
+                rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                {
+                    Severity = "warn",
+                    Code = "LOOK_DUPLICATE_SHORT_CODE",
+                    TargetId = dupShorts[i].Key,
+                    Message = $"Short map badge '{dupShorts[i].Key}' is shared by {dupShorts[i].Value.Count} looks ({string.Join(", ", dupShorts[i].Value)}).",
+                });
+            }
+
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsShip) continue;
+                rep.GroundUnitCount++;
+                if (looksByUnit.TryGetValue(u.UnitId, out var bound) && bound.Count > 0)
+                {
+                    rep.CoveredGroundUnitCount++;
+                }
+                else
+                {
+                    string slug = LookSlugFromUnitId(u.UnitId);
+                    string cls = (u.UnitClass ?? string.Empty).ToLowerInvariant();
+                    string spriteKind = cls == "walker" ? "walker" : (cls == "drone" ? "drone" : "vehicle");
+                    rep.ScaffoldTargets.Add(new StudioLookScaffoldTarget
+                    {
+                        UnitId = u.UnitId,
+                        Slug = slug,
+                        Label = string.IsNullOrWhiteSpace(u.Label) ? slug : u.Label.Trim(),
+                        ShortCode = LookShortCodeFromSlug(slug),
+                        SpriteKind = spriteKind,
+                        RecommendedDollView = spriteKind == "walker" ? "upright" : "top",
+                    });
+                    rep.Findings.Add(new StudioCatalogLookCoverageFinding
+                    {
+                        Severity = "warn",
+                        Code = "UNCOVERED_GROUND_UNIT",
+                        TargetId = u.UnitId,
+                        Message = $"Ground unit '{u.UnitId}' has no bound Look file.",
+                    });
+                }
+            }
+
+            rep.Findings.Sort((a, b) =>
+            {
+                int cmp = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (cmp != 0) return cmp;
+                cmp = string.CompareOrdinal(a.Code, b.Code);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.TargetId, b.TargetId);
+            });
+
+            rep.UncoveredGroundUnitCount = rep.GroundUnitCount - rep.CoveredGroundUnitCount;
+            rep.CoveragePct = rep.GroundUnitCount == 0
+                ? 100
+                : (int)Math.Round(rep.CoveredGroundUnitCount * 100.0 / rep.GroundUnitCount, MidpointRounding.AwayFromZero);
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount++;
+                else rep.WarnCount++;
+            }
+            rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 16 - rep.WarnCount * 6));
+            rep.Grade = rep.ReadinessScore >= 90 ? "A"
+                : (rep.ReadinessScore >= 75 ? "B"
+                : (rep.ReadinessScore >= 60 ? "C"
+                : (rep.ReadinessScore >= 40 ? "D" : "F")));
+            rep.ReadyForRelease = rep.ErrorCount == 0 && rep.UncoveredGroundUnitCount == 0 && rep.ReadinessScore >= 85;
+            rep.Summary = $"Look Coverage Grade {rep.Grade} ({rep.ReadinessScore}%) · {rep.CoveredGroundUnitCount}/{rep.GroundUnitCount} ground ({rep.CoveragePct}%) · {looks.Count} look(s) ({rep.SpritesLookCount} sprites, {rep.ModelLookCount} models) · {rep.ErrorCount}e/{rep.WarnCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append($"### Catalog Look & Sprite Coverage Matrix (Grade {rep.Grade} · {rep.ReadinessScore}%)\n");
+            sb.Append($"- **Ground Unit Coverage**: {rep.CoveredGroundUnitCount}/{rep.GroundUnitCount} ({rep.CoveragePct}%) · **Conflicts**: {rep.ConflictUnitCount}\n");
+            sb.Append($"- **Looks**: {looks.Count} total ({rep.DollReadyLookCount} dolls · {rep.SpritesLookCount} sprites · {rep.ModelLookCount} baked models)");
+            if (rep.ScaffoldTargets.Count > 0)
+            {
+                sb.Append("\n\n| Uncovered Unit | Suggested Slug | Short | Archetype | Doll View |\n");
+                sb.Append("| :--- | :--- | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.ScaffoldTargets.Count; i++)
+                {
+                    var s = rep.ScaffoldTargets[i];
+                    sb.Append($"\n| `{s.UnitId}` | `{s.Slug}` | `{s.ShortCode}` | {s.SpriteKind} | {s.RecommendedDollView} |");
+                }
+            }
+            rep.MarkdownMatrix = sb.ToString();
+            return rep;
+        }
+    }
+
+    public sealed class StudioCatalogLookCoverageFinding
+    {
+        public string Severity = "warn";
+        public string Code = string.Empty;
+        public string TargetId = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioLookScaffoldTarget
+    {
+        public string UnitId = string.Empty;
+        public string Slug = string.Empty;
+        public string Label = string.Empty;
+        public string ShortCode = string.Empty;
+        public string SpriteKind = "vehicle";
+        public string RecommendedDollView = "top";
+    }
+
+    public sealed class StudioCatalogLookCoverageReport
+    {
+        public int GroundUnitCount;
+        public int CoveredGroundUnitCount;
+        public int UncoveredGroundUnitCount;
+        public int CoveragePct = 100;
+        public int TotalLookCount;
+        public int SpritesLookCount;
+        public int ModelLookCount;
+        public int DollReadyLookCount;
+        public int ConflictUnitCount;
+        public int ErrorCount;
+        public int WarnCount;
+        public int ReadinessScore = 100;
+        public string Grade = "A";
+        public bool ReadyForRelease = true;
+        public readonly List<StudioLookScaffoldTarget> ScaffoldTargets = new List<StudioLookScaffoldTarget>();
+        public readonly List<StudioCatalogLookCoverageFinding> Findings = new List<StudioCatalogLookCoverageFinding>();
+        public string Summary = string.Empty;
+        public string MarkdownMatrix = string.Empty;
     }
 
     public sealed class StudioDollSectionCoverageRow

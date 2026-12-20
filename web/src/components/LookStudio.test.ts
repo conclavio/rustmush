@@ -198,4 +198,61 @@ describe("LookStudio", () => {
     expect(stampedDoc.doll.rows).toHaveLength(10);
     expect(stampedDoc.doll.legend.C?.section).toBe("cargo");
   });
+
+  it("displays Catalog Look Coverage matrix summary and scaffold badge in LookStudio (PR 248)", () => {
+    const catalog = emptyCatalog();
+    catalog.units = [
+      {
+        pack_id: "tacsim.pack.line_tank",
+        repo_path: "units/line_tank.json",
+        unit_id: "tacsim.unit.line_tank",
+        label: "Line Tank",
+        class: "armour",
+        is_ship: false,
+        total_armor: 600,
+        total_internals: 200,
+        section_count: 2,
+        weapon_count: 2,
+        interior_room_count: 0,
+        dry_mass_t: 45,
+      },
+      {
+        pack_id: "tacsim.pack.scout_drone",
+        repo_path: "units/scout_drone.json",
+        unit_id: "tacsim.unit.scout_drone",
+        label: "Scout Drone",
+        class: "drone",
+        is_ship: false,
+        total_armor: 100,
+        total_internals: 80,
+        section_count: 1,
+        weapon_count: 1,
+        interior_room_count: 0,
+        dry_mass_t: 4,
+      },
+    ];
+    catalog.looks = [
+      {
+        id: "look.line_tank",
+        repo_path: "looks/line_tank.json",
+        label: "Line Tank",
+        short: "TNK",
+        model: "",
+        size_cm: [520, 320],
+        units: ["tacsim.unit.line_tank"],
+        has_doll: true,
+        doll_view: "top",
+        doll_size: [14, 8],
+        has_sprites: true,
+      },
+    ];
+    const { getByTestId } = render(LookStudio, {
+      documentJson: TANK_LOOK,
+      catalog,
+      onChange: vi.fn(),
+    });
+    const bar = getByTestId("catalog-look-coverage-bar");
+    expect(bar.textContent).toContain("1/2 ground (50%)");
+    expect(bar.textContent).toContain("1 scaffold(s) needed");
+  });
 });
