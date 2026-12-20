@@ -11150,6 +11150,109 @@ namespace TacSim.Tests
                         ContentStudioCatalog.Parse(cdcSec["completeCatalog"]),
                         new ContentWorkspaceChangeSet()));
             }
+
+            // Multi-Pack Arena Map Suite Diversity, Scale & Competitive Balance Benchmark (engine #145)
+            {
+                var asbSec = fx["arenaSuiteBenchmark"];
+                List<TacSimArenaRouteAuditModel.StudioArenaSuitePackInput> ParseAsbPacks(JsonNode arrNode)
+                {
+                    var list = new List<TacSimArenaRouteAuditModel.StudioArenaSuitePackInput>();
+                    var arr = arrNode.AsArray();
+                    for (int pi = 0; pi < arr.Count; pi++)
+                    {
+                        var pn = arr[pi];
+                        list.Add(new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput
+                        {
+                            PackId = pn.Str("packId", ""),
+                            Doc = pn["doc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertAsbStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertAsbReport(JsonNode expAsb, TacSimArenaRouteAuditModel.StudioArenaSuiteBenchmarkReport actAsb)
+                {
+                    Assert.AreEqual(expAsb.Int("totalMaps", -1), actAsb.TotalMaps);
+                    Assert.AreEqual(expAsb.Int("readyMapCount", -1), actAsb.ReadyMapCount);
+                    Assert.AreEqual(expAsb.Int("blockedMapCount", -1), actAsb.BlockedMapCount);
+                    Assert.AreEqual(expAsb.Int("totalSpawns", -1), actAsb.TotalSpawns);
+                    Assert.AreEqual(expAsb.Int("averageReadinessScore", -1), actAsb.AverageReadinessScore);
+                    Assert.AreEqual(expAsb.Int("averageFairnessScore", -1), actAsb.AverageFairnessScore);
+                    Assert.AreEqual(expAsb.Int("averageRouteScore", -1), actAsb.AverageRouteScore);
+                    Assert.AreEqual(expAsb["scaleCounts"].Int("compact", -1), actAsb.CompactCount);
+                    Assert.AreEqual(expAsb["scaleCounts"].Int("medium", -1), actAsb.MediumCount);
+                    Assert.AreEqual(expAsb["scaleCounts"].Int("large", -1), actAsb.LargeCount);
+                    Assert.AreEqual(expAsb["pacingCounts"].Int("none", -1), actAsb.NonePacingCount);
+                    Assert.AreEqual(expAsb["pacingCounts"].Int("rapid", -1), actAsb.RapidPacingCount);
+                    Assert.AreEqual(expAsb["pacingCounts"].Int("standard", -1), actAsb.StandardPacingCount);
+                    Assert.AreEqual(expAsb["pacingCounts"].Int("endurance", -1), actAsb.EndurancePacingCount);
+                    AssertAsbStringList(expAsb["coveredScaleTiers"], actAsb.CoveredScaleTiers);
+                    AssertAsbStringList(expAsb["missingScaleTiers"], actAsb.MissingScaleTiers);
+                    AssertAsbStringList(expAsb["coveredPacingTiers"], actAsb.CoveredPacingTiers);
+                    AssertAsbStringList(expAsb["missingPacingTiers"], actAsb.MissingPacingTiers);
+                    AssertAsbStringList(expAsb["distinctUnitHulls"], actAsb.DistinctUnitHulls);
+                    AssertAsbStringList(expAsb["distinctRegions"], actAsb.DistinctRegions);
+                    Assert.AreEqual(expAsb.Int("errorCount", -1), actAsb.ErrorCount);
+                    Assert.AreEqual(expAsb.Int("warningCount", -1), actAsb.WarningCount);
+                    Assert.AreEqual(expAsb.Int("playlistScore", -1), actAsb.PlaylistScore);
+                    Assert.AreEqual(expAsb.Str("grade", ""), actAsb.Grade);
+                    Assert.AreEqual(expAsb.Str("summary", ""), actAsb.Summary);
+                    Assert.AreEqual(expAsb.Str("markdownReport", ""), actAsb.MarkdownReport);
+
+                    var expMaps = expAsb["maps"].AsArray();
+                    Assert.AreEqual(expMaps.Count, actAsb.Maps.Count);
+                    for (int mi = 0; mi < expMaps.Count; mi++)
+                    {
+                        var em = expMaps[mi];
+                        var am = actAsb.Maps[mi];
+                        Assert.AreEqual(em.Str("packId", ""), am.PackId);
+                        Assert.AreEqual(em.Str("entryId", ""), am.EntryId);
+                        Assert.AreEqual(em.Str("label", ""), am.Label);
+                        Assert.AreEqual(em.Str("region", ""), am.Region);
+                        Assert.AreEqual(em.Int("widthM", -1), am.WidthM);
+                        Assert.AreEqual(em.Int("heightM", -1), am.HeightM);
+                        Assert.AreEqual(em.Str("scaleTier", ""), am.ScaleTier);
+                        Assert.AreEqual(em.Str("pacingTier", ""), am.PacingTier);
+                        Assert.AreEqual(em.Int("primaryHoldSeconds", -1), am.PrimaryHoldSeconds);
+                        Assert.AreEqual(em.Int("redSpawns", -1), am.RedSpawns);
+                        Assert.AreEqual(em.Int("blueSpawns", -1), am.BlueSpawns);
+                        Assert.AreEqual(em.Int("totalSpawns", -1), am.TotalSpawns);
+                        Assert.AreEqual(em.Int("holdModeCount", -1), am.HoldModeCount);
+                        Assert.AreEqual(em.Int("keySpotCount", -1), am.KeySpotCount);
+                        AssertAsbStringList(em["distinctUnitHulls"], am.DistinctUnitHulls);
+                        Assert.AreEqual(em.Int("routeHealthScore", -1), am.RouteHealthScore);
+                        Assert.AreEqual(em.Int("matchFairnessScore", -1), am.MatchFairnessScore);
+                        Assert.AreEqual(em.Int("readinessScore", -1), am.ReadinessScore);
+                        Assert.AreEqual(em.Str("grade", ""), am.Grade);
+                        Assert.AreEqual(em.Bool("readyForRelease", false), am.ReadyForRelease);
+                        Assert.AreEqual(em.Int("errorCount", -1), am.ErrorCount);
+                        Assert.AreEqual(em.Int("warningCount", -1), am.WarningCount);
+                    }
+
+                    var expFinds = expAsb["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actAsb.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actAsb.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actAsb.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("arenaId", ""), actAsb.Findings[fi].ArenaId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actAsb.Findings[fi].Message);
+                    }
+                }
+
+                AssertAsbReport(
+                    asbSec["expectedHealthy"],
+                    TacSimArenaRouteAuditModel.BenchmarkArenaSuite(ParseAsbPacks(asbSec["diverseHealthyPacks"])));
+                AssertAsbReport(
+                    asbSec["expectedDegraded"],
+                    TacSimArenaRouteAuditModel.BenchmarkArenaSuite(ParseAsbPacks(asbSec["degradedNarrowPacks"])));
+            }
         }
     }
 }

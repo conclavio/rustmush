@@ -224,4 +224,76 @@ describe("CatalogStudio ArenaStudio view", () => {
     expect(barAfter.textContent).toContain("Grade A (100%)");
     expect(queryByTestId("arena-heal-full-btn")).toBeNull();
   });
+
+  it("renders multi-pack Arena Playlist Benchmark bar across active and staged arena packs and exports Markdown", async () => {
+    const compactArena: JsonValue = {
+      manifest: { id: "tacsim.pack.crater_sprint", version: 1, kind: "campaign_seed" },
+      entries: {
+        "tacsim.arena.crater_sprint": {
+          kind: "arena",
+          def: {
+            label: "Crater Sprint",
+            pack: "tacsim.crater_sprint",
+            region: "region.crater_sprint",
+            cols: 160,
+            rows: 160,
+            cell_cm: 1000,
+            entry_zones: [
+              { team: "red", x0: 0, y0: 0, x1: 10, y1: 159 },
+              { team: "blue", x0: 149, y0: 0, x1: 159, y1: 159 },
+            ],
+            key_spots: [{ name: "The Crossroads", x: 80, y: 80 }],
+            waypoints: {
+              nodes: [
+                { id: "muster_red", x: 5, y: 80 },
+                { id: "xroads", x: 80, y: 80 },
+                { id: "muster_blue", x: 154, y: 80 },
+              ],
+              edges: [
+                ["muster_red", "xroads"],
+                ["xroads", "muster_blue"],
+              ],
+            },
+            modes: [{ mode: "hold", spot: "The Crossroads", radius_cells: 6, hold_ms: 60000 }],
+            tanks: [
+              { id: "red_1", name: "Red Scout 1", team: "red", x: 5, y: 80, heading_mdeg: 90000, unit: "tacsim.unit.scout_mk1" },
+              { id: "blue_1", name: "Blue Scout 1", team: "blue", x: 154, y: 80, heading_mdeg: 270000, unit: "tacsim.unit.scout_mk1" },
+            ],
+          },
+        },
+      },
+    };
+
+    const { getByTestId } = render(CatalogStudio, {
+      props: {
+        documentJson: makeArenaDoc(),
+        catalog: emptyCatalog(),
+        stagedFiles: [
+          {
+            id: "tacsim.pack.crater_sprint",
+            repoPath: "crates/tacsim/content/arenas/crater_sprint.json",
+            baselineDoc: null,
+            currentDoc: compactArena,
+            checked: true,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onChange: vi.fn(),
+      },
+    });
+
+    const benchBar = getByTestId("arena-suite-benchmark-bar");
+    expect(benchBar.textContent).toContain("Playlist Benchmark:");
+    expect(benchBar.textContent).toContain("2 map(s)");
+    expect(benchBar.textContent).toContain("Scales 2/3");
+    expect(benchBar.textContent).toContain("Pacings 2/3");
+    expect(benchBar.textContent).toContain("2 hull(s)");
+
+    await fireEvent.click(getByTestId("copy-arena-suite-md-btn"));
+    expect(getByTestId("arena-suite-copy-note").textContent).toContain("Playlist Benchmark (.md)");
+  });
 });

@@ -3,6 +3,7 @@
   // Team Spawn Mirror, and Hold-Objective Fairness Analyzer (Content Studio PR 29).
   import type { JsonValue } from "../lib/proto";
   import type { CatalogData } from "../lib/content/store";
+  import type { StagedWorkspaceFile } from "../lib/content/workspace-pr";
   import {
     ARENA_SCENARIO_PRESETS,
     type ArenaScenarioPresetId,
@@ -18,6 +19,7 @@
     holdSquareOverlapsEntryZone,
     mirrorRedToBlueSpawns,
     moveArenaKeySpot,
+    parseArenaPack,
     removeArenaHoldMode,
     removeArenaKeySpot,
     removeArenaTankSpawn,
@@ -27,10 +29,12 @@
     updateArenaTankSpawn,
   } from "../lib/content/arena-studio";
   import {
+    type ArenaSuitePackInput,
     analyzeArenaMatchFairness,
     analyzeArenaReadiness,
     auditArenaRoutes,
     autoBalanceArenaFairness,
+    benchmarkArenaSuite,
     healArenaFull,
     healArenaGraphAndSpawns,
   } from "../lib/content/arena-route-audit";
@@ -38,10 +42,12 @@
   let {
     doc,
     catalog = null,
+    stagedFiles = [],
     onChange,
   }: {
     doc: JsonValue;
     catalog?: CatalogData | null;
+    stagedFiles?: readonly StagedWorkspaceFile[];
     onChange: (nextDoc: JsonValue) => void;
   } = $props();
 
@@ -55,11 +61,45 @@
   let newSpotX = $state(128);
   let newSpotY = $state(140);
   let selectedPresetId = $state<ArenaScenarioPresetId>("crossroads_basin");
+  let suiteCopyNote = $state<string>("");
 
   const report = $derived.by(() => analyzeArenaPack(doc));
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
   const fairnessReport = $derived.by(() => analyzeArenaMatchFairness(doc));
   const arenaReadiness = $derived.by(() => analyzeArenaReadiness(doc));
+  const suiteBenchmark = $derived.by(() => {
+    const activeParsed = parseArenaPack(doc);
+    const activeEntryId = activeParsed?.entryId ?? "";
+    const packs: ArenaSuitePackInput[] = [];
+    if (activeParsed) {
+      packs.push({ packId: activeEntryId || "active_arena", doc });
+    }
+    let skippedActiveSelf = false;
+    for (const sf of stagedFiles) {
+      if (!sf.currentDoc) continue;
+      const parsed = parseArenaPack(sf.currentDoc);
+      if (!parsed) continue;
+      if (!skippedActiveSelf && activeEntryId && parsed.entryId === activeEntryId) {
+        skippedActiveSelf = true;
+        continue;
+      }
+      packs.push({ packId: sf.repoPath || sf.id || parsed.entryId, doc: sf.currentDoc });
+    }
+    return benchmarkArenaSuite(packs);
+  });
+
+  async function copySuiteBenchmarkMarkdown(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(suiteBenchmark.markdownReport);
+        suiteCopyNote = "Copied Playlist Benchmark (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    suiteCopyNote = "Generated Playlist Benchmark (.md)";
+  }
   const unitOptions = $derived<string[]>(
     catalog?.units && catalog.units.length > 0
       ? catalog.units.map((u) => u.unit_id)
@@ -117,6 +157,29 @@
         >
           Heal Full Arena ({arenaReadiness.autoFixableCount})
         </button>
+      {/if}
+    </div>
+    <div class="arena-summary" data-testid="arena-suite-benchmark-bar">
+      <span
+        class="pill"
+        class:ok={suiteBenchmark.errorCount === 0 && suiteBenchmark.warningCount === 0}
+        class:warn={suiteBenchmark.errorCount > 0 || suiteBenchmark.warningCount > 0}
+      >
+        Playlist Benchmark: <strong>Grade {suiteBenchmark.grade} ({suiteBenchmark.playlistScore}%)</strong>
+      </span>
+      <span class="pill">
+        {suiteBenchmark.totalMaps} map(s) · {suiteBenchmark.readyMapCount}/{suiteBenchmark.totalMaps} ready · Scales {suiteBenchmark.coveredScaleTiers.length}/3 · Pacings {suiteBenchmark.coveredPacingTiers.length}/3 · {suiteBenchmark.distinctUnitHulls.length} hull(s)
+      </span>
+      <button
+        type="button"
+        class="action-btn"
+        data-testid="copy-arena-suite-md-btn"
+        onclick={copySuiteBenchmarkMarkdown}
+      >
+        Copy Playlist Benchmark (.md)
+      </button>
+      {#if suiteCopyNote}
+        <span class="pill ok" data-testid="arena-suite-copy-note">{suiteCopyNote}</span>
       {/if}
     </div>
     <div class="arena-summary">

@@ -2,6 +2,7 @@
 // Unity parity with web/src/lib/content/arena-route-audit.ts.
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -1476,6 +1477,491 @@ namespace TacSim.UI
                 BeforeReadiness = before,
                 AfterReadiness = after,
             };
+        }
+
+        // =========================================================================
+        // Multi-Pack Arena Map Suite Diversity, Scale & Competitive Balance Benchmark
+        // (PR 263 / Engine #145)
+        // =========================================================================
+
+        public sealed class StudioArenaSuitePackInput
+        {
+            public string PackId = string.Empty;
+            public JsonNode Doc;
+        }
+
+        public sealed class StudioArenaSuiteFinding
+        {
+            public string Severity = "error";
+            public string Code = string.Empty;
+            public string ArenaId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioArenaSuiteMapEntry
+        {
+            public string PackId = string.Empty;
+            public string EntryId = string.Empty;
+            public string Label = string.Empty;
+            public string Region = string.Empty;
+            public int WidthM;
+            public int HeightM;
+            public string ScaleTier = "medium";
+            public string PacingTier = "none";
+            public int PrimaryHoldSeconds;
+            public int RedSpawns;
+            public int BlueSpawns;
+            public int TotalSpawns;
+            public int HoldModeCount;
+            public int KeySpotCount;
+            public readonly List<string> DistinctUnitHulls = new List<string>();
+            public int RouteHealthScore;
+            public int MatchFairnessScore;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public int ErrorCount;
+            public int WarningCount;
+        }
+
+        public sealed class StudioArenaSuiteBenchmarkReport
+        {
+            public int TotalMaps;
+            public int ReadyMapCount;
+            public int BlockedMapCount;
+            public int TotalSpawns;
+            public int AverageReadinessScore;
+            public int AverageFairnessScore;
+            public int AverageRouteScore;
+            public int CompactCount;
+            public int MediumCount;
+            public int LargeCount;
+            public int NonePacingCount;
+            public int RapidPacingCount;
+            public int StandardPacingCount;
+            public int EndurancePacingCount;
+            public readonly List<string> CoveredScaleTiers = new List<string>();
+            public readonly List<string> MissingScaleTiers = new List<string>();
+            public readonly List<string> CoveredPacingTiers = new List<string>();
+            public readonly List<string> MissingPacingTiers = new List<string>();
+            public readonly List<string> DistinctUnitHulls = new List<string>();
+            public readonly List<string> DistinctRegions = new List<string>();
+            public int ErrorCount;
+            public int WarningCount;
+            public int PlaylistScore;
+            public string Grade = "F";
+            public readonly List<StudioArenaSuiteMapEntry> Maps = new List<StudioArenaSuiteMapEntry>();
+            public readonly List<StudioArenaSuiteFinding> Findings = new List<StudioArenaSuiteFinding>();
+            public string Summary = string.Empty;
+            public string MarkdownReport = string.Empty;
+        }
+
+        private static readonly string[] AllScaleTiers = { "compact", "medium", "large" };
+        private static readonly string[] AllPacingTiers = { "rapid", "standard", "endurance" };
+
+        private static int RoundIntAwayArena(double value)
+        {
+            return value >= 0.0
+                ? (int)Math.Floor(value + 0.5)
+                : -(int)Math.Floor(-value + 0.5);
+        }
+
+        private static string ClassifyArenaScaleTier(int widthM, int heightM)
+        {
+            int spanM = Math.Max(widthM, heightM);
+            if (spanM < 2000) return "compact";
+            if (spanM < 4000) return "medium";
+            return "large";
+        }
+
+        private static string ClassifyArenaPacingTier(int holdModeCount, int primaryHoldSeconds)
+        {
+            if (holdModeCount <= 0) return "none";
+            if (primaryHoldSeconds <= 90) return "rapid";
+            if (primaryHoldSeconds <= 150) return "standard";
+            return "endurance";
+        }
+
+        public static StudioArenaSuiteBenchmarkReport BenchmarkArenaSuite(
+            IReadOnlyList<StudioArenaSuitePackInput> packs)
+        {
+            var rep = new StudioArenaSuiteBenchmarkReport();
+            var allHulls = new HashSet<string>(StringComparer.Ordinal);
+            var allRegions = new HashSet<string>(StringComparer.Ordinal);
+            var idOwners = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var labelOwners = new Dictionary<string, (string display, List<string> ids)>(StringComparer.Ordinal);
+            var regionOwners = new Dictionary<string, (string display, List<string> ids)>(StringComparer.Ordinal);
+
+            if (packs != null)
+            {
+                for (int i = 0; i < packs.Count; i++)
+                {
+                    var input = packs[i];
+                    if (input == null || input.Doc == null) continue;
+                    if (!TryLocateArena(input.Doc, out string entryId, out var def)) continue;
+
+                    var readiness = AnalyzeArenaReadiness(input.Doc);
+                    int cols = Math.Max(1, def.Int("cols", 256));
+                    int rows = Math.Max(1, def.Int("rows", 256));
+                    int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
+                    int widthM = RoundIntAwayArena((cols * (double)cellCm) / 100.0);
+                    int heightM = RoundIntAwayArena((rows * (double)cellCm) / 100.0);
+                    string scaleTier = ClassifyArenaScaleTier(widthM, heightM);
+
+                    var rawModes = def["modes"].AsArray();
+                    int holdModeCount = 0;
+                    int primaryHoldSeconds = 0;
+                    if (rawModes != null)
+                    {
+                        for (int m = 0; m < rawModes.Count; m++)
+                        {
+                            if (!rawModes[m].IsObject) continue;
+                            if (holdModeCount == 0)
+                            {
+                                int holdMs = rawModes[m].Int("hold_ms", 0);
+                                primaryHoldSeconds = RoundIntAwayArena(holdMs / 1000.0);
+                            }
+                            holdModeCount++;
+                        }
+                    }
+                    string pacingTier = ClassifyArenaPacingTier(holdModeCount, primaryHoldSeconds);
+
+                    var rawSpots = def["key_spots"].AsArray();
+                    int keySpotCount = 0;
+                    if (rawSpots != null)
+                    {
+                        for (int s = 0; s < rawSpots.Count; s++)
+                        {
+                            if (rawSpots[s].IsObject) keySpotCount++;
+                        }
+                    }
+
+                    var rawTanks = def["tanks"].AsArray();
+                    var hullSet = new HashSet<string>(StringComparer.Ordinal);
+                    int redSpawns = 0;
+                    int blueSpawns = 0;
+                    int totalTankSpawns = 0;
+                    if (rawTanks != null)
+                    {
+                        for (int t = 0; t < rawTanks.Count; t++)
+                        {
+                            var tank = rawTanks[t];
+                            if (!tank.IsObject) continue;
+                            string tankId = tank.Str("id", string.Empty);
+                            if (string.IsNullOrEmpty(tankId)) continue;
+                            totalTankSpawns++;
+                            string team = tank.Str("team", "red");
+                            if (team == "red") redSpawns++;
+                            else if (team == "blue") blueSpawns++;
+                            string unitId = tank.Str("unit", "tacsim.unit.line_tank").Trim();
+                            if (!string.IsNullOrEmpty(unitId))
+                            {
+                                hullSet.Add(unitId);
+                                allHulls.Add(unitId);
+                            }
+                        }
+                    }
+
+                    var distinctHulls = new List<string>(hullSet);
+                    distinctHulls.Sort(StringComparer.Ordinal);
+
+                    string trimmedPackId = (input.PackId ?? string.Empty).Trim();
+                    string packId = !string.IsNullOrEmpty(trimmedPackId)
+                        ? trimmedPackId
+                        : (!string.IsNullOrEmpty(entryId) ? entryId : $"arena_{i + 1}");
+                    string trimmedRegion = def.Str("region", string.Empty).Trim();
+                    string rawLabel = def.Str("label", entryId).Trim();
+                    string trimmedLabel = string.IsNullOrEmpty(rawLabel) ? entryId : rawLabel;
+
+                    if (!string.IsNullOrEmpty(trimmedRegion))
+                        allRegions.Add(trimmedRegion);
+
+                    if (scaleTier == "compact") rep.CompactCount++;
+                    else if (scaleTier == "medium") rep.MediumCount++;
+                    else rep.LargeCount++;
+
+                    if (pacingTier == "rapid") rep.RapidPacingCount++;
+                    else if (pacingTier == "standard") rep.StandardPacingCount++;
+                    else if (pacingTier == "endurance") rep.EndurancePacingCount++;
+                    else rep.NonePacingCount++;
+
+                    if (!idOwners.TryGetValue(entryId, out var ownerPacks))
+                    {
+                        ownerPacks = new List<string>();
+                        idOwners[entryId] = ownerPacks;
+                    }
+                    ownerPacks.Add(packId);
+
+                    string lowerLabel = trimmedLabel.ToLowerInvariant();
+                    if (!labelOwners.TryGetValue(lowerLabel, out var labelBucket))
+                    {
+                        labelBucket = (trimmedLabel, new List<string>());
+                        labelOwners[lowerLabel] = labelBucket;
+                    }
+                    labelBucket.ids.Add(entryId);
+
+                    if (!string.IsNullOrEmpty(trimmedRegion))
+                    {
+                        string lowerRegion = trimmedRegion.ToLowerInvariant();
+                        if (!regionOwners.TryGetValue(lowerRegion, out var regionBucket))
+                        {
+                            regionBucket = (trimmedRegion, new List<string>());
+                            regionOwners[lowerRegion] = regionBucket;
+                        }
+                        regionBucket.ids.Add(entryId);
+                    }
+
+                    var entry = new StudioArenaSuiteMapEntry
+                    {
+                        PackId = packId,
+                        EntryId = entryId,
+                        Label = trimmedLabel,
+                        Region = trimmedRegion,
+                        WidthM = widthM,
+                        HeightM = heightM,
+                        ScaleTier = scaleTier,
+                        PacingTier = pacingTier,
+                        PrimaryHoldSeconds = primaryHoldSeconds,
+                        RedSpawns = redSpawns,
+                        BlueSpawns = blueSpawns,
+                        TotalSpawns = totalTankSpawns,
+                        HoldModeCount = holdModeCount,
+                        KeySpotCount = keySpotCount,
+                        RouteHealthScore = readiness.RouteHealthScore,
+                        MatchFairnessScore = readiness.MatchFairnessScore,
+                        ReadinessScore = readiness.ReadinessScore,
+                        Grade = readiness.Grade,
+                        ReadyForRelease = readiness.ReadyForRelease,
+                        ErrorCount = readiness.TotalErrors,
+                        WarningCount = readiness.TotalWarnings,
+                    };
+                    entry.DistinctUnitHulls.AddRange(distinctHulls);
+                    rep.Maps.Add(entry);
+                }
+            }
+
+            // Sort weakest-first deterministically
+            rep.Maps.Sort((a, b) =>
+            {
+                int c = a.ReadinessScore.CompareTo(b.ReadinessScore);
+                if (c != 0) return c;
+                c = a.MatchFairnessScore.CompareTo(b.MatchFairnessScore);
+                if (c != 0) return c;
+                c = string.CompareOrdinal(a.EntryId, b.EntryId);
+                if (c != 0) return c;
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            int ScaleCount(string tier) => tier == "compact" ? rep.CompactCount : tier == "medium" ? rep.MediumCount : rep.LargeCount;
+            int PacingCount(string tier) => tier == "rapid" ? rep.RapidPacingCount : tier == "standard" ? rep.StandardPacingCount : rep.EndurancePacingCount;
+
+            for (int i = 0; i < AllScaleTiers.Length; i++)
+            {
+                string t = AllScaleTiers[i];
+                if (ScaleCount(t) > 0) rep.CoveredScaleTiers.Add(t);
+                else rep.MissingScaleTiers.Add(t);
+            }
+            for (int i = 0; i < AllPacingTiers.Length; i++)
+            {
+                string t = AllPacingTiers[i];
+                if (PacingCount(t) > 0) rep.CoveredPacingTiers.Add(t);
+                else rep.MissingPacingTiers.Add(t);
+            }
+
+            rep.DistinctUnitHulls.AddRange(allHulls);
+            rep.DistinctUnitHulls.Sort(StringComparer.Ordinal);
+            rep.DistinctRegions.AddRange(allRegions);
+            rep.DistinctRegions.Sort(StringComparer.Ordinal);
+
+            if (rep.Maps.Count == 0)
+            {
+                rep.Findings.Add(new StudioArenaSuiteFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_ARENA_SUITE",
+                    ArenaId = "suite",
+                    Message = "No valid tactical arena packs were supplied to benchmark.",
+                });
+            }
+            else
+            {
+                for (int i = 0; i < rep.Maps.Count; i++)
+                {
+                    var m = rep.Maps[i];
+                    if (!m.ReadyForRelease)
+                    {
+                        rep.Findings.Add(new StudioArenaSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "ARENA_NOT_READY",
+                            ArenaId = m.EntryId,
+                            Message = $"Arena '{m.Label}' ({m.EntryId}) is not release-ready (Grade {m.Grade} {m.ReadinessScore}%, {m.ErrorCount}e/{m.WarningCount}w).",
+                        });
+                    }
+                }
+
+                var sortedIds = new List<string>(idOwners.Keys);
+                sortedIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedIds.Count; i++)
+                {
+                    string id = sortedIds[i];
+                    var owners = idOwners[id];
+                    if (owners.Count > 1)
+                    {
+                        var sortedOwners = new List<string>(owners);
+                        sortedOwners.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioArenaSuiteFinding
+                        {
+                            Severity = "error",
+                            Code = "DUPLICATE_ARENA_ID",
+                            ArenaId = id,
+                            Message = $"Duplicate arena entry '{id}' declared across packs: {string.Join(", ", sortedOwners)}.",
+                        });
+                    }
+                }
+
+                var sortedLabels = new List<string>(labelOwners.Keys);
+                sortedLabels.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedLabels.Count; i++)
+                {
+                    string lk = sortedLabels[i];
+                    var bucket = labelOwners[lk];
+                    if (bucket.ids.Count > 1)
+                    {
+                        var sortedMapIds = new List<string>(bucket.ids);
+                        sortedMapIds.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioArenaSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_ARENA_LABEL",
+                            ArenaId = sortedMapIds.Count > 0 ? sortedMapIds[0] : lk,
+                            Message = $"Duplicate arena label '{bucket.display}' shared by: {string.Join(", ", sortedMapIds)}.",
+                        });
+                    }
+                }
+
+                var sortedRegions = new List<string>(regionOwners.Keys);
+                sortedRegions.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < sortedRegions.Count; i++)
+                {
+                    string rk = sortedRegions[i];
+                    var bucket = regionOwners[rk];
+                    if (bucket.ids.Count > 1)
+                    {
+                        var sortedMapIds = new List<string>(bucket.ids);
+                        sortedMapIds.Sort(StringComparer.Ordinal);
+                        rep.Findings.Add(new StudioArenaSuiteFinding
+                        {
+                            Severity = "warning",
+                            Code = "DUPLICATE_ARENA_REGION",
+                            ArenaId = sortedMapIds.Count > 0 ? sortedMapIds[0] : rk,
+                            Message = $"Multiple arenas reuse region '{bucket.display}': {string.Join(", ", sortedMapIds)}.",
+                        });
+                    }
+                }
+
+                if (rep.Maps.Count >= 2 && rep.CoveredScaleTiers.Count < 2)
+                {
+                    rep.Findings.Add(new StudioArenaSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_SCALE_VARIETY",
+                        ArenaId = "suite",
+                        Message = $"Playlist maps all share the '{rep.CoveredScaleTiers[0]}' scale tier; consider adding {string.Join(" or ", rep.MissingScaleTiers)} arenas.",
+                    });
+                }
+                if (rep.Maps.Count >= 2 && rep.CoveredPacingTiers.Count < 2)
+                {
+                    string covTxt = rep.CoveredPacingTiers.Count > 0 ? string.Join(", ", rep.CoveredPacingTiers) : "none";
+                    rep.Findings.Add(new StudioArenaSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_PACING_VARIETY",
+                        ArenaId = "suite",
+                        Message = $"Playlist maps lack hold-pacing variety (covered: {covTxt}; missing: {string.Join(", ", rep.MissingPacingTiers)}).",
+                    });
+                }
+                if (rep.DistinctUnitHulls.Count < 2)
+                {
+                    rep.Findings.Add(new StudioArenaSuiteFinding
+                    {
+                        Severity = "warning",
+                        Code = "NARROW_UNIT_ROSTER",
+                        ArenaId = "suite",
+                        Message = $"Playlist spawns only {rep.DistinctUnitHulls.Count} distinct unit hull(s); mix scouts, walkers, or heavy armor for combined-arms variety.",
+                    });
+                }
+            }
+
+            int readyCount = 0;
+            int totalSpawns = 0;
+            int sumReadiness = 0;
+            int sumFairness = 0;
+            int sumRoute = 0;
+            for (int i = 0; i < rep.Maps.Count; i++)
+            {
+                var m = rep.Maps[i];
+                if (m.ReadyForRelease) readyCount++;
+                totalSpawns += m.TotalSpawns;
+                sumReadiness += m.ReadinessScore;
+                sumFairness += m.MatchFairnessScore;
+                sumRoute += m.RouteHealthScore;
+            }
+
+            rep.TotalMaps = rep.Maps.Count;
+            rep.ReadyMapCount = readyCount;
+            rep.BlockedMapCount = rep.TotalMaps - readyCount;
+            rep.TotalSpawns = totalSpawns;
+            rep.AverageReadinessScore = rep.TotalMaps == 0 ? 0 : RoundIntAwayArena(sumReadiness / (double)rep.TotalMaps);
+            rep.AverageFairnessScore = rep.TotalMaps == 0 ? 0 : RoundIntAwayArena(sumFairness / (double)rep.TotalMaps);
+            rep.AverageRouteScore = rep.TotalMaps == 0 ? 0 : RoundIntAwayArena(sumRoute / (double)rep.TotalMaps);
+
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") rep.ErrorCount++;
+                else rep.WarningCount++;
+            }
+
+            rep.PlaylistScore = rep.TotalMaps == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
+            rep.Grade = ComputeArenaReadinessGrade(rep.PlaylistScore);
+
+            rep.Summary = $"Arena Suite Grade {rep.Grade} ({rep.PlaylistScore}%) · {rep.TotalMaps} map(s) · {rep.ReadyMapCount}/{rep.TotalMaps} ready · {rep.CoveredScaleTiers.Count}/3 scales · {rep.CoveredPacingTiers.Count}/3 pacings · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
+
+            var sb = new StringBuilder();
+            sb.Append("## Arena Map Suite Diversity & Balance Benchmark\n\n");
+            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PlaylistScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Playlist:** {rep.TotalMaps} arena(s) · {rep.ReadyMapCount}/{rep.TotalMaps} release-ready · {rep.TotalSpawns} spawn(s) · avg readiness {rep.AverageReadinessScore}% · avg fairness {rep.AverageFairnessScore}% · avg route {rep.AverageRouteScore}%\n");
+            sb.Append($"- **Scale Coverage:** {rep.CoveredScaleTiers.Count}/3 ({(rep.CoveredScaleTiers.Count > 0 ? string.Join(", ", rep.CoveredScaleTiers) : "none")})\n");
+            sb.Append($"- **Hold Pacing:** {rep.CoveredPacingTiers.Count}/3 ({(rep.CoveredPacingTiers.Count > 0 ? string.Join(", ", rep.CoveredPacingTiers) : "none")})\n");
+            sb.Append($"- **Unit Hull Roster:** {rep.DistinctUnitHulls.Count} distinct hull(s){(rep.DistinctUnitHulls.Count > 0 ? $" ({string.Join(", ", rep.DistinctUnitHulls)})" : string.Empty)}");
+
+            if (rep.Maps.Count > 0)
+            {
+                sb.Append("\n\n### Arena Map Matrix (Weakest First)\n\n");
+                sb.Append("| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |\n");
+                sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < rep.Maps.Count; i++)
+                {
+                    var m = rep.Maps[i];
+                    string pacingCell = m.PrimaryHoldSeconds > 0 ? $"{m.PacingTier} ({m.PrimaryHoldSeconds}s)" : m.PacingTier;
+                    sb.Append($"\n| `{m.EntryId}` ({m.Label}) | {m.ScaleTier} ({m.WidthM}x{m.HeightM}m) | {pacingCell} | {m.RedSpawns}v{m.BlueSpawns} | {m.DistinctUnitHulls.Count} | {m.RouteHealthScore}% | {m.MatchFairnessScore}% | {m.Grade} ({m.ReadinessScore}%) |");
+                }
+            }
+
+            if (rep.Findings.Count > 0)
+            {
+                sb.Append("\n\n### Findings\n");
+                for (int i = 0; i < rep.Findings.Count; i++)
+                {
+                    var f = rep.Findings[i];
+                    sb.Append($"\n- **[{f.Severity.ToUpperInvariant()} / {f.Code}]** {f.Message}");
+                }
+            }
+
+            rep.MarkdownReport = sb.ToString();
+            return rep;
         }
     }
 }

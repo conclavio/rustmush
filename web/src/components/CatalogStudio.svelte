@@ -3226,6 +3226,7 @@
             <ArenaStudio
               doc={documentJson}
               {catalog}
+              {stagedFiles}
               onChange={(nextDoc) => onChange(nextDoc)}
             />
           {/if}

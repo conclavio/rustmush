@@ -12,6 +12,7 @@ import {
   analyzeArenaReadiness,
   auditArenaRoutes,
   autoBalanceArenaFairness,
+  benchmarkArenaSuite,
   healArenaFull,
 } from "./arena-route-audit";
 import {
@@ -11228,6 +11229,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(
         auditCatalogDomainCoverage(cdcSec.completeCatalog, []),
       ).toEqual(cdcSec.expectedComplete);
+    }
+
+    // Multi-Pack Arena Map Suite Diversity, Scale & Competitive Balance Benchmark (engine #145)
+    {
+      const asbSec = FIXTURE.arenaSuiteBenchmark;
+      expect(benchmarkArenaSuite(asbSec.diverseHealthyPacks)).toEqual(asbSec.expectedHealthy);
+      expect(benchmarkArenaSuite(asbSec.degradedNarrowPacks)).toEqual(asbSec.expectedDegraded);
     }
   });
 });
