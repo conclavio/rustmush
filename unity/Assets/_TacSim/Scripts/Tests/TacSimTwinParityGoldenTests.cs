@@ -3827,6 +3827,98 @@ namespace TacSim.Tests
                 Assert.AreEqual(expLux.Int("holdOutlierCountAfter", -1), luxAfter.HoldOutlierCount);
                 Assert.AreEqual(expLux.Int("valueChainScoreAfter", -1), luxAfter.ValueChainScore);
             }
+
+            // Corridor Network Service Readiness Auditor & 1-Click Return/Services Healer (engine #68)
+            {
+                var csSec = fx["corridorEssentialServicesAndReturnHealer"];
+                var dirtyLaneDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.service_heal_golden"", ""version"": 1 },
+                    ""entries"": {
+                        ""ceres_freeport"": { ""kind"": ""location"", ""def"": { ""label"": ""Ceres Freeport"", ""body"": ""ceres"" } },
+                        ""phobos_depot"": { ""kind"": ""location"", ""def"": { ""label"": ""Phobos Depot"", ""body"": ""ceres"" } },
+                        ""vesta_station"": { ""kind"": ""location"", ""def"": { ""label"": ""Vesta Station"", ""body"": ""vesta"" } },
+                        ""occator_rim"": { ""kind"": ""location"", ""def"": { ""label"": ""Occator Rim"", ""body"": ""ceres"" } },
+                        ""ceres_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""location"": ""ceres_freeport"", ""venue"": ""Ceres Freeport"",
+                                ""orgs"": [{ ""id"": ""org.ceres"", ""name"": ""Ceres Exchange"", ""capital_major"": 200000 }],
+                                ""vendors"": [{ ""org"": ""org.ceres"", ""asks"": [{ ""good"": ""propellant"", ""price_major"": 45 }, { ""good"": ""provisions"", ""price_major"": 12 }], ""bids"": [], ""stock"": [] }]
+                            }
+                        },
+                        ""phobos_port"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""location"": ""phobos_depot"", ""venue"": ""Phobos Depot"",
+                                ""orgs"": [{ ""id"": ""org.phobos"", ""name"": ""Phobos Syndicate"", ""capital_major"": 40000 }],
+                                ""vendors"": [{ ""org"": ""org.phobos"", ""asks"": [{ ""good"": ""metals"", ""price_major"": 200 }], ""bids"": [], ""stock"": [] }]
+                            }
+                        },
+                        ""vesta_port"": {
+                            ""kind"": ""port"",
+                            ""def"": { ""location"": ""vesta_station"", ""venue"": ""Vesta Station"", ""orgs"": [], ""vendors"": [] }
+                        },
+                        ""occator_port"": {
+                            ""kind"": ""port"",
+                            ""def"": { ""location"": ""occator_rim"", ""venue"": ""Occator Site"", ""site"": true, ""orgs"": [], ""vendors"": [] }
+                        },
+                        ""r.ceres_phobos"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_freeport"", ""to"": ""phobos_depot"", ""legs"": [{ ""to"": ""phobos_depot"", ""base_s"": 36000 }], ""propellant"": 40 } },
+                        ""r.phobos_ceres"": { ""kind"": ""route"", ""def"": { ""from"": ""phobos_depot"", ""to"": ""ceres_freeport"", ""legs"": [{ ""to"": ""ceres_freeport"", ""base_s"": 72000 }], ""propellant"": 60 } },
+                        ""r.ceres_vesta"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_freeport"", ""to"": ""vesta_station"", ""legs"": [{ ""to"": ""vesta_station"", ""base_s"": 50000 }], ""propellant"": 30 } },
+                        ""r.ceres_occator"": { ""kind"": ""route"", ""def"": { ""from"": ""ceres_freeport"", ""to"": ""occator_rim"", ""legs"": [{ ""to"": ""occator_rim"", ""base_s"": 7200 }], ""propellant"": 5 } },
+                        ""r.occator_ceres"": { ""kind"": ""route"", ""def"": { ""from"": ""occator_rim"", ""to"": ""ceres_freeport"", ""legs"": [{ ""to"": ""ceres_freeport"", ""base_s"": 7200 }], ""propellant"": 5 } }
+                    }
+                }");
+
+                var csBefore = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(dirtyLaneDoc);
+                var expB = csSec["beforeHeal"];
+                Assert.AreEqual(expB.Int("hubCount", -1), csBefore.HubCount);
+                Assert.AreEqual(expB.Int("siteCount", -1), csBefore.SiteCount);
+                Assert.AreEqual(expB.Int("routeCount", -1), csBefore.RouteCount);
+                Assert.AreEqual(expB.Int("uniqueUndirectedPairs", -1), csBefore.UniqueUndirectedPairs);
+                Assert.AreEqual(expB.Int("bidirectionalPairs", -1), csBefore.BidirectionalPairs);
+                Assert.AreEqual(expB.Int("oneWayCount", -1), csBefore.OneWayLegs.Count);
+                void AssertIdArr(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+                AssertIdArr(expB["hubsMissingPropellant"], csBefore.HubsMissingPropellant);
+                AssertIdArr(expB["hubsMissingProvisions"], csBefore.HubsMissingProvisions);
+                AssertIdArr(expB["thinCapitalHubs"], csBefore.ThinCapitalHubs);
+                Assert.AreEqual(expB.Int("asymmetricPairCount", -1), csBefore.AsymmetricPairCount);
+                Assert.AreEqual(expB.Int("networkErrorCount", -1), csBefore.NetworkErrorCount);
+                Assert.AreEqual(expB.Double("fuelCoveragePct", -1), csBefore.FuelCoveragePct, 0.01);
+                Assert.AreEqual(expB.Double("provisionsCoveragePct", -1), csBefore.ProvisionsCoveragePct, 0.01);
+                Assert.AreEqual(expB.Double("routeSymmetryPct", -1), csBefore.RouteSymmetryPct, 0.01);
+                Assert.AreEqual(expB.Int("readinessScore", -1), csBefore.ReadinessScore);
+                Assert.AreEqual(expB.Str("readinessGrade", ""), csBefore.ReadinessGrade);
+
+                var csHealedDoc = TacSimCorridorNetworkAuditModel.HealNetworkServices(dirtyLaneDoc, out var csHealRes);
+                var expA = csSec["afterHeal"];
+                Assert.IsTrue(csHealRes.Healed);
+                Assert.AreEqual(expA.Int("asymmetricFixed", -1), csHealRes.AsymmetricFixed);
+                Assert.AreEqual(expA.Int("returnRoutesAdded", -1), csHealRes.ReturnRoutesAdded);
+                Assert.AreEqual(expA.Int("essentialSuppliesAdded", -1), csHealRes.EssentialSuppliesAdded);
+                Assert.AreEqual(expA.Int("hubsRecapitalized", -1), csHealRes.HubsRecapitalized);
+
+                var csAfter = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(csHealedDoc);
+                var csAuditAfter = TacSimCorridorNetworkAuditModel.Audit(csHealedDoc);
+                Assert.AreEqual(expA.Int("routeCount", -1), csAfter.RouteCount);
+                Assert.AreEqual(expA.Int("bidirectionalPairs", -1), csAfter.BidirectionalPairs);
+                Assert.AreEqual(expA.Double("routeSymmetryPct", -1), csAfter.RouteSymmetryPct, 0.01);
+                Assert.AreEqual(expA.Double("fuelCoveragePct", -1), csAfter.FuelCoveragePct, 0.01);
+                Assert.AreEqual(expA.Double("provisionsCoveragePct", -1), csAfter.ProvisionsCoveragePct, 0.01);
+                Assert.AreEqual(expA.Int("networkErrorCount", -1), csAfter.NetworkErrorCount);
+                Assert.AreEqual(expA.Bool("stronglyConnected", false), csAuditAfter.StronglyConnected);
+                Assert.AreEqual(expA.Long("totalCorridorCapitalCr", -1L), csAuditAfter.TotalCorridorCapitalCr);
+                Assert.AreEqual(expA.Int("readinessScore", -1), csAfter.ReadinessScore);
+                Assert.AreEqual(expA.Str("readinessGrade", ""), csAfter.ReadinessGrade);
+                TacSimCorridorNetworkAuditModel.HealNetworkServices(csHealedDoc, out var csHealRes2);
+                Assert.AreEqual(expA.Bool("secondRunHealed", true), csHealRes2.Healed);
+            }
         }
     }
 }

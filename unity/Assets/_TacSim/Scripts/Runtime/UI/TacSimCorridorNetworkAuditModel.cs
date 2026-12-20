@@ -170,7 +170,7 @@ namespace TacSim.UI
             {
                 for (int i = 0; i < rawPorts.Count; i++)
                 {
-                    if (!rawPorts[i].Value["site"].IsObject)
+                    if (!IsPortMiningSite(rawPorts[i].Value))
                     {
                         anchor = rawPorts[i].Value.Str("location", rawPorts[i].Key);
                         break;
@@ -237,7 +237,7 @@ namespace TacSim.UI
                 var def = rawPorts[i].Value;
                 string loc = def.Str("location", portId);
                 string venue = def.Str("venue", portId);
-                bool isSite = def["site"].IsObject;
+                bool isSite = IsPortMiningSite(def);
                 if (isSite) rep.SiteCount++; else rep.HubCount++;
 
                 bool canReach = string.IsNullOrEmpty(anchor) || reachFwd.Contains(loc);
@@ -454,6 +454,397 @@ namespace TacSim.UI
             }
             if ((def["propellant"] != null && !def["propellant"].IsNull) || avgProp > 0L)
                 def["propellant"] = JsonNode.FromLong(avgProp);
+        }
+
+        public const long HubCapitalFloorCr = 100000L;
+        public const long DefaultPropellantAskCr = 45L;
+        public const long DefaultProvisionsAskCr = 12L;
+        public const long DefaultEssentialStockQty = 500L;
+
+        public sealed class StudioCorridorOneWayLeg
+        {
+            public string SourceRouteId = string.Empty;
+            public string FromLocation = string.Empty;
+            public string ToLocation = string.Empty;
+            public double DurationSeconds;
+            public long Propellant;
+        }
+
+        public sealed class StudioCorridorServiceReadinessReport
+        {
+            public int HubCount;
+            public int SiteCount;
+            public int RouteCount;
+            public int UniqueUndirectedPairs;
+            public int BidirectionalPairs;
+            public readonly List<StudioCorridorOneWayLeg> OneWayLegs = new List<StudioCorridorOneWayLeg>();
+            public readonly List<string> HubsMissingPropellant = new List<string>();
+            public readonly List<string> HubsMissingProvisions = new List<string>();
+            public readonly List<string> ThinCapitalHubs = new List<string>();
+            public int AsymmetricPairCount;
+            public int NetworkErrorCount;
+            public double FuelCoveragePct = 100.0;
+            public double ProvisionsCoveragePct = 100.0;
+            public double RouteSymmetryPct = 100.0;
+            public int ReadinessScore = 100;
+            public string ReadinessGrade = "A";
+            public bool NeedsHealing;
+        }
+
+        public sealed class StudioCorridorServiceHealResult
+        {
+            public bool Healed;
+            public int ReturnRoutesAdded;
+            public int EssentialSuppliesAdded;
+            public int HubsRecapitalized;
+            public int AsymmetricFixed;
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+        }
+
+        public static StudioCorridorServiceReadinessReport AnalyzeServiceReadiness(JsonNode doc)
+        {
+            var audit = Audit(doc);
+            var rep = new StudioCorridorServiceReadinessReport
+            {
+                SiteCount = audit.SiteCount,
+                RouteCount = audit.RouteCount,
+                AsymmetricPairCount = audit.AsymmetricPairs.Count,
+                NetworkErrorCount = audit.ErrorCount,
+            };
+
+            var routesByDir = new Dictionary<string, List<(string id, string from, string to, double dur, long prop)>>(StringComparer.Ordinal);
+            var undirected = new HashSet<string>(StringComparer.Ordinal);
+
+            if (doc != null && doc.IsObject && doc["entries"].IsObject)
+            {
+                foreach (var kv in doc["entries"].AsObject())
+                {
+                    var entry = kv.Value;
+                    if (!entry.IsObject || entry.Str("kind", string.Empty) != "route" || !entry["def"].IsObject)
+                        continue;
+                    var def = entry["def"];
+                    string from = def.Str("from", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(from)) from = def.Str("origin", string.Empty).Trim();
+                    string to = def.Str("to", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(to)) to = def.Str("destination", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || string.Equals(from, to, StringComparison.Ordinal))
+                        continue;
+
+                    string dirKey = from + "->" + to;
+                    if (!routesByDir.TryGetValue(dirKey, out var list))
+                    {
+                        list = new List<(string, string, string, double, long)>();
+                        routesByDir[dirKey] = list;
+                    }
+                    list.Add((kv.Key, from, to, ComputeRouteDurationSeconds(def), def.Long("propellant", 0L)));
+                    string ua = string.CompareOrdinal(from, to) < 0 ? from : to;
+                    string ub = string.CompareOrdinal(from, to) < 0 ? to : from;
+                    undirected.Add(ua + "|" + ub);
+                }
+            }
+
+            foreach (var key in undirected)
+            {
+                int sep = key.IndexOf('|');
+                string a = key.Substring(0, sep);
+                string b = key.Substring(sep + 1);
+                if (routesByDir.ContainsKey(a + "->" + b) && routesByDir.ContainsKey(b + "->" + a))
+                    rep.BidirectionalPairs++;
+            }
+
+            foreach (var kv in routesByDir)
+            {
+                int arrow = kv.Key.IndexOf("->", StringComparison.Ordinal);
+                string from = kv.Key.Substring(0, arrow);
+                string to = kv.Key.Substring(arrow + 2);
+                if (routesByDir.ContainsKey(to + "->" + from)) continue;
+
+                var list = kv.Value;
+                var pool = new List<(string id, string from, string to, double dur, long prop)>();
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].dur > 0.0) pool.Add(list[i]);
+                if (pool.Count == 0) pool.AddRange(list);
+                pool.Sort((a, b) =>
+                {
+                    int c = a.dur.CompareTo(b.dur);
+                    return c != 0 ? c : string.CompareOrdinal(a.id, b.id);
+                });
+                var best = pool[0];
+                rep.OneWayLegs.Add(new StudioCorridorOneWayLeg
+                {
+                    SourceRouteId = best.id,
+                    FromLocation = from,
+                    ToLocation = to,
+                    DurationSeconds = best.dur,
+                    Propellant = best.prop,
+                });
+            }
+            rep.OneWayLegs.Sort((a, b) =>
+            {
+                int c = string.CompareOrdinal(a.FromLocation, b.FromLocation);
+                return c != 0 ? c : string.CompareOrdinal(a.ToLocation, b.ToLocation);
+            });
+
+            int hubCount = 0;
+            for (int i = 0; i < audit.Ports.Count; i++)
+            {
+                var p = audit.Ports[i];
+                if (p.IsMiningSite) continue;
+                hubCount++;
+                if (!p.SellsPropellant) rep.HubsMissingPropellant.Add(p.PortId);
+                if (!p.SellsProvisions) rep.HubsMissingProvisions.Add(p.PortId);
+                if (p.TotalCapitalCr < HubCapitalFloorCr) rep.ThinCapitalHubs.Add(p.PortId);
+            }
+            rep.HubsMissingPropellant.Sort(StringComparer.Ordinal);
+            rep.HubsMissingProvisions.Sort(StringComparer.Ordinal);
+            rep.ThinCapitalHubs.Sort(StringComparer.Ordinal);
+
+            rep.HubCount = hubCount;
+            rep.UniqueUndirectedPairs = undirected.Count;
+            rep.FuelCoveragePct = hubCount > 0
+                ? Math.Round(((hubCount - rep.HubsMissingPropellant.Count) / (double)hubCount) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+            rep.ProvisionsCoveragePct = hubCount > 0
+                ? Math.Round(((hubCount - rep.HubsMissingProvisions.Count) / (double)hubCount) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+            rep.RouteSymmetryPct = rep.UniqueUndirectedPairs > 0
+                ? Math.Round((rep.BidirectionalPairs / (double)rep.UniqueUndirectedPairs) * 100.0, 1, MidpointRounding.AwayFromZero)
+                : 100.0;
+
+            int penalty =
+                Math.Min(40, rep.NetworkErrorCount * 20) +
+                Math.Min(25, rep.OneWayLegs.Count * 10) +
+                Math.Min(24, (rep.HubsMissingPropellant.Count + rep.HubsMissingProvisions.Count) * 8) +
+                Math.Min(20, rep.ThinCapitalHubs.Count * 10) +
+                Math.Min(15, rep.AsymmetricPairCount * 5);
+            rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.ReadinessGrade = rep.ReadinessScore >= 90 ? "A" : rep.ReadinessScore >= 75 ? "B" : rep.ReadinessScore >= 60 ? "C" : rep.ReadinessScore >= 40 ? "D" : "F";
+            rep.NeedsHealing =
+                rep.OneWayLegs.Count > 0 ||
+                rep.HubsMissingPropellant.Count > 0 ||
+                rep.HubsMissingProvisions.Count > 0 ||
+                rep.ThinCapitalHubs.Count > 0 ||
+                rep.AsymmetricPairCount > 0;
+            return rep;
+        }
+
+        public static JsonNode HealNetworkServices(JsonNode doc, out StudioCorridorServiceHealResult result)
+        {
+            var before = AnalyzeServiceReadiness(doc);
+            result = new StudioCorridorServiceHealResult
+            {
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = before.ReadinessScore,
+            };
+            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
+
+            JsonNode working = doc;
+            if (before.AsymmetricPairCount > 0)
+            {
+                working = SymmetrizeAsymmetricRoutes(working, out int asymFixed);
+                result.AsymmetricFixed = asymFixed;
+            }
+
+            var next = working.Clone();
+            if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
+            var entriesObj = next["entries"].AsObject();
+
+            // Step 2: Synthesize missing return routes
+            for (int i = 0; i < before.OneWayLegs.Count; i++)
+            {
+                var ow = before.OneWayLegs[i];
+                var srcDef = entriesObj.TryGetValue(ow.SourceRouteId, out var srcEntry) && srcEntry.IsObject && srcEntry["def"].IsObject
+                    ? srcEntry["def"]
+                    : JsonNode.NewObject();
+                var revDef = srcDef.Clone();
+                var revDefObj = revDef.AsObject();
+                if (revDef.ContainsKey("origin") || revDef.ContainsKey("destination"))
+                {
+                    revDefObj["origin"] = JsonNode.FromString(ow.ToLocation);
+                    revDefObj["destination"] = JsonNode.FromString(ow.FromLocation);
+                }
+                if (revDef.ContainsKey("from") || revDef.ContainsKey("to") || !revDef.ContainsKey("origin"))
+                {
+                    revDefObj["from"] = JsonNode.FromString(ow.ToLocation);
+                    revDefObj["to"] = JsonNode.FromString(ow.FromLocation);
+                }
+                var legsArr = revDef["legs"].AsArray();
+                if (legsArr != null && legsArr.Count > 1)
+                {
+                    var reversed = JsonNode.NewArray();
+                    for (int li = legsArr.Count - 1; li >= 0; li--) reversed.Add(legsArr[li].Clone());
+                    revDefObj["legs"] = reversed;
+                }
+
+                string baseId = "route." + ow.ToLocation + "_to_" + ow.FromLocation;
+                string newId = baseId;
+                int suffix = 2;
+                while (entriesObj.ContainsKey(newId))
+                    newId = baseId + "_" + suffix++;
+
+                var newEntry = JsonNode.NewObject();
+                newEntry["kind"] = JsonNode.FromString("route");
+                newEntry["def"] = revDef;
+                entriesObj[newId] = newEntry;
+                result.ReturnRoutesAdded++;
+
+                foreach (var kv in entriesObj)
+                {
+                    if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "port" || !kv.Value["def"].IsObject)
+                        continue;
+                    var pDef = kv.Value["def"];
+                    string loc = pDef.Str("location", kv.Key).Trim();
+                    if (string.Equals(loc, ow.ToLocation, StringComparison.Ordinal) && pDef["routes"].IsArray)
+                    {
+                        var rArr = pDef["routes"].AsArray();
+                        bool exists = false;
+                        for (int ri = 0; ri < rArr.Count; ri++)
+                            if (rArr[ri].AsString(string.Empty) == newId) { exists = true; break; }
+                        if (!exists) pDef["routes"].Add(JsonNode.FromString(newId));
+                    }
+                }
+            }
+
+            // Step 3: Seed missing essential supplies (propellant / provisions) on trade hubs
+            var missingPropSet = new HashSet<string>(before.HubsMissingPropellant, StringComparer.Ordinal);
+            var missingProvSet = new HashSet<string>(before.HubsMissingProvisions, StringComparer.Ordinal);
+            var supplyHubs = new HashSet<string>(before.HubsMissingPropellant, StringComparer.Ordinal);
+            supplyHubs.UnionWith(before.HubsMissingProvisions);
+            var supplyHubList = new List<string>(supplyHubs);
+            supplyHubList.Sort(StringComparer.Ordinal);
+
+            for (int i = 0; i < supplyHubList.Count; i++)
+            {
+                string portId = supplyHubList[i];
+                if (!entriesObj.TryGetValue(portId, out var pe) || !pe.IsObject || pe.Str("kind", string.Empty) != "port" || !pe["def"].IsObject)
+                    continue;
+                var pDef = pe["def"];
+                var pDefObj = pDef.AsObject();
+                string venue = pDef.Str("venue", portId).Trim();
+                if (string.IsNullOrEmpty(venue)) venue = portId;
+
+                if (!pDef["orgs"].IsArray) pDefObj["orgs"] = JsonNode.NewArray();
+                var orgs = pDef["orgs"].AsArray();
+                if (orgs.Count == 0)
+                {
+                    var orgNode = JsonNode.NewObject();
+                    orgNode["id"] = JsonNode.FromString("org." + portId + "_port");
+                    orgNode["name"] = JsonNode.FromString(venue + " Port Authority");
+                    orgNode["faction"] = JsonNode.FromString(portId);
+                    orgNode["capital_major"] = JsonNode.FromLong(0L);
+                    pDef["orgs"].Add(orgNode);
+                    orgs = pDef["orgs"].AsArray();
+                }
+                string firstOrgId = orgs[0].Str("id", "org." + portId + "_port").Trim();
+                if (string.IsNullOrEmpty(firstOrgId)) firstOrgId = "org." + portId + "_port";
+
+                if (!pDef["vendors"].IsArray) pDefObj["vendors"] = JsonNode.NewArray();
+                var vendors = pDef["vendors"].AsArray();
+                if (vendors.Count == 0)
+                {
+                    var vNode = JsonNode.NewObject();
+                    vNode["org"] = JsonNode.FromString(firstOrgId);
+                    vNode["storefront"] = JsonNode.FromString(string.Empty);
+                    vNode["signatory"] = JsonNode.FromString(string.Empty);
+                    vNode["agent"] = JsonNode.FromString(string.Empty);
+                    vNode["stock"] = JsonNode.NewArray();
+                    vNode["asks"] = JsonNode.NewArray();
+                    vNode["bids"] = JsonNode.NewArray();
+                    pDef["vendors"].Add(vNode);
+                    vendors = pDef["vendors"].AsArray();
+                }
+                var vendor = vendors[0];
+                var vObj = vendor.AsObject();
+                if (!vendor["asks"].IsArray) vObj["asks"] = JsonNode.NewArray();
+                if (!vendor["stock"].IsArray) vObj["stock"] = JsonNode.NewArray();
+
+                void EnsureSupply(string goodId, long askPrice)
+                {
+                    var askNode = JsonNode.NewObject();
+                    askNode["good"] = JsonNode.FromString(goodId);
+                    askNode["price_major"] = JsonNode.FromLong(askPrice);
+                    askNode["boards"] = JsonNode.NewArray();
+                    vendor["asks"].Add(askNode);
+                    var stArr = vendor["stock"].AsArray();
+                    bool hasStock = false;
+                    for (int si = 0; si < stArr.Count; si++)
+                        if (stArr[si].Str("good", string.Empty) == goodId) { hasStock = true; break; }
+                    if (!hasStock)
+                    {
+                        var stNode = JsonNode.NewObject();
+                        stNode["good"] = JsonNode.FromString(goodId);
+                        stNode["qty"] = JsonNode.FromLong(DefaultEssentialStockQty);
+                        stNode["grade"] = JsonNode.FromLong(0L);
+                        stNode["issue"] = JsonNode.FromLong(0L);
+                        vendor["stock"].Add(stNode);
+                    }
+                }
+
+                if (missingPropSet.Contains(portId))
+                {
+                    EnsureSupply("propellant", DefaultPropellantAskCr);
+                    result.EssentialSuppliesAdded++;
+                }
+                if (missingProvSet.Contains(portId))
+                {
+                    EnsureSupply("provisions", DefaultProvisionsAskCr);
+                    result.EssentialSuppliesAdded++;
+                }
+            }
+
+            // Step 4: Recapitalize thin non-mining hubs to 100,000 cr clearing floor
+            for (int i = 0; i < before.ThinCapitalHubs.Count; i++)
+            {
+                string portId = before.ThinCapitalHubs[i];
+                if (!entriesObj.TryGetValue(portId, out var pe) || !pe.IsObject || pe.Str("kind", string.Empty) != "port" || !pe["def"].IsObject)
+                    continue;
+                var pDef = pe["def"];
+                var pDefObj = pDef.AsObject();
+                string venue = pDef.Str("venue", portId).Trim();
+                if (string.IsNullOrEmpty(venue)) venue = portId;
+                if (!pDef["orgs"].IsArray) pDefObj["orgs"] = JsonNode.NewArray();
+                var orgs = pDef["orgs"].AsArray();
+                long totalCap = 0L;
+                for (int oi = 0; oi < orgs.Count; oi++)
+                {
+                    long c = orgs[oi].Long("capital_major", 0L);
+                    if (c > 0L) totalCap += c;
+                }
+                if (totalCap >= HubCapitalFloorCr) continue;
+                long deficit = HubCapitalFloorCr - totalCap;
+                if (orgs.Count == 0)
+                {
+                    var orgNode = JsonNode.NewObject();
+                    orgNode["id"] = JsonNode.FromString("org." + portId + "_port");
+                    orgNode["name"] = JsonNode.FromString(venue + " Port Authority");
+                    orgNode["faction"] = JsonNode.FromString(portId);
+                    orgNode["capital_major"] = JsonNode.FromLong(HubCapitalFloorCr);
+                    pDef["orgs"].Add(orgNode);
+                }
+                else
+                {
+                    long cur = Math.Max(0L, orgs[0].Long("capital_major", 0L));
+                    orgs[0].AsObject()["capital_major"] = JsonNode.FromLong(cur + deficit);
+                }
+                result.HubsRecapitalized++;
+            }
+
+            result.Healed =
+                result.AsymmetricFixed > 0 ||
+                result.ReturnRoutesAdded > 0 ||
+                result.EssentialSuppliesAdded > 0 ||
+                result.HubsRecapitalized > 0;
+            var after = AnalyzeServiceReadiness(next);
+            result.ScoreAfter = after.ReadinessScore;
+            return next;
+        }
+
+        private static bool IsPortMiningSite(JsonNode def)
+        {
+            if (def == null || !def.IsObject) return false;
+            var site = def["site"];
+            return site.IsObject || (site.Kind == JsonKind.Bool && site.AsBool(false));
         }
 
         private static double ComputeRouteDurationSeconds(JsonNode def)

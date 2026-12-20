@@ -88,4 +88,47 @@ describe("CorridorStudio Network Audit (PR 46)", () => {
     expect(fwdLegs?.[0]?.base_s).toBe(150000);
     expect(revLegs?.[0]?.base_s).toBe(150000);
   });
+
+  it("displays Corridor Service Readiness and heals missing return legs, supplies, and thin capital in one click", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.lane.heal_ui", version: 1, kind: "campaign_seed" },
+      entries: {
+        ceres_freeport: { kind: "location", def: { label: "Ceres", body: "ceres" } },
+        vesta_station: { kind: "location", def: { label: "Vesta", body: "vesta" } },
+        ceres_port: {
+          kind: "port",
+          def: {
+            location: "ceres_freeport",
+            venue: "Ceres",
+            orgs: [{ id: "ex", name: "Exchange", capital_major: 250000 }],
+            vendors: [{ org: "ex", asks: [{ good: "propellant", price_major: 45 }, { good: "provisions", price_major: 12 }], bids: [] }],
+          },
+        },
+        vesta_port: {
+          kind: "port",
+          def: { location: "vesta_station", venue: "Vesta", orgs: [], vendors: [] },
+        },
+        ceres_vesta: {
+          kind: "route",
+          def: { from: "ceres_freeport", to: "vesta_station", legs: [{ to: "vesta_station", base_s: 50000 }], propellant: 20 },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const { getByRole, getByTestId, queryByTestId, rerender } = render(CorridorStudio, {
+      props: { documentJson: doc, catalog: null, onChange },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Network Audit/i }));
+    const bar = getByTestId("corridor-service-readiness");
+    expect(bar.textContent).toContain("1 one-way leg");
+    expect(bar.textContent).toContain("1 thin hub");
+
+    await fireEvent.click(getByTestId("corridor-heal-services-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const healedDoc = onChange.mock.calls[0]?.[0] as JsonValue;
+    await rerender({ documentJson: healedDoc, catalog: null, onChange });
+    expect(getByTestId("corridor-service-readiness").textContent).toContain("Grade A (100%)");
+    expect(queryByTestId("corridor-heal-services-btn")).toBeNull();
+  });
 });

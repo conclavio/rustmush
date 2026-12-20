@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeCorridorServiceReadiness,
   auditCorridorNetwork,
+  healCorridorNetworkServices,
   symmetrizeAsymmetricRoutes,
 } from "./corridor-network-audit";
 
@@ -204,5 +208,25 @@ describe("auditCorridorNetwork & symmetrizeAsymmetricRoutes", () => {
     expect(rep.asymmetricPairs).toHaveLength(0);
     const sym = symmetrizeAsymmetricRoutes(doc);
     expect(sym.fixedCount).toBe(0);
+  });
+
+  it("heals shipped ceres_phobos.json one-way legs and reaches 100% service readiness idempotently", () => {
+    const lanePath = path.resolve(process.cwd(), "../crates/tacsim/content/lane/ceres_phobos.json");
+    const shipped = JSON.parse(fs.readFileSync(lanePath, "utf-8")) as JsonValue;
+    const before = analyzeCorridorServiceReadiness(shipped);
+    expect(before.hubCount).toBeGreaterThanOrEqual(5);
+    expect(before.networkErrorCount).toBe(0);
+
+    const healed = healCorridorNetworkServices(shipped);
+    if (before.needsHealing) {
+      expect(healed.healed).toBe(true);
+    }
+    const after = analyzeCorridorServiceReadiness(healed.doc);
+    expect(after.routeSymmetryPct).toBe(100);
+    expect(after.fuelCoveragePct).toBe(100);
+    expect(after.provisionsCoveragePct).toBe(100);
+    expect(after.readinessScore).toBe(100);
+    expect(after.readinessGrade).toBe("A");
+    expect(healCorridorNetworkServices(healed.doc).healed).toBe(false);
   });
 });

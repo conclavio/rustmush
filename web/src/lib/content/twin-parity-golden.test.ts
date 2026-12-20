@@ -42,7 +42,11 @@ import {
   sweepDuelAcrossRanges,
 } from "./combat-duel-sim";
 import { computeCorridorArbitrage } from "./corridor-arbitrage";
-import { auditCorridorNetwork } from "./corridor-network-audit";
+import {
+  analyzeCorridorServiceReadiness,
+  auditCorridorNetwork,
+  healCorridorNetworkServices,
+} from "./corridor-network-audit";
 import {
   planCorridorTradeLoops,
   seedBackhaulReturnLeg,
@@ -4398,6 +4402,100 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(luxAfter.links[0]?.millRatio).toBe(gvSec.highOreOutlierCase.millRatioAfter);
       expect(luxAfter.holdOutlierCount).toBe(gvSec.highOreOutlierCase.holdOutlierCountAfter);
       expect(luxAfter.valueChainScore).toBe(gvSec.highOreOutlierCase.valueChainScoreAfter);
+    }
+
+    // Corridor Network Service Readiness Auditor & 1-Click Return/Services Healer (engine #68)
+    {
+      const csSec = FIXTURE.corridorEssentialServicesAndReturnHealer;
+      const dirtyLaneDoc: JsonValue = {
+        manifest: { id: "tacsim.lane.service_heal_golden", version: 1 },
+        entries: {
+          ceres_freeport: { kind: "location", def: { label: "Ceres Freeport", body: "ceres" } },
+          phobos_depot: { kind: "location", def: { label: "Phobos Depot", body: "ceres" } },
+          vesta_station: { kind: "location", def: { label: "Vesta Station", body: "vesta" } },
+          occator_rim: { kind: "location", def: { label: "Occator Rim", body: "ceres" } },
+          ceres_port: {
+            kind: "port",
+            def: {
+              location: "ceres_freeport",
+              venue: "Ceres Freeport",
+              orgs: [{ id: "org.ceres", name: "Ceres Exchange", capital_major: 200000 }],
+              vendors: [
+                {
+                  org: "org.ceres",
+                  asks: [
+                    { good: "propellant", price_major: 45 },
+                    { good: "provisions", price_major: 12 },
+                  ],
+                  bids: [],
+                  stock: [],
+                },
+              ],
+            },
+          },
+          phobos_port: {
+            kind: "port",
+            def: {
+              location: "phobos_depot",
+              venue: "Phobos Depot",
+              orgs: [{ id: "org.phobos", name: "Phobos Syndicate", capital_major: 40000 }],
+              vendors: [{ org: "org.phobos", asks: [{ good: "metals", price_major: 200 }], bids: [], stock: [] }],
+            },
+          },
+          vesta_port: {
+            kind: "port",
+            def: { location: "vesta_station", venue: "Vesta Station", orgs: [], vendors: [] },
+          },
+          occator_port: {
+            kind: "port",
+            def: { location: "occator_rim", venue: "Occator Site", site: true, orgs: [], vendors: [] },
+          },
+          "r.ceres_phobos": { kind: "route", def: { from: "ceres_freeport", to: "phobos_depot", legs: [{ to: "phobos_depot", base_s: 36000 }], propellant: 40 } },
+          "r.phobos_ceres": { kind: "route", def: { from: "phobos_depot", to: "ceres_freeport", legs: [{ to: "ceres_freeport", base_s: 72000 }], propellant: 60 } },
+          "r.ceres_vesta": { kind: "route", def: { from: "ceres_freeport", to: "vesta_station", legs: [{ to: "vesta_station", base_s: 50000 }], propellant: 30 } },
+          "r.ceres_occator": { kind: "route", def: { from: "ceres_freeport", to: "occator_rim", legs: [{ to: "occator_rim", base_s: 7200 }], propellant: 5 } },
+          "r.occator_ceres": { kind: "route", def: { from: "occator_rim", to: "ceres_freeport", legs: [{ to: "ceres_freeport", base_s: 7200 }], propellant: 5 } },
+        },
+      };
+
+      const csBefore = analyzeCorridorServiceReadiness(dirtyLaneDoc);
+      expect(csBefore.hubCount).toBe(csSec.beforeHeal.hubCount);
+      expect(csBefore.siteCount).toBe(csSec.beforeHeal.siteCount);
+      expect(csBefore.routeCount).toBe(csSec.beforeHeal.routeCount);
+      expect(csBefore.uniqueUndirectedPairs).toBe(csSec.beforeHeal.uniqueUndirectedPairs);
+      expect(csBefore.bidirectionalPairs).toBe(csSec.beforeHeal.bidirectionalPairs);
+      expect(csBefore.oneWayLegs).toHaveLength(csSec.beforeHeal.oneWayCount);
+      expect(csBefore.hubsMissingPropellant).toEqual(csSec.beforeHeal.hubsMissingPropellant);
+      expect(csBefore.hubsMissingProvisions).toEqual(csSec.beforeHeal.hubsMissingProvisions);
+      expect(csBefore.thinCapitalHubs).toEqual(csSec.beforeHeal.thinCapitalHubs);
+      expect(csBefore.asymmetricPairCount).toBe(csSec.beforeHeal.asymmetricPairCount);
+      expect(csBefore.networkErrorCount).toBe(csSec.beforeHeal.networkErrorCount);
+      expect(csBefore.fuelCoveragePct).toBe(csSec.beforeHeal.fuelCoveragePct);
+      expect(csBefore.provisionsCoveragePct).toBe(csSec.beforeHeal.provisionsCoveragePct);
+      expect(csBefore.routeSymmetryPct).toBe(csSec.beforeHeal.routeSymmetryPct);
+      expect(csBefore.readinessScore).toBe(csSec.beforeHeal.readinessScore);
+      expect(csBefore.readinessGrade).toBe(csSec.beforeHeal.readinessGrade);
+
+      const csHeal = healCorridorNetworkServices(dirtyLaneDoc);
+      expect(csHeal.healed).toBe(true);
+      expect(csHeal.asymmetricFixed).toBe(csSec.afterHeal.asymmetricFixed);
+      expect(csHeal.returnRoutesAdded).toBe(csSec.afterHeal.returnRoutesAdded);
+      expect(csHeal.essentialSuppliesAdded).toBe(csSec.afterHeal.essentialSuppliesAdded);
+      expect(csHeal.hubsRecapitalized).toBe(csSec.afterHeal.hubsRecapitalized);
+
+      const csAfter = analyzeCorridorServiceReadiness(csHeal.doc);
+      const csAuditAfter = auditCorridorNetwork(csHeal.doc);
+      expect(csAfter.routeCount).toBe(csSec.afterHeal.routeCount);
+      expect(csAfter.bidirectionalPairs).toBe(csSec.afterHeal.bidirectionalPairs);
+      expect(csAfter.routeSymmetryPct).toBe(csSec.afterHeal.routeSymmetryPct);
+      expect(csAfter.fuelCoveragePct).toBe(csSec.afterHeal.fuelCoveragePct);
+      expect(csAfter.provisionsCoveragePct).toBe(csSec.afterHeal.provisionsCoveragePct);
+      expect(csAfter.networkErrorCount).toBe(csSec.afterHeal.networkErrorCount);
+      expect(csAuditAfter.stronglyConnected).toBe(csSec.afterHeal.stronglyConnected);
+      expect(csAuditAfter.totalCorridorCapitalCr).toBe(csSec.afterHeal.totalCorridorCapitalCr);
+      expect(csAfter.readinessScore).toBe(csSec.afterHeal.readinessScore);
+      expect(csAfter.readinessGrade).toBe(csSec.afterHeal.readinessGrade);
+      expect(healCorridorNetworkServices(csHeal.doc).healed).toBe(csSec.afterHeal.secondRunHealed);
     }
   });
 });
