@@ -413,6 +413,26 @@ namespace TacSim.UI
         public bool IsExtractionDeskOpen => _extractionDeskPanel != null && _extractionDeskPanel.activeSelf;
         public int ParsedOreDepositCount => LatestExtractionDesk != null ? LatestExtractionDesk.Deposits.Count : 0;
         public int ParsedIndustryClaimCount => LatestExtractionDesk != null ? LatestExtractionDesk.Claims.Count : 0;
+        // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
+        private GameObject _wreckLedgerPanel;
+        private InputField _wreckIdInput;
+        private InputField _wreckFromEpInput;
+        private InputField _wreckLotIdInput;
+        private InputField _wreckToEpInput;
+        private InputField _invLedgerEpInput;
+        private InputField _shipMindLicInput;
+        private InputField _shipMindOrgInput;
+        private Button _shipMindSealBtn;
+        private Button _shipMindUnsealBtn;
+        private Button _wreckRecoverBtn;
+        private Button _invShowBtn;
+        private Button _invResBtn;
+        public ParsedWreckAndLedgerDesk LatestWreckAndLedger { get; private set; } = new ParsedWreckAndLedgerDesk();
+        public string WreckAndLedgerSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsWreckAndLedgerOpen => _wreckLedgerPanel != null && _wreckLedgerPanel.activeSelf;
+        public int ParsedWreckSiteCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.WreckSites.Count : 0;
+        public int ParsedInvReservationCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.Reservations.Count : 0;
+        public bool IsShipMindRefitBlocked => LatestWreckAndLedger != null && LatestWreckAndLedger.ShipMind != null && LatestWreckAndLedger.ShipMind.RefitBlocked;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1197,6 +1217,60 @@ namespace TacSim.UI
             if (_extractionDeskPanel == null) return;
             _extractionDeskPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetWreckAndLedgerOpen(bool open)
+        {
+            if (_wreckLedgerPanel == null) return;
+            _wreckLedgerPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetWreckAndShipMindInputsForTests(
+            string wreckId = "",
+            string wreckFromEp = "",
+            string wreckLotId = "",
+            string wreckToEp = "",
+            string ledgerEp = "",
+            string shipMindLic = "",
+            string shipMindOrg = "")
+        {
+            if (_wreckIdInput != null) _wreckIdInput.text = wreckId ?? string.Empty;
+            if (_wreckFromEpInput != null) _wreckFromEpInput.text = wreckFromEp ?? string.Empty;
+            if (_wreckLotIdInput != null) _wreckLotIdInput.text = wreckLotId ?? string.Empty;
+            if (_wreckToEpInput != null) _wreckToEpInput.text = wreckToEp ?? string.Empty;
+            if (_invLedgerEpInput != null) _invLedgerEpInput.text = ledgerEp ?? string.Empty;
+            if (_shipMindLicInput != null) _shipMindLicInput.text = shipMindLic ?? string.Empty;
+            if (_shipMindOrgInput != null) _shipMindOrgInput.text = shipMindOrg ?? string.Empty;
+        }
+
+        public bool TriggerWreckAndShipMindActionForTests(string action)
+        {
+            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "seal_mind" => _shipMindSealBtn,
+                "unseal_mind" => _shipMindUnsealBtn,
+                "recover_lot" => _wreckRecoverBtn,
+                "inv_show" => _invShowBtn,
+                "inv_res" => _invResBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private string ResolveEffectiveInvLedgerEndpoint()
+        {
+            if (_invLedgerEpInput != null && !string.IsNullOrWhiteSpace(_invLedgerEpInput.text))
+                return _invLedgerEpInput.text.Trim();
+            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
+            if (trade != null)
+            {
+                if (trade.ShipHoldVaultId > 0UL) return trade.ShipHoldVaultId.ToString(CultureInfo.InvariantCulture);
+                if (trade.PortLockerOpen && trade.PortLockerVaultId > 0UL) return trade.PortLockerVaultId.ToString(CultureInfo.InvariantCulture);
+            }
+            return string.Empty;
         }
 
         public void SetExtractionDeskInputsForTests(
@@ -2160,7 +2234,14 @@ namespace TacSim.UI
             (_extClaimIdInput != null && _extClaimIdInput.isFocused) ||
             (_extIssuerInput != null && _extIssuerInput.isFocused) ||
             (_extPrincipalInput != null && _extPrincipalInput.isFocused) ||
-            (_extContractInput != null && _extContractInput.isFocused);
+            (_extContractInput != null && _extContractInput.isFocused) ||
+            (_wreckIdInput != null && _wreckIdInput.isFocused) ||
+            (_wreckFromEpInput != null && _wreckFromEpInput.isFocused) ||
+            (_wreckLotIdInput != null && _wreckLotIdInput.isFocused) ||
+            (_wreckToEpInput != null && _wreckToEpInput.isFocused) ||
+            (_invLedgerEpInput != null && _invLedgerEpInput.isFocused) ||
+            (_shipMindLicInput != null && _shipMindLicInput.isFocused) ||
+            (_shipMindOrgInput != null && _shipMindOrgInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -2297,6 +2378,16 @@ namespace TacSim.UI
             if (_fleetCustodyPanel != null) _fleetCustodyPanel.SetActive(false);
             if (_facilityWoPanel != null) _facilityWoPanel.SetActive(false);
             if (_extractionDeskPanel != null) _extractionDeskPanel.SetActive(false);
+            if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
+            LatestWreckAndLedger = new ParsedWreckAndLedgerDesk();
+            WreckAndLedgerSummarySnapshot = string.Empty;
+            if (_wreckIdInput != null) _wreckIdInput.text = string.Empty;
+            if (_wreckFromEpInput != null) _wreckFromEpInput.text = string.Empty;
+            if (_wreckLotIdInput != null) _wreckLotIdInput.text = string.Empty;
+            if (_wreckToEpInput != null) _wreckToEpInput.text = string.Empty;
+            if (_invLedgerEpInput != null) _invLedgerEpInput.text = string.Empty;
+            if (_shipMindLicInput != null) _shipMindLicInput.text = string.Empty;
+            if (_shipMindOrgInput != null) _shipMindOrgInput.text = string.Empty;
             LatestExtractionDesk = new ParsedExtractionDesk();
             ExtractionDeskSummarySnapshot = string.Empty;
             _selectedClaimEnforceIndex = 0;
@@ -2822,6 +2913,12 @@ namespace TacSim.UI
             if (_extractionDeskPanel != null && _extractionDeskPanel.activeSelf)
             {
                 var rt = _extractionDeskPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_wreckLedgerPanel != null && _wreckLedgerPanel.activeSelf)
+            {
+                var rt = _wreckLedgerPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4117,6 +4214,12 @@ namespace TacSim.UI
                 SetExtractionDeskOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatDepositListCommand());
             });
+            CreateButton(topRow, "Mind/Wrecks", new Color(0.28f, 0.30f, 0.50f), () =>
+            {
+                bool open = !IsWreckAndLedgerOpen;
+                SetWreckAndLedgerOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipMindStatusCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -4373,6 +4476,92 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 });
             _extractionDeskPanel.SetActive(false);
+
+            // Wave OI: Ship-Mind Berth Sealing, Wreck Stranded-Lot Salvage & Endpoint Pool/Reservations
+            _wreckLedgerPanel = CreatePanel(IndustryTabBody.transform, "WreckAndLedgerPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.11f, 0.21f, 0.96f));
+            var mindRow = CreateRow(_wreckLedgerPanel.transform, "ShipMindBerthRow", -32f, -4f);
+            CreateButton(mindRow, "Check Mind", new Color(0.22f, 0.34f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipMindStatusCommand()));
+            _shipMindLicInput = CreateMiniInput(mindRow, "Lic #", string.Empty);
+            _shipMindOrgInput = CreateMiniInput(mindRow, "Org (opt)", string.Empty);
+            _shipMindSealBtn = CreateConfirmButton(
+                mindRow,
+                "ship_mind_seal",
+                "Seal Mind",
+                "CONFIRM SEAL",
+                new Color(0.16f, 0.48f, 0.38f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatShipMindSealCommand(
+                        _shipMindLicInput != null ? _shipMindLicInput.text : string.Empty,
+                        _shipMindOrgInput != null ? _shipMindOrgInput.text : string.Empty,
+                        confirm: false);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter filed mind License #" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatShipMindSealCommand(
+                        _shipMindLicInput != null ? _shipMindLicInput.text : string.Empty,
+                        _shipMindOrgInput != null ? _shipMindOrgInput.text : string.Empty,
+                        confirm: true);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _shipMindUnsealBtn = CreateConfirmButton(
+                mindRow,
+                "ship_mind_unseal",
+                "Unseal Mind",
+                "CONFIRM OFF",
+                new Color(0.52f, 0.22f, 0.20f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatShipMindUnsealCommand(false)),
+                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatShipMindUnsealCommand(true)));
+            _invLedgerEpInput = CreateMiniInput(mindRow, "Ep #", string.Empty);
+            _invShowBtn = CreateButton(mindRow, "Pool Ledger", new Color(0.18f, 0.38f, 0.48f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatInvShowCommand(ResolveEffectiveInvLedgerEndpoint());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _invResBtn = CreateButton(mindRow, "Reserves", new Color(0.20f, 0.36f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatInvReservationsCommand(ResolveEffectiveInvLedgerEndpoint());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+
+            var wrkRow = CreateRow(_wreckLedgerPanel.transform, "WreckSalvageRow", -66f, -36f);
+            CreateButton(wrkRow, "Scan Wrecks", new Color(0.18f, 0.40f, 0.44f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvSalvageStatusCommand()));
+            _wreckIdInput = CreateMiniInput(wrkRow, "Wreck #", string.Empty);
+            _wreckFromEpInput = CreateMiniInput(wrkRow, "From Ep #", string.Empty);
+            _wreckLotIdInput = CreateMiniInput(wrkRow, "lot#", string.Empty);
+            _wreckToEpInput = CreateMiniInput(wrkRow, "To Ep #", string.Empty);
+            _wreckRecoverBtn = CreateConfirmButton(
+                wrkRow,
+                "wreck_lot_recover",
+                "Recover Lot",
+                "CONFIRM REC",
+                new Color(0.14f, 0.50f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string dest = _wreckToEpInput != null && !string.IsNullOrWhiteSpace(_wreckToEpInput.text)
+                        ? _wreckToEpInput.text.Trim()
+                        : ResolveEffectiveInvLedgerEndpoint();
+                    string cmd = TacSimEconomyParsers.FormatInvSalvageRecoverCommand(
+                        _wreckIdInput != null ? _wreckIdInput.text : string.Empty,
+                        _wreckFromEpInput != null ? _wreckFromEpInput.text : string.Empty,
+                        _wreckLotIdInput != null ? _wreckLotIdInput.text : string.Empty,
+                        dest);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Wreck #, From Ep #, lot#<16hex>, and Dest Ep #" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string dest = _wreckToEpInput != null && !string.IsNullOrWhiteSpace(_wreckToEpInput.text)
+                        ? _wreckToEpInput.text.Trim()
+                        : ResolveEffectiveInvLedgerEndpoint();
+                    string cmd = TacSimEconomyParsers.FormatInvSalvageRecoverCommand(
+                        _wreckIdInput != null ? _wreckIdInput.text : string.Empty,
+                        _wreckFromEpInput != null ? _wreckFromEpInput.text : string.Empty,
+                        _wreckLotIdInput != null ? _wreckLotIdInput.text : string.Empty,
+                        dest);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _wreckLedgerPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -6131,6 +6320,7 @@ namespace TacSim.UI
             var privateAsk = TacSimEconomyParsers.ParseLatestPrivateAskNotice(echoLines);
             var facWo = TacSimEconomyParsers.ParseFacilityWorkOrderLines(echoLines);
             var extDesk = TacSimEconomyParsers.ParseExtractionDeskLines(echoLines);
+            var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -6141,6 +6331,8 @@ namespace TacSim.UI
             FacilityWorkOrderSummarySnapshot = string.Empty;
             LatestExtractionDesk = extDesk;
             ExtractionDeskSummarySnapshot = string.Empty;
+            LatestWreckAndLedger = wrkDesk;
+            WreckAndLedgerSummarySnapshot = string.Empty;
             _facReclaimBtns.Clear();
             _woSubmitBtns.Clear();
             _woDeliverBtns.Clear();
@@ -6176,7 +6368,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6987,6 +7179,60 @@ namespace TacSim.UI
                     SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-72f, -4f));
                     var refBtn = CreateButton(cc.transform, "SHOW", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(cl.ShowCommand));
                     SetRect(refBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 4f), new Vector2(-6f, -4f));
+                }
+            }
+
+            // Wave OI: Ship-Mind Berth Status, Wreck Sites & Endpoint Ledger cards
+            if (wrkDesk.HasData)
+            {
+                var wlParts = new List<string>();
+                if (wrkDesk.ShipMind.State != "unknown") wlParts.Add(wrkDesk.ShipMind.SummaryText);
+                if (wrkDesk.WreckSites.Count > 0) wlParts.Add($"Wrecks: {wrkDesk.WreckSites.Count}");
+                if (!string.IsNullOrEmpty(wrkDesk.EndpointHeader)) wlParts.Add(wrkDesk.EndpointHeader);
+                if (wrkDesk.Reservations.Count > 0) wlParts.Add($"Reserves: {wrkDesk.Reservations.Count}");
+                WreckAndLedgerSummarySnapshot = string.Join(" | ", wlParts);
+
+                if (wrkDesk.ShipMind.State != "unknown")
+                {
+                    var smCard = CreateCardRow(_industryOrderCardsRoot, "ShipMindBerthCard", wrkDesk.ShipMind.RefitBlocked ? new Color(0.32f, 0.18f, 0.10f, 0.95f) : new Color(0.08f, 0.24f, 0.28f, 0.95f), 38f);
+                    string warn = wrkDesk.ShipMind.RefitBlocked ? " [REFIT BLOCKED]" : string.Empty;
+                    var smLbl = CreateText(smCard.transform, $"[SHIP MIND{warn}] {wrkDesk.ShipMind.SummaryText}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(smLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int w = 0; w < wrkDesk.WreckSites.Count; w++)
+                {
+                    var ws = wrkDesk.WreckSites[w];
+                    string wid = ws.WreckId;
+                    string ep = ws.EndpointId;
+                    var wc = CreateCardRow(_industryOrderCardsRoot, $"WreckSiteCard_{wid}_{ep}", new Color(0.16f, 0.22f, 0.30f, 0.95f), 38f);
+                    var wl = CreateText(wc.transform, $"[WRECK #{wid}] in #{ws.SiteId} · Endpoint #{ep}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(wl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-176f, -2f));
+                    var selBtn = CreateButton(wc.transform, "SELECT", new Color(0.18f, 0.36f, 0.48f), () =>
+                    {
+                        if (_wreckIdInput != null) _wreckIdInput.text = wid;
+                        if (_wreckFromEpInput != null) _wreckFromEpInput.text = ep;
+                        if (_invLedgerEpInput != null) _invLedgerEpInput.text = ep;
+                    });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-170f, 4f), new Vector2(-106f, -4f));
+                    var listBtn = CreateButton(wc.transform, "LOTS", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(ws.ListLotsCommand));
+                    SetRect(listBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (!string.IsNullOrEmpty(wrkDesk.EndpointHeader))
+                {
+                    string qTag = !string.IsNullOrEmpty(wrkDesk.QuarantineReason) ? $" · QUARANTINED: {wrkDesk.QuarantineReason}" : string.Empty;
+                    var epCard = CreateCardRow(_industryOrderCardsRoot, "InvEndpointLedgerCard", !string.IsNullOrEmpty(wrkDesk.QuarantineReason) ? new Color(0.36f, 0.12f, 0.14f, 0.95f) : new Color(0.08f, 0.20f, 0.28f, 0.95f), 34f);
+                    var epLbl = CreateText(epCard.transform, $"[LEDGER] {wrkDesk.EndpointHeader} · {wrkDesk.PoolRows.Count} pool(s){qTag}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(epLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
+                for (int r = 0; r < wrkDesk.Reservations.Count; r++)
+                {
+                    var res = wrkDesk.Reservations[r];
+                    var rc = CreateCardRow(_industryOrderCardsRoot, $"InvReservationCard_{r}", new Color(0.10f, 0.18f, 0.28f, 0.94f), 34f);
+                    var rl = CreateText(rc.transform, $"[RESERVE] {res.Commodity} · {res.Amount} x {res.ReservationHex} [{res.State}]", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.96f, 1f));
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
             }
 

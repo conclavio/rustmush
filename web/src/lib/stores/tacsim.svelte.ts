@@ -47,6 +47,7 @@ import {
   foldFleetCustodyLines,
   foldFacilityWorkOrderLines,
   foldExtractionDeskLines,
+  foldWreckAndLedgerLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -225,6 +226,7 @@ export type PendingSysParserFamily =
   | "fleetCustody"
   | "facilityWorkOrders"
   | "extractionDesk"
+  | "wreckAndLedger"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -364,7 +366,19 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("extractionDesk");
   }
-  else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
+  else if (
+    head === "@salvage" ||
+    head.startsWith("@salvage/") ||
+    head === "@inv/show" ||
+    head === "@inv/reservations" ||
+    head === "+ship/mind"
+  ) {
+    out.push("wreckAndLedger");
+  }
+  else if (head === "+bay" || head.startsWith("+bay/")) {
+    out.push("bayReport");
+    out.push("wreckAndLedger");
+  }
   else if (
     head === "+core" ||
     head.startsWith("+core/") ||
@@ -474,6 +488,8 @@ export class TacsimPortStore {
   facilityWorkOrderLines = $state<string[]>([]);
   /** Wave OH: Latest `@deposit`, `@survey`, `@claim`, `@extract`, & `@license` lines. */
   extractionDeskLines = $state<string[]>([]);
+  /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
+  wreckAndLedgerLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -769,6 +785,7 @@ export class TacsimPortStore {
     this.fleetCustodyLines = [];
     this.facilityWorkOrderLines = [];
     this.extractionDeskLines = [];
+    this.wreckAndLedgerLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1276,6 +1293,14 @@ export class TacsimPortStore {
       if (ext !== null) {
         this.extractionDeskLines = ext;
         markConsumed(pExtract);
+      }
+    }
+    const pWreckLedger = this.#pendingQueryEntry("wreckAndLedger", now);
+    if (pWreckLedger) {
+      const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
+      if (wl !== null) {
+        this.wreckAndLedgerLines = wl;
+        markConsumed(pWreckLedger);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

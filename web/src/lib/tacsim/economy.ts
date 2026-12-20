@@ -9177,3 +9177,455 @@ export function parseExtractionDeskLines(lines: readonly string[]): ParsedExtrac
     hasData,
   };
 }
+
+// ---- Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger & Ship-Mind Berth Sealing ----
+
+const INV_LOT_ID_RE = /^(?:lot#)?([0-9a-f]{16})$/i;
+const SAFE_ORG_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
+
+export function normalizeInventoryLotId(raw: string | null | undefined): string {
+  const m = INV_LOT_ID_RE.exec((raw ?? "").trim());
+  return m && m[1] ? `lot#${m[1].toLowerCase()}` : "";
+}
+
+export function formatInvSalvageStatusCommand(wreckId?: string | number | null): string {
+  const id = normalizeNumericIdToken(wreckId);
+  return id ? `@salvage/status #${id}` : "@salvage/status";
+}
+
+export function formatInvSalvageRecoverCommand(
+  wreckId: string | number | null | undefined,
+  fromEndpointId: string | number | null | undefined,
+  lotId: string | null | undefined,
+  toEndpointId: string | number | null | undefined,
+): string | null {
+  const wreck = normalizeNumericIdToken(wreckId);
+  const fromEp = normalizeNumericIdToken(fromEndpointId);
+  const lot = normalizeInventoryLotId(lotId);
+  const toEp = normalizeNumericIdToken(toEndpointId);
+  if (!wreck || !fromEp || !lot || !toEp || fromEp === toEp) return null;
+  return `@salvage/recover ${wreck}/${fromEp}/${lot}=${toEp}`;
+}
+
+export function formatInvShowCommand(
+  endpointId: string | number | null | undefined,
+  afterCursor?: string | null,
+): string | null {
+  const ep = normalizeNumericIdToken(endpointId);
+  if (!ep) return null;
+  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
+  return cur ? `@inv/show ${ep} after=${cur}` : `@inv/show ${ep}`;
+}
+
+export function formatInvReservationsCommand(
+  endpointId: string | number | null | undefined,
+  afterCursor?: string | null,
+): string | null {
+  const ep = normalizeNumericIdToken(endpointId);
+  if (!ep) return null;
+  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
+  return cur ? `@inv/reservations ${ep} after=${cur}` : `@inv/reservations ${ep}`;
+}
+
+export function formatShipMindStatusCommand(): string {
+  return "+ship/mind";
+}
+
+export function formatShipMindSealCommand(
+  licenseId: string | number | null | undefined,
+  orgName?: string | null,
+  confirm = false,
+): string | null {
+  const lic = normalizeNumericIdToken(licenseId);
+  if (!lic) return null;
+  const parts: string[] = [`+ship/mind filed:${lic}`];
+  const org = (orgName ?? "").trim();
+  if (org && SAFE_ORG_SLUG_RE.test(org)) parts.push(`org=${org}`);
+  if (confirm) parts.push("go");
+  return parts.join(" ");
+}
+
+export function formatShipMindUnsealCommand(confirm = false): string {
+  return confirm ? "+ship/mind off go" : "+ship/mind off";
+}
+
+export interface ParsedWreckSalvageSite {
+  wreckId: string;
+  siteId: string;
+  endpointId: string;
+  siteToken: string;
+  listLotsCommand: string;
+}
+
+export interface ParsedInvPoolCommodityRow {
+  commodity: string;
+  heldReservations: number;
+}
+
+export interface ParsedInvReservationRow {
+  commodity: string;
+  amount: string;
+  reservationHex: string;
+  state: string;
+}
+
+export interface ParsedShipMindStatus {
+  state: "unknown" | "none" | "sealed" | "admitting" | "closing" | "unfit" | "no_core" | "refused";
+  mindName: string | null;
+  hullName: string | null;
+  licenseId: string | null;
+  coreClass: string | null;
+  refitBlocked: boolean;
+  summaryText: string;
+}
+
+export interface ParsedWreckAndLedgerDesk {
+  wreckSites: ParsedWreckSalvageSite[];
+  wreckTruncatedNotice: string | null;
+  endpointHeader: string | null;
+  quarantineReason: string | null;
+  poolRows: ParsedInvPoolCommodityRow[];
+  poolNextAfter: string | null;
+  poolEmpty: boolean;
+  reservationsHeader: string | null;
+  reservations: ParsedInvReservationRow[];
+  reservationsNextAfter: string | null;
+  reservationsEmpty: boolean;
+  shipMind: ParsedShipMindStatus;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const WRECK_SITE_RE =
+  /^Wreck\s+#(\d+)\s+\(in\s+#(\d+)\):\s+endpoint\s+(\d+)\s+[—-]\s+@salvage\/recover\s+(\d+\/\d+)\/<lot>=<endpoint>$/i;
+const WRECK_TRUNC_RE = /^\(more than \d+ recoverable sites;.*$/i;
+const INV_SHOW_HEAD_RE = /^(?:vault#)?(\d+)\s+[—-]\s+([A-Za-z][A-Za-z0-9_\s-]{0,32})$/;
+const INV_QUARANTINE_RE = /^QUARANTINED:\s+(.+)$/i;
+const INV_POOL_ROW_RE = /^([A-Za-z0-9_.:-]+)\s+[—-]\s+(\d+)\s+held\s+reservation\(s\)$/i;
+const INV_RES_HEAD_RE = /^Reservations\s+at\s+([^:]+):$/i;
+const INV_RES_ROW_RE = /^([A-Za-z0-9_.:-]+)\s+([\d,]+)\s+[×x]\s+([0-9a-f]+)\s+[—-]\s+([A-Za-z0-9_]+)$/i;
+const INV_CONT_SHOW_RE = /continue\s+with\s+@inv\/show\s+\d+\s+after=([^\s]+)/i;
+const INV_CONT_RES_RE = /continue\s+with\s+@inv\/reservations\s+\d+\s+after=([^\s]+)/i;
+const SHIP_MIND_ABOARD_RE =
+  /^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$/i;
+const SHIP_MIND_SEALED_RE =
+  /^The\s+Registry\s+admits\s+the\s+claim:\s+(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+at\s+Class\s+(I{1,3})\.?$/i;
+const SHIP_MIND_ADMITTING_RE =
+  /^The\s+Registry\s+is\s+admitting\s+license\s+(\d+)'s\s+claim\s+on\s+the\s+(.+?)\.?$/i;
+const SHIP_MIND_NONE_RE = /^No\s+mind\s+is\s+sealed\s+aboard\s+the\s+(.+?)\./i;
+const SHIP_MIND_UNSEALED_RE = /^The\s+mind\s+aboard\s+the\s+(.+?)\s+is\s+unsealed/i;
+const SHIP_MIND_CLOSING_RE = /^The\s+claim\s+on\s+the\s+mind\s+last\s+sealed\s+aboard\s+the\s+(.+?)\s+is\s+closing\.?$/i;
+const SHIP_MIND_UNFIT_RE = /^(.+?)\s+was\s+sealed\s+aboard\s+the\s+(.+?)\.?$/i;
+const SHIP_MIND_NO_CORE_RE = /^The\s+(.+?)\s+carries\s+no\s+core;/i;
+const SHIP_MIND_REFUSED_RE = /^The\s+Registry\s+(?:did|would)\s+not\s+admit\s+/i;
+const SHIP_MIND_HOLDS_HER_RE = /^The\s+(.+?)\s+is\s+held\s+as\s+she\s+is\s+while\s+a\s+mind\s+is\s+sealed\s+aboard:/i;
+const WRECK_LEDGER_NOTICE_RE =
+  /^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\)|Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)/i;
+
+export function isWreckAndLedgerLine(rawLine: string): boolean {
+  const s = (rawLine ?? "").trim();
+  if (!s) return false;
+  return (
+    WRECK_SITE_RE.test(s) ||
+    WRECK_TRUNC_RE.test(s) ||
+    INV_SHOW_HEAD_RE.test(s) ||
+    INV_QUARANTINE_RE.test(s) ||
+    INV_POOL_ROW_RE.test(s) ||
+    INV_RES_HEAD_RE.test(s) ||
+    INV_RES_ROW_RE.test(s) ||
+    INV_CONT_SHOW_RE.test(s) ||
+    INV_CONT_RES_RE.test(s) ||
+    SHIP_MIND_ABOARD_RE.test(s) ||
+    SHIP_MIND_SEALED_RE.test(s) ||
+    SHIP_MIND_ADMITTING_RE.test(s) ||
+    SHIP_MIND_NONE_RE.test(s) ||
+    SHIP_MIND_UNSEALED_RE.test(s) ||
+    SHIP_MIND_CLOSING_RE.test(s) ||
+    SHIP_MIND_UNFIT_RE.test(s) ||
+    SHIP_MIND_NO_CORE_RE.test(s) ||
+    SHIP_MIND_REFUSED_RE.test(s) ||
+    SHIP_MIND_HOLDS_HER_RE.test(s) ||
+    WRECK_LEDGER_NOTICE_RE.test(s)
+  );
+}
+
+export function foldWreckAndLedgerLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!isWreckAndLedgerLine(s)) return null;
+  const next = prev.slice(-79);
+  next.push(s);
+  return next;
+}
+
+export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckAndLedgerDesk {
+  const wreckMap = new Map<string, ParsedWreckSalvageSite>();
+  let wreckTruncatedNotice: string | null = null;
+  let endpointHeader: string | null = null;
+  let quarantineReason: string | null = null;
+  const poolRows: ParsedInvPoolCommodityRow[] = [];
+  let poolNextAfter: string | null = null;
+  let poolEmpty = false;
+  let reservationsHeader: string | null = null;
+  const reservations: ParsedInvReservationRow[] = [];
+  let reservationsNextAfter: string | null = null;
+  let reservationsEmpty = false;
+  let latestNotice: string | null = null;
+  let shipMind: ParsedShipMindStatus = {
+    state: "unknown",
+    mindName: null,
+    hullName: null,
+    licenseId: null,
+    coreClass: null,
+    refitBlocked: false,
+    summaryText: "",
+  };
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^\(nothing to recover\)$/i.test(s)) {
+      wreckMap.clear();
+      wreckTruncatedNotice = null;
+      latestNotice = s;
+      continue;
+    }
+
+    const mWreck = s.match(WRECK_SITE_RE);
+    if (mWreck) {
+      const token = mWreck[4]!;
+      wreckMap.set(token, {
+        wreckId: mWreck[1]!,
+        siteId: mWreck[2]!,
+        endpointId: mWreck[3]!,
+        siteToken: token,
+        listLotsCommand: `@inv/lots ${mWreck[3]}`,
+      });
+      continue;
+    }
+
+    if (WRECK_TRUNC_RE.test(s)) {
+      wreckTruncatedNotice = s;
+      continue;
+    }
+
+    const mResHead = s.match(INV_RES_HEAD_RE);
+    if (mResHead) {
+      reservationsHeader = mResHead[1]!.trim();
+      reservations.length = 0;
+      reservationsNextAfter = null;
+      reservationsEmpty = false;
+      continue;
+    }
+    const mResRow = s.match(INV_RES_ROW_RE);
+    if (mResRow) {
+      reservations.push({
+        commodity: mResRow[1]!,
+        amount: mResRow[2]!,
+        reservationHex: mResRow[3]!,
+        state: mResRow[4]!,
+      });
+      continue;
+    }
+    const mContRes = s.match(INV_CONT_RES_RE);
+    if (mContRes) {
+      reservationsNextAfter = mContRes[1]!;
+      continue;
+    }
+
+    const mPoolHead = s.match(INV_SHOW_HEAD_RE);
+    if (mPoolHead && !s.includes("held reservation")) {
+      endpointHeader = `Vault #${mPoolHead[1]} — ${mPoolHead[2]!.trim()}`;
+      quarantineReason = null;
+      poolRows.length = 0;
+      poolNextAfter = null;
+      poolEmpty = false;
+      continue;
+    }
+    const mQuar = s.match(INV_QUARANTINE_RE);
+    if (mQuar) {
+      quarantineReason = mQuar[1]!.trim();
+      continue;
+    }
+    const mPoolRow = s.match(INV_POOL_ROW_RE);
+    if (mPoolRow) {
+      poolRows.push({
+        commodity: mPoolRow[1]!,
+        heldReservations: Number.parseInt(mPoolRow[2]!, 10) || 0,
+      });
+      continue;
+    }
+    if (/^\(nothing pooled here\)$/i.test(s)) {
+      poolEmpty = true;
+      continue;
+    }
+    if (/^\(none\)$/i.test(s) && reservationsHeader !== null) {
+      reservationsEmpty = true;
+      continue;
+    }
+    const mContShow = s.match(INV_CONT_SHOW_RE);
+    if (mContShow) {
+      poolNextAfter = mContShow[1]!;
+      continue;
+    }
+
+    const mAboard = s.match(SHIP_MIND_ABOARD_RE);
+    if (mAboard) {
+      shipMind = {
+        state: "sealed",
+        mindName: mAboard[1]!.trim(),
+        hullName: mAboard[2]!.trim(),
+        licenseId: mAboard[3]!,
+        coreClass: mAboard[4]!.toUpperCase(),
+        refitBlocked: true,
+        summaryText: `${mAboard[1]!.trim()} (Lic #${mAboard[3]}, Class ${mAboard[4]!.toUpperCase()}) sealed aboard ${mAboard[2]!.trim()}`,
+      };
+      continue;
+    }
+    const mSealed = s.match(SHIP_MIND_SEALED_RE);
+    if (mSealed) {
+      shipMind = {
+        state: "sealed",
+        mindName: mSealed[1]!.trim(),
+        hullName: mSealed[2]!.trim(),
+        licenseId: shipMind.licenseId,
+        coreClass: mSealed[3]!.toUpperCase(),
+        refitBlocked: true,
+        summaryText: `${mSealed[1]!.trim()} (Class ${mSealed[3]!.toUpperCase()}) sealed aboard ${mSealed[2]!.trim()}`,
+      };
+      continue;
+    }
+    const mAdmit = s.match(SHIP_MIND_ADMITTING_RE);
+    if (mAdmit) {
+      shipMind = {
+        state: "admitting",
+        mindName: null,
+        hullName: mAdmit[2]!.trim(),
+        licenseId: mAdmit[1]!,
+        coreClass: null,
+        refitBlocked: true,
+        summaryText: `Admitting license #${mAdmit[1]} aboard ${mAdmit[2]!.trim()}`,
+      };
+      continue;
+    }
+    const mNone = s.match(SHIP_MIND_NONE_RE);
+    if (mNone) {
+      shipMind = {
+        state: "none",
+        mindName: null,
+        hullName: mNone[1]!.trim(),
+        licenseId: null,
+        coreClass: null,
+        refitBlocked: false,
+        summaryText: `No mind sealed aboard ${mNone[1]!.trim()} (house drive ROM default)`,
+      };
+      continue;
+    }
+    const mUnsealed = s.match(SHIP_MIND_UNSEALED_RE);
+    if (mUnsealed) {
+      shipMind = {
+        state: "none",
+        mindName: null,
+        hullName: mUnsealed[1]!.trim(),
+        licenseId: null,
+        coreClass: null,
+        refitBlocked: false,
+        summaryText: `Unsealed mind aboard ${mUnsealed[1]!.trim()}`,
+      };
+      continue;
+    }
+    const mClosing = s.match(SHIP_MIND_CLOSING_RE);
+    if (mClosing) {
+      shipMind = {
+        state: "closing",
+        mindName: null,
+        hullName: mClosing[1]!.trim(),
+        licenseId: null,
+        coreClass: null,
+        refitBlocked: true,
+        summaryText: `Mind claim closing aboard ${mClosing[1]!.trim()}`,
+      };
+      continue;
+    }
+    const mUnfit = s.match(SHIP_MIND_UNFIT_RE);
+    if (mUnfit) {
+      shipMind = {
+        state: "unfit",
+        mindName: mUnfit[1]!.trim(),
+        hullName: mUnfit[2]!.trim(),
+        licenseId: null,
+        coreClass: null,
+        refitBlocked: true,
+        summaryText: `${mUnfit[1]!.trim()} no longer fits ${mUnfit[2]!.trim()} (closing)`,
+      };
+      continue;
+    }
+    const mNoCore = s.match(SHIP_MIND_NO_CORE_RE);
+    if (mNoCore) {
+      shipMind = {
+        state: "no_core",
+        mindName: null,
+        hullName: mNoCore[1]!.trim(),
+        licenseId: null,
+        coreClass: null,
+        refitBlocked: false,
+        summaryText: `${mNoCore[1]!.trim()} carries no governed core`,
+      };
+      continue;
+    }
+    if (SHIP_MIND_REFUSED_RE.test(s)) {
+      shipMind = {
+        ...shipMind,
+        state: "refused",
+        refitBlocked: false,
+        summaryText: s,
+      };
+      latestNotice = s;
+      continue;
+    }
+    const mHolds = s.match(SHIP_MIND_HOLDS_HER_RE);
+    if (mHolds) {
+      shipMind = {
+        ...shipMind,
+        state: "sealed",
+        hullName: mHolds[1]!.trim(),
+        refitBlocked: true,
+        summaryText: s,
+      };
+      latestNotice = s;
+      continue;
+    }
+
+    if (WRECK_LEDGER_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const wreckSites = [...wreckMap.values()];
+  const hasData =
+    wreckSites.length > 0 ||
+    endpointHeader !== null ||
+    reservationsHeader !== null ||
+    shipMind.state !== "unknown" ||
+    latestNotice !== null;
+
+  return {
+    wreckSites,
+    wreckTruncatedNotice,
+    endpointHeader,
+    quarantineReason,
+    poolRows,
+    poolNextAfter,
+    poolEmpty,
+    reservationsHeader,
+    reservations,
+    reservationsNextAfter,
+    reservationsEmpty,
+    shipMind,
+    latestNotice,
+    hasData,
+  };
+}

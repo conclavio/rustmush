@@ -125,6 +125,9 @@ namespace TacSim.UI
                 case "@claim/show":
                 case "@license/show":
                 case "@license":
+                case "@salvage/status":
+                case "@inv/show":
+                case "@inv/reservations":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -145,6 +148,7 @@ namespace TacSim.UI
                 case "+field":
                 case "+tv":
                 case "+build":
+                case "+ship/mind":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;

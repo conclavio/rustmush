@@ -8031,6 +8031,443 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger & Ship-Mind Berth Sealing ──
+
+        private static readonly Regex RxInvLotId = new Regex(
+            @"^(?:lot#)?([0-9a-f]{16})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSafeOrgSlug = new Regex(
+            @"^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxWreckSite = new Regex(
+            @"^Wreck\s+#(\d+)\s+\(in\s+#(\d+)\):\s+endpoint\s+(\d+)\s+[—-]\s+@salvage/recover\s+(\d+/\d+)/<lot>=<endpoint>$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWreckTrunc = new Regex(
+            @"^\(more than \d+ recoverable sites;.*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvShowHead = new Regex(
+            @"^(?:vault#)?(\d+)\s+[—-]\s+([A-Za-z][A-Za-z0-9_\s-]{0,32})$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxInvQuarantine = new Regex(
+            @"^QUARANTINED:\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvPoolRow = new Regex(
+            @"^([A-Za-z0-9_.:-]+)\s+[—-]\s+(\d+)\s+held\s+reservation\(s\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvResHead = new Regex(
+            @"^Reservations\s+at\s+([^:]+):$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvResRow = new Regex(
+            @"^([A-Za-z0-9_.:-]+)\s+([\d,]+)\s+[×x]\s+([0-9a-f]+)\s+[—-]\s+([A-Za-z0-9_]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvContShow = new Regex(
+            @"continue\s+with\s+@inv/show\s+\d+\s+after=([^\s]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxInvContRes = new Regex(
+            @"continue\s+with\s+@inv/reservations\s+\d+\s+after=([^\s]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindAboard = new Regex(
+            @"^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindSealed = new Regex(
+            @"^The\s+Registry\s+admits\s+the\s+claim:\s+(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+at\s+Class\s+(I{1,3})\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindAdmitting = new Regex(
+            @"^The\s+Registry\s+is\s+admitting\s+license\s+(\d+)'s\s+claim\s+on\s+the\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindNone = new Regex(
+            @"^No\s+mind\s+is\s+sealed\s+aboard\s+the\s+(.+?)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindUnsealed = new Regex(
+            @"^The\s+mind\s+aboard\s+the\s+(.+?)\s+is\s+unsealed",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindClosing = new Regex(
+            @"^The\s+claim\s+on\s+the\s+mind\s+last\s+sealed\s+aboard\s+the\s+(.+?)\s+is\s+closing\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindUnfit = new Regex(
+            @"^(.+?)\s+was\s+sealed\s+aboard\s+the\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindNoCore = new Regex(
+            @"^The\s+(.+?)\s+carries\s+no\s+core;",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindRefused = new Regex(
+            @"^The\s+Registry\s+(?:did|would)\s+not\s+admit\s+",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxShipMindHoldsHer = new Regex(
+            @"^The\s+(.+?)\s+is\s+held\s+as\s+she\s+is\s+while\s+a\s+mind\s+is\s+sealed\s+aboard:",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWreckLedgerNotice = new Regex(
+            @"^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\)|Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string NormalizeInventoryLotId(string raw)
+        {
+            var m = RxInvLotId.Match((raw ?? string.Empty).Trim());
+            return m.Success ? $"lot#{m.Groups[1].Value.ToLowerInvariant()}" : string.Empty;
+        }
+
+        public static string FormatInvSalvageStatusCommand(string wreckId = null)
+        {
+            string id = NormalizePositiveNumericId(wreckId);
+            return string.IsNullOrEmpty(id) ? "@salvage/status" : $"@salvage/status #{id}";
+        }
+
+        public static string FormatInvSalvageRecoverCommand(string wreckId, string fromEndpointId, string lotId, string toEndpointId)
+        {
+            string wreck = NormalizePositiveNumericId(wreckId);
+            string fromEp = NormalizePositiveNumericId(fromEndpointId);
+            string lot = NormalizeInventoryLotId(lotId);
+            string toEp = NormalizePositiveNumericId(toEndpointId);
+            if (string.IsNullOrEmpty(wreck) || string.IsNullOrEmpty(fromEp) || string.IsNullOrEmpty(lot) || string.IsNullOrEmpty(toEp) || fromEp == toEp)
+                return string.Empty;
+            return $"@salvage/recover {wreck}/{fromEp}/{lot}={toEp}";
+        }
+
+        public static string FormatInvShowCommand(string endpointId, string afterCursor = null)
+        {
+            string ep = NormalizePositiveNumericId(endpointId);
+            if (string.IsNullOrEmpty(ep)) return string.Empty;
+            string cur = Regex.Replace((afterCursor ?? string.Empty).Trim(), @"\s+", string.Empty);
+            return string.IsNullOrEmpty(cur) ? $"@inv/show {ep}" : $"@inv/show {ep} after={cur}";
+        }
+
+        public static string FormatInvReservationsCommand(string endpointId, string afterCursor = null)
+        {
+            string ep = NormalizePositiveNumericId(endpointId);
+            if (string.IsNullOrEmpty(ep)) return string.Empty;
+            string cur = Regex.Replace((afterCursor ?? string.Empty).Trim(), @"\s+", string.Empty);
+            return string.IsNullOrEmpty(cur) ? $"@inv/reservations {ep}" : $"@inv/reservations {ep} after={cur}";
+        }
+
+        public static string FormatShipMindStatusCommand() => "+ship/mind";
+
+        public static string FormatShipMindSealCommand(string licenseId, string orgName = null, bool confirm = false)
+        {
+            string lic = NormalizePositiveNumericId(licenseId);
+            if (string.IsNullOrEmpty(lic)) return string.Empty;
+            var parts = new List<string>(3) { $"+ship/mind filed:{lic}" };
+            string org = (orgName ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(org) && RxSafeOrgSlug.IsMatch(org))
+                parts.Add($"org={org}");
+            if (confirm) parts.Add("go");
+            return string.Join(" ", parts);
+        }
+
+        public static string FormatShipMindUnsealCommand(bool confirm = false) =>
+            confirm ? "+ship/mind off go" : "+ship/mind off";
+
+        public static ParsedWreckAndLedgerDesk ParseWreckAndLedgerLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedWreckAndLedgerDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+
+            var wreckMap = new Dictionary<string, ParsedWreckSalvageSite>(StringComparer.Ordinal);
+            var wreckOrder = new List<string>();
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(block)) continue;
+                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = parts[p].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "(nothing to recover)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        wreckMap.Clear();
+                        wreckOrder.Clear();
+                        desk.WreckTruncatedNotice = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mWreck = RxWreckSite.Match(s);
+                    if (mWreck.Success)
+                    {
+                        string token = mWreck.Groups[4].Value;
+                        if (!wreckMap.ContainsKey(token)) wreckOrder.Add(token);
+                        wreckMap[token] = new ParsedWreckSalvageSite
+                        {
+                            WreckId = mWreck.Groups[1].Value,
+                            SiteId = mWreck.Groups[2].Value,
+                            EndpointId = mWreck.Groups[3].Value,
+                            SiteToken = token,
+                            ListLotsCommand = $"@inv/lots {mWreck.Groups[3].Value}"
+                        };
+                        continue;
+                    }
+
+                    if (RxWreckTrunc.IsMatch(s))
+                    {
+                        desk.WreckTruncatedNotice = s;
+                        continue;
+                    }
+
+                    var mResHead = RxInvResHead.Match(s);
+                    if (mResHead.Success)
+                    {
+                        desk.ReservationsHeader = mResHead.Groups[1].Value.Trim();
+                        desk.Reservations.Clear();
+                        desk.ReservationsNextAfter = string.Empty;
+                        desk.ReservationsEmpty = false;
+                        continue;
+                    }
+                    var mResRow = RxInvResRow.Match(s);
+                    if (mResRow.Success)
+                    {
+                        desk.Reservations.Add(new ParsedInvReservationRow
+                        {
+                            Commodity = mResRow.Groups[1].Value,
+                            Amount = mResRow.Groups[2].Value,
+                            ReservationHex = mResRow.Groups[3].Value,
+                            State = mResRow.Groups[4].Value
+                        });
+                        continue;
+                    }
+                    var mContRes = RxInvContRes.Match(s);
+                    if (mContRes.Success)
+                    {
+                        desk.ReservationsNextAfter = mContRes.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mPoolHead = RxInvShowHead.Match(s);
+                    if (mPoolHead.Success && s.IndexOf("held reservation", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        desk.EndpointHeader = $"Vault #{mPoolHead.Groups[1].Value} — {mPoolHead.Groups[2].Value.Trim()}";
+                        desk.QuarantineReason = string.Empty;
+                        desk.PoolRows.Clear();
+                        desk.PoolNextAfter = string.Empty;
+                        desk.PoolEmpty = false;
+                        continue;
+                    }
+                    var mQuar = RxInvQuarantine.Match(s);
+                    if (mQuar.Success)
+                    {
+                        desk.QuarantineReason = mQuar.Groups[1].Value.Trim();
+                        continue;
+                    }
+                    var mPoolRow = RxInvPoolRow.Match(s);
+                    if (mPoolRow.Success)
+                    {
+                        int.TryParse(mPoolRow.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int holds);
+                        desk.PoolRows.Add(new ParsedInvPoolCommodityRow
+                        {
+                            Commodity = mPoolRow.Groups[1].Value,
+                            HeldReservations = holds
+                        });
+                        continue;
+                    }
+                    if (string.Equals(s, "(nothing pooled here)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.PoolEmpty = true;
+                        continue;
+                    }
+                    if (string.Equals(s, "(none)", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(desk.ReservationsHeader))
+                    {
+                        desk.ReservationsEmpty = true;
+                        continue;
+                    }
+                    var mContShow = RxInvContShow.Match(s);
+                    if (mContShow.Success)
+                    {
+                        desk.PoolNextAfter = mContShow.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mAboard = RxShipMindAboard.Match(s);
+                    if (mAboard.Success)
+                    {
+                        desk.ShipMind.State = "sealed";
+                        desk.ShipMind.MindName = mAboard.Groups[1].Value.Trim();
+                        desk.ShipMind.HullName = mAboard.Groups[2].Value.Trim();
+                        desk.ShipMind.LicenseId = mAboard.Groups[3].Value;
+                        desk.ShipMind.CoreClass = mAboard.Groups[4].Value.ToUpperInvariant();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = $"{desk.ShipMind.MindName} (Lic #{desk.ShipMind.LicenseId}, Class {desk.ShipMind.CoreClass}) sealed aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mSealed = RxShipMindSealed.Match(s);
+                    if (mSealed.Success)
+                    {
+                        desk.ShipMind.State = "sealed";
+                        desk.ShipMind.MindName = mSealed.Groups[1].Value.Trim();
+                        desk.ShipMind.HullName = mSealed.Groups[2].Value.Trim();
+                        desk.ShipMind.CoreClass = mSealed.Groups[3].Value.ToUpperInvariant();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = $"{desk.ShipMind.MindName} (Class {desk.ShipMind.CoreClass}) sealed aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mAdmit = RxShipMindAdmitting.Match(s);
+                    if (mAdmit.Success)
+                    {
+                        desk.ShipMind.State = "admitting";
+                        desk.ShipMind.LicenseId = mAdmit.Groups[1].Value;
+                        desk.ShipMind.HullName = mAdmit.Groups[2].Value.Trim();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = $"Admitting license #{desk.ShipMind.LicenseId} aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mNone = RxShipMindNone.Match(s);
+                    if (mNone.Success)
+                    {
+                        desk.ShipMind.State = "none";
+                        desk.ShipMind.MindName = string.Empty;
+                        desk.ShipMind.HullName = mNone.Groups[1].Value.Trim();
+                        desk.ShipMind.LicenseId = string.Empty;
+                        desk.ShipMind.CoreClass = string.Empty;
+                        desk.ShipMind.RefitBlocked = false;
+                        desk.ShipMind.SummaryText = $"No mind sealed aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mUnsealed = RxShipMindUnsealed.Match(s);
+                    if (mUnsealed.Success)
+                    {
+                        desk.ShipMind.State = "none";
+                        desk.ShipMind.MindName = string.Empty;
+                        desk.ShipMind.HullName = mUnsealed.Groups[1].Value.Trim();
+                        desk.ShipMind.LicenseId = string.Empty;
+                        desk.ShipMind.CoreClass = string.Empty;
+                        desk.ShipMind.RefitBlocked = false;
+                        desk.ShipMind.SummaryText = $"Unsealed mind aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mClosing = RxShipMindClosing.Match(s);
+                    if (mClosing.Success)
+                    {
+                        desk.ShipMind.State = "closing";
+                        desk.ShipMind.HullName = mClosing.Groups[1].Value.Trim();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = $"Mind claim closing aboard {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mUnfit = RxShipMindUnfit.Match(s);
+                    if (mUnfit.Success)
+                    {
+                        desk.ShipMind.State = "unfit";
+                        desk.ShipMind.MindName = mUnfit.Groups[1].Value.Trim();
+                        desk.ShipMind.HullName = mUnfit.Groups[2].Value.Trim();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = $"{desk.ShipMind.MindName} no longer fits {desk.ShipMind.HullName}";
+                        continue;
+                    }
+                    var mNoCore = RxShipMindNoCore.Match(s);
+                    if (mNoCore.Success)
+                    {
+                        desk.ShipMind.State = "no_core";
+                        desk.ShipMind.HullName = mNoCore.Groups[1].Value.Trim();
+                        desk.ShipMind.RefitBlocked = false;
+                        desk.ShipMind.SummaryText = $"{desk.ShipMind.HullName} carries no governed core";
+                        continue;
+                    }
+                    if (RxShipMindRefused.IsMatch(s))
+                    {
+                        desk.ShipMind.State = "refused";
+                        desk.ShipMind.RefitBlocked = false;
+                        desk.ShipMind.SummaryText = s;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    var mHolds = RxShipMindHoldsHer.Match(s);
+                    if (mHolds.Success)
+                    {
+                        desk.ShipMind.State = "sealed";
+                        desk.ShipMind.HullName = mHolds.Groups[1].Value.Trim();
+                        desk.ShipMind.RefitBlocked = true;
+                        desk.ShipMind.SummaryText = s;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxWreckLedgerNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < wreckOrder.Count; i++) desk.WreckSites.Add(wreckMap[wreckOrder[i]]);
+            desk.HasData = desk.WreckSites.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.EndpointHeader) ||
+                           !string.IsNullOrEmpty(desk.ReservationsHeader) ||
+                           desk.ShipMind.State != "unknown" ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
+    }
+
+    public sealed class ParsedWreckSalvageSite
+    {
+        public string WreckId = string.Empty;
+        public string SiteId = string.Empty;
+        public string EndpointId = string.Empty;
+        public string SiteToken = string.Empty;
+        public string ListLotsCommand = string.Empty;
+    }
+
+    public sealed class ParsedInvPoolCommodityRow
+    {
+        public string Commodity = string.Empty;
+        public int HeldReservations;
+    }
+
+    public sealed class ParsedInvReservationRow
+    {
+        public string Commodity = string.Empty;
+        public string Amount = string.Empty;
+        public string ReservationHex = string.Empty;
+        public string State = string.Empty;
+    }
+
+    public sealed class ParsedShipMindStatus
+    {
+        public string State = "unknown";
+        public string MindName = string.Empty;
+        public string HullName = string.Empty;
+        public string LicenseId = string.Empty;
+        public string CoreClass = string.Empty;
+        public bool RefitBlocked;
+        public string SummaryText = string.Empty;
+    }
+
+    public sealed class ParsedWreckAndLedgerDesk
+    {
+        public bool HasData;
+        public string WreckTruncatedNotice = string.Empty;
+        public string EndpointHeader = string.Empty;
+        public string QuarantineReason = string.Empty;
+        public string PoolNextAfter = string.Empty;
+        public bool PoolEmpty;
+        public string ReservationsHeader = string.Empty;
+        public string ReservationsNextAfter = string.Empty;
+        public bool ReservationsEmpty;
+        public string LatestNotice = string.Empty;
+        public ParsedShipMindStatus ShipMind { get; } = new ParsedShipMindStatus();
+        public List<ParsedWreckSalvageSite> WreckSites { get; } = new List<ParsedWreckSalvageSite>();
+        public List<ParsedInvPoolCommodityRow> PoolRows { get; } = new List<ParsedInvPoolCommodityRow>();
+        public List<ParsedInvReservationRow> Reservations { get; } = new List<ParsedInvReservationRow>();
     }
 
     public sealed class ParsedOreDepositRow
