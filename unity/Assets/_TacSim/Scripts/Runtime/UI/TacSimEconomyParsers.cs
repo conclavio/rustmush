@@ -27673,6 +27673,56 @@ namespace TacSim.UI
             plan.Rules.Add(new SalvageScanCustodyRuleRow { Id = "one_cell_spoil_crate_pickup", Label = "1-Cell Crate Pickup From Site Spoil & Owned-Ground Evidence", ValueText = "1-cell reach · transfers from spoil (never minted) · double-checked hopper room", Detail = "Picking up a crate within 1 cell queues an inventory transfer from site spoil into the rig hopper (refusing empty manifests or tight hoppers at command and prepare) and logs unlawful evidence rather than blocking on owned blocks." });
             return plan;
         }
+
+        public static HaulBondRulesPlan BuildHaulBondRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HaulBondRulesPlan
+            {
+                AcceptWindowIcDays = 28,
+                HaulTermIcDays = 28,
+                ReturnGraceIcDays = 28,
+                HaulBondPermille = 250,
+                MaxLegTries = 8,
+                MaxOpenHaulsPerActor = 16,
+                HeldGoodsCannotBeSoldOrBurned = true,
+                LossOrSeizureForfeitsBondAndReturnsFee = true,
+                Status = "haul_bond_rules_ready",
+                StatusLabel = "25% Bond (Catalog Cap) · 28d Accept/Term/Grace · Max 16 Open · Loss Forfeits Bond",
+                AdvisoryNote = "Haul contracts post a 25% performance bond (capped at catalog reference value), grant 28 IC days each for acceptance, delivery term, and post-term return grace, and lock held cargo against sale or burn across up to 16 open jobs per actor. Wreck, capture, or customs seizure refunds the shipper's fee and forfeits the hauler's bond.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new HaulBondRuleRow { Id = "twenty_eight_day_windows_and_twenty_five_percent_bond", Label = "28d Accept/Term/Return Windows & 25% Capped Performance Bond", ValueText = "28d accept · 28d haul term · 28d return grace · 25% bond (250‰, catalog-capped)", Detail = "Open haul offers wait up to 28 IC days for acceptance, run for a 28 IC day delivery term, and keep hold custody for 28 IC days of return grace past expiry so overdue cargo returns cleanly at the next port. Hauler bond is 25% (250‰) of declared value capped at catalog reference price times quantity." });
+            plan.Rules.Add(new HaulBondRuleRow { Id = "eight_leg_tries_sixteen_open_cap", Label = "Per-Actor Open Cap (16), 8 Leg Tries & Hold-Lock Protection", ValueText = "Max 16 open/actor (512 global, 64 closed) · 8 leg tries · held cargo non-sellable", Detail = "Each actor holds at most 16 open hauls (512 system-wide, 64 closed retained) with up to 8 delivery leg attempts; cargo held under a live haul contract cannot be sold, burned as propellant, or diverted while in custody." });
+            plan.Rules.Add(new HaulBondRuleRow { Id = "loss_seizure_forfeit_and_org_vaults", Label = "Wreck/Seizure Forfeits Bond + Refunds Fee & Org Vault Squaring", ValueText = "Loss/seizure returns fee + forfeits bond · org as=/into= vault-to-vault", Detail = "When contracted cargo is lost to wreck, capture, or customs seizure, the shipper's fee refunds and the hauler's 25% bond forfeits to the shipper. Organization hauls (as=<org> into=<org>) move vault-to-vault and square storefront asks cleanly." });
+            return plan;
+        }
+
+        public static SiteRecordBoundsRulesPlan BuildSiteRecordBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteRecordBoundsRulesPlan
+            {
+                FieldMaxUnits = 100,
+                MaxGroundObjects = 64,
+                MaxLeftUnits = 128,
+                MaxManifestGoods = 8,
+                MaxKnownPrincipals = 24,
+                MaxKnownItemsPerPrincipal = 32,
+                MaxSiteRecordBytes = 65536,
+                PromotedSiteRefusesSurfaceActs = true,
+                Status = "site_record_rules_ready",
+                StatusLabel = "100-Unit Field · 128 Left Units Separate · 64 Objects (Cargo Safe) · Sight-Only Map",
+                AdvisoryNote = "Surface sites admit up to 100 live units while tracking up to 128 casualties and wrecks separately so combat debris never crowds active rigs. Ground objects cap at 64 (merging oldest remains first so cargo crates are never dropped), maps stay sight-only per viewer, and promoted sites refuse surface acts.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new SiteRecordBoundsRuleRow { Id = "hundred_unit_field_and_separate_left_cap", Label = "100-Unit Live Field Cap & Separate 128 Left-Unit Budget", ValueText = "100 live units/field · 128 casualties/wrecks separate · 64 KiB record limit", Detail = "Each surface site hosts up to 100 live units (p99 under 40 ms), while up to 128 left casualties and wrecks stay tracked separately and never consume active field capacity inside the 65,536-byte site record cap." });
+            plan.Rules.Add(new SiteRecordBoundsRuleRow { Id = "sixty_four_ground_objects_cargo_never_dropped", Label = "64 Ground Objects Cap — Oldest Remains Merge, Cargo Never Dropped", ValueText = "Max 64 ground objects · max 8 manifest goods/crate · cargo crates preserved", Detail = "Site ground storage holds up to 64 objects with at most 8 manifest goods per crate; when the cap fills, oldest remains merge first and intact cargo crates are never dropped." });
+            plan.Rules.Add(new SiteRecordBoundsRuleRow { Id = "sight_only_map_privacy_and_promotion_pause", Label = "Sight-Only Map Privacy (24 Principals x 32 Items) & Promotion Lock", ValueText = "24 known principals x 32 items · sight-only map · surface acts refuse when promoted", Detail = "Full site records are never published to players: maps show only ground objects inside sight of the viewer's own rigs (tracking up to 24 principals and 32 known items each), and promoted combat sites refuse surface acts while pausing plans." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35287,5 +35337,59 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class HaulBondRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HaulBondRulesPlan
+    {
+        public int AcceptWindowIcDays = 28;
+        public int HaulTermIcDays = 28;
+        public int ReturnGraceIcDays = 28;
+        public int HaulBondPermille = 250;
+        public int MaxLegTries = 8;
+        public int MaxOpenHaulsPerActor = 16;
+        public bool HeldGoodsCannotBeSoldOrBurned = true;
+        public bool LossOrSeizureForfeitsBondAndReturnsFee = true;
+        public List<HaulBondRuleRow> Rules { get; } = new List<HaulBondRuleRow>();
+        public string Status = "haul_bond_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class SiteRecordBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteRecordBoundsRulesPlan
+    {
+        public int FieldMaxUnits = 100;
+        public int MaxGroundObjects = 64;
+        public int MaxLeftUnits = 128;
+        public int MaxManifestGoods = 8;
+        public int MaxKnownPrincipals = 24;
+        public int MaxKnownItemsPerPrincipal = 32;
+        public int MaxSiteRecordBytes = 65536;
+        public bool PromotedSiteRefusesSurfaceActs = true;
+        public List<SiteRecordBoundsRuleRow> Rules { get; } = new List<SiteRecordBoundsRuleRow>();
+        public string Status = "site_record_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

@@ -1653,6 +1653,15 @@ namespace TacSim.UI
         private Button _salvageScanChartBtn;
         public OccatorRigPoolRulesPlan LatestOccatorRigPoolRules { get; private set; }
         public SalvageScanCustodyRulesPlan LatestSalvageScanCustodyRules { get; private set; }
+        // Wave SU (PR 130): Haul Contract 25% Bond & 28d Windows + Site Record 100-Unit Field Cap & Privacy
+        private Button _haulBondMarketBtn;
+        private Button _haulBondShipBtn;
+        private Button _haulBondChartBtn;
+        private Button _siteRecChartBtn;
+        private Button _siteRecTvBtn;
+        private Button _siteRecSalvageBtn;
+        public HaulBondRulesPlan LatestHaulBondRules { get; private set; }
+        public SiteRecordBoundsRulesPlan LatestSiteRecordBoundsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3499,6 +3508,12 @@ namespace TacSim.UI
                 "salvage_scan_salvage" => _salvageScanSalvageBtn,
                 "salvage_scan_tv" => _salvageScanTvBtn,
                 "salvage_scan_chart" => _salvageScanChartBtn,
+                "haul_bond_market" => _haulBondMarketBtn,
+                "haul_bond_ship" => _haulBondShipBtn,
+                "haul_bond_chart" => _haulBondChartBtn,
+                "site_rec_chart" => _siteRecChartBtn,
+                "site_rec_tv" => _siteRecTvBtn,
+                "site_rec_salvage" => _siteRecSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5706,6 +5721,14 @@ namespace TacSim.UI
             _salvageScanSalvageBtn = null;
             _salvageScanTvBtn = null;
             _salvageScanChartBtn = null;
+            LatestHaulBondRules = null;
+            LatestSiteRecordBoundsRules = null;
+            _haulBondMarketBtn = null;
+            _haulBondShipBtn = null;
+            _haulBondChartBtn = null;
+            _siteRecChartBtn = null;
+            _siteRecTvBtn = null;
+            _siteRecSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11440,6 +11463,14 @@ namespace TacSim.UI
             _salvageScanSalvageBtn = null;
             _salvageScanTvBtn = null;
             _salvageScanChartBtn = null;
+            LatestHaulBondRules = null;
+            LatestSiteRecordBoundsRules = null;
+            _haulBondMarketBtn = null;
+            _haulBondShipBtn = null;
+            _haulBondChartBtn = null;
+            _siteRecChartBtn = null;
+            _siteRecTvBtn = null;
+            _siteRecSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17099,6 +17130,37 @@ namespace TacSim.UI
                 SetRect(_salvageScanTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _salvageScanChartBtn = CreateButton(ssccSt.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sscChartCmdSt));
                 SetRect(_salvageScanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SU (PR 130): Haul Contract 25% Bond & 28d Windows + Site Record 100-Unit Field Cap & Privacy
+                LatestHaulBondRules = TacSimEconomyParsers.BuildHaulBondRulesAdvisor(tradeForIndustry);
+                var hbrSu = LatestHaulBondRules;
+                var hbrcSu = CreateCardRow(_industryOrderCardsRoot, "HaulBondRulesCard", new Color(0.22f, 0.22f, 0.16f, 0.96f), 40f);
+                var hbrlSu = CreateText(hbrcSu.transform, $"[HAUL BOND: {hbrSu.StatusLabel}] {hbrSu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hbrlSu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hbrMarketCmdSu = hbrSu.CheckMarketCommand;
+                string hbrShipCmdSu = hbrSu.CheckShipCommand;
+                string hbrChartCmdSu = hbrSu.CheckChartCommand;
+                _haulBondMarketBtn = CreateButton(hbrcSu.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hbrMarketCmdSu));
+                SetRect(_haulBondMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _haulBondShipBtn = CreateButton(hbrcSu.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hbrShipCmdSu));
+                SetRect(_haulBondShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _haulBondChartBtn = CreateButton(hbrcSu.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hbrChartCmdSu));
+                SetRect(_haulBondChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSiteRecordBoundsRules = TacSimEconomyParsers.BuildSiteRecordBoundsRulesAdvisor(tradeForIndustry);
+                var srbSu = LatestSiteRecordBoundsRules;
+                var srbcSu = CreateCardRow(_industryOrderCardsRoot, "SiteRecordBoundsCard", new Color(0.16f, 0.22f, 0.26f, 0.96f), 40f);
+                var srblSu = CreateText(srbcSu.transform, $"[SITE BOUNDS: {srbSu.StatusLabel}] {srbSu.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srblSu.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srbChartCmdSu = srbSu.CheckGroundChartCommand;
+                string srbTvCmdSu = srbSu.CheckTvCommand;
+                string srbSalvageCmdSu = srbSu.CheckSalvageCommand;
+                _siteRecChartBtn = CreateButton(srbcSu.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srbChartCmdSu));
+                SetRect(_siteRecChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _siteRecTvBtn = CreateButton(srbcSu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srbTvCmdSu));
+                SetRect(_siteRecTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _siteRecSalvageBtn = CreateButton(srbcSu.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srbSalvageCmdSu));
+                SetRect(_siteRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

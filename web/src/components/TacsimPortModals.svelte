@@ -356,6 +356,8 @@
     buildRetrievalContractRulesAdvisor,
     buildOccatorRigPoolRulesAdvisor,
     buildSalvageScanCustodyRulesAdvisor,
+    buildHaulBondRulesAdvisor,
+    buildSiteRecordBoundsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3336,6 +3338,12 @@
   );
   const liveSalvageScanCustodyRules = $derived(
     buildSalvageScanCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHaulBondRules = $derived(
+    buildHaulBondRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteRecordBoundsRules = $derived(
+    buildSiteRecordBoundsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17087,6 +17095,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSalvageScanCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Haul Contract 25% Bond, 28d Term/Grace &amp; Loss/Seizure Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHaulBondRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulBondRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHaulBondRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="haul contract bond term grace and loss seizure rules">
+                  <div class="order-card-head">
+                    <strong>Haul 25% Bond &amp; 28d Windows</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHaulBondRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulBondRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Site Record 100-Unit Field Cap, Ground Objects &amp; Sight-Only Privacy</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteRecordBoundsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteRecordBoundsRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteRecordBoundsRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="site record field unit cap ground objects and sight only privacy">
+                  <div class="order-card-head">
+                    <strong>Site Record Bounds &amp; Privacy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteRecordBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteRecordBoundsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

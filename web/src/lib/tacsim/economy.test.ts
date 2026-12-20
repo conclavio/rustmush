@@ -281,6 +281,8 @@ import {
   buildRetrievalContractRulesAdvisor,
   buildOccatorRigPoolRulesAdvisor,
   buildSalvageScanCustodyRulesAdvisor,
+  buildHaulBondRulesAdvisor,
+  buildSiteRecordBoundsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8242,5 +8244,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(scan.checkSalvageCommand).toBe("+salvage");
     expect(scan.checkTvCommand).toBe("+tv");
     expect(scan.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave SU: computes haul contract 25% bond/28d rules and site record 100-unit/privacy bounds", () => {
+    // 1. Haul Contract 25% Bond, 28d Accept/Term/Grace & Loss/Seizure
+    const haul = buildHaulBondRulesAdvisor({});
+    expect(haul.status).toBe("haul_bond_rules_ready");
+    expect(haul.acceptWindowIcDays).toBe(28);
+    expect(haul.haulTermIcDays).toBe(28);
+    expect(haul.returnGraceIcDays).toBe(28);
+    expect(haul.haulBondPermille).toBe(250);
+    expect(haul.maxLegTries).toBe(8);
+    expect(haul.maxOpenHaulsPerActor).toBe(16);
+    expect(haul.heldGoodsCannotBeSoldOrBurned).toBe(true);
+    expect(haul.lossOrSeizureForfeitsBondAndReturnsFee).toBe(true);
+    expect(haul.rules).toHaveLength(3);
+    expect(haul.checkMarketCommand).toBe("+market");
+    expect(haul.checkShipCommand).toBe("+ship");
+    expect(haul.checkChartCommand).toBe("+chart");
+
+    // 2. Site Record 100-Unit Field Cap, 64 Ground Objects & Sight-Only Privacy
+    const site = buildSiteRecordBoundsRulesAdvisor({});
+    expect(site.status).toBe("site_record_rules_ready");
+    expect(site.fieldMaxUnits).toBe(100);
+    expect(site.maxGroundObjects).toBe(64);
+    expect(site.maxLeftUnits).toBe(128);
+    expect(site.maxManifestGoods).toBe(8);
+    expect(site.maxKnownPrincipals).toBe(24);
+    expect(site.maxKnownItemsPerPrincipal).toBe(32);
+    expect(site.maxSiteRecordBytes).toBe(65536);
+    expect(site.promotedSiteRefusesSurfaceActs).toBe(true);
+    expect(site.rules).toHaveLength(3);
+    expect(site.checkGroundChartCommand).toBe("+chart/ground");
+    expect(site.checkTvCommand).toBe("+tv");
+    expect(site.checkSalvageCommand).toBe("+salvage");
   });
 });

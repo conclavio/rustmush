@@ -38920,3 +38920,141 @@ export function buildSalvageScanCustodyRulesAdvisor(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+// ── Wave SU (PR 130): Haul Contract 25% Bond & Loss/Seizure + Site Record 100-Unit Bounds & Sight Privacy ──
+
+export interface HaulBondRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HaulBondRulesPlan {
+  acceptWindowIcDays: number;
+  haulTermIcDays: number;
+  returnGraceIcDays: number;
+  haulBondPermille: number;
+  maxLegTries: number;
+  maxOpenHaulsPerActor: number;
+  heldGoodsCannotBeSoldOrBurned: boolean;
+  lossOrSeizureForfeitsBondAndReturnsFee: boolean;
+  rules: HaulBondRuleRow[];
+  status: "haul_bond_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildHaulBondRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HaulBondRulesPlan {
+  const rules: HaulBondRuleRow[] = [
+    {
+      id: "twenty_eight_day_windows_and_twenty_five_percent_bond",
+      label: "28d Accept/Term/Return Windows & 25% Capped Performance Bond",
+      valueText: "28d accept · 28d haul term · 28d return grace · 25% bond (250‰, catalog-capped)",
+      detail: "Open haul offers wait up to 28 IC days for acceptance, run for a 28 IC day delivery term, and keep hold custody for 28 IC days of return grace past expiry so overdue cargo returns cleanly at the next port. Hauler bond is 25% (250‰) of declared value capped at catalog reference price times quantity.",
+    },
+    {
+      id: "eight_leg_tries_sixteen_open_cap",
+      label: "Per-Actor Open Cap (16), 8 Leg Tries & Hold-Lock Protection",
+      valueText: "Max 16 open/actor (512 global, 64 closed) · 8 leg tries · held cargo non-sellable",
+      detail: "Each actor holds at most 16 open hauls (512 system-wide, 64 closed retained) with up to 8 delivery leg attempts; cargo held under a live haul contract cannot be sold, burned as propellant, or diverted while in custody.",
+    },
+    {
+      id: "loss_seizure_forfeit_and_org_vaults",
+      label: "Wreck/Seizure Forfeits Bond + Refunds Fee & Org Vault Squaring",
+      valueText: "Loss/seizure returns fee + forfeits bond · org as=/into= vault-to-vault",
+      detail: "When contracted cargo is lost to wreck, capture, or customs seizure, the shipper's fee refunds and the hauler's 25% bond forfeits to the shipper. Organization hauls (as=<org> into=<org>) move vault-to-vault and square storefront asks cleanly.",
+    },
+  ];
+  return {
+    acceptWindowIcDays: 28,
+    haulTermIcDays: 28,
+    returnGraceIcDays: 28,
+    haulBondPermille: 250,
+    maxLegTries: 8,
+    maxOpenHaulsPerActor: 16,
+    heldGoodsCannotBeSoldOrBurned: true,
+    lossOrSeizureForfeitsBondAndReturnsFee: true,
+    rules,
+    status: "haul_bond_rules_ready",
+    statusLabel: "25% Bond (Catalog Cap) · 28d Accept/Term/Grace · Max 16 Open · Loss Forfeits Bond",
+    advisoryNote:
+      "Haul contracts post a 25% performance bond (capped at catalog reference value), grant 28 IC days each for acceptance, delivery term, and post-term return grace, and lock held cargo against sale or burn across up to 16 open jobs per actor. Wreck, capture, or customs seizure refunds the shipper's fee and forfeits the hauler's bond.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface SiteRecordBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteRecordBoundsRulesPlan {
+  fieldMaxUnits: number;
+  maxGroundObjects: number;
+  maxLeftUnits: number;
+  maxManifestGoods: number;
+  maxKnownPrincipals: number;
+  maxKnownItemsPerPrincipal: number;
+  maxSiteRecordBytes: number;
+  promotedSiteRefusesSurfaceActs: boolean;
+  rules: SiteRecordBoundsRuleRow[];
+  status: "site_record_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildSiteRecordBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteRecordBoundsRulesPlan {
+  const rules: SiteRecordBoundsRuleRow[] = [
+    {
+      id: "hundred_unit_field_and_separate_left_cap",
+      label: "100-Unit Live Field Cap & Separate 128 Left-Unit Budget",
+      valueText: "100 live units/field · 128 casualties/wrecks separate · 64 KiB record limit",
+      detail: "Each surface site hosts up to 100 live units (p99 under 40 ms), while up to 128 left casualties and wrecks stay tracked separately and never consume active field capacity inside the 65,536-byte site record cap.",
+    },
+    {
+      id: "sixty_four_ground_objects_cargo_never_dropped",
+      label: "64 Ground Objects Cap — Oldest Remains Merge, Cargo Never Dropped",
+      valueText: "Max 64 ground objects · max 8 manifest goods/crate · cargo crates preserved",
+      detail: "Site ground storage holds up to 64 objects with at most 8 manifest goods per crate; when the cap fills, oldest remains merge first and intact cargo crates are never dropped.",
+    },
+    {
+      id: "sight_only_map_privacy_and_promotion_pause",
+      label: "Sight-Only Map Privacy (24 Principals x 32 Items) & Promotion Lock",
+      valueText: "24 known principals x 32 items · sight-only map · surface acts refuse when promoted",
+      detail: "Full site records are never published to players: maps show only ground objects inside sight of the viewer's own rigs (tracking up to 24 principals and 32 known items each), and promoted combat sites refuse surface acts while pausing plans.",
+    },
+  ];
+  return {
+    fieldMaxUnits: 100,
+    maxGroundObjects: 64,
+    maxLeftUnits: 128,
+    maxManifestGoods: 8,
+    maxKnownPrincipals: 24,
+    maxKnownItemsPerPrincipal: 32,
+    maxSiteRecordBytes: 65536,
+    promotedSiteRefusesSurfaceActs: true,
+    rules,
+    status: "site_record_rules_ready",
+    statusLabel: "100-Unit Field · 128 Left Units Separate · 64 Objects (Cargo Safe) · Sight-Only Map",
+    advisoryNote:
+      "Surface sites admit up to 100 live units while tracking up to 128 casualties and wrecks separately so combat debris never crowds active rigs. Ground objects cap at 64 (merging oldest remains first so cargo crates are never dropped), maps stay sight-only per viewer, and promoted sites refuse surface acts.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+  };
+}
