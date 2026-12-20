@@ -285,6 +285,7 @@
     buildCorridorPassengerDirectoryAdvisor,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
+    buildDrayPBayPairingPlanner,
     buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
@@ -298,6 +299,7 @@
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
+    buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
@@ -2816,6 +2818,12 @@
   );
   const liveCorridorPassengers = $derived(
     buildCorridorPassengerDirectoryAdvisor(app.tacsim.trade),
+  );
+  const liveDrayPBayPairings = $derived(
+    buildDrayPBayPairingPlanner(app.tacsim.trade),
+  );
+  const liveHullArmorConsequence = $derived(
+    buildHullArmorConsequenceMatrix(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13447,6 +13455,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCorridorPassengers.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Dray-P Vehicle Bay Fit &amp; Surface Sortie Pairings</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDrayPBayPairings.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDrayPBayPairings.checkShipCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDrayPBayPairings.checkCoopCommand)}>
+                      Co-op Refit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="dray-p vehicle bay fit and surface sortie pairing planner">
+                  <div class="order-card-head">
+                    <strong>Vehicle Bay Pairings</strong>
+                    <span class="badge" data-tone={liveDrayPBayPairings.isDrayP ? "ok" : "warn"}>
+                      {liveDrayPBayPairings.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDrayPBayPairings.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Combat Hull Armor &amp; Section Consequence Triage</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullArmorConsequence.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullArmorConsequence.quoteBayCommand)}>
+                      Quote Repair
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullArmorConsequence.checkCoreCommand)}>
+                      Cores
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="combat hull armor and section consequence repair priority matrix">
+                  <div class="order-card-head">
+                    <strong>Hull Armor Triage</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullArmorConsequence.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullArmorConsequence.advisoryNote}</p>
                 </div>
               </section>
             {/if}

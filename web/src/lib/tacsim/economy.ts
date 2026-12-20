@@ -28677,3 +28677,294 @@ export function buildCorridorPassengerDirectoryAdvisor(
     planPassageLegCommand,
   };
 }
+
+// ── Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor, Section Consequence & Repair Priority Matrix ──
+
+export interface DrayPBayPairingRow {
+  id: string;
+  label: string;
+  massTonnes: number;
+  volumeM3: number;
+  massMarginTonnes: number;
+  volumeMarginM3: number;
+  fitsBay: boolean;
+  maxTowTonnes: number;
+  roleSummary: string;
+}
+
+export interface DrayPBayPairingPlan {
+  hullClass: string;
+  isDrayP: boolean;
+  drayHoldTonnes: number;
+  drayHoldM3: number;
+  drayPHoldTonnes: number;
+  drayPHoldVolumeL: number;
+  baySlotLimit: number;
+  bayMassLimitTonnes: number;
+  bayVolumeLimitM3: number;
+  railPayloadCeilingKg: number;
+  drayPRailHeadroomKg: number;
+  validPairingCount: number;
+  pairings: DrayPBayPairingRow[];
+  status: "bay_equipped" | "hauler_refit_needed";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildDrayPBayPairingPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): DrayPBayPairingPlan {
+  const hullClass = (trade?.hullClass ?? "dray").trim().toLowerCase();
+  const isDrayP = hullClass === "dray_p";
+  const bayMassLimitTonnes = 20;
+  const bayVolumeLimitM3 = 70;
+
+  const rawPairs: ReadonlyArray<{
+    id: string;
+    label: string;
+    massTonnes: number;
+    volumeM3: number;
+    maxTowTonnes: number;
+    roleSummary: string;
+  }> = [
+    {
+      id: "2x_prospector",
+      label: "2x Prospector",
+      massTonnes: 12,
+      volumeM3: 48,
+      maxTowTonnes: 12,
+      roleSummary: "Max mining throughput (24t combined hopper; 6t/30m on Rich pockets); unarmed.",
+    },
+    {
+      id: "prospector_tender",
+      label: "Prospector + Tender",
+      massTonnes: 13,
+      volumeM3: 52,
+      maxTowTonnes: 21,
+      roleSummary: "Sustained field mining with 2.7t/4.8m3 mobile spares/ammo stores & 21t recovery.",
+    },
+    {
+      id: "prospector_escort",
+      label: "Prospector + Escort",
+      massTonnes: 14,
+      volumeM3: 56,
+      maxTowTonnes: 16,
+      roleSummary: "Armed 105mm/Class II escort security beside 1 core-drill prospector for raided sites.",
+    },
+    {
+      id: "2x_escort",
+      label: "2x Escort",
+      massTonnes: 16,
+      volumeM3: 64,
+      maxTowTonnes: 16,
+      roleSummary: "Twin 105mm line-tank security fireteam for contested ground landings.",
+    },
+    {
+      id: "prospector_wrecker",
+      label: "Prospector + Wrecker",
+      massTonnes: 18,
+      volumeM3: 60,
+      maxTowTonnes: 36,
+      roleSummary: "Mining + 36t heavy tow capable of recovering 29.9t raider line tanks.",
+    },
+    {
+      id: "escort_wrecker",
+      label: "Escort + Wrecker",
+      massTonnes: 20,
+      volumeM3: 68,
+      maxTowTonnes: 36,
+      roleSummary: "Exact 20t mass ceiling (+2m3 margin): armed combat salvage & line-tank recovery team.",
+    },
+    {
+      id: "2x_wrecker",
+      label: "2x Wrecker",
+      massTonnes: 24,
+      volumeM3: 72,
+      maxTowTonnes: 36,
+      roleSummary: "Overweight and overvolume: exceeds both 20t mass limit and 70m3 volume cap.",
+    },
+  ];
+
+  const pairings: DrayPBayPairingRow[] = rawPairs.map((p) => {
+    const massMarginTonnes = bayMassLimitTonnes - p.massTonnes;
+    const volumeMarginM3 = bayVolumeLimitM3 - p.volumeM3;
+    return {
+      ...p,
+      massMarginTonnes,
+      volumeMarginM3,
+      fitsBay: massMarginTonnes >= 0 && volumeMarginM3 >= 0,
+    };
+  });
+
+  const validPairingCount = pairings.filter((p) => p.fitsBay).length;
+
+  return {
+    hullClass: hullClass || "dray",
+    isDrayP,
+    drayHoldTonnes: 100,
+    drayHoldM3: 120,
+    drayPHoldTonnes: 86,
+    drayPHoldVolumeL: 103_200,
+    baySlotLimit: 2,
+    bayMassLimitTonnes,
+    bayVolumeLimitM3,
+    railPayloadCeilingKg: 181_000,
+    drayPRailHeadroomKg: 2_320,
+    validPairingCount,
+    pairings,
+    status: isDrayP ? "bay_equipped" : "hauler_refit_needed",
+    statusLabel: isDrayP
+      ? `Dray-P Bay Active · ${validPairingCount}/${pairings.length} Pairings Fit`
+      : `Standard Dray · Refit Prospector (-14t Hold)`,
+    advisoryNote: isDrayP
+      ? `Dray-P stern bay (2 slots, 20t / 70m3; 86t / 103.2m3 hold with stow.ore, 2,320 kg rail headroom) fits ${validPairingCount} two-rig teams up to Escort + Wrecker (exact 20t / 68m3 for 36t line-tank salvage). 2x Wrecker (24t / 72m3) exceeds both caps.`
+      : `Standard Dray carries 100t / 120m3 bulk (no vehicle bay). +coop/refit prospector converts to Dray-P (86t / 103.2m3 + stow.ore) with a 2-slot 20t / 70m3 stern bay fitting 6 two-rig pairings up to Escort + Wrecker (20t / 68m3).`,
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface HullArmorAnatomyRow {
+  hullId: string;
+  label: string;
+  primarySection: string;
+  frontArmor: number;
+  rearArmor: number;
+  primaryInternals: number;
+  turretOrHeadFrontArmor: number;
+  turretOrHeadInternals: number;
+  turretDestroysCore: boolean;
+  headDestroysUnit: boolean;
+  repairPriorityNote: string;
+}
+
+export interface HullArmorConsequencePlan {
+  hullCount: number;
+  turretCoreDestructionHulls: number;
+  headLethalHulls: number;
+  rows: HullArmorAnatomyRow[];
+  status: "anatomy_matrix_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  quoteBayCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildHullArmorConsequenceMatrix(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): HullArmorConsequencePlan {
+  const rows: HullArmorAnatomyRow[] = [
+    {
+      hullId: "scout_mk1",
+      label: "Mk1 Scout Car",
+      primarySection: "hull",
+      frontArmor: 200,
+      rearArmor: 100,
+      primaryInternals: 120,
+      turretOrHeadFrontArmor: 150,
+      turretOrHeadInternals: 80,
+      turretDestroysCore: true,
+      headDestroysUnit: false,
+      repairPriorityNote: "Turret loss destroys Class I core + removes 30mm; protect 100 rear (80 int engine).",
+    },
+    {
+      hullId: "line_tank",
+      label: "Line Tank / Escort",
+      primarySection: "hull",
+      frontArmor: 400,
+      rearArmor: 150,
+      primaryInternals: 200,
+      turretOrHeadFrontArmor: 350,
+      turretOrHeadInternals: 150,
+      turretDestroysCore: true,
+      headDestroysUnit: false,
+      repairPriorityNote: "Turret breach destroys Class II core + 105mm; 4x 105mm HE breaches 400 front.",
+    },
+    {
+      hullId: "heavy_mk1",
+      label: "Mk1 Heavy Tank",
+      primarySection: "hull",
+      frontArmor: 700,
+      rearArmor: 250,
+      primaryInternals: 320,
+      turretOrHeadFrontArmor: 550,
+      turretOrHeadInternals: 220,
+      turretDestroysCore: false, // degrades core only; Class III sits under hull armor!
+      headDestroysUnit: false,
+      repairPriorityNote: "Turret loss ONLY degrades core (Class III survives under 700-armor hull); prioritize tracks & hull.",
+    },
+    {
+      hullId: "biped_mk1",
+      label: "Mk1 Biped Walker",
+      primarySection: "torso",
+      frontArmor: 450,
+      rearArmor: 220,
+      primaryInternals: 260,
+      turretOrHeadFrontArmor: 150,
+      turretOrHeadInternals: 80,
+      turretDestroysCore: false,
+      headDestroysUnit: true,
+      repairPriorityNote: "Head (150 F / 80 int) is lethal destroy_unit weak spot — repair head BEFORE arms/legs!",
+    },
+    {
+      hullId: "biped_mk2",
+      label: "Mk2 Biped Walker",
+      primarySection: "torso",
+      frontArmor: 520,
+      rearArmor: 250,
+      primaryInternals: 300,
+      turretOrHeadFrontArmor: 170,
+      turretOrHeadInternals: 90,
+      turretDestroysCore: false,
+      headDestroysUnit: true,
+      repairPriorityNote: "Head (170 F / 90 int) is lethal destroy_unit weak spot; arms isolate 105mm/laser loss.",
+    },
+    {
+      hullId: "dray",
+      label: "Dray / Dray-P Hauler",
+      primarySection: "hull",
+      frontArmor: 120,
+      rearArmor: 60,
+      primaryInternals: 600,
+      turretOrHeadFrontArmor: 60,
+      turretOrHeadInternals: 400,
+      turretDestroysCore: false,
+      headDestroysUnit: false,
+      repairPriorityNote: "Rear 60 armor shields 250-int drive (disable_motion); hold breach slows 75%.",
+    },
+    {
+      hullId: "drone_mk1",
+      label: "Mk1 Ground Drone",
+      primarySection: "body",
+      frontArmor: 60,
+      rearArmor: 40,
+      primaryInternals: 60,
+      turretOrHeadFrontArmor: 60,
+      turretOrHeadInternals: 60,
+      turretDestroysCore: false,
+      headDestroysUnit: false,
+      repairPriorityNote: "Single 60/60 body section (destroy_unit): 1x 105mm or 3x laser pulses kills it.",
+    },
+  ];
+
+  const turretCoreDestructionHulls = rows.filter((r) => r.turretDestroysCore).length;
+  const headLethalHulls = rows.filter((r) => r.headDestroysUnit).length;
+
+  return {
+    hullCount: rows.length,
+    turretCoreDestructionHulls,
+    headLethalHulls,
+    rows,
+    status: "anatomy_matrix_ready",
+    statusLabel: `${rows.length} Hulls · Turret Core & Head Triage`,
+    advisoryNote: "Critical repair triage: Scout & Line Tank turret loss DESTROYS their governed core, while Mk1 Heavy's Class III core sits under 700-armor hull (turret kill only degrades). Biped Mk1/Mk2 heads (150/170 front, 80/90 int) trigger instant destroy_unit — patch heads first! Dray rear (60) exposes drive (disable_motion).",
+    checkBayCommand: "+bay ship",
+    quoteBayCommand: "+bay/quote ship",
+    checkCoreCommand: "+core",
+  };
+}

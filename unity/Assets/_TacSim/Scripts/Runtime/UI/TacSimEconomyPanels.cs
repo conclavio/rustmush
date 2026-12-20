@@ -1068,6 +1068,15 @@ namespace TacSim.UI
         private Button _passengerDirPlanBtn;
         public SpaceOrdnanceWorksPlan LatestSpaceOrdnanceWorks { get; private set; }
         public CorridorPassengerDirectoryPlan LatestCorridorPassengers { get; private set; }
+        // Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor & Section Consequence Triage
+        private Button _bayPairTvBtn;
+        private Button _bayPairShipBtn;
+        private Button _bayPairCoopBtn;
+        private Button _armorMatrixBayBtn;
+        private Button _armorMatrixQuoteBtn;
+        private Button _armorMatrixCoreBtn;
+        public DrayPBayPairingPlan LatestDrayPBayPairings { get; private set; }
+        public HullArmorConsequencePlan LatestHullArmorConsequence { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2524,6 +2533,12 @@ namespace TacSim.UI
                 "passenger_dir_desk" => _passengerDirDeskBtn,
                 "passenger_dir_quest" => _passengerDirQuestBtn,
                 "passenger_dir_plan" => _passengerDirPlanBtn,
+                "bay_pair_tv" => _bayPairTvBtn,
+                "bay_pair_ship" => _bayPairShipBtn,
+                "bay_pair_coop" => _bayPairCoopBtn,
+                "armor_matrix_bay" => _armorMatrixBayBtn,
+                "armor_matrix_quote" => _armorMatrixQuoteBtn,
+                "armor_matrix_core" => _armorMatrixCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4211,6 +4226,14 @@ namespace TacSim.UI
             _passengerDirDeskBtn = null;
             _passengerDirQuestBtn = null;
             _passengerDirPlanBtn = null;
+            LatestDrayPBayPairings = null;
+            LatestHullArmorConsequence = null;
+            _bayPairTvBtn = null;
+            _bayPairShipBtn = null;
+            _bayPairCoopBtn = null;
+            _armorMatrixBayBtn = null;
+            _armorMatrixQuoteBtn = null;
+            _armorMatrixCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9425,6 +9448,14 @@ namespace TacSim.UI
             _passengerDirDeskBtn = null;
             _passengerDirQuestBtn = null;
             _passengerDirPlanBtn = null;
+            LatestDrayPBayPairings = null;
+            LatestHullArmorConsequence = null;
+            _bayPairTvBtn = null;
+            _bayPairShipBtn = null;
+            _bayPairCoopBtn = null;
+            _armorMatrixBayBtn = null;
+            _armorMatrixQuoteBtn = null;
+            _armorMatrixCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13069,6 +13100,37 @@ namespace TacSim.UI
                 SetRect(_passengerDirQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _passengerDirPlanBtn = CreateButton(cpdc.transform, "PLAN", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cpdPlanCmd));
                 SetRect(_passengerDirPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QH: Dray-P Vehicle Bay Fit & Surface Sortie Pairing Planner + Combat Hull Armor & Section Consequence Triage
+                LatestDrayPBayPairings = TacSimEconomyParsers.BuildDrayPBayPairingPlanner(tradeForIndustry);
+                var dbp = LatestDrayPBayPairings;
+                var dbpc = CreateCardRow(_industryOrderCardsRoot, "DrayPBayPairingsCard", dbp.IsDrayP ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var dbpl = CreateText(dbpc.transform, $"[BAY FIT: {dbp.StatusLabel}] {dbp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dbpl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dbpTvCmd = dbp.CheckTvCommand;
+                string dbpShipCmd = dbp.CheckShipCommand;
+                string dbpCoopCmd = dbp.CheckCoopCommand;
+                _bayPairTvBtn = CreateButton(dbpc.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dbpTvCmd));
+                SetRect(_bayPairTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayPairShipBtn = CreateButton(dbpc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbpShipCmd));
+                SetRect(_bayPairShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayPairCoopBtn = CreateButton(dbpc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbpCoopCmd));
+                SetRect(_bayPairCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHullArmorConsequence = TacSimEconomyParsers.BuildHullArmorConsequenceMatrix(tradeForIndustry);
+                var hac = LatestHullArmorConsequence;
+                var hacc = CreateCardRow(_industryOrderCardsRoot, "HullArmorConsequenceCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var hacl = CreateText(hacc.transform, $"[ARMOR TRIAGE: {hac.StatusLabel}] {hac.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hacl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hacBayCmd = hac.CheckBayCommand;
+                string hacQuoteCmd = hac.QuoteBayCommand;
+                string hacCoreCmd = hac.CheckCoreCommand;
+                _armorMatrixBayBtn = CreateButton(hacc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hacBayCmd));
+                SetRect(_armorMatrixBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _armorMatrixQuoteBtn = CreateButton(hacc.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hacQuoteCmd));
+                SetRect(_armorMatrixQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _armorMatrixCoreBtn = CreateButton(hacc.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hacCoreCmd));
+                SetRect(_armorMatrixCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
