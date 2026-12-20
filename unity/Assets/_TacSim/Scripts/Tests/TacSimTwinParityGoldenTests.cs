@@ -5362,6 +5362,104 @@ namespace TacSim.Tests
                 Assert.AreEqual(hlA.Int("autoFixableCountAfter", -1), hlAfter.AutoFixableCount);
                 Assert.AreEqual(hlA.Bool("secondRunChanged", true), TacSimHullLayupAuditModel.HealFleetPack(hlHeal.Doc, hlUnits, hlGoods).Changed);
             }
+
+            // Ground Weapon Pack Arsenal Readiness & 1-Click Full Compliance Healer (engine #82)
+            {
+                var gwSec = fx["groundWeaponArsenalReadinessAndHealer"];
+                void AssertGwList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var gwDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.arsenal_mix"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.weapon.hot_laser"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Overcharged Pulse Laser"", ""delivery"": ""beam"",
+                                ""bands"": [
+                                    { ""max_range_cm"": 240000, ""dispersion_mrad"": 0 },
+                                    { ""max_range_cm"": 120000, ""dispersion_mrad"": 5 }
+                                ],
+                                ""cycle_ms"": 2000, ""ammunition"": ""tacsim.ammunition.ghost_cell"",
+                                ""burst_rounds"": 2, ""muzzle_speed_cms"": 50000,
+                                ""heat_per_shot"": 40, ""automatic_defence"": true
+                            }
+                        },
+                        ""tacsim.weapon.field_autocannon"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""30 mm Field Autocannon"", ""delivery"": ""direct"",
+                                ""bands"": [
+                                    { ""max_range_cm"": 150000, ""dispersion_mrad"": 4 },
+                                    { ""max_range_cm"": 250000, ""dispersion_mrad"": 8 }
+                                ],
+                                ""cycle_ms"": 5000, ""ammunition"": ""tacsim.ammunition.ap_30"",
+                                ""burst_rounds"": 4, ""muzzle_speed_cms"": 90000, ""heat_per_shot"": 20
+                            }
+                        },
+                        ""tacsim.ammunition.custom_slug"": {
+                            ""kind"": ""ammunition"",
+                            ""def"": { ""label"": ""Custom Slug"", ""damage"": 40 }
+                        },
+                        ""tacsim.weapon.custom_rail"": {
+                            ""kind"": ""weapon"",
+                            ""def"": {
+                                ""label"": ""Custom Rail"", ""delivery"": ""direct"",
+                                ""bands"": [{ ""max_range_cm"": 200000, ""dispersion_mrad"": 3 }],
+                                ""cycle_ms"": 10000, ""ammunition"": ""tacsim.ammunition.custom_slug"",
+                                ""burst_rounds"": 1, ""muzzle_speed_cms"": 150000, ""heat_per_shot"": 10
+                            }
+                        }
+                    }
+                }");
+
+                var gwB = gwSec["beforeHeal"];
+                var gwBefore = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(gwDoc);
+                Assert.AreEqual(gwB.Bool("isWeaponPack", false), gwBefore.IsWeaponPack);
+                Assert.AreEqual(gwB.Int("weaponCount", -1), gwBefore.WeaponCount);
+                Assert.AreEqual(gwB.Int("directCount", -1), gwBefore.DirectCount);
+                Assert.AreEqual(gwB.Int("beamCount", -1), gwBefore.BeamCount);
+                Assert.AreEqual(gwB.Int("sustainableCount", -1), gwBefore.SustainableCount);
+                Assert.AreEqual(gwB.Int("maxArsenalRangeM", -1), gwBefore.MaxArsenalRangeM);
+                Assert.AreEqual(gwB.Int("weaponErrorCount", -1), gwBefore.WeaponErrorCount);
+                Assert.AreEqual(gwB.Int("weaponWarningCount", -1), gwBefore.WeaponWarningCount);
+                AssertGwList(gwB["unknownAmmoWeaponIds"], gwBefore.UnknownAmmoWeaponIds);
+                AssertGwList(gwB["missingAmmoPackRequires"], gwBefore.MissingAmmoPackRequires);
+                AssertGwList(gwB["overheatingWeaponIds"], gwBefore.OverheatingWeaponIds);
+                Assert.AreEqual(gwB.Int("autoFixableCount", -1), gwBefore.AutoFixableCount);
+                Assert.AreEqual(gwB.Int("readinessScore", -1), gwBefore.ReadinessScore);
+                Assert.AreEqual(gwB.Str("grade", ""), gwBefore.Grade);
+                Assert.AreEqual(gwB.Bool("readyForRelease", true), gwBefore.ReadyForRelease);
+
+                var gwA = gwSec["afterHeal"];
+                var gwHeal = TacSimGroundWeaponAuditModel.HealPack(gwDoc);
+                Assert.AreEqual(gwA.Bool("changed", false), gwHeal.Changed);
+                Assert.AreEqual(gwA.Int("totalFixes", -1), gwHeal.TotalFixes);
+                Assert.AreEqual(gwA.Int("boundsFixed", -1), gwHeal.BoundsFixed);
+                Assert.AreEqual(gwA.Int("overheatClamped", -1), gwHeal.OverheatClamped);
+                Assert.AreEqual(gwA.Int("ammoRefsRepaired", -1), gwHeal.AmmoRefsRepaired);
+                AssertGwList(gwA["ammoRequiresAdded"], gwHeal.AmmoRequiresAdded);
+
+                var hotLaserDef = gwHeal.Doc["entries"]["tacsim.weapon.hot_laser"]["def"];
+                Assert.AreEqual(gwA.Str("hotLaserAmmoAfter", ""), hotLaserDef.Str("ammunition", ""));
+                Assert.AreEqual(gwA.Int("hotLaserHeatAfter", -1), hotLaserDef.Int("heat_per_shot", -1));
+                Assert.AreEqual(gwA.Int("hotLaserCycleAfter", -1), (int)hotLaserDef.Long("cycle_ms", -1));
+                Assert.AreEqual(gwA.Int("autocannonHeatAfter", -1), gwHeal.Doc["entries"]["tacsim.weapon.field_autocannon"]["def"].Int("heat_per_shot", -1));
+
+                var gwAfter = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(gwHeal.Doc);
+                Assert.AreEqual(gwA.Int("weaponErrorCountAfter", -1), gwAfter.WeaponErrorCount);
+                Assert.AreEqual(gwA.Int("weaponWarningCountAfter", -1), gwAfter.WeaponWarningCount);
+                Assert.AreEqual(gwA.Int("readinessScoreAfter", -1), gwAfter.ReadinessScore);
+                Assert.AreEqual(gwA.Str("gradeAfter", ""), gwAfter.Grade);
+                Assert.AreEqual(gwA.Bool("readyForReleaseAfter", false), gwAfter.ReadyForRelease);
+                Assert.AreEqual(gwA.Int("autoFixableCountAfter", -1), gwAfter.AutoFixableCount);
+                Assert.AreEqual(gwA.Bool("secondRunChanged", true), TacSimGroundWeaponAuditModel.HealPack(gwHeal.Doc).Changed);
+            }
         }
     }
 }

@@ -66,6 +66,7 @@ namespace TacSim.UI
         public bool SalvoSimUseDecoy { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
+        public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackReadinessReport LastGroundWeaponPackReadiness { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEnvelopeReport LastSensorEnvelope { get; private set; }
         public int SensorEnvelopeJamPods { get; private set; } = 1;
@@ -498,6 +499,7 @@ namespace TacSim.UI
                 double heatMin = TacSimComponentStudioModel.ComputeWeaponHeatPerMinute(def);
                 var wAudit = TacSimGroundWeaponAuditModel.Analyze(def);
                 LastGroundWeaponAudit = wAudit;
+                LastGroundWeaponPackReadiness = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(_doc);
                 LastWeaponComparison = TacSimWeaponCompareModel.CompareWeaponDefs(
                     def,
                     def.Str("label", _entryId),
@@ -508,6 +510,9 @@ namespace TacSim.UI
                     def,
                     CompareWeaponTargetWidthM);
                 string loadPart = wAudit.SustainedFireMin.HasValue ? $"  |  Load: {wAudit.SustainedFireMin.Value:0.#} min" : string.Empty;
+                string arsenalPart = LastGroundWeaponPackReadiness != null && LastGroundWeaponPackReadiness.IsWeaponPack
+                    ? $"  |  Arsenal: Grade {LastGroundWeaponPackReadiness.Grade} ({LastGroundWeaponPackReadiness.ReadinessScore}%, {LastGroundWeaponPackReadiness.WeaponCount} wpn)"
+                    : string.Empty;
                 string cmpPart = LastWeaponComparison != null
                     ? $"\nCompare vs {LastWeaponComparison.RightLabel}: Hit@1km {LastWeaponComparison.LeftHit1000}% vs {LastWeaponComparison.RightHit1000}%  |  Range {LastWeaponComparison.LeftMaxRangeM}m vs {LastWeaponComparison.RightMaxRangeM}m"
                     : string.Empty;
@@ -516,7 +521,7 @@ namespace TacSim.UI
                     : string.Empty;
                 _telemetryText.text =
                     $"Delivery: {def.Str("delivery", "direct")}  |  Max Range: {bal.MaxRangeM:0.#} m ({wAudit.ArenaDiagonalPct}% arena)  |  RoF: {bal.RoundsPerMinute:0.#} rds/min  |  Heat: {heatMin:0.#}/min\n" +
-                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%" +
+                    $"Ammo: {def.Str("ammunition", "none")}  |  Cycle: {def.Long("cycle_ms", 6000)} ms ({wAudit.EngagedPulsesPerCycle:0.#} pulses){loadPart}  |  Health: {wAudit.HealthScore}%{arsenalPart}" +
                     cmpPart + thermalPart;
                 _chartTitleText.text = "WEAPON 1-SIGMA DISPERSION & HIT PROBABILITY BY RANGE BAND";
                 double maxDisp = 1.0;
@@ -1749,6 +1754,14 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack || string.IsNullOrEmpty(_entryId)) return;
             var next = TacSimGroundWeaponAuditModel.NormalizeBounds(_doc, _entryId, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Normalized {fixedCount} ground weapon bound(s) on {_entryId}.");
+        }
+
+        public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackHealResult TriggerHealGroundWeaponArsenal()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimGroundWeaponAuditModel.HealPack(_doc);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         public int TriggerHealArenaGraphAndSpawns()

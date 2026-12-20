@@ -87,6 +87,10 @@ import {
 } from "./goods-catalog-audit";
 import { auditCatalogOrphans } from "./global-search";
 import {
+  analyzeGroundWeaponPackReadiness,
+  healGroundWeaponPack,
+} from "./ground-weapon-audit";
+import {
   analyzeGovernedHardware,
   analyzeHardwareRecipe,
   analyzeRelayNetwork,
@@ -6382,6 +6386,124 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(healHullLayupFleetPack(hlHeal.doc, hlUnits, hlGoods).changed).toBe(
         hlSec.afterHeal.secondRunChanged,
       );
+    }
+
+    // Ground Weapon Pack Arsenal Readiness & 1-Click Full Compliance Healer (engine #82)
+    {
+      const gwSec = FIXTURE.groundWeaponArsenalReadinessAndHealer;
+      const gwDoc: JsonValue = {
+        manifest: {
+          id: "tacsim.pack.arsenal_mix",
+          version: 1,
+          kind: "rules_definition",
+          requires: [],
+        },
+        entries: {
+          "tacsim.weapon.hot_laser": {
+            kind: "weapon",
+            def: {
+              label: "Overcharged Pulse Laser",
+              delivery: "beam",
+              bands: [
+                { max_range_cm: 240000, dispersion_mrad: 0 },
+                { max_range_cm: 120000, dispersion_mrad: 5 },
+              ],
+              cycle_ms: 2000,
+              ammunition: "tacsim.ammunition.ghost_cell",
+              burst_rounds: 2,
+              muzzle_speed_cms: 50000,
+              heat_per_shot: 40,
+              automatic_defence: true,
+            },
+          },
+          "tacsim.weapon.field_autocannon": {
+            kind: "weapon",
+            def: {
+              label: "30 mm Field Autocannon",
+              delivery: "direct",
+              bands: [
+                { max_range_cm: 150000, dispersion_mrad: 4 },
+                { max_range_cm: 250000, dispersion_mrad: 8 },
+              ],
+              cycle_ms: 5000,
+              ammunition: "tacsim.ammunition.ap_30",
+              burst_rounds: 4,
+              muzzle_speed_cms: 90000,
+              heat_per_shot: 20,
+            },
+          },
+          "tacsim.ammunition.custom_slug": {
+            kind: "ammunition",
+            def: { label: "Custom Slug", damage: 40 },
+          },
+          "tacsim.weapon.custom_rail": {
+            kind: "weapon",
+            def: {
+              label: "Custom Rail",
+              delivery: "direct",
+              bands: [{ max_range_cm: 200000, dispersion_mrad: 3 }],
+              cycle_ms: 10000,
+              ammunition: "tacsim.ammunition.custom_slug",
+              burst_rounds: 1,
+              muzzle_speed_cms: 150000,
+              heat_per_shot: 10,
+            },
+          },
+        },
+      };
+
+      const gwBefore = analyzeGroundWeaponPackReadiness(gwDoc);
+      expect(gwBefore.isWeaponPack).toBe(gwSec.beforeHeal.isWeaponPack);
+      expect(gwBefore.weaponCount).toBe(gwSec.beforeHeal.weaponCount);
+      expect(gwBefore.directCount).toBe(gwSec.beforeHeal.directCount);
+      expect(gwBefore.beamCount).toBe(gwSec.beforeHeal.beamCount);
+      expect(gwBefore.sustainableCount).toBe(gwSec.beforeHeal.sustainableCount);
+      expect(gwBefore.maxArsenalRangeM).toBe(gwSec.beforeHeal.maxArsenalRangeM);
+      expect(gwBefore.weaponErrorCount).toBe(gwSec.beforeHeal.weaponErrorCount);
+      expect(gwBefore.weaponWarningCount).toBe(gwSec.beforeHeal.weaponWarningCount);
+      expect(gwBefore.unknownAmmoWeaponIds).toEqual(gwSec.beforeHeal.unknownAmmoWeaponIds);
+      expect(gwBefore.missingAmmoPackRequires).toEqual(gwSec.beforeHeal.missingAmmoPackRequires);
+      expect(gwBefore.overheatingWeaponIds).toEqual(gwSec.beforeHeal.overheatingWeaponIds);
+      expect(gwBefore.autoFixableCount).toBe(gwSec.beforeHeal.autoFixableCount);
+      expect(gwBefore.readinessScore).toBe(gwSec.beforeHeal.readinessScore);
+      expect(gwBefore.grade).toBe(gwSec.beforeHeal.grade);
+      expect(gwBefore.readyForRelease).toBe(gwSec.beforeHeal.readyForRelease);
+
+      const gwHeal = healGroundWeaponPack(gwDoc);
+      expect(gwHeal.changed).toBe(gwSec.afterHeal.changed);
+      expect(gwHeal.totalFixes).toBe(gwSec.afterHeal.totalFixes);
+      expect(gwHeal.boundsFixed).toBe(gwSec.afterHeal.boundsFixed);
+      expect(gwHeal.overheatClamped).toBe(gwSec.afterHeal.overheatClamped);
+      expect(gwHeal.ammoRefsRepaired).toBe(gwSec.afterHeal.ammoRefsRepaired);
+      expect(gwHeal.ammoRequiresAdded).toEqual(gwSec.afterHeal.ammoRequiresAdded);
+
+      const gwEntries = (gwHeal.doc as {
+        entries: {
+          "tacsim.weapon.hot_laser": { def: { ammunition: string; heat_per_shot: number; cycle_ms: number } };
+          "tacsim.weapon.field_autocannon": { def: { heat_per_shot: number } };
+        };
+      }).entries;
+      expect(gwEntries["tacsim.weapon.hot_laser"].def.ammunition).toBe(
+        gwSec.afterHeal.hotLaserAmmoAfter,
+      );
+      expect(gwEntries["tacsim.weapon.hot_laser"].def.heat_per_shot).toBe(
+        gwSec.afterHeal.hotLaserHeatAfter,
+      );
+      expect(gwEntries["tacsim.weapon.hot_laser"].def.cycle_ms).toBe(
+        gwSec.afterHeal.hotLaserCycleAfter,
+      );
+      expect(gwEntries["tacsim.weapon.field_autocannon"].def.heat_per_shot).toBe(
+        gwSec.afterHeal.autocannonHeatAfter,
+      );
+
+      const gwAfter = analyzeGroundWeaponPackReadiness(gwHeal.doc);
+      expect(gwAfter.weaponErrorCount).toBe(gwSec.afterHeal.weaponErrorCountAfter);
+      expect(gwAfter.weaponWarningCount).toBe(gwSec.afterHeal.weaponWarningCountAfter);
+      expect(gwAfter.readinessScore).toBe(gwSec.afterHeal.readinessScoreAfter);
+      expect(gwAfter.grade).toBe(gwSec.afterHeal.gradeAfter);
+      expect(gwAfter.readyForRelease).toBe(gwSec.afterHeal.readyForReleaseAfter);
+      expect(gwAfter.autoFixableCount).toBe(gwSec.afterHeal.autoFixableCountAfter);
+      expect(healGroundWeaponPack(gwHeal.doc).changed).toBe(gwSec.afterHeal.secondRunChanged);
     }
   });
 });

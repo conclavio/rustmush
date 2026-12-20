@@ -119,7 +119,9 @@
     simulateSensorDetectionEnvelope,
   } from "$lib/content/sensor-ew-matrix";
   import {
+    analyzeGroundWeaponPackReadiness,
     auditGroundWeaponDef,
+    healGroundWeaponPack,
     normalizeGroundWeaponBounds,
   } from "$lib/content/ground-weapon-audit";
   import {
@@ -399,6 +401,7 @@
             {@const cone = computeDispersionConeGeometry(ballistics, 460, 136)}
             {@const rawBands = Array.isArray(def.bands) ? (def.bands as Array<Record<string, unknown>>) : []}
             {@const weaponAudit = auditGroundWeaponDef(def as JsonValue)}
+            {@const weaponPackReadiness = documentJson ? analyzeGroundWeaponPackReadiness(documentJson) : null}
             {@const weaponCompare = compareWeaponDefs(
               def as JsonValue,
               String(def.label ?? activeRuleEntry.id),
@@ -757,6 +760,36 @@
             </div>
 
             <div class="calc-box" data-testid="ground-weapon-audit">
+              {#if weaponPackReadiness && weaponPackReadiness.isWeaponPack}
+                <div class="calc-head" data-testid="weapon-arsenal-readiness-bar">
+                  <span>
+                    <strong>
+                      Arsenal Readiness Grade {weaponPackReadiness.grade} ({weaponPackReadiness.readinessScore}%)
+                    </strong>
+                    · {weaponPackReadiness.weaponCount} weapon(s) ({weaponPackReadiness.directCount} direct / {weaponPackReadiness.beamCount} beam) · Max reach {weaponPackReadiness.maxArsenalRangeM}m
+                    {#if weaponPackReadiness.missingAmmoPackRequires.length > 0}
+                      · Missing requires: {weaponPackReadiness.missingAmmoPackRequires.join(", ")}
+                    {/if}
+                    {#if weaponPackReadiness.overheatingWeaponIds.length > 0}
+                      · {weaponPackReadiness.overheatingWeaponIds.length} pull-overheat
+                    {/if}
+                  </span>
+                  {#if documentJson && weaponPackReadiness.autoFixableCount > 0}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="weapon-heal-arsenal-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = healGroundWeaponPack(documentJson);
+                        if (res.changed) onChange(res.doc);
+                      }}
+                    >
+                      Heal Weapon Arsenal ({weaponPackReadiness.autoFixableCount})
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               <div class="calc-head">
                 <strong>
                   Combat Cadence &amp; Loader Audit: {weaponAudit.healthScore}% · {weaponAudit.engagedPulsesPerCycle} pulses/cycle · {weaponAudit.arenaDiagonalPct}% arena reach{#if weaponAudit.sustainedFireMin !== null} · {weaponAudit.sustainedFireMin} min load ({weaponAudit.standardLoadRounds} rds){/if}
