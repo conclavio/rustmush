@@ -374,6 +374,8 @@
     buildHorizonPyramidRulesAdvisor,
     buildStowageDualCapacityRulesAdvisor,
     buildMindMemoryBoundRulesAdvisor,
+    buildSurfacePresenceBandsRulesAdvisor,
+    buildHopperUnloadSplitRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3408,6 +3410,12 @@
   );
   const liveMindMemoryBoundRules = $derived(
     buildMindMemoryBoundRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfacePresenceBandsRules = $derived(
+    buildSurfacePresenceBandsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHopperUnloadSplitRules = $derived(
+    buildHopperUnloadSplitRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17591,6 +17599,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindMemoryBoundRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Unpromoted Surface Presence Range Bands &amp; Visual-Class Privacy</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfacePresenceBandsRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfacePresenceBandsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfacePresenceBandsRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="unpromoted surface presence range bands and visual class privacy">
+                  <div class="order-card-head">
+                    <strong>Surface Presence Range Bands</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfacePresenceBandsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfacePresenceBandsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pure Hopper-to-Hold Unload Split, Exact Bounds &amp; Replay Markers</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHopperUnloadSplitRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHopperUnloadSplitRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHopperUnloadSplitRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pure hopper to hold unload split exact bounds and replay markers">
+                  <div class="order-card-head">
+                    <strong>Hopper Unload Split &amp; Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHopperUnloadSplitRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHopperUnloadSplitRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

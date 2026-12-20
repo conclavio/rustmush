@@ -28088,6 +28088,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MindMemoryBoundRuleRow { Id = "empty_initial_memory_and_strict_canonical_check", Label = "Empty Initial Memory Vector & Strict Canonical / Absent-Unit Rejection", ValueText = "Never-run mind = empty bytes (never '{}') · noncanonical or orphan memory refused", Detail = "An unrun mind stores an empty byte vector rather than encoded braces, and any noncanonical payload or memory entry referencing an absent hull fails arena snapshot admission cleanly." });
             return plan;
         }
+
+        public static SurfacePresenceBandsRulesPlan BuildSurfacePresenceBandsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfacePresenceBandsRulesPlan
+            {
+                SightCells = 20,
+                NearBandCells = 50,
+                FarBandCells = 100,
+                RangeBandsCount = 4,
+                RevealsNoIdentityPartyOrDamage = true,
+                ViewerMeasuredFromNearestRigOrPad = true,
+                Status = "surface_presence_bands_rules_ready",
+                StatusLabel = "4 Bands (20/50/100 Cells) · Class <=200 m Only · No Identity/Party · Nearest-Rig View",
+                AdvisoryNote = "Unpromoted surface presence reports nearby flights across 4 Chebyshev range bands (20/50/100 cells = 200 m / 500 m / 1 km / distant) measured from each viewer's nearest rig or pad, revealing hull class only inside 200 m with zero identity, party, damage, or ContactId leakage while flagging loud soundings from the last IC hour.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfacePresenceBandsRuleRow { Id = "four_chebyshev_range_bands", Label = "4 Surface Presence Range Bands — Close (200 m), Near (500 m), Far (1 km) & Distant", ValueText = "Close <=20 cells (200 m) · Near <=50 (500 m) · Far <=100 (1 km) · Distant >100", Detail = "On an unpromoted site, every other rig on the ground appears by compass octant and 4 Chebyshev range bands: Close (within 20 cells / 200 m), Near (20–50 cells / 200–500 m), Far (50–100 cells / 500 m–1 km), and Distant (beyond 1 km)." });
+            plan.Rules.Add(new SurfacePresenceBandsRuleRow { Id = "hull_class_within_sight_no_identity_leak", Label = "Hull Class Inside 200 m Only — Zero Identity, Party, Damage, or ContactId", ValueText = "Close band reveals hull class only · no owner/party/damage · carries no ContactId", Detail = "Presence entries are campaign awareness rather than combat sensor locks: only rigs inside 20 cells (200 m) reveal their hull class, and identity, party affiliation, and damage are never disclosed." });
+            plan.Rules.Add(new SurfacePresenceBandsRuleRow { Id = "per_viewer_nearest_rig_and_loud_sounding_flag", Label = "Measured From Viewer's Nearest Rig (or Pad) & Loud-Sounding Marking", ValueText = "Nearest ground rig or carrier pad · loud soundings inside 1 IC hour mark the row", Detail = "Each viewer sees other flights relative to their own nearest deployed rig — or their carrier's pad when no rig is out — and any loud sounding fired within the IC hour flags that presence row on +tv/map without lagging the grid." });
+            return plan;
+        }
+
+        public static HopperUnloadSplitRulesPlan BuildHopperUnloadSplitRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HopperUnloadSplitRulesPlan
+            {
+                UnloadModesCount = 2,
+                WholeLeavesOverflowInHopper = true,
+                PartUnloadNeverClampsNamedCount = true,
+                PreviewOfferPrepareShareOneSplit = true,
+                PerCommodityTransferMarkerPreventsReplay = true,
+                Status = "hopper_unload_split_rules_ready",
+                StatusLabel = "Whole Leaves Overflow in Hopper · Part Never Clamps (Stock vs Room) · Shared Split · Replay-Safe",
+                AdvisoryNote = "Rig hopper-to-hold unloads run one shared pure integer split across preview, start offer, and prepare: whole unloads move each good in ID order up to hold room while leaving overflow safely in the hopper, part unloads never clamp named tonnages (naming Stock vs Room bounds), and per-commodity transfer markers block replay duplication.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new HopperUnloadSplitRuleRow { Id = "whole_unload_id_order_overflow_stays", Label = "Whole Unload Takes Each Good in ID Order — Overflow Stays Safely in Hopper", ValueText = "min(hopper, hold room) per good in ID order · remainder stays · full hold never strands departure", Detail = "A whole unload walks hopper commodities in canonical ID order, transferring up to what fits across every limited hold measure and leaving any remainder untouched in the hopper so a full hold never strands a rig recovery or ship departure." });
+            plan.Rules.Add(new HopperUnloadSplitRuleRow { Id = "part_unload_never_clamps_names_exact_bound", Label = "Part Unload (+tv/unload <t>) Never Clamps — Names Exact Stock vs Room Bound", ValueText = "Named tonnage of first good · never clamped · refuses naming Bound::Stock vs Bound::Room", Detail = "A named partial unload takes the exact requested tonnes of the first hopper good only when they fit; overshooting never clamps silently and instead reports the exact fitting tonnage plus whether hopper stock or hold room bound it." });
+            plan.Rules.Add(new HopperUnloadSplitRuleRow { Id = "shared_integer_split_and_replay_markers", Label = "Unified Preview/Offer/Prepare Split & Per-Commodity Idempotency Marker", ValueText = "1 pure integer split across preview, commit & re-check · marker=(tv, excursion, ordinal, good)", Detail = "Command preview, start offer, and prepare re-check all run the exact same pure integer split function, while each transferred good stamps a unique inventory marker so replayed finishes never duplicate cargo." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36153,5 +36198,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SurfacePresenceBandsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfacePresenceBandsRulesPlan
+    {
+        public int SightCells = 20;
+        public int NearBandCells = 50;
+        public int FarBandCells = 100;
+        public int RangeBandsCount = 4;
+        public bool RevealsNoIdentityPartyOrDamage = true;
+        public bool ViewerMeasuredFromNearestRigOrPad = true;
+        public List<SurfacePresenceBandsRuleRow> Rules { get; } = new List<SurfacePresenceBandsRuleRow>();
+        public string Status = "surface_presence_bands_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class HopperUnloadSplitRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HopperUnloadSplitRulesPlan
+    {
+        public int UnloadModesCount = 2;
+        public bool WholeLeavesOverflowInHopper = true;
+        public bool PartUnloadNeverClampsNamedCount = true;
+        public bool PreviewOfferPrepareShareOneSplit = true;
+        public bool PerCommodityTransferMarkerPreventsReplay = true;
+        public List<HopperUnloadSplitRuleRow> Rules { get; } = new List<HopperUnloadSplitRuleRow>();
+        public string Status = "hopper_unload_split_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
     }
 }
