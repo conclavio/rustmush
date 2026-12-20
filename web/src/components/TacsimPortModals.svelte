@@ -241,6 +241,14 @@
     parseJourneyAndMindWorkshopLines,
     type MindLaunchRecipe,
     type MindProvingScenario,
+    formatContactInspectCommand,
+    formatContactsListCommand,
+    formatOrderReportCommand,
+    formatPropEnvelopesCommand,
+    formatRecoveryApplyCommand,
+    formatRecoveryReturnCommand,
+    formatRecoveryStatusCommand,
+    parseRecoveryAndContactsLines,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -500,6 +508,13 @@
   let mindProveSizeDraft = $state<number>(1);
   let mindProveSeedDraft = $state<string>("");
   let armedJourneyMindKey = $state<string | null>(null);
+  // Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, @prop/envelopes)
+  let recoveryContactsOpen = $state<boolean>(false);
+  let recoveryTierDraft = $state<string>("");
+  let contactInspectDraft = $state<string>("");
+  let contactReportRecipientDraft = $state<string>("");
+  let propEnvelopeSubjectDraft = $state<string>("me");
+  let armedRecoveryContactKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1239,6 +1254,24 @@
       return;
     }
     armedJourneyMindKey = null;
+    onCmd(cmd);
+  }
+  const parsedRecoveryContacts = $derived(
+    parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines ?? []),
+  );
+  const effectiveRecoveryTier = $derived(
+    recoveryTierDraft.trim() || parsedRecoveryContacts.tiers[0] || "",
+  );
+  const effectiveContactId = $derived(
+    contactInspectDraft.trim() || parsedRecoveryContacts.contacts[0]?.id || "",
+  );
+  function triggerArmedRecoveryContactAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedRecoveryContactKey !== key) {
+      armedRecoveryContactKey = key;
+      return;
+    }
+    armedRecoveryContactKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6684,6 +6717,19 @@
               >
                 Journeys &amp; Mind Bench
               </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  recoveryContactsOpen = true;
+                  runQuery(formatRecoveryStatusCommand());
+                  runQuery(formatContactsListCommand());
+                  const envCmd = formatPropEnvelopesCommand(propEnvelopeSubjectDraft);
+                  if (envCmd) runQuery(envCmd);
+                }}
+              >
+                Loaners &amp; Contacts
+              </button>
             </div>
 
             {#if wreckLedgerOpen || parsedWreckAndLedger.hasData}
@@ -8691,6 +8737,258 @@
                       </div>
                     {/each}
                   </div>
+                {/if}
+              </section>
+            {/if}
+
+            {#if recoveryContactsOpen || parsedRecoveryContacts.hasData}
+              <section class="card-section bay-panel" aria-label="loss recovery loaners and sensor contacts desk">
+                <div class="card-section-head">
+                  <h3>Loss Recovery Loaners &amp; Sensor Contacts (@recovery · +contacts · @prop/envelopes)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatRecoveryStatusCommand())}>
+                      Recovery Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatContactsListCommand())}>
+                      Scan Contacts
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={!formatPropEnvelopesCommand(propEnvelopeSubjectDraft)}
+                      onclick={() => {
+                        const c = formatPropEnvelopesCommand(propEnvelopeSubjectDraft);
+                        if (c) runQuery(c);
+                      }}
+                    >
+                      Traffic Envelopes
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => (recoveryContactsOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedRecoveryContacts.latestNotice}
+                  <div class="bay-alert muted">{parsedRecoveryContacts.latestNotice}</div>
+                {/if}
+
+                {#if parsedRecoveryContacts.waitingCount !== null}
+                  <div class="bay-alert muted">
+                    <strong>Recovery Pool:</strong> {parsedRecoveryContacts.waitingCount} waiting ·{" "}
+                    {parsedRecoveryContacts.loanersOut ?? 0} loaners out
+                    {#if parsedRecoveryContacts.applicationTier}
+                      {" "}· App: <strong>{parsedRecoveryContacts.applicationTier}</strong> (
+                      {parsedRecoveryContacts.queuePosition !== null
+                        ? `#${parsedRecoveryContacts.queuePosition} in queue`
+                        : parsedRecoveryContacts.applicationState})
+                    {:else if parsedRecoveryContacts.applicationState === "none"}
+                      {" "}· No active application
+                    {/if}
+                    {#if parsedRecoveryContacts.cooldownUntilIc}
+                      {" "}· Cooldown to IC {parsedRecoveryContacts.cooldownUntilIc}
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedRecoveryContacts.lossCovered}
+                  <div class="bay-alert muted">
+                    <strong>Approved-Operation Coverage:</strong> Insured loss recorded — cooldown waived.
+                  </div>
+                {/if}
+                {#if parsedRecoveryContacts.coverVoided}
+                  <div class="bay-alert warn">
+                    <strong>Tycho Cover Voided:</strong> Permanent relay-destruction sanction active; no cooldown waiver.
+                  </div>
+                {/if}
+                {#if parsedRecoveryContacts.eligibilityText}
+                  <div class="bay-alert" class:warn={parsedRecoveryContacts.eligible === false}>
+                    {parsedRecoveryContacts.eligibilityText}
+                  </div>
+                {/if}
+
+                {#if parsedRecoveryContacts.activeLoaner}
+                  {@const ln = parsedRecoveryContacts.activeLoaner}
+                  <div class="order-card" aria-label="active recovery loaner">
+                    <div class="order-card-head">
+                      <strong>Loaner #{ln.loanerId}</strong>
+                      <span class="badge">Tier `{ln.tier}`</span>
+                      <span class="muted">Contract #{ln.contractId}</span>
+                      <button type="button" class="ghost sm" onclick={() => runQuery(ln.contractShowCommand)}>
+                        Inspect Lease
+                      </button>
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() => triggerArmedRecoveryContactAction("rec_return", ln.returnCommand)}
+                      >
+                        {armedRecoveryContactKey === "rec_return" ? "Confirm Return Loaner" : "Return Loaner"}
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="recovery application controls">
+                  {#if parsedRecoveryContacts.tiers.length > 0}
+                    <span class="muted">Tiers:</span>
+                    {#each parsedRecoveryContacts.tiers as tier (`rtier-${tier}`)}
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={effectiveRecoveryTier === tier}
+                        onclick={() => (recoveryTierDraft = tier)}
+                      >
+                        {tier}
+                      </button>
+                    {/each}
+                  {/if}
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Recovery tier (opt)"
+                    bind:value={recoveryTierDraft}
+                  />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    onclick={() =>
+                      triggerArmedRecoveryContactAction(
+                        `rec_apply:${effectiveRecoveryTier}`,
+                        formatRecoveryApplyCommand(effectiveRecoveryTier),
+                      )}
+                  >
+                    {armedRecoveryContactKey === `rec_apply:${effectiveRecoveryTier}`
+                      ? `Confirm Apply${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`
+                      : `Apply Loaner${effectiveRecoveryTier ? ` (${effectiveRecoveryTier})` : ""}`}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    onclick={() =>
+                      triggerArmedRecoveryContactAction("rec_return_bar", formatRecoveryReturnCommand())}
+                  >
+                    {armedRecoveryContactKey === "rec_return_bar" ? "Confirm Return Loaner" : "Return Loaner"}
+                  </button>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.6rem;">
+                  <h4>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · @prop/envelopes)</h4>
+                </div>
+                <div class="act-row" aria-label="sensor contact report controls">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Contact hex prefix"
+                    bind:value={contactInspectDraft}
+                  />
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Report recipient (#id/name)"
+                    bind:value={contactReportRecipientDraft}
+                  />
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    disabled={!formatContactInspectCommand(effectiveContactId)}
+                    onclick={() => {
+                      const c = formatContactInspectCommand(effectiveContactId);
+                      if (c) runQuery(c);
+                    }}
+                  >
+                    Inspect Contact
+                  </button>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={!formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId)}
+                    onclick={() =>
+                      triggerArmedRecoveryContactAction(
+                        `rep:${contactReportRecipientDraft}:${effectiveContactId}`,
+                        formatOrderReportCommand(contactReportRecipientDraft, effectiveContactId),
+                      )}
+                  >
+                    {armedRecoveryContactKey === `rep:${contactReportRecipientDraft}:${effectiveContactId}`
+                      ? "Confirm Transmit Report"
+                      : "Share Contact Report"}
+                  </button>
+                  <input
+                    type="text"
+                    class="mini-input"
+                    placeholder="Envelope subject (me or #id)"
+                    bind:value={propEnvelopeSubjectDraft}
+                  />
+                </div>
+
+                {#if parsedRecoveryContacts.contacts.length > 0}
+                  <div class="order-cards" aria-label="sensor contact rows">
+                    {#each parsedRecoveryContacts.contacts as c (`ct-${c.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{c.id}</strong>
+                          <span class="badge" data-tone={c.state === "held" ? "ok" : "warn"}>
+                            {c.state.toUpperCase()}
+                          </span>
+                          <span class="muted">
+                            gen {c.generation} rev {c.revision} · {c.age} · band {c.band} · {c.source}
+                          </span>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => {
+                              contactInspectDraft = c.id;
+                              runQuery(c.inspectCommand);
+                            }}
+                          >
+                            Select
+                          </button>
+                          {#if formatOrderReportCommand(contactReportRecipientDraft, c.id)}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() =>
+                                triggerArmedRecoveryContactAction(
+                                  `rep_row:${c.id}`,
+                                  formatOrderReportCommand(contactReportRecipientDraft, c.id),
+                                )}
+                            >
+                              {armedRecoveryContactKey === `rep_row:${c.id}` ? "Confirm Send" : "Report"}
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedRecoveryContacts.contactsEmpty}
+                  <p class="muted">You hold no sensor contacts on this platform.</p>
+                {/if}
+
+                {#if parsedRecoveryContacts.envelopes.length > 0}
+                  <div class="order-cards" aria-label="propagation traffic envelopes">
+                    {#each parsedRecoveryContacts.envelopes as env (`env-${env.id}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>Envelope #{env.id}</strong>
+                          <span class="badge">{env.state}</span>
+                          <span class="muted">
+                            rev {env.revision}{#if env.hopsText} · hops {env.hopsText}{/if} · {env.age} · from{" "}
+                            {env.from}
+                          </span>
+                          {#if env.ackCommand}
+                            <button type="button" class="buybtn sm" onclick={() => onCmd(env.ackCommand!)}>
+                              Acknowledge
+                            </button>
+                          {/if}
+                        </div>
+                        {#if env.payload}
+                          <div class="muted">"{env.payload}"</div>
+                        {/if}
+                      </div>
+                    {/each}
+                    {#if parsedRecoveryContacts.olderEnvelopesHidden > 0}
+                      <p class="muted">{parsedRecoveryContacts.olderEnvelopesHidden} older record(s) not shown.</p>
+                    {/if}
+                  </div>
+                {:else if parsedRecoveryContacts.envelopesEmpty}
+                  <p class="muted">No propagation traffic envelopes visible for that subject.</p>
                 {/if}
               </section>
             {/if}

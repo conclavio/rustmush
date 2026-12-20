@@ -391,6 +391,10 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@mind/proves",
   "@mind/proving",
   "@mind/report",
+  "@recovery/status",
+  "+contacts",
+  "+contact",
+  "@prop/envelopes",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
