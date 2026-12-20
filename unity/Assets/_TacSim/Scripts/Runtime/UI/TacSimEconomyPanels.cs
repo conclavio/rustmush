@@ -2445,6 +2445,15 @@ namespace TacSim.UI
         private Button _rlyCntFleetBtn;
         public StrategicRelayRadioMetricRulesPlan LatestStrategicRelayRadioMetricRules { get; private set; }
         public LunaStarRelayContentRulesPlan LatestLunaStarRelayContentRules { get; private set; }
+        // Wave WE (PR 218): Pilot Sheet Schema + Generic Dice-Expression Roll Evaluator
+        private Button _shtSchShipBtn;
+        private Button _shtSchQuestBtn;
+        private Button _shtSchCreditBtn;
+        private Button _shtRolQuestBtn;
+        private Button _shtRolShipBtn;
+        private Button _shtRolCrewBtn;
+        public PilotSheetSchemaRulesPlan LatestPilotSheetSchemaRules { get; private set; }
+        public DiceExpressionRollRulesPlan LatestDiceExpressionRollRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4819,6 +4828,12 @@ namespace TacSim.UI
                 "rly_cnt_pair" => _rlyCntPairBtn,
                 "rly_cnt_stock" => _rlyCntStockBtn,
                 "rly_cnt_fleet" => _rlyCntFleetBtn,
+                "sht_sch_ship" => _shtSchShipBtn,
+                "sht_sch_quest" => _shtSchQuestBtn,
+                "sht_sch_credit" => _shtSchCreditBtn,
+                "sht_rol_quest" => _shtRolQuestBtn,
+                "sht_rol_ship" => _shtRolShipBtn,
+                "sht_rol_crew" => _shtRolCrewBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7730,6 +7745,14 @@ namespace TacSim.UI
             _rlyCntPairBtn = null;
             _rlyCntStockBtn = null;
             _rlyCntFleetBtn = null;
+            LatestPilotSheetSchemaRules = null;
+            LatestDiceExpressionRollRules = null;
+            _shtSchShipBtn = null;
+            _shtSchQuestBtn = null;
+            _shtSchCreditBtn = null;
+            _shtRolQuestBtn = null;
+            _shtRolShipBtn = null;
+            _shtRolCrewBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14168,6 +14191,14 @@ namespace TacSim.UI
             _rlyCntPairBtn = null;
             _rlyCntStockBtn = null;
             _rlyCntFleetBtn = null;
+            LatestPilotSheetSchemaRules = null;
+            LatestDiceExpressionRollRules = null;
+            _shtSchShipBtn = null;
+            _shtSchQuestBtn = null;
+            _shtSchCreditBtn = null;
+            _shtRolQuestBtn = null;
+            _shtRolShipBtn = null;
+            _shtRolCrewBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22541,6 +22572,37 @@ namespace TacSim.UI
                 SetRect(_rlyCntStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rlyCntFleetBtn = CreateButton(cntcWd.transform, "FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntFleetCmdWd));
                 SetRect(_rlyCntFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WE (PR 218): Pilot Sheet Schema + Generic Dice-Expression Roll Evaluator
+                LatestPilotSheetSchemaRules = TacSimEconomyParsers.BuildPilotSheetSchemaRulesAdvisor(tradeForIndustry);
+                var schWe = LatestPilotSheetSchemaRules;
+                var schcWe = CreateCardRow(_industryOrderCardsRoot, "PilotSheetSchemaCard", new Color(0.20f, 0.24f, 0.26f, 0.96f), 40f);
+                var schlWe = CreateText(schcWe.transform, $"[PILOT SHEET: {schWe.StatusLabel}] {schWe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(schlWe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string schShipCmdWe = schWe.CheckShipCommand;
+                string schQuestCmdWe = schWe.CheckQuestCommand;
+                string schCreditCmdWe = schWe.CheckCreditCommand;
+                _shtSchShipBtn = CreateButton(schcWe.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(schShipCmdWe));
+                SetRect(_shtSchShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shtSchQuestBtn = CreateButton(schcWe.transform, "QUESTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(schQuestCmdWe));
+                SetRect(_shtSchQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shtSchCreditBtn = CreateButton(schcWe.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(schCreditCmdWe));
+                SetRect(_shtSchCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestDiceExpressionRollRules = TacSimEconomyParsers.BuildDiceExpressionRollRulesAdvisor(tradeForIndustry);
+                var rolWe = LatestDiceExpressionRollRules;
+                var rolcWe = CreateCardRow(_industryOrderCardsRoot, "DiceExpressionRollCard", new Color(0.24f, 0.22f, 0.28f, 0.96f), 40f);
+                var rollWe = CreateText(rolcWe.transform, $"[DICE ROLL: {rolWe.StatusLabel}] {rolWe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rollWe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rolQuestCmdWe = rolWe.CheckQuestCommand;
+                string rolShipCmdWe = rolWe.CheckShipCommand;
+                string rolCrewCmdWe = rolWe.CheckCrewCommand;
+                _shtRolQuestBtn = CreateButton(rolcWe.transform, "QUESTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rolQuestCmdWe));
+                SetRect(_shtRolQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shtRolShipBtn = CreateButton(rolcWe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rolShipCmdWe));
+                SetRect(_shtRolShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shtRolCrewBtn = CreateButton(rolcWe.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rolCrewCmdWe));
+                SetRect(_shtRolCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
