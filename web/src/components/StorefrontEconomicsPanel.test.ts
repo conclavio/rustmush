@@ -114,4 +114,31 @@ describe("CorridorStudio StorefrontEconomicsPanel", () => {
       ),
     ).toBe(true);
   });
+
+  it("stabilizes 100% traffic stockout via 1-click Stabilize Solvency button", async () => {
+    let doc: JsonValue = makePortPack();
+    const { getByRole, getByText, rerender } = render(CorridorStudio, {
+      props: {
+        documentJson: doc,
+        catalog: emptyCatalog(),
+        onChange: (next: JsonValue) => {
+          doc = next;
+        },
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: "100%" }));
+    expect(getByText(/Stockout: metals d21/i)).toBeTruthy();
+
+    await fireEvent.click(getByRole("button", { name: /Stabilize Solvency/i }));
+    await rerender({
+      documentJson: doc,
+      catalog: emptyCatalog(),
+      onChange: (next: JsonValue) => {
+        doc = next;
+      },
+    });
+
+    expect(getByText(/1 healthy · 0 stockout · 0 insolvent/i)).toBeTruthy();
+  });
 });

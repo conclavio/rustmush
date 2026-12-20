@@ -8,6 +8,7 @@
     repairPortInvertedSpreads,
     repairPortStorefrontIssues,
     simulatePortSolvencyStress,
+    stabilizePortSolvency,
     stampStorefrontVendorPreset,
     type StorefrontVendorPresetId,
   } from "../lib/content/storefront-economics";
@@ -52,6 +53,13 @@
   function handleStampPreset() {
     const { nextDef } = stampStorefrontVendorPreset(portDef, selectedPreset, portId);
     onPatchDef(nextDef);
+  }
+
+  function handleStabilizeSolvency() {
+    const res = stabilizePortSolvency(portDef, goods, 30, stressFillPct, 20);
+    if (res.vendorsStabilized > 0) {
+      onPatchDef(res.nextDef);
+    }
   }
 </script>
 
@@ -120,6 +128,11 @@
         <span class="muted">
           {solvency.healthyVendorCount} healthy · {solvency.stockoutVendorCount} stockout · {solvency.insolventVendorCount} insolvent
         </span>
+        {#if solvency.insolventVendorCount > 0 || solvency.stockoutVendorCount > 0}
+          <button type="button" class="fix-btn heal" onclick={handleStabilizeSolvency}>
+            Stabilize Solvency
+          </button>
+        {/if}
       </div>
       <div class="stress-load" role="group" aria-label="Demand load intensity">
         <span class="muted">Traffic:</span>

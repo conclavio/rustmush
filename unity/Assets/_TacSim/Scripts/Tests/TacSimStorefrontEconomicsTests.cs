@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -169,6 +170,56 @@ namespace TacSim.Tests
             Assert.AreEqual(40.0, dupRep.Vendors[0].Spreads[0].AskCr.Value, 0.001);
             Assert.AreEqual(50.0, dupRep.Vendors[0].Spreads[0].BidCr.Value, 0.001);
             Assert.AreEqual(50.0, dupRep.Vendors[0].Spreads[0].IntakeQty, 0.001);
+        }
+
+        [Test]
+        public void CorridorView_StabilizePortSolvency_HealsInsolventAndStockoutTo100()
+        {
+            var host = new GameObject("PortSolvencyStabilizerHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.lane.thin_hub"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""thin_hub"": {
+                            ""kind"": ""port"",
+                            ""def"": {
+                                ""venue"": ""Thin Hub"",
+                                ""area"": ""neighborhood.thin_hub"",
+                                ""orgs"": [{ ""id"": ""thin_buyer"", ""name"": ""Thin Buyer"", ""capital_major"": 10000, ""faction"": ""freeport"" }],
+                                ""vendors"": [{
+                                    ""org"": ""thin_buyer"",
+                                    ""storefront"": ""neighborhood.thin_hub.item.thin"",
+                                    ""stock"": [], ""asks"": [],
+                                    ""bids"": [{ ""good"": ""structural_alloys"", ""price_major"": 500, ""intake"": 60, ""boards"": [""exchange""], ""refresh"": { ""per_ic_day"": 10, ""cap"": 60 } }]
+                                }]
+                            }
+                        }
+                    }
+                }");
+                doc = TacSimStorefrontEconomicsModel.StampStorefrontVendorPreset(doc, "thin_hub", "water_chandlery", out _);
+
+                view.SetSolvencyStressParams(30, 100);
+                view.Refresh(doc, "thin_hub", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastSolvencyStress);
+                Assert.AreEqual(50, view.LastSolvencyStress.SolvencyHealthScore);
+
+                var rep = view.TriggerStabilizePortSolvency(20);
+                Assert.AreEqual(2, rep.VendorsStabilized);
+                Assert.AreEqual(100, rep.AfterScore);
+                Assert.AreEqual(168000L, rep.TotalCapitalInjectedCr);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, "thin_hub", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastSolvencyStress.SolvencyHealthScore);
+                Assert.AreEqual(0, view.TriggerStabilizePortSolvency(20).VendorsStabilized);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

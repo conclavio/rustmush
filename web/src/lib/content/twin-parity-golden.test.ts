@@ -193,6 +193,7 @@ import {
 import {
   analyzePortStorefrontEconomics,
   simulatePortSolvencyStress,
+  stabilizePortSolvency,
   stampStorefrontVendorPreset,
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
@@ -3862,5 +3863,54 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(mbBatA.currentRank).toBe(mbSec.batteryAfter.currentRank);
     expect(mbBatA.benchmarkScore).toBe(mbSec.batteryAfter.benchmarkScore);
     expect(mbBatA.efficiencyGrade).toBe(mbSec.batteryAfter.efficiencyGrade);
+
+    // 1-Click Port Solvency & Stockout Auto-Stabilizer (engine #62)
+    {
+      const stabSec = FIXTURE.portSolvencyStabilizer;
+      let stabPort: Record<string, unknown> = {
+        venue: "Thin Hub",
+        area: "neighborhood.thin_hub",
+        orgs: [{ id: "thin_buyer", name: "Thin Buyer", capital_major: 10000, faction: "freeport" }],
+        vendors: [
+          {
+            org: "thin_buyer",
+            storefront: "neighborhood.thin_hub.item.thin",
+            stock: [],
+            asks: [],
+            bids: [
+              {
+                good: "structural_alloys",
+                price_major: 500,
+                intake: 60,
+                boards: ["exchange"],
+                refresh: { per_ic_day: 10, cap: 60 },
+              },
+            ],
+          },
+        ],
+      };
+      stabPort = stampStorefrontVendorPreset(stabPort, "water_chandlery", "thin_hub").nextDef;
+      const stabBefore = simulatePortSolvencyStress(stabPort, [], 30, 100);
+      expect(stabBefore.solvencyHealthScore).toBe(stabSec.beforeScore);
+      expect(stabBefore.vendors[0]?.minCashCr).toBe(stabSec.thinMinCashBefore);
+
+      const stabRes = stabilizePortSolvency(stabPort, [], 30, 100, 20);
+      expect(stabRes.vendorsStabilized).toBe(stabSec.vendorsStabilized);
+      expect(stabRes.restockBidsAdded).toBe(stabSec.restockBidsAdded);
+      expect(stabRes.capitalTopUpsApplied).toBe(stabSec.capitalTopUpsApplied);
+      expect(stabRes.totalCapitalInjectedCr).toBe(stabSec.totalCapitalInjectedCr);
+      expect(stabRes.afterScore).toBe(stabSec.afterScore);
+
+      const stabAfter = simulatePortSolvencyStress(stabRes.nextDef, [], 30, 100);
+      expect(stabAfter.healthyVendorCount).toBe(stabSec.afterHealthy);
+      expect(stabAfter.totalNetDailyCashflowCr).toBe(stabSec.afterNetDailyCashflowCr);
+      expect(stabAfter.totalProjectedEndingCapitalCr).toBe(stabSec.afterEndingCapitalCr);
+      expect(stabAfter.vendors[0]?.projectedEndingCapitalCr).toBe(stabSec.thinEndingAfter);
+      expect(stabAfter.vendors[1]?.projectedEndingCapitalCr).toBe(stabSec.chandleryEndingAfter);
+      expect(analyzePortStorefrontEconomics(stabRes.nextDef, []).samePortArbitrageGoods).toHaveLength(0);
+      expect(stabilizePortSolvency(stabRes.nextDef, [], 30, 100, 20).vendorsStabilized).toBe(
+        stabSec.secondRunVendorsStabilized,
+      );
+    }
   });
 });
