@@ -27349,6 +27349,54 @@ namespace TacSim.UI
             plan.Rules.Add(new HaulEscortRuleRow { Id = "term_bond_and_board_limits", Label = "28-Day Acceptance/Term, 20% High-Fee Bond & Board Caps", ValueText = "28 IC d accept/term · >10,000 cr fee asks 20% bond · 16 open/actor (512 world)", Detail = "Unstarted journeys call off after 28 IC days returning fee and bond (with a 1-day decision lead before contract expiry); fees over 10,000 cr escrow a one-fifth escort bond, and open escorts cap at 16 per actor and 512 globally." });
             return plan;
         }
+
+        public static AbsentMindPostureRulesPlan BuildAbsentMindPostureRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AbsentMindPostureRulesPlan
+            {
+                GuardLeashCells = 10,
+                PostureModesCount = 3,
+                NeverOpensFireFirst = true,
+                NeverMinesOrTradesWhileAbsent = true,
+                SeatFireHoldDoesNotBindMind = true,
+                Status = "absent_mind_rules_ready",
+                StatusLabel = "3 Postures (Return/Hold/Guard) · 10-Cell Guard Leash · Never Fires First/Mines/Trades",
+                AdvisoryNote = "While a mind flies for an absent player across 3 postures (RETURN default, HOLD stay-and-screen, GUARD with a 10-cell Chebyshev leash defending kin), it never opens fire first, never mines, and never trades. Standing hold-fire orders stay stricter, pilot seat fire-hold does not bind the mind, and attackers see zero posture leakage.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new AbsentMindPostureRuleRow { Id = "defensive_only_and_kin_leash", Label = "Never Opens Fire First & 10-Cell GUARD Kin-Defense Leash", ValueText = "Answers fired_on_by only · GUARD adds fired_on_kin within 10 cells", Detail = "Absent minds treat non-attacking hostiles as neutral and fire only at units whose shots arrived on the hull—widening solely on GUARD inside a 10-cell Chebyshev leash to defend other units of the same player still on the field." });
+            plan.Rules.Add(new AbsentMindPostureRuleRow { Id = "three_postures_and_fallback", Label = "3 Postures (Return, Hold, Guard) & Dry/Unarmed Fallbacks", ValueText = "Return withdraws firing · Hold screens in place · dry Guard -> Return (unarmed -> Hold)", Detail = "Return posture drives home without stopping to return fire, Hold parks and turns to answer attackers, and Guard reverts to Return once out of ammo or immobile (while unarmed hulls stay in place as Hold rather than retreating)." });
+            plan.Rules.Add(new AbsentMindPostureRuleRow { Id = "no_mine_trade_or_leakage", Label = "No Absent Mining/Trading, Seat Fire-Hold Isolation & Zero Leakage", ValueText = "Blocks Mine & Trade · seat FIRE HOLD unbound · standing hold_fire kept · zero leak", Detail = "Absent minds never mine or trade regardless of leftover orders; standing hold-fire orders remain stricter, seat master switches never silence an absent mind, and no enemy contact or notice reveals absent or posture state." });
+            return plan;
+        }
+
+        public static ArenaMotorPathRulesPlan BuildArenaMotorPathRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaMotorPathRulesPlan
+            {
+                PathCellsPerWindow = 48128,
+                PathCellsPerUnitWindow = 21504,
+                PathCellsPerTeamWindow = 24064,
+                ArriveCells = 1,
+                StandOffMarginCells = 3,
+                SteerLookaheadCells = 8,
+                AvoidMemoryMaxCells = 8,
+                AvoidMemoryTtlMs = 30000,
+                ReadsZeroContactsOrOtherPoses = true,
+                Status = "arena_motor_rules_ready",
+                StatusLabel = "48,128 Field / 21,504 Unit / 24,064 Team Cells · 8-Cell Lookahead · 8-Slot 30s Avoid",
+                AdvisoryNote = "Ground arena pathing shares 48,128 cells per decide window (capped at 21,504/unit and 24,064/team so no faction starves the field), uses 1-cell arrival, 3-cell stand-off slack, and 8-cell (80 m) steering lookahead, and retains an 8-cell 30-second LRU avoid memory while reading zero contacts or other unit poses.",
+                CheckBayCommand = "+bay ship",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaMotorPathRuleRow { Id = "window_unit_team_path_budgets", Label = "Shared Field, Per-Unit & Per-Team Path-Expansion Budgets", ValueText = "48,128 field · 21,504 unit · 24,064 team (50% when 2+ sides) · defers overflow", Detail = "Each decide window bounds total path-cell expansions across the field, capping individual hulls at 21,504 cells and opposing teams at half the window (24,064) while deferring budget-exhausted searches to the next window instead of failing." });
+            plan.Rules.Add(new ArenaMotorPathRuleRow { Id = "arrive_standoff_and_lookahead", Label = "1-Cell Arrival, 3-Cell Stand-Off Slack & 8-Cell Steering Lookahead", ValueText = "1 cell arrive · 3 cells inside engage_cm · 8 cells (80 m) lookahead > 57 m turn circle", Detail = "One-cell arrival avoids colliding on single-occupancy goals, 3-cell stand-off slack keeps approached targets inside fire bands, and 8-cell lookahead guarantees turning hulls always find an open route cell outside their turning circle." });
+            plan.Rules.Add(new ArenaMotorPathRuleRow { Id = "lru_avoid_memory_zero_contacts", Label = "8-Cell 30s LRU Obstacle Avoid Memory & Zero-Contact Isolation", ValueText = "8 avoid cells · 30,000 ms TTL (paused while held) · reads zero contacts/poses", Detail = "Blocked cells enter an 8-slot least-recently-stopped avoid memory lasting 30 seconds (pausing aging while still pressing against a wreck), and the motor stays strictly isolated from sensor contacts and other units' poses." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34611,5 +34659,57 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class AbsentMindPostureRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AbsentMindPostureRulesPlan
+    {
+        public int GuardLeashCells = 10;
+        public int PostureModesCount = 3;
+        public bool NeverOpensFireFirst = true;
+        public bool NeverMinesOrTradesWhileAbsent = true;
+        public bool SeatFireHoldDoesNotBindMind = true;
+        public List<AbsentMindPostureRuleRow> Rules { get; } = new List<AbsentMindPostureRuleRow>();
+        public string Status = "absent_mind_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class ArenaMotorPathRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaMotorPathRulesPlan
+    {
+        public int PathCellsPerWindow = 48128;
+        public int PathCellsPerUnitWindow = 21504;
+        public int PathCellsPerTeamWindow = 24064;
+        public int ArriveCells = 1;
+        public int StandOffMarginCells = 3;
+        public int SteerLookaheadCells = 8;
+        public int AvoidMemoryMaxCells = 8;
+        public int AvoidMemoryTtlMs = 30000;
+        public bool ReadsZeroContactsOrOtherPoses = true;
+        public List<ArenaMotorPathRuleRow> Rules { get; } = new List<ArenaMotorPathRuleRow>();
+        public string Status = "arena_motor_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
     }
 }

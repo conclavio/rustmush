@@ -342,6 +342,8 @@
     buildSiteOpeningSpoilRulesAdvisor,
     buildClaimTenureEvidenceRulesAdvisor,
     buildHaulEscortRulesAdvisor,
+    buildAbsentMindPostureRulesAdvisor,
+    buildArenaMotorPathRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3280,6 +3282,12 @@
   );
   const liveHaulEscortRules = $derived(
     buildHaulEscortRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAbsentMindPostureRules = $derived(
+    buildAbsentMindPostureRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaMotorPathRules = $derived(
+    buildArenaMotorPathRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16695,6 +16703,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHaulEscortRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Absent-Player Mind Engagement, 10-Cell Guard Leash &amp; Postures</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAbsentMindPostureRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAbsentMindPostureRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAbsentMindPostureRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="absent player mind engagement ten cell guard leash and postures">
+                  <div class="order-card-head">
+                    <strong>Absent Mind &amp; Guard Leash</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAbsentMindPostureRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAbsentMindPostureRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Arena Motor Path Budgets &amp; 30s Obstacle Avoid Memory</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaMotorPathRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMotorPathRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMotorPathRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground arena motor path budgets and obstacle avoid memory">
+                  <div class="order-card-head">
+                    <strong>Arena Motor Pathing &amp; Avoid</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaMotorPathRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMotorPathRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

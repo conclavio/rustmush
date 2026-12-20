@@ -267,6 +267,8 @@ import {
   buildSiteOpeningSpoilRulesAdvisor,
   buildClaimTenureEvidenceRulesAdvisor,
   buildHaulEscortRulesAdvisor,
+  buildAbsentMindPostureRulesAdvisor,
+  buildArenaMotorPathRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8016,5 +8018,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(escort.checkMarketCommand).toBe("+market");
     expect(escort.checkShipCommand).toBe("+ship");
     expect(escort.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave SN: computes absent-player mind posture/leash rules and ground arena motor path budgets", () => {
+    // 1. Absent-Player Mind Engagement, 10-Cell Guard Leash & Postures
+    const absent = buildAbsentMindPostureRulesAdvisor({});
+    expect(absent.status).toBe("absent_mind_rules_ready");
+    expect(absent.guardLeashCells).toBe(10);
+    expect(absent.postureModesCount).toBe(3);
+    expect(absent.neverOpensFireFirst).toBe(true);
+    expect(absent.neverMinesOrTradesWhileAbsent).toBe(true);
+    expect(absent.seatFireHoldDoesNotBindMind).toBe(true);
+    expect(absent.rules).toHaveLength(3);
+    expect(absent.checkMindsCommand).toBe("+minds");
+    expect(absent.checkCoreCommand).toBe("+core");
+    expect(absent.checkBayCommand).toBe("+bay ship");
+
+    // 2. Ground Arena Motor Path Budgets & Obstacle Avoid Memory
+    const motor = buildArenaMotorPathRulesAdvisor({});
+    expect(motor.status).toBe("arena_motor_rules_ready");
+    expect(motor.pathCellsPerWindow).toBe(48128);
+    expect(motor.pathCellsPerUnitWindow).toBe(21504);
+    expect(motor.pathCellsPerTeamWindow).toBe(24064);
+    expect(motor.arriveCells).toBe(1);
+    expect(motor.standOffMarginCells).toBe(3);
+    expect(motor.steerLookaheadCells).toBe(8);
+    expect(motor.avoidMemoryMaxCells).toBe(8);
+    expect(motor.avoidMemoryTtlMs).toBe(30000);
+    expect(motor.readsZeroContactsOrOtherPoses).toBe(true);
+    expect(motor.rules).toHaveLength(3);
+    expect(motor.checkBayCommand).toBe("+bay ship");
+    expect(motor.checkMindsCommand).toBe("+minds");
+    expect(motor.checkTvCommand).toBe("+tv");
   });
 });
