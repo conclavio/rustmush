@@ -280,6 +280,7 @@
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
     buildCoopDormancyAndReleaseGuard,
+    buildCoopFleetAndVestaCompetitionAdvisor,
     buildCoreDrillAndMastEnergyPlanner,
     buildCoreUpgradePlanner,
     buildCorridorPassengerDirectoryAdvisor,
@@ -317,6 +318,7 @@
     buildMiningRigCyclePlanner,
     buildOuterSystemArbitragePlanner,
     buildSensorEcmConcealmentCalculator,
+    buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
     buildMunitionsRestockPlan,
@@ -2840,6 +2842,12 @@
   );
   const liveFivePortPriceAtlas = $derived(
     buildFivePortPriceAtlas(app.tacsim.trade),
+  );
+  const liveWorksRefiningAndAmmo = $derived(
+    buildWorksRefiningAndAmmoMatrix(app.tacsim.trade),
+  );
+  const liveCoopFleetAndVesta = $derived(
+    buildCoopFleetAndVestaCompetitionAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13615,6 +13623,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFivePortPriceAtlas.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Works Refining &amp; Ground Munitions Batch Economics</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorksRefiningAndAmmo.quoteMetalsCommand)}>
+                      Quote Metals
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksRefiningAndAmmo.quoteAlloysCommand)}>
+                      Quote Alloys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorksRefiningAndAmmo.quoteHe105Command)}>
+                      Quote 105 HE
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="works refining and ground munitions batch economics">
+                  <div class="order-card-head">
+                    <strong>Works Refining &amp; Ammo</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorksRefiningAndAmmo.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorksRefiningAndAmmo.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op First Captain Fleet &amp; Vesta Carriers NPC Competition</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoopFleetAndVesta.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopFleetAndVesta.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopFleetAndVesta.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="coop first captain fleet and vesta carriers competition advisor">
+                  <div class="order-card-head">
+                    <strong>Co-op &amp; Vesta NPCs</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoopFleetAndVesta.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopFleetAndVesta.advisoryNote}</p>
                 </div>
               </section>
             {/if}

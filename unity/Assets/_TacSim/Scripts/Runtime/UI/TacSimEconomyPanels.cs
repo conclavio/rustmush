@@ -1095,6 +1095,15 @@ namespace TacSim.UI
         private Button _portAtlasStoresBtn;
         public OuterSystemArbitragePlan LatestOuterSystemArbitrage { get; private set; }
         public FivePortPriceAtlasPlan LatestFivePortPriceAtlas { get; private set; }
+        // Wave QK: Works Refining & Ground Munitions Batch Economics + Co-op First Captain Roster & Vesta Carriers Competition Advisor
+        private Button _worksRefiningMetalsBtn;
+        private Button _worksRefiningAlloysBtn;
+        private Button _worksRefiningHe105Btn;
+        private Button _vestaCoopDeskBtn;
+        private Button _vestaCoopMarketBtn;
+        private Button _vestaCoopChartBtn;
+        public WorksRefiningAndAmmoPlan LatestWorksRefiningAndAmmo { get; private set; }
+        public CoopFleetAndVestaCompetitionPlan LatestCoopFleetAndVesta { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2569,6 +2578,12 @@ namespace TacSim.UI
                 "port_atlas_vendors" => _portAtlasVendorsBtn,
                 "port_atlas_fuel" => _portAtlasFuelBtn,
                 "port_atlas_stores" => _portAtlasStoresBtn,
+                "works_refining_metals" => _worksRefiningMetalsBtn,
+                "works_refining_alloys" => _worksRefiningAlloysBtn,
+                "works_refining_he105" => _worksRefiningHe105Btn,
+                "vesta_coop_desk" => _vestaCoopDeskBtn,
+                "vesta_coop_market" => _vestaCoopMarketBtn,
+                "vesta_coop_chart" => _vestaCoopChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4280,6 +4295,14 @@ namespace TacSim.UI
             _portAtlasVendorsBtn = null;
             _portAtlasFuelBtn = null;
             _portAtlasStoresBtn = null;
+            LatestWorksRefiningAndAmmo = null;
+            LatestCoopFleetAndVesta = null;
+            _worksRefiningMetalsBtn = null;
+            _worksRefiningAlloysBtn = null;
+            _worksRefiningHe105Btn = null;
+            _vestaCoopDeskBtn = null;
+            _vestaCoopMarketBtn = null;
+            _vestaCoopChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9518,6 +9541,14 @@ namespace TacSim.UI
             _portAtlasVendorsBtn = null;
             _portAtlasFuelBtn = null;
             _portAtlasStoresBtn = null;
+            LatestWorksRefiningAndAmmo = null;
+            LatestCoopFleetAndVesta = null;
+            _worksRefiningMetalsBtn = null;
+            _worksRefiningAlloysBtn = null;
+            _worksRefiningHe105Btn = null;
+            _vestaCoopDeskBtn = null;
+            _vestaCoopMarketBtn = null;
+            _vestaCoopChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13255,6 +13286,37 @@ namespace TacSim.UI
                 SetRect(_portAtlasFuelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _portAtlasStoresBtn = CreateButton(fpac.transform, "STORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fpaStoresCmd));
                 SetRect(_portAtlasStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QK: Works Refining & Ground Munitions Batch Economics + Co-op First Captain Roster & Vesta Carriers Competition Advisor
+                LatestWorksRefiningAndAmmo = TacSimEconomyParsers.BuildWorksRefiningAndAmmoMatrix(tradeForIndustry);
+                var wra = LatestWorksRefiningAndAmmo;
+                var wrac = CreateCardRow(_industryOrderCardsRoot, "WorksRefiningAndAmmoCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var wral = CreateText(wrac.transform, $"[WORKS BATCH: {wra.StatusLabel}] {wra.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wral.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wraMetalsCmd = wra.QuoteMetalsCommand;
+                string wraAlloysCmd = wra.QuoteAlloysCommand;
+                string wraHe105Cmd = wra.QuoteHe105Command;
+                _worksRefiningMetalsBtn = CreateButton(wrac.transform, "METALS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wraMetalsCmd));
+                SetRect(_worksRefiningMetalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _worksRefiningAlloysBtn = CreateButton(wrac.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wraAlloysCmd));
+                SetRect(_worksRefiningAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _worksRefiningHe105Btn = CreateButton(wrac.transform, "105 HE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wraHe105Cmd));
+                SetRect(_worksRefiningHe105Btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCoopFleetAndVesta = TacSimEconomyParsers.BuildCoopFleetAndVestaCompetitionAdvisor(tradeForIndustry);
+                var cfv = LatestCoopFleetAndVesta;
+                var cfvc = CreateCardRow(_industryOrderCardsRoot, "CoopFleetAndVestaCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var cfvl = CreateText(cfvc.transform, $"[CO-OP/VESTA: {cfv.StatusLabel}] {cfv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cfvl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cfvCoopCmd = cfv.CheckCoopCommand;
+                string cfvMarketCmd = cfv.CheckMarketCommand;
+                string cfvChartCmd = cfv.CheckChartCommand;
+                _vestaCoopDeskBtn = CreateButton(cfvc.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cfvCoopCmd));
+                SetRect(_vestaCoopDeskBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _vestaCoopMarketBtn = CreateButton(cfvc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cfvMarketCmd));
+                SetRect(_vestaCoopMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _vestaCoopChartBtn = CreateButton(cfvc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cfvChartCmd));
+                SetRect(_vestaCoopChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
