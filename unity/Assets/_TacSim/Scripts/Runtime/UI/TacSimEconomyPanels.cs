@@ -1374,6 +1374,15 @@ namespace TacSim.UI
         private Button _underwriteCovCoopBtn;
         public FieldRampWithdrawalPlan LatestFieldRampWithdrawal { get; private set; }
         public TychoUnderwritingTermsPlan LatestTychoUnderwritingTerms { get; private set; }
+        // Wave RP: Surface Ore Extraction Cycles & Cursor + Space Ship Magazine Rearm Rules
+        private Button _surfMineTvBtn;
+        private Button _surfMineChartBtn;
+        private Button _surfMineSurveyBtn;
+        private Button _magRearmBayBtn;
+        private Button _magRearmQuoteBtn;
+        private Button _magRearmMarketBtn;
+        public SurfaceMiningCyclesPlan LatestSurfaceMiningCycles { get; private set; }
+        public SpaceMagazineRearmPlan LatestSpaceMagazineRearm { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3034,6 +3043,12 @@ namespace TacSim.UI
                 "underwrite_cov_ship" => _underwriteCovShipBtn,
                 "underwrite_cov_minds" => _underwriteCovMindsBtn,
                 "underwrite_cov_coop" => _underwriteCovCoopBtn,
+                "surf_mine_tv" => _surfMineTvBtn,
+                "surf_mine_chart" => _surfMineChartBtn,
+                "surf_mine_survey" => _surfMineSurveyBtn,
+                "mag_rearm_bay" => _magRearmBayBtn,
+                "mag_rearm_quote" => _magRearmQuoteBtn,
+                "mag_rearm_market" => _magRearmMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4993,6 +5008,14 @@ namespace TacSim.UI
             _underwriteCovShipBtn = null;
             _underwriteCovMindsBtn = null;
             _underwriteCovCoopBtn = null;
+            LatestSurfaceMiningCycles = null;
+            LatestSpaceMagazineRearm = null;
+            _surfMineTvBtn = null;
+            _surfMineChartBtn = null;
+            _surfMineSurveyBtn = null;
+            _magRearmBayBtn = null;
+            _magRearmQuoteBtn = null;
+            _magRearmMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10479,6 +10502,14 @@ namespace TacSim.UI
             _underwriteCovShipBtn = null;
             _underwriteCovMindsBtn = null;
             _underwriteCovCoopBtn = null;
+            LatestSurfaceMiningCycles = null;
+            LatestSpaceMagazineRearm = null;
+            _surfMineTvBtn = null;
+            _surfMineChartBtn = null;
+            _surfMineSurveyBtn = null;
+            _magRearmBayBtn = null;
+            _magRearmQuoteBtn = null;
+            _magRearmMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15177,6 +15208,37 @@ namespace TacSim.UI
                 SetRect(_underwriteCovMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _underwriteCovCoopBtn = CreateButton(tuccRo.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tucCoopCmdRo));
                 SetRect(_underwriteCovCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RP: Surface Ore Extraction Cycles & Cursor + Space Ship Magazine Rearm Rules
+                LatestSurfaceMiningCycles = TacSimEconomyParsers.BuildSurfaceMiningCyclesAdvisor(tradeForIndustry);
+                var smcRp = LatestSurfaceMiningCycles;
+                var smccRp = CreateCardRow(_industryOrderCardsRoot, "SurfaceMiningCyclesCard", new Color(0.14f, 0.26f, 0.16f, 0.96f), 40f);
+                var smclRp = CreateText(smccRp.transform, $"[MINING CYCLES: {smcRp.StatusLabel}] {smcRp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smclRp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string smcTvCmdRp = smcRp.CheckTvCommand;
+                string smcChartCmdRp = smcRp.CheckGroundChartCommand;
+                string smcSurveyCmdRp = smcRp.CheckSurveyCommand;
+                _surfMineTvBtn = CreateButton(smccRp.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smcTvCmdRp));
+                SetRect(_surfMineTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _surfMineChartBtn = CreateButton(smccRp.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smcChartCmdRp));
+                SetRect(_surfMineChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _surfMineSurveyBtn = CreateButton(smccRp.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smcSurveyCmdRp));
+                SetRect(_surfMineSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSpaceMagazineRearm = TacSimEconomyParsers.BuildSpaceMagazineRearmAdvisor(tradeForIndustry);
+                var smrRp = LatestSpaceMagazineRearm;
+                var smrcRp = CreateCardRow(_industryOrderCardsRoot, "SpaceMagazineRearmCard", new Color(0.24f, 0.18f, 0.14f, 0.96f), 40f);
+                var smrlRp = CreateText(smrcRp.transform, $"[SPACE REARM: {smrRp.StatusLabel}] {smrRp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smrlRp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string smrBayCmdRp = smrRp.CheckBayCommand;
+                string smrQuoteCmdRp = smrRp.CheckBayQuoteCommand;
+                string smrMarketCmdRp = smrRp.CheckMarketCommand;
+                _magRearmBayBtn = CreateButton(smrcRp.transform, "SHIP BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smrBayCmdRp));
+                SetRect(_magRearmBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _magRearmQuoteBtn = CreateButton(smrcRp.transform, "BAY QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smrQuoteCmdRp));
+                SetRect(_magRearmQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _magRearmMarketBtn = CreateButton(smrcRp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smrMarketCmdRp));
+                SetRect(_magRearmMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
