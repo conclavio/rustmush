@@ -334,6 +334,8 @@
     buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
     buildSpaceMagazineRearmAdvisor,
+    buildSurfaceDrivePlannerRulesAdvisor,
+    buildSurfaceFillPlanBoundsAdvisor,
     buildSurfaceMiningCyclesAdvisor,
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
@@ -3120,6 +3122,12 @@
   );
   const liveBulletinCostBasisAndJobs = $derived(
     buildBulletinCostBasisAndJobsAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceFillPlanBounds = $derived(
+    buildSurfaceFillPlanBoundsAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceDrivePlannerRules = $derived(
+    buildSurfaceDrivePlannerRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15575,6 +15583,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBulletinCostBasisAndJobs.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Automated Surface Fill Plan Bounds &amp; Idle Auto-Park</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceFillPlanBounds.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFillPlanBounds.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceFillPlanBounds.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="automated surface fill plan bounds and idle auto-park">
+                  <div class="order-card-head">
+                    <strong>Fill Plan Horizon &amp; Step Caps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceFillPlanBounds.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceFillPlanBounds.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Rig Drive Planner, Terrain Costs &amp; Home Reserve</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceDrivePlannerRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceDrivePlannerRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceDrivePlannerRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface rig drive planner terrain costs and home reserve">
+                  <div class="order-card-head">
+                    <strong>Tracked Terrain &amp; Return-Home A*</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceDrivePlannerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceDrivePlannerRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

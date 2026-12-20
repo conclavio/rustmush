@@ -259,6 +259,8 @@ import {
   buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
   buildSpaceMagazineRearmAdvisor,
+  buildSurfaceDrivePlannerRulesAdvisor,
+  buildSurfaceFillPlanBoundsAdvisor,
   buildSurfaceMiningCyclesAdvisor,
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
@@ -7362,5 +7364,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bull.checkMarketCommand).toBe("+market");
     expect(bull.checkShipCommand).toBe("+ship");
     expect(bull.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave RT: computes surface fill plan bounds and rig drive planner terrain/home reserve rules", () => {
+    // 1. Automated Surface Fill Plan Bounds & Idle Park Recovery
+    const fp = buildSurfaceFillPlanBoundsAdvisor({});
+    expect(fp.status).toBe("surface_fill_plan_ready");
+    expect(fp.planBoundIcHours).toBe(288);
+    expect(fp.idleParkIcHours).toBe(24);
+    expect(fp.maxPlanAddresses).toBe(16);
+    expect(fp.maxPlanSteps).toBe(64);
+    expect(fp.maxPlanNotes).toBe(8);
+    expect(fp.planWaitCacheIcSecs).toBe(300);
+    expect(fp.maxAwaitIcHours).toBe(288);
+    expect(fp.maxBlockPassedPockets).toBe(256);
+    expect(fp.truthStaysServerSide).toBe(true);
+    expect(fp.rules).toHaveLength(3);
+    expect(fp.checkTvCommand).toBe("+tv");
+    expect(fp.checkGroundChartCommand).toBe("+chart/ground");
+    expect(fp.checkSurveyCommand).toBe("+survey");
+
+    // 2. Surface Rig Drive Planner, Terrain Costs & Return-Home Reserve
+    const drv = buildSurfaceDrivePlannerRulesAdvisor({});
+    expect(drv.status).toBe("surface_drive_planner_ready");
+    expect(drv.shippedAStarBudgetCells).toBe(65536);
+    expect(drv.maxBearingMeters256).toBe(3620);
+    expect(drv.maxLegWaypoints).toBe(32);
+    expect(drv.trackedRegolithCostPct).toBe(150);
+    expect(drv.trackedIceCostPct).toBe(200);
+    expect(drv.trackedRockCostPct).toBe(300);
+    expect(drv.trackedSlopeLimitPct).toBe(45);
+    expect(drv.homeBoundSafetyFactor).toBe(2);
+    expect(drv.featuresDoNotBlockMovement).toBe(true);
+    expect(drv.rules).toHaveLength(3);
+    expect(drv.checkTvCommand).toBe("+tv");
+    expect(drv.checkGroundChartCommand).toBe("+chart/ground");
+    expect(drv.checkShipCommand).toBe("+ship");
   });
 });
