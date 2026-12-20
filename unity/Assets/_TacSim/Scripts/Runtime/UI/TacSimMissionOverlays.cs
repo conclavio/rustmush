@@ -235,6 +235,37 @@ namespace TacSim.UI
         public bool IsOrbitalDroneBayFull { get; private set; }
         public bool IsOrbitalDroneStandoffBlocked { get; private set; }
         public bool IsOrbitalStationHeldByDrones { get; private set; }
+        public bool IsOrbitalProspectorRequired { get; private set; }
+        private int _selectedCollectorDroneCount = 1;
+        public int SelectedCollectorDroneCount => ResolveClampedCollectorDroneCount();
+        public int ResolveClampedCollectorDroneCount()
+        {
+            int cap = (_space != null && _space.AuthoritativeMaxDrones > 0)
+                ? Math.Min(MaxCollectorDroneSlots, _space.AuthoritativeMaxDrones)
+                : MaxCollectorDroneSlots;
+            int free = OrbitalFreeDroneSlots > 0 ? Math.Min(cap, OrbitalFreeDroneSlots) : 1;
+            return Mathf.Clamp(_selectedCollectorDroneCount, 1, Math.Max(1, free));
+        }
+        public void SetCollectorDroneCount(int count)
+        {
+            _selectedCollectorDroneCount = Mathf.Clamp(count, 1, MaxCollectorDroneSlots);
+            if (!string.IsNullOrEmpty(_lastCollarActiveRock))
+            {
+                RefreshOrbitalCollarHud(
+                    _lastCollarActiveRock,
+                    _lastCollarMatchedRock,
+                    _lastCollarApproachingRock,
+                    _lastCollarExplicitRangeM,
+                    _lastCollarRelSpeedMps);
+            }
+        }
+        public int CycleCollectorDroneCountForTests()
+        {
+            int maxAvail = Math.Max(1, Math.Min(MaxCollectorDroneSlots, OrbitalFreeDroneSlots > 0 ? OrbitalFreeDroneSlots : MaxCollectorDroneSlots));
+            int next = (ResolveClampedCollectorDroneCount() % maxAvail) + 1;
+            SetCollectorDroneCount(next);
+            return SelectedCollectorDroneCount;
+        }
         public string OrbitalLaserTelemetrySnapshot { get; private set; } = string.Empty;
         public string OrbitalDroneWingSnapshot { get; private set; } = string.Empty;
         public bool IsOrbitalStandoffResetVisible => _orbitalCollarStandoffResetBtn != null && _orbitalCollarStandoffResetBtn.gameObject.activeSelf;
@@ -249,9 +280,20 @@ namespace TacSim.UI
         {
             if (!IsOrbitalCollarDronesInteractable) return false;
             if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) return false;
-            string cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
-                ? "space:mine_drones"
-                : $"space:mine_drones:1:{_selectedOrbitalMineFamily}";
+            int count = ResolveClampedCollectorDroneCount();
+            string cmd;
+            if (count <= 1)
+            {
+                cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                    ? "space:mine_drones"
+                    : $"space:mine_drones:1:{_selectedOrbitalMineFamily}";
+            }
+            else
+            {
+                cmd = string.IsNullOrEmpty(_selectedOrbitalMineFamily)
+                    ? $"space:mine_drones:{count}"
+                    : $"space:mine_drones:{count}:{_selectedOrbitalMineFamily}";
+            }
             OnCommandRequested?.Invoke(cmd);
             return true;
         }
@@ -3132,11 +3174,14 @@ namespace TacSim.UI
                 opsAssay.TotalReserveTonnes <= 0;
             IsActiveRockDepleted = activeDepletedNow;
             int opsActiveDrones = _space != null ? _space.AuthoritativeActiveDroneCount : 0;
-            bool opsDroneBayFull = opsActiveDrones >= MaxCollectorDroneSlots;
+            int opsMaxDrones = (_space != null && _space.AuthoritativeMaxDrones > 0) ? _space.AuthoritativeMaxDrones : MaxCollectorDroneSlots;
+            bool opsProspectorReq = _space != null && _space.HasAuthoritativeProspectorFlag && !_space.AuthoritativeIsProspector;
+            IsOrbitalProspectorRequired = opsProspectorReq;
+            bool opsDroneBayFull = opsActiveDrones >= opsMaxDrones;
             bool opsLaserActive = _space != null && _space.IsAuthoritativeMiningLaserActive;
             if (_spaceMatchVelBtn != null) _spaceMatchVelBtn.interactable = canMineBurn;
             if (_spaceMiningLaserBtn != null) _spaceMiningLaserBtn.interactable = canMine && !activeDepletedNow && !opsLaserActive;
-            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine && !activeDepletedNow && !opsDroneBayFull && !IsOrbitalDroneStandoffBlocked;
+            if (_spaceDroneSortieBtn != null) _spaceDroneSortieBtn.interactable = canMine && !activeDepletedNow && !opsProspectorReq && !opsDroneBayFull && !IsOrbitalDroneStandoffBlocked;
             OrbitalAssaySummarySnapshot = _tradeState != null ? _tradeState.FormatOrbitalAssaySummary() : string.Empty;
             string tenureRockId = !string.IsNullOrEmpty(_lastCollarActiveRock)
                 ? _lastCollarActiveRock
@@ -3178,9 +3223,10 @@ namespace TacSim.UI
                 : $"ORE HOLD: {ret.OreTonnes}t";
             long grossCr = (long)Math.Round(ret.EstGrossMinor / 100.0);
             string splitClause = !string.IsNullOrEmpty(ret.SplitPortSummary) ? $" · {ret.SplitPortSummary}" : string.Empty;
+            string worksClause = !string.IsNullOrEmpty(ret.RecommendedWorksSummary) ? $" · {ret.RecommendedWorksSummary}" : string.Empty;
             if (_orbitalOreReturnText != null)
             {
-                _orbitalOreReturnText.text = $"{holdPrefix} · {ret.OreSummary} · Best Return: {ret.BestPortLabel} (~{grossCr:0}cr){splitClause}";
+                _orbitalOreReturnText.text = $"{holdPrefix} · {ret.OreSummary} · Best Return: {ret.BestPortLabel} (~{grossCr:0}cr){splitClause}{worksClause}";
             }
 
             Color accent = ret.IsHoldNearlyFull
@@ -3368,21 +3414,26 @@ namespace TacSim.UI
                     etaTxt = etaS >= 60 ? $" · ETA {etaS / 60}m {etaS % 60}s" : $" · ETA {etaS}s";
                 }
             }
+            int effectiveMaxDrones = (_space != null && _space.AuthoritativeMaxDrones > 0)
+                ? Math.Min(MaxCollectorDroneSlots, _space.AuthoritativeMaxDrones)
+                : MaxCollectorDroneSlots;
             int activeDrones = _space != null ? Math.Max(0, _space.AuthoritativeActiveDroneCount) : 0;
-            int freeDroneSlots = Math.Max(0, MaxCollectorDroneSlots - activeDrones);
+            int freeDroneSlots = Math.Max(0, effectiveMaxDrones - activeDrones);
+            bool prospectorRequired = _space != null && _space.HasAuthoritativeProspectorFlag && !_space.AuthoritativeIsProspector;
             bool droneBayFull = freeDroneSlots <= 0;
             bool dronesTooClose = isMatched && rangeM >= 0.0 && rangeM < DroneLaunchStandoffMeters;
             bool stationHeldByDrones = activeDrones > 0;
             OrbitalFreeDroneSlots = freeDroneSlots;
+            IsOrbitalProspectorRequired = prospectorRequired;
             IsOrbitalDroneBayFull = droneBayFull;
             IsOrbitalDroneStandoffBlocked = dronesTooClose;
             IsOrbitalStationHeldByDrones = stationHeldByDrones;
-            _orbitalCollarBulkDroneCount = freeDroneSlots > 0 ? freeDroneSlots : MaxCollectorDroneSlots;
+            _orbitalCollarBulkDroneCount = freeDroneSlots > 0 ? freeDroneSlots : effectiveMaxDrones;
             string dronesTxt = activeDrones > 0
                 ? (droneBayFull
-                    ? $" · Drones: {activeDrones}/{MaxCollectorDroneSlots} (Bay Full · Station Held)"
-                    : $" · Drones: {activeDrones}/{MaxCollectorDroneSlots} (Station Held)")
-                : string.Empty;
+                    ? $" · Drones: {activeDrones}/{effectiveMaxDrones} (Bay Full · Station Held)"
+                    : $" · Drones: {activeDrones}/{effectiveMaxDrones} (Station Held)")
+                : (prospectorRequired ? " · [DRAY-P REQ FOR DRONES]" : string.Empty);
             string standoffTxt = dronesTooClose
                 ? " · [STAND OFF <250m — APPROACH TO RESET]"
                 : string.Empty;
@@ -3451,11 +3502,12 @@ namespace TacSim.UI
                 accentCol = new Color(0.28f, 0.96f, 0.68f, 1f);
                 btnCol = new Color(0.12f, 0.56f, 0.40f, 1f);
                 statusTag = "EXTRACTING ORE";
-                bool canDeployDronePrimary = !droneBayFull && !dronesTooClose;
+                bool canDeployDronePrimary = !prospectorRequired && !droneBayFull && !dronesTooClose;
                 if (canDeployDronePrimary)
                 {
-                    btnLabel = "DEPLOY DRONE";
-                    _orbitalCollarPrimaryCmd = "space:mine_drones";
+                    int selDroneQty = ResolveClampedCollectorDroneCount();
+                    btnLabel = selDroneQty > 1 ? $"DEPLOY {selDroneQty}x DRONES" : "DEPLOY DRONE";
+                    _orbitalCollarPrimaryCmd = selDroneQty > 1 ? $"space:mine_drones:{selDroneQty}" : "space:mine_drones";
                 }
                 else
                 {
@@ -3640,7 +3692,8 @@ namespace TacSim.UI
                 }
                 else if (!string.IsNullOrEmpty(_orbitalCollarPrimaryCmd))
                 {
-                    _orbitalCollarPrimaryCmd = $"space:mine_drones:1:{selectedFamOpt.FamilyToken}";
+                    int selDroneQty = ResolveClampedCollectorDroneCount();
+                    _orbitalCollarPrimaryCmd = $"space:mine_drones:{selDroneQty}:{selectedFamOpt.FamilyToken}";
                 }
                 targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BestBidMinor / 100}cr/t)";
             }
@@ -3658,23 +3711,41 @@ namespace TacSim.UI
             string assayTxt = string.Empty;
             string bloomHeatTxt = string.Empty;
             string assayRiskOrDepletedTxt = string.Empty;
+            string effectiveZone = _tradeState != null && !string.IsNullOrEmpty(_tradeState.OrbitalAssayZone)
+                ? _tradeState.OrbitalAssayZone
+                : (_space != null ? _space.AuthoritativeMiningZone : string.Empty);
+            bool hasAssayForRock = false;
             if (_tradeState != null)
             {
                 OrbitalAssaySummarySnapshot = _tradeState.FormatOrbitalAssaySummary();
                 if (_tradeState.TryGetOrbitalRockAssay(activeRock, out var rockAssay))
                 {
+                    hasAssayForRock = true;
                     string compactAssay = _tradeState.FormatOrbitalRockAssayCompact(rockAssay);
                     if (!string.IsNullOrEmpty(compactAssay))
                         assayTxt = $" · Assay: {compactAssay}";
                     if (rockAssay.TotalReserveTonnes <= 0)
                         assayRiskOrDepletedTxt = " · [ROCK DEPLETED — SWITCH ROCK]";
-                    else if (TacSimTradeAndShipState.IsOrbitalRockBloomRisk(_tradeState.OrbitalAssayZone, rockAssay.TenureKind))
+                    else if (TacSimTradeAndShipState.IsOrbitalRockBloomRisk(effectiveZone, rockAssay.TenureKind))
                         assayRiskOrDepletedTxt = " · [+18 BLOOM HEAT RISK]";
                 }
-                if (_tradeState.OrbitalMiningStatus.Active && _tradeState.OrbitalMiningStatus.FrontierBloomHeat > 0)
-                {
-                    bloomHeatTxt = $" · Bloom Heat: {_tradeState.OrbitalMiningStatus.FrontierBloomHeat}";
-                }
+            }
+            if (!hasAssayForRock && _space != null && _space.TryGetOrbitalRockBlip(activeRock, out var liveRkBlip) &&
+                !string.IsNullOrEmpty(liveRkBlip.TenureKind))
+            {
+                var blipTenureKind = ParseLiveRockTenureKind(liveRkBlip.TenureKind);
+                string tLbl = FormatLiveRockTenureLabel(blipTenureKind, liveRkBlip.TenureHolder, liveRkBlip.Contestable);
+                if (!string.IsNullOrEmpty(tLbl))
+                    assayTxt = $" · Tenure: {tLbl}";
+                if (TacSimTradeAndShipState.IsOrbitalRockBloomRisk(effectiveZone, blipTenureKind))
+                    assayRiskOrDepletedTxt = " · [+18 BLOOM HEAT RISK]";
+            }
+            int liveBloomHeat = Math.Max(
+                _tradeState != null && _tradeState.OrbitalMiningStatus.Active ? _tradeState.OrbitalMiningStatus.FrontierBloomHeat : 0,
+                _space != null ? _space.AuthoritativeFrontierBloomHeat : 0);
+            if (liveBloomHeat > 0)
+            {
+                bloomHeatTxt = $" · Bloom Heat: {liveBloomHeat}";
             }
             string cycleForecastTxt = string.Empty;
             if (isMatched && !holdFull && !collarRockDepleted && freeT > 0)
@@ -3693,13 +3764,21 @@ namespace TacSim.UI
             {
                 SetRect(_orbitalCollarTrackRt, new Vector2(0f, 0.10f), new Vector2(1f, 0.30f), new Vector2(10f, 0f), new Vector2(textRightInset, 0f));
             }
-            bool dronesCanLaunch = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted && !droneBayFull && !dronesTooClose;
+            bool dronesCanLaunch = !hullWrecked && !dockingActive && !holdFull && !collarRockDepleted && !prospectorRequired && !droneBayFull && !dronesTooClose;
             if (_orbitalCollarDronesBtn != null)
             {
                 _orbitalCollarDronesBtn.gameObject.SetActive(showCollarDrones);
                 _orbitalCollarDronesBtn.interactable = dronesCanLaunch;
                 if (_orbitalCollarDronesBtnLbl != null)
-                    _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones}/{MaxCollectorDroneSlots})" : "DRONES";
+                {
+                    int selDroneQty = ResolveClampedCollectorDroneCount();
+                    if (prospectorRequired)
+                        _orbitalCollarDronesBtnLbl.text = "DRAY-P REQ";
+                    else if (selDroneQty > 1)
+                        _orbitalCollarDronesBtnLbl.text = $"DRONES x{selDroneQty}";
+                    else
+                        _orbitalCollarDronesBtnLbl.text = activeDrones > 0 ? $"DRONES ({activeDrones}/{effectiveMaxDrones})" : "DRONES";
+                }
             }
             if (_orbitalCollarFullDronesBtn != null)
             {
@@ -3707,14 +3786,16 @@ namespace TacSim.UI
                 _orbitalCollarFullDronesBtn.interactable = dronesCanLaunch;
                 if (_orbitalCollarFullDronesBtnLbl != null)
                 {
-                    if (dronesTooClose)
+                    if (prospectorRequired)
+                        _orbitalCollarFullDronesBtnLbl.text = "DRAY-P REQ";
+                    else if (dronesTooClose)
                         _orbitalCollarFullDronesBtnLbl.text = "STAND OFF <250m";
                     else if (droneBayFull)
-                        _orbitalCollarFullDronesBtnLbl.text = $"BAY FULL ({activeDrones}/{MaxCollectorDroneSlots})";
+                        _orbitalCollarFullDronesBtnLbl.text = $"BAY FULL ({activeDrones}/{effectiveMaxDrones})";
                     else if (activeDrones > 0)
                         _orbitalCollarFullDronesBtnLbl.text = $"{freeDroneSlots}x REMAINING";
                     else
-                        _orbitalCollarFullDronesBtnLbl.text = "4x DRONES";
+                        _orbitalCollarFullDronesBtnLbl.text = $"{effectiveMaxDrones}x DRONES";
                 }
             }
             if (_orbitalCollarStandoffResetBtn != null)
@@ -3733,7 +3814,7 @@ namespace TacSim.UI
             if (_spaceMiningLaserBtn != null)
                 _spaceMiningLaserBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !anyLaserActive;
             if (_spaceDroneSortieBtn != null)
-                _spaceDroneSortieBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !droneBayFull && !dronesTooClose;
+                _spaceDroneSortieBtn.interactable = !hullWrecked && !dockingActive && !collarRockDepleted && !prospectorRequired && !droneBayFull && !dronesTooClose;
             if (_orbitalCollarTargetBestBtn != null)
             {
                 _orbitalCollarTargetBestBtn.gameObject.SetActive(showCollarTargetBest);
@@ -3793,6 +3874,37 @@ namespace TacSim.UI
             _orbitalCollarBar.SetActive(true);
         }
 
+        private static TacSimTradeAndShipState.OrbitalRockTenureKind ParseLiveRockTenureKind(string rawKind)
+        {
+            switch ((rawKind ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "commons": return TacSimTradeAndShipState.OrbitalRockTenureKind.Commons;
+                case "open": return TacSimTradeAndShipState.OrbitalRockTenureKind.Open;
+                case "yours": return TacSimTradeAndShipState.OrbitalRockTenureKind.Yours;
+                case "held": return TacSimTradeAndShipState.OrbitalRockTenureKind.Held;
+                default: return TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown;
+            }
+        }
+
+        private static string FormatLiveRockTenureLabel(
+            TacSimTradeAndShipState.OrbitalRockTenureKind kind,
+            string holder,
+            bool contestable)
+        {
+            string baseLbl;
+            switch (kind)
+            {
+                case TacSimTradeAndShipState.OrbitalRockTenureKind.Commons: baseLbl = "Commons"; break;
+                case TacSimTradeAndShipState.OrbitalRockTenureKind.Open: baseLbl = "Open"; break;
+                case TacSimTradeAndShipState.OrbitalRockTenureKind.Yours: baseLbl = "Your Claim"; break;
+                case TacSimTradeAndShipState.OrbitalRockTenureKind.Held:
+                    baseLbl = !string.IsNullOrEmpty(holder) ? $"Held by {holder}" : "Held";
+                    break;
+                default: return string.Empty;
+            }
+            return contestable ? $"{baseLbl} [Contestable]" : baseLbl;
+        }
+
         private void ApplySpaceTenureButtonGuards(bool canMine, string rockId)
         {
             TacSimTradeAndShipState.OrbitalRockAssayRecord assay = null;
@@ -3800,10 +3912,22 @@ namespace TacSim.UI
                 _tradeState.TryGetOrbitalRockAssay(rockId, out assay);
 
             var kind = assay != null ? assay.TenureKind : TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown;
+            bool hasLiveBlip = false;
+            bool liveContestable = false;
+            if (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown &&
+                _space != null &&
+                !string.IsNullOrEmpty(rockId) &&
+                _space.TryGetOrbitalRockBlip(rockId, out var rkBlip) &&
+                !string.IsNullOrEmpty(rkBlip.TenureKind))
+            {
+                hasLiveBlip = true;
+                kind = ParseLiveRockTenureKind(rkBlip.TenureKind);
+                liveContestable = rkBlip.Contestable;
+            }
             bool stakeAllowed = canMine && (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown ||
                                             kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Open);
             bool contestAllowed = canMine && (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown ||
-                                              kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held);
+                                              (kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Held && (!hasLiveBlip || liveContestable)));
 
             if (_spaceStakeClaimBtn != null)
             {

@@ -74,6 +74,11 @@ namespace TacSim.Space
         public readonly int TorpedoTtiSeconds;
         public readonly double OffsetZKm;
         public readonly string SpectralClass;
+        public readonly bool HasPinged;
+        public readonly bool Pinged;
+        public readonly string TenureKind;
+        public readonly string TenureHolder;
+        public readonly bool Contestable;
 
         public OrbitalRadarBlip(
             string id,
@@ -101,7 +106,12 @@ namespace TacSim.Space
             int torpedoTtiSeconds = -1,
             double offsetZKm = 0.0,
             string spectralClass = "",
-            double relVelZKmS = 0.0)
+            double relVelZKmS = 0.0,
+            bool hasPinged = false,
+            bool pinged = false,
+            string tenureKind = "",
+            string tenureHolder = "",
+            bool contestable = false)
         {
             Id = id;
             Label = label;
@@ -129,6 +139,11 @@ namespace TacSim.Space
             TorpedoTtiSeconds = torpedoTtiSeconds;
             OffsetZKm = offsetZKm;
             SpectralClass = spectralClass ?? string.Empty;
+            HasPinged = hasPinged;
+            Pinged = pinged;
+            TenureKind = tenureKind ?? string.Empty;
+            TenureHolder = tenureHolder ?? string.Empty;
+            Contestable = contestable;
         }
     }
 
@@ -759,6 +774,14 @@ namespace TacSim.Space
         public string OwnShipHolotankId { get; private set; } = string.Empty;
         public bool HasClusterMiningTelemetry { get; private set; }
         public string AuthoritativeMiningClusterId { get; private set; } = string.Empty;
+        public string AuthoritativeMiningClusterLabel { get; private set; } = string.Empty;
+        public string AuthoritativeMiningZone { get; private set; } = string.Empty;
+        public bool HasAuthoritativeProspectorFlag { get; private set; }
+        public bool AuthoritativeIsProspector { get; private set; }
+        public int AuthoritativeMaxDrones { get; private set; }
+        public int AuthoritativeFreeDroneSlots { get; private set; }
+        public int AuthoritativeFrontierBloomHeat { get; private set; }
+        public int AuthoritativeMiningHoldCapacityTonnes { get; private set; }
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
         public string AuthoritativeMiningLaserRockId { get; private set; } = string.Empty;
@@ -993,6 +1016,14 @@ namespace TacSim.Space
             RadarRangeKm = 1000.0;
             HasClusterMiningTelemetry = false;
             AuthoritativeMiningClusterId = string.Empty;
+            AuthoritativeMiningClusterLabel = string.Empty;
+            AuthoritativeMiningZone = string.Empty;
+            HasAuthoritativeProspectorFlag = false;
+            AuthoritativeIsProspector = false;
+            AuthoritativeMaxDrones = 0;
+            AuthoritativeFreeDroneSlots = 0;
+            AuthoritativeFrontierBloomHeat = 0;
+            AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
             AuthoritativeMiningLaserRockId = string.Empty;
@@ -2201,6 +2232,14 @@ namespace TacSim.Space
             _fireMounts.Clear();
             HasClusterMiningTelemetry = false;
             AuthoritativeMiningClusterId = string.Empty;
+            AuthoritativeMiningClusterLabel = string.Empty;
+            AuthoritativeMiningZone = string.Empty;
+            HasAuthoritativeProspectorFlag = false;
+            AuthoritativeIsProspector = false;
+            AuthoritativeMaxDrones = 0;
+            AuthoritativeFreeDroneSlots = 0;
+            AuthoritativeFrontierBloomHeat = 0;
+            AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
             AuthoritativeMiningLaserRockId = string.Empty;
@@ -2448,7 +2487,12 @@ namespace TacSim.Space
                     double rdvx = rkHasVel ? rk.Double("vx_kms", 0.0) - obsVxKms : 0.0;
                     double rdvy = rkHasVel ? rk.Double("vy_kms", 0.0) - obsVyKms : 0.0;
                     double rdvz = rkHasVel ? rk.Double("vz_kms", 0.0) - obsVzKms : 0.0;
-                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz));
+                    bool rkHasPinged = rk.ContainsKey("pinged") && !rk["pinged"].IsNull;
+                    bool rkPinged = rkHasPinged && rk.Bool("pinged", false);
+                    string rkTenureKind = rk.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
+                    string rkTenureHolder = rk.Str("tenure_holder", string.Empty).Trim();
+                    bool rkContestable = rk.Bool("contestable", false);
+                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
                     seenTargets.Add(rId);
                     rocksSpawned++;
                 }
@@ -2499,7 +2543,12 @@ namespace TacSim.Space
                         double cdvy = ckHasVel ? c.Double("vy_kms", 0.0) - obsVyKms : 0.0;
                         double cdvz = ckHasVel ? c.Double("vz_kms", 0.0) - obsVzKms : 0.0;
                         bool rkLocked = c.Bool("locked", false);
-                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz));
+                        bool rkHasPinged = c.ContainsKey("pinged") && !c["pinged"].IsNull;
+                        bool rkPinged = rkHasPinged && c.Bool("pinged", false);
+                        string rkTenureKind = c.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
+                        string rkTenureHolder = c.Str("tenure_holder", string.Empty).Trim();
+                        bool rkContestable = c.Bool("contestable", false);
+                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
                         seenTargets.Add(rKey);
                         contactsSpawned++;
                         if (rkLocked)
@@ -3517,6 +3566,14 @@ namespace TacSim.Space
                 LockedContactId = string.Empty;
                 HasClusterMiningTelemetry = false;
                 AuthoritativeMiningClusterId = string.Empty;
+                AuthoritativeMiningClusterLabel = string.Empty;
+                AuthoritativeMiningZone = string.Empty;
+                HasAuthoritativeProspectorFlag = false;
+                AuthoritativeIsProspector = false;
+                AuthoritativeMaxDrones = 0;
+                AuthoritativeFreeDroneSlots = 0;
+                AuthoritativeFrontierBloomHeat = 0;
+                AuthoritativeMiningHoldCapacityTonnes = 0;
                 AuthoritativeMatchedRockId = string.Empty;
                 AuthoritativeApproachingRockId = string.Empty;
                 AuthoritativeMiningLaserRockId = string.Empty;
@@ -3878,6 +3935,14 @@ namespace TacSim.Space
             AuthoritativeMiningClusterId = hasMining && cockpit["mining"].IsObject
                 ? cockpit["mining"].Str("cluster", cockpit["mining"].Str("cluster_id", string.Empty)).Trim()
                 : string.Empty;
+            AuthoritativeMiningClusterLabel = string.Empty;
+            AuthoritativeMiningZone = string.Empty;
+            HasAuthoritativeProspectorFlag = false;
+            AuthoritativeIsProspector = false;
+            AuthoritativeMaxDrones = 0;
+            AuthoritativeFreeDroneSlots = 0;
+            AuthoritativeFrontierBloomHeat = 0;
+            AuthoritativeMiningHoldCapacityTonnes = 0;
             AuthoritativeMatchedRockId = matchedRock;
             AuthoritativeApproachingRockId = approachingRock;
             AuthoritativeMiningLaserRockId = hasMining ? activeLaserRock : string.Empty;
@@ -3892,6 +3957,19 @@ namespace TacSim.Space
                 var miningObj = cockpit["mining"];
                 if (miningObj.IsObject)
                 {
+                    AuthoritativeMiningClusterLabel = miningObj.Str("cluster_label", string.Empty).Trim();
+                    string rawZone = miningObj.Str("zone", string.Empty).Trim().ToLowerInvariant();
+                    if (rawZone == "core" || rawZone == "frontier")
+                        AuthoritativeMiningZone = rawZone;
+                    if (miningObj.ContainsKey("is_prospector") && !miningObj["is_prospector"].IsNull)
+                    {
+                        HasAuthoritativeProspectorFlag = true;
+                        AuthoritativeIsProspector = miningObj.Bool("is_prospector", false);
+                    }
+                    AuthoritativeMaxDrones = Math.Max(0, miningObj.Int("max_drones", 0));
+                    AuthoritativeFreeDroneSlots = Math.Max(0, miningObj.Int("free_drone_slots", 0));
+                    AuthoritativeFrontierBloomHeat = Math.Max(0, miningObj.Int("frontier_bloom_heat", 0));
+                    AuthoritativeMiningHoldCapacityTonnes = Math.Max(0, miningObj.Int("hold_capacity_t", 0));
                     var laserObj = miningObj["laser"];
                     if (laserObj.IsObject)
                     {

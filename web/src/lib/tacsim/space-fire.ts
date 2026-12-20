@@ -40,6 +40,13 @@ export interface SpaceMiningDroneWingSlot {
 
 export interface SpaceMiningState {
   clusterId?: string | null;
+  clusterLabel?: string | null;
+  zone?: "core" | "frontier" | null;
+  isProspector?: boolean | null;
+  maxDrones?: number | null;
+  freeDroneSlots?: number | null;
+  frontierBloomHeat?: number | null;
+  holdCapacityTonnes?: number | null;
   matchedRock: string | null;
   approachingRock: string | null;
   activeDrones: number;
@@ -662,6 +669,30 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     if (clusterId !== null) {
       mining.clusterId = clusterId;
     }
+    if (typeof miningObj["cluster_label"] === "string" && miningObj["cluster_label"].trim().length > 0) {
+      mining.clusterLabel = miningObj["cluster_label"].trim();
+    }
+    if (typeof miningObj["zone"] === "string") {
+      const z = miningObj["zone"].trim().toLowerCase();
+      if (z === "core" || z === "frontier") {
+        mining.zone = z;
+      }
+    }
+    if (typeof miningObj["is_prospector"] === "boolean") {
+      mining.isProspector = miningObj["is_prospector"];
+    }
+    if (typeof miningObj["max_drones"] === "number" && Number.isFinite(miningObj["max_drones"]) && miningObj["max_drones"] > 0) {
+      mining.maxDrones = Math.trunc(miningObj["max_drones"]);
+    }
+    if (typeof miningObj["free_drone_slots"] === "number" && Number.isFinite(miningObj["free_drone_slots"]) && miningObj["free_drone_slots"] >= 0) {
+      mining.freeDroneSlots = Math.trunc(miningObj["free_drone_slots"]);
+    }
+    if (typeof miningObj["frontier_bloom_heat"] === "number" && Number.isFinite(miningObj["frontier_bloom_heat"]) && miningObj["frontier_bloom_heat"] >= 0) {
+      mining.frontierBloomHeat = Math.trunc(miningObj["frontier_bloom_heat"]);
+    }
+    if (typeof miningObj["hold_capacity_t"] === "number" && Number.isFinite(miningObj["hold_capacity_t"]) && miningObj["hold_capacity_t"] > 0) {
+      mining.holdCapacityTonnes = Math.trunc(miningObj["hold_capacity_t"]);
+    }
     if (laserObj) {
       if (typeof laserObj["family"] === "string" && laserObj["family"].trim().length > 0) {
         mining.laserFamily = laserObj["family"].trim();
@@ -1257,6 +1288,12 @@ export interface OrbitalMiningCollarState {
   statusLabel: string;
   primaryActionLabel: string;
   primaryActionCmd: string;
+  pinged?: boolean | null;
+  tenureKind?: OrbitalRockTenureKind | null;
+  tenureHolder?: string | null;
+  tenureExpiresIc?: number | null;
+  contestable?: boolean | null;
+  reservesTonnes?: Record<string, number> | null;
 }
 
 /**
@@ -1278,6 +1315,12 @@ export function computeOrbitalMiningCollarState(
   let spectral: string | null = null;
   let rangeM: number | null = null;
   let relSpeedMps: number | null = null;
+  let pinged: boolean | null = null;
+  let tenureKind: OrbitalRockTenureKind | null = null;
+  let tenureHolder: string | null = null;
+  let tenureExpiresIc: number | null = null;
+  let contestable: boolean | null = null;
+  let reservesTonnes: Record<string, number> | null = null;
 
   const root = asObj(holotankData);
   const clusterObj = asObj(root?.["cluster"]);
@@ -1367,6 +1410,36 @@ export function computeOrbitalMiningCollarState(
       const rvz = (typeof rk["vz_kms"] === "number" && Number.isFinite(rk["vz_kms"]) ? rk["vz_kms"] : 0) - obsVz;
       relSpeedMps = Math.max(0, Number((Math.hypot(rvx, rvy, rvz) * 1000).toFixed(1)));
     }
+    if (typeof rk["pinged"] === "boolean") {
+      pinged = rk["pinged"];
+    }
+    if (typeof rk["tenure_kind"] === "string") {
+      const tk = rk["tenure_kind"].trim().toLowerCase();
+      if (tk === "commons" || tk === "open" || tk === "yours" || tk === "held") {
+        tenureKind = tk;
+      }
+    }
+    if (typeof rk["tenure_holder"] === "string" && rk["tenure_holder"].trim().length > 0) {
+      tenureHolder = rk["tenure_holder"].trim();
+    }
+    if (typeof rk["tenure_expires_ic"] === "number" && Number.isFinite(rk["tenure_expires_ic"]) && rk["tenure_expires_ic"] > 0) {
+      tenureExpiresIc = Math.trunc(rk["tenure_expires_ic"]);
+    }
+    if (typeof rk["contestable"] === "boolean") {
+      contestable = rk["contestable"];
+    }
+    const rawRes = asObj(rk["reserves_t"]);
+    if (rawRes) {
+      const parsedRes: Record<string, number> = {};
+      for (const [k, v] of Object.entries(rawRes)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+          parsedRes[k] = Math.trunc(v);
+        }
+      }
+      if (Object.keys(parsedRes).length > 0) {
+        reservesTonnes = parsedRes;
+      }
+    }
     break;
   }
 
@@ -1438,6 +1511,12 @@ export function computeOrbitalMiningCollarState(
     statusLabel,
     primaryActionLabel,
     primaryActionCmd,
+    ...(pinged !== null ? { pinged } : {}),
+    ...(tenureKind !== null ? { tenureKind } : {}),
+    ...(tenureHolder !== null ? { tenureHolder } : {}),
+    ...(tenureExpiresIc !== null ? { tenureExpiresIc } : {}),
+    ...(contestable !== null ? { contestable } : {}),
+    ...(reservesTonnes !== null ? { reservesTonnes } : {}),
   };
 }
 
@@ -4940,6 +5019,11 @@ export interface OrbitalClusterRockSummary {
   isApproaching: boolean;
   isLaserActive: boolean;
   approachCmd: string;
+  pinged?: boolean | null;
+  tenureKind?: OrbitalRockTenureKind | null;
+  tenureHolder?: string | null;
+  contestable?: boolean | null;
+  reservesTonnes?: Record<string, number> | null;
 }
 
 /**
@@ -5032,6 +5116,31 @@ export function extractOrbitalClusterRocks(
       rangeM = Math.max(0, Math.round(Math.hypot(dx, dy, dz) * 1000));
     }
 
+    const pinged = typeof rk["pinged"] === "boolean" ? rk["pinged"] : null;
+    let tenureKind: OrbitalRockTenureKind | null = null;
+    if (typeof rk["tenure_kind"] === "string") {
+      const tk = rk["tenure_kind"].trim().toLowerCase();
+      if (tk === "commons" || tk === "open" || tk === "yours" || tk === "held") {
+        tenureKind = tk;
+      }
+    }
+    const tenureHolder =
+      typeof rk["tenure_holder"] === "string" && rk["tenure_holder"].trim().length > 0
+        ? rk["tenure_holder"].trim()
+        : null;
+    const contestable = typeof rk["contestable"] === "boolean" ? rk["contestable"] : null;
+    let reservesTonnes: Record<string, number> | null = null;
+    const rawRes = asObj(rk["reserves_t"]);
+    if (rawRes) {
+      const parsedRes: Record<string, number> = {};
+      for (const [k, v] of Object.entries(rawRes)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+          parsedRes[k] = Math.trunc(v);
+        }
+      }
+      if (Object.keys(parsedRes).length > 0) reservesTonnes = parsedRes;
+    }
+
     out.push({
       rockId,
       label: rawLabel,
@@ -5041,6 +5150,11 @@ export function extractOrbitalClusterRocks(
       isApproaching: approachId === rockId,
       isLaserActive: laserId === rockId,
       approachCmd: `+helm/approach ${rockId}`,
+      ...(pinged !== null ? { pinged } : {}),
+      ...(tenureKind !== null ? { tenureKind } : {}),
+      ...(tenureHolder !== null ? { tenureHolder } : {}),
+      ...(contestable !== null ? { contestable } : {}),
+      ...(reservesTonnes !== null ? { reservesTonnes } : {}),
     });
   };
 
@@ -5409,6 +5523,7 @@ export interface OrbitalDroneBayGuard {
   bayFull: boolean;
   tooCloseStandoff: boolean;
   stationHeld: boolean;
+  prospectorRequired?: boolean;
   canLaunchOne: boolean;
   canLaunchBulk: boolean;
   bulkLaunchCount: number;
@@ -5419,18 +5534,35 @@ export interface OrbitalDroneBayGuard {
 }
 
 /**
- * Wave NI: Mirrors the server's authentic collector drone bay cap (`MAX_EXCURSIONS_PER_OPERATOR = 4`),
- * launch standoff floor (`DRONE_LAUNCH_STANDOFF_M = 250 m`), and active-drone station-hold advisory
- * so bridge controls adapt bulk launches to remaining bay slots and prevent predictable refusals.
+ * Wave OC: Clamps a player-selected collector drone count (`1..4`) against available bay slots.
+ */
+export function resolveCollectorDroneLaunchCount(
+  requestedCount: number,
+  freeSlots: number,
+  maxDrones = MAX_COLLECTOR_DRONES,
+): number {
+  const cap = Math.max(1, Math.min(MAX_COLLECTOR_DRONES, Math.trunc(maxDrones)));
+  const avail = Math.max(1, Math.min(cap, Math.trunc(freeSlots) > 0 ? Math.trunc(freeSlots) : 1));
+  const req = Number.isFinite(requestedCount) ? Math.trunc(requestedCount) : 1;
+  return Math.max(1, Math.min(avail, req));
+}
+
+/**
+ * Wave NI + Wave OC: Mirrors the server's authentic collector drone bay cap (`MAX_EXCURSIONS_PER_OPERATOR = 4`),
+ * Dray-P prospector hull gate (`is_prospector`), launch standoff floor (`DRONE_LAUNCH_STANDOFF_M = 250 m`),
+ * and active-drone station-hold advisory so bridge controls adapt launches to remaining bay slots
+ * and prevent predictable refusals.
  */
 export function evaluateOrbitalDroneBayGuard(
   collar: Pick<OrbitalMiningCollarState, "rockId" | "matched" | "rangeM" | "activeDrones"> | null | undefined,
   maxDrones = MAX_COLLECTOR_DRONES,
+  isProspector?: boolean | null,
 ): OrbitalDroneBayGuard {
   const cap = Math.max(1, Math.trunc(maxDrones));
   const activeDrones = Math.max(0, Math.trunc(collar?.activeDrones ?? 0));
   const freeSlots = Math.max(0, cap - activeDrones);
   const bayFull = freeSlots <= 0;
+  const prospectorRequired = isProspector === false;
   const tooCloseStandoff = Boolean(
     collar?.matched &&
       collar.rangeM !== null &&
@@ -5439,13 +5571,16 @@ export function evaluateOrbitalDroneBayGuard(
       collar.rangeM < DRONE_LAUNCH_STANDOFF_M,
   );
   const stationHeld = activeDrones > 0;
-  const canLaunchOne = !bayFull && !tooCloseStandoff;
-  const canLaunchBulk = !bayFull && !tooCloseStandoff;
+  const canLaunchOne = !prospectorRequired && !bayFull && !tooCloseStandoff;
+  const canLaunchBulk = !prospectorRequired && !bayFull && !tooCloseStandoff;
   const bulkLaunchCount = freeSlots > 0 ? freeSlots : cap;
 
   let bulkLabel: string;
   let blockReason: string | null = null;
-  if (tooCloseStandoff) {
+  if (prospectorRequired) {
+    bulkLabel = "Dray-P Required";
+    blockReason = "Collector drones require a Dray-P prospector hull (+coop/refit prospector)";
+  } else if (tooCloseStandoff) {
     bulkLabel = "Stand Off <250m";
     blockReason = `Too close to Block ${collar?.rockId ?? ""} (${Math.round(collar?.rangeM ?? 0)} m) — stand off ${DRONE_LAUNCH_STANDOFF_M} m or more (+helm/approach ${collar?.rockId ?? ""})`;
   } else if (bayFull) {
@@ -5471,6 +5606,7 @@ export function evaluateOrbitalDroneBayGuard(
     bayFull,
     tooCloseStandoff,
     stationHeld,
+    prospectorRequired,
     canLaunchOne,
     canLaunchBulk,
     bulkLaunchCount,
