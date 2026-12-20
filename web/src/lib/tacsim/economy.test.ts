@@ -339,6 +339,8 @@ import {
   buildCoreClassHierarchyRulesAdvisor,
   buildPlayerHullSaleRulesAdvisor,
   buildOwnedHullProvenanceRulesAdvisor,
+  buildCarrierDamageConsequenceRulesAdvisor,
+  buildGovernedCoreResaleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9142,5 +9144,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(own.checkShipCommand).toBe("+ship");
     expect(own.checkYardCommand).toBe("+yard");
     expect(own.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave TX: computes carrier damage consequence table and governed core private resale rules", () => {
+    // 1. Carrier Damage Consequence Table & 500‰ Tug Floor
+    const dmg = buildCarrierDamageConsequenceRulesAdvisor({});
+    expect(dmg.status).toBe("carrier_damage_consequence_rules_ready");
+    expect(dmg.carrierPartsCount).toBe(2);
+    expect(dmg.carrierLossKindsCount).toBe(4);
+    expect(dmg.tugSharePermille).toBe(500);
+    expect(dmg.hullLossWrecksBayRigsAndStrandsCrew).toBe(true);
+    expect(dmg.unknownSchemaFailsClosedRefusingLift).toBe(true);
+    expect(dmg.rules).toHaveLength(3);
+    expect(dmg.checkShipCommand).toBe("+ship");
+    expect(dmg.checkBayCommand).toBe("+bay ship");
+    expect(dmg.checkSalvageCommand).toBe("+salvage");
+
+    // 2. Governed Core Private Resale & 28-Day Offer Union
+    const rsl = buildGovernedCoreResaleRulesAdvisor({});
+    expect(rsl.status).toBe("governed_core_resale_rules_ready");
+    expect(rsl.offerValidityIcDays).toBe(28);
+    expect(rsl.venueCutPercent).toBe(3);
+    expect(rsl.registryLevyPercent).toBe(1);
+    expect(rsl.atomicThreeLegAcceptUnion).toBe(true);
+    expect(rsl.storedCoreRequiresSameRoomLocalDelivery).toBe(true);
+    expect(rsl.rules).toHaveLength(3);
+    expect(rsl.checkCoreCommand).toBe("+core");
+    expect(rsl.checkShipCommand).toBe("+ship");
+    expect(rsl.checkMarketCommand).toBe("+market");
   });
 });

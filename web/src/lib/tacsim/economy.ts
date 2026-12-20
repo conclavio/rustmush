@@ -42624,3 +42624,127 @@ export function buildOwnedHullProvenanceRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface CarrierDamageConsequenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CarrierDamageConsequenceRulesPlan {
+  carrierPartsCount: number;
+  carrierLossKindsCount: number;
+  tugSharePermille: number;
+  hullLossWrecksBayRigsAndStrandsCrew: boolean;
+  unknownSchemaFailsClosedRefusingLift: boolean;
+  rules: CarrierDamageConsequenceRuleRow[];
+  status: "carrier_damage_consequence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildCarrierDamageConsequenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CarrierDamageConsequenceRulesPlan {
+  const rules: CarrierDamageConsequenceRuleRow[] = [
+    {
+      id: "unified_role_based_carrier_loss_table_ground_and_space",
+      label: "Unified Ground & Space Role Table (Drive Loss vs Hull Loss)",
+      valueText: "2 roles (Hull, Drive) · 4 consequences (RefusesLift, Wrecked, CrewStranded, BayRigsWrecked)",
+      detail: "Carrier damage keys off authored section consequences rather than section names (mapping Dray drive and Halcyon power alike to Drive, and destroy_unit to Hull) so ground fields and space bubbles enforce one shared loss table.",
+    },
+    {
+      id: "drive_refuses_lift_hull_wrecks_bay_rigs_and_strands_crew",
+      label: "Destroyed Drive Refuses Lift · Destroyed Hull Wrecks Bay Rigs & Strands Crew",
+      valueText: "Drive down -> no lift/undock until rebuilt · Hull down -> wreck + crew stranded + all bay rigs wrecked",
+      detail: "A destroyed drive blocks pad lift-off and dock departures until rebuilt, whereas a destroyed hull wrecks the carrier permanently, strands everyone aboard for extraction, and turns every rig in its bay into a wreck where it stands.",
+    },
+    {
+      id: "five_hundred_permille_tug_floor_and_fail_closed_schema_gate",
+      label: "500‰ Carrier-Wreck Tug Floor & Fail-Closed Catalog Verification",
+      valueText: "TUG_SHARE_PERMILLE = 500 (tug >= 50% wreck mass) · unverified hull schema refuses lift",
+      detail: "Towing a wrecked carrier requires a tug of at least 500 permille (half) of the wreck's tonnage because a unit tows at most twice its own mass, and any hull whose schema cannot be verified in the catalog refuses lift fail-closed.",
+    },
+  ];
+  return {
+    carrierPartsCount: 2,
+    carrierLossKindsCount: 4,
+    tugSharePermille: 500,
+    hullLossWrecksBayRigsAndStrandsCrew: true,
+    unknownSchemaFailsClosedRefusingLift: true,
+    rules,
+    status: "carrier_damage_consequence_rules_ready",
+    statusLabel: "2 Roles · 4 Loss Rules · Drive Blocks Lift · Hull Wrecks Bay Rigs · 500‰ Tug Floor",
+    advisoryNote:
+      "Carrier damage uses one shared role table across ground and space (Drive loss refuses lift until rebuilt; Hull loss wrecks the carrier, strands crew for extraction, and wrecks every rig in its bay), requires a 500-permille tug floor for carrier wrecks, and fails closed on unverified hull schemas.",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
+
+export interface GovernedCoreResaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface GovernedCoreResaleRulesPlan {
+  offerValidityIcDays: number;
+  venueCutPercent: number;
+  registryLevyPercent: number;
+  atomicThreeLegAcceptUnion: boolean;
+  storedCoreRequiresSameRoomLocalDelivery: boolean;
+  rules: GovernedCoreResaleRuleRow[];
+  status: "governed_core_resale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildGovernedCoreResaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): GovernedCoreResaleRulesPlan {
+  const rules: GovernedCoreResaleRuleRow[] = [
+    {
+      id: "twenty_eight_day_private_named_offer_and_four_percent_split",
+      label: "28 IC-Day Private Named Offer (+core/offer) & 3% Venue / 1% Registry Split",
+      valueText: "28 IC days validity · zero escrow at offer · 3% venue cut + 1% Registry levy · third parties see opaque refusal",
+      detail: "Governed cores never list openly on the exchange: the sole title holder offers a stored core or cored ship privately to one named player for 28 IC days with zero hold at offer time, splitting accepted proceeds 3% to the launch venue and 1% to the Registry while hiding offers from third parties.",
+    },
+    {
+      id: "three_leg_atomic_coordinator_union_on_accept",
+      label: "3-Leg Atomic Accept Union (+core/accept) Moves Funds, Titles, Hold & Core Together",
+      valueText: "1 coordinator txn: economy payment + title/hull/hold transfer + kernel handoff + core_resales record",
+      detail: "Confirming an offer executes 3 closed legs in a single atomic transaction—debiting the buyer's credit account with fee splits, transferring core (and cored ship + hold) titles, handing custody over, and removing the offer.",
+    },
+    {
+      id: "same_room_stored_core_delivery_and_state_change_invalidation",
+      label: "Same-Room Stored-Core Delivery & Auto-Invalidation on State or Part Change",
+      valueText: "Stored core requires buyer & seller in same room · title/part change voids offer · clean cored ship required",
+      detail: "Accepting a stored core requires buyer and seller standing in the same room (cored ships require clean hold, no bay work, and no leased rigs), and any change to title revision or installed parts invalidates the standing offer.",
+    },
+  ];
+  return {
+    offerValidityIcDays: 28,
+    venueCutPercent: 3,
+    registryLevyPercent: 1,
+    atomicThreeLegAcceptUnion: true,
+    storedCoreRequiresSameRoomLocalDelivery: true,
+    rules,
+    status: "governed_core_resale_rules_ready",
+    statusLabel: "28 IC-Day Private Offer · 3% Venue + 1% Levy · 3-Leg Atomic Accept · Same-Room Handover",
+    advisoryNote:
+      "Governed cores and cored ships change hands strictly by 28 IC-day private named offers (3% venue cut + 1% Registry levy, opaque to third parties) settled in one 3-leg atomic transaction moving funds, core/ship titles, hold, and custody together, requiring same-room handover for stored cores.",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+    checkMarketCommand: "+market",
+  };
+}

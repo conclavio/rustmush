@@ -1914,6 +1914,15 @@ namespace TacSim.UI
         private Button _ownPrvCoopBtn;
         public PlayerHullSaleRulesPlan LatestPlayerHullSaleRules { get; private set; }
         public OwnedHullProvenanceRulesPlan LatestOwnedHullProvenanceRules { get; private set; }
+        // Wave TX (PR 159): Carrier Damage Consequences & 500‰ Tug Floor + Governed Core Private Resale
+        private Button _carDmgShipBtn;
+        private Button _carDmgBayBtn;
+        private Button _carDmgSalvageBtn;
+        private Button _corRslCoreBtn;
+        private Button _corRslShipBtn;
+        private Button _corRslMarketBtn;
+        public CarrierDamageConsequenceRulesPlan LatestCarrierDamageConsequenceRules { get; private set; }
+        public GovernedCoreResaleRulesPlan LatestGovernedCoreResaleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3934,6 +3943,12 @@ namespace TacSim.UI
                 "own_prv_ship" => _ownPrvShipBtn,
                 "own_prv_yard" => _ownPrvYardBtn,
                 "own_prv_coop" => _ownPrvCoopBtn,
+                "car_dmg_ship" => _carDmgShipBtn,
+                "car_dmg_bay" => _carDmgBayBtn,
+                "car_dmg_salvage" => _carDmgSalvageBtn,
+                "cor_rsl_core" => _corRslCoreBtn,
+                "cor_rsl_ship" => _corRslShipBtn,
+                "cor_rsl_market" => _corRslMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6373,6 +6388,14 @@ namespace TacSim.UI
             _ownPrvShipBtn = null;
             _ownPrvYardBtn = null;
             _ownPrvCoopBtn = null;
+            LatestCarrierDamageConsequenceRules = null;
+            LatestGovernedCoreResaleRules = null;
+            _carDmgShipBtn = null;
+            _carDmgBayBtn = null;
+            _carDmgSalvageBtn = null;
+            _corRslCoreBtn = null;
+            _corRslShipBtn = null;
+            _corRslMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12339,6 +12362,14 @@ namespace TacSim.UI
             _ownPrvShipBtn = null;
             _ownPrvYardBtn = null;
             _ownPrvCoopBtn = null;
+            LatestCarrierDamageConsequenceRules = null;
+            LatestGovernedCoreResaleRules = null;
+            _carDmgShipBtn = null;
+            _carDmgBayBtn = null;
+            _carDmgSalvageBtn = null;
+            _corRslCoreBtn = null;
+            _corRslShipBtn = null;
+            _corRslMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18892,6 +18923,36 @@ namespace TacSim.UI
                 SetRect(_ownPrvYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ownPrvCoopBtn = CreateButton(owncTw.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ownCoopCmdTw));
                 SetRect(_ownPrvCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCarrierDamageConsequenceRules = TacSimEconomyParsers.BuildCarrierDamageConsequenceRulesAdvisor(tradeForIndustry);
+                var dmgTx = LatestCarrierDamageConsequenceRules;
+                var dmgcTx = CreateCardRow(_industryOrderCardsRoot, "CarrierDamageConsequenceCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var dmglTx = CreateText(dmgcTx.transform, $"[CARRIER LOSS: {dmgTx.StatusLabel}] {dmgTx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dmglTx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dmgShipCmdTx = dmgTx.CheckShipCommand;
+                string dmgBayCmdTx = dmgTx.CheckBayCommand;
+                string dmgSalvageCmdTx = dmgTx.CheckSalvageCommand;
+                _carDmgShipBtn = CreateButton(dmgcTx.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dmgShipCmdTx));
+                SetRect(_carDmgShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _carDmgBayBtn = CreateButton(dmgcTx.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dmgBayCmdTx));
+                SetRect(_carDmgBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _carDmgSalvageBtn = CreateButton(dmgcTx.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dmgSalvageCmdTx));
+                SetRect(_carDmgSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGovernedCoreResaleRules = TacSimEconomyParsers.BuildGovernedCoreResaleRulesAdvisor(tradeForIndustry);
+                var rslTx = LatestGovernedCoreResaleRules;
+                var rslcTx = CreateCardRow(_industryOrderCardsRoot, "GovernedCoreResaleCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var rsllTx = CreateText(rslcTx.transform, $"[CORE RESALE: {rslTx.StatusLabel}] {rslTx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rsllTx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rslCoreCmdTx = rslTx.CheckCoreCommand;
+                string rslShipCmdTx = rslTx.CheckShipCommand;
+                string rslMarketCmdTx = rslTx.CheckMarketCommand;
+                _corRslCoreBtn = CreateButton(rslcTx.transform, "CORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rslCoreCmdTx));
+                SetRect(_corRslCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _corRslShipBtn = CreateButton(rslcTx.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslShipCmdTx));
+                SetRect(_corRslShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _corRslMarketBtn = CreateButton(rslcTx.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rslMarketCmdTx));
+                SetRect(_corRslMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

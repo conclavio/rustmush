@@ -414,6 +414,8 @@
     buildCoreClassHierarchyRulesAdvisor,
     buildPlayerHullSaleRulesAdvisor,
     buildOwnedHullProvenanceRulesAdvisor,
+    buildCarrierDamageConsequenceRulesAdvisor,
+    buildGovernedCoreResaleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3568,6 +3570,12 @@
   );
   const liveOwnedHullProvenanceRules = $derived(
     buildOwnedHullProvenanceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCarrierDamageConsequenceRules = $derived(
+    buildCarrierDamageConsequenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveGovernedCoreResaleRules = $derived(
+    buildGovernedCoreResaleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18711,6 +18719,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOwnedHullProvenanceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Carrier Damage Consequence Table &amp; 500‰ Tug Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCarrierDamageConsequenceRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierDamageConsequenceRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierDamageConsequenceRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="carrier damage consequence table drive lift block hull bay wreck and five hundred permille tug floor rules">
+                  <div class="order-card-head">
+                    <strong>Carrier Damage &amp; 500‰ Tug Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCarrierDamageConsequenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCarrierDamageConsequenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Governed Core Private Resale &amp; 28-Day Atomic Union</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGovernedCoreResaleRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreResaleRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreResaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="governed core private resale twenty eight day offer fee split three leg atomic union and local handover rules">
+                  <div class="order-card-head">
+                    <strong>Governed Core Private Resale</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGovernedCoreResaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGovernedCoreResaleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
