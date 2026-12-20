@@ -1382,5 +1382,590 @@ namespace TacSim.UI
 
             return next;
         }
+
+        // =========================================================================
+        // Unified Mind Suite Readiness Scorecard & 1-Click 3-Format Hygiene Healer
+        // (`mind_script`, `mind_envelope`, `mind_manifest`) (PR 210 / Engine #92)
+        // =========================================================================
+
+        public sealed class StudioMindSuiteReadinessFinding
+        {
+            public bool IsError;
+            public string Code = string.Empty;
+            public string Subject = string.Empty;
+            public bool AutoFixable;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioMindSuiteTriadContext
+        {
+            public string ScriptSource = string.Empty;
+            public JsonNode EnvelopeDoc;
+            public string EnvelopeRawText;
+        }
+
+        public sealed class StudioMindSuiteReadinessReport
+        {
+            public string SuiteKind = "unknown";
+            public string DeclaredClass = string.Empty;
+            public string RecommendedClass = string.Empty;
+            public int ItemCount;
+            public int PresetCount;
+            public int SandboxErrorCount;
+            public int HygieneWarningCount;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ManualActionCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public readonly List<StudioMindSuiteReadinessFinding> Findings = new List<StudioMindSuiteReadinessFinding>();
+        }
+
+        public sealed class StudioMindSuiteHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedSchemaFields;
+            public int RepairedPresetValues;
+            public int PrunedOrTrimmedItems;
+            public int SynthesizedItems;
+            public int SyncedTriadFields;
+            public int TotalActions;
+            public StudioMindSuiteReadinessReport BeforeReadiness;
+            public StudioMindSuiteReadinessReport AfterReadiness;
+        }
+
+        private static bool IsValidMindClass(string cls)
+        {
+            return cls == "0" || cls == "I" || cls == "II" || cls == "III";
+        }
+
+        private static string ComputeMindSuiteGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static long ClassOpsCap(string declaredClass)
+        {
+            if (declaredClass == "III") return 4500L;
+            if (declaredClass == "II") return 3000L;
+            return 1500L;
+        }
+
+        public static StudioMindSuiteReadinessReport AnalyzeMindSuiteReadiness(
+            JsonNode doc,
+            string suiteKind,
+            StudioMindSuiteTriadContext triad = null)
+        {
+            string kind = string.IsNullOrEmpty(suiteKind) ? "unknown" : suiteKind;
+            var res = new StudioMindSuiteReadinessReport { SuiteKind = kind };
+            int penalty = 0;
+
+            void Push(bool isError, string code, string subject, bool autoFixable, string message, int pts)
+            {
+                res.Findings.Add(new StudioMindSuiteReadinessFinding
+                {
+                    IsError = isError,
+                    Code = code,
+                    Subject = subject ?? string.Empty,
+                    AutoFixable = autoFixable,
+                    Message = message,
+                });
+                penalty += pts;
+            }
+
+            if (kind == "mind_script")
+            {
+                string source = doc != null && doc.IsObject ? doc.Str("source", string.Empty) : string.Empty;
+                var analysis = TacSimMindScriptModel.Analyze(source);
+                var cg = TacSimMindScriptModel.AuditCallGraph(source);
+                res.RecommendedClass = analysis.RecommendedClass;
+                res.ItemCount = analysis.Functions.Count;
+
+                bool hasUnclosed = false;
+                bool hasUnbounded = false;
+                for (int i = 0; i < analysis.Warnings.Count; i++)
+                {
+                    if (analysis.Warnings[i].StartsWith("Unclosed /*", StringComparison.Ordinal)) hasUnclosed = true;
+                    if (analysis.Warnings[i].StartsWith("Unbounded", StringComparison.Ordinal)) hasUnbounded = true;
+                }
+                if (hasUnclosed)
+                    Push(true, "UNCLOSED_BLOCK_COMMENT", "source", true, "Unclosed /* block comment prevents Rhai compilation.", 25);
+                if (!analysis.HasThinkFn)
+                    Push(true, "MISSING_THINK_ENTRYPOINT", "think", true, "Missing required `fn think(v, c)` entry point.", 30);
+                if (hasUnbounded)
+                    Push(false, "UNBOUNDED_LOOP", "source", false, "Unbounded `loop {}` detected; prefer bounded `for` loops.", 10);
+                if (analysis.ForbiddenSymbols.Count > 0)
+                    Push(true, "FORBIDDEN_SANDBOX_SYMBOL", analysis.ForbiddenSymbols[0], false, $"Sandbox-disabled symbol(s): {string.Join(", ", analysis.ForbiddenSymbols)}.", 25);
+                if (analysis.UnknownCalls.Count > 0)
+                    Push(true, "UNKNOWN_HOST_CALL", analysis.UnknownCalls[0], false, $"Unknown host function call(s): {string.Join(", ", analysis.UnknownCalls)}.", 18);
+                if (analysis.Functions.Count > TacSimMindScriptModel.MaxSandboxFunctions)
+                    Push(true, "TOO_MANY_FUNCTIONS", "functions", false, $"Script defines {analysis.Functions.Count} functions (limit {TacSimMindScriptModel.MaxSandboxFunctions}).", 18);
+
+                var longKeys = new List<string>();
+                for (int i = 0; i < analysis.MemoryKeys.Count; i++)
+                {
+                    if (analysis.MemoryKeys[i].Length > TacSimMindScriptModel.MaxSandboxMemoryKeyChars)
+                        longKeys.Add(analysis.MemoryKeys[i]);
+                }
+                if (longKeys.Count > 0)
+                    Push(true, "MEMORY_KEY_TOO_LONG", longKeys[0], false, $"Memory key(s) exceed {TacSimMindScriptModel.MaxSandboxMemoryKeyChars} chars: {string.Join(", ", longKeys)}.", 16);
+                if (analysis.MemoryKeys.Count > TacSimMindScriptModel.MaxSandboxMemoryKeysClassIII)
+                    Push(true, "TOO_MANY_MEMORY_KEYS", "memory_keys", false, $"Script writes {analysis.MemoryKeys.Count} memory keys (Class III cap {TacSimMindScriptModel.MaxSandboxMemoryKeysClassIII}).", 18);
+                if (analysis.EstimatedOps > 4500)
+                    Push(false, "OPS_EXCEEDS_CLASS_III", "think", false, $"Static worst-case estimate ({analysis.EstimatedOps} ops/think) exceeds Class III ceiling (4,500 ops).", 6);
+                if (analysis.ApiCalls.Count == 0 && !string.IsNullOrWhiteSpace(source) && analysis.HasThinkFn)
+                    Push(false, "NO_TACTICAL_API_CALLS", "think", false, "No tactical host calls detected in script.", 8);
+                if (cg.HasRecursion)
+                    Push(true, "RECURSIVE_CALL_CYCLE", "think", false, "Recursive function call cycle detected in mind call graph.", 20);
+                if (cg.ReachableFunctions.Contains("think"))
+                {
+                    for (int i = 0; i < cg.DeadFunctions.Count; i++)
+                    {
+                        string deadFn = cg.DeadFunctions[i];
+                        Push(false, "DEAD_FUNCTION", deadFn, true, $"Helper function `{deadFn}()` is unreachable from `think()`.", 8);
+                    }
+                }
+            }
+            else if (kind == "mind_envelope")
+            {
+                var env = AnalyzeEnvelope(doc);
+                res.DeclaredClass = env.DeclaredClass;
+                res.RecommendedClass = IsValidMindClass(env.DeclaredClass) ? env.DeclaredClass : "II";
+                res.ItemCount = env.Fields.Count;
+                res.PresetCount = env.PresetNames.Count;
+
+                for (int i = 0; i < env.Findings.Count; i++)
+                {
+                    var f = env.Findings[i];
+                    bool isErr = string.Equals(f.Severity, "error", StringComparison.Ordinal);
+                    string subj = !string.IsNullOrEmpty(f.FieldId) ? f.FieldId : (!string.IsNullOrEmpty(f.Preset) ? f.Preset : "schema");
+                    Push(isErr, f.Code, subj, true, f.Message, isErr ? 15 : 5);
+                }
+                if (env.Fields.Count > 0 && env.PresetNames.Count == 0)
+                    Push(false, "EMPTY_ENVELOPE_PRESETS", "presets", true, "Mind envelope declares controls but has no presets or profiles authored.", 10);
+            }
+            else if (kind == "mind_manifest")
+            {
+                var man = AnalyzeDoctrineManifest(doc);
+                res.DeclaredClass = man.DeclaredClass;
+                res.RecommendedClass = IsValidMindClass(man.DeclaredClass) ? man.DeclaredClass : "I";
+                res.ItemCount = man.Functions.Count + man.ProfileCount;
+                res.PresetCount = man.ProfileCount;
+
+                string rawName = doc != null && doc.IsObject ? doc.Str("name", string.Empty) : string.Empty;
+                if (string.IsNullOrWhiteSpace(rawName))
+                    Push(true, "MISSING_MANIFEST_NAME", "name", true, "Doctrine manifest is missing a non-empty name.", 15);
+                if (!IsValidMindClass(man.DeclaredClass))
+                    Push(true, "INVALID_DECLARED_CLASS", "declared_class", true, $"Declared class '{man.DeclaredClass}' must be 0, I, II, or III.", 18);
+
+                bool hasScriptSrc = triad != null && !string.IsNullOrEmpty(triad.ScriptSource);
+                bool hasEnvDoc = triad != null && triad.EnvelopeDoc != null && triad.EnvelopeDoc.IsObject;
+                if (man.IsHouseOrAcceptance && !man.SourceShaValid)
+                    Push(true, "INVALID_SOURCE_SHA256", "source_sha256", IsHex64CaseInsensitive(man.SourceSha256) || hasScriptSrc, "source_sha256 must be 64 lowercase hex characters.", 20);
+                if (!string.IsNullOrEmpty(man.EnvelopeSha256) && !man.EnvelopeShaValid)
+                    Push(true, "INVALID_ENVELOPE_SHA256", "envelope_sha256", IsHex64CaseInsensitive(man.EnvelopeSha256) || hasEnvDoc, "envelope_sha256 must be 64 lowercase hex characters.", 20);
+
+                long cap = ClassOpsCap(man.DeclaredClass);
+                if (man.OpsCeiling > cap || man.OpsCeiling < 250L)
+                    Push(true, "OPS_CEILING_OUT_OF_CLASS_CAP", "ops_ceiling", true, $"Ops ceiling ({man.OpsCeiling}) must lie within 250..={cap} for Class {man.DeclaredClass}.", 16);
+                if (man.IsHouseOrAcceptance && !man.Functions.Contains("think"))
+                    Push(true, "MISSING_MANIFEST_THINK", "functions", true, "Declared functions list is missing entrypoint 'think'.", 18);
+                if (man.Functions.Count > TacSimMindScriptModel.MaxSandboxFunctions)
+                    Push(true, "TOO_MANY_MANIFEST_FUNCTIONS", "functions", true, $"Declared functions ({man.Functions.Count}) exceed D-UM-25 limit ({TacSimMindScriptModel.MaxSandboxFunctions}).", 16);
+                if (new HashSet<string>(man.Functions, StringComparer.Ordinal).Count != man.Functions.Count)
+                    Push(false, "DUPLICATE_MANIFEST_FUNCTIONS", "functions", true, "Declared functions list contains duplicate entries.", 8);
+
+                int memCap = MaxMemoryKeysForClass(man.DeclaredClass);
+                if (man.MemoryKeys.Count > memCap)
+                    Push(true, "TOO_MANY_MANIFEST_MEMORY_KEYS", "memory_keys", true, $"Declared memory_keys ({man.MemoryKeys.Count}) exceed Class {man.DeclaredClass} cap ({memCap}).", 16);
+                bool hasBadMem = false;
+                for (int i = 0; i < man.MemoryKeys.Count; i++)
+                {
+                    if (man.MemoryKeys[i].Length == 0 || man.MemoryKeys[i].Length > TacSimMindScriptModel.MaxSandboxMemoryKeyChars)
+                    {
+                        hasBadMem = true;
+                        break;
+                    }
+                }
+                if (hasBadMem)
+                    Push(true, "INVALID_MANIFEST_MEMORY_KEY", "memory_keys", true, "Declared memory_keys contain empty or >24-char key(s).", 16);
+                if (new HashSet<string>(man.MemoryKeys, StringComparer.Ordinal).Count != man.MemoryKeys.Count)
+                    Push(false, "DUPLICATE_MANIFEST_MEMORY_KEYS", "memory_keys", true, "Declared memory_keys list contains duplicate entries.", 8);
+
+                if (hasScriptSrc || hasEnvDoc)
+                {
+                    var triadRep = AuditDoctrineTriad(
+                        triad != null ? triad.ScriptSource : string.Empty,
+                        triad?.EnvelopeDoc,
+                        doc,
+                        triad?.EnvelopeRawText);
+                    for (int i = 0; i < triadRep.Findings.Count; i++)
+                    {
+                        var tf = triadRep.Findings[i];
+                        if (tf.Code == "UNDECLARED_CARD_PARAM" || tf.Code == "UNUSED_ENVELOPE_FIELD") continue;
+                        if (tf.Code == "SOURCE_SHA256_MISMATCH" && !man.SourceShaValid) continue;
+                        if (tf.Code == "ENVELOPE_SHA256_MISMATCH" && !man.EnvelopeShaValid) continue;
+                        bool isErr = string.Equals(tf.Severity, "error", StringComparison.Ordinal);
+                        Push(isErr, tf.Code, !string.IsNullOrEmpty(tf.Symbol) ? tf.Symbol : "manifest", true, tf.Message, isErr ? 15 : 5);
+                    }
+                }
+            }
+
+            int errs = 0;
+            int autoFix = 0;
+            for (int i = 0; i < res.Findings.Count; i++)
+            {
+                if (res.Findings[i].IsError) errs++;
+                if (res.Findings[i].AutoFixable) autoFix++;
+            }
+            res.TotalErrors = errs;
+            res.TotalWarnings = res.Findings.Count - errs;
+            res.SandboxErrorCount = errs;
+            res.HygieneWarningCount = res.TotalWarnings;
+            res.AutoFixableCount = autoFix;
+            res.ManualActionCount = res.Findings.Count - autoFix;
+            res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            res.Grade = ComputeMindSuiteGrade(res.ReadinessScore);
+            res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
+            return res;
+        }
+
+        public static StudioMindSuiteHealResult HealMindSuite(
+            JsonNode doc,
+            string suiteKind,
+            StudioMindSuiteTriadContext triad = null)
+        {
+            string kind = string.IsNullOrEmpty(suiteKind) ? "unknown" : suiteKind;
+            var before = AnalyzeMindSuiteReadiness(doc, kind, triad);
+            if (before.AutoFixableCount == 0 || kind == "unknown")
+            {
+                return new StudioMindSuiteHealResult
+                {
+                    Doc = doc != null ? doc.Clone() : JsonNode.NewObject(),
+                    Changed = false,
+                    BeforeReadiness = before,
+                    AfterReadiness = before,
+                };
+            }
+
+            var workingDoc = (doc != null && doc.IsObject) ? doc.Clone() : JsonNode.NewObject();
+            int repairedSchemaFields = 0;
+            int repairedPresetValues = 0;
+            int prunedOrTrimmedItems = 0;
+            int synthesizedItems = 0;
+            int syncedTriadFields = 0;
+
+            if (kind == "mind_script")
+            {
+                string src = workingDoc.Str("source", string.Empty);
+                var analysis = TacSimMindScriptModel.Analyze(src);
+
+                bool hasUnclosed = false;
+                for (int i = 0; i < analysis.Warnings.Count; i++)
+                    if (analysis.Warnings[i].StartsWith("Unclosed /*", StringComparison.Ordinal)) hasUnclosed = true;
+                if (hasUnclosed)
+                {
+                    src = src.EndsWith("\n", StringComparison.Ordinal) ? src + "*/\n" : src + "\n*/\n";
+                    repairedSchemaFields++;
+                    analysis = TacSimMindScriptModel.Analyze(src);
+                }
+                if (!analysis.HasThinkFn)
+                {
+                    if (string.IsNullOrWhiteSpace(src))
+                    {
+                        src = TacSimMindScriptModel.BuildStarterTemplate("picket");
+                    }
+                    else
+                    {
+                        string sep = src.EndsWith("\n", StringComparison.Ordinal) ? "\n" : "\n\n";
+                        src = src + sep + "fn think(v, c) {\n    hold();\n    trace(\"standby\");\n}\n";
+                    }
+                    synthesizedItems++;
+                }
+                var cg = TacSimMindScriptModel.AuditCallGraph(src);
+                if (cg.DeadFunctions.Count > 0 && cg.ReachableFunctions.Contains("think"))
+                {
+                    string prunedSrc = TacSimMindScriptModel.PruneDeadFunctions(src, out var prunedFns, out _);
+                    if (prunedFns.Count > 0)
+                    {
+                        src = prunedSrc;
+                        prunedOrTrimmedItems += prunedFns.Count;
+                    }
+                }
+                workingDoc["source"] = JsonNode.FromString(src);
+            }
+            else if (kind == "mind_envelope")
+            {
+                if (workingDoc.ContainsKey("declared_class") && workingDoc["declared_class"].Kind == JsonKind.String)
+                {
+                    string rawCls = workingDoc.Str("declared_class", "II");
+                    if (!IsValidMindClass(rawCls))
+                    {
+                        workingDoc["declared_class"] = JsonNode.FromString("II");
+                        repairedSchemaFields++;
+                    }
+                }
+                string effectiveClass = workingDoc["declared_class"].Kind == JsonKind.String
+                    ? workingDoc.Str("declared_class", "II")
+                    : "II";
+
+                if (workingDoc["schema"].IsObject && workingDoc["schema"]["sections"].IsArray)
+                {
+                    var rawSections = workingDoc["schema"]["sections"].AsArray();
+                    if (rawSections.Count > MaxEnvelopeSections)
+                    {
+                        prunedOrTrimmedItems += rawSections.Count - MaxEnvelopeSections;
+                        var trimmedSec = JsonNode.NewArray();
+                        for (int i = 0; i < MaxEnvelopeSections; i++) trimmedSec.Add(rawSections[i].Clone());
+                        workingDoc["schema"]["sections"] = trimmedSec;
+                        rawSections = workingDoc["schema"]["sections"].AsArray();
+                    }
+
+                    var seenSections = new HashSet<string>(StringComparer.Ordinal);
+                    var seenFields = new HashSet<string>(StringComparer.Ordinal);
+                    int totalFields = 0;
+
+                    for (int si = 0; si < rawSections.Count; si++)
+                    {
+                        var so = rawSections[si];
+                        if (!so.IsObject) continue;
+                        string rawSecId = so.Str("id", string.Empty);
+                        string baseSecId = !string.IsNullOrWhiteSpace(rawSecId) ? rawSecId : $"sec_{si}";
+                        if (!seenSections.Add(baseSecId))
+                        {
+                            int n = 2;
+                            while (!seenSections.Add($"{baseSecId}_{n}")) n++;
+                            so["id"] = JsonNode.FromString($"{baseSecId}_{n}");
+                            repairedSchemaFields++;
+                        }
+
+                        var rawFields = so["fields"].AsArray();
+                        if (rawFields != null)
+                        {
+                            var keptFields = JsonNode.NewArray();
+                            for (int fi = 0; fi < rawFields.Count; fi++)
+                            {
+                                var fo = rawFields[fi];
+                                if (!fo.IsObject) continue;
+                                string rawFid = fo.Str("id", string.Empty);
+                                if (string.IsNullOrEmpty(rawFid)) continue;
+                                if (totalFields >= MaxEnvelopeFields)
+                                {
+                                    prunedOrTrimmedItems++;
+                                    continue;
+                                }
+                                totalFields++;
+                                if (!seenFields.Add(rawFid))
+                                {
+                                    int n = 2;
+                                    while (!seenFields.Add($"{rawFid}_{n}")) n++;
+                                    fo["id"] = JsonNode.FromString($"{rawFid}_{n}");
+                                    repairedSchemaFields++;
+                                }
+                                if (fo["widget"].IsObject)
+                                {
+                                    var w = fo["widget"];
+                                    string wKind = w.Str("kind", "slider");
+                                    if (wKind == "choice")
+                                    {
+                                        var choicesList = new List<string>();
+                                        if (w["choices"].IsArray)
+                                        {
+                                            var cArr = w["choices"].AsArray();
+                                            for (int ci = 0; ci < cArr.Count; ci++)
+                                            {
+                                                string s = cArr[ci].AsString();
+                                                if (!string.IsNullOrEmpty(s)) choicesList.Add(s);
+                                            }
+                                        }
+                                        if (choicesList.Count == 0)
+                                        {
+                                            var seeded = JsonNode.NewArray();
+                                            seeded.Add(JsonNode.FromString("default"));
+                                            seeded.Add(JsonNode.FromString("alt"));
+                                            w["choices"] = seeded;
+                                            w["default"] = JsonNode.FromString("default");
+                                            synthesizedItems++;
+                                        }
+                                        else if (choicesList.Count > MaxChoiceOptions)
+                                        {
+                                            prunedOrTrimmedItems += choicesList.Count - MaxChoiceOptions;
+                                            var trimmedCh = JsonNode.NewArray();
+                                            for (int ci = 0; ci < MaxChoiceOptions; ci++) trimmedCh.Add(JsonNode.FromString(choicesList[ci]));
+                                            w["choices"] = trimmedCh;
+                                        }
+                                    }
+                                    else if (wKind == "slider")
+                                    {
+                                        double min = w.Double("min", 0.0);
+                                        double max = w.Double("max", 100.0);
+                                        double step = w.Double("step", 1.0);
+                                        if (min <= max && step > 0.0 && IsOffStep(max, min, step) && (max - min) < step)
+                                        {
+                                            w["max"] = FromNumber(min + step);
+                                            repairedSchemaFields++;
+                                        }
+                                    }
+                                }
+                                keptFields.Add(fo.Clone());
+                            }
+                            so["fields"] = keptFields;
+                        }
+                    }
+                }
+
+                void CleanBucket(string bucketKey, int cap)
+                {
+                    var rawBucket = workingDoc[bucketKey].AsObject();
+                    if (rawBucket == null) return;
+                    var nextBucket = JsonNode.NewObject();
+                    var lowerSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    int count = 0;
+                    bool changedBucket = false;
+                    foreach (var kv in rawBucket)
+                    {
+                        if (!lowerSeen.Add(kv.Key))
+                        {
+                            repairedPresetValues++;
+                            changedBucket = true;
+                            continue;
+                        }
+                        if (count >= cap)
+                        {
+                            prunedOrTrimmedItems++;
+                            changedBucket = true;
+                            continue;
+                        }
+                        nextBucket[kv.Key] = kv.Value.Clone();
+                        count++;
+                    }
+                    if (changedBucket)
+                        workingDoc[bucketKey] = nextBucket;
+                }
+                CleanBucket("presets", MaxEnvelopePresets);
+                CleanBucket("profiles", MaxProfilesForClass(effectiveClass));
+
+                workingDoc = ClampAndSyncPresets(workingDoc, out int clampFixes);
+                repairedPresetValues += clampFixes;
+
+                var midEnv = AnalyzeEnvelope(workingDoc);
+                if (midEnv.Fields.Count > 0 && midEnv.PresetNames.Count == 0)
+                {
+                    workingDoc = AddPreset(workingDoc, "Standard");
+                    synthesizedItems++;
+                }
+            }
+            else if (kind == "mind_manifest")
+            {
+                if (string.IsNullOrWhiteSpace(workingDoc.Str("name", string.Empty)))
+                {
+                    workingDoc["name"] = JsonNode.FromString("Unnamed Doctrine");
+                    repairedSchemaFields++;
+                }
+                var initMan = AnalyzeDoctrineManifest(workingDoc);
+                if (!IsValidMindClass(initMan.DeclaredClass))
+                {
+                    if (workingDoc.ContainsKey("declared_class")) workingDoc["declared_class"] = JsonNode.FromString("I");
+                    else if (workingDoc.ContainsKey("core")) workingDoc["core"] = JsonNode.FromString("I");
+                    else if (workingDoc.ContainsKey("rated_class")) workingDoc["rated_class"] = JsonNode.FromString("I");
+                    else workingDoc["declared_class"] = JsonNode.FromString("I");
+                    repairedSchemaFields++;
+                }
+
+                workingDoc = RepairDoctrineManifest(workingDoc, out int repFixes);
+                repairedSchemaFields += repFixes;
+
+                var curMan = AnalyzeDoctrineManifest(workingDoc);
+                if (workingDoc["functions"].IsArray && curMan.Functions.Count > TacSimMindScriptModel.MaxSandboxFunctions)
+                {
+                    bool hasThink = curMan.Functions.Contains("think");
+                    var trimmed = JsonNode.NewArray();
+                    if (hasThink)
+                    {
+                        int added = 0;
+                        for (int i = 0; i < curMan.Functions.Count && added < TacSimMindScriptModel.MaxSandboxFunctions - 1; i++)
+                        {
+                            if (curMan.Functions[i] == "think") continue;
+                            trimmed.Add(JsonNode.FromString(curMan.Functions[i]));
+                            added++;
+                        }
+                        trimmed.Add(JsonNode.FromString("think"));
+                    }
+                    else
+                    {
+                        for (int i = 0; i < TacSimMindScriptModel.MaxSandboxFunctions; i++)
+                            trimmed.Add(JsonNode.FromString(curMan.Functions[i]));
+                    }
+                    prunedOrTrimmedItems += curMan.Functions.Count - trimmed.Count;
+                    workingDoc["functions"] = trimmed;
+                }
+
+                if (workingDoc["memory_keys"].IsArray)
+                {
+                    int memCap = MaxMemoryKeysForClass(curMan.DeclaredClass);
+                    var validMem = new List<string>();
+                    for (int i = 0; i < curMan.MemoryKeys.Count; i++)
+                    {
+                        string mk = curMan.MemoryKeys[i];
+                        if (mk.Length > 0 && mk.Length <= TacSimMindScriptModel.MaxSandboxMemoryKeyChars)
+                            validMem.Add(mk);
+                    }
+                    int take = Math.Min(memCap, validMem.Count);
+                    if (take != curMan.MemoryKeys.Count)
+                    {
+                        var outMem = JsonNode.NewArray();
+                        for (int i = 0; i < take; i++) outMem.Add(JsonNode.FromString(validMem[i]));
+                        prunedOrTrimmedItems += curMan.MemoryKeys.Count - take;
+                        workingDoc["memory_keys"] = outMem;
+                    }
+                }
+
+                bool hasScriptSrc = triad != null && !string.IsNullOrEmpty(triad.ScriptSource);
+                bool hasEnvDoc = triad != null && triad.EnvelopeDoc != null && triad.EnvelopeDoc.IsObject;
+                if (hasScriptSrc || hasEnvDoc)
+                {
+                    workingDoc = SyncManifestToTriad(
+                        triad != null ? triad.ScriptSource : string.Empty,
+                        triad?.EnvelopeDoc,
+                        workingDoc,
+                        out int synced,
+                        triad?.EnvelopeRawText);
+                    if (synced > 0)
+                    {
+                        syncedTriadFields += synced;
+                        workingDoc = RepairDoctrineManifest(workingDoc, out int postFixes);
+                        repairedSchemaFields += postFixes;
+                    }
+                }
+            }
+
+            var after = AnalyzeMindSuiteReadiness(workingDoc, kind, triad);
+            int totalActions =
+                repairedSchemaFields +
+                repairedPresetValues +
+                prunedOrTrimmedItems +
+                synthesizedItems +
+                syncedTriadFields;
+            return new StudioMindSuiteHealResult
+            {
+                Doc = workingDoc,
+                Changed = totalActions > 0,
+                RepairedSchemaFields = repairedSchemaFields,
+                RepairedPresetValues = repairedPresetValues,
+                PrunedOrTrimmedItems = prunedOrTrimmedItems,
+                SynthesizedItems = synthesizedItems,
+                SyncedTriadFields = syncedTriadFields,
+                TotalActions = totalActions,
+                BeforeReadiness = before,
+                AfterReadiness = after,
+            };
+        }
     }
 }

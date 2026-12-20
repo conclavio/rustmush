@@ -146,6 +146,10 @@
     pruneDeadMindFunctions,
   } from "$lib/content/mind-script-editor";
   import {
+    analyzeMindSuiteReadiness,
+    healMindSuite,
+  } from "$lib/content/mind-envelope-studio";
+  import {
     GOVERNED_HARDWARE_PRESETS,
     HARDWARE_RECIPE_PRESETS,
     analyzeGovernedHardware,
@@ -4398,6 +4402,7 @@
     {@const sourceText = String(mindDoc.source ?? "")}
     {@const analysis = analyzeMindScript(sourceText)}
     {@const callGraph = auditMindCallGraph(sourceText)}
+    {@const mindSuiteReady = analyzeMindSuiteReadiness(documentJson, "mind_script")}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>
@@ -4406,6 +4411,27 @@
         <span class="kind-pill accent">
           Recommended: {analysis.recommendedClass === "exceeds" ? "Exceeds Class III" : `Class ${analysis.recommendedClass}`}
         </span>
+      </div>
+
+      <div class="calc-box" data-testid="mind-suite-readiness-bar">
+        <div class="calc-head">
+          <strong>
+            Mind Suite Readiness: Grade {mindSuiteReady.grade} ({mindSuiteReady.readinessScore}%) · {mindSuiteReady.itemCount} fn(s) · {mindSuiteReady.totalErrors} err / {mindSuiteReady.totalWarnings} warn
+          </strong>
+          {#if mindSuiteReady.autoFixableCount > 0}
+            <button
+              type="button"
+              class="mini-btn"
+              data-testid="mind-suite-heal-btn"
+              onclick={() => {
+                const res = healMindSuite(documentJson, "mind_script");
+                if (res.changed) onChange(res.doc);
+              }}
+            >
+              Heal Mind Suite ({mindSuiteReady.autoFixableCount})
+            </button>
+          {/if}
+        </div>
       </div>
 
       <div class="calc-box">

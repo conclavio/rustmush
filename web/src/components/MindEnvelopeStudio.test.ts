@@ -311,4 +311,50 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(boxAfter.textContent).toContain("Reachable 2/2 fns");
     expect((mindDoc as { source: string }).source).not.toContain("dead_legacy");
   });
+
+  it("renders unified Mind Suite Readiness bar and heals broken mind envelope to Grade A (100%) in one click", async () => {
+    let envDoc: JsonValue = {
+      declared_class: "IV",
+      schema: {
+        sections: [
+          {
+            id: "helm",
+            label: "Helm",
+            station: "helm",
+            fields: [
+              { id: "band_m", label: "Band", widget: { kind: "slider", min: 400, max: 100, step: 0, default: 999 } },
+            ],
+          },
+        ],
+      },
+      presets: {},
+    };
+    const { getByTestId, queryByTestId, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: envDoc,
+        catalog: null,
+        onChange: (next: JsonValue) => {
+          envDoc = next;
+        },
+      },
+    });
+
+    const barBefore = getByTestId("mind-suite-readiness-bar");
+    expect(barBefore.textContent).toContain("Mind Suite Readiness:");
+    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+
+    await fireEvent.click(getByTestId("mind-suite-heal-btn"));
+    await rerender({
+      documentJson: envDoc,
+      catalog: null,
+      onChange: (next: JsonValue) => {
+        envDoc = next;
+      },
+    });
+
+    const barAfter = getByTestId("mind-suite-readiness-bar");
+    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("1 preset(s)");
+    expect(queryByTestId("mind-suite-heal-btn")).toBeNull();
+  });
 });
