@@ -1213,6 +1213,223 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewCorridorDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "belt_trade_spur",
+            string rawOriginName = null,
+            string rawTerminusName = null,
+            bool includeMiningSite = true)
+        {
+            string slug = SanitizeSlug(rawSlug, "vesta_ceres_spur");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Vesta-Ceres Trade Spur" : rawLabel.Trim();
+            string originName = string.IsNullOrWhiteSpace(rawOriginName) ? label + " Anchor" : rawOriginName.Trim();
+            string terminusName = string.IsNullOrWhiteSpace(rawTerminusName) ? label + " Terminus" : rawTerminusName.Trim();
+            string arch = archetype == "outer_mining_loop" || archetype == "patrol_escort_lane" ? archetype : "belt_trade_spur";
+
+            string packId = "tacsim.lane." + slug;
+            string repoPath = "lane/" + slug + ".json";
+
+            bool isOuter = arch == "outer_mining_loop";
+            bool isPatrol = arch == "patrol_escort_lane";
+
+            double orbitA = isOuter ? 5.15 : (isPatrol ? 1.52 : 2.36);
+            int phaseA = isOuter ? 190 : (isPatrol ? 110 : 255);
+            double orbitB = isOuter ? 5.45 : (isPatrol ? 2.15 : 2.77);
+            int phaseB = isOuter ? 220 : (isPatrol ? 145 : 315);
+            int transitSeconds = isOuter ? 518400 : (isPatrol ? 259200 : 345600);
+            int routePropellant = isOuter ? 42 : (isPatrol ? 22 : 28);
+            int hazard = (isOuter || isPatrol) ? 2 : 1;
+            int interdiction = isPatrol ? 3 : (isOuter ? 2 : 1);
+            int hubCapital = isPatrol ? 220000 : (isOuter ? 180000 : 150000);
+
+            string bodyAId = slug + "_body_a";
+            string bodyBId = slug + "_body_b";
+            string locOriginId = slug + "_origin_loc";
+            string locTermId = slug + "_terminus_loc";
+            string locSiteId = slug + "_site_loc";
+            string portOriginId = slug + "_origin_port";
+            string portTermId = slug + "_terminus_port";
+            string portSiteId = slug + "_site_port";
+            string routeO2T = slug + "_origin_to_terminus";
+            string routeT2O = slug + "_terminus_to_origin";
+            string routeO2S = slug + "_origin_to_site";
+            string routeS2O = slug + "_site_to_origin";
+            string orgOriginId = slug + "_origin_exchange";
+            string orgTermId = slug + "_terminus_exchange";
+
+            JsonNode MakeAsk(string good, int price, int stock)
+            {
+                var a = JsonNode.NewObject();
+                a["good"] = JsonNode.FromString(good);
+                a["price_major"] = JsonNode.FromLong(price);
+                a["stock"] = JsonNode.FromLong(stock);
+                return a;
+            }
+            JsonNode MakeBid(string good, int price, int intake)
+            {
+                var b = JsonNode.NewObject();
+                b["good"] = JsonNode.FromString(good);
+                b["price_major"] = JsonNode.FromLong(price);
+                b["intake"] = JsonNode.FromLong(intake);
+                return b;
+            }
+            JsonNode MakeRouteDef(string from, string to, int durS, int prop, int haz, int intr)
+            {
+                var rd = JsonNode.NewObject();
+                rd["from"] = JsonNode.FromString(from);
+                rd["to"] = JsonNode.FromString(to);
+                rd["duration_seconds"] = JsonNode.FromLong(durS);
+                rd["propellant"] = JsonNode.FromLong(prop);
+                var leg = JsonNode.NewObject();
+                leg["to"] = JsonNode.FromString(to);
+                leg["base_s"] = JsonNode.FromLong(durS);
+                leg["hazard"] = JsonNode.FromLong(haz);
+                leg["interdiction"] = JsonNode.FromLong(intr);
+                var legs = JsonNode.NewArray();
+                legs.Add(leg);
+                rd["legs"] = legs;
+                return rd;
+            }
+
+            var entries = JsonNode.NewObject();
+
+            var bADef = JsonNode.NewObject();
+            bADef["label"] = JsonNode.FromString(originName + " Primary");
+            bADef["orbit_au"] = JsonNode.FromDouble(orbitA);
+            bADef["phase_deg_at_epoch"] = JsonNode.FromLong(phaseA);
+            entries[bodyAId] = WrapEntry("body", bADef);
+
+            var bBDef = JsonNode.NewObject();
+            bBDef["label"] = JsonNode.FromString(terminusName + " Primary");
+            bBDef["orbit_au"] = JsonNode.FromDouble(orbitB);
+            bBDef["phase_deg_at_epoch"] = JsonNode.FromLong(phaseB);
+            entries[bodyBId] = WrapEntry("body", bBDef);
+
+            var lODef = JsonNode.NewObject();
+            lODef["label"] = JsonNode.FromString(originName);
+            lODef["body"] = JsonNode.FromString(bodyAId);
+            lODef["role"] = JsonNode.FromString("port");
+            entries[locOriginId] = WrapEntry("location", lODef);
+
+            var lTDef = JsonNode.NewObject();
+            lTDef["label"] = JsonNode.FromString(terminusName);
+            lTDef["body"] = JsonNode.FromString(bodyBId);
+            lTDef["role"] = JsonNode.FromString("port");
+            entries[locTermId] = WrapEntry("location", lTDef);
+
+            // Origin port
+            var pODef = JsonNode.NewObject();
+            pODef["venue"] = JsonNode.FromString(originName);
+            pODef["location"] = JsonNode.FromString(locOriginId);
+            var orgO = JsonNode.NewObject();
+            orgO["id"] = JsonNode.FromString(orgOriginId);
+            orgO["name"] = JsonNode.FromString(originName + " Exchange");
+            orgO["faction"] = JsonNode.FromString("company");
+            orgO["capital_major"] = JsonNode.FromLong(hubCapital);
+            var orgsO = JsonNode.NewArray(); orgsO.Add(orgO);
+            pODef["orgs"] = orgsO;
+            var vendO = JsonNode.NewObject();
+            vendO["org"] = JsonNode.FromString(orgOriginId);
+            vendO["agent"] = JsonNode.FromString(portOriginId + ".clerk");
+            var asksO = JsonNode.NewArray();
+            asksO.Add(MakeAsk("propellant", 45, 500));
+            asksO.Add(MakeAsk("provisions", 12, 500));
+            asksO.Add(MakeAsk("metals", 200, 400));
+            asksO.Add(MakeAsk("volatiles", 100, 500));
+            vendO["asks"] = asksO;
+            var bidsO = JsonNode.NewArray();
+            bidsO.Add(MakeBid("structural_alloys", 540, 200));
+            bidsO.Add(MakeBid("industrial_parts", 620, 150));
+            vendO["bids"] = bidsO;
+            var vendsO = JsonNode.NewArray(); vendsO.Add(vendO);
+            pODef["vendors"] = vendsO;
+            pODef["routes"] = MakeStringArray(includeMiningSite ? new[] { routeO2T, routeO2S } : new[] { routeO2T });
+            entries[portOriginId] = WrapEntry("port", pODef);
+
+            // Terminus port
+            var pTDef = JsonNode.NewObject();
+            pTDef["venue"] = JsonNode.FromString(terminusName);
+            pTDef["location"] = JsonNode.FromString(locTermId);
+            var orgT = JsonNode.NewObject();
+            orgT["id"] = JsonNode.FromString(orgTermId);
+            orgT["name"] = JsonNode.FromString(terminusName + " Factor");
+            orgT["faction"] = JsonNode.FromString("guild");
+            orgT["capital_major"] = JsonNode.FromLong(hubCapital);
+            var orgsT = JsonNode.NewArray(); orgsT.Add(orgT);
+            pTDef["orgs"] = orgsT;
+            var vendT = JsonNode.NewObject();
+            vendT["org"] = JsonNode.FromString(orgTermId);
+            vendT["agent"] = JsonNode.FromString(portTermId + ".clerk");
+            var asksT = JsonNode.NewArray();
+            asksT.Add(MakeAsk("propellant", 45, 500));
+            asksT.Add(MakeAsk("provisions", 12, 500));
+            asksT.Add(MakeAsk("structural_alloys", 400, 300));
+            asksT.Add(MakeAsk("industrial_parts", 460, 250));
+            vendT["asks"] = asksT;
+            var bidsT = JsonNode.NewArray();
+            bidsT.Add(MakeBid("metals", 280, 200));
+            bidsT.Add(MakeBid("volatiles", 150, 250));
+            vendT["bids"] = bidsT;
+            var vendsT = JsonNode.NewArray(); vendsT.Add(vendT);
+            pTDef["vendors"] = vendsT;
+            pTDef["routes"] = MakeStringArray(new[] { routeT2O });
+            entries[portTermId] = WrapEntry("port", pTDef);
+
+            entries[routeO2T] = WrapEntry("route", MakeRouteDef(locOriginId, locTermId, transitSeconds, routePropellant, hazard, interdiction));
+            entries[routeT2O] = WrapEntry("route", MakeRouteDef(locTermId, locOriginId, transitSeconds, routePropellant, hazard, interdiction));
+
+            if (includeMiningSite)
+            {
+                var lSDef = JsonNode.NewObject();
+                lSDef["label"] = JsonNode.FromString(originName + " Mining Claims");
+                lSDef["body"] = JsonNode.FromString(bodyAId);
+                lSDef["role"] = JsonNode.FromString("site");
+                entries[locSiteId] = WrapEntry("location", lSDef);
+
+                var pSDef = JsonNode.NewObject();
+                pSDef["venue"] = JsonNode.FromString(originName + " Mining Claims");
+                pSDef["location"] = JsonNode.FromString(locSiteId);
+                pSDef["orgs"] = JsonNode.NewArray();
+                pSDef["vendors"] = JsonNode.NewArray();
+                pSDef["routes"] = MakeStringArray(new[] { routeS2O });
+                var siteObj = JsonNode.NewObject();
+                var tenObj = JsonNode.NewObject();
+                tenObj["default"] = JsonNode.FromString("open");
+                siteObj["tenure"] = tenObj;
+                var blocksObj = JsonNode.NewObject();
+                string[] letters = { "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P" };
+                for (int i = 0; i < letters.Length; i++)
+                {
+                    var blk = JsonNode.NewObject();
+                    blk["tenure"] = JsonNode.FromString(i < 4 ? "commons" : "open");
+                    blk["worked_permille"] = JsonNode.FromLong(0);
+                    blocksObj[letters[i]] = blk;
+                }
+                siteObj["blocks"] = blocksObj;
+                pSDef["site"] = siteObj;
+                entries[portSiteId] = WrapEntry("port", pSDef);
+
+                entries[routeO2S] = WrapEntry("route", MakeRouteDef(locOriginId, locSiteId, 14400, 4, 1, 0));
+                entries[routeS2O] = WrapEntry("route", MakeRouteDef(locSiteId, locOriginId, 14400, 4, 1, 0));
+            }
+
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new string[0]);
+            var res = new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Corridor,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} Solar Corridor {label} ({repoPath}, {(includeMiningSite ? "2 hubs + mining site" : "2 hubs")}).",
+            };
+            return res;
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

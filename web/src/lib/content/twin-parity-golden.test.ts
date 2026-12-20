@@ -258,8 +258,10 @@ import {
   healRegionBiomePack,
 } from "./region-biome-audit";
 import {
+  buildNewCorridorDraft,
   buildNewStationDraft,
   previewWizardDraftQuality,
+  type CorridorArchetype,
 } from "./studio-wizards";
 import {
   analyzeRelayCoverageReadiness,
@@ -10420,6 +10422,59 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       const ldrRec2 = reconcileStagedDriftVersions(ldrSec.auditReport, ldrNextStaged);
       expect(ldrRec2.reconciledCount).toBe(ldrSec.expectedReconcile2Count);
+    }
+
+    // Visual Solar Corridor Trade Lane Creation Wizard (engine #119)
+    {
+      const cwSec = FIXTURE.corridorTradeLaneWizard;
+      for (const tc of cwSec.cases as Array<{
+        name: string;
+        opts: {
+          slug: string;
+          label: string;
+          archetype: CorridorArchetype;
+          originName?: string;
+          terminusName?: string;
+          includeMiningSite?: boolean;
+        };
+        expected: Record<string, unknown>;
+      }>) {
+        const draft = buildNewCorridorDraft(tc.opts);
+        const preview = previewWizardDraftQuality(draft, null);
+        const net = auditCorridorNetwork(draft.primary.doc);
+        const svc = analyzeCorridorServiceReadiness(draft.primary.doc);
+        const arb = auditCorridorArbitrageStability(draft.primary.doc);
+        const entryCount = Object.keys(
+          (draft.primary.doc as { entries: Record<string, unknown> }).entries,
+        ).length;
+        expect({
+          id: draft.primary.id,
+          repoPath: draft.primary.repoPath,
+          summary: draft.summary,
+          entryCount,
+          previewReadyToStage: preview.readyToStage,
+          previewOverallScore: preview.rollup.overallScore,
+          previewOverallGrade: preview.rollup.overallGrade,
+          previewSummary: preview.summary,
+          networkPortCount: net.portCount,
+          networkHubCount: net.hubCount,
+          networkSiteCount: net.siteCount,
+          networkRouteCount: net.routeCount,
+          networkStronglyConnected: net.stronglyConnected,
+          networkTotalCapitalCr: net.totalCorridorCapitalCr,
+          networkFindingCount: net.findings.length,
+          serviceReadinessScore: svc.readinessScore,
+          serviceReadinessGrade: svc.readinessGrade,
+          serviceNeedsHealing: svc.needsHealing,
+          arbitrageScore: arb.score,
+          arbitrageGrade: arb.grade,
+          arbitrageReady: arb.ready,
+          arbitrageProfitableCommodityCount: arb.profitableCommodityCount,
+          arbitrageMaxMarginPctObserved: arb.maxMarginPctObserved,
+          arbitrageFindingCount: arb.findings.length,
+          arbitrageSummary: arb.summary,
+        }).toEqual(tc.expected);
+      }
     }
   });
 });

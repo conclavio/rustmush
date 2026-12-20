@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNewComponentDraft,
+  buildNewCorridorDraft,
   buildNewLookDraft,
   buildNewStationDraft,
   buildNewUnitDraft,
+  previewWizardDraftQuality,
   sanitizeSlug,
   type ComponentArchetype,
+  type CorridorArchetype,
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
+import { auditCorridorArbitrageStability } from "./corridor-arbitrage";
+import { analyzeCorridorServiceReadiness, auditCorridorNetwork } from "./corridor-network-audit";
 import { auditLookUnitBinding, parseUnitLook, validateUnitLook } from "./look-editor";
 import { auditSpriteMuzzlesAgainstUnits, parseSpriteSheet, validateSpriteSheet } from "./sprite-sheet-editor";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
@@ -279,5 +284,62 @@ describe("studio-wizards", () => {
     const blankLook = parseUnitLook(blankFallback.primary.doc)!;
     expect(Object.keys(blankLook.weapons)).toEqual(["primary_weapon"]);
     expect(validateUnitLook(blankLook)).toEqual([]);
+  });
+
+  it("generates engine-valid Solar Corridor trade lanes scoring Grade A 100% across network, service, arbitrage, and pre-stage gates (PR 237)", () => {
+    const archetypes: CorridorArchetype[] = [
+      "belt_trade_spur",
+      "outer_mining_loop",
+      "patrol_escort_lane",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewCorridorDraft({
+        slug: `lane_${archetype}`,
+        label: `Lane ${archetype}`,
+        archetype,
+        originName: "Vesta Anchor",
+        terminusName: "Pallas Terminus",
+        includeMiningSite: true,
+      });
+      expect(draft.primary.id).toBe(`tacsim.lane.lane_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`lane/lane_${archetype}.json`);
+      expect(draft.primary.tab).toBe("corridor");
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+      expect(preview.crossPack.grade).toBe("A");
+
+      const net = auditCorridorNetwork(draft.primary.doc);
+      expect(net.stronglyConnected).toBe(true);
+      expect(net.hubCount).toBe(2);
+      expect(net.siteCount).toBe(1);
+      expect(net.routeCount).toBe(4);
+      expect(net.findings).toHaveLength(0);
+
+      const svc = analyzeCorridorServiceReadiness(draft.primary.doc);
+      expect(svc.readinessScore).toBe(100);
+      expect(svc.readinessGrade).toBe("A");
+      expect(svc.needsHealing).toBe(false);
+
+      const arb = auditCorridorArbitrageStability(draft.primary.doc);
+      expect(arb.score).toBe(100);
+      expect(arb.grade).toBe("A");
+      expect(arb.profitableCommodityCount).toBe(4);
+      expect(arb.findings).toHaveLength(0);
+    }
+
+    const noSite = buildNewCorridorDraft({
+      slug: "clean_shuttle",
+      label: "Clean Shuttle",
+      archetype: "patrol_escort_lane",
+      includeMiningSite: false,
+    });
+    const noSiteNet = auditCorridorNetwork(noSite.primary.doc);
+    expect(noSiteNet.hubCount).toBe(2);
+    expect(noSiteNet.siteCount).toBe(0);
+    expect(noSiteNet.routeCount).toBe(2);
+    expect(noSiteNet.stronglyConnected).toBe(true);
   });
 });

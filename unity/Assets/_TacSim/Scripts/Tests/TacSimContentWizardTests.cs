@@ -189,6 +189,11 @@ namespace TacSim.Tests
             Assert.AreEqual("crates/mush-pixel/looks/vanguard_tank.json", modal.SelectedDocumentId);
             Assert.AreEqual(7, modal.Workspace.Count);
 
+            modal.CreateNewCorridorFromWizard("vesta_pallas_spur", "Vesta-Pallas Trade Spur", "belt_trade_spur", "Vesta Anchor", "Pallas Terminus", true);
+            Assert.AreEqual(ContentStudioTab.Corridor, modal.ActiveTab);
+            Assert.AreEqual("tacsim.lane.vesta_pallas_spur", modal.SelectedDocumentId);
+            Assert.AreEqual(8, modal.Workspace.Count);
+
             UnityEngine.Object.DestroyImmediate(go);
         }
 
@@ -222,6 +227,47 @@ namespace TacSim.Tests
             Assert.AreEqual("room.c10_exchange", tuned.TunedSpec.RoomId);
             Assert.AreEqual("ceres_port", tuned.TunedSpec.PortId);
             Assert.IsFalse(TacSimStorefrontBundleModel.AutoTuneBundleSpec(tuned.TunedSpec, cat).Changed);
+        }
+
+        [Test]
+        public void CorridorWizard_GeneratesStronglyConnectedGradeACorridorsAcrossAllArchetypes()
+        {
+            string[] archetypes = { "belt_trade_spur", "outer_mining_loop", "patrol_escort_lane" };
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewCorridorDraft(
+                    "lane_" + arch,
+                    "Lane " + arch,
+                    arch,
+                    "Vesta Anchor",
+                    "Pallas Terminus",
+                    true);
+                Assert.AreEqual("tacsim.lane.lane_" + arch, draft.Primary.Id);
+                Assert.AreEqual("lane/lane_" + arch + ".json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Corridor, draft.Primary.Tab);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+
+                var net = TacSimCorridorNetworkAuditModel.Audit(draft.Primary.Doc);
+                Assert.IsTrue(net.StronglyConnected);
+                Assert.AreEqual(2, net.HubCount);
+                Assert.AreEqual(1, net.SiteCount);
+                Assert.AreEqual(0, net.Findings.Count);
+
+                var svc = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(draft.Primary.Doc);
+                Assert.AreEqual(100, svc.ReadinessScore);
+                Assert.AreEqual("A", svc.ReadinessGrade);
+
+                var arb = TacSimCorridorArbitrageModel.AuditArbitrageStability(draft.Primary.Doc);
+                Assert.AreEqual(100, arb.Score);
+                Assert.AreEqual("A", arb.Grade);
+                Assert.AreEqual(4, arb.ProfitableCommodityCount);
+                Assert.AreEqual(0, arb.Findings.Count);
+            }
         }
     }
 }

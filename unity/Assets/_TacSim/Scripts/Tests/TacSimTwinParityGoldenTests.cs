@@ -9424,6 +9424,56 @@ namespace TacSim.Tests
                 var ldrRec2 = TacSimIntegrityAuditModel.ReconcileStagedDriftVersions(ldrAudit, ldrNextStaged);
                 Assert.AreEqual(ldrSec.Int("expectedReconcile2Count", -1), ldrRec2.ReconciledCount);
             }
+
+            // Visual Solar Corridor Trade Lane Creation Wizard (engine #119)
+            {
+                var cwSec = fx["corridorTradeLaneWizard"];
+                var cwCases = cwSec["cases"].AsArray();
+                for (int cwIdx = 0; cwIdx < cwCases.Count; cwIdx++)
+                {
+                    var cwCase = cwCases[cwIdx];
+                    var cwOpts = cwCase["opts"];
+                    var cwExp = cwCase["expected"];
+                    var cwDraft = TacSimContentWizardModel.BuildNewCorridorDraft(
+                        cwOpts.Str("slug", ""),
+                        cwOpts.Str("label", ""),
+                        cwOpts.Str("archetype", "belt_trade_spur"),
+                        cwOpts.Str("originName", ""),
+                        cwOpts.Str("terminusName", ""),
+                        cwOpts.Bool("includeMiningSite", true));
+                    var cwPrev = TacSimContentWizardModel.PreviewDraftQuality(cwDraft, null);
+                    var cwNet = TacSimCorridorNetworkAuditModel.Audit(cwDraft.Primary.Doc);
+                    var cwSvc = TacSimCorridorNetworkAuditModel.AnalyzeServiceReadiness(cwDraft.Primary.Doc);
+                    var cwArb = TacSimCorridorArbitrageModel.AuditArbitrageStability(cwDraft.Primary.Doc);
+                    int cwEntries = cwDraft.Primary.Doc["entries"].AsObject().Count;
+
+                    Assert.AreEqual(cwExp.Str("id", ""), cwDraft.Primary.Id);
+                    Assert.AreEqual(cwExp.Str("repoPath", ""), cwDraft.Primary.RepoPath);
+                    Assert.AreEqual(cwExp.Str("summary", ""), cwDraft.Summary);
+                    Assert.AreEqual(cwExp.Int("entryCount", -1), cwEntries);
+                    Assert.AreEqual(cwExp.Bool("previewReadyToStage", false), cwPrev.ReadyToStage);
+                    Assert.AreEqual(cwExp.Int("previewOverallScore", -1), cwPrev.Rollup.OverallScore);
+                    Assert.AreEqual(cwExp.Str("previewOverallGrade", ""), cwPrev.Rollup.OverallGrade);
+                    Assert.AreEqual(cwExp.Str("previewSummary", ""), cwPrev.Summary);
+                    Assert.AreEqual(cwExp.Int("networkPortCount", -1), cwNet.PortCount);
+                    Assert.AreEqual(cwExp.Int("networkHubCount", -1), cwNet.HubCount);
+                    Assert.AreEqual(cwExp.Int("networkSiteCount", -1), cwNet.SiteCount);
+                    Assert.AreEqual(cwExp.Int("networkRouteCount", -1), cwNet.RouteCount);
+                    Assert.AreEqual(cwExp.Bool("networkStronglyConnected", false), cwNet.StronglyConnected);
+                    Assert.AreEqual((long)cwExp.Int("networkTotalCapitalCr", -1), cwNet.TotalCorridorCapitalCr);
+                    Assert.AreEqual(cwExp.Int("networkFindingCount", -1), cwNet.Findings.Count);
+                    Assert.AreEqual(cwExp.Int("serviceReadinessScore", -1), cwSvc.ReadinessScore);
+                    Assert.AreEqual(cwExp.Str("serviceReadinessGrade", ""), cwSvc.ReadinessGrade);
+                    Assert.AreEqual(cwExp.Bool("serviceNeedsHealing", true), cwSvc.NeedsHealing);
+                    Assert.AreEqual(cwExp.Int("arbitrageScore", -1), cwArb.Score);
+                    Assert.AreEqual(cwExp.Str("arbitrageGrade", ""), cwArb.Grade);
+                    Assert.AreEqual(cwExp.Bool("arbitrageReady", false), cwArb.Ready);
+                    Assert.AreEqual(cwExp.Int("arbitrageProfitableCommodityCount", -1), cwArb.ProfitableCommodityCount);
+                    Assert.AreEqual(cwExp.Int("arbitrageMaxMarginPctObserved", -1), cwArb.MaxMarginPctObserved);
+                    Assert.AreEqual(cwExp.Int("arbitrageFindingCount", -1), cwArb.Findings.Count);
+                    Assert.AreEqual(cwExp.Str("arbitrageSummary", ""), cwArb.Summary);
+                }
+            }
         }
     }
 }

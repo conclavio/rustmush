@@ -742,6 +742,23 @@ namespace TacSim.UI
             ApplyWizardResult(TacSimContentWizardModel.BuildNewComponentDraft(slug, label, archetype));
         }
 
+        public void CreateNewCorridorFromWizard(
+            string slug = "vesta_ceres_spur",
+            string label = "Vesta-Ceres Trade Spur",
+            string archetype = "belt_trade_spur",
+            string originName = null,
+            string terminusName = null,
+            bool includeMiningSite = true)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewCorridorDraft(
+                slug,
+                label,
+                archetype,
+                originName,
+                terminusName,
+                includeMiningSite));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",
