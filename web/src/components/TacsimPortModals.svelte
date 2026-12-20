@@ -292,8 +292,10 @@
     buildFuelBunkeringAdvisor,
     buildGovernedCoreDieChainAdvisor,
     buildGroundMunitionsRefitAdvisor,
+    buildGroundWeaponMountCraftAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
+    buildHouseMindProvingPlanner,
     buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
@@ -2784,6 +2786,12 @@
   );
   const liveShipyardHullCommission = $derived(
     buildShipyardHullCommissionScheduler(app.tacsim.trade),
+  );
+  const liveGroundWeaponMountCraft = $derived(
+    buildGroundWeaponMountCraftAdvisor(app.tacsim.trade),
+  );
+  const liveHouseMindProving = $derived(
+    buildHouseMindProvingPlanner(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13220,6 +13228,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveShipyardHullCommission.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Weapon Mount Craft-vs-Buyback &amp; Beam Refit</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundWeaponMountCraft.quoteTopMarginCommand)}>
+                      Quote Top Mount
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.quoteLaserMountCommand)}>
+                      Quote Laser
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground weapon mount craft vs buyback and beam refit advisor">
+                  <div class="order-card-head">
+                    <strong>Weapon Mount Economics</strong>
+                    <span class="badge" data-tone={liveGroundWeaponMountCraft.status === "works_profit_ready" ? "ok" : "warn"}>
+                      {liveGroundWeaponMountCraft.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundWeaponMountCraft.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Mind Packages &amp; Proving Ground Certification</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHouseMindProving.checkMindsCommand)}>
+                      Minds Catalog
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindProving.checkCoreCommand)}>
+                      Governed Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindProving.checkShipCommand)}>
+                      Ship Mind
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house mind packages and proving ground certification planner">
+                  <div class="order-card-head">
+                    <strong>Mind Proving Desk</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHouseMindProving.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseMindProving.advisoryNote}</p>
                 </div>
               </section>
             {/if}

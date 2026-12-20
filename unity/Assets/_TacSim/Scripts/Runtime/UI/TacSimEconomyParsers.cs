@@ -23166,6 +23166,185 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Anti-Drone Refit Advisor + House Mind & Proving Ground Certification Planner ──
+
+        private static readonly (string RecipeId, string PartId, string Label, int AlloysQty, int PartsQty, int BoardsQty, int WorkUnits, int OutputQty, int MassKg, long ReferenceMinor, long VendorBuybackMinor, int CycleMs, int DamagePerVolley, int LoadRounds, string RoleSummary)[] WaveQDWeaponMounts =
+        {
+            ("mount_mg", "tacsim.part.weapon.mg_coax", "Coaxial MG (10x Batch)", 0, 1, 0, 24, 10, 40, 250000L, 150000L, 5000, 30, 600, "10x3 ball burst / 5s (600 rds): soft targets, drones & track wear; 4/day buyback at Ceres & Stickney."),
+            ("rack_lr", "tacsim.part.weapon.missile_lr", "Long-Range Missile Rack", 1, 1, 0, 72, 1, 800, 1800000L, 1080000L, 30000, 350, 4, "350 shaped dmg / 30s (4 rds, 250 m/s, 3.0 km): lethal to stationary hulls; moving targets dodge."),
+            ("mount_105", "tacsim.part.weapon.cannon_105", "105 mm Cannon Mount", 3, 1, 0, 120, 1, 2400, 2800000L, 1680000L, 15000, 120, 24, "120 HE dmg / 15s (24 rds, 1 km/s, 3.0 km): primary anti-armor main gun (4 rounds breach 400 front)."),
+            ("mount_laser", "tacsim.part.weapon.laser_mk1", "Mk1 Pulse Laser Mount", 2, 2, 1, 160, 1, 1200, 3600000L, 2160000L, 5000, 120, 500, "Beam anti-drone specialist: 20% dmg (24) vs armor, 100% (120) vs internals, 20 heat/60 cap; keep kinetic gun for armor."),
+            ("mount_30", "tacsim.part.weapon.autocannon_30", "30 mm Autocannon Mount", 1, 1, 0, 60, 1, 500, 1200000L, 720000L, 10000, 60, 120, "3x20 AP burst / 10s (120 rds, 1,050 m/s, 2.0 km): sustained scout fire (~6.5 min ammo endurance).")
+        };
+
+        public static GroundWeaponMountCraftPlan BuildGroundWeaponMountCraftAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null && trade.CreditsMinor > 0L ? trade.CreditsMinor : 0L;
+
+            long ResolveAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long ResolveBid(string partId, long fallback)
+            {
+                long? best = null;
+                string normTarget = NormalizeGoodSlug(partId);
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (!l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == normTarget && (!best.HasValue || l.UnitPriceMinor > best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
+            long partsAsk = ResolveAsk("industrial_parts", 40000L);
+            long boardsAsk = ResolveAsk("instrument_boards", 90000L);
+
+            var plan = new GroundWeaponMountCraftPlan
+            {
+                AlloysAskMinor = alloysAsk,
+                PartsAskMinor = partsAsk,
+                BoardsAskMinor = boardsAsk,
+                CashMinor = cashMinor,
+                BeamArmorMultiplierPct = 20,
+                BeamInternalMultiplierPct = 100,
+                LaserHeatPerShot = 20,
+                LaserHeatCeiling = 60,
+                QuoteLaserMountCommand = "+works/quote mount_laser",
+                CheckBayCommand = "+bay ship"
+            };
+
+            WeaponMountCraftRow bestWu = null;
+            WeaponMountCraftRow bestNet = null;
+            for (int i = 0; i < WaveQDWeaponMounts.Length; i++)
+            {
+                var m = WaveQDWeaponMounts[i];
+                long bom = m.AlloysQty * alloysAsk + m.PartsQty * partsAsk + m.BoardsQty * boardsAsk;
+                long unitBid = ResolveBid(m.PartId, m.VendorBuybackMinor);
+                long batchBid = unitBid * m.OutputQty;
+                long batchNet = batchBid - bom;
+                long profitPerWu = (long)Math.Round(batchNet / (double)m.WorkUnits);
+                var row = new WeaponMountCraftRow
+                {
+                    RecipeId = m.RecipeId,
+                    PartId = m.PartId,
+                    Label = m.Label,
+                    WorkUnits = m.WorkUnits,
+                    OutputQty = m.OutputQty,
+                    MassKg = m.MassKg,
+                    BomCostMinor = bom,
+                    BuybackUnitMinor = unitBid,
+                    BatchBuybackMinor = batchBid,
+                    BatchNetProfitMinor = batchNet,
+                    ProfitPerWuMinor = profitPerWu,
+                    CycleMs = m.CycleMs,
+                    DamagePerVolley = m.DamagePerVolley,
+                    LoadRounds = m.LoadRounds,
+                    Affordable = cashMinor >= bom,
+                    RoleSummary = m.RoleSummary,
+                    QuoteCommand = $"+works/quote {m.RecipeId}"
+                };
+                plan.Rows.Add(row);
+                if (bestWu == null || row.ProfitPerWuMinor > bestWu.ProfitPerWuMinor) bestWu = row;
+                if (bestNet == null || row.BatchNetProfitMinor > bestNet.BatchNetProfitMinor) bestNet = row;
+            }
+
+            plan.BestProfitPerWuRecipeId = bestWu.RecipeId;
+            plan.BestProfitPerWuMinor = bestWu.ProfitPerWuMinor;
+            plan.HighestBatchNetRecipeId = bestNet.RecipeId;
+            plan.HighestBatchNetMinor = bestNet.BatchNetProfitMinor;
+            plan.Status = bestWu.Affordable ? "works_profit_ready" : "low_cash_advisory";
+            plan.StatusLabel = $"Top Works Yield: {bestWu.RecipeId} ({FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU)";
+            plan.AdvisoryNote = $"Best Works yield: {bestWu.Label} ({FormatMinorCreditsCompact(bestWu.BomCostMinor)} BOM -> {FormatMinorCreditsCompact(bestWu.BatchBuybackMinor)} buyback, +{FormatMinorCreditsCompact(bestWu.BatchNetProfitMinor)} / {FormatMinorCreditsCompact(bestWu.ProfitPerWuMinor)}/WU; cap 4/day per port). Highest single-unit profit: {bestNet.Label} (+{FormatMinorCreditsCompact(bestNet.BatchNetProfitMinor)}). Beam refit rule: Mk1 laser deals 20% dmg to armor (24) vs 100% (120) to internals (20 heat/60 cap) — pair with 105 mm cannon for armor.";
+            plan.QuoteTopMarginCommand = $"+works/quote {bestWu.RecipeId}";
+            return plan;
+        }
+
+        public static ProvingGroundCertificationPlan BuildHouseMindProvingPlanner(TacSimTradeAndShipState trade)
+        {
+            var plan = new ProvingGroundCertificationPlan
+            {
+                MindAbi = "rhai=1.26.0;api=10;stock=3",
+                ClassIChassis = "line_tank",
+                ClassIIChassis = "line_tank",
+                ClassIIIChassis = "heavy_mk1",
+                ConductTotalCases = 8,
+                ConductEscortCases = 6,
+                ConductTransitCases = 6,
+                ConductSeedCount = 5,
+                ConductMaxDurationSecs = 120,
+                Status = "proving_catalog_ready",
+                StatusLabel = "3 Class II House Minds · 8 Conduct Cases",
+                AdvisoryNote = "Authored Class II house minds (3,000 ops ceiling, rhai=1.26.0;api=10;stock=3): Coprates Drill (Drill/Guard), Meridiani Field Series (sealed Field/Reserve), and Safe Conduct (Escort/Transit — 8 cases x 5 seeds, 120s cap). Proving Ground trials: duel/muster/hold on line_tank (Class I/II) & heavy_mk1 (Class III).",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckShipCommand = "+ship"
+            };
+            plan.ProvingScenarios.Add("duel");
+            plan.ProvingScenarios.Add("muster");
+            plan.ProvingScenarios.Add("hold");
+
+            var coprates = new HouseMindPackageRow
+            {
+                ContentId = "territorial_force.coprates_drill",
+                Name = "Coprates Drill",
+                DeclaredClass = "II",
+                OpsCeiling = 3000,
+                SourceBytes = 4986,
+                Form = "open",
+                TacticalSummary = "Stationary confirmed-lock fire discipline; Advance & Support never fire; Guard tightens withdrawal & ammo reserve."
+            };
+            coprates.Profiles.Add("Drill");
+            coprates.Profiles.Add("Guard");
+            plan.HousePackages.Add(coprates);
+
+            var meridiani = new HouseMindPackageRow
+            {
+                ContentId = "meridiani.field_series",
+                Name = "Meridiani Field Series",
+                DeclaredClass = "II",
+                OpsCeiling = 3000,
+                SourceBytes = 5441,
+                Form = "sealed",
+                TacticalSummary = "Sealed discretion combat mind retaining 1 round/weapon; Hold disarms; Support defends inside leash; Screen fires only in arc."
+            };
+            meridiani.Profiles.Add("Field");
+            meridiani.Profiles.Add("Reserve");
+            plan.HousePackages.Add(meridiani);
+
+            var conduct = new HouseMindPackageRow
+            {
+                ContentId = "tycho.safe_conduct",
+                Name = "Safe Conduct",
+                DeclaredClass = "II",
+                OpsCeiling = 3000,
+                SourceBytes = 4049,
+                Form = "open",
+                TacticalSummary = "Convoy escort (Support) & non-firing cargo transit (Advance) proved across 8 cases x 5 seeds (120s limit) with line_tank + conduct_carrier."
+            };
+            conduct.Profiles.Add("Escort");
+            conduct.Profiles.Add("Transit");
+            plan.HousePackages.Add(conduct);
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -26747,5 +26926,83 @@ namespace TacSim.UI
         public string QuoteBestHullCommand = string.Empty;
         public string CheckAlloysDepthCommand = "+market/depth tacsim:structural_alloys";
         public string PlanHeavyYardCommand = "+ship/plan stickney";
+    }
+
+    // Wave QD: Ground Weapon Mount Craft-vs-Buyback & Beam Anti-Drone Refit Advisor + House Mind & Proving Ground Certification Planner DTOs
+    public sealed class WeaponMountCraftRow
+    {
+        public string RecipeId = string.Empty;
+        public string PartId = string.Empty;
+        public string Label = string.Empty;
+        public int WorkUnits;
+        public int OutputQty;
+        public int MassKg;
+        public long BomCostMinor;
+        public long BuybackUnitMinor;
+        public long BatchBuybackMinor;
+        public long BatchNetProfitMinor;
+        public long ProfitPerWuMinor;
+        public int CycleMs;
+        public int DamagePerVolley;
+        public int LoadRounds;
+        public bool Affordable;
+        public string RoleSummary = string.Empty;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class GroundWeaponMountCraftPlan
+    {
+        public long AlloysAskMinor;
+        public long PartsAskMinor;
+        public long BoardsAskMinor;
+        public long CashMinor;
+        public int BeamArmorMultiplierPct = 20;
+        public int BeamInternalMultiplierPct = 100;
+        public int LaserHeatPerShot = 20;
+        public int LaserHeatCeiling = 60;
+        public string BestProfitPerWuRecipeId = string.Empty;
+        public long BestProfitPerWuMinor;
+        public string HighestBatchNetRecipeId = string.Empty;
+        public long HighestBatchNetMinor;
+        public List<WeaponMountCraftRow> Rows { get; } = new List<WeaponMountCraftRow>();
+        public string Status = "low_cash_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteTopMarginCommand = "+works/quote mount_mg";
+        public string QuoteLaserMountCommand = "+works/quote mount_laser";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class HouseMindPackageRow
+    {
+        public string ContentId = string.Empty;
+        public string Name = string.Empty;
+        public string DeclaredClass = "II";
+        public int OpsCeiling = 3000;
+        public int SourceBytes;
+        public string Form = "open";
+        public List<string> Profiles { get; } = new List<string>();
+        public string TacticalSummary = string.Empty;
+    }
+
+    public sealed class ProvingGroundCertificationPlan
+    {
+        public string MindAbi = "rhai=1.26.0;api=10;stock=3";
+        public List<HouseMindPackageRow> HousePackages { get; } = new List<HouseMindPackageRow>();
+        public string ClassIChassis = "line_tank";
+        public string ClassIIChassis = "line_tank";
+        public string ClassIIIChassis = "heavy_mk1";
+        public List<string> ProvingScenarios { get; } = new List<string>();
+        public int ConductTotalCases = 8;
+        public int ConductEscortCases = 6;
+        public int ConductTransitCases = 6;
+        public int ConductSeedCount = 5;
+        public int ConductMaxDurationSecs = 120;
+        public string Status = "proving_catalog_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckShipCommand = "+ship";
     }
 }

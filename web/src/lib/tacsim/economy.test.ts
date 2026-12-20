@@ -209,7 +209,9 @@ import {
   buildCoreDrillAndMastEnergyPlanner,
   buildGovernedCoreDieChainAdvisor,
   buildGroundMunitionsRefitAdvisor,
+  buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
+  buildHouseMindProvingPlanner,
   buildPolityCustomsDutyAdvisor,
   buildSurfaceRaiderThreatAdvisor,
   buildWorkshopLaborScheduleAdvisor,
@@ -5648,5 +5650,49 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lifterRow.bomCostMinor).toBe(23_520_000); // (441+147)*40,000 = 235,200cr
     expect(lifterRow.leadTimeDaysTenths).toBe(300); // 720 WU = 30.0d
     expect(stickneyYard.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
+  });
+
+  it("Wave QD: ranks ground weapon mount Works margins & beam armor rule and plans house mind proving packages", () => {
+    // 1. Ground Weapon Mount Craft-vs-Buyback & Beam Refit Advisor
+    const mounts = buildGroundWeaponMountCraftAdvisor({
+      venueId: "ceres",
+      creditsMinor: 500_000, // 5,000cr
+    });
+    expect(mounts.rows).toHaveLength(5);
+    expect(mounts.bestProfitPerWuRecipeId).toBe("mount_mg");
+    expect(mounts.highestBatchNetRecipeId).toBe("mount_laser");
+    expect(mounts.status).toBe("works_profit_ready");
+    expect(mounts.beamArmorMultiplierPct).toBe(20);
+    expect(mounts.beamInternalMultiplierPct).toBe(100);
+    expect(mounts.laserHeatPerShot).toBe(20);
+    expect(mounts.laserHeatCeiling).toBe(60);
+
+    const mg = mounts.rows.find((r) => r.recipeId === "mount_mg")!;
+    expect(mg.bomCostMinor).toBe(40_000); // 1 industrial_part = 400cr
+    expect(mg.batchBuybackMinor).toBe(1_500_000); // 10 * 1,500cr = 15,000cr
+    expect(mg.batchNetProfitMinor).toBe(1_460_000); // +14,600cr
+    expect(mg.profitPerWuMinor).toBe(60_833); // ~608.33cr/WU
+
+    const laser = mounts.rows.find((r) => r.recipeId === "mount_laser")!;
+    expect(laser.bomCostMinor).toBe(250_000); // 2*400 + 2*400 + 900 = 2,500cr
+    expect(laser.batchBuybackMinor).toBe(2_160_000); // 21,600cr
+    expect(laser.batchNetProfitMinor).toBe(1_910_000); // +19,100cr
+    expect(mounts.quoteTopMarginCommand).toBe("+works/quote mount_mg");
+    expect(mounts.quoteLaserMountCommand).toBe("+works/quote mount_laser");
+    expect(mounts.checkBayCommand).toBe("+bay ship");
+
+    // 2. House Mind Packages & Proving Ground Certification Planner
+    const proving = buildHouseMindProvingPlanner({ venueId: "ceres" });
+    expect(proving.housePackages).toHaveLength(3);
+    expect(proving.housePackages[0]!.name).toBe("Coprates Drill");
+    expect(proving.housePackages[1]!.form).toBe("sealed");
+    expect(proving.housePackages[2]!.profiles).toEqual(["Escort", "Transit"]);
+    expect(proving.classIIIChassis).toBe("heavy_mk1");
+    expect(proving.provingScenarios).toEqual(["duel", "muster", "hold"]);
+    expect(proving.conductTotalCases).toBe(8);
+    expect(proving.conductSeedCount).toBe(5);
+    expect(proving.checkMindsCommand).toBe("+minds");
+    expect(proving.checkCoreCommand).toBe("+core");
+    expect(proving.checkShipCommand).toBe("+ship");
   });
 });
