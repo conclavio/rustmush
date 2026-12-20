@@ -18204,6 +18204,255 @@ namespace TacSim.UI
             }
             return plan;
         }
+
+        // ── Wave PM: 16-Part Refit Module Craft-vs-Buy Advisor & Multi-Port Fuel Bunkering Economics ──
+
+        private static readonly (string RecipeId, string Label, string Family, int Wu, (string Good, int Qty)[] Inputs, string OutPart, int OutQty, long RetailRefMinor, bool HasBuyback)[] ModuleCraftSpecs =
+        {
+            ("mount_105", "105mm cannon", "weapon", 120, new[] { ("structural_alloys", 3), ("industrial_parts", 1) }, "tacsim.part.weapon.cannon_105", 1, 2800000L, true),
+            ("mount_30", "30mm autocannon", "weapon", 60, new[] { ("structural_alloys", 1), ("industrial_parts", 1) }, "tacsim.part.weapon.autocannon_30", 1, 1200000L, true),
+            ("mount_laser", "Mk1 laser", "weapon", 160, new[] { ("structural_alloys", 2), ("industrial_parts", 2), ("instrument_boards", 1) }, "tacsim.part.weapon.laser_mk1", 1, 3600000L, true),
+            ("rack_lr", "LR missile rack", "weapon", 72, new[] { ("structural_alloys", 1), ("industrial_parts", 1) }, "tacsim.part.weapon.missile_lr", 1, 1800000L, true),
+            ("mount_mg", "Coax MG (x10)", "weapon", 24, new[] { ("industrial_parts", 1) }, "tacsim.part.weapon.mg_coax", 10, 250000L, true),
+            ("sight_visual", "Visual sight (x10)", "sensor", 60, new[] { ("strategic_ore", 2), ("instrument_boards", 1), ("industrial_parts", 3) }, "tacsim.part.sensor.visual_mk1", 10, 900000L, true),
+            ("sight_thermal", "Thermal sight (x10)", "sensor", 120, new[] { ("strategic_ore", 3), ("instrument_boards", 2), ("industrial_parts", 3) }, "tacsim.part.sensor.thermal_mk1", 10, 1800000L, true),
+            ("pod_ecm", "ECM pod (x10)", "sensor", 120, new[] { ("strategic_ore", 3), ("instrument_boards", 2), ("industrial_parts", 2) }, "tacsim.part.sensor.ecm_mk1", 10, 2400000L, true),
+            ("pod_eccm", "ECCM pod (x10)", "sensor", 120, new[] { ("strategic_ore", 3), ("instrument_boards", 2), ("industrial_parts", 2) }, "tacsim.part.sensor.eccm_mk1", 10, 2000000L, true),
+            ("plant_light", "Light plant (x5)", "plant", 60, new[] { ("industrial_parts", 1), ("carbon_ore", 1) }, "tacsim.part.plant.light_mk1", 5, 500000L, true),
+            ("plant_vehicle", "Vehicle plant", "plant", 96, new[] { ("structural_alloys", 2), ("industrial_parts", 1), ("carbon_ore", 1) }, "tacsim.part.plant.vehicle_mk1", 1, 2200000L, true),
+            ("plant_walker", "Walker plant", "plant", 120, new[] { ("structural_alloys", 3), ("industrial_parts", 1), ("carbon_ore", 1) }, "tacsim.part.plant.walker_mk1", 1, 2600000L, true),
+            ("plant_hauler", "Hauler plant", "plant", 480, new[] { ("structural_alloys", 25), ("industrial_parts", 8), ("carbon_ore", 2) }, "tacsim.part.plant.hauler_mk1", 1, 3000000L, true),
+            ("module_doctrine", "Doctrine core", "core", 24, new[] { ("instrument_boards", 1), ("strategic_ore", 1) }, "tacsim.part.core.doctrine", 1, 300000L, false),
+            ("module_line", "Line core", "core", 48, new[] { ("instrument_boards", 2), ("strategic_ore", 1) }, "tacsim.part.core.line", 1, 800000L, false),
+            ("module_command", "Command core", "core", 96, new[] { ("instrument_boards", 4), ("strategic_ore", 2) }, "tacsim.part.core.command", 1, 2500000L, false)
+        };
+
+        public static ModuleCraftVsBuyPlan BuildModuleCraftVsBuyAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ModuleCraftVsBuyPlan();
+            var onHand = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+
+            for (int i = 0; i < ModuleCraftSpecs.Length; i++)
+            {
+                var sp = ModuleCraftSpecs[i];
+                long inCost = 0L;
+                int craftable = int.MaxValue;
+                for (int j = 0; j < sp.Inputs.Length; j++)
+                {
+                    var ing = sp.Inputs[j];
+                    long uAsk = ResolveGoodAskMinorWithRef(trade, ing.Good);
+                    if (ing.Good == "instrument_boards" && uAsk == 10000L) uAsk = 90000L;
+                    inCost += ing.Qty * uAsk;
+                    int have = onHand.TryGetValue(ing.Good, out int h) ? h : 0;
+                    craftable = Math.Min(craftable, have / Math.Max(1, ing.Qty));
+                }
+                if (craftable == int.MaxValue) craftable = 0;
+
+                long unitCraft = TacSimTradeAndShipState.RoundHalfUp((double)inCost / Math.Max(1, sp.OutQty));
+                long retail = sp.RetailRefMinor;
+                long buyback = sp.HasBuyback
+                    ? TacSimTradeAndShipState.RoundHalfUp(retail * 0.6)
+                    : TacSimTradeAndShipState.RoundHalfUp(retail * 0.5);
+                long batchRetailMargin = retail * sp.OutQty - inCost;
+                long batchBuybackMargin = buyback * sp.OutQty - inCost;
+                long perWu = TacSimTradeAndShipState.RoundHalfUp((double)batchBuybackMargin / Math.Max(1, sp.Wu));
+
+                plan.Rows.Add(new ModuleCraftVsBuyRow
+                {
+                    RecipeId = sp.RecipeId,
+                    Label = sp.Label,
+                    Family = sp.Family,
+                    WorkUnits = sp.Wu,
+                    OutputPartId = sp.OutPart,
+                    OutputQty = sp.OutQty,
+                    InputCostMinor = inCost,
+                    UnitCraftCostMinor = unitCraft,
+                    RetailPartValueMinor = retail,
+                    DockmasterBuybackUnitMinor = buyback,
+                    BatchRetailMarginMinor = batchRetailMargin,
+                    BatchBuybackMarginMinor = batchBuybackMargin,
+                    MarginPerWuMinor = perWu,
+                    StowedCraftableBatches = craftable,
+                    QuoteCommand = $"+works/quote {sp.RecipeId} 1"
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.MarginPerWuMinor.CompareTo(a.MarginPerWuMinor);
+                if (cmp != 0) return cmp;
+                return b.BatchBuybackMarginMinor.CompareTo(a.BatchBuybackMarginMinor);
+            });
+
+            int profCnt = 0;
+            ModuleCraftVsBuyRow topMod = null;
+            ModuleCraftVsBuyRow topCraft = null;
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var r = plan.Rows[i];
+                if (r.BatchBuybackMarginMinor > 0L)
+                {
+                    profCnt++;
+                    if (topMod == null) topMod = r;
+                    if (topCraft == null && r.StowedCraftableBatches > 0) topCraft = r;
+                }
+            }
+            plan.ProfitableCount = profCnt;
+            plan.TopBuybackModule = topMod;
+            plan.TopCraftableNow = topCraft;
+
+            if (topCraft != null)
+            {
+                plan.Status = "craft_ready";
+                plan.StatusLabel = $"Craft {topCraft.RecipeId} (+{FormatMinorCreditsCompact(topCraft.MarginPerWuMinor)}/WU)";
+                plan.AdvisoryNote = $"Ready to craft {topCraft.Label}: inputs {FormatMinorCreditsCompact(topCraft.InputCostMinor)} -> Dockmaster floor {FormatMinorCreditsCompact(topCraft.DockmasterBuybackUnitMinor * topCraft.OutputQty)} (+{FormatMinorCreditsCompact(topCraft.BatchBuybackMarginMinor)}).";
+            }
+            else if (topMod != null)
+            {
+                plan.Status = "craft_profitable";
+                plan.StatusLabel = $"Top {topMod.RecipeId} (+{FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU)";
+                plan.AdvisoryNote = $"Highest-yield refit part: {topMod.Label} ({FormatMinorCreditsCompact(topMod.UnitCraftCostMinor)}/ea craft vs {FormatMinorCreditsCompact(topMod.RetailPartValueMinor)} retail, +{FormatMinorCreditsCompact(topMod.MarginPerWuMinor)}/WU at Dockmaster floor).";
+            }
+            else
+            {
+                plan.Status = "none";
+                plan.StatusLabel = "No Margin";
+                plan.AdvisoryNote = "Check raw materials to craft weapon, sensor, plant, or core refit modules.";
+            }
+            return plan;
+        }
+
+        public static FuelBunkeringPlan BuildFuelBunkeringAdvisor(TacSimTradeAndShipState trade)
+        {
+            int fuelMaxT = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : 80;
+            int fuelCurT = trade != null ? Math.Max(0, Math.Min(fuelMaxT, trade.TankTonnes)) : 0;
+            int fuelMissT = Math.Max(0, fuelMaxT - fuelCurT);
+
+            int storesMax = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : 120;
+            int storesCur = trade != null ? Math.Max(0, Math.Min(storesMax, trade.StoresCrewDays)) : 0;
+            int storesMiss = Math.Max(0, storesMax - storesCur);
+
+            long? localFuel = null;
+            long? localStores = null;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (s == "propellant" && (!localFuel.HasValue || l.UnitPriceMinor < localFuel.Value)) localFuel = l.UnitPriceMinor;
+                    if (s == "provisions" && (!localStores.HasValue || l.UnitPriceMinor < localStores.Value)) localStores = l.UnitPriceMinor;
+                }
+            }
+            long safeLocalFuel = localFuel ?? 4000L;
+            long safeLocalStores = localStores ?? 1000L;
+
+            string curPortKey = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            string cheapPortId = curPortKey;
+            string cheapPortName = !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue.Trim() : cheapPortId;
+            long cheapFuel = safeLocalFuel;
+
+            var pQuotes = trade != null ? trade.GetBulletinQuotesForGood("propellant") : null;
+            if (pQuotes != null)
+            {
+                for (int i = 0; i < pQuotes.Count; i++)
+                {
+                    var q = pQuotes[i];
+                    if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L && q.BestAskMinor.Value < cheapFuel)
+                    {
+                        cheapFuel = q.BestAskMinor.Value;
+                        cheapPortId = NormalizeSpreadPortKey(q.PortId, q.PortName);
+                        cheapPortName = !string.IsNullOrWhiteSpace(q.PortName) ? q.PortName.Trim() : (!string.IsNullOrWhiteSpace(q.PortId) ? q.PortId.Trim() : cheapPortId);
+                    }
+                }
+            }
+
+            int markupPct = cheapFuel > 0L ? Math.Max(0, TacSimTradeAndShipState.RoundHalfUpInt(((safeLocalFuel - cheapFuel) * 100.0) / cheapFuel)) : 0;
+            long localFill = fuelMissT * safeLocalFuel;
+            long cheapFill = fuelMissT * cheapFuel;
+            long savings = Math.Max(0L, localFill - cheapFill);
+            long storesFill = storesMiss * safeLocalStores;
+
+            bool diffCheap = !string.IsNullOrEmpty(cheapPortId) &&
+                             !string.Equals(cheapPortId, curPortKey, StringComparison.OrdinalIgnoreCase) &&
+                             CorridorVenueWordSet.Contains(cheapPortId);
+
+            string verdict = "fair_local";
+            string verdictLabel = "Fair Fuel Price";
+            string note = $"Local propellant {FormatMinorCreditsCompact(safeLocalFuel)}/t (+{markupPct}% vs {(string.IsNullOrEmpty(cheapPortName) ? "best" : cheapPortName)}) — fill {fuelMissT}t ({FormatMinorCreditsCompact(localFill)}).";
+            int buyFuelQty = fuelMissT;
+
+            if (fuelMissT == 0 && storesMiss == 0)
+            {
+                verdict = "tanks_full";
+                verdictLabel = "Tanks Full (100%)";
+                note = $"Propellant ({fuelCurT}/{fuelMaxT}t) and provisions ({storesCur}/{storesMax}d) are completely topped up.";
+                buyFuelQty = 0;
+            }
+            else if (markupPct <= 10)
+            {
+                verdict = "bunker_now";
+                verdictLabel = "Bunker Full Here";
+                note = $"Cheap local propellant ({FormatMinorCreditsCompact(safeLocalFuel)}/t) — top up all {fuelMissT}t ({FormatMinorCreditsCompact(localFill)}) before sailing.";
+            }
+            else if (markupPct > 25 && diffCheap)
+            {
+                verdict = "buy_minimum_only";
+                verdictLabel = $"Markup +{markupPct}% — Buy Min";
+                buyFuelQty = Math.Min(fuelMissT, Math.Max(1, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25))));
+                note = $"Local fuel ({FormatMinorCreditsCompact(safeLocalFuel)}/t) is +{markupPct}% above {cheapPortName} ({FormatMinorCreditsCompact(cheapFuel)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheapPortName}.";
+            }
+
+            return new FuelBunkeringPlan
+            {
+                FuelCurrentT = fuelCurT,
+                FuelMaxT = fuelMaxT,
+                FuelMissingT = fuelMissT,
+                StoresCurrentDays = storesCur,
+                StoresMaxDays = storesMax,
+                StoresMissingDays = storesMiss,
+                LocalFuelAskMinor = safeLocalFuel,
+                CheapestFuelPortId = cheapPortId,
+                CheapestFuelPortName = cheapPortName,
+                CheapestFuelAskMinor = cheapFuel,
+                LocalFuelMarkupPct = markupPct,
+                LocalFuelFillCostMinor = localFill,
+                CheapestFuelFillCostMinor = cheapFill,
+                FuelFillSavingsMinor = savings,
+                LocalStoresAskMinor = safeLocalStores,
+                LocalStoresFillCostMinor = storesFill,
+                Verdict = verdict,
+                VerdictLabel = verdictLabel,
+                AdvisoryNote = note,
+                BuyFuelCommand = buyFuelQty > 0 ? $"+market/buy propellant {buyFuelQty}" : string.Empty,
+                BuyStoresCommand = storesMiss > 0 ? $"+market/buy provisions {storesMiss}" : string.Empty,
+                PlanCheapestFuelPortCommand = diffCheap ? $"+ship/plan {cheapPortId}" : string.Empty
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -20555,5 +20804,63 @@ namespace TacSim.UI
         public string Status = "unprofitable";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
+    }
+
+    // Wave PM: 16-Part Refit Module Craft-vs-Buy Advisor & Multi-Port Fuel Bunkering Economics DTOs
+
+    public sealed class ModuleCraftVsBuyRow
+    {
+        public string RecipeId = string.Empty;
+        public string Label = string.Empty;
+        public string Family = string.Empty;
+        public int WorkUnits;
+        public string OutputPartId = string.Empty;
+        public int OutputQty;
+        public long InputCostMinor;
+        public long UnitCraftCostMinor;
+        public long RetailPartValueMinor;
+        public long DockmasterBuybackUnitMinor;
+        public long BatchRetailMarginMinor;
+        public long BatchBuybackMarginMinor;
+        public long MarginPerWuMinor;
+        public int StowedCraftableBatches;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class ModuleCraftVsBuyPlan
+    {
+        public List<ModuleCraftVsBuyRow> Rows { get; } = new List<ModuleCraftVsBuyRow>();
+        public ModuleCraftVsBuyRow TopBuybackModule;
+        public ModuleCraftVsBuyRow TopCraftableNow;
+        public int ProfitableCount;
+        public string Status = "none";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+    }
+
+    public sealed class FuelBunkeringPlan
+    {
+        public int FuelCurrentT;
+        public int FuelMaxT = 80;
+        public int FuelMissingT;
+        public int StoresCurrentDays;
+        public int StoresMaxDays = 120;
+        public int StoresMissingDays;
+        public long LocalFuelAskMinor;
+        public string CheapestFuelPortId = string.Empty;
+        public string CheapestFuelPortName = string.Empty;
+        public long CheapestFuelAskMinor;
+        public int LocalFuelMarkupPct;
+        public long LocalFuelFillCostMinor;
+        public long CheapestFuelFillCostMinor;
+        public long FuelFillSavingsMinor;
+        public long LocalStoresAskMinor;
+        public long LocalStoresFillCostMinor;
+        public string Verdict = "fair_local";
+        public string VerdictLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string BuyFuelCommand = string.Empty;
+        public string BuyStoresCommand = string.Empty;
+        public string PlanCheapestFuelPortCommand = string.Empty;
     }
 }

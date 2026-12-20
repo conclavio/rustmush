@@ -883,6 +883,13 @@ namespace TacSim.UI
         private Button _worksThroughputQuoteBtn;
         public HullSelfSmeltPlan LatestHullSelfSmelt { get; private set; }
         public WorkshopThroughputPlan LatestWorkshopThroughput { get; private set; }
+        // Wave PM: 16-Part Refit Module Craft-vs-Buy Advisor & Multi-Port Fuel Bunkering Economics
+        private Button _modCraftQuoteBtn;
+        private Button _fuelBunkerBuyFuelBtn;
+        private Button _fuelBunkerBuyStoresBtn;
+        private Button _fuelBunkerPlanCheapBtn;
+        public ModuleCraftVsBuyPlan LatestModuleCraftVsBuy { get; private set; }
+        public FuelBunkeringPlan LatestFuelBunkering { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2217,6 +2224,10 @@ namespace TacSim.UI
                 "hull_smelt_yard" => _hullSmeltQuoteYardBtn,
                 "hull_smelt_metals" => _hullSmeltMetalsBtn,
                 "works_throughput_quote" => _worksThroughputQuoteBtn,
+                "mod_craft_quote" => _modCraftQuoteBtn,
+                "fuel_bunker_fuel" => _fuelBunkerBuyFuelBtn,
+                "fuel_bunker_stores" => _fuelBunkerBuyStoresBtn,
+                "fuel_bunker_plan" => _fuelBunkerPlanCheapBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3740,6 +3751,12 @@ namespace TacSim.UI
             _hullSmeltQuoteYardBtn = null;
             _hullSmeltMetalsBtn = null;
             _worksThroughputQuoteBtn = null;
+            LatestModuleCraftVsBuy = null;
+            LatestFuelBunkering = null;
+            _modCraftQuoteBtn = null;
+            _fuelBunkerBuyFuelBtn = null;
+            _fuelBunkerBuyStoresBtn = null;
+            _fuelBunkerPlanCheapBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8822,6 +8839,10 @@ namespace TacSim.UI
             _hullSmeltQuoteYardBtn = null;
             _hullSmeltMetalsBtn = null;
             _worksThroughputQuoteBtn = null;
+            _modCraftQuoteBtn = null;
+            _fuelBunkerBuyFuelBtn = null;
+            _fuelBunkerBuyStoresBtn = null;
+            _fuelBunkerPlanCheapBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11774,6 +11795,44 @@ namespace TacSim.UI
                     string wtoCmd = bestWtoRow.QuoteCommand;
                     _worksThroughputQuoteBtn = CreateButton(wtoc.transform, $"QUOTE {bestWtoRow.RecipeId.ToUpperInvariant()}", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wtoCmd));
                     SetRect(_worksThroughputQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PM: 16-Part Refit Module Craft-vs-Buy Advisor & Multi-Port Fuel Bunkering Economics
+                LatestModuleCraftVsBuy = TacSimEconomyParsers.BuildModuleCraftVsBuyAdvisor(tradeForIndustry);
+                var mcb = LatestModuleCraftVsBuy;
+                var mcbc = CreateCardRow(_industryOrderCardsRoot, "ModuleCraftVsBuyCard", mcb.Status == "craft_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var mcbl = CreateText(mcbc.transform, $"[PART CRAFT: {mcb.StatusLabel}] {mcb.ProfitableCount}/16 · {mcb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mcbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-160f, -2f));
+                var bestModRow = mcb.TopCraftableNow ?? mcb.TopBuybackModule;
+                if (bestModRow != null)
+                {
+                    string modCmd = bestModRow.QuoteCommand;
+                    _modCraftQuoteBtn = CreateButton(mcbc.transform, $"QUOTE {bestModRow.RecipeId.ToUpperInvariant()}", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(modCmd));
+                    SetRect(_modCraftQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestFuelBunkering = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(tradeForIndustry);
+                var fbk = LatestFuelBunkering;
+                var fbkc = CreateCardRow(_industryOrderCardsRoot, "FuelBunkeringCard", (fbk.Verdict == "tanks_full" || fbk.Verdict == "bunker_now") ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
+                var fbkl = CreateText(fbkc.transform, $"[BUNKERING: {fbk.VerdictLabel}] Fuel {fbk.FuelCurrentT}/{fbk.FuelMaxT}t · Stores {fbk.StoresCurrentDays}/{fbk.StoresMaxDays}d", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fbkl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                if (!string.IsNullOrEmpty(fbk.BuyFuelCommand))
+                {
+                    string bfCmd = fbk.BuyFuelCommand;
+                    _fuelBunkerBuyFuelBtn = CreateButton(fbkc.transform, "FUEL", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bfCmd));
+                    SetRect(_fuelBunkerBuyFuelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                }
+                if (!string.IsNullOrEmpty(fbk.BuyStoresCommand))
+                {
+                    string bsCmd = fbk.BuyStoresCommand;
+                    _fuelBunkerBuyStoresBtn = CreateButton(fbkc.transform, "STORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bsCmd));
+                    SetRect(_fuelBunkerBuyStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-118f, -4f));
+                }
+                if (!string.IsNullOrEmpty(fbk.PlanCheapestFuelPortCommand))
+                {
+                    string bpCmd = fbk.PlanCheapestFuelPortCommand;
+                    _fuelBunkerPlanCheapBtn = CreateButton(fbkc.transform, "CHEAP FUEL", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bpCmd));
+                    SetRect(_fuelBunkerPlanCheapBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

@@ -282,6 +282,7 @@
     buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
     buildFleetBayReadinessAdvisor,
+    buildFuelBunkeringAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
@@ -294,6 +295,7 @@
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
     buildMiningYieldAdvisor,
+    buildModuleCraftVsBuyAdvisor,
     buildMunitionsRestockPlan,
     buildNetWorthAllocationAdvisor,
     buildOptimalCargoMixPlan,
@@ -2641,6 +2643,12 @@
   );
   const liveWorkshopThroughput = $derived(
     buildWorkshopThroughputOptimizer(app.tacsim.trade),
+  );
+  const liveModuleCraftVsBuy = $derived(
+    buildModuleCraftVsBuyAdvisor(app.tacsim.trade),
+  );
+  const liveFuelBunkering = $derived(
+    buildFuelBunkeringAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12135,6 +12143,63 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopThroughput.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Refit Module Craft-vs-Buy (16 Parts)</h4>
+                  <div class="act-row">
+                    {#if liveModuleCraftVsBuy.topCraftableNow}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveModuleCraftVsBuy.topCraftableNow!.quoteCommand)}>
+                        Quote Ready ({liveModuleCraftVsBuy.topCraftableNow.recipeId})
+                      </button>
+                    {:else if liveModuleCraftVsBuy.topBuybackModule}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveModuleCraftVsBuy.topBuybackModule!.quoteCommand)}>
+                        Quote Top ({liveModuleCraftVsBuy.topBuybackModule.recipeId})
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="refit module craft vs buy margin advisor">
+                  <div class="order-card-head">
+                    <strong>Part Manufacturing ({liveModuleCraftVsBuy.profitableCount}/16)</strong>
+                    <span class="badge" data-tone={liveModuleCraftVsBuy.status === "craft_ready" ? "ok" : "neutral"}>
+                      {liveModuleCraftVsBuy.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveModuleCraftVsBuy.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Multi-Port Fuel &amp; Stores Bunkering</h4>
+                  <div class="act-row">
+                    {#if liveFuelBunkering.buyFuelCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveFuelBunkering.buyFuelCommand!)}>
+                        Quote Fuel
+                      </button>
+                    {/if}
+                    {#if liveFuelBunkering.buyStoresCommand}
+                      <button type="button" class="ghost sm" onclick={() => onCmd(liveFuelBunkering.buyStoresCommand!)}>
+                        Quote Stores
+                      </button>
+                    {/if}
+                    {#if liveFuelBunkering.planCheapestFuelPortCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFuelBunkering.planCheapestFuelPortCommand!)}>
+                        Plan Cheap Fuel
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="multi port fuel bunkering optimizer">
+                  <div class="order-card-head">
+                    <strong>Fuel {liveFuelBunkering.fuelCurrentT}/{liveFuelBunkering.fuelMaxT}t · Stores {liveFuelBunkering.storesCurrentDays}/{liveFuelBunkering.storesMaxDays}d</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveFuelBunkering.verdict === "tanks_full" || liveFuelBunkering.verdict === "bunker_now" ? "ok" : "warn"}
+                    >
+                      {liveFuelBunkering.verdictLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFuelBunkering.advisoryNote}</p>
                 </div>
               </section>
             {/if}
