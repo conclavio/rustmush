@@ -1320,6 +1320,15 @@ namespace TacSim.UI
         private Button _wreckCoverPlansBtn;
         public FieldTenderSupportPlan LatestFieldTenderSupport { get; private set; }
         public ArenaWreckCoverSlopeHeatPlan LatestArenaWreckCoverSlope { get; private set; }
+        // Wave RJ: Space Combat Bubble & 4-Mount Arsenal + Port Law, Whistleblower & Polity Quarantine
+        private Button _spaceBubbleShipBtn;
+        private Button _spaceBubbleBayBtn;
+        private Button _spaceBubbleChartBtn;
+        private Button _lawSecurityMarketBtn;
+        private Button _lawSecuritySalvageBtn;
+        private Button _lawSecuritySurveyBtn;
+        public SpaceBubbleAndWeaponsRulesPlan LatestSpaceBubbleWeapons { get; private set; }
+        public PortLawAndSecurityJurisdictionPlan LatestPortLawSecurity { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2944,6 +2953,12 @@ namespace TacSim.UI
                 "wreck_cover_chart" => _wreckCoverChartBtn,
                 "wreck_cover_crew" => _wreckCoverCrewBtn,
                 "wreck_cover_plans" => _wreckCoverPlansBtn,
+                "space_bubble_ship" => _spaceBubbleShipBtn,
+                "space_bubble_bay" => _spaceBubbleBayBtn,
+                "space_bubble_chart" => _spaceBubbleChartBtn,
+                "law_security_market" => _lawSecurityMarketBtn,
+                "law_security_salvage" => _lawSecuritySalvageBtn,
+                "law_security_survey" => _lawSecuritySurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4855,6 +4870,14 @@ namespace TacSim.UI
             _wreckCoverChartBtn = null;
             _wreckCoverCrewBtn = null;
             _wreckCoverPlansBtn = null;
+            LatestSpaceBubbleWeapons = null;
+            LatestPortLawSecurity = null;
+            _spaceBubbleShipBtn = null;
+            _spaceBubbleBayBtn = null;
+            _spaceBubbleChartBtn = null;
+            _lawSecurityMarketBtn = null;
+            _lawSecuritySalvageBtn = null;
+            _lawSecuritySurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10293,6 +10316,14 @@ namespace TacSim.UI
             _wreckCoverChartBtn = null;
             _wreckCoverCrewBtn = null;
             _wreckCoverPlansBtn = null;
+            LatestSpaceBubbleWeapons = null;
+            LatestPortLawSecurity = null;
+            _spaceBubbleShipBtn = null;
+            _spaceBubbleBayBtn = null;
+            _spaceBubbleChartBtn = null;
+            _lawSecurityMarketBtn = null;
+            _lawSecuritySalvageBtn = null;
+            _lawSecuritySurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14805,6 +14836,37 @@ namespace TacSim.UI
                 SetRect(_wreckCoverCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _wreckCoverPlansBtn = CreateButton(wcscRi.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wcsPlansCmdRi));
                 SetRect(_wreckCoverPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RJ: Space Combat Bubble & 4-Mount Arsenal + Port Law, Whistleblower & Polity Quarantine
+                LatestSpaceBubbleWeapons = TacSimEconomyParsers.BuildSpaceBubbleAndWeaponsRulesAdvisor(tradeForIndustry);
+                var sbwRj = LatestSpaceBubbleWeapons;
+                var sbwcRj = CreateCardRow(_industryOrderCardsRoot, "SpaceBubbleWeaponsCard", new Color(0.12f, 0.18f, 0.32f, 0.96f), 40f);
+                var sbwlRj = CreateText(sbwcRj.transform, $"[SPACE BUBBLE: {sbwRj.StatusLabel}] {sbwRj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sbwlRj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sbwShipCmdRj = sbwRj.CheckShipCommand;
+                string sbwBayCmdRj = sbwRj.CheckBayCommand;
+                string sbwChartCmdRj = sbwRj.CheckChartCommand;
+                _spaceBubbleShipBtn = CreateButton(sbwcRj.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sbwShipCmdRj));
+                SetRect(_spaceBubbleShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceBubbleBayBtn = CreateButton(sbwcRj.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sbwBayCmdRj));
+                SetRect(_spaceBubbleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceBubbleChartBtn = CreateButton(sbwcRj.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sbwChartCmdRj));
+                SetRect(_spaceBubbleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortLawSecurity = TacSimEconomyParsers.BuildPortLawAndSecurityJurisdictionAdvisor(tradeForIndustry);
+                var lsjRj = LatestPortLawSecurity;
+                var lsjcRj = CreateCardRow(_industryOrderCardsRoot, "PortLawSecurityCard", new Color(0.28f, 0.14f, 0.20f, 0.96f), 40f);
+                var lsjlRj = CreateText(lsjcRj.transform, $"[PORT LAW: {lsjRj.StatusLabel}] {lsjRj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lsjlRj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lsjMarketCmdRj = lsjRj.CheckMarketCommand;
+                string lsjSalvageCmdRj = lsjRj.CheckSalvageCommand;
+                string lsjSurveyCmdRj = lsjRj.CheckSurveyCommand;
+                _lawSecurityMarketBtn = CreateButton(lsjcRj.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lsjMarketCmdRj));
+                SetRect(_lawSecurityMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _lawSecuritySalvageBtn = CreateButton(lsjcRj.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lsjSalvageCmdRj));
+                SetRect(_lawSecuritySalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _lawSecuritySurveyBtn = CreateButton(lsjcRj.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lsjSurveyCmdRj));
+                SetRect(_lawSecuritySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
