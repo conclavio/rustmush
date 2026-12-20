@@ -305,8 +305,10 @@
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
     buildFacilityUpkeepAndMothballAdvisor,
+    buildGeologyLatticeAndClaimRulesAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
+    buildSurfaceTowAndSalvageCustodyAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
@@ -2992,6 +2994,12 @@
   );
   const liveFacilityUpkeepMothball = $derived(
     buildFacilityUpkeepAndMothballAdvisor(app.tacsim.trade),
+  );
+  const liveGeologyLatticeRules = $derived(
+    buildGeologyLatticeAndClaimRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceTowCustody = $derived(
+    buildSurfaceTowAndSalvageCustodyAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14679,6 +14687,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFacilityUpkeepMothball.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>3-Level Geology Lattice &amp; Claim Renewal Rulebook</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGeologyLatticeRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGeologyLatticeRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGeologyLatticeRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="3-level geology lattice and claim renewal rulebook">
+                  <div class="order-card-head">
+                    <strong>Geology &amp; Tenure Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGeologyLatticeRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGeologyLatticeRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Casualty Tow, Coupled Drive &amp; Salvage Custody</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceTowCustody.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceTowCustody.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceTowCustody.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface casualty tow coupled drive and salvage custody">
+                  <div class="order-card-head">
+                    <strong>Surface Tow &amp; Unload Custody</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceTowCustody.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceTowCustody.advisoryNote}</p>
                 </div>
               </section>
             {/if}

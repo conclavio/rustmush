@@ -230,8 +230,10 @@ import {
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
+  buildGeologyLatticeAndClaimRulesAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
+  buildSurfaceTowAndSalvageCustodyAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
@@ -6764,5 +6766,50 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(upkeep.checkMarketCommand).toBe("+market");
     expect(upkeep.checkVendorsCommand).toBe("+market/vendors");
     expect(upkeep.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave RD: computes 3-level geology lattice/claim tenure constants and surface tow/salvage custody rules", () => {
+    // 1. 3-Level Geology Lattice & Claim Renewal Rulebook
+    const geo = buildGeologyLatticeAndClaimRulesAdvisor({});
+    expect(geo.status).toBe("geology_claim_rules_ready");
+    expect(geo.provinceCols).toBe(56);
+    expect(geo.provinceRows).toBe(28);
+    expect(geo.totalProvincesPerBody).toBe(1568);
+    expect(geo.fieldEdgeM).toBe(320);
+    expect(geo.pocketsPerFieldSide).toBe(8);
+    expect(geo.pocketsPerField).toBe(64);
+    expect(geo.pocketEdgeM).toBe(40);
+    expect(geo.maxFieldOrePocketsPerFamily).toBe(16);
+    expect(geo.maxFamiliesPerPocket).toBe(2);
+    expect(geo.oreFamilyCount).toBe(4);
+    expect(geo.maxLiveClaimsPerAccount).toBe(2);
+    expect(geo.claimTermIcDays).toBe(168);
+    expect(geo.coolingTermIcDays).toBe(168);
+    expect(geo.renewalWorkedFloorT).toBe(50);
+    expect(geo.registrarSyndicateSuspendT).toBe(100);
+    expect(geo.contestWindowIcDays).toBe(30);
+    expect(geo.planDiscoveriesQualifyStake).toBe(false);
+    expect(geo.bands).toHaveLength(4);
+    expect(geo.bands[3]).toMatchObject({ word: "rich", minPockets: 9, maxPockets: 16, minTonnes: 12, maxTonnes: 24 });
+    expect(geo.checkGroundChartCommand).toBe("+chart/ground");
+    expect(geo.checkSurveyCommand).toBe("+survey");
+    expect(geo.checkTvCommand).toBe("+tv");
+
+    // 2. Surface Casualty Tow, Coupled Drive & Salvage Custody
+    const tow = buildSurfaceTowAndSalvageCustodyAdvisor({});
+    expect(tow.status).toBe("surface_tow_custody_ready");
+    expect(tow.towTonnageCapMultiple).toBe(2);
+    expect(tow.towReachCm).toBe(1500);
+    expect(tow.pickupReachCells).toBe(1);
+    expect(tow.maxTowActsPerSite).toBe(64);
+    expect(tow.maxCustodyPerSite).toBe(32);
+    expect(tow.coupledDriveBlocksSurveyMine).toBe(true);
+    expect(tow.friendlyLoadReturnsCrewCancelsExtract).toBe(true);
+    expect(tow.writtenOffLeaseRigReturnsNoClaim).toBe(true);
+    expect(tow.wholeUnloadNeverStrandsDeparture).toBe(true);
+    expect(tow.rules).toHaveLength(4);
+    expect(tow.checkTvCommand).toBe("+tv");
+    expect(tow.checkSalvageCommand).toBe("+salvage");
+    expect(tow.checkBayCommand).toBe("+bay ship");
   });
 });

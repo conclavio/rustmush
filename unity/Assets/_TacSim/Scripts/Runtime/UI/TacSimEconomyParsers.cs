@@ -25529,6 +25529,70 @@ namespace TacSim.UI
             plan.Rules.Add(new UpkeepMothballRuleRow { Id = "reopen_catchup", Label = "Reopen Reserve & Restart Tally", ValueText = "Debt 0 + 7 d reserve · max 7 d catch-up · 1 hr checkpoint", Detail = "Reopening requires zero debt plus 7 IC days of standing share in account; catch-up caps at 7 IC days and slot tallies checkpoint every 3,600 IC seconds." });
             return plan;
         }
+
+        // ── Wave RD: 3-Level Geology Lattice & Claim Rules + Surface Casualty Tow & Salvage Custody ──
+
+        public static GeologyLatticeAndClaimRulesPlan BuildGeologyLatticeAndClaimRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new GeologyLatticeAndClaimRulesPlan
+            {
+                ProvinceCols = 56,
+                ProvinceRows = 28,
+                TotalProvincesPerBody = 1568,
+                FieldEdgeM = 320,
+                PocketsPerFieldSide = 8,
+                PocketsPerField = 64,
+                PocketEdgeM = 40,
+                MaxFieldOrePocketsPerFamily = 16,
+                MaxFamiliesPerPocket = 2,
+                OreFamilyCount = 4,
+                MaxLiveClaimsPerAccount = 2,
+                ClaimTermIcDays = 168,
+                CoolingTermIcDays = 168,
+                RenewalWorkedFloorT = 50,
+                RegistrarSyndicateSuspendT = 100,
+                ContestWindowIcDays = 30,
+                PlanDiscoveriesQualifyStake = false,
+                Status = "geology_claim_rules_ready",
+                StatusLabel = "56x28 Provinces · 320 m Fields · 40 m Pockets · 50 t Renew / 100 t Paper Rule",
+                AdvisoryNote = "Keyed geology nests 56x28 = 1,568 provinces into 320 m fields (8x8 = 64 pockets, max 16 ore pockets/family/field) and 40 m pockets (max 2 families): Lean 1-4 pockets (3-6 t), Fair 5-8 (6-12 t), Rich 9-16 (12-24 t). Accounts hold at most 2 live claims (168 d term + 168 d cooling after lapse, 30 d contest window); renewal requires 50 t worked, working 100 t suspends Syndicate paper, and automated plan scans never qualify a stake.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey",
+                CheckTvCommand = "+tv"
+            };
+            plan.Bands.Add(new GeologyWordBandRow { Word = "barren", MinPockets = 0, MaxPockets = 0, MinTonnes = 0, MaxTonnes = 0 });
+            plan.Bands.Add(new GeologyWordBandRow { Word = "lean", MinPockets = 1, MaxPockets = 4, MinTonnes = 3, MaxTonnes = 6 });
+            plan.Bands.Add(new GeologyWordBandRow { Word = "fair", MinPockets = 5, MaxPockets = 8, MinTonnes = 6, MaxTonnes = 12 });
+            plan.Bands.Add(new GeologyWordBandRow { Word = "rich", MinPockets = 9, MaxPockets = 16, MinTonnes = 12, MaxTonnes = 24 });
+            return plan;
+        }
+
+        public static SurfaceTowAndSalvageCustodyPlan BuildSurfaceTowAndSalvageCustodyAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceTowAndSalvageCustodyPlan
+            {
+                TowTonnageCapMultiple = 2,
+                TowReachCm = 1500,
+                PickupReachCells = 1,
+                MaxTowActsPerSite = 64,
+                MaxCustodyPerSite = 32,
+                CoupledDriveBlocksSurveyMine = true,
+                FriendlyLoadReturnsCrewCancelsExtract = true,
+                WrittenOffLeaseRigReturnsNoClaim = true,
+                WholeUnloadNeverStrandsDeparture = true,
+                Status = "surface_tow_custody_ready",
+                StatusLabel = "2x Tow Cap (1,500 cm) · Friendly Recovery vs Foreign Custody · Safe Unload",
+                AdvisoryNote = "Surface casualty tows require 1-cell reach (1,500 cm incl. diagonals) and <=2x tonnage; coupled drive blocks scan/sound/mine/recover while surviving restarts. Friendly or party bay loads recover crew and cancel extraction, whereas foreign loads hold salvage custody (never title) and capture crew; written-off Occator lease rigs return with no claim, and whole hopper unloads leave overflow aboard without stranding departure.",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new SurfaceTowCustodyRuleRow { Id = "tow_cap_reach", Label = "2x Tonnage Cap & 1-Cell Reach", Rule = "Mobile rigs attach casualties within 1,500 cm (1 neighboring cell including 14.1 m diagonal) up to 2x tonnage; yielded hulls drive themselves under escort regardless of tow rating." });
+            plan.Rules.Add(new SurfaceTowCustodyRuleRow { Id = "coupled_drive", Label = "Coupled Drive Restrictions & Restart Durability", Rule = "A tug in tow moves at coupled tow rate and refuses scan, sounding, mining, or recovery until release or load; active attach and load timers persist cleanly across server restarts." });
+            plan.Rules.Add(new SurfaceTowCustodyRuleRow { Id = "friendly_vs_foreign_load", Label = "Friendly Recovery vs Foreign Salvage Custody", Rule = "Loading into own/party/Friend bay recovers the hull, returns aboard crew, and cancels pending extraction; loading into another carrier creates salvage custody (never title), captures crew, and logs Capture evidence." });
+            plan.Rules.Add(new SurfaceTowCustodyRuleRow { Id = "lease_rig_and_unload", Label = "Lease Rig Write-Off & Whole Unload Safety", Rule = "Written-off Occator lease rigs return directly to Occator's shed with no salvage claim. Whole hopper unload fills the hold in good ID order and leaves excess in the hopper so a full hold never strands departure." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30894,5 +30958,69 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class GeologyWordBandRow
+    {
+        public string Word = string.Empty;
+        public int MinPockets;
+        public int MaxPockets;
+        public int MinTonnes;
+        public int MaxTonnes;
+    }
+
+    public sealed class GeologyLatticeAndClaimRulesPlan
+    {
+        public int ProvinceCols = 56;
+        public int ProvinceRows = 28;
+        public int TotalProvincesPerBody = 1568;
+        public int FieldEdgeM = 320;
+        public int PocketsPerFieldSide = 8;
+        public int PocketsPerField = 64;
+        public int PocketEdgeM = 40;
+        public int MaxFieldOrePocketsPerFamily = 16;
+        public int MaxFamiliesPerPocket = 2;
+        public int OreFamilyCount = 4;
+        public int MaxLiveClaimsPerAccount = 2;
+        public int ClaimTermIcDays = 168;
+        public int CoolingTermIcDays = 168;
+        public int RenewalWorkedFloorT = 50;
+        public int RegistrarSyndicateSuspendT = 100;
+        public int ContestWindowIcDays = 30;
+        public bool PlanDiscoveriesQualifyStake;
+        public List<GeologyWordBandRow> Bands { get; } = new List<GeologyWordBandRow>();
+        public string Status = "geology_claim_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SurfaceTowCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string Rule = string.Empty;
+    }
+
+    public sealed class SurfaceTowAndSalvageCustodyPlan
+    {
+        public int TowTonnageCapMultiple = 2;
+        public int TowReachCm = 1500;
+        public int PickupReachCells = 1;
+        public int MaxTowActsPerSite = 64;
+        public int MaxCustodyPerSite = 32;
+        public bool CoupledDriveBlocksSurveyMine = true;
+        public bool FriendlyLoadReturnsCrewCancelsExtract = true;
+        public bool WrittenOffLeaseRigReturnsNoClaim = true;
+        public bool WholeUnloadNeverStrandsDeparture = true;
+        public List<SurfaceTowCustodyRuleRow> Rules { get; } = new List<SurfaceTowCustodyRuleRow>();
+        public string Status = "surface_tow_custody_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckBayCommand = "+bay ship";
     }
 }

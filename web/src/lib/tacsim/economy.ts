@@ -33138,3 +33138,149 @@ export function buildFacilityUpkeepAndMothballAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave RD: 3-Level Geology Lattice & Claim Rules + Surface Casualty Tow & Salvage Custody ──
+
+export interface GeologyWordBandRow {
+  word: "barren" | "lean" | "fair" | "rich";
+  minPockets: number;
+  maxPockets: number;
+  minTonnes: number;
+  maxTonnes: number;
+}
+
+export interface GeologyLatticeAndClaimRulesPlan {
+  provinceCols: number;
+  provinceRows: number;
+  totalProvincesPerBody: number;
+  fieldEdgeM: number;
+  pocketsPerFieldSide: number;
+  pocketsPerField: number;
+  pocketEdgeM: number;
+  maxFieldOrePocketsPerFamily: number;
+  maxFamiliesPerPocket: number;
+  oreFamilyCount: number;
+  maxLiveClaimsPerAccount: number;
+  claimTermIcDays: number;
+  coolingTermIcDays: number;
+  renewalWorkedFloorT: number;
+  registrarSyndicateSuspendT: number;
+  contestWindowIcDays: number;
+  planDiscoveriesQualifyStake: boolean;
+  bands: GeologyWordBandRow[];
+  status: "geology_claim_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildGeologyLatticeAndClaimRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): GeologyLatticeAndClaimRulesPlan {
+  const bands: GeologyWordBandRow[] = [
+    { word: "barren", minPockets: 0, maxPockets: 0, minTonnes: 0, maxTonnes: 0 },
+    { word: "lean", minPockets: 1, maxPockets: 4, minTonnes: 3, maxTonnes: 6 },
+    { word: "fair", minPockets: 5, maxPockets: 8, minTonnes: 6, maxTonnes: 12 },
+    { word: "rich", minPockets: 9, maxPockets: 16, minTonnes: 12, maxTonnes: 24 },
+  ];
+  return {
+    provinceCols: 56,
+    provinceRows: 28,
+    totalProvincesPerBody: 1568,
+    fieldEdgeM: 320,
+    pocketsPerFieldSide: 8,
+    pocketsPerField: 64,
+    pocketEdgeM: 40,
+    maxFieldOrePocketsPerFamily: 16,
+    maxFamiliesPerPocket: 2,
+    oreFamilyCount: 4,
+    maxLiveClaimsPerAccount: 2,
+    claimTermIcDays: 168,
+    coolingTermIcDays: 168,
+    renewalWorkedFloorT: 50,
+    registrarSyndicateSuspendT: 100,
+    contestWindowIcDays: 30,
+    planDiscoveriesQualifyStake: false,
+    bands,
+    status: "geology_claim_rules_ready",
+    statusLabel: "56x28 Provinces · 320 m Fields · 40 m Pockets · 50 t Renew / 100 t Paper Rule",
+    advisoryNote:
+      "Keyed geology nests 56x28 = 1,568 provinces into 320 m fields (8x8 = 64 pockets, max 16 ore pockets/family/field) and 40 m pockets (max 2 families): Lean 1-4 pockets (3-6 t), Fair 5-8 (6-12 t), Rich 9-16 (12-24 t). Accounts hold at most 2 live claims (168 d term + 168 d cooling after lapse, 30 d contest window); renewal requires 50 t worked, working 100 t suspends Syndicate paper, and automated plan scans never qualify a stake.",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface SurfaceTowCustodyRuleRow {
+  id: string;
+  label: string;
+  rule: string;
+}
+
+export interface SurfaceTowAndSalvageCustodyPlan {
+  towTonnageCapMultiple: number;
+  towReachCm: number;
+  pickupReachCells: number;
+  maxTowActsPerSite: number;
+  maxCustodyPerSite: number;
+  coupledDriveBlocksSurveyMine: boolean;
+  friendlyLoadReturnsCrewCancelsExtract: boolean;
+  writtenOffLeaseRigReturnsNoClaim: boolean;
+  wholeUnloadNeverStrandsDeparture: boolean;
+  rules: SurfaceTowCustodyRuleRow[];
+  status: "surface_tow_custody_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildSurfaceTowAndSalvageCustodyAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceTowAndSalvageCustodyPlan {
+  const rules: SurfaceTowCustodyRuleRow[] = [
+    {
+      id: "tow_cap_reach",
+      label: "2x Tonnage Cap & 1-Cell Reach",
+      rule: "Mobile rigs attach casualties within 1,500 cm (1 neighboring cell including 14.1 m diagonal) up to 2x tonnage; yielded hulls drive themselves under escort regardless of tow rating.",
+    },
+    {
+      id: "coupled_drive",
+      label: "Coupled Drive Restrictions & Restart Durability",
+      rule: "A tug in tow moves at coupled tow rate and refuses scan, sounding, mining, or recovery until release or load; active attach and load timers persist cleanly across server restarts.",
+    },
+    {
+      id: "friendly_vs_foreign_load",
+      label: "Friendly Recovery vs Foreign Salvage Custody",
+      rule: "Loading into own/party/Friend bay recovers the hull, returns aboard crew, and cancels pending extraction; loading into another carrier creates salvage custody (never title), captures crew, and logs Capture evidence.",
+    },
+    {
+      id: "lease_rig_and_unload",
+      label: "Lease Rig Write-Off & Whole Unload Safety",
+      rule: "Written-off Occator lease rigs return directly to Occator's shed with no salvage claim. Whole hopper unload fills the hold in good ID order and leaves excess in the hopper so a full hold never strands departure.",
+    },
+  ];
+  return {
+    towTonnageCapMultiple: 2,
+    towReachCm: 1500,
+    pickupReachCells: 1,
+    maxTowActsPerSite: 64,
+    maxCustodyPerSite: 32,
+    coupledDriveBlocksSurveyMine: true,
+    friendlyLoadReturnsCrewCancelsExtract: true,
+    writtenOffLeaseRigReturnsNoClaim: true,
+    wholeUnloadNeverStrandsDeparture: true,
+    rules,
+    status: "surface_tow_custody_ready",
+    statusLabel: "2x Tow Cap (1,500 cm) · Friendly Recovery vs Foreign Custody · Safe Unload",
+    advisoryNote:
+      "Surface casualty tows require 1-cell reach (1,500 cm incl. diagonals) and <=2x tonnage; coupled drive blocks scan/sound/mine/recover while surviving restarts. Friendly or party bay loads recover crew and cancel extraction, whereas foreign loads hold salvage custody (never title) and capture crew; written-off Occator lease rigs return with no claim, and whole hopper unloads leave overflow aboard without stranding departure.",
+    checkTvCommand: "+tv",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+  };
+}
