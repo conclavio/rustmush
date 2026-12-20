@@ -28586,6 +28586,51 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaImpactDamageRuleRow { Id = "wreck_capability_revocation_and_core_degradation", Label = "Wreck Revokes Power/Mobility/Weapons & Core Destruction Drops Mind to ROM", ValueText = "Wreck drops contacts/sensors, stays obstacle · degrade_core lowers class · destroy_core revokes tacsim.core", Detail = "Destroying a hull marks hull=wreck, revokes tacsim.power, tactics.mobility, and all tacsim.weapon.*, clears its own contacts and sensor schedule, and leaves it as a map obstacle; core consequences lower core_class or revoke tacsim.core, dropping any mind to ROM." });
             return plan;
         }
+
+        // Wave TO (PR 150 MILESTONE): Weapon Fire Refusal Order & Launch-Eye Trace + Microradian Shot Resolution
+        public static WeaponFireRefusalRulesPlan BuildWeaponFireRefusalRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WeaponFireRefusalRulesPlan
+            {
+                RefusalChecksCount = 4,
+                FiredBySourcesCount = 4,
+                BlockedShotStillAcceptedNoFreeLosProbe = true,
+                ImpactTracesFromRecordedLaunchPoint = true,
+                BareFireDefaultsToCannonOrFirstWeapon = true,
+                Status = "weapon_fire_refusal_rules_ready",
+                StatusLabel = "4-Step Refusal (Power Last) · Blocked Shots Spend Ammo · Launch-Eye Flight Trace",
+                AdvisoryNote = "Ground weapon fire enforces a strict 4-step refusal order (no lock, cycling, empty, power offline) with bare fire defaulting to cannon. Blocked or full-cover shots are still accepted and spend ammo so pilots never probe LOS for free, mind fire must cite a lawful slot across 4 fire sources, and impacts trace LOS and target facet from the recorded launch eye.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new WeaponFireRefusalRuleRow { Id = "strict_four_step_fire_refusal_order", Label = "4-Step Fire Refusal Order — No Lock, Cycling, Empty, Then Power Offline", ValueText = "no lock -> cycling -> empty -> power not online · bare fire defaults to cannon (or first mount)", Detail = "Weapon fire checks refuse strictly in order—no lock, cycling, empty, then power not online—telling pilots the longest actionable fix first, while a bare fire defaults to cannon (falling back to the first weapon in component order)." });
+            plan.Rules.Add(new WeaponFireRefusalRuleRow { Id = "blocked_shot_accepted_no_free_los_probe", Label = "Blocked Line & Full Cover Shots Are Accepted — Zero Free LOS Probing", ValueText = "Consumes round & cycle · resolves as blocked/cover miss at impact · mind fire must cite slot", Detail = "Shots whose line is blocked or whose target stands behind full cover are deliberately accepted, spending ammunition and cycle so pilots cannot map terrain for free; pilot seat fire is never law-gated while mind fire requires citing a lawful condition slot or refuses as Unwarranted." });
+            plan.Rules.Add(new WeaponFireRefusalRuleRow { Id = "recorded_launch_eye_and_fixed_flight_geometry", Label = "Impact Traces From Recorded Launch Eye — Moving Shooter Never Shifts Flight", ValueText = "Launch point saved at acceptance · projectile facet/LOS tested from origin · beams land same substep", Detail = "Every accepted shot saves the launch eye (from_x_cm and siblings) plus its resolution math; backing behind a ridge while a missile is in flight never alters its line or target facet, while beams resolve in the same substep." });
+            return plan;
+        }
+
+        public static MicroradianResolutionRulesPlan BuildMicroradianResolutionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MicroradianResolutionRulesPlan
+            {
+                AdditiveErrorTermsCount = 5,
+                ReferenceSpeedCms = 1000,
+                TermUnitMicroradians = 1000,
+                MinErrorConeMicroradians = 1,
+                FacetChangeReresolvesWithSameConeAndDraw = true,
+                Status = "microradian_resolution_rules_ready",
+                StatusLabel = "Microradian Ratio · 5 Additive Error Terms (10 m/s Ref) · Same-Draw Facet Re-Resolve",
+                AdvisoryNote = "Shot resolution runs in exact integer microradians (1,000 urad/mrad, 1 urad guard) across 5 strictly additive error terms (shooter speed at 10 m/s ref, target lateral speed, 1/rating gunnery, sight wear, and beam attenuation). Error cones lock at acceptance, and a turning target re-resolves its new facet width against the same cone and draw.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckBayCommand = "+bay ship",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new MicroradianResolutionRuleRow { Id = "microradian_ratio_exact_integer_angular_size", Label = "Microradian Precision Ratio — Exact Integer Angular Size vs Scatter Cone", ValueText = "1,000 urad/mrad · 1 urad min guard · stock 350 cm tank at 1 km = 3,500 urad / 3,000 urad", Detail = "Hit resolution compares target presented angular size against weapon error cone in integer microradians (1,000 urad per mrad, clamped at a 1 urad division guard) so fine range-band dispersions never lose precision to whole-mrad rounding." });
+            plan.Rules.Add(new MicroradianResolutionRuleRow { Id = "five_monotone_additive_error_terms", Label = "5 Monotone Additive Error Terms — Cone Never Narrows Below Weapon Dispersion", ValueText = "shooter_speed (10 m/s ref) · lateral_speed · gunnery (1/rating) · sensor_condition · beam_attenuation", Detail = "Five calibrated terms—shooter speed (1,000 cm/s ref), target lateral speed, gunnery (1/rating from floor 1), sight condition loss, and beam ground attenuation (capped at 100%)—each add 1,000 urad per weighted reference unit so cones never shrink below authored weapon dispersion." });
+            plan.Rules.Add(new MicroradianResolutionRuleRow { Id = "acceptance_frozen_facet_band_reresolve", Label = "Frozen Acceptance Cone — Turning Target Re-Resolves Facet Against Same Draw", ValueText = "5 bands (front/left/right/rear/top) · facet shift recomputes angular width on same cone & draw", Detail = "Shooter speed, gunnery, sight health, and error cone lock at fire acceptance; if the target turns to present a different silhouette band before impact, re-resolution updates only the presented width against the identical error cone and hit draw." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37190,5 +37235,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckCoreCommand = "+core";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class WeaponFireRefusalRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WeaponFireRefusalRulesPlan
+    {
+        public int RefusalChecksCount = 4;
+        public int FiredBySourcesCount = 4;
+        public bool BlockedShotStillAcceptedNoFreeLosProbe = true;
+        public bool ImpactTracesFromRecordedLaunchPoint = true;
+        public bool BareFireDefaultsToCannonOrFirstWeapon = true;
+        public List<WeaponFireRefusalRuleRow> Rules { get; } = new List<WeaponFireRefusalRuleRow>();
+        public string Status = "weapon_fire_refusal_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MicroradianResolutionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MicroradianResolutionRulesPlan
+    {
+        public int AdditiveErrorTermsCount = 5;
+        public int ReferenceSpeedCms = 1000;
+        public int TermUnitMicroradians = 1000;
+        public int MinErrorConeMicroradians = 1;
+        public bool FacetChangeReresolvesWithSameConeAndDraw = true;
+        public List<MicroradianResolutionRuleRow> Rules { get; } = new List<MicroradianResolutionRuleRow>();
+        public string Status = "microradian_resolution_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }

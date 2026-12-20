@@ -321,6 +321,8 @@ import {
   buildMindTraceLifecycleRulesAdvisor,
   buildArenaMotionCarryRulesAdvisor,
   buildArenaImpactDamageRulesAdvisor,
+  buildWeaponFireRefusalRulesAdvisor,
+  buildMicroradianResolutionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8872,5 +8874,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(dmg.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(dmg.checkCoreCommand).toBe("+core");
     expect(dmg.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave TO: computes weapon fire refusal order and microradian shot resolution bounds", () => {
+    // 1. Weapon Fire Refusal Order, Blocked-Shot Anti-Probe & Launch-Eye Trace
+    const wpn = buildWeaponFireRefusalRulesAdvisor({});
+    expect(wpn.status).toBe("weapon_fire_refusal_rules_ready");
+    expect(wpn.refusalChecksCount).toBe(4);
+    expect(wpn.firedBySourcesCount).toBe(4);
+    expect(wpn.blockedShotStillAcceptedNoFreeLosProbe).toBe(true);
+    expect(wpn.impactTracesFromRecordedLaunchPoint).toBe(true);
+    expect(wpn.bareFireDefaultsToCannonOrFirstWeapon).toBe(true);
+    expect(wpn.rules).toHaveLength(3);
+    expect(wpn.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(wpn.checkMindsCommand).toBe("+minds");
+    expect(wpn.checkCoreCommand).toBe("+core");
+
+    // 2. Microradian Shot Resolution, 5 Additive Error Terms & Facet Re-Resolution
+    const res = buildMicroradianResolutionRulesAdvisor({});
+    expect(res.status).toBe("microradian_resolution_rules_ready");
+    expect(res.additiveErrorTermsCount).toBe(5);
+    expect(res.referenceSpeedCms).toBe(1000);
+    expect(res.termUnitMicroradians).toBe(1000);
+    expect(res.minErrorConeMicroradians).toBe(1);
+    expect(res.facetChangeReresolvesWithSameConeAndDraw).toBe(true);
+    expect(res.rules).toHaveLength(3);
+    expect(res.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(res.checkBayCommand).toBe("+bay ship");
+    expect(res.checkGroundChartCommand).toBe("+chart/ground");
   });
 });
