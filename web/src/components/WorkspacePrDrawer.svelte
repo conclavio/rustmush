@@ -33,7 +33,9 @@
   } from "$lib/content/semantic-diff";
   import {
     analyzePrReleaseImpact,
+    analyzeWorkspaceReleasePrep,
     composeStructuredPrBody,
+    prepareWorkspaceForPr,
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
@@ -240,6 +242,9 @@
   const releaseImpact = $derived(
     analyzePrReleaseImpact(stagedFiles, catalogPacks, codeBoundIds, preflightResult),
   );
+  const releasePrep = $derived(
+    analyzeWorkspaceReleasePrep(stagedFiles, catalogPacks),
+  );
   const readinessReport = $derived(releaseImpact.readiness);
   const riskById = $derived(
     new Map(readinessReport.fileRisks.map((fr) => [fr.id, fr])),
@@ -272,6 +277,28 @@
       onRevertFile(id);
     }
     localNotice = `Pruned ${ids.length} unchanged file(s) from Workspace.`;
+  }
+
+  function runReleasePrepCascade(): void {
+    const res = prepareWorkspaceForPr(stagedFiles, catalogPacks);
+    if (!res.prepared) {
+      localNotice = res.summary;
+      return;
+    }
+    for (const id of res.prunedIds) {
+      onRevertFile(id);
+    }
+    if (res.updatedDocs.length > 0 && onApplyBatchEdits) {
+      onApplyBatchEdits(
+        res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+        res.summary,
+      );
+    }
+    for (const id of res.snapshotsEnabledIds) {
+      onToggleHistorical(id, true);
+    }
+    localNotice = res.summary;
+    onStatus?.(res.summary);
   }
 
   function autoFixReadyIssues(): void {
@@ -1006,6 +1033,31 @@
             </li>
           {/each}
         </ul>
+      {/if}
+      {#if stagedFiles.length > 0}
+        <div class="remediation-box" data-testid="pr-release-prep-bar">
+          <div class="readiness-head">
+            <strong>
+              Release Prep {releasePrep.prepGrade} ({releasePrep.prepScore}%) ·
+              Bump Needed: {releasePrep.latchedNeedsBumpIds.length} ·
+              Snapshots Needed: {releasePrep.latchedNeedsSnapshotIds.length} ·
+              Pin Drift: {releasePrep.projectedDriftedPinCount}
+              {#if releasePrep.breakingRemovedEntriesCount > 0}
+                · Breaking Removals: {releasePrep.breakingRemovedEntriesCount}
+              {/if}
+            </strong>
+            {#if releasePrep.needsAutoPrep}
+              <button
+                type="button"
+                class="mini-auto-btn"
+                data-testid="pr-auto-prep-btn"
+                onclick={runReleasePrepCascade}
+              >
+                Prepare PR Workspace (Bump &amp; Cascade)
+              </button>
+            {/if}
+          </div>
+        </div>
       {/if}
       {#if releaseImpact.remediationSteps.length > 0}
         <div class="remediation-box" data-testid="pr-remediation-plan">

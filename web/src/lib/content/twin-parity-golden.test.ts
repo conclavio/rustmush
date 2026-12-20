@@ -153,8 +153,10 @@ import {
 } from "./outer-bodies-studio";
 import {
   analyzePrReleaseImpact,
+  analyzeWorkspaceReleasePrep,
   composePrVerificationMarkdown,
   evaluatePrReadiness,
+  prepareWorkspaceForPr,
   suggestPrMetadata,
 } from "./pr-readiness";
 import {
@@ -5806,6 +5808,152 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(paAfter.readinessGrade).toBe(paSec.afterOptimize.readinessGradeAfter);
       expect(optimizeStationPortAccess(paOpt.doc, paBpAfter, paCat).optimized).toBe(
         paSec.afterOptimize.secondRunOptimized,
+      );
+    }
+
+    // Workspace PR Release-Prep Auditor & 1-Click Latched Version-Bump Cascade (engine #78)
+    {
+      const wpSec = FIXTURE.workspacePrReleasePrepAndVersionCascade;
+      const wpCatalog = [
+        { id: "neighborhood.ceres_freeport", repo_path: "world/neighborhood.ceres_freeport.json", version: 4 },
+        { id: "tacsim.cast.ceres_freeport", repo_path: "cast/ceres_freeport.json", version: 2 },
+      ];
+      const wpFiles = [
+        {
+          id: "neighborhood.ceres_freeport",
+          repoPath: "world/neighborhood.ceres_freeport.json",
+          baselineDoc: {
+            manifest: { id: "neighborhood.ceres_freeport", version: 4, requires: [] },
+            entries: {
+              "room.c01": { kind: "room", def: { name: "Berth" } },
+              "room.c99_old": { kind: "room", def: { name: "Old" } },
+            },
+          } as JsonValue,
+          currentDoc: {
+            manifest: { id: "neighborhood.ceres_freeport", version: 4, digest: "olddigest", requires: [] },
+            entries: {
+              "room.c01": { kind: "room", def: { name: "Berth Gallery" } },
+            },
+          } as JsonValue,
+          checked: true,
+          digest: "olddigest",
+          refusals: [],
+          cascade: false,
+          latchedVersion: 4,
+          preserveHistorical: false,
+        },
+        {
+          id: "tacsim.cast.ceres_freeport",
+          repoPath: "cast/ceres_freeport.json",
+          baselineDoc: {
+            manifest: {
+              id: "tacsim.cast.ceres_freeport",
+              version: 2,
+              requires: [{ id: "neighborhood.ceres_freeport", version: 4 }],
+            },
+            entries: { "npc.oduya": { def: { name: "Oduya" } } },
+          } as JsonValue,
+          currentDoc: {
+            manifest: {
+              id: "tacsim.cast.ceres_freeport",
+              version: 3,
+              requires: [{ id: "neighborhood.ceres_freeport", version: 4 }],
+            },
+            entries: { "npc.oduya": { def: { name: "Oduya" } } },
+          } as JsonValue,
+          checked: true,
+          digest: "castdigest",
+          refusals: [],
+          cascade: false,
+          latchedVersion: 2,
+          preserveHistorical: false,
+        },
+        {
+          id: "tacsim.pack.untouched",
+          repoPath: "units/untouched.json",
+          baselineDoc: {
+            manifest: { id: "tacsim.pack.untouched", version: 1, requires: [] },
+            entries: {},
+          } as JsonValue,
+          currentDoc: {
+            manifest: { id: "tacsim.pack.untouched", version: 1, requires: [] },
+            entries: {},
+          } as JsonValue,
+          checked: true,
+          digest: "noopdigest",
+          refusals: [],
+          cascade: false,
+          latchedVersion: null,
+          preserveHistorical: false,
+        },
+      ];
+
+      const wpBefore = analyzeWorkspaceReleasePrep(wpFiles, wpCatalog);
+      expect(wpBefore.latchedNeedsBumpIds).toEqual(wpSec.beforePrep.latchedNeedsBumpIds);
+      expect(wpBefore.latchedNeedsSnapshotIds).toEqual(
+        wpSec.beforePrep.latchedNeedsSnapshotIds,
+      );
+      expect(wpBefore.projectedDriftedPinCount).toBe(
+        wpSec.beforePrep.projectedDriftedPinCount,
+      );
+      expect(wpBefore.projectedDriftedPackIds).toEqual(
+        wpSec.beforePrep.projectedDriftedPackIds,
+      );
+      expect(wpBefore.unchangedPrunableIds).toEqual(wpSec.beforePrep.unchangedPrunableIds);
+      expect(wpBefore.breakingRemovalFileIds).toEqual(
+        wpSec.beforePrep.breakingRemovalFileIds,
+      );
+      expect(wpBefore.breakingRemovedEntriesCount).toBe(
+        wpSec.beforePrep.breakingRemovedEntriesCount,
+      );
+      expect(wpBefore.prepScore).toBe(wpSec.beforePrep.prepScore);
+      expect(wpBefore.prepGrade).toBe(wpSec.beforePrep.prepGrade);
+      expect(wpBefore.needsAutoPrep).toBe(wpSec.beforePrep.needsAutoPrep);
+
+      const wpRes = prepareWorkspaceForPr(wpFiles, wpCatalog);
+      expect(wpRes.prepared).toBe(true);
+      expect(wpRes.prunedIds).toEqual(wpSec.afterPrep.prunedIds);
+      expect(wpRes.bumpedVersions).toHaveLength(wpSec.afterPrep.bumpedCount);
+      expect(wpRes.bumpedVersions[0]?.id).toBe(wpSec.afterPrep.bumpedPackId);
+      expect(wpRes.bumpedVersions[0]?.fromVersion).toBe(wpSec.afterPrep.bumpedFromVersion);
+      expect(wpRes.bumpedVersions[0]?.toVersion).toBe(wpSec.afterPrep.bumpedToVersion);
+      expect(wpRes.snapshotsEnabledIds).toEqual(wpSec.afterPrep.snapshotsEnabledIds);
+      expect(wpRes.pinsSyncedCount).toBe(wpSec.afterPrep.pinsSyncedCount);
+      expect(wpRes.pinsSyncedFileIds).toEqual(wpSec.afterPrep.pinsSyncedFileIds);
+      expect(wpRes.totalActions).toBe(wpSec.afterPrep.totalActions);
+      expect(wpRes.files).toHaveLength(wpSec.afterPrep.remainingFileCountAfter);
+
+      const ceresAfterDoc = wpRes.files.find((f) => f.id === "neighborhood.ceres_freeport")
+        ?.currentDoc as { manifest: { version: number; digest?: string } };
+      expect(ceresAfterDoc.manifest.version).toBe(wpSec.afterPrep.ceresVersionAfter);
+      expect(ceresAfterDoc.manifest.digest).toBeUndefined();
+      const castAfterDoc = wpRes.files.find((f) => f.id === "tacsim.cast.ceres_freeport")
+        ?.currentDoc as { manifest: { requires: Array<{ id: string; version: number }> } };
+      expect(castAfterDoc.manifest.requires[0]?.version).toBe(
+        wpSec.afterPrep.castCeresPinAfter,
+      );
+
+      const wpAfter = analyzeWorkspaceReleasePrep(wpRes.files, wpCatalog);
+      expect(wpAfter.latchedNeedsBumpIds).toHaveLength(
+        wpSec.afterPrep.latchedNeedsBumpCountAfter,
+      );
+      expect(wpAfter.latchedNeedsSnapshotIds).toHaveLength(
+        wpSec.afterPrep.latchedNeedsSnapshotCountAfter,
+      );
+      expect(wpAfter.projectedDriftedPinCount).toBe(
+        wpSec.afterPrep.projectedDriftedPinCountAfter,
+      );
+      expect(wpAfter.unchangedPrunableIds).toHaveLength(
+        wpSec.afterPrep.unchangedPrunableCountAfter,
+      );
+      expect(wpAfter.breakingRemovalFileIds).toHaveLength(
+        wpSec.afterPrep.breakingRemovalFileCountAfter,
+      );
+      expect(wpAfter.prepScore).toBe(wpSec.afterPrep.prepScoreAfter);
+      expect(wpAfter.prepGrade).toBe(wpSec.afterPrep.prepGradeAfter);
+      expect(wpAfter.needsAutoPrep).toBe(wpSec.afterPrep.needsAutoPrepAfter);
+      expect(prepareWorkspaceForPr(wpRes.files, wpCatalog).prepared).toBe(
+        wpSec.afterPrep.secondRunPrepared,
       );
     }
   });

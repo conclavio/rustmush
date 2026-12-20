@@ -1017,6 +1017,47 @@ namespace TacSim.UI
             return TacSimPrReadinessModel.AnalyzeReleaseImpact(Workspace.GetAllFiles(), Catalog?.Packs, cb, LastPreflightResult);
         }
 
+        public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport LastWorkspaceReleasePrep { get; private set; }
+
+        public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport AnalyzeWorkspaceReleasePrep()
+        {
+            LastWorkspaceReleasePrep = TacSimPrReadinessModel.AnalyzeReleasePrep(Workspace.GetAllFiles(), Catalog?.Packs);
+            return LastWorkspaceReleasePrep;
+        }
+
+        public TacSimPrReadinessModel.StudioWorkspaceReleasePrepResult TriggerPrepareWorkspaceForPr()
+        {
+            var res = TacSimPrReadinessModel.PrepareWorkspaceForPr(Workspace.GetAllFiles(), Catalog?.Packs);
+            if (res.Prepared)
+            {
+                for (int i = 0; i < res.PrunedIds.Count; i++)
+                    Workspace.Remove(res.PrunedIds[i]);
+                for (int i = 0; i < res.UpdatedDocs.Count; i++)
+                {
+                    var u = res.UpdatedDocs[i];
+                    var existing = Workspace.Get(u.Id);
+                    if (existing != null)
+                    {
+                        JsonNode baseDoc = null;
+                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                        {
+                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                        }
+                        Workspace.StageEdit(u.Id, existing.RepoPath, baseDoc, u.NextDoc, existing.LatchedVersion);
+                    }
+                }
+                for (int i = 0; i < res.SnapshotsEnabledIds.Count; i++)
+                    Workspace.SetPreserveHistorical(res.SnapshotsEnabledIds[i], true);
+
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                LastWorkspaceReleasePrep = TacSimPrReadinessModel.AnalyzeReleasePrep(Workspace.GetAllFiles(), Catalog?.Packs);
+                StatusMessage = res.Summary;
+                RefreshAllViews();
+            }
+            return res;
+        }
+
         private List<string> CollectCodeBoundNpcIds()
         {
             var cb = new List<string>();

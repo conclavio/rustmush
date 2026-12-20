@@ -1034,3 +1034,377 @@ export function composePrVerificationMarkdown(impact: PrReleaseImpactReport): st
   }
   return lines.join("\n");
 }
+
+export type WorkspacePrepGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface WorkspaceReleasePrepReport {
+  latchedNeedsBumpIds: string[];
+  latchedNeedsSnapshotIds: string[];
+  projectedDriftedPinCount: number;
+  projectedDriftedPackIds: string[];
+  unchangedPrunableIds: string[];
+  breakingRemovalFileIds: string[];
+  breakingRemovedEntriesCount: number;
+  prepScore: number;
+  prepGrade: WorkspacePrepGrade;
+  needsAutoPrep: boolean;
+}
+
+export interface WorkspaceVersionBumpEntry {
+  id: string;
+  fromVersion: number;
+  toVersion: number;
+}
+
+export interface WorkspaceDocUpdate {
+  id: string;
+  nextDoc: import("../proto").JsonValue;
+}
+
+export interface WorkspaceReleasePrepResult {
+  prepared: boolean;
+  files: StagedWorkspaceFile[];
+  updatedDocs: WorkspaceDocUpdate[];
+  prunedIds: string[];
+  bumpedVersions: WorkspaceVersionBumpEntry[];
+  snapshotsEnabledIds: string[];
+  pinsSyncedCount: number;
+  pinsSyncedFileIds: string[];
+  totalActions: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+function cmpOrdinalPrep(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function gradeForPrepScore(score: number): WorkspacePrepGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function countRemovedTopLevelEntries(beforeDoc: unknown, afterDoc: unknown): number {
+  if (
+    !beforeDoc ||
+    typeof beforeDoc !== "object" ||
+    Array.isArray(beforeDoc) ||
+    !afterDoc ||
+    typeof afterDoc !== "object" ||
+    Array.isArray(afterDoc)
+  ) {
+    return 0;
+  }
+  const bEntries = (beforeDoc as Record<string, unknown>).entries;
+  const aEntries = (afterDoc as Record<string, unknown>).entries;
+  if (
+    !bEntries ||
+    typeof bEntries !== "object" ||
+    Array.isArray(bEntries) ||
+    !aEntries ||
+    typeof aEntries !== "object" ||
+    Array.isArray(aEntries)
+  ) {
+    return 0;
+  }
+  const afterMap = aEntries as Record<string, unknown>;
+  let removed = 0;
+  for (const key of Object.keys(bEntries as Record<string, unknown>)) {
+    if (!(key in afterMap)) removed++;
+  }
+  return removed;
+}
+
+function readManifestRequiresList(
+  doc: unknown,
+): Array<{ id: string; version: number }> {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return [];
+  const manifest = (doc as Record<string, unknown>).manifest;
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) return [];
+  const rawReqs = (manifest as Record<string, unknown>).requires;
+  if (!Array.isArray(rawReqs)) return [];
+  const out: Array<{ id: string; version: number }> = [];
+  for (const r of rawReqs) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    const rec = r as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    const ver = rec.version;
+    if (id && typeof ver === "number" && Number.isInteger(ver) && ver >= 1) {
+      out.push({ id, version: ver });
+    }
+  }
+  return out;
+}
+
+/**
+ * Audit staged workspace files for latched pack version-bump compliance,
+ * historical `-vN` snapshot preservation, projected `manifest.requires` version pin drift,
+ * unchanged noise files, and breaking top-level `entries.*` removals.
+ */
+export function analyzeWorkspaceReleasePrep(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+): WorkspaceReleasePrepReport {
+  const readiness = evaluatePrReadiness(stagedFiles, catalogPacks);
+  const unchangedSet = new Set(readiness.unchangedFileIds);
+  const unchangedPrunableIds = [...readiness.unchangedFileIds].sort(cmpOrdinalPrep);
+
+  const sortedFiles = [...stagedFiles].sort((a, b) => cmpOrdinalPrep(a.id, b.id));
+  const latchedNeedsBumpIds: string[] = [];
+  const latchedNeedsSnapshotIds: string[] = [];
+  const breakingRemovalFileIds: string[] = [];
+  let breakingRemovedEntriesCount = 0;
+  const plannedVersions = new Map<string, number>();
+
+  for (const f of sortedFiles) {
+    const isUnchanged = unchangedSet.has(f.id);
+    const curVer = readManifestVersionInt(f.currentDoc);
+    let willBump = false;
+
+    if (!isUnchanged) {
+      if (f.latchedVersion !== null && curVer !== null && curVer <= f.latchedVersion) {
+        latchedNeedsBumpIds.push(f.id);
+        plannedVersions.set(f.id, f.latchedVersion + 1);
+        willBump = true;
+      } else if (curVer !== null) {
+        plannedVersions.set(f.id, curVer);
+      }
+
+      if (
+        f.latchedVersion !== null &&
+        !f.preserveHistorical &&
+        (willBump || (curVer !== null && curVer > f.latchedVersion))
+      ) {
+        latchedNeedsSnapshotIds.push(f.id);
+      }
+
+      if (f.baselineDoc !== null) {
+        const removedEntries = countRemovedTopLevelEntries(f.baselineDoc, f.currentDoc);
+        if (removedEntries > 0) {
+          breakingRemovedEntriesCount += removedEntries;
+          breakingRemovalFileIds.push(f.id);
+        }
+      }
+    }
+  }
+
+  const effectiveVersionByPack = new Map<string, number>();
+  for (const p of catalogPacks) {
+    if (p.id && typeof p.version === "number" && p.version >= 1) {
+      effectiveVersionByPack.set(p.id, p.version);
+    }
+  }
+  for (const [id, ver] of plannedVersions.entries()) {
+    effectiveVersionByPack.set(id, ver);
+  }
+
+  let projectedDriftedPinCount = 0;
+  const projectedDriftedPackIds: string[] = [];
+  for (const f of sortedFiles) {
+    if (unchangedSet.has(f.id)) continue;
+    const reqs = readManifestRequiresList(f.currentDoc);
+    let fileHasDrift = false;
+    for (const r of reqs) {
+      const targetVer = effectiveVersionByPack.get(r.id);
+      if (targetVer !== undefined && targetVer !== r.version) {
+        projectedDriftedPinCount++;
+        fileHasDrift = true;
+      }
+    }
+    if (fileHasDrift) projectedDriftedPackIds.push(f.id);
+  }
+
+  let penalty = 0;
+  penalty += Math.min(36, latchedNeedsBumpIds.length * 18);
+  penalty += Math.min(20, latchedNeedsSnapshotIds.length * 10);
+  penalty += Math.min(20, projectedDriftedPinCount * 10);
+  penalty += Math.min(12, unchangedPrunableIds.length * 6);
+  penalty += Math.min(12, breakingRemovalFileIds.length * 6);
+
+  const prepScore = Math.max(0, Math.min(100, 100 - penalty));
+  const prepGrade = gradeForPrepScore(prepScore);
+  const needsAutoPrep =
+    latchedNeedsBumpIds.length > 0 ||
+    latchedNeedsSnapshotIds.length > 0 ||
+    projectedDriftedPinCount > 0 ||
+    unchangedPrunableIds.length > 0;
+
+  return {
+    latchedNeedsBumpIds,
+    latchedNeedsSnapshotIds,
+    projectedDriftedPinCount,
+    projectedDriftedPackIds,
+    unchangedPrunableIds,
+    breakingRemovalFileIds,
+    breakingRemovedEntriesCount,
+    prepScore,
+    prepGrade,
+    needsAutoPrep,
+  };
+}
+
+/**
+ * 1-click idempotent Source-Tree PR Workspace Release Prep:
+ * prunes unchanged files, auto-bumps edited latched packs (+1) clearing stale digests,
+ * enables historical `-vN` snapshots on bumped latched packs, and cascades updated
+ * `manifest.requires` version pins across all remaining staged packs.
+ */
+export function prepareWorkspaceForPr(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+): WorkspaceReleasePrepResult {
+  const before = analyzeWorkspaceReleasePrep(stagedFiles, catalogPacks);
+  if (!before.needsAutoPrep) {
+    return {
+      prepared: false,
+      files: [...stagedFiles],
+      updatedDocs: [],
+      prunedIds: [],
+      bumpedVersions: [],
+      snapshotsEnabledIds: [],
+      pinsSyncedCount: 0,
+      pinsSyncedFileIds: [],
+      totalActions: 0,
+      scoreBefore: before.prepScore,
+      scoreAfter: before.prepScore,
+      summary: "Workspace versions, historical snapshots, and dependency pins are already PR-ready.",
+    };
+  }
+
+  const pruneSet = new Set(before.unchangedPrunableIds);
+  const bumpSet = new Set(before.latchedNeedsBumpIds);
+  const prunedIds = [...before.unchangedPrunableIds];
+  const bumpedVersions: WorkspaceVersionBumpEntry[] = [];
+  const snapshotsEnabledIds: string[] = [];
+  const mutatedDocIds = new Set<string>();
+
+  // Step 1: prune unchanged files & copy working file records.
+  const nextFiles: StagedWorkspaceFile[] = [];
+  for (const f of stagedFiles) {
+    if (pruneSet.has(f.id)) continue;
+    nextFiles.push({ ...f });
+  }
+
+  // Step 2: auto-bump edited latched packs whose manifest.version <= latchedVersion.
+  const nextById = new Map(nextFiles.map((f) => [f.id, f]));
+  const remainingSortedIds = [...nextById.keys()].sort(cmpOrdinalPrep);
+
+  for (const id of remainingSortedIds) {
+    const f = nextById.get(id)!;
+    if (!bumpSet.has(id) || f.latchedVersion === null) continue;
+    const curVer = readManifestVersionInt(f.currentDoc);
+    if (curVer === null || curVer > f.latchedVersion) continue;
+    const targetVer = f.latchedVersion + 1;
+    const clonedDoc = JSON.parse(JSON.stringify(f.currentDoc)) as Record<string, unknown>;
+    const manifest = clonedDoc.manifest as Record<string, unknown>;
+    manifest.version = targetVer;
+    if ("digest" in manifest) delete manifest.digest;
+    f.currentDoc = clonedDoc as import("../proto").JsonValue;
+    f.checked = false;
+    f.digest = null;
+    mutatedDocIds.add(id);
+    bumpedVersions.push({ id, fromVersion: curVer, toVersion: targetVer });
+  }
+
+  // Step 3: enable Keep -vN historical snapshots on bumped latched packs.
+  for (const id of remainingSortedIds) {
+    const f = nextById.get(id)!;
+    if (f.latchedVersion === null || f.preserveHistorical) continue;
+    const curVer = readManifestVersionInt(f.currentDoc);
+    if (curVer !== null && curVer > f.latchedVersion) {
+      f.preserveHistorical = true;
+      snapshotsEnabledIds.push(id);
+    }
+  }
+
+  // Step 4: cascade manifest.requires version pins against updated versions.
+  const liveVersionByPack = new Map<string, number>();
+  for (const p of catalogPacks) {
+    if (p.id && typeof p.version === "number" && p.version >= 1) {
+      liveVersionByPack.set(p.id, p.version);
+    }
+  }
+  for (const id of remainingSortedIds) {
+    const ver = readManifestVersionInt(nextById.get(id)!.currentDoc);
+    if (ver !== null) liveVersionByPack.set(id, ver);
+  }
+
+  let pinsSyncedCount = 0;
+  const pinsSyncedFileIds: string[] = [];
+  for (const id of remainingSortedIds) {
+    const f = nextById.get(id)!;
+    const reqs = readManifestRequiresList(f.currentDoc);
+    let needsPinUpdate = false;
+    for (const r of reqs) {
+      const targetVer = liveVersionByPack.get(r.id);
+      if (targetVer !== undefined && targetVer !== r.version) {
+        needsPinUpdate = true;
+        break;
+      }
+    }
+    if (!needsPinUpdate) continue;
+
+    const clonedDoc = mutatedDocIds.has(id)
+      ? (f.currentDoc as Record<string, unknown>)
+      : (JSON.parse(JSON.stringify(f.currentDoc)) as Record<string, unknown>);
+    const manifest = clonedDoc.manifest as Record<string, unknown>;
+    const rawReqs = manifest.requires as Array<Record<string, unknown>>;
+    for (const rec of rawReqs) {
+      if (!rec || typeof rec !== "object" || Array.isArray(rec)) continue;
+      const reqId = typeof rec.id === "string" ? rec.id.trim() : "";
+      const targetVer = reqId ? liveVersionByPack.get(reqId) : undefined;
+      if (targetVer !== undefined && rec.version !== targetVer) {
+        rec.version = targetVer;
+        pinsSyncedCount++;
+      }
+    }
+    if ("digest" in manifest) delete manifest.digest;
+    f.currentDoc = clonedDoc as import("../proto").JsonValue;
+    f.checked = false;
+    f.digest = null;
+    mutatedDocIds.add(id);
+    pinsSyncedFileIds.push(id);
+  }
+
+  const updatedDocs: WorkspaceDocUpdate[] = [];
+  for (const id of remainingSortedIds) {
+    if (mutatedDocIds.has(id)) {
+      updatedDocs.push({ id, nextDoc: nextById.get(id)!.currentDoc });
+    }
+  }
+
+  const totalActions =
+    prunedIds.length +
+    bumpedVersions.length +
+    snapshotsEnabledIds.length +
+    pinsSyncedCount;
+  const after = analyzeWorkspaceReleasePrep(nextFiles, catalogPacks);
+
+  const parts: string[] = [];
+  if (prunedIds.length > 0) parts.push(`${prunedIds.length} unchanged file(s) pruned`);
+  if (bumpedVersions.length > 0) parts.push(`${bumpedVersions.length} latched pack(s) version-bumped`);
+  if (snapshotsEnabledIds.length > 0) parts.push(`${snapshotsEnabledIds.length} historical snapshot(s) enabled`);
+  if (pinsSyncedCount > 0) parts.push(`${pinsSyncedCount} requires pin(s) cascaded`);
+
+  return {
+    prepared: totalActions > 0,
+    files: nextFiles,
+    updatedDocs,
+    prunedIds,
+    bumpedVersions,
+    snapshotsEnabledIds,
+    pinsSyncedCount,
+    pinsSyncedFileIds,
+    totalActions,
+    scoreBefore: before.prepScore,
+    scoreAfter: after.prepScore,
+    summary:
+      totalActions > 0
+        ? `Prepared PR workspace (${totalActions} action(s): ${parts.join(", ")}) — prep readiness ${before.prepScore}% -> ${after.prepScore}%.`
+        : "No automated PR workspace prep actions were applicable.",
+  };
+}
