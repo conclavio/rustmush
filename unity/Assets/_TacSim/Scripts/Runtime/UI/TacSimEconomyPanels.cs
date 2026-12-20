@@ -1824,6 +1824,15 @@ namespace TacSim.UI
         private Button _trcRunCoreBtn;
         public ArenaPostureSyncRulesPlan LatestArenaPostureSyncRules { get; private set; }
         public MindTraceLifecycleRulesPlan LatestMindTraceLifecycleRules { get; private set; }
+        // Wave TN (PR 149): Fixed-Point Arena Motion Carry & Traffic Hold + Scheduled Impact Damage & 200‰ Beam Armor
+        private Button _motCarChartBtn;
+        private Button _motCarTvBtn;
+        private Button _motCarPlansBtn;
+        private Button _dmgImpPlansBtn;
+        private Button _dmgImpCoreBtn;
+        private Button _dmgImpBayBtn;
+        public ArenaMotionCarryRulesPlan LatestArenaMotionCarryRules { get; private set; }
+        public ArenaImpactDamageRulesPlan LatestArenaImpactDamageRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3784,6 +3793,12 @@ namespace TacSim.UI
                 "trc_run_minds" => _trcRunMindsBtn,
                 "trc_run_plans" => _trcRunPlansBtn,
                 "trc_run_core" => _trcRunCoreBtn,
+                "mot_car_chart" => _motCarChartBtn,
+                "mot_car_tv" => _motCarTvBtn,
+                "mot_car_plans" => _motCarPlansBtn,
+                "dmg_imp_plans" => _dmgImpPlansBtn,
+                "dmg_imp_core" => _dmgImpCoreBtn,
+                "dmg_imp_bay" => _dmgImpBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6143,6 +6158,14 @@ namespace TacSim.UI
             _trcRunMindsBtn = null;
             _trcRunPlansBtn = null;
             _trcRunCoreBtn = null;
+            LatestArenaMotionCarryRules = null;
+            LatestArenaImpactDamageRules = null;
+            _motCarChartBtn = null;
+            _motCarTvBtn = null;
+            _motCarPlansBtn = null;
+            _dmgImpPlansBtn = null;
+            _dmgImpCoreBtn = null;
+            _dmgImpBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12029,6 +12052,14 @@ namespace TacSim.UI
             _trcRunMindsBtn = null;
             _trcRunPlansBtn = null;
             _trcRunCoreBtn = null;
+            LatestArenaMotionCarryRules = null;
+            LatestArenaImpactDamageRules = null;
+            _motCarChartBtn = null;
+            _motCarTvBtn = null;
+            _motCarPlansBtn = null;
+            _dmgImpPlansBtn = null;
+            _dmgImpCoreBtn = null;
+            _dmgImpBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18277,6 +18308,37 @@ namespace TacSim.UI
                 SetRect(_trcRunPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _trcRunCoreBtn = CreateButton(trccTm.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcCoreCmdTm));
                 SetRect(_trcRunCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TN (PR 149): Fixed-Point Arena Motion Carry & Traffic Hold + Scheduled Impact Damage & 200‰ Beam Armor
+                LatestArenaMotionCarryRules = TacSimEconomyParsers.BuildArenaMotionCarryRulesAdvisor(tradeForIndustry);
+                var motTn = LatestArenaMotionCarryRules;
+                var motcTn = CreateCardRow(_industryOrderCardsRoot, "ArenaMotionCarryCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var motlTn = CreateText(motcTn.transform, $"[MOTION CARRY: {motTn.StatusLabel}] {motTn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(motlTn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string motChartCmdTn = motTn.CheckGroundChartCommand;
+                string motTvCmdTn = motTn.CheckTvCommand;
+                string motPlansCmdTn = motTn.CheckSortiePlansCommand;
+                _motCarChartBtn = CreateButton(motcTn.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(motChartCmdTn));
+                SetRect(_motCarChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _motCarTvBtn = CreateButton(motcTn.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(motTvCmdTn));
+                SetRect(_motCarTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _motCarPlansBtn = CreateButton(motcTn.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(motPlansCmdTn));
+                SetRect(_motCarPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaImpactDamageRules = TacSimEconomyParsers.BuildArenaImpactDamageRulesAdvisor(tradeForIndustry);
+                var dmgTn = LatestArenaImpactDamageRules;
+                var dmgcTn = CreateCardRow(_industryOrderCardsRoot, "ArenaImpactDamageCard", new Color(0.26f, 0.18f, 0.18f, 0.96f), 40f);
+                var dmglTn = CreateText(dmgcTn.transform, $"[IMPACT DAMAGE: {dmgTn.StatusLabel}] {dmgTn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dmglTn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dmgPlansCmdTn = dmgTn.CheckSortiePlansCommand;
+                string dmgCoreCmdTn = dmgTn.CheckCoreCommand;
+                string dmgBayCmdTn = dmgTn.CheckBayCommand;
+                _dmgImpPlansBtn = CreateButton(dmgcTn.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dmgPlansCmdTn));
+                SetRect(_dmgImpPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _dmgImpCoreBtn = CreateButton(dmgcTn.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dmgCoreCmdTn));
+                SetRect(_dmgImpCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _dmgImpBayBtn = CreateButton(dmgcTn.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dmgBayCmdTn));
+                SetRect(_dmgImpBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

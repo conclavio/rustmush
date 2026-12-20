@@ -28541,6 +28541,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MindTraceLifecycleRuleRow { Id = "one_update_per_sim_second_read_only_joins", Label = "1 Hz Sim-Second Trace Flush, 4-Predicate Safe Readback & Zero State Side Effects", ValueText = "1 normal update/sim second · <=4 predicates formatted · never alters execution or world state", Detail = "Trace joins are strictly diagnostic—never modifying simulation execution or persistent state—emitting one normal update per sim second while capping formatted rule readbacks at 4 predicates and pruning vanished hulls." });
             return plan;
         }
+
+        // Wave TN (PR 149): Fixed-Point Arena Motion Carry & Traffic Hold + Scheduled Impact Damage & 200‰ Beam Armor
+        public static ArenaMotionCarryRulesPlan BuildArenaMotionCarryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaMotionCarryRulesPlan
+            {
+                SineTableQuadrantSamples = 181,
+                SineStepMillidegrees = 500,
+                RateCarryScaleMs = 1000,
+                OccupiedCellHoldsSpeedUntilStopTimer = true,
+                SteepSlopeRefusedBidirectionally = true,
+                Status = "arena_motion_carry_rules_ready",
+                StatusLabel = "181-Sample Fixed Sine · Exact Remainder Carry · Traffic Hold · Bidirectional Slope Gate",
+                AdvisoryNote = "Ground arena motion runs purely in fixed-point integers over a 181-sample 0.5-degree sine table carrying turn, speed, and travel remainders across any substep size. Occupied cells hold speed quietly until occupied_stop_ms expires to prevent convoy stalls, while steep slopes refuse crossings bidirectionally and terrain prices follow each unit's locomotion cost row.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new ArenaMotionCarryRuleRow { Id = "integer_sine_table_and_substep_remainder_carry", Label = "181-Sample Fixed-Point Sine Table (0.5° Step) & Exact Substep Remainder Carry", ValueText = "SIN_FX [181] (500 mdeg, scale 2^20) · turn/speed/travel carry fractional remainders across substeps", Detail = "Arena motion uses whole integers (millidegrees, cm/s, centimeters) and a compiled 181-sample fixed-point sine table (500 mdeg step) with carried turn, acceleration, and travel remainders so crawls and steady runs end identically across any substep partition (250/150/50 ms)." });
+            plan.Rules.Add(new ArenaMotionCarryRuleRow { Id = "traffic_boundary_hold_vs_hard_ground_stop", Label = "Traffic Boundary Hold Preserves Speed — Terrain, Edge & Slope Stop Immediately", ValueText = "Occupied cell holds speed silently until occupied_stop_ms · terrain/edge/slope stop at zero", Detail = "Entering a cell occupied by another unit clamps at the boundary keeping current speed with zero log or notice so columns at fords flow smoothly; only exceeding occupied_stop_ms triggers a full blocked stop, whereas impassable ground, map edges, and steep slopes halt immediately." });
+            plan.Rules.Add(new ArenaMotionCarryRuleRow { Id = "bidirectional_slope_refusal_and_unit_cost_row", Label = "Bidirectional Slope Refusal & Locomotion Cost-Row Passability", ValueText = "Steep edges refused both ways (no one-way bluffs) · per-locomotion cost_row prices terrain", Detail = "Slope surcharges move_cost while standing on a crossed cell and refuses edges steeper than the unit's locomotion limit in either direction so bluffs are never one-way doors, while each unit reads passability and terrain price from its own locomotion cost_row." });
+            return plan;
+        }
+
+        public static ArenaImpactDamageRulesPlan BuildArenaImpactDamageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaImpactDamageRulesPlan
+            {
+                MissReasonsCount = 7,
+                BeamArmorSpendPermille = 200,
+                RevalidatesWithinOneCellFromLaunchEye = true,
+                SingleAtomicPlanPerImpactNeverHalfApplies = true,
+                WreckRevokesPowerMobilityAndWeaponsStaysObstacle = true,
+                Status = "arena_impact_damage_rules_ready",
+                StatusLabel = "7 Miss Reasons · 200‰ Beam Armor · 1-Cell Launch-Eye Check · Atomic Impact Plan",
+                AdvisoryNote = "Scheduled impacts re-validate target life, 1-cell position tolerance, and LOS/facet from the launch point under 7 pinned miss reasons. Lasers spend 200 permille (1/5) against armor and full damage on internals (projectiles 1:1), every hit folds through one atomic mutation plan, wrecks revoke power/mobility/weapons while remaining obstacles, and core hits degrade class or drop minds to ROM.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new ArenaImpactDamageRuleRow { Id = "seven_pinned_miss_reasons_and_launch_eye_revalidation", Label = "7 Pinned Miss Reasons & Launch-Eye Re-Validation Within 1 Cell", ValueText = "target_gone · wreck · moved (>1 cell) · blocked · cover · dispersion · refused", Detail = "On arrival, every scheduled impact re-validates target life, 1-cell predicted position, and clear line and facet from the original launch point (never where the shooter later moved), journaling misses under exactly 7 pinned reason words." });
+            plan.Rules.Add(new ArenaImpactDamageRuleRow { Id = "beam_armor_200_permille_and_atomic_mutation_plan", Label = "200‰ Laser Armor Spend vs 1:1 Projectiles & Single Atomic Plan per Impact", ValueText = "Beams spend 20% damage vs armor (100% vs internals) · one atomic UnitMutationPlan per hit", Detail = "Beams count at 200 permille (1/5) against facet armor and full damage against internals—making lasers anti-drone while projectiles spend armor 1:1—and every hit applies through one atomic UnitMutationPlan folded on a scratch clone so half-applied hits never exist." });
+            plan.Rules.Add(new ArenaImpactDamageRuleRow { Id = "wreck_capability_revocation_and_core_degradation", Label = "Wreck Revokes Power/Mobility/Weapons & Core Destruction Drops Mind to ROM", ValueText = "Wreck drops contacts/sensors, stays obstacle · degrade_core lowers class · destroy_core revokes tacsim.core", Detail = "Destroying a hull marks hull=wreck, revokes tacsim.power, tactics.mobility, and all tacsim.weapon.*, clears its own contacts and sensor schedule, and leaves it as a map obstacle; core consequences lower core_class or revoke tacsim.core, dropping any mind to ROM." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37097,5 +37142,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class ArenaMotionCarryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaMotionCarryRulesPlan
+    {
+        public int SineTableQuadrantSamples = 181;
+        public int SineStepMillidegrees = 500;
+        public int RateCarryScaleMs = 1000;
+        public bool OccupiedCellHoldsSpeedUntilStopTimer = true;
+        public bool SteepSlopeRefusedBidirectionally = true;
+        public List<ArenaMotionCarryRuleRow> Rules { get; } = new List<ArenaMotionCarryRuleRow>();
+        public string Status = "arena_motion_carry_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class ArenaImpactDamageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaImpactDamageRulesPlan
+    {
+        public int MissReasonsCount = 7;
+        public int BeamArmorSpendPermille = 200;
+        public bool RevalidatesWithinOneCellFromLaunchEye = true;
+        public bool SingleAtomicPlanPerImpactNeverHalfApplies = true;
+        public bool WreckRevokesPowerMobilityAndWeaponsStaysObstacle = true;
+        public List<ArenaImpactDamageRuleRow> Rules { get; } = new List<ArenaImpactDamageRuleRow>();
+        public string Status = "arena_impact_damage_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
     }
 }

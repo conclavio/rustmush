@@ -41374,3 +41374,129 @@ export function buildMindTraceLifecycleRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave TN (PR 149): Fixed-Point Arena Motion Carry & Traffic Hold + Scheduled Impact Damage & 200‰ Beam Armor ──
+
+export interface ArenaMotionCarryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaMotionCarryRulesPlan {
+  sineTableQuadrantSamples: number;
+  sineStepMillidegrees: number;
+  rateCarryScaleMs: number;
+  occupiedCellHoldsSpeedUntilStopTimer: boolean;
+  steepSlopeRefusedBidirectionally: boolean;
+  rules: ArenaMotionCarryRuleRow[];
+  status: "arena_motion_carry_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildArenaMotionCarryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaMotionCarryRulesPlan {
+  const rules: ArenaMotionCarryRuleRow[] = [
+    {
+      id: "integer_sine_table_and_substep_remainder_carry",
+      label: "181-Sample Fixed-Point Sine Table (0.5° Step) & Exact Substep Remainder Carry",
+      valueText: "SIN_FX [181] (500 mdeg, scale 2^20) · turn/speed/travel carry fractional remainders across substeps",
+      detail: "Arena motion uses whole integers (millidegrees, cm/s, centimeters) and a compiled 181-sample fixed-point sine table (500 mdeg step) with carried turn, acceleration, and travel remainders so crawls and steady runs end identically across any substep partition (250/150/50 ms).",
+    },
+    {
+      id: "traffic_boundary_hold_vs_hard_ground_stop",
+      label: "Traffic Boundary Hold Preserves Speed — Terrain, Edge & Slope Stop Immediately",
+      valueText: "Occupied cell holds speed silently until occupied_stop_ms · terrain/edge/slope stop at zero",
+      detail: "Entering a cell occupied by another unit clamps at the boundary keeping current speed with zero log or notice so columns at fords flow smoothly; only exceeding occupied_stop_ms triggers a full blocked stop, whereas impassable ground, map edges, and steep slopes halt immediately.",
+    },
+    {
+      id: "bidirectional_slope_refusal_and_unit_cost_row",
+      label: "Bidirectional Slope Refusal & Locomotion Cost-Row Passability",
+      valueText: "Steep edges refused both ways (no one-way bluffs) · per-locomotion cost_row prices terrain",
+      detail: "Slope surcharges move_cost while standing on a crossed cell and refuses edges steeper than the unit's locomotion limit in either direction so bluffs are never one-way doors, while each unit reads passability and terrain price from its own locomotion cost_row.",
+    },
+  ];
+  return {
+    sineTableQuadrantSamples: 181,
+    sineStepMillidegrees: 500,
+    rateCarryScaleMs: 1000,
+    occupiedCellHoldsSpeedUntilStopTimer: true,
+    steepSlopeRefusedBidirectionally: true,
+    rules,
+    status: "arena_motion_carry_rules_ready",
+    statusLabel: "181-Sample Fixed Sine · Exact Remainder Carry · Traffic Hold · Bidirectional Slope Gate",
+    advisoryNote:
+      "Ground arena motion runs purely in fixed-point integers over a 181-sample 0.5-degree sine table carrying turn, speed, and travel remainders across any substep size. Occupied cells hold speed quietly until occupied_stop_ms expires to prevent convoy stalls, while steep slopes refuse crossings bidirectionally and terrain prices follow each unit's locomotion cost row.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface ArenaImpactDamageRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaImpactDamageRulesPlan {
+  missReasonsCount: number;
+  beamArmorSpendPermille: number;
+  revalidatesWithinOneCellFromLaunchEye: boolean;
+  singleAtomicPlanPerImpactNeverHalfApplies: boolean;
+  wreckRevokesPowerMobilityAndWeaponsStaysObstacle: boolean;
+  rules: ArenaImpactDamageRuleRow[];
+  status: "arena_impact_damage_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildArenaImpactDamageRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaImpactDamageRulesPlan {
+  const rules: ArenaImpactDamageRuleRow[] = [
+    {
+      id: "seven_pinned_miss_reasons_and_launch_eye_revalidation",
+      label: "7 Pinned Miss Reasons & Launch-Eye Re-Validation Within 1 Cell",
+      valueText: "target_gone · wreck · moved (>1 cell) · blocked · cover · dispersion · refused",
+      detail: "On arrival, every scheduled impact re-validates target life, 1-cell predicted position, and clear line and facet from the original launch point (never where the shooter later moved), journaling misses under exactly 7 pinned reason words.",
+    },
+    {
+      id: "beam_armor_200_permille_and_atomic_mutation_plan",
+      label: "200‰ Laser Armor Spend vs 1:1 Projectiles & Single Atomic Plan per Impact",
+      valueText: "Beams spend 20% damage vs armor (100% vs internals) · one atomic UnitMutationPlan per hit",
+      detail: "Beams count at 200 permille (1/5) against facet armor and full damage against internals—making lasers anti-drone while projectiles spend armor 1:1—and every hit applies through one atomic UnitMutationPlan folded on a scratch clone so half-applied hits never exist.",
+    },
+    {
+      id: "wreck_capability_revocation_and_core_degradation",
+      label: "Wreck Revokes Power/Mobility/Weapons & Core Destruction Drops Mind to ROM",
+      valueText: "Wreck drops contacts/sensors, stays obstacle · degrade_core lowers class · destroy_core revokes tacsim.core",
+      detail: "Destroying a hull marks hull=wreck, revokes tacsim.power, tactics.mobility, and all tacsim.weapon.*, clears its own contacts and sensor schedule, and leaves it as a map obstacle; core consequences lower core_class or revoke tacsim.core, dropping any mind to ROM.",
+    },
+  ];
+  return {
+    missReasonsCount: 7,
+    beamArmorSpendPermille: 200,
+    revalidatesWithinOneCellFromLaunchEye: true,
+    singleAtomicPlanPerImpactNeverHalfApplies: true,
+    wreckRevokesPowerMobilityAndWeaponsStaysObstacle: true,
+    rules,
+    status: "arena_impact_damage_rules_ready",
+    statusLabel: "7 Miss Reasons · 200‰ Beam Armor · 1-Cell Launch-Eye Check · Atomic Impact Plan",
+    advisoryNote:
+      "Scheduled impacts re-validate target life, 1-cell position tolerance, and LOS/facet from the launch point under 7 pinned miss reasons. Lasers spend 200 permille (1/5) against armor and full damage on internals (projectiles 1:1), every hit folds through one atomic mutation plan, wrecks revoke power/mobility/weapons while remaining obstacles, and core hits degrade class or drop minds to ROM.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+  };
+}
