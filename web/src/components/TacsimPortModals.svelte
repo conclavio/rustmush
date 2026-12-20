@@ -272,7 +272,9 @@
     buildBayTriagePlan,
     buildCargoLiquidationPlan,
     buildCoopBuyoutForecast,
+    buildIndustryQueueTracker,
     buildLockerEconomicsAdvisor,
+    buildMarketMakerSpreadAdvisor,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
     buildOreHaulPipelinePlan,
@@ -575,6 +577,8 @@
   let armedStripAdvisorKey = $state<string | null>(null);
   // Wave OV: Cargo Liquidation & Port Locker Rent Break-Even Advisor
   let armedCargoSellKey = $state<string | null>(null);
+  // Wave OW: Active Industry Order Queue Aggregator & Market-Maker Spread Advisor
+  let armedQueuePriorityConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1461,6 +1465,21 @@
       return;
     }
     armedCargoSellKey = null;
+    onCmd(cmd);
+  }
+  const liveIndustryQueueTracker = $derived(
+    buildIndustryQueueTracker(parsedIndustryBoard.orders, app.tacsim.trade),
+  );
+  const liveMarketMakerSpreads = $derived(
+    buildMarketMakerSpreadAdvisor(app.tacsim.trade, 6),
+  );
+  function triggerQueuePriorityAction(cmd: string | null, requiresConfirm: boolean): void {
+    if (!cmd) return;
+    if (requiresConfirm && !armedQueuePriorityConfirm) {
+      armedQueuePriorityConfirm = true;
+      return;
+    }
+    armedQueuePriorityConfirm = false;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -10190,6 +10209,109 @@
                   </div>
                   <p class="muted" style="margin: 0.2rem 0 0;">{liveLockerEconomics.advisoryNote}</p>
                 </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Active Works &amp; Yard Queue Aggregator</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryQueueTracker.refreshWorksCommand)}>
+                      Refresh Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryQueueTracker.refreshYardCommand)}>
+                      Refresh Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="active industry queue aggregator">
+                  <div class="order-card-head">
+                    <strong>Active Queue ({liveIndustryQueueTracker.activeOrderCount})</strong>
+                    <span class="muted">
+                      Ready {liveIndustryQueueTracker.readyCount} · Needs Bill {liveIndustryQueueTracker.needsBillCount} · Running {liveIndustryQueueTracker.runningCount} · Queued {liveIndustryQueueTracker.queuedCount}
+                      {#if liveIndustryQueueTracker.consolidatedShortfalls.length > 0 && liveIndustryQueueTracker.totalEstimatedShortfallCostMinor !== null}
+                        {" "}· Queue Shortfall Buy Est. <strong>{formatMinorCreditsCompact(liveIndustryQueueTracker.totalEstimatedShortfallCostMinor)}</strong>
+                        {#if !liveIndustryQueueTracker.affordable}
+                          {" "}(short {formatMinorCreditsCompact(liveIndustryQueueTracker.creditShortfallMinor)})
+                        {/if}
+                      {/if}
+                    </span>
+                    {#if liveIndustryQueueTracker.priorityActionCommand && liveIndustryQueueTracker.priorityActionLabel}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() =>
+                          triggerQueuePriorityAction(
+                            liveIndustryQueueTracker.priorityActionCommand,
+                            liveIndustryQueueTracker.priorityRequiresConfirm,
+                          )}
+                      >
+                        {liveIndustryQueueTracker.priorityRequiresConfirm && armedQueuePriorityConfirm
+                          ? `Confirm ${liveIndustryQueueTracker.priorityActionLabel}`
+                          : liveIndustryQueueTracker.priorityActionLabel}
+                      </button>
+                    {/if}
+                  </div>
+                  {#if liveIndustryQueueTracker.consolidatedShortfalls.length > 0}
+                    <div class="order-cards" style="margin-top: 0.35rem;">
+                      {#each liveIndustryQueueTracker.consolidatedShortfalls as qsf (`qsf-${qsf.goodId}`)}
+                        <div class="act-row muted">
+                          <strong>{qsf.goodId}</strong>: {qsf.stowedQty}/{qsf.totalNeededQty} stowed
+                          {#if qsf.netShortfallQty > 0}
+                            <span>
+                              · Net Need <strong>{qsf.netShortfallQty}</strong>
+                              {#if qsf.estimatedBuyCostMinor !== null}
+                                ({formatMinorCreditsCompact(qsf.estimatedBuyCostMinor)}, {qsf.localAvailableQty} avail)
+                              {/if}
+                            </span>
+                            {#if qsf.marketQuoteCommand}
+                              <button type="button" class="ghost sm" onclick={() => runQuery(qsf.marketQuoteCommand!)}>
+                                Quote Buy ×{qsf.quoteQty}
+                              </button>
+                            {/if}
+                          {:else}
+                            <span>· Covered in Hold/Locker</span>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Local Market-Making Spread Advisor</h4>
+                </div>
+                {#if liveMarketMakerSpreads.length > 0}
+                  <div class="order-cards" aria-label="local market making spread advisor">
+                    {#each liveMarketMakerSpreads as mm (`mmspread-${mm.goodId}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{mm.label}</strong>
+                          <span
+                            class="badge"
+                            data-tone={mm.tier === "wide" ? "ok" : mm.tier === "moderate" ? "neutral" : "warn"}
+                          >
+                            {mm.tierLabel} · +{mm.netFlipRoiPct}% Flip ROI
+                          </span>
+                          <span class="muted">
+                            Book {formatMinorCreditsCompact(mm.bestLocalBidMinor)} / {formatMinorCreditsCompact(mm.lowestLocalAskMinor)} ·
+                            Inside Quote: Bid <strong>{mm.suggestedBidCrText}cr</strong> / Ask <strong>{mm.suggestedAskCrText}cr</strong> (+{formatMinorCreditsCompact(mm.netFlipMarginMinor)}/u)
+                            {#if mm.stowedQty > 0}
+                              {" "}· {mm.stowedQty} stowed
+                            {/if}
+                          </span>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(mm.depthCommand)}>
+                            Depth
+                          </button>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(mm.historyCommand)}>
+                            History
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted" style="margin-top: 0.35rem;">
+                    No two-sided local bid/ask spreads currently open at this port.
+                  </p>
+                {/if}
               </section>
             {/if}
 
