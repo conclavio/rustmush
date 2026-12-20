@@ -25653,6 +25653,65 @@ namespace TacSim.UI
             plan.Rules.Add(new CrewWageReachRuleRow { Id = "ttl_repost_capital", Label = "Bid Expiry Re-Post Cadence & Finite Capital", ValueText = "Re-priced at bid expiry · quotes stay frozen · zero minting", Detail = "Reach premiums update when lapsed bids re-post and draw strictly from the buying organization's finite capital; active quotes stay locked." });
             return plan;
         }
+
+        // ── Wave RF: Player Haul Bond & Hold Custody + Armed Escort Presence & Linkdead Grace ──
+
+        public static HaulContractBondAndCustodyPlan BuildHaulContractBondAndCustodyAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HaulContractBondAndCustodyPlan
+            {
+                BondPermille = 250,
+                AcceptWindowIcDays = 28,
+                HaulTermIcDays = 28,
+                ReturnGraceIcDays = 28,
+                MaxOpenHaulsPerActor = 16,
+                MaxOpenHaulsGlobal = 512,
+                MaxLegTries = 8,
+                HeldLotCannotBeSoldOrBurned = true,
+                LateReturnAutomaticAtNextPort = true,
+                WreckReleasesGoodsIntoWreck = true,
+                Status = "haul_rules_ready",
+                StatusLabel = "25% Bond · 28 d Term + 28 d Return Grace · Held Lot Locked · 16 Open Cap",
+                AdvisoryNote = "Player haul contracts escrow a 25% (250 permille) bond on declared value (capped at reference x quantity) with 28 IC-day accept, delivery, and return-grace windows (max 16 open/actor, 512 global). Held Carriage lots cannot be sold or burned; expired hauls forfeit bond and auto-return cargo free to shipper's locker at next dock, while wreck or capture releases goods into the wreck.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new HaulContractRuleRow { Id = "haul_bond_cap", Label = "25% Hauler Bond & Reference Value Cap", ValueText = "25% (250 permille) bond · declared <= ref x qty", Detail = "Accepting a haul escrows a 25% bond against declared value (capped at catalog reference x quantity) and transfers goods from shipper locker into a reserved hold lot." });
+            plan.Rules.Add(new HaulContractRuleRow { Id = "haul_windows", Label = "28-Day Accept, Delivery & Return-Grace Windows", ValueText = "28 d accept · 28 d term · +28 d hold grace", Detail = "Shippers wait up to 28 IC days for acceptance; haulers get 28 IC days to deliver, and the Carriage reservation outlives the contract by 28 IC days." });
+            plan.Rules.Add(new HaulContractRuleRow { Id = "haul_custody_lock", Label = "Carriage Lot Lock & Automatic Late Return", ValueText = "No sell/burn · auto free return at next port", Detail = "Reserved haul cargo cannot be sold, burned, or moved off-contract; on expiry the fee refunds, the bond forfeits to shipper, and the port arm returns cargo free at next dock." });
+            plan.Rules.Add(new HaulContractRuleRow { Id = "haul_loss_limits", Label = "Wreck Loss Release & Concurrency Caps", ValueText = "16 open/actor · 512 global · 8 leg tries", Detail = "Wrecking or capture triggers the Lost leg, releasing cargo into the wreck and forfeiting bond; actors may hold up to 16 open hauls (512 global)." });
+            return plan;
+        }
+
+        public static EscortContractPresenceAndGracePlan BuildEscortContractPresenceAndGraceAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EscortContractPresenceAndGracePlan
+            {
+                AcceptWindowIcDays = 28,
+                EscortTermIcDays = 28,
+                NearPresencePermille = 900,
+                TogetherDepartureIcSecs = 3600,
+                LaunchGraceWallSecs = 60,
+                LinkdeadGraceIcSecs = 7200,
+                DecideLeadIcSecs = 86400,
+                MaxOpenEscortsPerActor = 16,
+                MaxOpenEscortsGlobal = 512,
+                HopDockingCountsNeitherTotal = true,
+                SupportsUnboundHaulEscort = true,
+                Status = "escort_rules_ready",
+                StatusLabel = ">=90% Near Time · 1 IC hr / 60 s Launch Grace · 2 IC hr Linkdead Cap",
+                AdvisoryNote = "Armed escort contracts (28 IC-day accept and term; max 16 open/actor, 512 global) require >=90% (900 permille) near-time in the same passage, bubble, or field. Launch grace allows 1 IC hour (3,600 IC s) or 60 real seconds after protected hull departure, linkdead grace caps cumulatively at 2 IC hours (7,200 IC s), multi-hop docking pauses both totals, and haul escorts bind automatically when the haul is accepted.",
+                CheckShipCommand = "+ship",
+                CheckCrewCommand = "+sortie/crew",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new EscortContractRuleRow { Id = "escort_presence_floor", Label = "90% Near-Time Presence Settlement", ValueText = ">=90% (900 permille) near time · 28 d term", Detail = "Escort settles when protected hull arrives or withdraws with >=90% near-time on the same passage, bubble, or field; wreck, capture, or departure fails immediately." });
+            plan.Rules.Add(new EscortContractRuleRow { Id = "escort_launch_grace", Label = "Co-Departure & Multi-Hop Launch Grace", ValueText = "max(3,600 IC s / 1 IC hr, 60 real s)", Detail = "An escort may trail the protected hull's undock by 1 IC hour or 60 real seconds (whichever is longer); intermediate port hops count toward neither time total." });
+            plan.Rules.Add(new EscortContractRuleRow { Id = "escort_linkdead_cap", Label = "Cumulative Linkdead Grace Ceiling", ValueText = "7,200 IC s (2 IC hr) max per contract", Detail = "Dropped escort connections credit near-time during disconnect grace up to a strict cumulative 2 IC-hour (7,200 IC s) cap per escort contract." });
+            plan.Rules.Add(new EscortContractRuleRow { Id = "escort_haul_binding", Label = "Unbound Haul Escorts & Caps", ValueText = "Binds on haul accept · 16 open/actor · 512 global", Detail = "Shippers or organizations may post an escort bound to an untaken haul; it locks to the hauler's hull on acceptance and cancels cleanly if the haul closes untaken." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31141,6 +31200,65 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class HaulContractRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HaulContractBondAndCustodyPlan
+    {
+        public int BondPermille = 250;
+        public int AcceptWindowIcDays = 28;
+        public int HaulTermIcDays = 28;
+        public int ReturnGraceIcDays = 28;
+        public int MaxOpenHaulsPerActor = 16;
+        public int MaxOpenHaulsGlobal = 512;
+        public int MaxLegTries = 8;
+        public bool HeldLotCannotBeSoldOrBurned = true;
+        public bool LateReturnAutomaticAtNextPort = true;
+        public bool WreckReleasesGoodsIntoWreck = true;
+        public List<HaulContractRuleRow> Rules { get; } = new List<HaulContractRuleRow>();
+        public string Status = "haul_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EscortContractRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EscortContractPresenceAndGracePlan
+    {
+        public int AcceptWindowIcDays = 28;
+        public int EscortTermIcDays = 28;
+        public int NearPresencePermille = 900;
+        public int TogetherDepartureIcSecs = 3600;
+        public int LaunchGraceWallSecs = 60;
+        public int LinkdeadGraceIcSecs = 7200;
+        public int DecideLeadIcSecs = 86400;
+        public int MaxOpenEscortsPerActor = 16;
+        public int MaxOpenEscortsGlobal = 512;
+        public bool HopDockingCountsNeitherTotal = true;
+        public bool SupportsUnboundHaulEscort = true;
+        public List<EscortContractRuleRow> Rules { get; } = new List<EscortContractRuleRow>();
+        public string Status = "escort_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCrewCommand = "+sortie/crew";
         public string CheckChartCommand = "+chart";
     }
 }

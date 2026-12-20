@@ -33446,3 +33446,163 @@ export function buildCrewWagesAndSynodicReachAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave RF: Player Haul Bond & Hold Custody + Armed Escort Presence & Linkdead Grace ──
+
+export interface HaulContractRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HaulContractBondAndCustodyPlan {
+  bondPermille: number;
+  acceptWindowIcDays: number;
+  haulTermIcDays: number;
+  returnGraceIcDays: number;
+  maxOpenHaulsPerActor: number;
+  maxOpenHaulsGlobal: number;
+  maxLegTries: number;
+  heldLotCannotBeSoldOrBurned: boolean;
+  lateReturnAutomaticAtNextPort: boolean;
+  wreckReleasesGoodsIntoWreck: boolean;
+  rules: HaulContractRuleRow[];
+  status: "haul_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildHaulContractBondAndCustodyAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HaulContractBondAndCustodyPlan {
+  const rules: HaulContractRuleRow[] = [
+    {
+      id: "haul_bond_cap",
+      label: "25% Hauler Bond & Reference Value Cap",
+      valueText: "25% (250 permille) bond · declared <= ref x qty",
+      detail: "Accepting a haul escrows a 25% bond against declared value (capped at catalog reference x quantity) and transfers goods from shipper locker into a reserved hold lot.",
+    },
+    {
+      id: "haul_windows",
+      label: "28-Day Accept, Delivery & Return-Grace Windows",
+      valueText: "28 d accept · 28 d term · +28 d hold grace",
+      detail: "Shippers wait up to 28 IC days for acceptance; haulers get 28 IC days to deliver, and the Carriage reservation outlives the contract by 28 IC days.",
+    },
+    {
+      id: "haul_custody_lock",
+      label: "Carriage Lot Lock & Automatic Late Return",
+      valueText: "No sell/burn · auto free return at next port",
+      detail: "Reserved haul cargo cannot be sold, burned, or moved off-contract; on expiry the fee refunds, the bond forfeits to shipper, and the port arm returns cargo free at next dock.",
+    },
+    {
+      id: "haul_loss_limits",
+      label: "Wreck Loss Release & Concurrency Caps",
+      valueText: "16 open/actor · 512 global · 8 leg tries",
+      detail: "Wrecking or capture triggers the Lost leg, releasing cargo into the wreck and forfeiting bond; actors may hold up to 16 open hauls (512 global).",
+    },
+  ];
+  return {
+    bondPermille: 250,
+    acceptWindowIcDays: 28,
+    haulTermIcDays: 28,
+    returnGraceIcDays: 28,
+    maxOpenHaulsPerActor: 16,
+    maxOpenHaulsGlobal: 512,
+    maxLegTries: 8,
+    heldLotCannotBeSoldOrBurned: true,
+    lateReturnAutomaticAtNextPort: true,
+    wreckReleasesGoodsIntoWreck: true,
+    rules,
+    status: "haul_rules_ready",
+    statusLabel: "25% Bond · 28 d Term + 28 d Return Grace · Held Lot Locked · 16 Open Cap",
+    advisoryNote:
+      "Player haul contracts escrow a 25% (250 permille) bond on declared value (capped at reference x quantity) with 28 IC-day accept, delivery, and return-grace windows (max 16 open/actor, 512 global). Held Carriage lots cannot be sold or burned; expired hauls forfeit bond and auto-return cargo free to shipper's locker at next dock, while wreck or capture releases goods into the wreck.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EscortContractRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EscortContractPresenceAndGracePlan {
+  acceptWindowIcDays: number;
+  escortTermIcDays: number;
+  nearPresencePermille: number;
+  togetherDepartureIcSecs: number;
+  launchGraceWallSecs: number;
+  linkdeadGraceIcSecs: number;
+  decideLeadIcSecs: number;
+  maxOpenEscortsPerActor: number;
+  maxOpenEscortsGlobal: number;
+  hopDockingCountsNeitherTotal: boolean;
+  supportsUnboundHaulEscort: boolean;
+  rules: EscortContractRuleRow[];
+  status: "escort_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCrewCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildEscortContractPresenceAndGraceAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EscortContractPresenceAndGracePlan {
+  const rules: EscortContractRuleRow[] = [
+    {
+      id: "escort_presence_floor",
+      label: "90% Near-Time Presence Settlement",
+      valueText: ">=90% (900 permille) near time · 28 d term",
+      detail: "Escort settles when protected hull arrives or withdraws with >=90% near-time on the same passage, bubble, or field; wreck, capture, or departure fails immediately.",
+    },
+    {
+      id: "escort_launch_grace",
+      label: "Co-Departure & Multi-Hop Launch Grace",
+      valueText: "max(3,600 IC s / 1 IC hr, 60 real s)",
+      detail: "An escort may trail the protected hull's undock by 1 IC hour or 60 real seconds (whichever is longer); intermediate port hops count toward neither time total.",
+    },
+    {
+      id: "escort_linkdead_cap",
+      label: "Cumulative Linkdead Grace Ceiling",
+      valueText: "7,200 IC s (2 IC hr) max per contract",
+      detail: "Dropped escort connections credit near-time during disconnect grace up to a strict cumulative 2 IC-hour (7,200 IC s) cap per escort contract.",
+    },
+    {
+      id: "escort_haul_binding",
+      label: "Unbound Haul Escorts & Caps",
+      valueText: "Binds on haul accept · 16 open/actor · 512 global",
+      detail: "Shippers or organizations may post an escort bound to an untaken haul; it locks to the hauler's hull on acceptance and cancels cleanly if the haul closes untaken.",
+    },
+  ];
+  return {
+    acceptWindowIcDays: 28,
+    escortTermIcDays: 28,
+    nearPresencePermille: 900,
+    togetherDepartureIcSecs: 3600,
+    launchGraceWallSecs: 60,
+    linkdeadGraceIcSecs: 7200,
+    decideLeadIcSecs: 86400,
+    maxOpenEscortsPerActor: 16,
+    maxOpenEscortsGlobal: 512,
+    hopDockingCountsNeitherTotal: true,
+    supportsUnboundHaulEscort: true,
+    rules,
+    status: "escort_rules_ready",
+    statusLabel: ">=90% Near Time · 1 IC hr / 60 s Launch Grace · 2 IC hr Linkdead Cap",
+    advisoryNote:
+      "Armed escort contracts (28 IC-day accept and term; max 16 open/actor, 512 global) require >=90% (900 permille) near-time in the same passage, bubble, or field. Launch grace allows 1 IC hour (3,600 IC s) or 60 real seconds after protected hull departure, linkdead grace caps cumulatively at 2 IC hours (7,200 IC s), multi-hop docking pauses both totals, and haul escorts bind automatically when the haul is accepted.",
+    checkShipCommand: "+ship",
+    checkCrewCommand: "+sortie/crew",
+    checkChartCommand: "+chart",
+  };
+}
