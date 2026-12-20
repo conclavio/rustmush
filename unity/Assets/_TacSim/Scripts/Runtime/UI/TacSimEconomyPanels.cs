@@ -1797,6 +1797,15 @@ namespace TacSim.UI
         private Button _stfObsChartBtn;
         public RecoveryHouseArmRulesPlan LatestRecoveryHouseArmRules { get; private set; }
         public StaffObserverFeedRulesPlan LatestStaffObserverFeedRules { get; private set; }
+        // Wave TK (PR 146): Fenced Detachment Command Authority + Streamed 16 KiB Match Ledger Bounds
+        private Button _detCmdPlansBtn;
+        private Button _detCmdCrewBtn;
+        private Button _detCmdMindsBtn;
+        private Button _matLdgPlansBtn;
+        private Button _matLdgMindsBtn;
+        private Button _matLdgCoreBtn;
+        public DetachmentCommandFenceRulesPlan LatestDetachmentCommandFenceRules { get; private set; }
+        public MatchLedgerStreamRulesPlan LatestMatchLedgerStreamRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3739,6 +3748,12 @@ namespace TacSim.UI
                 "stf_obs_plans" => _stfObsPlansBtn,
                 "stf_obs_minds" => _stfObsMindsBtn,
                 "stf_obs_chart" => _stfObsChartBtn,
+                "det_cmd_plans" => _detCmdPlansBtn,
+                "det_cmd_crew" => _detCmdCrewBtn,
+                "det_cmd_minds" => _detCmdMindsBtn,
+                "mat_ldg_plans" => _matLdgPlansBtn,
+                "mat_ldg_minds" => _matLdgMindsBtn,
+                "mat_ldg_core" => _matLdgCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6074,6 +6089,14 @@ namespace TacSim.UI
             _stfObsPlansBtn = null;
             _stfObsMindsBtn = null;
             _stfObsChartBtn = null;
+            LatestDetachmentCommandFenceRules = null;
+            LatestMatchLedgerStreamRules = null;
+            _detCmdPlansBtn = null;
+            _detCmdCrewBtn = null;
+            _detCmdMindsBtn = null;
+            _matLdgPlansBtn = null;
+            _matLdgMindsBtn = null;
+            _matLdgCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11936,6 +11959,14 @@ namespace TacSim.UI
             _stfObsPlansBtn = null;
             _stfObsMindsBtn = null;
             _stfObsChartBtn = null;
+            LatestDetachmentCommandFenceRules = null;
+            LatestMatchLedgerStreamRules = null;
+            _detCmdPlansBtn = null;
+            _detCmdCrewBtn = null;
+            _detCmdMindsBtn = null;
+            _matLdgPlansBtn = null;
+            _matLdgMindsBtn = null;
+            _matLdgCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18091,6 +18122,37 @@ namespace TacSim.UI
                 SetRect(_stfObsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _stfObsChartBtn = CreateButton(sofcTj.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sofChartCmdTj));
                 SetRect(_stfObsChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TK (PR 146): Fenced Detachment Command Authority + Streamed 16 KiB Match Ledger Bounds
+                LatestDetachmentCommandFenceRules = TacSimEconomyParsers.BuildDetachmentCommandFenceRulesAdvisor(tradeForIndustry);
+                var dcfTk = LatestDetachmentCommandFenceRules;
+                var dcfcTk = CreateCardRow(_industryOrderCardsRoot, "DetachmentCommandFenceCard", new Color(0.22f, 0.18f, 0.24f, 0.96f), 40f);
+                var dcflTk = CreateText(dcfcTk.transform, $"[COMMAND FENCE: {dcfTk.StatusLabel}] {dcfTk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dcflTk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dcfPlansCmdTk = dcfTk.CheckSortiePlansCommand;
+                string dcfCrewCmdTk = dcfTk.CheckSortieCrewCommand;
+                string dcfMindsCmdTk = dcfTk.CheckMindsCommand;
+                _detCmdPlansBtn = CreateButton(dcfcTk.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dcfPlansCmdTk));
+                SetRect(_detCmdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _detCmdCrewBtn = CreateButton(dcfcTk.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dcfCrewCmdTk));
+                SetRect(_detCmdCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _detCmdMindsBtn = CreateButton(dcfcTk.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dcfMindsCmdTk));
+                SetRect(_detCmdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMatchLedgerStreamRules = TacSimEconomyParsers.BuildMatchLedgerStreamRulesAdvisor(tradeForIndustry);
+                var mlsTk = LatestMatchLedgerStreamRules;
+                var mlscTk = CreateCardRow(_industryOrderCardsRoot, "MatchLedgerStreamCard", new Color(0.16f, 0.24f, 0.22f, 0.96f), 40f);
+                var mlslTk = CreateText(mlscTk.transform, $"[MATCH LEDGER: {mlsTk.StatusLabel}] {mlsTk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mlslTk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mlsPlansCmdTk = mlsTk.CheckSortiePlansCommand;
+                string mlsMindsCmdTk = mlsTk.CheckMindsCommand;
+                string mlsCoreCmdTk = mlsTk.CheckCoreCommand;
+                _matLdgPlansBtn = CreateButton(mlscTk.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mlsPlansCmdTk));
+                SetRect(_matLdgPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _matLdgMindsBtn = CreateButton(mlscTk.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mlsMindsCmdTk));
+                SetRect(_matLdgMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _matLdgCoreBtn = CreateButton(mlscTk.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mlsCoreCmdTk));
+                SetRect(_matLdgCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
