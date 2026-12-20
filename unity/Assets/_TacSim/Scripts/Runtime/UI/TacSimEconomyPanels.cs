@@ -1986,6 +1986,15 @@ namespace TacSim.UI
         private Button _cncFrtCoopBtn;
         public IsidisStockpileArmRulesPlan LatestIsidisStockpileArmRules { get; private set; }
         public IsidisConcessionFrontsRulesPlan LatestIsidisConcessionFrontsRules { get; private set; }
+        // Wave UF (PR 167): House Mind Attestation Tick + IC Corridor Return & Anti-Passage-Skip
+        private Button _hseAttMindsBtn;
+        private Button _hseAttCoreBtn;
+        private Button _hseAttMarketBtn;
+        private Button _icRetChartBtn;
+        private Button _icRetShipBtn;
+        private Button _icRetPassageBtn;
+        public HouseMindAttestationRulesPlan LatestHouseMindAttestationRules { get; private set; }
+        public IcCorridorReturnRulesPlan LatestIcCorridorReturnRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4054,6 +4063,12 @@ namespace TacSim.UI
                 "cnc_frt_chart" => _cncFrtChartBtn,
                 "cnc_frt_market" => _cncFrtMarketBtn,
                 "cnc_frt_coop" => _cncFrtCoopBtn,
+                "hse_att_minds" => _hseAttMindsBtn,
+                "hse_att_core" => _hseAttCoreBtn,
+                "hse_att_market" => _hseAttMarketBtn,
+                "ic_ret_chart" => _icRetChartBtn,
+                "ic_ret_ship" => _icRetShipBtn,
+                "ic_ret_passage" => _icRetPassageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6557,6 +6572,14 @@ namespace TacSim.UI
             _cncFrtChartBtn = null;
             _cncFrtMarketBtn = null;
             _cncFrtCoopBtn = null;
+            LatestHouseMindAttestationRules = null;
+            LatestIcCorridorReturnRules = null;
+            _hseAttMindsBtn = null;
+            _hseAttCoreBtn = null;
+            _hseAttMarketBtn = null;
+            _icRetChartBtn = null;
+            _icRetShipBtn = null;
+            _icRetPassageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12587,6 +12610,14 @@ namespace TacSim.UI
             _cncFrtChartBtn = null;
             _cncFrtMarketBtn = null;
             _cncFrtCoopBtn = null;
+            LatestHouseMindAttestationRules = null;
+            LatestIcCorridorReturnRules = null;
+            _hseAttMindsBtn = null;
+            _hseAttCoreBtn = null;
+            _hseAttMarketBtn = null;
+            _icRetChartBtn = null;
+            _icRetShipBtn = null;
+            _icRetPassageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19380,6 +19411,36 @@ namespace TacSim.UI
                 SetRect(_cncFrtMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _cncFrtCoopBtn = CreateButton(cnccUe.transform, "COOP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cncCoopCmdUe));
                 SetRect(_cncFrtCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHouseMindAttestationRules = TacSimEconomyParsers.BuildHouseMindAttestationRulesAdvisor(tradeForIndustry);
+                var attUf = LatestHouseMindAttestationRules;
+                var attcUf = CreateCardRow(_industryOrderCardsRoot, "HouseMindAttestationCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var attlUf = CreateText(attcUf.transform, $"[HOUSE ATTEST: {attUf.StatusLabel}] {attUf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(attlUf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string attMindsCmdUf = attUf.CheckMindsCommand;
+                string attCoreCmdUf = attUf.CheckCoreCommand;
+                string attMarketCmdUf = attUf.CheckMarketCommand;
+                _hseAttMindsBtn = CreateButton(attcUf.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(attMindsCmdUf));
+                SetRect(_hseAttMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hseAttCoreBtn = CreateButton(attcUf.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(attCoreCmdUf));
+                SetRect(_hseAttCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hseAttMarketBtn = CreateButton(attcUf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(attMarketCmdUf));
+                SetRect(_hseAttMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIcCorridorReturnRules = TacSimEconomyParsers.BuildIcCorridorReturnRulesAdvisor(tradeForIndustry);
+                var retUf = LatestIcCorridorReturnRules;
+                var retcUf = CreateCardRow(_industryOrderCardsRoot, "IcCorridorReturnCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var retlUf = CreateText(retcUf.transform, $"[IC CORRIDOR: {retUf.StatusLabel}] {retUf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(retlUf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string retChartCmdUf = retUf.CheckChartCommand;
+                string retShipCmdUf = retUf.CheckShipCommand;
+                string retPassageCmdUf = retUf.CheckPassageCommand;
+                _icRetChartBtn = CreateButton(retcUf.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(retChartCmdUf));
+                SetRect(_icRetChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _icRetShipBtn = CreateButton(retcUf.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(retShipCmdUf));
+                SetRect(_icRetShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _icRetPassageBtn = CreateButton(retcUf.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(retPassageCmdUf));
+                SetRect(_icRetPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

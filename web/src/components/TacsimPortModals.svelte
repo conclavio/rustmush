@@ -430,6 +430,8 @@
     buildPilotMindViewParityRulesAdvisor,
     buildIsidisStockpileArmRulesAdvisor,
     buildIsidisConcessionFrontsRulesAdvisor,
+    buildHouseMindAttestationRulesAdvisor,
+    buildIcCorridorReturnRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3632,6 +3634,12 @@
   );
   const liveIsidisConcessionFrontsRules = $derived(
     buildIsidisConcessionFrontsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHouseMindAttestationRules = $derived(
+    buildHouseMindAttestationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIcCorridorReturnRules = $derived(
+    buildIcCorridorReturnRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19159,6 +19167,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIsidisConcessionFrontsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Unattended House Mind Attestation Tick &amp; Unattestable Lapse</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHouseMindAttestationRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindAttestationRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseMindAttestationRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house mind attestation five second tick bounded reads unattestable lapse and curator race safety rules">
+                  <div class="order-card-head">
+                    <strong>House Mind Attestation Tick</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHouseMindAttestationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseMindAttestationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>IC/OOC Corridor Return Rule &amp; Anti-Passage-Skip Stamp</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIcCorridorReturnRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIcCorridorReturnRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIcCorridorReturnRules.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ic corridor return six ports one foot route unforgeable stamp passage skip block and ooc gates rules">
+                  <div class="order-card-head">
+                    <strong>IC Corridor Return &amp; Anti-Skip</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIcCorridorReturnRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIcCorridorReturnRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
