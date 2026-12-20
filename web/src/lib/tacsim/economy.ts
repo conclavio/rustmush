@@ -29645,3 +29645,307 @@ export function buildFivePortPriceAtlas(
     checkProvisionsDepthCommand: "+market/depth tacsim:provisions",
   };
 }
+
+// ── Wave QK: Works Refining & Ground Munitions Batch Economics + Co-op First Captain Roster & Vesta Carriers Competition Advisor ──
+
+export interface WorksRefiningOrAmmoBatchRow {
+  recipeId: string;
+  label: string;
+  group: "refining" | "ground_ammo";
+  workUnits: number;
+  outputGood: string;
+  outputQty: number;
+  bomMinor: number;
+  refOutputValueMinor: number;
+  bestPortValueMinor: number;
+  bestPortNetMinor: number;
+  bestPortMarginPerWuMinor: number;
+  volumeDeltaLiters: number;
+  savingsPctVsVendor: number;
+  quoteCommand: string;
+}
+
+export interface WorksRefiningAndAmmoPlan {
+  sharedAmmoBomMinor: number;
+  sharedAmmoVendorValueMinor: number;
+  sharedAmmoSavingsPct: number;
+  sharedAmmoWorkUnits: number;
+  refiningCount: number;
+  groundAmmoCount: number;
+  bestRefiningWuRecipeId: string;
+  bestRefiningWuMinor: number;
+  rows: WorksRefiningOrAmmoBatchRow[];
+  status: "works_refining_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteMetalsCommand: string;
+  quoteAlloysCommand: string;
+  quoteHe105Command: string;
+}
+
+export function buildWorksRefiningAndAmmoMatrix(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): WorksRefiningAndAmmoPlan {
+  // Verbatim recipes-v2.json + ceres_phobos.json reference prices (minor = cr * 100)
+  const rows: WorksRefiningOrAmmoBatchRow[] = [
+    {
+      recipeId: "metals",
+      label: "Metal Ore Milling (10 -> 4 metals)",
+      group: "refining",
+      workUnits: 2,
+      outputGood: "metals",
+      outputQty: 4,
+      bomMinor: 70_000, // 10 * 70cr
+      refOutputValueMinor: 80_000, // 4 * 200cr Ceres
+      bestPortValueMinor: 112_000, // 4 * 280cr Stickney
+      bestPortNetMinor: 42_000, // +420cr
+      bestPortMarginPerWuMinor: 21_000, // 210 cr/WU
+      volumeDeltaLiters: -3_400, // 5,000 L -> 1,600 L
+      savingsPctVsVendor: 13,
+      quoteCommand: "+works/quote metals",
+    },
+    {
+      recipeId: "volatiles",
+      label: "Ice Ore Milling (20 -> 8 volatiles)",
+      group: "refining",
+      workUnits: 2,
+      outputGood: "volatiles",
+      outputQty: 8,
+      bomMinor: 70_000, // 20 * 35cr
+      refOutputValueMinor: 80_000, // 8 * 100cr Ceres
+      bestPortValueMinor: 160_000, // 8 * 200cr Stickney
+      bestPortNetMinor: 90_000, // +900cr
+      bestPortMarginPerWuMinor: 45_000, // 450 cr/WU (top WU velocity!)
+      volumeDeltaLiters: -8_800, // 20,000 L -> 11,200 L
+      savingsPctVsVendor: 13,
+      quoteCommand: "+works/quote volatiles",
+    },
+    {
+      recipeId: "carbon_feedstock",
+      label: "Carbon Feedstock Pressing (5 -> 4 carbon)",
+      group: "refining",
+      workUnits: 4,
+      outputGood: "carbon_feedstock",
+      outputQty: 4,
+      bomMinor: 25_000, // 5 * 50cr
+      refOutputValueMinor: 100_000, // 4 * 250cr Titan
+      bestPortValueMinor: 152_000, // 4 * 380cr Deimos/Luna
+      bestPortNetMinor: 127_000, // +1,270cr
+      bestPortMarginPerWuMinor: 31_750, // 317.50 cr/WU
+      volumeDeltaLiters: -3_600, // 6,000 L -> 2,400 L
+      savingsPctVsVendor: 75,
+      quoteCommand: "+works/quote carbon_feedstock",
+    },
+    {
+      recipeId: "structural_alloys",
+      label: "Alloy Refining (5 metals -> 4 alloys)",
+      group: "refining",
+      workUnits: 9,
+      outputGood: "structural_alloys",
+      outputQty: 4,
+      bomMinor: 100_000, // 5 * 200cr
+      refOutputValueMinor: 180_000, // 4 * 450cr Stickney
+      bestPortValueMinor: 304_000, // 4 * 760cr Titan
+      bestPortNetMinor: 204_000, // +2,040cr
+      bestPortMarginPerWuMinor: 22_667, // 226.67 cr/WU
+      volumeDeltaLiters: -800, // 2,000 L -> 1,200 L
+      savingsPctVsVendor: 44,
+      quoteCommand: "+works/quote structural_alloys",
+    },
+    {
+      recipeId: "fittings",
+      label: "Fittings Batch (5 alloys + 1 carbon_ore -> 5 parts)",
+      group: "refining",
+      workUnits: 6,
+      outputGood: "industrial_parts",
+      outputQty: 5,
+      bomMinor: 230_000, // 5*450 + 50 = 2,300cr
+      refOutputValueMinor: 260_000, // 5 * 520cr
+      bestPortValueMinor: 260_000,
+      bestPortNetMinor: 30_000, // +300cr
+      bestPortMarginPerWuMinor: 5_000, // 50 cr/WU
+      volumeDeltaLiters: 8_800, // 2,700 L -> 11,500 L (expands volume!)
+      savingsPctVsVendor: 12,
+      quoteCommand: "+works/quote fittings",
+    },
+    {
+      recipeId: "ap_30",
+      label: "30 mm AP Rounds (500 rds @ 1.20cr vs 12cr)",
+      group: "ground_ammo",
+      workUnits: 122,
+      outputGood: "ammo_ap_30",
+      outputQty: 500,
+      bomMinor: 60_000, // 1 alloy (450) + 1 carbon_ore (50) + 1 volatiles (100) = 600cr
+      refOutputValueMinor: 600_000, // 500 * 12cr = 6,000cr
+      bestPortValueMinor: 600_000,
+      bestPortNetMinor: 540_000, // +5,400cr savings
+      bestPortMarginPerWuMinor: 4_426,
+      volumeDeltaLiters: -2_400, // 2,900 L -> 500 L
+      savingsPctVsVendor: 90,
+      quoteCommand: "+works/quote ap_30",
+    },
+    {
+      recipeId: "ball_762",
+      label: "7.62 mm Ball Boxed (240 boxes @ 2.50cr vs 25cr)",
+      group: "ground_ammo",
+      workUnits: 122,
+      outputGood: "ammo_ball_762",
+      outputQty: 240,
+      bomMinor: 60_000,
+      refOutputValueMinor: 600_000, // 240 * 25cr = 6,000cr
+      bestPortValueMinor: 600_000,
+      bestPortNetMinor: 540_000,
+      bestPortMarginPerWuMinor: 4_426,
+      volumeDeltaLiters: -2_180,
+      savingsPctVsVendor: 90,
+      quoteCommand: "+works/quote ball_762",
+    },
+    {
+      recipeId: "he_105",
+      label: "105 mm HE Shells (40 shells @ 15cr vs 150cr)",
+      group: "ground_ammo",
+      workUnits: 122,
+      outputGood: "ammo_he_105",
+      outputQty: 40,
+      bomMinor: 60_000,
+      refOutputValueMinor: 600_000, // 40 * 150cr = 6,000cr
+      bestPortValueMinor: 600_000,
+      bestPortNetMinor: 540_000,
+      bestPortMarginPerWuMinor: 4_426,
+      volumeDeltaLiters: -1_700,
+      savingsPctVsVendor: 90,
+      quoteCommand: "+works/quote he_105",
+    },
+    {
+      recipeId: "missile",
+      label: "Anti-Armor Missiles (4 rounds @ 150cr vs 1,500cr)",
+      group: "ground_ammo",
+      workUnits: 122,
+      outputGood: "ammo_missile",
+      outputQty: 4,
+      bomMinor: 60_000,
+      refOutputValueMinor: 600_000, // 4 * 1,500cr = 6,000cr
+      bestPortValueMinor: 600_000,
+      bestPortNetMinor: 540_000,
+      bestPortMarginPerWuMinor: 4_426,
+      volumeDeltaLiters: -2_500,
+      savingsPctVsVendor: 90,
+      quoteCommand: "+works/quote missile",
+    },
+  ];
+
+  return {
+    sharedAmmoBomMinor: 60_000,
+    sharedAmmoVendorValueMinor: 600_000,
+    sharedAmmoSavingsPct: 90,
+    sharedAmmoWorkUnits: 122,
+    refiningCount: 5,
+    groundAmmoCount: 4,
+    bestRefiningWuRecipeId: "volatiles",
+    bestRefiningWuMinor: 45_000,
+    rows,
+    status: "works_refining_ready",
+    statusLabel: "Refining 2–9 WU · Ground Ammo 90% Off (600cr BOM)",
+    advisoryNote:
+      "Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3, up to 450cr/WU at Stickney), carbon_ore -> feedstock (4 WU, 317.5cr/WU to Luna/Deimos), metals -> alloys (9 WU, +2,040cr to Titan); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU for 6,000cr retail (90% off!).",
+    quoteMetalsCommand: "+works/quote metals",
+    quoteAlloysCommand: "+works/quote structural_alloys",
+    quoteHe105Command: "+works/quote he_105",
+  };
+}
+
+export interface VestaCarrierHullRow {
+  mark: string;
+  homePortId: string;
+}
+
+export interface CoopFleetAndVestaCompetitionPlan {
+  coopPoolCount: number;
+  coopRegistryPrefix: string;
+  coopHullNames: string[];
+  coopStakeMinor: number;
+  coopSharePermille: number;
+  coopBuyoutMinor: number;
+  coopNetBuyoutDeltaMinor: number;
+  coopTrustFloorMinor: number;
+  coopDormancyRealDays: number;
+  coopLayBreakEvenProfitMinor: number;
+  coopIceOreRefMinor: number;
+  coopMetalOreRefMinor: number;
+  vestaHullCount: number;
+  vestaLotTonnes: number;
+  vestaMinMarginPermille: number;
+  vestaFloatMinor: number;
+  vestaHulls: VestaCarrierHullRow[];
+  vestaCompetedGoods: string[];
+  npcFreeGoods: string[];
+  status: "coop_and_vesta_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildCoopFleetAndVestaCompetitionAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CoopFleetAndVestaCompetitionPlan {
+  const coopHullNames = [
+    "Slack Water",
+    "Cold Comfort",
+    "Ninth Ledger",
+    "Patience Wen",
+    "Kirkwood Lamp",
+    "Long Division",
+    "Dry Season",
+    "Tally Ho",
+  ];
+  const vestaHulls: VestaCarrierHullRow[] = [
+    { mark: "VCC-01", homePortId: "ceres" },
+    { mark: "VCC-02", homePortId: "luna" },
+    { mark: "VCC-03", homePortId: "ceres" },
+  ];
+  const vestaCompetedGoods = [
+    "volatiles",
+    "carbon_feedstock",
+    "structural_alloys",
+    "instrument_boards",
+  ];
+  const npcFreeGoods = [
+    "metal_ore",
+    "ice_ore",
+    "carbon_ore",
+    "strategic_ore",
+    "metals",
+    "industrial_parts",
+  ];
+
+  return {
+    coopPoolCount: coopHullNames.length,
+    coopRegistryPrefix: "FPC-D-04",
+    coopHullNames,
+    coopStakeMinor: 2_500_000, // 25,000 cr
+    coopSharePermille: 250, // 25%
+    coopBuyoutMinor: 9_000_000, // 90,000 cr
+    coopNetBuyoutDeltaMinor: 6_500_000, // 65,000 cr above stake
+    coopTrustFloorMinor: 5_000_000, // 50,000 cr
+    coopDormancyRealDays: 7,
+    coopLayBreakEvenProfitMinor: 36_000_000, // 360,000 cr gross profit @ 25% = 90,000 cr buyout
+    coopIceOreRefMinor: 1_750, // 17.50 cr
+    coopMetalOreRefMinor: 3_500, // 35.00 cr
+    vestaHullCount: vestaHulls.length,
+    vestaLotTonnes: 40,
+    vestaMinMarginPermille: 100, // 10%
+    vestaFloatMinor: 200_000, // 2,000 cr
+    vestaHulls,
+    vestaCompetedGoods,
+    npcFreeGoods,
+    status: "coop_and_vesta_ready",
+    statusLabel: "Co-op 8 Drays (90k Buyout) · 3 Vesta NPCs (40t / 10%)",
+    advisoryNote:
+      "Co-op First Captain Trust (Ceres Registry) charters 8 Drays (FPC-D-04* Slack Water..Tally Ho): 25k stake, 25% lay (ice_ore 17.50cr / metal_ore 35cr ref), 90k buyout (65k net delta; breaks even at 360k profit), 7d dormancy, +coop/refit prospector. Vesta Carriers runs 3 automated Drays (VCC-01/02/03) lifting 40t lots above 10% margin on volatiles, carbon_feedstock, structural_alloys & instrument_boards — raw ores, metals & industrial_parts stay 100% NPC-free!",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}

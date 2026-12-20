@@ -24238,6 +24238,75 @@ namespace TacSim.UI
             plan.AdvisoryNote = "Posted bunkering atlas: propellant is 30cr/t at Titan, 40cr/t at Ceres, and 60cr/t at Stickney/Luna/Deimos (40t fill saves 1,200cr at Titan or 800cr at Ceres); Isidis has no fuel/stores asks. Provisions are 10cr/d everywhere EXCEPT Titan at 20cr/d (2x — fill 120d locker before departing Luna to save 1,200cr). Scarcity premium scales up to +50% (k=300‰); emergency buyback pays 1.5x (Titan: provisions only); impound release is 1,500cr everywhere.";
             return plan;
         }
+
+        // ── Wave QK: Works Refining & Ground Munitions Batch Economics + Co-op First Captain Roster & Vesta Carriers Competition Advisor ──
+
+        public static WorksRefiningAndAmmoPlan BuildWorksRefiningAndAmmoMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorksRefiningAndAmmoPlan
+            {
+                SharedAmmoBomMinor = 60000L,
+                SharedAmmoVendorValueMinor = 600000L,
+                SharedAmmoSavingsPct = 90,
+                SharedAmmoWorkUnits = 122,
+                RefiningCount = 5,
+                GroundAmmoCount = 4,
+                BestRefiningWuRecipeId = "volatiles",
+                BestRefiningWuMinor = 45000L,
+                Status = "works_refining_ready",
+                StatusLabel = "Refining 2–9 WU · Ground Ammo 90% Off (600cr BOM)",
+                AdvisoryNote = "Works refining compresses ore before hauling in 2–9 WU: ice_ore -> volatiles (2 WU, -8.8m3, up to 450cr/WU at Stickney), carbon_ore -> feedstock (4 WU, 317.5cr/WU to Luna/Deimos), metals -> alloys (9 WU, +2,040cr to Titan); note fittings EXPANDS volume +8.8m3. All 4 ground ammo batches (ap_30 500x, ball_762 240x, he_105 40x, missile 4x) share an identical 600cr BOM / 122 WU for 6,000cr retail (90% off!).",
+                QuoteMetalsCommand = "+works/quote metals",
+                QuoteAlloysCommand = "+works/quote structural_alloys",
+                QuoteHe105Command = "+works/quote he_105"
+            };
+
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "metals", Label = "Metal Ore Milling (10 -> 4 metals)", Group = "refining", WorkUnits = 2, OutputGood = "metals", OutputQty = 4, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 112000L, BestPortNetMinor = 42000L, BestPortMarginPerWuMinor = 21000L, VolumeDeltaLiters = -3400, SavingsPctVsVendor = 13, QuoteCommand = "+works/quote metals" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "volatiles", Label = "Ice Ore Milling (20 -> 8 volatiles)", Group = "refining", WorkUnits = 2, OutputGood = "volatiles", OutputQty = 8, BomMinor = 70000L, RefOutputValueMinor = 80000L, BestPortValueMinor = 160000L, BestPortNetMinor = 90000L, BestPortMarginPerWuMinor = 45000L, VolumeDeltaLiters = -8800, SavingsPctVsVendor = 13, QuoteCommand = "+works/quote volatiles" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "carbon_feedstock", Label = "Carbon Feedstock Pressing (5 -> 4 carbon)", Group = "refining", WorkUnits = 4, OutputGood = "carbon_feedstock", OutputQty = 4, BomMinor = 25000L, RefOutputValueMinor = 100000L, BestPortValueMinor = 152000L, BestPortNetMinor = 127000L, BestPortMarginPerWuMinor = 31750L, VolumeDeltaLiters = -3600, SavingsPctVsVendor = 75, QuoteCommand = "+works/quote carbon_feedstock" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "structural_alloys", Label = "Alloy Refining (5 metals -> 4 alloys)", Group = "refining", WorkUnits = 9, OutputGood = "structural_alloys", OutputQty = 4, BomMinor = 100000L, RefOutputValueMinor = 180000L, BestPortValueMinor = 304000L, BestPortNetMinor = 204000L, BestPortMarginPerWuMinor = 22667L, VolumeDeltaLiters = -800, SavingsPctVsVendor = 44, QuoteCommand = "+works/quote structural_alloys" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "fittings", Label = "Fittings Batch (5 alloys + 1 carbon_ore -> 5 parts)", Group = "refining", WorkUnits = 6, OutputGood = "industrial_parts", OutputQty = 5, BomMinor = 230000L, RefOutputValueMinor = 260000L, BestPortValueMinor = 260000L, BestPortNetMinor = 30000L, BestPortMarginPerWuMinor = 5000L, VolumeDeltaLiters = 8800, SavingsPctVsVendor = 12, QuoteCommand = "+works/quote fittings" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ap_30", Label = "30 mm AP Rounds (500 rds @ 1.20cr vs 12cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ap_30", OutputQty = 500, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2400, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote ap_30" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "ball_762", Label = "7.62 mm Ball Boxed (240 boxes @ 2.50cr vs 25cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_ball_762", OutputQty = 240, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2180, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote ball_762" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "he_105", Label = "105 mm HE Shells (40 shells @ 15cr vs 150cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_he_105", OutputQty = 40, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -1700, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote he_105" });
+            plan.Rows.Add(new WorksRefiningOrAmmoBatchRow { RecipeId = "missile", Label = "Anti-Armor Missiles (4 rounds @ 150cr vs 1,500cr)", Group = "ground_ammo", WorkUnits = 122, OutputGood = "ammo_missile", OutputQty = 4, BomMinor = 60000L, RefOutputValueMinor = 600000L, BestPortValueMinor = 600000L, BestPortNetMinor = 540000L, BestPortMarginPerWuMinor = 4426L, VolumeDeltaLiters = -2500, SavingsPctVsVendor = 90, QuoteCommand = "+works/quote missile" });
+            return plan;
+        }
+
+        public static CoopFleetAndVestaCompetitionPlan BuildCoopFleetAndVestaCompetitionAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoopFleetAndVestaCompetitionPlan
+            {
+                CoopPoolCount = 8,
+                CoopRegistryPrefix = "FPC-D-04",
+                CoopStakeMinor = 2500000L,
+                CoopSharePermille = 250,
+                CoopBuyoutMinor = 9000000L,
+                CoopNetBuyoutDeltaMinor = 6500000L,
+                CoopTrustFloorMinor = 5000000L,
+                CoopDormancyRealDays = 7,
+                CoopLayBreakEvenProfitMinor = 36000000L,
+                CoopIceOreRefMinor = 1750L,
+                CoopMetalOreRefMinor = 3500L,
+                VestaHullCount = 3,
+                VestaLotTonnes = 40,
+                VestaMinMarginPermille = 100,
+                VestaFloatMinor = 200000L,
+                Status = "coop_and_vesta_ready",
+                StatusLabel = "Co-op 8 Drays (90k Buyout) · 3 Vesta NPCs (40t / 10%)",
+                AdvisoryNote = "Co-op First Captain Trust (Ceres Registry) charters 8 Drays (FPC-D-04* Slack Water..Tally Ho): 25k stake, 25% lay (ice_ore 17.50cr / metal_ore 35cr ref), 90k buyout (65k net delta; breaks even at 360k profit), 7d dormancy, +coop/refit prospector. Vesta Carriers runs 3 automated Drays (VCC-01/02/03) lifting 40t lots above 10% margin on volatiles, carbon_feedstock, structural_alloys & instrument_boards — raw ores, metals & industrial_parts stay 100% NPC-free!",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart"
+            };
+            plan.CoopHullNames.AddRange(new[] { "Slack Water", "Cold Comfort", "Ninth Ledger", "Patience Wen", "Kirkwood Lamp", "Long Division", "Dry Season", "Tally Ho" });
+            plan.VestaHulls.Add(new VestaCarrierHullRow { Mark = "VCC-01", HomePortId = "ceres" });
+            plan.VestaHulls.Add(new VestaCarrierHullRow { Mark = "VCC-02", HomePortId = "luna" });
+            plan.VestaHulls.Add(new VestaCarrierHullRow { Mark = "VCC-03", HomePortId = "ceres" });
+            plan.VestaCompetedGoods.AddRange(new[] { "volatiles", "carbon_feedstock", "structural_alloys", "instrument_boards" });
+            plan.NpcFreeGoods.AddRange(new[] { "metal_ore", "ice_ore", "carbon_ore", "strategic_ore", "metals", "industrial_parts" });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28346,5 +28415,78 @@ namespace TacSim.UI
         public string CheckMarketVendorsCommand = "+market/vendors";
         public string CheckPropellantDepthCommand = "+market/depth tacsim:propellant";
         public string CheckProvisionsDepthCommand = "+market/depth tacsim:provisions";
+    }
+
+    // Wave QK: Works Refining & Ground Munitions Batch Economics + Co-op First Captain Roster & Vesta Carriers Competition DTOs
+    public sealed class WorksRefiningOrAmmoBatchRow
+    {
+        public string RecipeId = string.Empty;
+        public string Label = string.Empty;
+        public string Group = "refining";
+        public int WorkUnits;
+        public string OutputGood = string.Empty;
+        public int OutputQty;
+        public long BomMinor;
+        public long RefOutputValueMinor;
+        public long BestPortValueMinor;
+        public long BestPortNetMinor;
+        public long BestPortMarginPerWuMinor;
+        public int VolumeDeltaLiters;
+        public int SavingsPctVsVendor;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class WorksRefiningAndAmmoPlan
+    {
+        public long SharedAmmoBomMinor = 60000L;
+        public long SharedAmmoVendorValueMinor = 600000L;
+        public int SharedAmmoSavingsPct = 90;
+        public int SharedAmmoWorkUnits = 122;
+        public int RefiningCount = 5;
+        public int GroundAmmoCount = 4;
+        public string BestRefiningWuRecipeId = "volatiles";
+        public long BestRefiningWuMinor = 45000L;
+        public List<WorksRefiningOrAmmoBatchRow> Rows { get; } = new List<WorksRefiningOrAmmoBatchRow>();
+        public string Status = "works_refining_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteMetalsCommand = "+works/quote metals";
+        public string QuoteAlloysCommand = "+works/quote structural_alloys";
+        public string QuoteHe105Command = "+works/quote he_105";
+    }
+
+    public sealed class VestaCarrierHullRow
+    {
+        public string Mark = string.Empty;
+        public string HomePortId = string.Empty;
+    }
+
+    public sealed class CoopFleetAndVestaCompetitionPlan
+    {
+        public int CoopPoolCount = 8;
+        public string CoopRegistryPrefix = "FPC-D-04";
+        public List<string> CoopHullNames { get; } = new List<string>();
+        public long CoopStakeMinor = 2500000L;
+        public int CoopSharePermille = 250;
+        public long CoopBuyoutMinor = 9000000L;
+        public long CoopNetBuyoutDeltaMinor = 6500000L;
+        public long CoopTrustFloorMinor = 5000000L;
+        public int CoopDormancyRealDays = 7;
+        public long CoopLayBreakEvenProfitMinor = 36000000L;
+        public long CoopIceOreRefMinor = 1750L;
+        public long CoopMetalOreRefMinor = 3500L;
+        public int VestaHullCount = 3;
+        public int VestaLotTonnes = 40;
+        public int VestaMinMarginPermille = 100;
+        public long VestaFloatMinor = 200000L;
+        public List<VestaCarrierHullRow> VestaHulls { get; } = new List<VestaCarrierHullRow>();
+        public List<string> VestaCompetedGoods { get; } = new List<string>();
+        public List<string> NpcFreeGoods { get; } = new List<string>();
+        public string Status = "coop_and_vesta_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
     }
 }

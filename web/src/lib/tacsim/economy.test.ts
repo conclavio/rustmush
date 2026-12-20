@@ -207,6 +207,7 @@ import {
   buildCargoDensityCubeOutOptimizer,
   buildCabAndCoreSpecMatrixAdvisor,
   buildCoopDormancyAndReleaseGuard,
+  buildCoopFleetAndVestaCompetitionAdvisor,
   buildCoreDrillAndMastEnergyPlanner,
   buildCorridorPassengerDirectoryAdvisor,
   buildDirectFireBallisticsCalculator,
@@ -221,6 +222,7 @@ import {
   buildInterplanetaryCorridorMatrixPlanner,
   buildOuterSystemArbitragePlanner,
   buildSensorEcmConcealmentCalculator,
+  buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
   buildPolityCustomsDutyAdvisor,
@@ -5983,5 +5985,49 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(atTitan.checkMarketVendorsCommand).toBe("+market/vendors");
     expect(atTitan.checkPropellantDepthCommand).toBe("+market/depth tacsim:propellant");
     expect(atTitan.checkProvisionsDepthCommand).toBe("+market/depth tacsim:provisions");
+  });
+
+  it("Wave QK: models Works refining/ground-ammo batch economics and Co-op roster vs Vesta NPC trade competition", () => {
+    // 1. Works Refining & Ground Munitions Batch Economics
+    const works = buildWorksRefiningAndAmmoMatrix({});
+    expect(works.rows).toHaveLength(9);
+    expect(works.refiningCount).toBe(5);
+    expect(works.groundAmmoCount).toBe(4);
+    expect(works.sharedAmmoBomMinor).toBe(60_000); // 600cr
+    expect(works.sharedAmmoVendorValueMinor).toBe(600_000); // 6,000cr
+    expect(works.sharedAmmoSavingsPct).toBe(90);
+    expect(works.sharedAmmoWorkUnits).toBe(122);
+    expect(works.bestRefiningWuRecipeId).toBe("volatiles");
+    expect(works.bestRefiningWuMinor).toBe(45_000);
+
+    const fittings = works.rows.find((r) => r.recipeId === "fittings")!;
+    expect(fittings.volumeDeltaLiters).toBe(8_800); // expands volume!
+    const he105 = works.rows.find((r) => r.recipeId === "he_105")!;
+    expect(he105.outputQty).toBe(40);
+    expect(he105.savingsPctVsVendor).toBe(90);
+    expect(works.quoteMetalsCommand).toBe("+works/quote metals");
+    expect(works.quoteAlloysCommand).toBe("+works/quote structural_alloys");
+    expect(works.quoteHe105Command).toBe("+works/quote he_105");
+
+    // 2. Co-op First Captain Fleet Roster & Vesta Carriers Competition
+    const comp = buildCoopFleetAndVestaCompetitionAdvisor({});
+    expect(comp.coopPoolCount).toBe(8);
+    expect(comp.coopHullNames).toContain("Slack Water");
+    expect(comp.coopHullNames).toContain("Tally Ho");
+    expect(comp.coopStakeMinor).toBe(2_500_000);
+    expect(comp.coopBuyoutMinor).toBe(9_000_000);
+    expect(comp.coopNetBuyoutDeltaMinor).toBe(6_500_000);
+    expect(comp.coopLayBreakEvenProfitMinor).toBe(36_000_000);
+    expect(comp.coopIceOreRefMinor).toBe(1_750);
+    expect(comp.coopMetalOreRefMinor).toBe(3_500);
+    expect(comp.vestaHullCount).toBe(3);
+    expect(comp.vestaLotTonnes).toBe(40);
+    expect(comp.vestaMinMarginPermille).toBe(100);
+    expect(comp.vestaCompetedGoods).toHaveLength(4);
+    expect(comp.npcFreeGoods).toContain("metals");
+    expect(comp.npcFreeGoods).toContain("industrial_parts");
+    expect(comp.checkCoopCommand).toBe("+coop");
+    expect(comp.checkMarketCommand).toBe("+market");
+    expect(comp.checkChartCommand).toBe("+chart");
   });
 });
