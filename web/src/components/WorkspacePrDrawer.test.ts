@@ -720,4 +720,50 @@ describe("WorkspacePrDrawer component", () => {
     expect(updates[0]!.id).toBe("tacsim.cast.ceres_freeport");
     expect(updates[0]!.nextDoc.entries["npc.nadia"].def.room).toBe("room.c10_crew_lounge");
   });
+
+  it("displays live semantic breaking-change audit and appends reviewer checklist to PR body", async () => {
+    const stagedFiles = [
+      {
+        id: "tacsim.pack.line_tank",
+        repoPath: "units/line_tank.json",
+        baselineDoc: {
+          manifest: { id: "tacsim.pack.line_tank", version: 2 },
+          entries: {
+            "tacsim.unit.line_tank": { kind: "unit", def: { armor: 400 } },
+            "tacsim.unit.legacy": { kind: "unit", def: { armor: 200 } },
+          },
+        },
+        currentDoc: {
+          manifest: { id: "tacsim.pack.line_tank", version: 2 },
+          entries: {
+            "tacsim.unit.line_tank": { kind: "unit", def: { armor: 900 } },
+          },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: 2,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+
+    const auditBox = getByTestId("workspace-breaking-change-audit");
+    expect(auditBox.textContent).toContain("SemVer major");
+    expect(auditBox.textContent).toContain("ENTRY_DELETED");
+    expect(auditBox.textContent).toContain("LATCHED_INPLACE_EDIT");
+
+    await fireEvent.click(getByTestId("append-checklist-btn"));
+    expect(auditBox.parentElement?.textContent).toContain("Appended Migration Risk & Reviewer Checklist");
+  });
 });
