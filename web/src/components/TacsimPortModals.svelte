@@ -498,6 +498,8 @@
     buildSkyChartPanelRulesAdvisor,
     buildFrozenQuestCatalogBoundsRulesAdvisor,
     buildSpaceWeaponsMountsRulesAdvisor,
+    buildAuthoredSpaceMountBoundsRulesAdvisor,
+    buildTitledPortPlantsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3904,6 +3906,12 @@
   );
   const liveSpaceWeaponsMountsRules = $derived(
     buildSpaceWeaponsMountsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthoredSpaceMountBoundsRules = $derived(
+    buildAuthoredSpaceMountBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTitledPortPlantsRules = $derived(
+    buildTitledPortPlantsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21063,6 +21071,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceWeaponsMountsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored Space Mount &amp; Fit Bounds (2,000 km &amp; Split Cycle Floors)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthoredSpaceMountBoundsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredSpaceMountBoundsRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredSpaceMountBoundsRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authored space mount and fit bounds 2000 km reach cap 250 ms auto vs 5 s fire floor 8 salvo 16 mounts and 64 decoys rules">
+                  <div class="order-card-head">
+                    <strong>Space Mount &amp; Fit Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthoredSpaceMountBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredSpaceMountBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Titled Port Plants, Owner-Held Sales &amp; Monotonic Yard Growth</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTitledPortPlantsRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTitledPortPlantsRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTitledPortPlantsRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="titled port plants refinery works yard capability gated heavy yards owner held sale preservation and monotonic growth rules">
+                  <div class="order-card-head">
+                    <strong>Titled Port Plants</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTitledPortPlantsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTitledPortPlantsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

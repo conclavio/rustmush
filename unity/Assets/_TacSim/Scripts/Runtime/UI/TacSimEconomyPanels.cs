@@ -2292,6 +2292,15 @@ namespace TacSim.UI
         private Button _spcWpnMindsBtn;
         public FrozenQuestCatalogBoundsRulesPlan LatestFrozenQuestCatalogBoundsRules { get; private set; }
         public SpaceWeaponsMountsRulesPlan LatestSpaceWeaponsMountsRules { get; private set; }
+        // Wave VN (PR 201): Authored Space Mount & Fit Bounds + Titled Port Plants
+        private Button _spcMntShipBtn;
+        private Button _spcMntBayBtn;
+        private Button _spcMntYardBtn;
+        private Button _prtPlnWorksBtn;
+        private Button _prtPlnYardBtn;
+        private Button _prtPlnMarketBtn;
+        public AuthoredSpaceMountBoundsRulesPlan LatestAuthoredSpaceMountBoundsRules { get; private set; }
+        public TitledPortPlantsRulesPlan LatestTitledPortPlantsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4564,6 +4573,12 @@ namespace TacSim.UI
                 "spc_wpn_ship" => _spcWpnShipBtn,
                 "spc_wpn_bay" => _spcWpnBayBtn,
                 "spc_wpn_minds" => _spcWpnMindsBtn,
+                "spc_mnt_ship" => _spcMntShipBtn,
+                "spc_mnt_bay" => _spcMntBayBtn,
+                "spc_mnt_yard" => _spcMntYardBtn,
+                "prt_pln_works" => _prtPlnWorksBtn,
+                "prt_pln_yard" => _prtPlnYardBtn,
+                "prt_pln_market" => _prtPlnMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7339,6 +7354,14 @@ namespace TacSim.UI
             _spcWpnShipBtn = null;
             _spcWpnBayBtn = null;
             _spcWpnMindsBtn = null;
+            LatestAuthoredSpaceMountBoundsRules = null;
+            LatestTitledPortPlantsRules = null;
+            _spcMntShipBtn = null;
+            _spcMntBayBtn = null;
+            _spcMntYardBtn = null;
+            _prtPlnWorksBtn = null;
+            _prtPlnYardBtn = null;
+            _prtPlnMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13641,6 +13664,14 @@ namespace TacSim.UI
             _spcWpnShipBtn = null;
             _spcWpnBayBtn = null;
             _spcWpnMindsBtn = null;
+            LatestAuthoredSpaceMountBoundsRules = null;
+            LatestTitledPortPlantsRules = null;
+            _spcMntShipBtn = null;
+            _spcMntBayBtn = null;
+            _spcMntYardBtn = null;
+            _prtPlnWorksBtn = null;
+            _prtPlnYardBtn = null;
+            _prtPlnMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21487,6 +21518,37 @@ namespace TacSim.UI
                 SetRect(_spcWpnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _spcWpnMindsBtn = CreateButton(wpncVm.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnMindsCmdVm));
                 SetRect(_spcWpnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VN (PR 201): Authored Space Mount & Fit Bounds + Titled Port Plants
+                LatestAuthoredSpaceMountBoundsRules = TacSimEconomyParsers.BuildAuthoredSpaceMountBoundsRulesAdvisor(tradeForIndustry);
+                var mntVn = LatestAuthoredSpaceMountBoundsRules;
+                var mntcVn = CreateCardRow(_industryOrderCardsRoot, "AuthoredSpaceMountBoundsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var mntlVn = CreateText(mntcVn.transform, $"[SPACE FIT BOUNDS: {mntVn.StatusLabel}] {mntVn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mntlVn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mntShipCmdVn = mntVn.CheckShipCommand;
+                string mntBayCmdVn = mntVn.CheckBayShipCommand;
+                string mntYardCmdVn = mntVn.CheckYardCommand;
+                _spcMntShipBtn = CreateButton(mntcVn.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mntShipCmdVn));
+                SetRect(_spcMntShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spcMntBayBtn = CreateButton(mntcVn.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mntBayCmdVn));
+                SetRect(_spcMntBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spcMntYardBtn = CreateButton(mntcVn.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mntYardCmdVn));
+                SetRect(_spcMntYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTitledPortPlantsRules = TacSimEconomyParsers.BuildTitledPortPlantsRulesAdvisor(tradeForIndustry);
+                var plnVn = LatestTitledPortPlantsRules;
+                var plncVn = CreateCardRow(_industryOrderCardsRoot, "TitledPortPlantsCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var plnlVn = CreateText(plncVn.transform, $"[PORT PLANTS: {plnVn.StatusLabel}] {plnVn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(plnlVn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string plnWorksCmdVn = plnVn.CheckWorksCommand;
+                string plnYardCmdVn = plnVn.CheckYardCommand;
+                string plnMarketCmdVn = plnVn.CheckMarketCommand;
+                _prtPlnWorksBtn = CreateButton(plncVn.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(plnWorksCmdVn));
+                SetRect(_prtPlnWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtPlnYardBtn = CreateButton(plncVn.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnYardCmdVn));
+                SetRect(_prtPlnYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtPlnMarketBtn = CreateButton(plncVn.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnMarketCmdVn));
+                SetRect(_prtPlnMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

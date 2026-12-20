@@ -47920,3 +47920,143 @@ export function buildSpaceWeaponsMountsRulesAdvisor(
     checkMindsCommand: "+minds",
   };
 }
+
+// ── Wave VN (PR 201): Authored Space Mount & Fit Bounds + Titled Port Plants & Monotonic Capability Growth Rules ──
+
+export interface AuthoredSpaceMountBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthoredSpaceMountBoundsRulesPlan {
+  maxSpaceRangeM: number;
+  autoDefenseCycleFloorMs: number;
+  offensiveFireCycleFloorMs: number;
+  maxSpaceCycleMs: number;
+  maxSpaceDamage: number;
+  maxSalvo: number;
+  maxMagazine: number;
+  maxPdMagazine: number;
+  maxFitMounts: number;
+  maxDecoys: number;
+  maxRcs: number;
+  rules: AuthoredSpaceMountBoundsRuleRow[];
+  status: "authored_space_mount_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayShipCommand: string;
+  checkYardCommand: string;
+}
+
+export function buildAuthoredSpaceMountBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthoredSpaceMountBoundsRulesPlan {
+  const rules: AuthoredSpaceMountBoundsRuleRow[] = [
+    {
+      id: "space_mount_reach_and_split_cycle_floors",
+      label: "2,000 km Space Reach Cap & Split 250 ms Auto vs 5 s Offensive Cycle Floors",
+      valueText: "Max 2,000,000 m (2,000 km) · 250 ms auto defense/PDC floor · 5,000 ms player/mind offense floor · 1 hr cap",
+      detail: "Authored space_mount rows extend reach up to 2,000,000 meters (2,000 km, vs ground's 100 km cap) and enforce split cycle floors: 250 ms (one bubble substep) for automatic point defense and defense-mode lasers, and 5,000 ms (5 s) for player- or mind-fired tubes, offense lasers, and spinal guns.",
+    },
+    {
+      id: "salvo_ballistic_and_magazine_hard_ceilings",
+      label: "Hard Ballistic & Magazine Caps (8 Salvo, 100k Damage, 60k Tubes / 1M PDC)",
+      valueText: "Max 8 salvo · 100,000 damage · 10,000 m/s^2 torpedo · 100,000 m/s dv · 60,000 mag · 1,000,000 PDC ammo",
+      detail: "Catalog build rejects any space_mount exceeding 8 tubes per salvo, 100,000 single-hit damage, 10,000 m/s^2 (1,000 g) torpedo acceleration, 100,000 m/s torpedo delta-v, 1,000–1,000,000 m/s spinal muzzle speed, 10,000 burst rounds, 60,000 tube/spinal magazine, or 1,000,000 PDC magazine.",
+    },
+    {
+      id: "space_fit_hull_caps_and_strict_mode_reference_validation",
+      label: "Hull space_fit Caps (16 Mounts, 64 Decoys, 10k RCS) & Strict Fit Validation",
+      valueText: "Max 16 mounts/hull · max 64 decoys · max 10,000 RCS · fit binds exact laser modes & magazine rules",
+      detail: "Each hull's space_fit carries at most 16 mounts, 64 decoy canisters, and 10,000 RCS, with Catalog::build refusing duplicate ids across packs, invalid unit/mount references, magazines on lasers, or disallowed laser start modes.",
+    },
+  ];
+  return {
+    maxSpaceRangeM: 2000000,
+    autoDefenseCycleFloorMs: 250,
+    offensiveFireCycleFloorMs: 5000,
+    maxSpaceCycleMs: 3600000,
+    maxSpaceDamage: 100000,
+    maxSalvo: 8,
+    maxMagazine: 60000,
+    maxPdMagazine: 1000000,
+    maxFitMounts: 16,
+    maxDecoys: 64,
+    maxRcs: 10000,
+    rules,
+    status: "authored_space_mount_bounds_rules_ready",
+    statusLabel: "2,000 km Cap · 250 ms Auto / 5 s Fire Floor · 8 Salvo · 16 Mounts · 64 Decoys · Strict Fit Check",
+    advisoryNote:
+      "Authored space_mount and space_fit definitions cap reach at 2,000 km (2,000,000 m), split cycle floors at 250 ms for auto defense/PDC vs 5 s for player/mind offensive fire, cap salvos at 8, magazines at 60,000 (1,000,000 PDC), and hull fits at 16 mounts, 64 decoys, and 10,000 RCS.",
+    checkShipCommand: "+ship",
+    checkBayShipCommand: "+bay ship",
+    checkYardCommand: "+yard",
+  };
+}
+
+export interface TitledPortPlantsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TitledPortPlantsRulesPlan {
+  facilityBlockKindsCount: number;
+  refinerySlotsCount: number;
+  refineryIsOwnerOnlyUnbooked: boolean;
+  preservesOwnerHeldBuyerTermsAcrossLaneUpdates: boolean;
+  allowsMonotonicCapabilityGrowthWithoutDrift: boolean;
+  refusesDroppedCapabilityOrSlotCountDrift: boolean;
+  rules: TitledPortPlantsRuleRow[];
+  status: "titled_port_plants_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildTitledPortPlantsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TitledPortPlantsRulesPlan {
+  const rules: TitledPortPlantsRuleRow[] = [
+    {
+      id: "three_port_plant_blocks_and_capability_gated_yards",
+      label: "3 Port Plant Blocks (Refinery, Works, Yard) & Capability-Gated Heavy Yards",
+      valueText: "Refinery (1 owner-only unbooked smelt slot) · Works (public slots) · Yard (light vs heavy capability)",
+      detail: "Each port authors up to 3 facility blocks on physical rooms: a 1-slot owner-only unbooked refinery for vendor mill smelting, public works slots with booking and per-work fees, and yards gated strictly by capability (Ceres light tacsim.yard vs Stickney heavy tacsim.yard.heavy).",
+    },
+    {
+      id: "titled_facility_asset_sale_preserves_owner_held_terms",
+      label: "Registry-Titled Facility Rooms & Owner-Held Preservation Across Lane Updates",
+      valueText: "Titled to operator on open · sellable as market asset · buyer ownership & terms preserved on re-apply",
+      detail: "Every port plant room is titled to its operator under the registry issuer so it can be sold via market asset sale; once owner-held by a buyer, lane preflight accepts it as authored and re-terming leaves buyer ownership and buyer terms untouched.",
+    },
+    {
+      id: "monotonic_capability_growth_and_zero_drift_preflight",
+      label: "Monotonic Capability Growth In-Place vs Strict Slot & Drop-Drift Refusal",
+      valueText: "Adding capabilities widens in place (same revision) · slot count change or dropped capability refused",
+      detail: "Lane upgrades may monotonically grow a facility's capability set in place without bumping revision, while any dropped capability or changed slot count is flagged as drift and refused during preflight before any world write.",
+    },
+  ];
+  return {
+    facilityBlockKindsCount: 3,
+    refinerySlotsCount: 1,
+    refineryIsOwnerOnlyUnbooked: true,
+    preservesOwnerHeldBuyerTermsAcrossLaneUpdates: true,
+    allowsMonotonicCapabilityGrowthWithoutDrift: true,
+    refusesDroppedCapabilityOrSlotCountDrift: true,
+    rules,
+    status: "titled_port_plants_rules_ready",
+    statusLabel: "Refinery/Works/Yard Blocks · Capability-Gated Heavy Yards · Titled Owner-Held Sales · Monotonic Growth",
+    advisoryNote:
+      "Port plants open 3 titled facility blocks (1-slot unbooked owner-only refinery, public works, and capability-gated light/heavy yards): sold owner-held facilities keep buyer ownership and terms across lane updates, while preflight permits monotonic capability growth in place and refuses slot-count or dropped-capability drift.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkMarketCommand: "+market",
+  };
+}
