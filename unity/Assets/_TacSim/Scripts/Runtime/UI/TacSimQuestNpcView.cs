@@ -49,6 +49,7 @@ namespace TacSim.UI
         public StudioQuestPacingReport LastQuestPacingReport { get; private set; }
         public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
+        public TacSimQuestIntegrityModel.StudioQuestCampaignReadinessReport LastQuestCampaignReadiness { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
@@ -111,6 +112,15 @@ namespace TacSim.UI
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(TacSimContentStudioModel.ApplyQuestModelToDoc(_doc, active), $"Healed {fixedCount} integrity issue(s) on {active.EntryId}.");
             return fixedCount;
+        }
+
+        public TacSimQuestIntegrityModel.StudioQuestPackHealResult TriggerHealQuestPackIntegrity()
+        {
+            if (_doc == null || !_doc.IsObject) return new TacSimQuestIntegrityModel.StudioQuestPackHealResult();
+            var healed = TacSimQuestIntegrityModel.HealPackIntegrity(_doc, _catalog, _packId, out var res);
+            if (res.Healed)
+                _onCommitDoc?.Invoke(healed, res.Summary);
+            return res;
         }
 
         public int TriggerQualifyBarePrerequisites()
@@ -447,12 +457,13 @@ namespace TacSim.UI
         {
             var quests = TacSimContentStudioModel.ExtractQuestModels(_doc);
             var dag = TacSimQuestNpcGraphModel.BuildQuestDagLayout(_packId, quests, _catalog);
-            LastQuestIntegrityReport = TacSimQuestIntegrityModel.AuditPack(quests, _catalog, _packId);
+            LastQuestCampaignReadiness = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, _catalog, _packId);
+            LastQuestIntegrityReport = LastQuestCampaignReadiness.Audit;
             LastQuestCampaignReport = TacSimNpcDialogueSimModel.SimulateQuestCampaign(_packId, quests);
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%)";
+            _headerText.text = $"Quest Prerequisite & Choice DAG  ({_packId} — {quests.Count} quests, {dag.Edges.Count} edges, Integrity {LastQuestIntegrityReport.PackScore}%, Readiness {LastQuestCampaignReadiness.CampaignReadinessGrade} {LastQuestCampaignReadiness.CampaignReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine(dag.Warnings.Count == 0
                 ? $"Graph Valid  |  Max Chain Depth: {dag.MaxRank + 1}  |  Cross-pack pins: {CountCrossPack(dag.Edges)}"

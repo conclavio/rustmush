@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import { emptyCatalog } from "./store";
-import type { QuestEditorModel } from "./quest-editor";
+import { extractQuestModels, type QuestEditorModel } from "./quest-editor";
 import {
+  analyzeQuestPackCampaignReadiness,
   auditQuestPack,
+  healQuestPackIntegrity,
   repairQuestBrokenRooms,
   repairQuestIntegrity,
 } from "./quest-integrity-audit";
@@ -357,5 +360,97 @@ describe("quest-integrity-audit", () => {
     expect(healed.updated.prerequisiteKind).toBe("completed");
     expect(healed.updated.checkpoints[0]?.roomEntry).toBe("neighborhood.ceres_freeport.room.c05_registry");
     expect(healed.updated.checkpoints[0]?.objective.mode).toBe("sound");
+  });
+
+  it("rebalances over-cap givers, seeds empty checkpoints, breaks multi-hop cycles, and stays idempotent", () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [{ id: "room.c05_registry", name: "Registry Desk", zone: "public", tags: [], details: ["board"] }],
+    });
+    cat.npcs.push(
+      {
+        pack_id: "tacsim.cast.ceres_freeport",
+        entry_id: "npc.busy",
+        name: "Busy",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.c05_registry",
+        tier: "major",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 0,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+      {
+        pack_id: "tacsim.cast.ceres_freeport",
+        entry_id: "npc.spare",
+        name: "Spare",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.c05_registry",
+        tier: "minor",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 0,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+    );
+
+    const entries: Record<string, JsonValue> = {};
+    for (let i = 0; i < 9; i++) {
+      entries[`quest.q${i}`] = {
+        kind: "quest",
+        def: {
+          npc: "npc.busy",
+          npc_pack: "neighborhood.ceres_freeport",
+          prerequisite: "open",
+          title: i === 0 ? "" : `Quest ${i}`,
+          destination: "ceres",
+          introduction: "Go.",
+          completion: "Done.",
+          checkpoints:
+            i === 0
+              ? []
+              : [
+                  {
+                    id: "s1",
+                    title: "Meet",
+                    room_pack: "neighborhood.ceres_freeport",
+                    room_entry: "room.c05_registry",
+                    instructions: "Meet.",
+                    objective: { kind: "contact", npc_pack: "neighborhood.ceres_freeport", npc: "npc.busy" },
+                  },
+                ],
+        },
+      };
+    }
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.quests.overcap", version: 1, kind: "campaign_seed" },
+      entries,
+    };
+
+    const before = analyzeQuestPackCampaignReadiness(extractQuestModels(doc), cat, "tacsim.quests.overcap");
+    expect(before.overCapGiverCount).toBe(1);
+    expect(before.needsHealing).toBe(true);
+
+    const res = healQuestPackIntegrity(doc, cat, "tacsim.quests.overcap");
+    expect(res.healed).toBe(true);
+    expect(res.giversRebalanced).toBe(1);
+    expect(res.structuralFixes).toBe(2); // empty title + empty checkpoints on quest.q0
+
+    const after = analyzeQuestPackCampaignReadiness(extractQuestModels(res.doc), cat, "tacsim.quests.overcap");
+    expect(after.overCapGiverCount).toBe(0);
+    expect(after.audit.errorCount).toBe(0);
+    expect(after.campaignReadinessScore).toBe(100);
+    expect(healQuestPackIntegrity(res.doc, cat, "tacsim.quests.overcap").healed).toBe(false);
   });
 });

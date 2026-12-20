@@ -38,7 +38,8 @@
     simulateQuestCampaign,
   } from "$lib/content/npc-dialogue-sim";
   import {
-    auditQuestPack,
+    analyzeQuestPackCampaignReadiness,
+    healQuestPackIntegrity,
     repairQuestBrokenRooms,
     repairQuestIntegrity,
   } from "$lib/content/quest-integrity-audit";
@@ -79,7 +80,10 @@
   const checkpointFlow = $derived(buildCheckpointFlow(activeQuest, catalog));
   const questPacing = $derived(analyzeQuestPacing(activeQuest));
   const campaignSim = $derived(simulateQuestCampaign(packId, quests));
-  const integrityAudit = $derived(auditQuestPack(quests, catalog, packId));
+  const campaignReadiness = $derived(
+    analyzeQuestPackCampaignReadiness(quests, catalog, packId),
+  );
+  const integrityAudit = $derived(campaignReadiness.audit);
 
   const giverMeta = $derived(
     activeQuest
@@ -442,6 +446,26 @@
           <strong>
             Quest Pack Integrity: {integrityAudit.packScore}% ({integrityAudit.errorCount} error{integrityAudit.errorCount === 1 ? "" : "s"}, {integrityAudit.warningCount} warning{integrityAudit.warningCount === 1 ? "" : "s"})
           </strong>
+          <span class="integrity-meta" data-testid="quest-campaign-readiness">
+            Campaign {campaignReadiness.campaignReadinessGrade} ({campaignReadiness.campaignReadinessScore}%) · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
+          </span>
+          {#if documentJson && campaignReadiness.needsHealing}
+            <button
+              type="button"
+              class="integrity-fix-btn"
+              data-testid="quest-heal-pack-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = healQuestPackIntegrity(documentJson, catalog, packId);
+                if (res.healed) {
+                  onChange(res.doc);
+                  onStatus(res.summary);
+                }
+              }}
+            >
+              Heal Entire Quest Pack
+            </button>
+          {/if}
           {#if integrityAudit.choiceGroups.length > 0}
             <span class="integrity-meta">
               Choice Groups: {integrityAudit.choiceGroups.map((g) => `${g.group} (${g.paths.length})`).join(", ")}

@@ -138,7 +138,11 @@ import {
   simulateQuestCampaign,
 } from "./npc-dialogue-sim";
 import { createQuestFromTemplate, extractQuestModels } from "./quest-editor";
-import { auditQuestPack } from "./quest-integrity-audit";
+import {
+  analyzeQuestPackCampaignReadiness,
+  auditQuestPack,
+  healQuestPackIntegrity,
+} from "./quest-integrity-audit";
 import {
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
@@ -4908,6 +4912,251 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(uvAfter.survivabilityScore).toBe(uvSec.afterHeal.survivabilityScore);
       expect(uvAfter.survivabilityGrade).toBe(uvSec.afterHeal.survivabilityGrade);
       expect(healUnitVulnerabilityIntegrity(uvHeal.doc).healed).toBe(uvSec.afterHeal.secondRunHealed);
+    }
+
+    // Quest Pack Campaign Readiness Auditor & 1-Click Prerequisite Cycle/Ref Healer (engine #72)
+    {
+      const qpSec = FIXTURE.questPackCampaignReadinessAndHealer;
+      const qpCat = emptyCatalog();
+      qpCat.stations.push({
+        pack_id: "neighborhood.ceres_freeport",
+        version: 4,
+        latched_version: 4,
+        rooms: [
+          {
+            id: "room.c05_registry",
+            name: "Registry Desk",
+            zone: "public",
+            tags: [],
+            details: ["registry board"],
+          },
+        ],
+      });
+      qpCat.npcs.push(
+        {
+          pack_id: "tacsim.cast.ceres_freeport",
+          entry_id: "npc.oduya",
+          name: "Oduya",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c05_registry",
+          tier: "major",
+          role: "station",
+          interfaces: ["quest"],
+          command_refs: ["+quest"],
+          tags: [],
+          quest_count: 1,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+        {
+          pack_id: "tacsim.cast.ceres_freeport",
+          entry_id: "npc.sien",
+          name: "Sien",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c05_registry",
+          tier: "minor",
+          role: "station",
+          interfaces: ["quest"],
+          command_refs: ["+quest"],
+          tags: [],
+          quest_count: 1,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      );
+      qpCat.goods.push(
+        {
+          id: "metals",
+          label: "Metals",
+          family: "metals",
+          class: "trade",
+          ledger_unit: "t",
+          quote_unit: "t",
+          stowage: "stow.bulk",
+          measures: { "si.mass_kg": 1000 },
+          reference_major: 200,
+        },
+        {
+          id: "propellant",
+          label: "Propellant",
+          family: "fuel",
+          class: "trade",
+          ledger_unit: "t",
+          quote_unit: "t",
+          stowage: "stow.tank",
+          measures: { "si.mass_kg": 1000 },
+          reference_major: 45,
+        },
+      );
+      qpCat.units.push({
+        pack_id: "tacsim.pack.dray_p",
+        repo_path: "units/dray_p.json",
+        unit_id: "tacsim.unit.dray_p",
+        label: "Dray-P",
+        class: "hauler",
+        is_ship: true,
+        total_armor: 100,
+        total_internals: 100,
+        section_count: 1,
+        weapon_count: 0,
+        interior_room_count: 1,
+        dry_mass_t: 240,
+      });
+
+      const qpPackId = qpSec.packId as string;
+      const dirtyQuestDoc: JsonValue = {
+        manifest: { id: qpPackId, version: 1, kind: "campaign_seed" },
+        entries: {
+          "quest.alpha": {
+            kind: "quest",
+            def: {
+              npc: "npc.oduya",
+              npc_pack: "neighborhood.ceres_freeport",
+              prerequisite: { completed: { quest: `${qpPackId}/quest.beta` } },
+              title: "Alpha",
+              destination: "ceres",
+              introduction: "Inspect the board.",
+              completion: "x".repeat(530),
+              checkpoints: [
+                {
+                  id: "step_1",
+                  title: "Observe",
+                  room_pack: "neighborhood.ceres_freeport",
+                  room_entry: "room.deleted",
+                  detail: "",
+                  instructions: "Look closely.",
+                  objective: { kind: "observation" },
+                },
+              ],
+            },
+          },
+          "quest.beta": {
+            kind: "quest",
+            def: {
+              npc: "npc.ghost",
+              npc_pack: "neighborhood.ceres_freeport",
+              prerequisite: { completed: { quest: "quest.alpha" } },
+              title: "Beta",
+              destination: "ceres",
+              introduction: "Deliver metals.",
+              completion: "Done.",
+              checkpoints: [
+                {
+                  id: "step_1",
+                  title: "Deliver",
+                  room_pack: "neighborhood.ceres_freeport",
+                  room_entry: "room.c05_registry",
+                  instructions: "Haul freight.",
+                  objective: {
+                    kind: "trade",
+                    origin: "ceres",
+                    destination: "ceres",
+                    commodity: "unobtanium",
+                    quantity: 0,
+                  },
+                },
+              ],
+            },
+          },
+          "quest.gamma": {
+            kind: "quest",
+            def: {
+              npc: "npc.oduya",
+              npc_pack: "neighborhood.ceres_freeport",
+              prerequisite: { completed: { quest: `${qpPackId}/quest.missing` } },
+              title: "Gamma",
+              destination: "ceres",
+              introduction: "Refit hull.",
+              completion: "Refit done.",
+              checkpoints: [
+                {
+                  id: "step_1",
+                  title: "Refit",
+                  room_pack: "neighborhood.ceres_freeport",
+                  room_entry: "room.c05_registry",
+                  instructions: "Upgrade ship.",
+                  objective: { kind: "ship_refit", unit: "tacsim.unit.missing_hull" },
+                },
+              ],
+            },
+          },
+          "quest.delta": {
+            kind: "quest",
+            def: {
+              npc: "npc.sien",
+              npc_pack: "neighborhood.ceres_freeport",
+              prerequisite: "open",
+              title: "Delta",
+              destination: "ceres",
+              introduction: "Talk to Oduya.",
+              completion: "Reported.",
+              checkpoints: [
+                {
+                  id: "step_1",
+                  title: "Meet",
+                  room_pack: "neighborhood.ceres_freeport",
+                  room_entry: "room.c05_registry",
+                  instructions: "Speak with Oduya.",
+                  objective: {
+                    kind: "contact",
+                    npc_pack: "neighborhood.ceres_freeport",
+                    npc: "npc.oduya",
+                  },
+                },
+              ],
+            },
+          },
+        },
+      };
+
+      const qpBefore = analyzeQuestPackCampaignReadiness(
+        extractQuestModels(dirtyQuestDoc),
+        qpCat,
+        qpPackId,
+      );
+      expect(qpBefore.questCount).toBe(qpSec.beforeHeal.questCount);
+      expect(qpBefore.rootQuestCount).toBe(qpSec.beforeHeal.rootQuestCount);
+      expect(qpBefore.chainedQuestCount).toBe(qpSec.beforeHeal.chainedQuestCount);
+      expect(qpBefore.choiceQuestCount).toBe(qpSec.beforeHeal.choiceQuestCount);
+      expect(qpBefore.totalCheckpoints).toBe(qpSec.beforeHeal.totalCheckpoints);
+      expect(qpBefore.avgCheckpointsPerQuest).toBe(qpSec.beforeHeal.avgCheckpointsPerQuest);
+      expect(qpBefore.distinctObjectiveKinds).toEqual(qpSec.beforeHeal.distinctObjectiveKinds);
+      expect(qpBefore.cycleQuestIds).toEqual(qpSec.beforeHeal.cycleQuestIds);
+      expect(qpBefore.missingPrereqCount).toBe(qpSec.beforeHeal.missingPrereqCount);
+      expect(qpBefore.unqualifiedPrereqCount).toBe(qpSec.beforeHeal.unqualifiedPrereqCount);
+      expect(qpBefore.brokenRefCount).toBe(qpSec.beforeHeal.brokenRefCount);
+      expect(qpBefore.byteOverflowCount).toBe(qpSec.beforeHeal.byteOverflowCount);
+      expect(qpBefore.audit.errorCount).toBe(qpSec.beforeHeal.errorCount);
+      expect(qpBefore.campaignReadinessScore).toBe(qpSec.beforeHeal.campaignReadinessScore);
+      expect(qpBefore.campaignReadinessGrade).toBe(qpSec.beforeHeal.campaignReadinessGrade);
+
+      const qpHeal = healQuestPackIntegrity(dirtyQuestDoc, qpCat, qpPackId);
+      expect(qpHeal.healed).toBe(true);
+      expect(qpHeal.questsTouched).toBe(qpSec.afterHeal.questsTouched);
+      expect(qpHeal.structuralFixes).toBe(qpSec.afterHeal.structuralFixes);
+      expect(qpHeal.refsRepaired).toBe(qpSec.afterHeal.refsRepaired);
+      expect(qpHeal.proseClamped).toBe(qpSec.afterHeal.proseClamped);
+      expect(qpHeal.prereqsRepaired).toBe(qpSec.afterHeal.prereqsRepaired);
+      expect(qpHeal.cyclesBroken).toBe(qpSec.afterHeal.cyclesBroken);
+      expect(qpHeal.giversRebalanced).toBe(qpSec.afterHeal.giversRebalanced);
+      expect(qpHeal.totalFixes).toBe(qpSec.afterHeal.totalFixes);
+
+      const qpAfter = analyzeQuestPackCampaignReadiness(
+        extractQuestModels(qpHeal.doc),
+        qpCat,
+        qpPackId,
+      );
+      expect(qpAfter.rootQuestCount).toBe(qpSec.afterHeal.rootQuestCount);
+      expect(qpAfter.chainedQuestCount).toBe(qpSec.afterHeal.chainedQuestCount);
+      expect(qpAfter.audit.errorCount).toBe(qpSec.afterHeal.errorCount);
+      expect(qpAfter.audit.warningCount).toBe(qpSec.afterHeal.warningCount);
+      expect(qpAfter.campaignReadinessScore).toBe(qpSec.afterHeal.campaignReadinessScore);
+      expect(qpAfter.campaignReadinessGrade).toBe(qpSec.afterHeal.campaignReadinessGrade);
+      expect(healQuestPackIntegrity(qpHeal.doc, qpCat, qpPackId).healed).toBe(
+        qpSec.afterHeal.secondRunHealed,
+      );
     }
   });
 });

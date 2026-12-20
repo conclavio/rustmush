@@ -78,4 +78,44 @@ describe("QuestStudio Pack Integrity & Auto-Fix Room", () => {
     await fireEvent.click(getByRole("button", { name: /Heal Quest Issues/i }));
     expect(onChange).toHaveBeenCalledTimes(2);
   });
+
+  it("displays campaign readiness summary and heals the entire quest pack in one click", async () => {
+    const cat = emptyCatalog();
+    cat.stations.push({
+      pack_id: "neighborhood.ceres_freeport",
+      version: 4,
+      latched_version: 4,
+      rooms: [
+        {
+          id: "room.c05_registry",
+          name: "Registry Desk",
+          zone: "public",
+          tags: [],
+          details: ["hull registry board"],
+        },
+      ],
+    });
+
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByTestId } = render(QuestStudio, {
+      props: {
+        packId: "tacsim.quests.sample",
+        latchedVersion: 1,
+        documentJson: SAMPLE_QUEST_PACK,
+        catalog: cat,
+        rpc: null,
+        onChange,
+        onStatus,
+        onError: vi.fn(),
+      },
+    });
+
+    expect(getByTestId("quest-campaign-readiness")).toBeTruthy();
+    await fireEvent.click(getByTestId("quest-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(
+      expect.stringContaining("Healed quest pack across 1 quest(s)"),
+    );
+  });
 });

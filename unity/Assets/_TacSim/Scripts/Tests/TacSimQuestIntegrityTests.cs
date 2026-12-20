@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -294,6 +295,84 @@ namespace TacSim.Tests
             var capFinding = capRep.Findings.Find(f => f.Code == "GIVER_OVER_CAP");
             Assert.IsNotNull(capFinding);
             Assert.AreEqual("quest.cap_0", capFinding.QuestId);
+        }
+
+        [Test]
+        public void QuestNpcView_CampaignReadinessAndPackHealer_WorksEndToEnd()
+        {
+            var cat = ContentStudioCatalog.Empty();
+            var st = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4 };
+            var rm = new StudioRoomEntry { Id = "room.c05_registry", Name = "Registry Desk" };
+            rm.Details.Add("registry board");
+            st.Rooms.Add(rm);
+            cat.Stations.Add(st);
+            var npc = new StudioNpcCatalogEntry { EntryId = "npc.oduya", Name = "Oduya" };
+            npc.Interfaces.Add("quest");
+            cat.Npcs.Add(npc);
+
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.quests.view_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""quest.a"": {
+                        ""kind"": ""quest"",
+                        ""def"": {
+                            ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                            ""prerequisite"": { ""completed"": { ""quest"": ""tacsim.quests.view_heal/quest.b"" } },
+                            ""title"": ""A"", ""destination"": ""ceres"", ""introduction"": ""Go."", ""completion"": ""Done."",
+                            ""checkpoints"": [{ ""id"": ""s1"", ""title"": ""Obs"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.missing"", ""detail"": """", ""instructions"": ""Look."", ""objective"": { ""kind"": ""observation"" } }]
+                        }
+                    },
+                    ""quest.b"": {
+                        ""kind"": ""quest"",
+                        ""def"": {
+                            ""npc"": ""npc.ghost"", ""npc_pack"": ""neighborhood.ceres_freeport"",
+                            ""prerequisite"": { ""completed"": { ""quest"": ""quest.a"" } },
+                            ""title"": ""B"", ""destination"": ""ceres"", ""introduction"": ""Go."", ""completion"": ""Done."",
+                            ""checkpoints"": [{ ""id"": ""s1"", ""title"": ""Meet"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c05_registry"", ""instructions"": ""Talk."", ""objective"": { ""kind"": ""contact"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""npc"": ""npc.oduya"" } }]
+                        }
+                    }
+                }
+            }");
+
+            var host = new GameObject("QuestPackHealHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimQuestNpcView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    },
+                    _ => { },
+                    () => { });
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.view_heal", doc, "quest.a", cat);
+
+                Assert.IsNotNull(view.LastQuestCampaignReadiness);
+                Assert.IsTrue(view.LastQuestCampaignReadiness.NeedsHealing);
+                Assert.AreEqual(2, view.LastQuestCampaignReadiness.CycleQuestIds.Count);
+
+                var res = view.TriggerHealQuestPackIntegrity();
+                Assert.IsTrue(res.Healed);
+                Assert.AreEqual(1, res.CyclesBroken);
+                Assert.AreEqual(1, res.PrereqsRepaired);
+                Assert.AreEqual(1, res.RefsRepaired);
+                Assert.AreEqual(100, res.ScoreAfter);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Healed quest pack across", committedMsg);
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.view_heal", committedDoc, "quest.a", cat);
+                Assert.IsFalse(view.LastQuestCampaignReadiness.NeedsHealing);
+                Assert.AreEqual(100, view.LastQuestCampaignReadiness.CampaignReadinessScore);
+                Assert.AreEqual("A", view.LastQuestCampaignReadiness.CampaignReadinessGrade);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

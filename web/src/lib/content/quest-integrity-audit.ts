@@ -1,8 +1,11 @@
 // Pure DOM-free Quest Pack Integrity Auditor, Choice-Group Branch Validator,
 // Observation Detail & Trade Commodity Link Checker, and Auto-Repair Helper
 // (Content Studio PR 37).
+import type { JsonValue } from "../proto";
 import type { CatalogData } from "./store";
 import {
+  applyQuestModelToDoc,
+  extractQuestModels,
   QUEST_BOUNDS,
   type QuestEditorModel,
   utf8ByteLength,
@@ -631,5 +634,541 @@ export function repairQuestIntegrity(
       checkpoints,
     },
     fixedCount,
+  };
+}
+
+export type QuestCampaignReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface QuestPackCampaignReadinessReport {
+  audit: QuestPackIntegrityReport;
+  questCount: number;
+  rootQuestCount: number;
+  chainedQuestCount: number;
+  choiceQuestCount: number;
+  totalCheckpoints: number;
+  avgCheckpointsPerQuest: number;
+  distinctObjectiveKinds: string[];
+  objectiveKindCount: number;
+  cycleQuestIds: string[];
+  missingPrereqCount: number;
+  unqualifiedPrereqCount: number;
+  brokenRefCount: number;
+  byteOverflowCount: number;
+  overCapGiverCount: number;
+  unbalancedChoiceGroupCount: number;
+  campaignReadinessScore: number;
+  campaignReadinessGrade: QuestCampaignReadinessGrade;
+  needsHealing: boolean;
+}
+
+export interface QuestPackHealResult {
+  doc: JsonValue;
+  healed: boolean;
+  questsTouched: number;
+  structuralFixes: number;
+  refsRepaired: number;
+  proseClamped: number;
+  prereqsRepaired: number;
+  cyclesBroken: number;
+  giversRebalanced: number;
+  totalFixes: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+function compareOrdinalQuest(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function round1AwayQuest(val: number): number {
+  const scaled = val * 10;
+  return (scaled >= 0 ? Math.floor(scaled + 0.5) : -Math.floor(-scaled + 0.5)) / 10;
+}
+
+function truncateQuestUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (!text || utf8ByteLength(text) <= maxBytes) return { text, truncated: false };
+  const enc = new TextEncoder();
+  let out = "";
+  let used = 0;
+  for (const ch of text) {
+    const b = enc.encode(ch).length;
+    if (used + b > maxBytes) break;
+    out += ch;
+    used += b;
+  }
+  return { text: out, truncated: true };
+}
+
+/**
+ * Audit pack-wide quest campaign readiness: prerequisite cycle & dangling-prereq graph health,
+ * catalog ref integrity, UTF-8 prose bounds, objective diversity, and giver cap balance (0–100, A–F).
+ */
+export function analyzeQuestPackCampaignReadiness(
+  quests: ReadonlyArray<QuestEditorModel>,
+  catalog: CatalogData | null,
+  packId = "",
+): QuestPackCampaignReadinessReport {
+  const audit = auditQuestPack(quests, catalog, packId);
+
+  let rootQuestCount = 0;
+  let chainedQuestCount = 0;
+  let choiceQuestCount = 0;
+  let totalCheckpoints = 0;
+  const objectiveKindsSet = new Set<string>();
+
+  for (const q of quests) {
+    if (q.prerequisiteKind === "open") rootQuestCount++;
+    else if (q.prerequisiteKind === "completed") chainedQuestCount++;
+    if (q.choiceGroup.trim()) choiceQuestCount++;
+    totalCheckpoints += q.checkpoints.length;
+    for (const cp of q.checkpoints) {
+      const k = cp.objective.kind.trim();
+      if (k) objectiveKindsSet.add(k);
+    }
+  }
+
+  const distinctObjectiveKinds = [...objectiveKindsSet].sort(compareOrdinalQuest);
+  const avgCheckpointsPerQuest =
+    quests.length > 0 ? round1AwayQuest(totalCheckpoints / quests.length) : 0;
+
+  const cycleSet = new Set<string>();
+  let missingPrereqCount = 0;
+  let unqualifiedPrereqCount = 0;
+  let brokenRefCount = 0;
+  let byteOverflowCount = 0;
+  let overCapGiverCount = 0;
+  let otherErrorCount = 0;
+  let hasMissingObsDetail = false;
+
+  for (const f of audit.findings) {
+    if (f.code === "PREREQUISITE_CYCLE" || f.code === "SELF_PREREQUISITE_CYCLE") {
+      if (f.questId) cycleSet.add(f.questId);
+    } else if (f.code === "MISSING_PREREQUISITE_QUEST" || f.code === "EMPTY_PREREQUISITE_QUEST") {
+      missingPrereqCount++;
+    } else if (f.code === "UNQUALIFIED_PREREQUISITE_QUEST") {
+      unqualifiedPrereqCount++;
+    } else if (
+      f.code === "BROKEN_CHECKPOINT_ROOM" ||
+      f.code === "UNKNOWN_TRADE_COMMODITY" ||
+      f.code === "UNKNOWN_REFIT_UNIT" ||
+      f.code === "MISSING_GIVER_NPC" ||
+      f.code === "MISSING_TURN_IN_NPC" ||
+      f.code === "MISSING_CONTACT_NPC" ||
+      f.code === "MISSING_PASSENGER_NPC"
+    ) {
+      brokenRefCount++;
+    } else if (
+      f.code === "TITLE_TOO_LONG" ||
+      f.code === "INTRO_TOO_LONG" ||
+      f.code === "COMPLETION_TOO_LONG" ||
+      f.code === "REWARD_SUMMARY_TOO_LONG" ||
+      f.code === "INSTRUCTIONS_TOO_LONG"
+    ) {
+      byteOverflowCount++;
+    } else if (f.code === "GIVER_OVER_CAP") {
+      overCapGiverCount++;
+    } else if (f.severity === "error") {
+      otherErrorCount++;
+    }
+    if (f.code === "MISSING_OBSERVATION_DETAIL") hasMissingObsDetail = true;
+  }
+
+  const cycleQuestIds = [...cycleSet].sort(compareOrdinalQuest);
+  const unbalancedChoiceGroupCount = audit.choiceGroups.filter((g) => !g.balanced).length;
+
+  let penalty = 0;
+  penalty += Math.min(30, cycleQuestIds.length * 15);
+  penalty += Math.min(20, (missingPrereqCount + unqualifiedPrereqCount) * 10);
+  penalty += Math.min(25, brokenRefCount * 8);
+  penalty += Math.min(15, byteOverflowCount * 8 + overCapGiverCount * 10 + otherErrorCount * 8);
+  penalty += Math.min(
+    10,
+    unbalancedChoiceGroupCount * 5 + Math.max(0, audit.warningCount - unbalancedChoiceGroupCount) * 3,
+  );
+
+  const campaignReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const campaignReadinessGrade: QuestCampaignReadinessGrade =
+    campaignReadinessScore >= 90
+      ? "A"
+      : campaignReadinessScore >= 75
+        ? "B"
+        : campaignReadinessScore >= 60
+          ? "C"
+          : campaignReadinessScore >= 40
+            ? "D"
+            : "F";
+
+  const needsHealing = audit.errorCount > 0 || hasMissingObsDetail;
+
+  return {
+    audit,
+    questCount: quests.length,
+    rootQuestCount,
+    chainedQuestCount,
+    choiceQuestCount,
+    totalCheckpoints,
+    avgCheckpointsPerQuest,
+    distinctObjectiveKinds,
+    objectiveKindCount: distinctObjectiveKinds.length,
+    cycleQuestIds,
+    missingPrereqCount,
+    unqualifiedPrereqCount,
+    brokenRefCount,
+    byteOverflowCount,
+    overCapGiverCount,
+    unbalancedChoiceGroupCount,
+    campaignReadinessScore,
+    campaignReadinessGrade,
+    needsHealing,
+  };
+}
+
+/**
+ * 1-click idempotent Pack-Wide Quest Integrity & Prerequisite Cycle Auto-Healer:
+ * heals per-quest structural issues, rebinds broken catalog NPC/commodity/refit refs,
+ * clamps over-budget UTF-8 prose fields, qualifies bare prerequisites, prunes missing
+ * intra-pack prerequisites, breaks multi-hop prerequisite cycles deterministically, and
+ * rebalances over-cap quest givers across available catalog NPCs.
+ */
+export function healQuestPackIntegrity(
+  doc: JsonValue,
+  catalog: CatalogData | null,
+  packId = "",
+): QuestPackHealResult {
+  const rootObj =
+    doc && typeof doc === "object" && !Array.isArray(doc)
+      ? (doc as Record<string, unknown>)
+      : null;
+  const manifestObj =
+    rootObj?.manifest && typeof rootObj.manifest === "object" && !Array.isArray(rootObj.manifest)
+      ? (rootObj.manifest as Record<string, unknown>)
+      : null;
+  const resolvedPackId =
+    packId.trim() || (typeof manifestObj?.id === "string" ? manifestObj.id.trim() : "");
+
+  const working: QuestEditorModel[] = extractQuestModels(doc)
+    .map((q) => ({
+      ...q,
+      checkpoints: q.checkpoints.map((cp) => ({ ...cp, objective: { ...cp.objective } })),
+    }))
+    .sort((a, b) => compareOrdinalQuest(a.entryId, b.entryId));
+
+  const before = analyzeQuestPackCampaignReadiness(working, catalog, resolvedPackId);
+  if (!before.needsHealing || working.length === 0) {
+    return {
+      doc,
+      healed: false,
+      questsTouched: 0,
+      structuralFixes: 0,
+      refsRepaired: 0,
+      proseClamped: 0,
+      prereqsRepaired: 0,
+      cyclesBroken: 0,
+      giversRebalanced: 0,
+      totalFixes: 0,
+      scoreBefore: before.campaignReadinessScore,
+      scoreAfter: before.campaignReadinessScore,
+      summary: "Quest pack prerequisite graph and catalog links are already healthy.",
+    };
+  }
+
+  const npcList = catalog?.npcs ?? [];
+  const npcByEntry = new Map(npcList.map((n) => [n.entry_id, n]));
+  const defaultGiver = npcList.find((n) => n.interfaces.includes("quest")) ?? npcList[0] ?? null;
+  const defaultNpcId = npcList[0]?.entry_id ?? "";
+
+  const goodsList = catalog?.goods ?? [];
+  const goodIds = new Set(goodsList.map((g) => g.id));
+  const defaultGoodId = goodIds.has("metals") ? "metals" : (goodsList[0]?.id ?? "");
+
+  const unitsList = catalog?.units ?? [];
+  const unitIds = new Set(unitsList.map((u) => u.unit_id));
+  const defaultRefitUnit =
+    unitsList.find((u) => u.is_ship)?.unit_id ?? unitsList[0]?.unit_id ?? "";
+
+  const defaultStation = catalog?.stations[0] ?? null;
+  const defaultRoomPack = defaultStation?.pack_id ?? "neighborhood.ceres_freeport";
+  const defaultRoomEntry = defaultStation?.rooms[0]?.id ?? "room.c05_registry";
+
+  const dirtyIds = new Set<string>();
+  let structuralFixes = 0;
+  let refsRepaired = 0;
+  let proseClamped = 0;
+  let prereqsRepaired = 0;
+  let cyclesBroken = 0;
+  let giversRebalanced = 0;
+
+  // Step 1: Per-quest structural, catalog ref, and UTF-8 prose repair
+  for (let i = 0; i < working.length; i++) {
+    let q = working[i]!;
+    const rep = repairQuestIntegrity(q, catalog, resolvedPackId);
+    if (rep.fixedCount > 0) {
+      q = rep.updated;
+      structuralFixes += rep.fixedCount;
+      dirtyIds.add(q.entryId);
+    }
+
+    if (!q.title.trim()) {
+      q.title = q.entryId;
+      structuralFixes++;
+      dirtyIds.add(q.entryId);
+    }
+
+    if (q.checkpoints.length === 0) {
+      q.checkpoints = [
+        {
+          id: "step_1",
+          title: "Report in",
+          roomPack: defaultRoomPack,
+          roomEntry: defaultRoomEntry,
+          detail: "",
+          instructions: "Check in at the station desk.",
+          objective: {
+            kind: "contact",
+            origin: "ceres",
+            destination: "stickney",
+            commodity: defaultGoodId || "metals",
+            quantity: 1,
+            npcPack: defaultRoomPack,
+            npc: defaultNpcId || q.npc || "npc.oduya",
+            mode: "scan",
+          },
+        },
+      ];
+      structuralFixes++;
+      dirtyIds.add(q.entryId);
+    }
+
+    // Catalog refs
+    if (npcByEntry.size > 0) {
+      if (!npcByEntry.has(q.npc) && defaultGiver) {
+        q.npc = defaultGiver.entry_id;
+        refsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+      if (q.turnInNpc?.trim() && !npcByEntry.has(q.turnInNpc.trim())) {
+        q.turnInNpc = "";
+        q.turnInDestination = "";
+        refsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+    }
+
+    for (const cp of q.checkpoints) {
+      const k = cp.objective.kind;
+      if (
+        (k === "contact" || k === "passenger" || k === "paid_passage") &&
+        npcByEntry.size > 0 &&
+        !npcByEntry.has(cp.objective.npc) &&
+        defaultNpcId
+      ) {
+        cp.objective.npc = defaultNpcId;
+        refsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+      if (
+        (k === "trade" || k === "market_purchase" || k === "market_sale" || k === "surface_mine") &&
+        goodIds.size > 0 &&
+        !goodIds.has(cp.objective.commodity) &&
+        defaultGoodId
+      ) {
+        cp.objective.commodity = defaultGoodId;
+        refsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+      if (
+        k === "ship_refit" &&
+        unitIds.size > 0 &&
+        (!cp.objective.unit?.trim() || !unitIds.has(cp.objective.unit.trim())) &&
+        defaultRefitUnit
+      ) {
+        cp.objective.unit = defaultRefitUnit;
+        refsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+      const trInst = truncateQuestUtf8(cp.instructions, QUEST_BOUNDS.maxInstructionsBytes);
+      if (trInst.truncated) {
+        cp.instructions = trInst.text;
+        proseClamped++;
+        dirtyIds.add(q.entryId);
+      }
+    }
+
+    const trTitle = truncateQuestUtf8(q.title, QUEST_BOUNDS.maxTitleBytes);
+    if (trTitle.truncated) {
+      q.title = trTitle.text;
+      proseClamped++;
+      dirtyIds.add(q.entryId);
+    }
+    const trIntro = truncateQuestUtf8(q.introduction, QUEST_BOUNDS.maxIntroductionBytes);
+    if (trIntro.truncated) {
+      q.introduction = trIntro.text;
+      proseClamped++;
+      dirtyIds.add(q.entryId);
+    }
+    const trComp = truncateQuestUtf8(q.completion, QUEST_BOUNDS.maxCompletionBytes);
+    if (trComp.truncated) {
+      q.completion = trComp.text;
+      proseClamped++;
+      dirtyIds.add(q.entryId);
+    }
+    if (q.rewardSummary) {
+      const trRew = truncateQuestUtf8(q.rewardSummary, QUEST_BOUNDS.maxRewardSummaryBytes);
+      if (trRew.truncated) {
+        q.rewardSummary = trRew.text;
+        proseClamped++;
+        dirtyIds.add(q.entryId);
+      }
+    }
+
+    working[i] = q;
+  }
+
+  // Step 2a: Qualify bare prerequisites & clear missing intra-pack prerequisites
+  const localQuestIds = new Set(working.map((q) => q.entryId));
+  for (const q of working) {
+    if (q.prerequisiteKind !== "completed") continue;
+    const pre = q.prerequisiteQuest.trim();
+    const slashIdx = pre.indexOf("/");
+    if (slashIdx < 0) {
+      if (localQuestIds.has(pre) && pre !== q.entryId && resolvedPackId) {
+        q.prerequisiteQuest = `${resolvedPackId}/${pre}`;
+        prereqsRepaired++;
+        dirtyIds.add(q.entryId);
+      } else {
+        q.prerequisiteKind = "open";
+        q.prerequisiteQuest = "";
+        prereqsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+    } else {
+      const prePack = pre.slice(0, slashIdx).trim();
+      const preEntry = pre.slice(slashIdx + 1).trim();
+      const isMissingIntra =
+        !prePack ||
+        !preEntry ||
+        (resolvedPackId && prePack === resolvedPackId && !localQuestIds.has(preEntry));
+      if (isMissingIntra) {
+        q.prerequisiteKind = "open";
+        q.prerequisiteQuest = "";
+        prereqsRepaired++;
+        dirtyIds.add(q.entryId);
+      }
+    }
+  }
+
+  // Step 2b: Deterministic multi-hop prerequisite cycle breaking
+  for (let guard = 0; guard < working.length + 1; guard++) {
+    const parentMap = new Map<string, string>();
+    for (const q of working) {
+      if (q.prerequisiteKind !== "completed") continue;
+      const pre = q.prerequisiteQuest.trim();
+      const slashIdx = pre.indexOf("/");
+      const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx) : "";
+      const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1) : pre;
+      let localTarget = "";
+      if (slashIdx < 0) localTarget = pre;
+      else if (resolvedPackId && prePack === resolvedPackId) localTarget = preEntry;
+      else if (!resolvedPackId && localQuestIds.has(preEntry)) localTarget = preEntry;
+      if (localTarget && localQuestIds.has(localTarget)) {
+        parentMap.set(q.entryId, localTarget);
+      }
+    }
+
+    let victimId = "";
+    for (const q of working) {
+      if (!parentMap.has(q.entryId)) continue;
+      const pathIndex = new Map<string, number>();
+      const path: string[] = [];
+      let cur: string | undefined = q.entryId;
+      while (cur && !pathIndex.has(cur)) {
+        pathIndex.set(cur, path.length);
+        path.push(cur);
+        cur = parentMap.get(cur);
+      }
+      if (cur && pathIndex.has(cur)) {
+        const members = path.slice(pathIndex.get(cur)!);
+        if (members.length >= 2) {
+          members.sort(compareOrdinalQuest);
+          victimId = members[members.length - 1]!;
+          break;
+        }
+      }
+    }
+    if (!victimId) break;
+    const victim = working.find((q) => q.entryId === victimId);
+    if (!victim) break;
+    victim.prerequisiteKind = "open";
+    victim.prerequisiteQuest = "";
+    cyclesBroken++;
+    dirtyIds.add(victim.entryId);
+  }
+
+  // Step 3: Rebalance over-cap quest givers across available catalog NPCs
+  if (npcList.length > 1) {
+    const counts = new Map<string, number>();
+    for (const q of working) counts.set(q.npc, (counts.get(q.npc) ?? 0) + 1);
+    const questNpcs = npcList.filter((n) => n.interfaces.includes("quest"));
+    const pool = (questNpcs.length >= 2 ? questNpcs : npcList)
+      .map((n) => n.entry_id)
+      .sort(compareOrdinalQuest);
+    for (const q of working) {
+      if ((counts.get(q.npc) ?? 0) <= QUEST_BOUNDS.maxQuestsPerNpc) continue;
+      let bestCand = "";
+      let bestCount: number = QUEST_BOUNDS.maxQuestsPerNpc;
+      for (const cand of pool) {
+        const c = counts.get(cand) ?? 0;
+        if (c < bestCount) {
+          bestCount = c;
+          bestCand = cand;
+        }
+      }
+      if (bestCand && bestCand !== q.npc) {
+        counts.set(q.npc, (counts.get(q.npc) ?? 1) - 1);
+        counts.set(bestCand, (counts.get(bestCand) ?? 0) + 1);
+        q.npc = bestCand;
+        giversRebalanced++;
+        dirtyIds.add(q.entryId);
+      }
+    }
+  }
+
+  let nextDoc = doc;
+  for (const q of working) {
+    if (dirtyIds.has(q.entryId)) {
+      nextDoc = applyQuestModelToDoc(nextDoc, q);
+    }
+  }
+
+  const totalFixes =
+    structuralFixes +
+    refsRepaired +
+    proseClamped +
+    prereqsRepaired +
+    cyclesBroken +
+    giversRebalanced;
+  const healed = totalFixes > 0;
+  const after = healed
+    ? analyzeQuestPackCampaignReadiness(working, catalog, resolvedPackId)
+    : before;
+  const summary = healed
+    ? `Healed quest pack across ${dirtyIds.size} quest(s) (${totalFixes} fix(es): cycles -${cyclesBroken}, prereqs ${prereqsRepaired}, refs ${refsRepaired}, struct ${structuralFixes}, prose ${proseClamped}; score ${before.campaignReadinessScore}% -> ${after.campaignReadinessScore}%).`
+    : "Quest pack prerequisite graph and catalog links are already healthy.";
+
+  return {
+    doc: healed ? nextDoc : doc,
+    healed,
+    questsTouched: dirtyIds.size,
+    structuralFixes,
+    refsRepaired,
+    proseClamped,
+    prereqsRepaired,
+    cyclesBroken,
+    giversRebalanced,
+    totalFixes,
+    scoreBefore: before.campaignReadinessScore,
+    scoreAfter: after.campaignReadinessScore,
+    summary,
   };
 }
