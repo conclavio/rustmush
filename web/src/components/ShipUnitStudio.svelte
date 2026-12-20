@@ -6,6 +6,7 @@
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
   import {
+    ARMOR_DISTRIBUTION_PROFILES,
     KNOWN_CORES,
     KNOWN_ECCM_FILTERS,
     KNOWN_ECM_PODS,
@@ -21,6 +22,7 @@
     type UnitShipValidationIssue,
     addShipInteriorRoom,
     addUnitComponent,
+    applyArmorDistributionProfile,
     applyUnitLoadoutPreset,
     computeShipPerformance,
     extractUnitShipModel,
@@ -43,6 +45,7 @@
     resolveCatalogDuelTarget,
     simulateSpaceTorpedoScreen,
     simulateUnitDuel,
+    sweepDuelAcrossRanges,
   } from "$lib/content/combat-duel-sim";
   import {
     type BalanceAxisPreset,
@@ -150,6 +153,15 @@
       ? simulateUnitDuel(model, {
           targetPresetId: duelTargetId,
           rangeM: duelRangeM,
+          targetFacet: duelFacet,
+          targetUnit: resolvedCatalogTarget.targetUnit,
+        })
+      : null,
+  );
+  const duelSweep = $derived(
+    model
+      ? sweepDuelAcrossRanges(model, {
+          targetPresetId: duelTargetId,
           targetFacet: duelFacet,
           targetUnit: resolvedCatalogTarget.targetUnit,
         })
@@ -549,6 +561,25 @@
                 </div>
               </div>
               <span class="muted">Consequences: {selectedSection.consequences.join(", ") || "none"}</span>
+              <div class="macro-btns" data-testid="armor-profile-presets" aria-label="Budget-conserving armor distribution profiles">
+                <span class="muted">Armor Profile (conserves total):</span>
+                {#each ARMOR_DISTRIBUTION_PROFILES as prof (prof.id)}
+                  <button
+                    type="button"
+                    title={prof.summary}
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const next = applyArmorDistributionProfile(documentJson, prof.id);
+                      if (next !== documentJson) {
+                        onChange(next);
+                        onStatus?.(`Applied ${prof.shortLabel} armor distribution profile.`);
+                      }
+                    }}
+                  >
+                    {prof.shortLabel}
+                  </button>
+                {/each}
+              </div>
               <label class="field">
                 <span>Internal Structure Points</span>
                 <input
@@ -1083,6 +1114,30 @@
                 </span>
               </div>
             {/each}
+
+            {#if duelSweep}
+              <div data-testid="duel-range-sweep">
+                <h4>
+                  Multi-Range Engagement Curve ({duelSweep.envelopeVerdict.replace(/_/g, " ")} · Optimal {duelSweep.optimalStandOffRangeM}m · Favorable {duelSweep.favorableRangeCount}/{duelSweep.rows.length})
+                </h4>
+                {#each duelSweep.rows as row (row.rangeM)}
+                  <div class="list-row">
+                    <button
+                      type="button"
+                      onclick={() => (duelRangeM = row.rangeM)}
+                    >
+                      {row.rangeM} m
+                    </button>
+                    <span>
+                      {row.maxWeaponHitPct}% hit · {row.totalEffectiveDps} DPS · TTK {row.timeToKillS !== null ? `${row.timeToKillS}s` : "out of range"}
+                    </span>
+                    <span class="muted">
+                      Incoming breach: {row.bestIncomingBreachS !== null ? `${row.bestIncomingBreachS}s` : "—"} · Margin: {row.survivabilityMarginS !== null ? `${row.survivabilityMarginS >= 0 ? "+" : ""}${row.survivabilityMarginS}s` : "—"} ({row.favorable ? "Favorable" : "Disadvantaged"})
+                    </span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
 
             {#if model.isShip}
               <h4>Space Torpedo Screen Saturation (Doc 49 CC.8)</h4>

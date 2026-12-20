@@ -371,4 +371,59 @@ describe("ShipUnitStudio component", () => {
     expect(presetDoc.manifest.requires.some((r) => r.id === "tacsim.pack.ecm_mk1")).toBe(true);
     expect(presetDoc.manifest.requires.some((r) => r.id === "tacsim.pack.eccm_mk1")).toBe(true);
   });
+
+  it("redistributes hull armor with exact total conservation and renders multi-range duel engagement curve", async () => {
+    const tankDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.line_tank", version: 4, kind: "rules_definition" },
+      entries: {
+        "tacsim.unit.line_tank": {
+          kind: "unit",
+          def: {
+            label: "Line Tank",
+            class: "armour",
+            sections: [
+              {
+                id: "hull",
+                facets: [
+                  { id: "front", armor: 400 },
+                  { id: "left", armor: 250 },
+                  { id: "right", armor: 250 },
+                  { id: "rear", armor: 150 },
+                  { id: "top", armor: 100 },
+                ],
+                internals: 200,
+              },
+            ],
+            components: [
+              { id: "cannon", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } },
+              { id: "coax", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.mg_coax" } },
+            ],
+            silhouettes: [{ band: "front", width_cm: 350, height_cm: 240 }],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const { getByRole, getByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: tankDoc, onChange },
+    });
+
+    await fireEvent.click(getByRole("button", { name: "Frontal Assault" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]![0] as {
+      entries: { "tacsim.unit.line_tank": { def: { sections: Array<{ facets: Array<{ id: string; armor: number }> }> } } };
+    };
+    const facets = updated.entries["tacsim.unit.line_tank"].def.sections[0]!.facets;
+    expect(facets.reduce((s, f) => s + f.armor, 0)).toBe(1150);
+    expect(facets.find((f) => f.id === "front")?.armor).toBe(519);
+    expect(facets.find((f) => f.id === "left")?.armor).toBe(195);
+    expect(facets.find((f) => f.id === "right")?.armor).toBe(195);
+
+    await rerender({ documentJson: updated as unknown as JsonValue, onChange });
+    await fireEvent.click(getByRole("button", { name: /Combat Duel & TTK/i }));
+    const sweepBox = getByTestId("duel-range-sweep");
+    expect(sweepBox.textContent).toContain("close brawler");
+    expect(sweepBox.textContent).toContain("Favorable 2/5");
+    expect(sweepBox.textContent).toContain("+18.3s");
+  });
 });

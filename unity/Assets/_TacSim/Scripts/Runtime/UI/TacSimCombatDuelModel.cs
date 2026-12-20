@@ -475,5 +475,125 @@ namespace TacSim.UI
                 ScreenRating = rating,
             };
         }
+
+        public static readonly double[] CanonicalSweepRangesM = { 250.0, 500.0, 1000.0, 1500.0, 2000.0 };
+
+        public sealed class StudioDuelRangeSweepRow
+        {
+            public double RangeM;
+            public int InRangeWeaponCount;
+            public int MaxWeaponHitPct;
+            public double TotalEffectiveDps;
+            public double TotalArmorEffectiveDps;
+            public double? TimeToBreachS;
+            public double? TimeToKillS;
+            public double? BestIncomingBreachS;
+            public double? SurvivabilityMarginS;
+            public bool Favorable;
+            public bool RunsDryBeforeKill;
+        }
+
+        public sealed class StudioDuelRangeSweepReport
+        {
+            public string TargetLabel = string.Empty;
+            public string TargetFacet = "front";
+            public readonly List<StudioDuelRangeSweepRow> Rows = new List<StudioDuelRangeSweepRow>();
+            public int EngagedRangeCount;
+            public int FavorableRangeCount;
+            public double BestTtkRangeM;
+            public double? BestTtkS;
+            public double OptimalStandOffRangeM;
+            public double MaxEffectiveRangeM;
+            public string EnvelopeVerdict = "unarmed";
+        }
+
+        public static StudioDuelRangeSweepReport SweepDuelAcrossRanges(
+            UnitShipModel attacker,
+            string targetPresetId,
+            string targetFacet = "front",
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            UnitShipModel targetUnit = null,
+            IReadOnlyList<double> rangesM = null)
+        {
+            string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
+            var sweepRanges = rangesM != null && rangesM.Count > 0 ? rangesM : (IReadOnlyList<double>)CanonicalSweepRangesM;
+            var rep = new StudioDuelRangeSweepReport { TargetFacet = normFacet };
+
+            double bestMarginRangeM = 0.0;
+            double? bestMarginS = null;
+
+            for (int i = 0; i < sweepRanges.Count; i++)
+            {
+                var sim = SimulateUnitDuel(attacker, targetPresetId, sweepRanges[i], normFacet, weaponOverrides, targetUnit);
+                if (string.IsNullOrEmpty(rep.TargetLabel)) rep.TargetLabel = sim.TargetLabel;
+
+                int inRangeCount = 0;
+                int maxHit = 0;
+                for (int w = 0; w < sim.Weapons.Count; w++)
+                {
+                    if (sim.Weapons[w].InRange) inRangeCount++;
+                    if (sim.Weapons[w].HitProbPct > maxHit) maxHit = sim.Weapons[w].HitProbPct;
+                }
+
+                double? bestIncoming = null;
+                for (int t = 0; t < sim.IncomingThreats.Count; t++)
+                {
+                    double? v = normFacet == "front" ? sim.IncomingThreats[t].BreachFrontS : sim.IncomingThreats[t].BreachSideS;
+                    if (v.HasValue && (!bestIncoming.HasValue || v.Value < bestIncoming.Value))
+                        bestIncoming = v.Value;
+                }
+
+                double? marginS = (sim.TimeToKillS.HasValue && bestIncoming.HasValue)
+                    ? (double?)Math.Round(bestIncoming.Value - sim.TimeToKillS.Value, 1, MidpointRounding.AwayFromZero)
+                    : null;
+                bool favorable = sim.TimeToKillS.HasValue && (!bestIncoming.HasValue || sim.TimeToKillS.Value <= bestIncoming.Value);
+
+                if (sim.TimeToKillS.HasValue)
+                {
+                    rep.EngagedRangeCount++;
+                    if (sim.RangeM > rep.MaxEffectiveRangeM) rep.MaxEffectiveRangeM = sim.RangeM;
+                    if (!rep.BestTtkS.HasValue || sim.TimeToKillS.Value < rep.BestTtkS.Value)
+                    {
+                        rep.BestTtkS = sim.TimeToKillS.Value;
+                        rep.BestTtkRangeM = sim.RangeM;
+                    }
+                    if (marginS.HasValue && (!bestMarginS.HasValue || marginS.Value > bestMarginS.Value))
+                    {
+                        bestMarginS = marginS.Value;
+                        bestMarginRangeM = sim.RangeM;
+                    }
+                }
+                if (favorable) rep.FavorableRangeCount++;
+
+                rep.Rows.Add(new StudioDuelRangeSweepRow
+                {
+                    RangeM = sim.RangeM,
+                    InRangeWeaponCount = inRangeCount,
+                    MaxWeaponHitPct = maxHit,
+                    TotalEffectiveDps = sim.TotalEffectiveDps,
+                    TotalArmorEffectiveDps = sim.TotalArmorEffectiveDps,
+                    TimeToBreachS = sim.TimeToBreachS,
+                    TimeToKillS = sim.TimeToKillS,
+                    BestIncomingBreachS = bestIncoming,
+                    SurvivabilityMarginS = marginS,
+                    Favorable = favorable,
+                    RunsDryBeforeKill = sim.RunsDryBeforeKill,
+                });
+            }
+
+            rep.OptimalStandOffRangeM = bestMarginS.HasValue ? bestMarginRangeM : rep.BestTtkRangeM;
+            rep.EnvelopeVerdict = rep.EngagedRangeCount == 0
+                ? "unarmed"
+                : rep.FavorableRangeCount == rep.Rows.Count
+                    ? "dominant_all_range"
+                    : rep.FavorableRangeCount == 0
+                        ? "outmatched"
+                        : rep.OptimalStandOffRangeM >= 1500.0
+                            ? "long_range_specialist"
+                            : rep.OptimalStandOffRangeM >= 1000.0
+                                ? "mid_range_line"
+                                : "close_brawler";
+            return rep;
+        }
     }
 }
