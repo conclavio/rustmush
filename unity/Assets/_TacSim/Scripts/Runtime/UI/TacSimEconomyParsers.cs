@@ -22669,6 +22669,197 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QB: Surface Raider Threat & Raid Director Advisor + Core Drill Richness & Survey Mast Energy Planner ──
+
+        private readonly struct SurfaceRaiderFixtureSpec
+        {
+            public readonly string Id;
+            public readonly string SiteWord;
+            public readonly string SiteName;
+            public readonly string Organization;
+            public readonly string Leader;
+            public readonly int ResolvePermille;
+            public readonly string CarrierName;
+            public readonly int ArmedHullCount;
+            public readonly string ArmedHullClass;
+
+            public SurfaceRaiderFixtureSpec(
+                string id, string siteWord, string siteName, string organization, string leader,
+                int resolvePermille, string carrierName, int armedHullCount, string armedHullClass)
+            {
+                Id = id;
+                SiteWord = siteWord;
+                SiteName = siteName;
+                Organization = organization;
+                Leader = leader;
+                ResolvePermille = resolvePermille;
+                CarrierName = carrierName;
+                ArmedHullCount = armedHullCount;
+                ArmedHullClass = armedHullClass;
+            }
+        }
+
+        private static readonly SurfaceRaiderFixtureSpec[] WaveQBRaiderFixtures =
+        {
+            new SurfaceRaiderFixtureSpec("tacsim.raider.ahuna_skulks", "ahuna", "Ahuna Flank", "Skulk Syndicate", "Varga Teodor", 400, "Skulk Barge", 2, "line_tank"),
+            new SurfaceRaiderFixtureSpec("tacsim.raider.urvara_reavers", "urvara", "Urvara Reach", "Reach Reavers", "Oda Marrin", 750, "Reach Barge", 2, "line_tank")
+        };
+
+        private static readonly HashSet<string> WaveQBSafeUnraidedSites = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "commons", "rheasilvia", "kerwan", "juling", "occator"
+        };
+
+        public static SurfaceRaiderThreatPlan BuildSurfaceRaiderThreatAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            var plan = new SurfaceRaiderThreatPlan
+            {
+                LocalPortId = localPortId,
+                SafeUnraidedSiteCount = WaveQBSafeUnraidedSites.Count,
+                PlanSafeSiteCommand = string.Equals(localPortId, "kerwan", StringComparison.OrdinalIgnoreCase)
+                    ? "+ship/plan juling"
+                    : "+ship/plan kerwan"
+            };
+
+            SurfaceRaiderSiteRow active = null;
+            for (int i = 0; i < WaveQBRaiderFixtures.Length; i++)
+            {
+                var r = WaveQBRaiderFixtures[i];
+                bool isHere = string.Equals(localPortId, r.SiteWord, StringComparison.OrdinalIgnoreCase);
+                var row = new SurfaceRaiderSiteRow
+                {
+                    Id = r.Id,
+                    SiteWord = r.SiteWord,
+                    SiteName = r.SiteName,
+                    Organization = r.Organization,
+                    Leader = r.Leader,
+                    ResolvePermille = r.ResolvePermille,
+                    CarrierName = r.CarrierName,
+                    ArmedHullCount = r.ArmedHullCount,
+                    ArmedHullClass = r.ArmedHullClass,
+                    PresenceFlightsTrigger = 3,
+                    OreTriggerKg = 1000,
+                    CooldownIcHours = 12,
+                    IsCurrentSite = isHere
+                };
+                plan.RaiderRows.Add(row);
+                if (isHere) active = row;
+            }
+
+            bool isSafe = WaveQBSafeUnraidedSites.Contains(localPortId);
+            plan.ActiveSiteRaider = active;
+            plan.IsAtRaidedSite = active != null;
+            plan.IsAtSafeMiningSite = isSafe;
+
+            if (active != null)
+            {
+                plan.Status = "at_raided_site";
+                plan.StatusLabel = $"Raided Site ({active.Organization} · {active.ResolvePermille}‰)";
+                string resNote = active.ResolvePermille <= 500
+                    ? "breaks/yields early under fire (36t Wrecker can salvage surrendered 29.9t Line Tanks)"
+                    : "high resolve — fights nearly to destruction; bring escort firepower";
+                plan.AdvisoryNote = $"{active.SiteName} hosts {active.Organization} ({active.Leader}, 2x line_tank off {active.CarrierName}, {active.ResolvePermille}‰ resolve — {resNote}). Director triggers at >={active.PresenceFlightsTrigger} flights + >=1t ore (12h cooldown).";
+            }
+            else if (isSafe)
+            {
+                plan.Status = "safe_mining_site";
+                plan.StatusLabel = "Unraided Site (0 Raider Fixtures)";
+                plan.AdvisoryNote = "No authored surface raider fixtures at this site (5 safe sites: Commons, Rheasilvia, Kerwan, Juling, Occator). Only Ahuna Flank (Skulks 400‰) & Urvara Reach (Reavers 750‰) carry raid director triggers.";
+            }
+            else
+            {
+                plan.Status = "in_port_advisory";
+                plan.StatusLabel = "2 Raided Sites · 5 Safe";
+                plan.AdvisoryNote = "Authored surface raiders sit at Ahuna Flank (Skulk Syndicate, 400‰ resolve, 2x line_tank) & Urvara Reach (Reach Reavers, 750‰ resolve, 2x line_tank). Raid Director triggers at >=3 flights out + >=1t ore (12h cooldown). Kerwan, Juling, Occator, Commons & Rheasilvia are unraided.";
+            }
+
+            return plan;
+        }
+
+        private const int RigUmbilicalUnloadRegainCu = 8300;
+        private const int RigHopperCapTonnes = 12;
+        private const int DrillCycleMin = 30;
+        private const int DrillCycleCu = 2000;
+
+        public static CoreDrillAndMastEnergyPlan BuildCoreDrillAndMastEnergyPlanner(TacSimTradeAndShipState trade)
+        {
+            long ResolveOreBid(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (!l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == slug && (!best.HasValue || l.UnitPriceMinor > best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long metalBid = ResolveOreBid("metal_ore", 7000L);
+            long iceBid = ResolveOreBid("ice_ore", 3500L);
+            long carbonBid = ResolveOreBid("carbon_ore", 5000L);
+            long stratBid = ResolveOreBid("strategic_ore", 60000L);
+
+            string bestSlug = "strategic_ore";
+            long bestBid = stratBid;
+            if (metalBid > bestBid) { bestSlug = "metal_ore"; bestBid = metalBid; }
+            if (carbonBid > bestBid) { bestSlug = "carbon_ore"; bestBid = carbonBid; }
+            if (iceBid > bestBid) { bestSlug = "ice_ore"; bestBid = iceBid; }
+            long bestHopperMinor = bestBid * RigHopperCapTonnes;
+
+            var plan = new CoreDrillAndMastEnergyPlan
+            {
+                BatteryCapacityCu = RigBatteryCapacityCu,
+                UsableBatteryCu = RigBatteryUsableCu,
+                UnloadRegainCu = RigUmbilicalUnloadRegainCu,
+                DriveRegolithCuPerKm = RigDriveRegolithCuPerKm,
+                MetalOreBidMinor = metalBid,
+                BestOreSlug = bestSlug,
+                BestOreBidMinor = bestBid,
+                BestOreRichHopperMinor = bestHopperMinor
+            };
+
+            void AddTier(string richness, string label, int tPerCycle)
+            {
+                int cycles = (RigHopperCapTonnes + tPerCycle - 1) / tPerCycle;
+                int hoursTenths = TacSimTradeAndShipState.RoundHalfUpInt((cycles * DrillCycleMin * 10.0) / 60.0);
+                int cuFull = cycles * DrillCycleCu;
+                int netDelta = RigUmbilicalUnloadRegainCu - cuFull;
+                long metalHourly = TacSimTradeAndShipState.RoundHalfUp((RigHopperCapTonnes * metalBid * 10.0) / hoursTenths);
+                plan.RichnessRows.Add(new DrillRichnessTierRow
+                {
+                    Richness = richness,
+                    Label = label,
+                    TonnesPerCycle = tPerCycle,
+                    CuPerTonne = TacSimTradeAndShipState.RoundHalfUpInt(DrillCycleCu / (double)tPerCycle),
+                    CyclesPerFullHopper = cycles,
+                    HoursPerFullHopperTenths = hoursTenths,
+                    CuPerFullHopper = cuFull,
+                    NetBatteryDeltaAfterUnloadCu = netDelta,
+                    SelfSustainingOnUnload = netDelta >= 0,
+                    MetalOreHourlyValueMinor = metalHourly
+                });
+            }
+
+            AddTier("rich", "Rich Pocket (3t/30m)", 3);
+            AddTier("fair", "Fair Pocket (2t/30m)", 2);
+            AddTier("lean", "Lean Pocket (1t/30m)", 1);
+
+            var richRow = plan.RichnessRows[0];
+            var leanRow = plan.RichnessRows[2];
+            plan.Status = "rich_self_sustaining";
+            plan.StatusLabel = "Rich 2.0h / 8k cu (Self-Sustaining)";
+            plan.AdvisoryNote = $"Rich pockets (3t/30m) fill a 12t hopper in {richRow.CyclesPerFullHopper} cycles ({richRow.CuPerFullHopper} cu) — 100% recharged during a single 10m unload (+{RigUmbilicalUnloadRegainCu} cu) vs Lean ({leanRow.CyclesPerFullHopper} cycles, {leanRow.CuPerFullHopper} cu, 3x slower). Mast: Scan 1k cu/48 cells, Sound 2k cu/16 cells (8 quiet). Best 12t hopper ({bestSlug}): {FormatMinorCreditsCompact(bestHopperMinor)}.";
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -26090,5 +26281,81 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string QuoteModuleCommand = "+works/quote module_doctrine";
         public string CheckMindsCommand = "+minds";
+    }
+
+    // Wave QB: Surface Raider Threat & Raid Director Advisor + Core Drill Richness & Survey Mast Energy Planner DTOs
+
+    public sealed class SurfaceRaiderSiteRow
+    {
+        public string Id = string.Empty;
+        public string SiteWord = string.Empty;
+        public string SiteName = string.Empty;
+        public string Organization = string.Empty;
+        public string Leader = string.Empty;
+        public int ResolvePermille;
+        public string CarrierName = string.Empty;
+        public int ArmedHullCount;
+        public string ArmedHullClass = string.Empty;
+        public int PresenceFlightsTrigger = 3;
+        public int OreTriggerKg = 1000;
+        public int CooldownIcHours = 12;
+        public bool IsCurrentSite;
+    }
+
+    public sealed class SurfaceRaiderThreatPlan
+    {
+        public string LocalPortId = string.Empty;
+        public bool IsAtRaidedSite;
+        public bool IsAtSafeMiningSite;
+        public SurfaceRaiderSiteRow ActiveSiteRaider;
+        public List<SurfaceRaiderSiteRow> RaiderRows { get; } = new List<SurfaceRaiderSiteRow>();
+        public int SafeUnraidedSiteCount = 5;
+        public int DirectorFlightsTrigger = 3;
+        public int DirectorOreTriggerKg = 1000;
+        public int DirectorCooldownIcHours = 12;
+        public string Status = "in_port_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string PlanSafeSiteCommand = "+ship/plan kerwan";
+    }
+
+    public sealed class DrillRichnessTierRow
+    {
+        public string Richness = string.Empty;
+        public string Label = string.Empty;
+        public int TonnesPerCycle;
+        public int CuPerTonne;
+        public int CyclesPerFullHopper;
+        public int HoursPerFullHopperTenths;
+        public int CuPerFullHopper;
+        public int NetBatteryDeltaAfterUnloadCu;
+        public bool SelfSustainingOnUnload;
+        public long MetalOreHourlyValueMinor;
+    }
+
+    public sealed class CoreDrillAndMastEnergyPlan
+    {
+        public int BatteryCapacityCu = 100000;
+        public int UsableBatteryCu = 95000;
+        public int UnloadRegainCu = 8300;
+        public int DriveRegolithCuPerKm = 2250;
+        public int WideScanCu = 1000;
+        public int WideScanRadiusCells = 48;
+        public int SoundingCu = 2000;
+        public int SoundingRadiusCells = 16;
+        public int QuietSoundingRadiusCells = 8;
+        public long MetalOreBidMinor;
+        public string BestOreSlug = "strategic_ore";
+        public long BestOreBidMinor;
+        public long BestOreRichHopperMinor;
+        public List<DrillRichnessTierRow> RichnessRows { get; } = new List<DrillRichnessTierRow>();
+        public string Status = "rich_self_sustaining";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckGroundChartCommand = "+chart/ground";
     }
 }
