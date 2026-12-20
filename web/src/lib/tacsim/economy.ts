@@ -22055,3 +22055,455 @@ export function buildBidVsAskNetProceedsAdvisor(
     checkMineCommand: "+market/mine",
   };
 }
+
+// ── Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner ──
+
+/** Catalog baseline prices (minor units = reference_major * 100) verbatim from `crates/tacsim/content/market/goods.json`. */
+const WAVE_PP_CATALOG_REF_MINOR: Readonly<Record<string, number>> = {
+  provisions: 1_000,
+  propellant: 4_000,
+  volatiles: 10_000,
+  metals: 20_000,
+  carbon_feedstock: 25_000,
+  structural_alloys: 40_000,
+  industrial_parts: 40_000,
+  instrument_boards: 90_000,
+  metal_ore: 7_000,
+  ice_ore: 3_500,
+  carbon_ore: 5_000,
+  strategic_ore: 60_000,
+  ammo_ap_30: 1_200,
+  ammo_ball_762: 2_500,
+  ammo_he_105: 15_000,
+  ammo_missile: 150_000,
+};
+
+/** Kirkwood Approach transit duty under Republic hold (`ceres_phobos.json:3397-3398`, `crates/tacsim/src/space/duty.rs`). */
+const KIRKWOOD_TRANSIT_DUTY_PERMILLE = 20;
+const KIRKWOOD_TRANSIT_FLOOR_MINOR = 5_000;
+const KIRKWOOD_REPUBLIC_COOP_SHARE_PERMILLE = 300;
+
+/** Isidis Concession import duty under Republic hold (`ceres_phobos.json:3430-3431`, `crates/tacsim/src/port/import_duty.rs`). */
+const ISIDIS_IMPORT_DUTY_PERMILLE = 50;
+const ISIDIS_IMPORT_DUTIABLE_GOODS: ReadonlySet<string> = new Set([
+  "metal_ore",
+  "ice_ore",
+  "carbon_ore",
+  "strategic_ore",
+  "volatiles",
+  "propellant",
+]);
+
+/** Reach premium & emergency stockout constants (`ceres_phobos.json:2907-2908`, `crates/tacsim/src/port/price.rs`). */
+const REACH_PREMIUM_K_PERMILLE = 300;
+const REACH_PREMIUM_CAP_PERMILLE = 500;
+const EMERGENCY_REACH_RATIO_PERMILLE = 1500;
+const EMERGENCY_BID_INTAKE_UNITS = 100;
+
+export interface CustomsDutyLotRow {
+  goodSlug: string;
+  holdQty: number;
+  lockerQty: number;
+  totalQty: number;
+  catalogRefUnitMinor: number;
+  holdCatalogValueMinor: number;
+  isShipStoreConsumable: boolean;
+  isIsidisBeltExport: boolean;
+  isidisImportDutyMinor: number;
+  isCeresRestricted: boolean;
+}
+
+export type RestrictedComplianceStatus = "clear" | "papers_ready" | "verify_papers" | "blocked";
+export type PolityCustomsStatus = "clear" | "duty_exposure" | "restricted_risk";
+
+export interface PolityCustomsDutyPlan {
+  rows: CustomsDutyLotRow[];
+  holdDutiableUnits: number;
+  holdDutiableCatalogMinor: number;
+  kirkwoodTransitDutyMinor: number;
+  kirkwoodRepublicCoopSharePermille: number;
+  isidisDutiableUnits: number;
+  isidisImportDutyMinor: number;
+  strategicOreQty: number;
+  licenseValid: boolean | null;
+  licenseLabel: string;
+  activeClaimsCount: number;
+  restrictedStatus: RestrictedComplianceStatus;
+  restrictedLabel: string;
+  status: PolityCustomsStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  checkTerritoryCommand: string;
+  checkLawCommand: string;
+  checkLicenseCommand: string;
+  checkClaimsCommand: string;
+}
+
+function parseWavePpLicenseState(raw: string | null | undefined): { valid: boolean | null; label: string } {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (!s) return { valid: null, label: "Unverified" };
+  if (s === "active" || s.includes("in force")) return { valid: true, label: "Active" };
+  if (s === "grace" || s.includes("grace")) return { valid: true, label: "In Grace" };
+  if (s === "suspended" || s.includes("suspend")) return { valid: false, label: "Suspended" };
+  if (s === "lapsed" || s.includes("lapsed") || s.includes("expired")) return { valid: false, label: "Lapsed" };
+  if (s === "none" || s.includes("no prospecting license") || s.includes("unlicensed") || s.includes("no license")) {
+    return { valid: false, label: "None" };
+  }
+  return { valid: null, label: "Unverified" };
+}
+
+export function buildPolityCustomsDutyAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  licenseState?: string | null,
+  claims?: ParsedClaimsPortfolio | readonly ParsedMiningClaim[] | null,
+): PolityCustomsDutyPlan {
+  const holdMap = new Map<string, number>();
+  const lockerMap = new Map<string, number>();
+
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const slug = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const qty = Math.max(0, Math.trunc(c.qty || 0));
+    if (slug && qty > 0) holdMap.set(slug, (holdMap.get(slug) ?? 0) + qty);
+  }
+  for (const sLine of trade?.stowage?.supplyLines ?? []) {
+    const slug = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const qty = Math.max(0, Math.trunc(sLine.qty || 0));
+    if (slug && qty > 0) holdMap.set(slug, (holdMap.get(slug) ?? 0) + qty);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const slug = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const qty = Math.max(0, Math.trunc(c.qty || 0));
+    if (slug && qty > 0) lockerMap.set(slug, (lockerMap.get(slug) ?? 0) + qty);
+  }
+
+  const allSlugs = new Set<string>([...holdMap.keys(), ...lockerMap.keys()]);
+  const rows: CustomsDutyLotRow[] = [];
+  let holdDutiableUnits = 0;
+  let holdDutiableCatalogMinor = 0;
+  let isidisDutiableUnits = 0;
+  let isidisImportDutyMinor = 0;
+  let strategicOreQty = 0;
+
+  for (const slug of allSlugs) {
+    const holdQty = holdMap.get(slug) ?? 0;
+    const lockerQty = lockerMap.get(slug) ?? 0;
+    const totalQty = holdQty + lockerQty;
+    if (totalQty <= 0) continue;
+
+    const refUnitMinor = WAVE_PP_CATALOG_REF_MINOR[slug] ?? WAVE_PL_GOOD_REF_MINOR[slug] ?? 10_000;
+    const isConsumable = slug === "propellant" || slug === "provisions";
+    const holdCatalogValueMinor = isConsumable ? 0 : holdQty * refUnitMinor;
+    if (!isConsumable && holdQty > 0) {
+      holdDutiableUnits += holdQty;
+      holdDutiableCatalogMinor += holdCatalogValueMinor;
+    }
+
+    const isIsidisExport = ISIDIS_IMPORT_DUTIABLE_GOODS.has(slug);
+    const importDuty = isIsidisExport
+      ? Math.floor((refUnitMinor * totalQty * ISIDIS_IMPORT_DUTY_PERMILLE) / 1000)
+      : 0;
+    if (isIsidisExport) {
+      isidisDutiableUnits += totalQty;
+      isidisImportDutyMinor += importDuty;
+    }
+
+    const isRestricted = slug === "strategic_ore";
+    if (isRestricted) strategicOreQty += totalQty;
+
+    rows.push({
+      goodSlug: slug,
+      holdQty,
+      lockerQty,
+      totalQty,
+      catalogRefUnitMinor: refUnitMinor,
+      holdCatalogValueMinor,
+      isShipStoreConsumable: isConsumable,
+      isIsidisBeltExport: isIsidisExport,
+      isidisImportDutyMinor: importDuty,
+      isCeresRestricted: isRestricted,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.isCeresRestricted !== b.isCeresRestricted) return a.isCeresRestricted ? -1 : 1;
+    if (b.isidisImportDutyMinor !== a.isidisImportDutyMinor) return b.isidisImportDutyMinor - a.isidisImportDutyMinor;
+    if (b.holdCatalogValueMinor !== a.holdCatalogValueMinor) return b.holdCatalogValueMinor - a.holdCatalogValueMinor;
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  // Verbatim from crates/tacsim/src/space/duty.rs::duty_on_value: max(50.00cr floor, floor(value * 20 / 1000)) when laden
+  const kirkwoodTransitDutyMinor =
+    holdDutiableUnits > 0
+      ? Math.max(
+          KIRKWOOD_TRANSIT_FLOOR_MINOR,
+          Math.floor((holdDutiableCatalogMinor * KIRKWOOD_TRANSIT_DUTY_PERMILLE) / 1000),
+        )
+      : 0;
+
+  const lic = parseWavePpLicenseState(licenseState);
+  const activeClaimsCount = Array.isArray(claims)
+    ? claims.length
+    : claims && "claims" in claims
+      ? claims.claims.length
+      : 0;
+
+  let restrictedStatus: RestrictedComplianceStatus = "clear";
+  let restrictedLabel = "No Restricted Cargo";
+  if (strategicOreQty > 0) {
+    if (lic.valid === false) {
+      restrictedStatus = "blocked";
+      restrictedLabel = `Blocked (${lic.label} License)`;
+    } else if (lic.valid === true && activeClaimsCount > 0) {
+      restrictedStatus = "papers_ready";
+      restrictedLabel = `Papers Active (${activeClaimsCount} Claim)`;
+    } else {
+      restrictedStatus = "verify_papers";
+      restrictedLabel = lic.valid === null ? "Verify License + Claim" : "Need Strategic Claim";
+    }
+  }
+
+  let status: PolityCustomsStatus = "clear";
+  let statusLabel = "Duty Clear";
+  let advisoryNote =
+    "No dutiable cargo loaded. Kirkwood transit duty (2%, 50cr floor under Republic hold) and Isidis 5% Belt import duty are currently 0.00cr.";
+
+  if (restrictedStatus === "blocked" || restrictedStatus === "verify_papers") {
+    status = "restricted_risk";
+    statusLabel = restrictedLabel;
+    advisoryNote = `${strategicOreQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Kirkwood transit exposure ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}; Isidis Republic import exposure ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
+  } else if (kirkwoodTransitDutyMinor > 0 || isidisImportDutyMinor > 0) {
+    status = "duty_exposure";
+    statusLabel = `Kirkwood ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} · Isidis ${formatMinorCreditsCompact(isidisImportDutyMinor)}`;
+    advisoryNote = `Under Republic control: Kirkwood picket levies ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} (2% of ${formatMinorCreditsCompact(holdDutiableCatalogMinor)} non-store cargo, 50cr floor; new Co-op charters 30%), and Isidis levies ${formatMinorCreditsCompact(isidisImportDutyMinor)} (5% on ${isidisDutiableUnits}u Belt exports at sale; waived under Freeport hold).`;
+  }
+
+  return {
+    rows,
+    holdDutiableUnits,
+    holdDutiableCatalogMinor,
+    kirkwoodTransitDutyMinor,
+    kirkwoodRepublicCoopSharePermille: KIRKWOOD_REPUBLIC_COOP_SHARE_PERMILLE,
+    isidisDutiableUnits,
+    isidisImportDutyMinor,
+    strategicOreQty,
+    licenseValid: lic.valid,
+    licenseLabel: lic.label,
+    activeClaimsCount,
+    restrictedStatus,
+    restrictedLabel,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkTerritoryCommand: "+territory",
+    checkLawCommand: "+law",
+    checkLicenseCommand: "+license",
+    checkClaimsCommand: "+claim",
+  };
+}
+
+export type EmergencyPremiumTier = "emergency_cap" | "elevated_premium";
+
+export interface EmergencyReachPremiumRow {
+  portId: string;
+  portName: string;
+  goodSlug: string;
+  catalogRefUnitMinor: number;
+  bidUnitMinor: number;
+  bidQty: number;
+  premiumPermille: number;
+  impliedReachRatioPermille: number;
+  isEmergencyLifeSupport: boolean;
+  tier: EmergencyPremiumTier;
+  tierLabel: string;
+  bestSourcePortId: string | null;
+  bestSourcePortName: string | null;
+  sourceAskUnitMinor: number | null;
+  unitSpreadMinor: number;
+  actionableQty: number;
+  estimatedProfitMinor: number;
+  planRouteCommand: string;
+}
+
+export interface EmergencyReachPremiumPlan {
+  rows: EmergencyReachPremiumRow[];
+  emergencyCount: number;
+  elevatedCount: number;
+  topOpportunity: EmergencyReachPremiumRow | null;
+  status: "emergency_spike" | "elevated_reach" | "calm_sky";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  refreshBulletinCommand: string;
+}
+
+function isEmergencyGoodAtPort(portId: string, goodSlug: string): boolean {
+  if (goodSlug === "provisions") return true;
+  if (portId === "titan") return false;
+  return goodSlug === "volatiles" || goodSlug === "propellant";
+}
+
+export function buildEmergencyReachPremiumAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): EmergencyReachPremiumPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const localPortName = trade?.portName?.trim() || trade?.venueId?.trim() || localPortId || "Local";
+
+  // Collect best live asks per good across all ports + local market
+  const asksByGood = new Map<string, { portId: string; portName: string; askMinor: number; askQty: number }[]>();
+  const addAsk = (goodSlug: string, portId: string, portName: string, askMinor: number, askQty: number) => {
+    if (!goodSlug || askMinor <= 0) return;
+    let list = asksByGood.get(goodSlug);
+    if (!list) {
+      list = [];
+      asksByGood.set(goodSlug, list);
+    }
+    list.push({ portId, portName, askMinor, askQty: Math.max(0, Math.trunc(askQty)) });
+  };
+
+  // Collect best live bids per (portId, goodSlug)
+  const bidsMap = new Map<string, { portId: string; portName: string; goodSlug: string; bidMinor: number; bidQty: number }>();
+  const addBid = (goodSlug: string, portId: string, portName: string, bidMinor: number, bidQty: number) => {
+    if (!goodSlug || !portId || bidMinor <= 0) return;
+    const key = `${portId}::${goodSlug}`;
+    const existing = bidsMap.get(key);
+    if (!existing || bidMinor > existing.bidMinor) {
+      bidsMap.set(key, { portId, portName, goodSlug, bidMinor, bidQty: Math.max(0, Math.trunc(bidQty)) });
+    }
+  };
+
+  for (const a of trade?.asks ?? []) {
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    const slug = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    addAsk(slug, localPortId || "local", localPortName, a.unitPriceMinor, a.quantity);
+  }
+  for (const b of trade?.bids ?? []) {
+    if (b.funded === false || b.unitPriceMinor <= 0) continue;
+    const slug = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    addBid(slug, localPortId || "local", localPortName, b.unitPriceMinor, b.quantity);
+  }
+
+  const byGood = trade?.marketBulletins?.byGood;
+  if (byGood) {
+    for (const [rawGood, quotes] of Object.entries(byGood)) {
+      const slug = rawGood.trim().toLowerCase().replace(/^tacsim:/, "");
+      if (!slug || !quotes) continue;
+      for (const q of quotes) {
+        const pid = normalizeSpreadPortKey(q.portId || q.venue, q.portName);
+        const pname = (q.portName || q.portId || q.venue || pid).trim();
+        if (q.bestAskMinor && q.bestAskMinor > 0) {
+          addAsk(slug, pid, pname, q.bestAskMinor, q.askQty);
+        }
+        if (q.bestBidMinor && q.bestBidMinor > 0) {
+          addBid(slug, pid, pname, q.bestBidMinor, q.bidQty);
+        }
+      }
+    }
+  }
+
+  const rows: EmergencyReachPremiumRow[] = [];
+  let emergencyCount = 0;
+  let elevatedCount = 0;
+
+  for (const bid of bidsMap.values()) {
+    const refMinor = WAVE_PP_CATALOG_REF_MINOR[bid.goodSlug];
+    if (!refMinor || refMinor <= 0 || bid.bidMinor <= refMinor) continue;
+    const premiumPermille = Math.floor(((bid.bidMinor - refMinor) * 1000) / refMinor);
+    if (premiumPermille < 100) continue; // Only surface >= +10% reach/scarcity premiums
+
+    const isEmergency = isEmergencyGoodAtPort(bid.portId, bid.goodSlug);
+    const isCap = (isEmergency && premiumPermille >= 450) || premiumPermille >= REACH_PREMIUM_CAP_PERMILLE;
+    const tier: EmergencyPremiumTier = isCap ? "emergency_cap" : "elevated_premium";
+    if (tier === "emergency_cap") emergencyCount += 1;
+    else elevatedCount += 1;
+
+    // Invert premium‰ = min(500, 300 * (now/median - 1)) -> implied reach ratio in permille
+    const impliedReachRatioPermille =
+      isEmergency && isCap
+        ? Math.max(EMERGENCY_REACH_RATIO_PERMILLE, 1000 + Math.ceil((Math.min(premiumPermille, REACH_PREMIUM_CAP_PERMILLE) * 1000) / REACH_PREMIUM_K_PERMILLE))
+        : 1000 + Math.ceil((Math.min(premiumPermille, REACH_PREMIUM_CAP_PERMILLE) * 1000) / REACH_PREMIUM_K_PERMILLE);
+
+    // Find cheapest supplier ask at another port (prefer non-same port)
+    const candidateAsks = asksByGood.get(bid.goodSlug) ?? [];
+    let bestSrc: { portId: string; portName: string; askMinor: number; askQty: number } | null = null;
+    for (const c of candidateAsks) {
+      if (c.portId === bid.portId) continue;
+      if (!bestSrc || c.askMinor < bestSrc.askMinor) bestSrc = c;
+    }
+
+    const unitSpreadMinor = bestSrc ? bid.bidMinor - bestSrc.askMinor : bid.bidMinor - refMinor;
+    const bidCap = bid.bidQty > 0 ? bid.bidQty : EMERGENCY_BID_INTAKE_UNITS;
+    const askCap = bestSrc && bestSrc.askQty > 0 ? bestSrc.askQty : EMERGENCY_BID_INTAKE_UNITS;
+    const actionableQty = Math.min(bidCap, askCap, EMERGENCY_BID_INTAKE_UNITS);
+    const estimatedProfitMinor = unitSpreadMinor > 0 ? unitSpreadMinor * actionableQty : 0;
+
+    const canPlanRoute =
+      Boolean(bid.portId) &&
+      bid.portId !== localPortId &&
+      CORRIDOR_VENUE_WORD_SET.has(bid.portId);
+    const planRouteCommand = canPlanRoute ? `+ship/plan ${bid.portId}` : "";
+
+    const pctLabel = `+${Math.round(premiumPermille / 10)}%`;
+    const tierLabel = tier === "emergency_cap" ? `Emergency Cap (${pctLabel})` : `Reach Premium (${pctLabel})`;
+
+    rows.push({
+      portId: bid.portId,
+      portName: bid.portName,
+      goodSlug: bid.goodSlug,
+      catalogRefUnitMinor: refMinor,
+      bidUnitMinor: bid.bidMinor,
+      bidQty: bid.bidQty,
+      premiumPermille,
+      impliedReachRatioPermille,
+      isEmergencyLifeSupport: isEmergency,
+      tier,
+      tierLabel,
+      bestSourcePortId: bestSrc ? bestSrc.portId : null,
+      bestSourcePortName: bestSrc ? bestSrc.portName : null,
+      sourceAskUnitMinor: bestSrc ? bestSrc.askMinor : null,
+      unitSpreadMinor,
+      actionableQty,
+      estimatedProfitMinor,
+      planRouteCommand,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier === "emergency_cap" ? -1 : 1;
+    if (b.premiumPermille !== a.premiumPermille) return b.premiumPermille - a.premiumPermille;
+    if (b.estimatedProfitMinor !== a.estimatedProfitMinor) return b.estimatedProfitMinor - a.estimatedProfitMinor;
+    const pCmp = a.portId.localeCompare(b.portId);
+    if (pCmp !== 0) return pCmp;
+    return a.goodSlug.localeCompare(b.goodSlug);
+  });
+
+  const top = rows[0] ?? null;
+  let status: EmergencyReachPremiumPlan["status"] = "calm_sky";
+  let statusLabel = "Calm Sky (No Spikes)";
+  let advisoryNote =
+    "No ports currently pay >= +10% orbital reach premiums. At >= 1.5x median transit, emergency 100u bids activate at +50% cap (Provisions 15cr, Propellant 60cr, Volatiles 150cr).";
+
+  if (top) {
+    const srcText = top.bestSourcePortName ? ` from ${top.bestSourcePortName}` : "";
+    if (emergencyCount > 0) {
+      status = "emergency_spike";
+      statusLabel = `${emergencyCount} Emergency Spike(s)`;
+      advisoryNote = `${top.portName} paying ${formatMinorCreditsCompact(top.bidUnitMinor)} for ${top.goodSlug} (${top.tierLabel}, ~${(top.impliedReachRatioPermille / 1000).toFixed(1)}x reach) — haul ${top.actionableQty}u${srcText} for ~${formatMinorCreditsCompact(top.estimatedProfitMinor)}.`;
+    } else {
+      status = "elevated_reach";
+      statusLabel = `${elevatedCount} Elevated Premium(s)`;
+      advisoryNote = `${top.portName} bidding ${formatMinorCreditsCompact(top.bidUnitMinor)} for ${top.goodSlug} (${top.tierLabel}) — ${top.actionableQty}u${srcText} nets ~${formatMinorCreditsCompact(top.estimatedProfitMinor)}.`;
+    }
+  }
+
+  return {
+    rows,
+    emergencyCount,
+    elevatedCount,
+    topOpportunity: top,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkChartCommand: "+chart",
+    refreshBulletinCommand: "+market",
+  };
+}
