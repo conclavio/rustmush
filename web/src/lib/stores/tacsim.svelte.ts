@@ -50,6 +50,7 @@ import {
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
   foldCorridorAtlasAndClockLines,
+  foldMindMarketLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -231,6 +232,7 @@ export type PendingSysParserFamily =
   | "wreckAndLedger"
   | "autonomyAndCaptives"
   | "corridorAtlas"
+  | "mindMarket"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -401,6 +403,15 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("corridorAtlas");
   }
+  else if (
+    head === "+minds" ||
+    head.startsWith("+minds/") ||
+    head === "@mind/publish" ||
+    head === "@mind/attest" ||
+    head === "@mind/fork"
+  ) {
+    out.push("mindMarket");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -523,6 +534,8 @@ export class TacsimPortStore {
   autonomyAndCaptivesLines = $state<string[]>([]);
   /** Wave OK: Latest `@corridor/*`, `+market/sell <obj>=<vendor>`, & `@tacsim/time|pack` lines. */
   corridorAtlasLines = $state<string[]>([]);
+  /** Wave OL: Latest `+minds/*` & `@mind/publish|attest|fork` lines. */
+  mindMarketLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -821,6 +834,7 @@ export class TacsimPortStore {
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
     this.corridorAtlasLines = [];
+    this.mindMarketLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1352,6 +1366,14 @@ export class TacsimPortStore {
       if (ca !== null) {
         this.corridorAtlasLines = ca;
         markConsumed(pCorridor);
+      }
+    }
+    const pMindMkt = this.#pendingQueryEntry("mindMarket", now);
+    if (pMindMkt) {
+      const mm = foldMindMarketLines(this.mindMarketLines, line);
+      if (mm !== null) {
+        this.mindMarketLines = mm;
+        markConsumed(pMindMkt);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

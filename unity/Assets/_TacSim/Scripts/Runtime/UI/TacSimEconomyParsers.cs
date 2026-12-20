@@ -9163,6 +9163,552 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing ──
+
+        private static readonly Regex RxMindListingCode = new Regex(
+            @"^[A-Za-z0-9]{8}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxMindPlayerName = new Regex(
+            @"^[A-Za-z0-9#*][A-Za-z0-9_ .:#*-]{0,47}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxMindDraftName = new Regex(
+            @"^[A-Za-z0-9][A-Za-z0-9_ .-]{0,47}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxMindTradePrice = new Regex(
+            @"^\d+(?:\.\d{1,2})?$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxMindRow = new Regex(
+            @"^([A-Za-z0-9]{8})\s{2,}(.+?)\s{2,}(sealed|open-resale|open)\s+class\s+([A-Za-z0-9]+)\s+(\S+)\s+(\d+)\+(\d+)\s+days(?:\s+(.*))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindMore = new Regex(
+            @"^More:\s+\+minds/next\s+([A-Za-z0-9]{8})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindDetail = new Regex(
+            @"^Listing\s+([A-Za-z0-9]{8}):\s+(.+?),\s+([^,]+),\s+class\s+([A-Za-z0-9]+)\s+and above\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindTermsLine = new Regex(
+            @"^One seat for\s+(\d+)\s+IC days plus\s+(\d+)\s+days of Grace;\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindSplit = new Regex(
+            @"^Price\s+([^:]+):\s+Registry\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindYourQuote = new Regex(
+            @"^Your quote:\s+([^,]+),\s+good for\s+(\d+)\s+more seconds\.\s+Pay it with\s+\+minds/buy/pay\s+([A-Za-z0-9]{8})\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindQuoteExpired = new Regex(
+            @"^Your quote has expired\.\s+Ask for a new one with\s+\+minds/buy\s+([A-Za-z0-9]{8})\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindYourEscrow = new Regex(
+            @"^Your payment is held in escrow\.\s+Take the licen[cs]e with\s+\+minds/buy/complete\s+([A-Za-z0-9]{8})\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindHoldOwner = new Regex(
+            @"^filed\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindHoldPaid = new Regex(
+            @"^licen[cs]e\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(sealed|open-resale|open)\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindHoldMore = new Regex(
+            @"^More:\s+(\+minds/holdings\s+(?:owner|paid)\s+\S+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindHoldWait = new Regex(
+            @"^listing\s+([A-Za-z0-9]{8})\s+paid into escrow:",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindRenewOffer = new Regex(
+            @"^Licen[cs]e\s+(\d+)\s+renews for\s+([^\s(]+)\s+\((\d+)\+(\d+)\s+IC days\);\s+the offer is open\s+(\d+)\s+more IC hours\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindResaleOffer = new Regex(
+            @"^Licen[cs]e\s+(\d+)\s+is offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindResaleAcceptHow = new Regex(
+            @"^Accept it with\s+(\+minds/resell/accept\s+(\d+)\s+price=([0-9.]+))\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindCharterOffer = new Regex(
+            @"^Filed mind\s+(\d+)\s+and its charter are offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindCharterAcceptHow = new Regex(
+            @"^Accept it with\s+(\+minds/charter/accept\s+(\d+)\s+price=([0-9.]+))\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxMindMarketNotice = new Regex(
+            @"^(?:The mind market is not open here\.|Listing and buying minds happen at a market counter\.|No minds are for sale at this counter\.|You hold no mind licen[cs]es\.|Asking for a quote on listing|Paying your quote on listing|Taking the licen[cs]e from listing|Asking for your payment on listing|Listing filed mind |Offering licen[cs]e |Offering filed mind |Once that is confirmed|Accepting the offer for licen[cs]e|Paying .+ for filed mind |Licen[cs]e \d+ is not due for renewal|Your renewal payment for licen[cs]e|Paying .+ for the renewal of licen[cs]e|Turning down the renewal offer on licen[cs]e|Renewing your owner's licen[cs]e|Forking licen[cs]e |You hold no licen[cs]e |You own no filed mind |You have no offer for |None of your offers for |No listing here has the code|Your last market request is still being recorded)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string NormalizeMindPositiveId(string raw)
+        {
+            string digits = (raw ?? string.Empty).Trim().TrimStart('#');
+            if (string.IsNullOrEmpty(digits) || !ulong.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong val) || val == 0UL)
+                return string.Empty;
+            return digits;
+        }
+
+        public static string NormalizeMindTradePriceCredits(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            if (s.EndsWith("cr", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring(0, s.Length - 2).Trim();
+            if (!RxMindTradePrice.IsMatch(s)) return string.Empty;
+            if (!decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val)) return string.Empty;
+            if (val < 0.01m || val > 1_000_000m) return string.Empty;
+            return s;
+        }
+
+        private static string AppendOptionalMindOrg(string cmd, string orgName)
+        {
+            string org = (orgName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(org)) return cmd;
+            if (!RxSafeOrgSlug.IsMatch(org)) return string.Empty;
+            return $"{cmd} org={org}";
+        }
+
+        public static string FormatMindsListCommand(string listingCode = null)
+        {
+            string code = (listingCode ?? string.Empty).Trim();
+            return RxMindListingCode.IsMatch(code) ? $"+minds {code}" : "+minds";
+        }
+
+        public static string FormatMindsNextCommand(string cursorCode)
+        {
+            string code = (cursorCode ?? string.Empty).Trim();
+            return RxMindListingCode.IsMatch(code) ? $"+minds/next {code}" : string.Empty;
+        }
+
+        public static string FormatMindsHoldingsCommand(string orgName = null)
+            => AppendOptionalMindOrg("+minds/holdings", orgName);
+
+        public static string FormatMindsBuyStepCommand(string listingCode, string step, string orgName = null)
+        {
+            string code = (listingCode ?? string.Empty).Trim();
+            if (!RxMindListingCode.IsMatch(code)) return string.Empty;
+            string verb = (step ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "quote" => $"+minds/buy {code}",
+                "pay" => $"+minds/buy/pay {code}",
+                "complete" => $"+minds/buy/complete {code}",
+                "refund" => $"+minds/buy/refund {code}",
+                _ => string.Empty
+            };
+            return string.IsNullOrEmpty(verb) ? string.Empty : AppendOptionalMindOrg(verb, orgName);
+        }
+
+        public static string FormatMindsRenewCommand(string licenseId, string step = "check", string orgName = null)
+        {
+            string id = NormalizeMindPositiveId(licenseId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            string verb = (step ?? "check").Trim().ToLowerInvariant() switch
+            {
+                "check" => $"+minds/renew {id}",
+                "pay" => $"+minds/renew/pay {id}",
+                "decline" => $"+minds/renew/decline {id}",
+                _ => string.Empty
+            };
+            return string.IsNullOrEmpty(verb) ? string.Empty : AppendOptionalMindOrg(verb, orgName);
+        }
+
+        public static string FormatMindsResellOfferCommand(string licenseId, string playerName, string priceCredits)
+        {
+            string id = NormalizeMindPositiveId(licenseId);
+            string player = (playerName ?? string.Empty).Trim();
+            string price = NormalizeMindTradePriceCredits(priceCredits);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(price) || string.IsNullOrEmpty(player) ||
+                player.IndexOf('=') >= 0 || !RxMindPlayerName.IsMatch(player))
+                return string.Empty;
+            return $"+minds/resell {id}={player} price={price}";
+        }
+
+        public static string FormatMindsResellAcceptCommand(string licenseId, string priceCredits = null)
+        {
+            string id = NormalizeMindPositiveId(licenseId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            string rawPrice = (priceCredits ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(rawPrice)) return $"+minds/resell/accept {id}";
+            string price = NormalizeMindTradePriceCredits(rawPrice);
+            return string.IsNullOrEmpty(price) ? string.Empty : $"+minds/resell/accept {id} price={price}";
+        }
+
+        public static string FormatMindsCharterOfferCommand(string filedId, string playerName, string priceCredits)
+        {
+            string id = NormalizeMindPositiveId(filedId);
+            string player = (playerName ?? string.Empty).Trim();
+            string price = NormalizeMindTradePriceCredits(priceCredits);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(price) || string.IsNullOrEmpty(player) ||
+                player.IndexOf('=') >= 0 || !RxMindPlayerName.IsMatch(player))
+                return string.Empty;
+            return $"+minds/charter {id}={player} price={price}";
+        }
+
+        public static string FormatMindsCharterAcceptCommand(string filedId, string priceCredits = null)
+        {
+            string id = NormalizeMindPositiveId(filedId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            string rawPrice = (priceCredits ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(rawPrice)) return $"+minds/charter/accept {id}";
+            string price = NormalizeMindTradePriceCredits(rawPrice);
+            return string.IsNullOrEmpty(price) ? string.Empty : $"+minds/charter/accept {id} price={price}";
+        }
+
+        public static string FormatMindPublishCommand(string filedId, string form, int royaltyPermille = 0, bool transferable = true)
+        {
+            string id = NormalizeMindPositiveId(filedId);
+            string f = (form ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id) || (f != "sealed" && f != "open" && f != "open-resale"))
+                return string.Empty;
+            if (royaltyPermille < 0 || royaltyPermille > 300) return string.Empty;
+            if (f == "sealed" && royaltyPermille != 0) return string.Empty;
+            string cmd = $"@mind/publish {id} form={f}";
+            if (f != "sealed" && royaltyPermille > 0) cmd += $" royalty={royaltyPermille}";
+            if (!transferable) cmd += " transfer=no";
+            return cmd;
+        }
+
+        public static string FormatMindAttestCommand(string filedId, string orgName = null)
+        {
+            string id = NormalizeMindPositiveId(filedId);
+            return string.IsNullOrEmpty(id) ? string.Empty : AppendOptionalMindOrg($"@mind/attest {id}", orgName);
+        }
+
+        public static string FormatMindForkCommand(string licenseId, string draftName)
+        {
+            string id = NormalizeMindPositiveId(licenseId);
+            string name = (draftName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name) || name.IndexOf('=') >= 0 || !RxMindDraftName.IsMatch(name))
+                return string.Empty;
+            return $"@mind/fork {id}={name}";
+        }
+
+        public static ParsedMindMarketDesk ParseMindMarketLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedMindMarketDesk();
+            if (lines == null) return desk;
+
+            var listingMap = new Dictionary<string, ParsedMindMarketListingRow>(StringComparer.Ordinal);
+            var listingOrder = new List<string>();
+            var holdingMap = new Dictionary<string, ParsedMindHoldingRow>(StringComparer.Ordinal);
+            var holdingOrder = new List<string>();
+            var waitingMap = new Dictionary<string, ParsedMindWaitingPurchase>(StringComparer.Ordinal);
+            var tradeOfferMap = new Dictionary<string, ParsedMindPrivateTradeOffer>(StringComparer.Ordinal);
+            var tradeOrder = new List<string>();
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "No minds are for sale at this counter.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        listingMap.Clear();
+                        listingOrder.Clear();
+                        desk.ListingsEmpty = true;
+                        desk.ListingsNextCode = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mRow = RxMindRow.Match(s);
+                    if (mRow.Success)
+                    {
+                        desk.ListingsEmpty = false;
+                        string code = mRow.Groups[1].Value;
+                        int.TryParse(mRow.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int termD);
+                        int.TryParse(mRow.Groups[7].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int graceD);
+                        if (!listingMap.ContainsKey(code)) listingOrder.Add(code);
+                        listingMap[code] = new ParsedMindMarketListingRow
+                        {
+                            Code = code,
+                            Name = mRow.Groups[2].Value.Trim(),
+                            Form = mRow.Groups[3].Value.ToLowerInvariant(),
+                            CoreClass = mRow.Groups[4].Value.ToUpperInvariant(),
+                            PriceText = mRow.Groups[5].Value.Trim(),
+                            TermDays = termD,
+                            GraceDays = graceD,
+                            Flags = mRow.Groups[8].Success ? mRow.Groups[8].Value.Trim() : string.Empty,
+                            DetailCommand = $"+minds {code}",
+                            QuoteCommand = $"+minds/buy {code}"
+                        };
+                        continue;
+                    }
+
+                    var mMore = RxMindMore.Match(s);
+                    if (mMore.Success)
+                    {
+                        desk.ListingsNextCode = mMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mDetail = RxMindDetail.Match(s);
+                    if (mDetail.Success)
+                    {
+                        desk.Detail = new ParsedMindListingDetail
+                        {
+                            Code = mDetail.Groups[1].Value,
+                            Name = mDetail.Groups[2].Value.Trim(),
+                            Form = mDetail.Groups[3].Value.Trim(),
+                            CoreClass = mDetail.Groups[4].Value.ToUpperInvariant(),
+                            QuoteState = "none"
+                        };
+                        continue;
+                    }
+
+                    if (desk.Detail != null && RxMindTermsLine.IsMatch(s))
+                    {
+                        desk.Detail.TermsText = s;
+                        continue;
+                    }
+                    if (desk.Detail != null && RxMindSplit.IsMatch(s))
+                    {
+                        desk.Detail.SplitText = s;
+                        continue;
+                    }
+
+                    var mYourQuote = RxMindYourQuote.Match(s);
+                    if (mYourQuote.Success)
+                    {
+                        string code = mYourQuote.Groups[3].Value;
+                        if (desk.Detail == null || !string.Equals(desk.Detail.Code, code, StringComparison.Ordinal))
+                        {
+                            desk.Detail = new ParsedMindListingDetail
+                            {
+                                Code = code,
+                                Name = listingMap.TryGetValue(code, out var lr) ? lr.Name : code,
+                                Form = listingMap.TryGetValue(code, out var lr2) ? lr2.Form : string.Empty,
+                                CoreClass = listingMap.TryGetValue(code, out var lr3) ? lr3.CoreClass : string.Empty
+                            };
+                        }
+                        desk.Detail.QuoteState = "live";
+                        desk.Detail.QuoteStatusText = s;
+                        continue;
+                    }
+
+                    var mExpired = RxMindQuoteExpired.Match(s);
+                    if (mExpired.Success)
+                    {
+                        string code = mExpired.Groups[1].Value;
+                        if (desk.Detail != null && string.Equals(desk.Detail.Code, code, StringComparison.Ordinal))
+                        {
+                            desk.Detail.QuoteState = "expired";
+                            desk.Detail.QuoteStatusText = s;
+                        }
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mEscrow = RxMindYourEscrow.Match(s);
+                    if (mEscrow.Success)
+                    {
+                        string code = mEscrow.Groups[1].Value;
+                        if (desk.Detail == null || !string.Equals(desk.Detail.Code, code, StringComparison.Ordinal))
+                        {
+                            desk.Detail = new ParsedMindListingDetail { Code = code, Name = code };
+                        }
+                        desk.Detail.QuoteState = "escrow";
+                        desk.Detail.QuoteStatusText = s;
+                        waitingMap[code] = new ParsedMindWaitingPurchase
+                        {
+                            Code = code,
+                            CompleteCommand = $"+minds/buy/complete {code}",
+                            RefundCommand = $"+minds/buy/refund {code}"
+                        };
+                        continue;
+                    }
+
+                    if (Regex.IsMatch(s, @"^You hold no mind licen[cs]es\.$", RegexOptions.IgnoreCase))
+                    {
+                        holdingMap.Clear();
+                        holdingOrder.Clear();
+                        desk.HoldingsEmpty = true;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mHoldPaid = RxMindHoldPaid.Match(s);
+                    if (mHoldPaid.Success)
+                    {
+                        desk.HoldingsEmpty = false;
+                        string id = mHoldPaid.Groups[1].Value;
+                        string key = $"paid:{id}";
+                        if (!holdingMap.ContainsKey(key)) holdingOrder.Add(key);
+                        holdingMap[key] = new ParsedMindHoldingRow
+                        {
+                            Kind = "paid",
+                            Id = id,
+                            LineKind = mHoldPaid.Groups[2].Value,
+                            Name = mHoldPaid.Groups[3].Value.Trim(),
+                            Form = mHoldPaid.Groups[4].Value.ToLowerInvariant(),
+                            PhaseAndFlags = mHoldPaid.Groups[5].Value.Trim()
+                        };
+                        continue;
+                    }
+
+                    var mHoldOwner = RxMindHoldOwner.Match(s);
+                    if (mHoldOwner.Success)
+                    {
+                        desk.HoldingsEmpty = false;
+                        string id = mHoldOwner.Groups[1].Value;
+                        string key = $"owner:{id}";
+                        if (!holdingMap.ContainsKey(key)) holdingOrder.Add(key);
+                        holdingMap[key] = new ParsedMindHoldingRow
+                        {
+                            Kind = "owner",
+                            Id = id,
+                            LineKind = mHoldOwner.Groups[2].Value,
+                            Name = mHoldOwner.Groups[3].Value.Trim(),
+                            PhaseAndFlags = mHoldOwner.Groups[4].Value.Trim()
+                        };
+                        continue;
+                    }
+
+                    var mHoldMore = RxMindHoldMore.Match(s);
+                    if (mHoldMore.Success)
+                    {
+                        desk.HoldingsMoreCommand = mHoldMore.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var mWait = RxMindHoldWait.Match(s);
+                    if (mWait.Success)
+                    {
+                        string code = mWait.Groups[1].Value;
+                        waitingMap[code] = new ParsedMindWaitingPurchase
+                        {
+                            Code = code,
+                            CompleteCommand = $"+minds/buy/complete {code}",
+                            RefundCommand = $"+minds/buy/refund {code}"
+                        };
+                        continue;
+                    }
+
+                    var mRenew = RxMindRenewOffer.Match(s);
+                    if (mRenew.Success)
+                    {
+                        string lid = mRenew.Groups[1].Value;
+                        int.TryParse(mRenew.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int td);
+                        int.TryParse(mRenew.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gd);
+                        int.TryParse(mRenew.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hl);
+                        desk.RenewalOffer = new ParsedMindRenewalOffer
+                        {
+                            LicenseId = lid,
+                            PriceText = mRenew.Groups[2].Value,
+                            TermDays = td,
+                            GraceDays = gd,
+                            HoursLeft = hl,
+                            PayCommand = $"+minds/renew/pay {lid}",
+                            DeclineCommand = $"+minds/renew/decline {lid}"
+                        };
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mResale = RxMindResaleOffer.Match(s);
+                    if (mResale.Success)
+                    {
+                        string lid = mResale.Groups[1].Value;
+                        string key = $"resale:{lid}";
+                        int.TryParse(mResale.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mins);
+                        if (!tradeOfferMap.ContainsKey(key)) tradeOrder.Add(key);
+                        tradeOfferMap[key] = new ParsedMindPrivateTradeOffer
+                        {
+                            Kind = "resale",
+                            SubjectId = lid,
+                            PriceText = mResale.Groups[2].Value.Trim(),
+                            MinutesLeft = mins
+                        };
+                        continue;
+                    }
+
+                    var mResaleHow = RxMindResaleAcceptHow.Match(s);
+                    if (mResaleHow.Success)
+                    {
+                        string lid = mResaleHow.Groups[2].Value;
+                        string key = $"resale:{lid}";
+                        if (!tradeOfferMap.TryGetValue(key, out var cur))
+                        {
+                            tradeOrder.Add(key);
+                            cur = new ParsedMindPrivateTradeOffer { Kind = "resale", SubjectId = lid, PriceText = $"{mResaleHow.Groups[3].Value}cr" };
+                            tradeOfferMap[key] = cur;
+                        }
+                        cur.AcceptCommand = mResaleHow.Groups[1].Value.Trim();
+                        cur.PriceAmountToken = mResaleHow.Groups[3].Value;
+                        continue;
+                    }
+
+                    var mCharter = RxMindCharterOffer.Match(s);
+                    if (mCharter.Success)
+                    {
+                        string fid = mCharter.Groups[1].Value;
+                        string key = $"charter:{fid}";
+                        int.TryParse(mCharter.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mins);
+                        if (!tradeOfferMap.ContainsKey(key)) tradeOrder.Add(key);
+                        tradeOfferMap[key] = new ParsedMindPrivateTradeOffer
+                        {
+                            Kind = "charter",
+                            SubjectId = fid,
+                            PriceText = mCharter.Groups[2].Value.Trim(),
+                            MinutesLeft = mins
+                        };
+                        continue;
+                    }
+
+                    var mCharterHow = RxMindCharterAcceptHow.Match(s);
+                    if (mCharterHow.Success)
+                    {
+                        string fid = mCharterHow.Groups[2].Value;
+                        string key = $"charter:{fid}";
+                        if (!tradeOfferMap.TryGetValue(key, out var cur))
+                        {
+                            tradeOrder.Add(key);
+                            cur = new ParsedMindPrivateTradeOffer { Kind = "charter", SubjectId = fid, PriceText = $"{mCharterHow.Groups[3].Value}cr" };
+                            tradeOfferMap[key] = cur;
+                        }
+                        cur.AcceptCommand = mCharterHow.Groups[1].Value.Trim();
+                        cur.PriceAmountToken = mCharterHow.Groups[3].Value;
+                        continue;
+                    }
+
+                    if (RxMindMarketNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < listingOrder.Count; i++) desk.Listings.Add(listingMap[listingOrder[i]]);
+            for (int i = 0; i < holdingOrder.Count; i++) desk.Holdings.Add(holdingMap[holdingOrder[i]]);
+            foreach (var kv in waitingMap) desk.WaitingPurchases.Add(kv.Value);
+            for (int i = 0; i < tradeOrder.Count; i++) desk.PrivateTradeOffers.Add(tradeOfferMap[tradeOrder[i]]);
+
+            desk.HasData = desk.Listings.Count > 0 ||
+                           desk.ListingsEmpty ||
+                           desk.Detail != null ||
+                           desk.Holdings.Count > 0 ||
+                           desk.HoldingsEmpty ||
+                           desk.WaitingPurchases.Count > 0 ||
+                           desk.RenewalOffer != null ||
+                           desk.PrivateTradeOffers.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -9333,6 +9879,86 @@ namespace TacSim.UI
         public List<string> WorldTimePolicies { get; } = new List<string>();
         public List<ParsedRulesPackSummary> Packs { get; } = new List<ParsedRulesPackSummary>();
         public List<string> PackEntries { get; } = new List<string>();
+    }
+
+    public sealed class ParsedMindMarketListingRow
+    {
+        public string Code = string.Empty;
+        public string Name = string.Empty;
+        public string Form = string.Empty;
+        public string CoreClass = string.Empty;
+        public string PriceText = string.Empty;
+        public int TermDays;
+        public int GraceDays;
+        public string Flags = string.Empty;
+        public string DetailCommand = string.Empty;
+        public string QuoteCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindListingDetail
+    {
+        public string Code = string.Empty;
+        public string Name = string.Empty;
+        public string Form = string.Empty;
+        public string CoreClass = string.Empty;
+        public string TermsText = string.Empty;
+        public string SplitText = string.Empty;
+        public string QuoteState = "none";
+        public string QuoteStatusText = string.Empty;
+    }
+
+    public sealed class ParsedMindHoldingRow
+    {
+        public string Kind = string.Empty;
+        public string Id = string.Empty;
+        public string LineKind = string.Empty;
+        public string Name = string.Empty;
+        public string Form = string.Empty;
+        public string PhaseAndFlags = string.Empty;
+    }
+
+    public sealed class ParsedMindWaitingPurchase
+    {
+        public string Code = string.Empty;
+        public string CompleteCommand = string.Empty;
+        public string RefundCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindRenewalOffer
+    {
+        public string LicenseId = string.Empty;
+        public string PriceText = string.Empty;
+        public int TermDays;
+        public int GraceDays;
+        public int HoursLeft;
+        public string PayCommand = string.Empty;
+        public string DeclineCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindPrivateTradeOffer
+    {
+        public string Kind = string.Empty;
+        public string SubjectId = string.Empty;
+        public string PriceText = string.Empty;
+        public string PriceAmountToken = string.Empty;
+        public int MinutesLeft;
+        public string AcceptCommand = string.Empty;
+    }
+
+    public sealed class ParsedMindMarketDesk
+    {
+        public bool HasData;
+        public bool ListingsEmpty;
+        public string ListingsNextCode = string.Empty;
+        public ParsedMindListingDetail Detail;
+        public bool HoldingsEmpty;
+        public string HoldingsMoreCommand = string.Empty;
+        public ParsedMindRenewalOffer RenewalOffer;
+        public string LatestNotice = string.Empty;
+        public List<ParsedMindMarketListingRow> Listings { get; } = new List<ParsedMindMarketListingRow>();
+        public List<ParsedMindHoldingRow> Holdings { get; } = new List<ParsedMindHoldingRow>();
+        public List<ParsedMindWaitingPurchase> WaitingPurchases { get; } = new List<ParsedMindWaitingPurchase>();
+        public List<ParsedMindPrivateTradeOffer> PrivateTradeOffers { get; } = new List<ParsedMindPrivateTradeOffer>();
     }
 
     public sealed class ParsedOreDepositRow

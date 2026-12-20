@@ -369,6 +369,9 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@corridor/show",
   "@corridor/rules",
   "@corridor/domain",
+  "+minds",
+  "+minds/next",
+  "+minds/holdings",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([

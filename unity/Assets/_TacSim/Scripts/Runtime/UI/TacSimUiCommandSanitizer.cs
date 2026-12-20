@@ -132,6 +132,9 @@ namespace TacSim.UI
                 case "@corridor/show":
                 case "@corridor/rules":
                 case "@corridor/domain":
+                case "+minds":
+                case "+minds/next":
+                case "+minds/holdings":
                     return true;
                 case "+haul":
                 case "+escort":

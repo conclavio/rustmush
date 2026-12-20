@@ -482,6 +482,38 @@ namespace TacSim.UI
         public bool IsInspectedCorridorInterdicted => LatestCorridorAtlas != null && LatestCorridorAtlas.InterdictedVerdict == "interdicted";
         public bool HasPendingVendorCustodyOffer => LatestCorridorAtlas != null && LatestCorridorAtlas.VendorCustodyOffer != null;
         public int ParsedRulesPackCount => LatestCorridorAtlas != null ? LatestCorridorAtlas.Packs.Count : 0;
+        // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
+        private GameObject _mindMarketPanel;
+        private InputField _mindMarketOrgInput;
+        private InputField _mindTradeSubjectInput;
+        private InputField _mindTradePlayerInput;
+        private InputField _mindTradePriceInput;
+        private int _mindTradeKindIndex; // 0 = resale, 1 = charter
+        private Text _mindTradeKindBtnLbl;
+        private InputField _mindPubFiledInput;
+        private int _mindPubFormIndex; // 0 = sealed, 1 = open, 2 = open-resale
+        private static readonly string[] MindPublishForms = new[] { "sealed", "open", "open-resale" };
+        private Text _mindPubFormBtnLbl;
+        private InputField _mindPubRoyaltyInput;
+        private InputField _mindForkDraftInput;
+        private Button _mindListBtn;
+        private Button _mindHoldingsBtn;
+        private Button _mindTradeOfferBtn;
+        private Button _mindTradeCheckBtn;
+        private Button _mindPublishBtn;
+        private Button _mindForkBtn;
+        private Button _mindDetailPayBtn;
+        private Button _mindDetailCompleteBtn;
+        private Button _mindDetailRefundBtn;
+        private Button _mindRenewPayBtn;
+        private Button _mindRenewDeclineBtn;
+        private readonly Dictionary<string, Button> _mindPrivateAcceptBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedMindMarketDesk LatestMindMarket { get; private set; } = new ParsedMindMarketDesk();
+        public string MindMarketSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsMindMarketOpen => _mindMarketPanel != null && _mindMarketPanel.activeSelf;
+        public int ParsedMindListingCount => LatestMindMarket != null ? LatestMindMarket.Listings.Count : 0;
+        public int ParsedMindHoldingCount => LatestMindMarket != null ? LatestMindMarket.Holdings.Count : 0;
+        public bool HasPendingMindRenewalOffer => LatestMindMarket != null && LatestMindMarket.RenewalOffer != null;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1287,6 +1319,66 @@ namespace TacSim.UI
             if (_corridorAtlasPanel == null) return;
             _corridorAtlasPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
+        }
+
+        public void SetMindMarketOpen(bool open)
+        {
+            if (_mindMarketPanel == null) return;
+            _mindMarketPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetMindMarketInputsForTests(
+            string orgName = "",
+            bool charterMode = false,
+            string tradeSubject = "",
+            string tradePlayer = "",
+            string tradePrice = "",
+            string pubFiled = "",
+            int pubFormIndex = 0,
+            string pubRoyalty = "0",
+            string forkDraft = "")
+        {
+            if (_mindMarketOrgInput != null) _mindMarketOrgInput.text = orgName ?? string.Empty;
+            _mindTradeKindIndex = charterMode ? 1 : 0;
+            if (_mindTradeKindBtnLbl != null) _mindTradeKindBtnLbl.text = charterMode ? "Charter" : "Resale";
+            if (_mindTradeSubjectInput != null) _mindTradeSubjectInput.text = tradeSubject ?? string.Empty;
+            if (_mindTradePlayerInput != null) _mindTradePlayerInput.text = tradePlayer ?? string.Empty;
+            if (_mindTradePriceInput != null) _mindTradePriceInput.text = tradePrice ?? string.Empty;
+            if (_mindPubFiledInput != null) _mindPubFiledInput.text = pubFiled ?? string.Empty;
+            _mindPubFormIndex = Mathf.Clamp(pubFormIndex, 0, MindPublishForms.Length - 1);
+            if (_mindPubFormBtnLbl != null) _mindPubFormBtnLbl.text = MindPublishForms[_mindPubFormIndex];
+            if (_mindPubRoyaltyInput != null) _mindPubRoyaltyInput.text = pubRoyalty ?? "0";
+            if (_mindForkDraftInput != null) _mindForkDraftInput.text = forkDraft ?? string.Empty;
+        }
+
+        public bool TriggerMindMarketActionForTests(string action, string key = "")
+        {
+            Button btn = null;
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (act == "accept_trade" && !string.IsNullOrEmpty(key))
+                _mindPrivateAcceptBtns.TryGetValue(key.Trim().ToLowerInvariant(), out btn);
+            else
+            {
+                btn = act switch
+                {
+                    "list" => _mindListBtn,
+                    "holdings" => _mindHoldingsBtn,
+                    "trade_offer" => _mindTradeOfferBtn,
+                    "trade_check" => _mindTradeCheckBtn,
+                    "publish" => _mindPublishBtn,
+                    "fork" => _mindForkBtn,
+                    "detail_pay" => _mindDetailPayBtn,
+                    "detail_complete" => _mindDetailCompleteBtn,
+                    "detail_refund" => _mindDetailRefundBtn,
+                    "renew_pay" => _mindRenewPayBtn,
+                    "renew_decline" => _mindRenewDeclineBtn,
+                    _ => null
+                };
+            }
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
         }
 
         public void SetCorridorAtlasInputsForTests(
@@ -2516,6 +2608,26 @@ namespace TacSim.UI
             if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
             if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
+            if (_mindMarketPanel != null) _mindMarketPanel.SetActive(false);
+            LatestMindMarket = new ParsedMindMarketDesk();
+            MindMarketSummarySnapshot = string.Empty;
+            _mindTradeKindIndex = 0;
+            _mindPubFormIndex = 0;
+            if (_mindTradeKindBtnLbl != null) _mindTradeKindBtnLbl.text = "Resale";
+            if (_mindPubFormBtnLbl != null) _mindPubFormBtnLbl.text = "sealed";
+            if (_mindMarketOrgInput != null) _mindMarketOrgInput.text = string.Empty;
+            if (_mindTradeSubjectInput != null) _mindTradeSubjectInput.text = string.Empty;
+            if (_mindTradePlayerInput != null) _mindTradePlayerInput.text = string.Empty;
+            if (_mindTradePriceInput != null) _mindTradePriceInput.text = string.Empty;
+            if (_mindPubFiledInput != null) _mindPubFiledInput.text = string.Empty;
+            if (_mindPubRoyaltyInput != null) _mindPubRoyaltyInput.text = "0";
+            if (_mindForkDraftInput != null) _mindForkDraftInput.text = string.Empty;
+            _mindDetailPayBtn = null;
+            _mindDetailCompleteBtn = null;
+            _mindDetailRefundBtn = null;
+            _mindRenewPayBtn = null;
+            _mindRenewDeclineBtn = null;
+            _mindPrivateAcceptBtns.Clear();
             LatestCorridorAtlas = new ParsedCorridorAtlasAndClockDesk();
             CorridorAtlasSummarySnapshot = string.Empty;
             _corridorPresetIndex = 0;
@@ -3088,6 +3200,12 @@ namespace TacSim.UI
             if (_corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf)
             {
                 var rt = _corridorAtlasPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
+            }
+            if (_mindMarketPanel != null && _mindMarketPanel.activeSelf)
+            {
+                var rt = _mindMarketPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
@@ -4408,6 +4526,12 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 }
             });
+            CreateButton(topRow, "Mind Market", new Color(0.32f, 0.24f, 0.50f), () =>
+            {
+                bool open = !IsMindMarketOpen;
+                SetMindMarketOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindsListCommand());
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -4875,6 +4999,113 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
             _corridorAtlasPanel.SetActive(false);
+
+            // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
+            _mindMarketPanel = CreatePanel(IndustryTabBody.transform, "MindMarketExchangePanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.08f, 0.10f, 0.24f, 0.96f));
+            var mmTopRow = CreateRow(_mindMarketPanel.transform, "MindMarketTopRow", -32f, -4f);
+            _mindMarketOrgInput = CreateMiniInput(mmTopRow, "Org (opt)", string.Empty);
+            _mindListBtn = CreateButton(mmTopRow, "Counter", new Color(0.22f, 0.34f, 0.52f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindsListCommand()));
+            _mindHoldingsBtn = CreateButton(mmTopRow, "Licenses", new Color(0.18f, 0.40f, 0.46f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindsHoldingsCommand(_mindMarketOrgInput != null ? _mindMarketOrgInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            var tradeKindBtn = CreateButton(mmTopRow, "Resale", new Color(0.28f, 0.28f, 0.44f), () =>
+            {
+                _mindTradeKindIndex = (_mindTradeKindIndex + 1) % 2;
+                if (_mindTradeKindBtnLbl != null) _mindTradeKindBtnLbl.text = _mindTradeKindIndex == 1 ? "Charter" : "Resale";
+            });
+            _mindTradeKindBtnLbl = tradeKindBtn.GetComponentInChildren<Text>();
+            _mindTradeSubjectInput = CreateMiniInput(mmTopRow, "Lic/Fld #", string.Empty);
+            _mindTradePlayerInput = CreateMiniInput(mmTopRow, "Player", string.Empty);
+            _mindTradePriceInput = CreateMiniInput(mmTopRow, "Price cr", string.Empty);
+            _mindTradeOfferBtn = CreateConfirmButton(
+                mmTopRow,
+                "mind_trade_offer",
+                "Offer",
+                "CONFIRM",
+                new Color(0.16f, 0.48f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = _mindTradeKindIndex == 1
+                        ? TacSimEconomyParsers.FormatMindsCharterOfferCommand(
+                            _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
+                            _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
+                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty)
+                        : TacSimEconomyParsers.FormatMindsResellOfferCommand(
+                            _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
+                            _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
+                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter ID, Player, and Price (cr)" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = _mindTradeKindIndex == 1
+                        ? TacSimEconomyParsers.FormatMindsCharterOfferCommand(
+                            _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
+                            _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
+                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty)
+                        : TacSimEconomyParsers.FormatMindsResellOfferCommand(
+                            _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty,
+                            _mindTradePlayerInput != null ? _mindTradePlayerInput.text : string.Empty,
+                            _mindTradePriceInput != null ? _mindTradePriceInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _mindTradeCheckBtn = CreateButton(mmTopRow, "Check", new Color(0.24f, 0.36f, 0.48f), () =>
+            {
+                string id = _mindTradeSubjectInput != null ? _mindTradeSubjectInput.text : string.Empty;
+                string cmd = _mindTradeKindIndex == 1
+                    ? TacSimEconomyParsers.FormatMindsCharterAcceptCommand(id)
+                    : TacSimEconomyParsers.FormatMindsResellAcceptCommand(id);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+
+            var mmPubRow = CreateRow(_mindMarketPanel.transform, "MindPublishAndForkRow", -66f, -36f);
+            _mindPubFiledInput = CreateMiniInput(mmPubRow, "Filed/Lic", string.Empty);
+            var pubFormBtn = CreateButton(mmPubRow, "sealed", new Color(0.28f, 0.28f, 0.46f), () =>
+            {
+                _mindPubFormIndex = (_mindPubFormIndex + 1) % MindPublishForms.Length;
+                if (_mindPubFormBtnLbl != null) _mindPubFormBtnLbl.text = MindPublishForms[_mindPubFormIndex];
+            });
+            _mindPubFormBtnLbl = pubFormBtn.GetComponentInChildren<Text>();
+            _mindPubRoyaltyInput = CreateMiniInput(mmPubRow, "Roy 0-300", "0");
+            _mindPublishBtn = CreateConfirmButton(
+                mmPubRow,
+                "mind_publish_counter",
+                "Publish",
+                "CONFIRM PUB",
+                new Color(0.18f, 0.46f, 0.38f),
+                onFirstClickPreview: () =>
+                {
+                    int.TryParse(_mindPubRoyaltyInput != null ? _mindPubRoyaltyInput.text : "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int roy);
+                    string form = MindPublishForms[_mindPubFormIndex];
+                    string cmd = TacSimEconomyParsers.FormatMindPublishCommand(
+                        _mindPubFiledInput != null ? _mindPubFiledInput.text : string.Empty,
+                        form,
+                        form == "sealed" ? 0 : roy,
+                        transferable: true);
+                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Filed # and valid form/royalty" : cmd);
+                },
+                onConfirmed: () =>
+                {
+                    int.TryParse(_mindPubRoyaltyInput != null ? _mindPubRoyaltyInput.text : "0", NumberStyles.Integer, CultureInfo.InvariantCulture, out int roy);
+                    string form = MindPublishForms[_mindPubFormIndex];
+                    string cmd = TacSimEconomyParsers.FormatMindPublishCommand(
+                        _mindPubFiledInput != null ? _mindPubFiledInput.text : string.Empty,
+                        form,
+                        form == "sealed" ? 0 : roy,
+                        transferable: true);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _mindForkDraftInput = CreateMiniInput(mmPubRow, "Fork Name", string.Empty);
+            _mindForkBtn = CreateButton(mmPubRow, "Fork Open", new Color(0.22f, 0.38f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatMindForkCommand(
+                    _mindPubFiledInput != null ? _mindPubFiledInput.text : string.Empty,
+                    _mindForkDraftInput != null ? _mindForkDraftInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _mindMarketPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -6636,6 +6867,7 @@ namespace TacSim.UI
             var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
             var corridorDesk = TacSimEconomyParsers.ParseCorridorAtlasAndClockLines(echoLines);
+            var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -6652,6 +6884,14 @@ namespace TacSim.UI
             AutonomySummarySnapshot = string.Empty;
             LatestCorridorAtlas = corridorDesk;
             CorridorAtlasSummarySnapshot = string.Empty;
+            LatestMindMarket = mindMktDesk;
+            MindMarketSummarySnapshot = string.Empty;
+            _mindDetailPayBtn = null;
+            _mindDetailCompleteBtn = null;
+            _mindDetailRefundBtn = null;
+            _mindRenewPayBtn = null;
+            _mindRenewDeclineBtn = null;
+            _mindPrivateAcceptBtns.Clear();
             _acceptVendorCustodyBtn = null;
             _inspectVendorCustodyBtn = null;
             _rulesPackNextPageBtn = null;
@@ -6694,7 +6934,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -7720,6 +7960,97 @@ namespace TacSim.UI
                     SetRect(pl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-118f, -2f));
                     _rulesPackNextPageBtn = CreateButton(pc.transform, "NEXT PAGE", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextPackCmd));
                     SetRect(_rulesPackNextPageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
+                }
+            }
+
+            // Wave OL: Mind License Marketplace, Renewals & Private Trade Offer cards
+            if (mindMktDesk.HasData)
+            {
+                var mmParts = new List<string>();
+                if (mindMktDesk.Listings.Count > 0) mmParts.Add($"Listings: {mindMktDesk.Listings.Count}");
+                if (mindMktDesk.Holdings.Count > 0) mmParts.Add($"Licenses: {mindMktDesk.Holdings.Count}");
+                if (mindMktDesk.WaitingPurchases.Count > 0) mmParts.Add($"Escrows: {mindMktDesk.WaitingPurchases.Count}");
+                if (mindMktDesk.RenewalOffer != null) mmParts.Add($"Renew #{mindMktDesk.RenewalOffer.LicenseId}");
+                if (mindMktDesk.PrivateTradeOffers.Count > 0) mmParts.Add($"Offers: {mindMktDesk.PrivateTradeOffers.Count}");
+                MindMarketSummarySnapshot = string.Join(" | ", mmParts);
+
+                string orgFilter = _mindMarketOrgInput != null ? _mindMarketOrgInput.text : string.Empty;
+
+                for (int ml = 0; ml < mindMktDesk.Listings.Count; ml++)
+                {
+                    var row = mindMktDesk.Listings[ml];
+                    string code = row.Code;
+                    var lc = CreateCardRow(_industryOrderCardsRoot, $"MindListingCard_{code}", new Color(0.10f, 0.17f, 0.30f, 0.95f), 38f);
+                    var ll = CreateText(lc.transform, $"[MIND {code}] {row.Name} ({row.Form} · Cls {row.CoreClass}) · {row.PriceText}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-176f, -2f));
+                    var termsBtn = CreateButton(lc.transform, "TERMS", new Color(0.20f, 0.34f, 0.50f), () => _emitCommand?.Invoke(row.DetailCommand));
+                    SetRect(termsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-170f, 4f), new Vector2(-94f, -4f));
+                    var qBtn = CreateButton(lc.transform, "QUOTE", new Color(0.16f, 0.46f, 0.36f), () =>
+                    {
+                        string c = TacSimEconomyParsers.FormatMindsBuyStepCommand(code, "quote", orgFilter);
+                        if (!string.IsNullOrEmpty(c)) _emitCommand?.Invoke(c);
+                    });
+                    SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (mindMktDesk.Detail != null)
+                {
+                    var det = mindMktDesk.Detail;
+                    string dCode = det.Code;
+                    string payCmd = TacSimEconomyParsers.FormatMindsBuyStepCommand(dCode, "pay", orgFilter);
+                    string compCmd = TacSimEconomyParsers.FormatMindsBuyStepCommand(dCode, "complete", orgFilter);
+                    string refCmd = TacSimEconomyParsers.FormatMindsBuyStepCommand(dCode, "refund", orgFilter);
+                    var dc = CreateCardRow(_industryOrderCardsRoot, $"MindDetailCard_{dCode}", new Color(0.14f, 0.22f, 0.34f, 0.96f), 40f);
+                    var dl = CreateText(dc.transform, $"[LISTING {dCode}] {det.Name} · {det.QuoteState.ToUpperInvariant()}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-282f, -2f));
+                    _mindDetailPayBtn = CreateConfirmButton(dc.transform, $"mind_pay_{dCode}", "PAY", "CONFIRM", new Color(0.16f, 0.48f, 0.34f),
+                        () => NotifyIndustryConfirm(payCmd),
+                        () => { if (!string.IsNullOrEmpty(payCmd)) _emitCommand?.Invoke(payCmd); });
+                    SetRect(_mindDetailPayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-276f, 4f), new Vector2(-190f, -4f));
+                    _mindDetailCompleteBtn = CreateConfirmButton(dc.transform, $"mind_comp_{dCode}", "COMPLETE", "CONFIRM", new Color(0.18f, 0.44f, 0.48f),
+                        () => NotifyIndustryConfirm(compCmd),
+                        () => { if (!string.IsNullOrEmpty(compCmd)) _emitCommand?.Invoke(compCmd); });
+                    SetRect(_mindDetailCompleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-96f, -4f));
+                    _mindDetailRefundBtn = CreateConfirmButton(dc.transform, $"mind_ref_{dCode}", "REFUND", "CONFIRM", new Color(0.52f, 0.22f, 0.20f),
+                        () => NotifyIndustryConfirm(refCmd),
+                        () => { if (!string.IsNullOrEmpty(refCmd)) _emitCommand?.Invoke(refCmd); });
+                    SetRect(_mindDetailRefundBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (mindMktDesk.RenewalOffer != null)
+                {
+                    var ren = mindMktDesk.RenewalOffer;
+                    string rPay = TacSimEconomyParsers.FormatMindsRenewCommand(ren.LicenseId, "pay", orgFilter);
+                    string rDec = TacSimEconomyParsers.FormatMindsRenewCommand(ren.LicenseId, "decline", orgFilter);
+                    var rc = CreateCardRow(_industryOrderCardsRoot, $"MindRenewCard_{ren.LicenseId}", new Color(0.24f, 0.22f, 0.10f, 0.95f), 38f);
+                    var rl = CreateText(rc.transform, $"[RENEW LIC #{ren.LicenseId}] {ren.PriceText} ({ren.TermDays}+{ren.GraceDays}d · {ren.HoursLeft}h left)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                    _mindRenewPayBtn = CreateConfirmButton(rc.transform, $"mind_rpay_{ren.LicenseId}", "PAY", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(rPay),
+                        () => { if (!string.IsNullOrEmpty(rPay)) _emitCommand?.Invoke(rPay); });
+                    SetRect(_mindRenewPayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-102f, -4f));
+                    _mindRenewDeclineBtn = CreateConfirmButton(rc.transform, $"mind_rdec_{ren.LicenseId}", "DECLINE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                        () => NotifyIndustryConfirm(rDec),
+                        () => { if (!string.IsNullOrEmpty(rDec)) _emitCommand?.Invoke(rDec); });
+                    SetRect(_mindRenewDeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int ti = 0; ti < mindMktDesk.PrivateTradeOffers.Count; ti++)
+                {
+                    var off = mindMktDesk.PrivateTradeOffers[ti];
+                    string key = $"{off.Kind}:{off.SubjectId}";
+                    string accCmd = off.AcceptCommand;
+                    var tc = CreateCardRow(_industryOrderCardsRoot, $"MindTradeOfferCard_{off.Kind}_{off.SubjectId}", new Color(0.16f, 0.24f, 0.16f, 0.95f), 38f);
+                    var tl = CreateText(tc.transform, $"[{(off.Kind == "resale" ? "RESALE" : "CHARTER")} #{off.SubjectId}] {off.PriceText} ({off.MinutesLeft}m left)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(tl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
+                    if (!string.IsNullOrEmpty(accCmd))
+                    {
+                        var accBtn = CreateConfirmButton(tc.transform, $"mind_tacc_{off.Kind}_{off.SubjectId}", "ACCEPT", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                            () => NotifyIndustryConfirm(accCmd),
+                            () => _emitCommand?.Invoke(accCmd));
+                        SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
+                        _mindPrivateAcceptBtns[key] = accBtn;
+                    }
                 }
             }
 

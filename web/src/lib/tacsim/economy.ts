@@ -10537,3 +10537,644 @@ export function parseCorridorAtlasAndClockLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading
+// & Counter Publishing (`+minds`, `+minds/next`, `+minds/holdings`,
+// `+minds/buy[/pay|/complete|/refund]`, `+minds/renew[/pay|/decline]`,
+// `+minds/resell[/accept]`, `+minds/charter[/accept]`, `@mind/publish`,
+// `@mind/attest`, `@mind/fork`).
+// ---------------------------------------------------------------------------
+
+export type MindPublishForm = "sealed" | "open" | "open-resale";
+
+const MIND_LISTING_CODE_RE = /^[A-Za-z0-9]{8}$/;
+const MIND_DECIMAL_ID_RE = /^#?(\d+)$/;
+const MIND_ORG_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
+const MIND_PLAYER_NAME_RE = /^[A-Za-z0-9#*][A-Za-z0-9_ .:#*-]{0,47}$/;
+const MIND_DRAFT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_ .-]{0,47}$/;
+
+function normalizeMindDecimalId(raw: string | null | undefined): string | null {
+  const m = (raw ?? "").trim().match(MIND_DECIMAL_ID_RE);
+  if (!m) return null;
+  const val = Number.parseInt(m[1]!, 10);
+  return Number.isFinite(val) && val > 0 ? m[1]! : null;
+}
+
+function normalizeMindListingCode(raw: string | null | undefined): string | null {
+  const clean = (raw ?? "").trim();
+  return MIND_LISTING_CODE_RE.test(clean) ? clean : null;
+}
+
+/**
+ * Formats a positive credit amount (`0.01` to `1000000`) for `+minds/resell`
+ * and `+minds/charter` (`price=<credits>`).
+ */
+export function normalizeMindTradePriceCredits(raw: string | number | null | undefined): string | null {
+  const str = String(raw ?? "").trim().replace(/cr$/i, "").trim();
+  if (!str || !/^\d+(?:\.\d{1,2})?$/.test(str)) return null;
+  const num = Number.parseFloat(str);
+  if (!Number.isFinite(num) || num < 0.01 || num > 1_000_000) return null;
+  return str;
+}
+
+function appendOptionalMindOrg(cmd: string, orgName?: string | null): string | null {
+  const org = (orgName ?? "").trim();
+  if (!org) return cmd;
+  if (!MIND_ORG_SLUG_RE.test(org)) return null;
+  return `${cmd} org=${org}`;
+}
+
+export function formatMindsListCommand(listingCode?: string | null): string {
+  const code = normalizeMindListingCode(listingCode);
+  return code ? `+minds ${code}` : "+minds";
+}
+
+export function formatMindsNextCommand(cursorCode: string): string | null {
+  const code = normalizeMindListingCode(cursorCode);
+  return code ? `+minds/next ${code}` : null;
+}
+
+export function formatMindsHoldingsCommand(
+  orgName?: string | null,
+  section?: "owner" | "paid" | null,
+  cursor?: string | null,
+): string | null {
+  let cmd = "+minds/holdings";
+  if (section && cursor) {
+    const cleanCur = cursor.trim();
+    if (!cleanCur || /\s/.test(cleanCur)) return null;
+    cmd += ` ${section} ${cleanCur}`;
+  }
+  return appendOptionalMindOrg(cmd, orgName);
+}
+
+export function formatMindsBuyStepCommand(
+  listingCode: string,
+  step: "quote" | "pay" | "complete" | "refund",
+  orgName?: string | null,
+): string | null {
+  const code = normalizeMindListingCode(listingCode);
+  if (!code) return null;
+  const verb =
+    step === "quote"
+      ? `+minds/buy ${code}`
+      : step === "pay"
+        ? `+minds/buy/pay ${code}`
+        : step === "complete"
+          ? `+minds/buy/complete ${code}`
+          : `+minds/buy/refund ${code}`;
+  return appendOptionalMindOrg(verb, orgName);
+}
+
+export function formatMindsRenewCommand(
+  licenseId: string,
+  step: "check" | "pay" | "decline" = "check",
+  orgName?: string | null,
+): string | null {
+  const id = normalizeMindDecimalId(licenseId);
+  if (!id) return null;
+  const verb =
+    step === "check"
+      ? `+minds/renew ${id}`
+      : step === "pay"
+        ? `+minds/renew/pay ${id}`
+        : `+minds/renew/decline ${id}`;
+  return appendOptionalMindOrg(verb, orgName);
+}
+
+export function formatMindsResellOfferCommand(
+  licenseId: string,
+  playerName: string,
+  priceCredits: string | number,
+): string | null {
+  const id = normalizeMindDecimalId(licenseId);
+  const player = (playerName ?? "").trim();
+  const price = normalizeMindTradePriceCredits(priceCredits);
+  if (!id || !price || !player || player.includes("=") || !MIND_PLAYER_NAME_RE.test(player)) {
+    return null;
+  }
+  return `+minds/resell ${id}=${player} price=${price}`;
+}
+
+export function formatMindsResellAcceptCommand(
+  licenseId: string,
+  priceCredits?: string | number | null,
+): string | null {
+  const id = normalizeMindDecimalId(licenseId);
+  if (!id) return null;
+  const rawPrice = priceCredits === null || priceCredits === undefined ? "" : String(priceCredits).trim();
+  if (!rawPrice) return `+minds/resell/accept ${id}`;
+  const price = normalizeMindTradePriceCredits(rawPrice);
+  return price ? `+minds/resell/accept ${id} price=${price}` : null;
+}
+
+export function formatMindsCharterOfferCommand(
+  filedId: string,
+  playerName: string,
+  priceCredits: string | number,
+): string | null {
+  const id = normalizeMindDecimalId(filedId);
+  const player = (playerName ?? "").trim();
+  const price = normalizeMindTradePriceCredits(priceCredits);
+  if (!id || !price || !player || player.includes("=") || !MIND_PLAYER_NAME_RE.test(player)) {
+    return null;
+  }
+  return `+minds/charter ${id}=${player} price=${price}`;
+}
+
+export function formatMindsCharterAcceptCommand(
+  filedId: string,
+  priceCredits?: string | number | null,
+): string | null {
+  const id = normalizeMindDecimalId(filedId);
+  if (!id) return null;
+  const rawPrice = priceCredits === null || priceCredits === undefined ? "" : String(priceCredits).trim();
+  if (!rawPrice) return `+minds/charter/accept ${id}`;
+  const price = normalizeMindTradePriceCredits(rawPrice);
+  return price ? `+minds/charter/accept ${id} price=${price}` : null;
+}
+
+export function formatMindPublishCommand(
+  filedId: string,
+  form: MindPublishForm,
+  royaltyPermille?: number | null,
+  transferable = true,
+): string | null {
+  const id = normalizeMindDecimalId(filedId);
+  if (!id) return null;
+  if (form !== "sealed" && form !== "open" && form !== "open-resale") return null;
+  const parts = [`@mind/publish ${id}`, `form=${form}`];
+  const roy = royaltyPermille === null || royaltyPermille === undefined ? 0 : Math.trunc(royaltyPermille);
+  if (!Number.isFinite(roy) || roy < 0 || roy > 300) return null;
+  if (form === "sealed" && roy !== 0) return null;
+  if (form !== "sealed" && roy > 0) parts.push(`royalty=${roy}`);
+  if (!transferable) parts.push("transfer=no");
+  return parts.join(" ");
+}
+
+export function formatMindAttestCommand(filedId: string, orgName?: string | null): string | null {
+  const id = normalizeMindDecimalId(filedId);
+  if (!id) return null;
+  return appendOptionalMindOrg(`@mind/attest ${id}`, orgName);
+}
+
+export function formatMindForkCommand(licenseId: string, draftName: string): string | null {
+  const id = normalizeMindDecimalId(licenseId);
+  const name = (draftName ?? "").trim();
+  if (!id || !name || name.includes("=") || !MIND_DRAFT_NAME_RE.test(name)) return null;
+  return `@mind/fork ${id}=${name}`;
+}
+
+export interface ParsedMindMarketListingRow {
+  code: string;
+  name: string;
+  form: string;
+  coreClass: string;
+  priceText: string;
+  termDays: number;
+  graceDays: number;
+  flags: string;
+  detailCommand: string;
+  quoteCommand: string;
+}
+
+export interface ParsedMindListingDetail {
+  code: string;
+  name: string;
+  form: string;
+  coreClass: string;
+  termsText: string | null;
+  splitText: string | null;
+  quoteState: "none" | "live" | "expired" | "escrow";
+  quoteStatusText: string | null;
+}
+
+export interface ParsedMindHoldingRow {
+  kind: "owner" | "paid";
+  id: string;
+  lineKind: string;
+  name: string;
+  form: string | null;
+  phaseAndFlags: string;
+}
+
+export interface ParsedMindWaitingPurchase {
+  code: string;
+  completeCommand: string;
+  refundCommand: string;
+}
+
+export interface ParsedMindRenewalOffer {
+  licenseId: string;
+  priceText: string;
+  termDays: number;
+  graceDays: number;
+  hoursLeft: number;
+  payCommand: string;
+  declineCommand: string;
+}
+
+export interface ParsedMindPrivateTradeOffer {
+  kind: "resale" | "charter";
+  subjectId: string;
+  priceText: string;
+  priceAmountToken: string | null;
+  minutesLeft: number;
+  acceptCommand: string | null;
+}
+
+export interface ParsedMindMarketDesk {
+  listings: ParsedMindMarketListingRow[];
+  listingsEmpty: boolean;
+  listingsNextCode: string | null;
+  detail: ParsedMindListingDetail | null;
+  holdings: ParsedMindHoldingRow[];
+  holdingsEmpty: boolean;
+  holdingsMoreCommand: string | null;
+  waitingPurchases: ParsedMindWaitingPurchase[];
+  renewalOffer: ParsedMindRenewalOffer | null;
+  privateTradeOffers: ParsedMindPrivateTradeOffer[];
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const MIND_ROW_RE =
+  /^([A-Za-z0-9]{8})\s{2,}(.+?)\s{2,}(sealed|open-resale|open)\s+class\s+([A-Za-z0-9]+)\s+(\S+)\s+(\d+)\+(\d+)\s+days(?:\s+(.*))?$/i;
+const MIND_MORE_RE = /^More:\s+\+minds\/next\s+([A-Za-z0-9]{8})$/i;
+const MIND_DETAIL_RE = /^Listing\s+([A-Za-z0-9]{8}):\s+(.+?),\s+([^,]+),\s+class\s+([A-Za-z0-9]+)\s+and above\.$/i;
+const MIND_TERMS_LINE_RE = /^One seat for\s+(\d+)\s+IC days plus\s+(\d+)\s+days of Grace;\s+(.+)$/i;
+const MIND_SPLIT_RE = /^Price\s+([^:]+):\s+Registry\s+(.+)$/i;
+const MIND_YOUR_QUOTE_RE =
+  /^Your quote:\s+([^,]+),\s+good for\s+(\d+)\s+more seconds\.\s+Pay it with\s+\+minds\/buy\/pay\s+([A-Za-z0-9]{8})\.$/i;
+const MIND_QUOTE_EXPIRED_RE = /^Your quote has expired\.\s+Ask for a new one with\s+\+minds\/buy\s+([A-Za-z0-9]{8})\.$/i;
+const MIND_YOUR_ESCROW_RE = /^Your payment is held in escrow\.\s+Take the licen[cs]e with\s+\+minds\/buy\/complete\s+([A-Za-z0-9]{8})\.$/i;
+const MIND_HOLD_OWNER_RE = /^filed\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(.+)$/i;
+const MIND_HOLD_PAID_RE = /^licen[cs]e\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(sealed|open-resale|open)\s+(.+)$/i;
+const MIND_HOLD_MORE_RE = /^More:\s+(\+minds\/holdings\s+(?:owner|paid)\s+\S+)$/i;
+const MIND_HOLD_WAIT_RE = /^listing\s+([A-Za-z0-9]{8})\s+paid into escrow:/i;
+const MIND_RENEW_OFFER_RE =
+  /^Licen[cs]e\s+(\d+)\s+renews for\s+([^\s(]+)\s+\((\d+)\+(\d+)\s+IC days\);\s+the offer is open\s+(\d+)\s+more IC hours\.$/i;
+const MIND_RESALE_OFFER_RE =
+  /^Licen[cs]e\s+(\d+)\s+is offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$/i;
+const MIND_RESALE_ACCEPT_HOW_RE = /^Accept it with\s+(\+minds\/resell\/accept\s+(\d+)\s+price=([0-9.]+))\.$/i;
+const MIND_CHARTER_OFFER_RE =
+  /^Filed mind\s+(\d+)\s+and its charter are offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$/i;
+const MIND_CHARTER_ACCEPT_HOW_RE = /^Accept it with\s+(\+minds\/charter\/accept\s+(\d+)\s+price=([0-9.]+))\.$/i;
+const MIND_MARKET_NOTICE_RE =
+  /^(?:The mind market is not open here\.|Listing and buying minds happen at a market counter\.|No minds are for sale at this counter\.|You hold no mind licen[cs]es\.|Asking for a quote on listing|Paying your quote on listing|Taking the licen[cs]e from listing|Asking for your payment on listing|Listing filed mind |Offering licen[cs]e |Offering filed mind |Once that is confirmed|Accepting the offer for licen[cs]e|Paying .+ for filed mind |Licen[cs]e \d+ is not due for renewal|Your renewal payment for licen[cs]e|Paying .+ for the renewal of licen[cs]e|Turning down the renewal offer on licen[cs]e|Renewing your owner's licen[cs]e|Forking licen[cs]e |You hold no licen[cs]e |You own no filed mind |You have no offer for |None of your offers for |No listing here has the code|Your last market request is still being recorded)/i;
+
+export function foldMindMarketLines(
+  existing: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const recognized =
+    /^Minds for sale here/i.test(s) ||
+    /^Your mind licen[cs]es:$/i.test(s) ||
+    /^Purchases waiting:$/i.test(s) ||
+    MIND_ROW_RE.test(s) ||
+    MIND_MORE_RE.test(s) ||
+    MIND_DETAIL_RE.test(s) ||
+    MIND_TERMS_LINE_RE.test(s) ||
+    MIND_SPLIT_RE.test(s) ||
+    MIND_YOUR_QUOTE_RE.test(s) ||
+    MIND_QUOTE_EXPIRED_RE.test(s) ||
+    MIND_YOUR_ESCROW_RE.test(s) ||
+    MIND_HOLD_OWNER_RE.test(s) ||
+    MIND_HOLD_PAID_RE.test(s) ||
+    MIND_HOLD_MORE_RE.test(s) ||
+    MIND_HOLD_WAIT_RE.test(s) ||
+    MIND_RENEW_OFFER_RE.test(s) ||
+    MIND_RESALE_OFFER_RE.test(s) ||
+    MIND_RESALE_ACCEPT_HOW_RE.test(s) ||
+    MIND_CHARTER_OFFER_RE.test(s) ||
+    MIND_CHARTER_ACCEPT_HOW_RE.test(s) ||
+    MIND_MARKET_NOTICE_RE.test(s);
+  if (!recognized) return null;
+  if (/^Minds for sale here/i.test(s)) {
+    const filtered = existing.filter(
+      (line) => !MIND_ROW_RE.test(line.trim()) && !MIND_MORE_RE.test(line.trim()) && !/^No minds are for sale/i.test(line.trim()),
+    );
+    return [...filtered.slice(-95), s];
+  }
+  if (/^Your mind licen[cs]es:$/i.test(s)) {
+    const filtered = existing.filter(
+      (line) =>
+        !MIND_HOLD_OWNER_RE.test(line.trim()) &&
+        !MIND_HOLD_PAID_RE.test(line.trim()) &&
+        !MIND_HOLD_MORE_RE.test(line.trim()) &&
+        !MIND_HOLD_WAIT_RE.test(line.trim()) &&
+        !/^You hold no mind licen[cs]es\.$/i.test(line.trim()),
+    );
+    return [...filtered.slice(-95), s];
+  }
+  return [...existing.slice(-95), s];
+}
+
+export function parseMindMarketLines(lines: readonly string[]): ParsedMindMarketDesk {
+  const listingMap = new Map<string, ParsedMindMarketListingRow>();
+  let listingsEmpty = false;
+  let listingsNextCode: string | null = null;
+  let detail: ParsedMindListingDetail | null = null;
+  const holdingMap = new Map<string, ParsedMindHoldingRow>();
+  let holdingsEmpty = false;
+  let holdingsMoreCommand: string | null = null;
+  const waitingMap = new Map<string, ParsedMindWaitingPurchase>();
+  let renewalOffer: ParsedMindRenewalOffer | null = null;
+  const tradeOfferMap = new Map<string, ParsedMindPrivateTradeOffer>();
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No minds are for sale at this counter\.$/i.test(s)) {
+      listingMap.clear();
+      listingsEmpty = true;
+      listingsNextCode = null;
+      latestNotice = s;
+      continue;
+    }
+
+    const mRow = s.match(MIND_ROW_RE);
+    if (mRow) {
+      listingsEmpty = false;
+      const code = mRow[1]!;
+      listingMap.set(code, {
+        code,
+        name: mRow[2]!.trim(),
+        form: mRow[3]!.toLowerCase(),
+        coreClass: mRow[4]!.toUpperCase(),
+        priceText: mRow[5]!.trim(),
+        termDays: Number.parseInt(mRow[6]!, 10),
+        graceDays: Number.parseInt(mRow[7]!, 10),
+        flags: (mRow[8] ?? "").trim(),
+        detailCommand: `+minds ${code}`,
+        quoteCommand: `+minds/buy ${code}`,
+      });
+      continue;
+    }
+
+    const mMore = s.match(MIND_MORE_RE);
+    if (mMore) {
+      listingsNextCode = mMore[1]!;
+      continue;
+    }
+
+    const mDetail = s.match(MIND_DETAIL_RE);
+    if (mDetail) {
+      detail = {
+        code: mDetail[1]!,
+        name: mDetail[2]!.trim(),
+        form: mDetail[3]!.trim(),
+        coreClass: mDetail[4]!.toUpperCase(),
+        termsText: null,
+        splitText: null,
+        quoteState: "none",
+        quoteStatusText: null,
+      };
+      continue;
+    }
+
+    if (detail && MIND_TERMS_LINE_RE.test(s)) {
+      detail.termsText = s;
+      continue;
+    }
+    if (detail && MIND_SPLIT_RE.test(s)) {
+      detail.splitText = s;
+      continue;
+    }
+
+    const mYourQuote = s.match(MIND_YOUR_QUOTE_RE);
+    if (mYourQuote) {
+      const code = mYourQuote[3]!;
+      if (!detail || detail.code !== code) {
+        detail = {
+          code,
+          name: listingMap.get(code)?.name ?? code,
+          form: listingMap.get(code)?.form ?? "",
+          coreClass: listingMap.get(code)?.coreClass ?? "",
+          termsText: null,
+          splitText: null,
+          quoteState: "live",
+          quoteStatusText: s,
+        };
+      } else {
+        detail.quoteState = "live";
+        detail.quoteStatusText = s;
+      }
+      continue;
+    }
+
+    const mExpired = s.match(MIND_QUOTE_EXPIRED_RE);
+    if (mExpired) {
+      const code = mExpired[1]!;
+      if (detail && detail.code === code) {
+        detail.quoteState = "expired";
+        detail.quoteStatusText = s;
+      }
+      latestNotice = s;
+      continue;
+    }
+
+    const mEscrow = s.match(MIND_YOUR_ESCROW_RE);
+    if (mEscrow) {
+      const code = mEscrow[1]!;
+      if (!detail || detail.code !== code) {
+        detail = {
+          code,
+          name: listingMap.get(code)?.name ?? code,
+          form: listingMap.get(code)?.form ?? "",
+          coreClass: listingMap.get(code)?.coreClass ?? "",
+          termsText: null,
+          splitText: null,
+          quoteState: "escrow",
+          quoteStatusText: s,
+        };
+      } else {
+        detail.quoteState = "escrow";
+        detail.quoteStatusText = s;
+      }
+      waitingMap.set(code, {
+        code,
+        completeCommand: `+minds/buy/complete ${code}`,
+        refundCommand: `+minds/buy/refund ${code}`,
+      });
+      continue;
+    }
+
+    if (/^You hold no mind licen[cs]es\.$/i.test(s)) {
+      holdingMap.clear();
+      holdingsEmpty = true;
+      latestNotice = s;
+      continue;
+    }
+
+    const mHoldPaid = s.match(MIND_HOLD_PAID_RE);
+    if (mHoldPaid) {
+      holdingsEmpty = false;
+      const id = mHoldPaid[1]!;
+      holdingMap.set(`paid:${id}`, {
+        kind: "paid",
+        id,
+        lineKind: mHoldPaid[2]!,
+        name: mHoldPaid[3]!.trim(),
+        form: mHoldPaid[4]!.toLowerCase(),
+        phaseAndFlags: mHoldPaid[5]!.trim(),
+      });
+      continue;
+    }
+
+    const mHoldOwner = s.match(MIND_HOLD_OWNER_RE);
+    if (mHoldOwner) {
+      holdingsEmpty = false;
+      const id = mHoldOwner[1]!;
+      holdingMap.set(`owner:${id}`, {
+        kind: "owner",
+        id,
+        lineKind: mHoldOwner[2]!,
+        name: mHoldOwner[3]!.trim(),
+        form: null,
+        phaseAndFlags: mHoldOwner[4]!.trim(),
+      });
+      continue;
+    }
+
+    const mHoldMore = s.match(MIND_HOLD_MORE_RE);
+    if (mHoldMore) {
+      holdingsMoreCommand = mHoldMore[1]!.trim();
+      continue;
+    }
+
+    const mWait = s.match(MIND_HOLD_WAIT_RE);
+    if (mWait) {
+      const code = mWait[1]!;
+      waitingMap.set(code, {
+        code,
+        completeCommand: `+minds/buy/complete ${code}`,
+        refundCommand: `+minds/buy/refund ${code}`,
+      });
+      continue;
+    }
+
+    const mRenewOffer = s.match(MIND_RENEW_OFFER_RE);
+    if (mRenewOffer) {
+      const lid = mRenewOffer[1]!;
+      renewalOffer = {
+        licenseId: lid,
+        priceText: mRenewOffer[2]!,
+        termDays: Number.parseInt(mRenewOffer[3]!, 10),
+        graceDays: Number.parseInt(mRenewOffer[4]!, 10),
+        hoursLeft: Number.parseInt(mRenewOffer[5]!, 10),
+        payCommand: `+minds/renew/pay ${lid}`,
+        declineCommand: `+minds/renew/decline ${lid}`,
+      };
+      latestNotice = s;
+      continue;
+    }
+
+    const mResale = s.match(MIND_RESALE_OFFER_RE);
+    if (mResale) {
+      const lid = mResale[1]!;
+      tradeOfferMap.set(`resale:${lid}`, {
+        kind: "resale",
+        subjectId: lid,
+        priceText: mResale[2]!.trim(),
+        priceAmountToken: null,
+        minutesLeft: Number.parseInt(mResale[3]!, 10),
+        acceptCommand: null,
+      });
+      continue;
+    }
+
+    const mResaleHow = s.match(MIND_RESALE_ACCEPT_HOW_RE);
+    if (mResaleHow) {
+      const lid = mResaleHow[2]!;
+      const cur = tradeOfferMap.get(`resale:${lid}`);
+      if (cur) {
+        cur.acceptCommand = mResaleHow[1]!.trim();
+        cur.priceAmountToken = mResaleHow[3]!;
+      } else {
+        tradeOfferMap.set(`resale:${lid}`, {
+          kind: "resale",
+          subjectId: lid,
+          priceText: `${mResaleHow[3]}cr`,
+          priceAmountToken: mResaleHow[3]!,
+          minutesLeft: 0,
+          acceptCommand: mResaleHow[1]!.trim(),
+        });
+      }
+      continue;
+    }
+
+    const mCharter = s.match(MIND_CHARTER_OFFER_RE);
+    if (mCharter) {
+      const fid = mCharter[1]!;
+      tradeOfferMap.set(`charter:${fid}`, {
+        kind: "charter",
+        subjectId: fid,
+        priceText: mCharter[2]!.trim(),
+        priceAmountToken: null,
+        minutesLeft: Number.parseInt(mCharter[3]!, 10),
+        acceptCommand: null,
+      });
+      continue;
+    }
+
+    const mCharterHow = s.match(MIND_CHARTER_ACCEPT_HOW_RE);
+    if (mCharterHow) {
+      const fid = mCharterHow[2]!;
+      const cur = tradeOfferMap.get(`charter:${fid}`);
+      if (cur) {
+        cur.acceptCommand = mCharterHow[1]!.trim();
+        cur.priceAmountToken = mCharterHow[3]!;
+      } else {
+        tradeOfferMap.set(`charter:${fid}`, {
+          kind: "charter",
+          subjectId: fid,
+          priceText: `${mCharterHow[3]}cr`,
+          priceAmountToken: mCharterHow[3]!,
+          minutesLeft: 0,
+          acceptCommand: mCharterHow[1]!.trim(),
+        });
+      }
+      continue;
+    }
+
+    if (MIND_MARKET_NOTICE_RE.test(s)) {
+      latestNotice = s;
+    }
+  }
+
+  const listings = [...listingMap.values()];
+  const holdings = [...holdingMap.values()];
+  const waitingPurchases = [...waitingMap.values()];
+  const privateTradeOffers = [...tradeOfferMap.values()];
+  const hasData =
+    listings.length > 0 ||
+    listingsEmpty ||
+    detail !== null ||
+    holdings.length > 0 ||
+    holdingsEmpty ||
+    waitingPurchases.length > 0 ||
+    renewalOffer !== null ||
+    privateTradeOffers.length > 0 ||
+    latestNotice !== null;
+
+  return {
+    listings,
+    listingsEmpty,
+    listingsNextCode,
+    detail,
+    holdings,
+    holdingsEmpty,
+    holdingsMoreCommand,
+    waitingPurchases,
+    renewalOffer,
+    privateTradeOffers,
+    latestNotice,
+    hasData,
+  };
+}
