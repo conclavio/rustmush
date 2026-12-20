@@ -2334,6 +2334,139 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewRegionBiomeDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "regolith_crater_basin",
+            string rawBody = null,
+            int? rawGroundResolutionCm = null)
+        {
+            string slug = SanitizeSlug(rawSlug, "vesta_basin");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Vesta Basin" : rawLabel.Trim();
+            string arch = archetype == "orbital_belt_cluster" || archetype == "canyon_ice_shelf"
+                ? archetype
+                : "regolith_crater_basin";
+            bool isOrbital = arch == "orbital_belt_cluster";
+            bool isIce = arch == "canyon_ice_shelf";
+            string defaultBody = isOrbital ? "ceres" : isIce ? "europa" : "vesta";
+            string body = string.IsNullOrWhiteSpace(rawBody) ? defaultBody : rawBody.Trim();
+            int groundResCm = rawGroundResolutionCm.HasValue
+                ? Math.Max(50, Math.Min(10000, rawGroundResolutionCm.Value))
+                : 1000;
+
+            string packId = "region." + slug;
+            string repoPath = "atlas/region." + slug + ".json";
+            string regionKind = isOrbital ? "orbital" : "surface";
+            int extW = isOrbital ? 400 : isIce ? 1000 : 800;
+            int extH = isOrbital ? 400 : isIce ? 600 : 800;
+            string areaStr = isOrbital ? "0.16" : isIce ? "0.6" : "0.64";
+
+            JsonNode MakePt(int x, int y)
+            {
+                var p = JsonNode.NewArray();
+                p.Add(JsonNode.FromLong(x));
+                p.Add(JsonNode.FromLong(y));
+                return p;
+            }
+
+            JsonNode MakePoly(params (int x, int y)[] pts)
+            {
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < pts.Length; i++) arr.Add(MakePt(pts[i].x, pts[i].y));
+                return arr;
+            }
+
+            var extent = JsonNode.NewArray();
+            extent.Add(MakePt(0, 0));
+            extent.Add(MakePt(extW, extH));
+
+            var bg = JsonNode.NewObject();
+            if (isOrbital)
+            {
+                bg["surface"] = JsonNode.FromString("rock");
+                bg["mix"] = MakeStringArray(new[] { "carbonaceous_chondrite", "iron_nickel" });
+                bg["relief_cm"] = JsonNode.FromLong(90);
+                bg["relief_period_cm"] = JsonNode.FromLong(1000);
+                bg["seed"] = JsonNode.FromLong(2352);
+            }
+            else if (isIce)
+            {
+                bg["surface"] = JsonNode.FromString("ice");
+                bg["mix"] = MakeStringArray(new[] { "frost_crust", "fractured_ridge" });
+                bg["relief_cm"] = JsonNode.FromLong(240);
+                bg["relief_period_cm"] = JsonNode.FromLong(1500);
+                bg["seed"] = JsonNode.FromLong(2353);
+            }
+            else
+            {
+                bg["surface"] = JsonNode.FromString("regolith");
+                bg["mix"] = MakeStringArray(new[] { "basalt_scree", "impact_dust" });
+                bg["relief_cm"] = JsonNode.FromLong(180);
+                bg["relief_period_cm"] = JsonNode.FromLong(1200);
+                bg["seed"] = JsonNode.FromLong(2351);
+            }
+
+            var theme = JsonNode.NewObject();
+            theme["name"] = JsonNode.FromString("TacSim 2350");
+            theme["banned"] = MakeStringArray(TacSimRegionBiomeAuditModel.Canonical2350BannedTerms);
+            theme["desc_length"] = JsonNode.FromString("medium");
+            theme["pov_rules"] = JsonNode.FromString(TacSimRegionBiomeAuditModel.Canonical2350PovRules);
+
+            var regDef = JsonNode.NewObject();
+            regDef["name"] = JsonNode.FromString(label);
+            regDef["kind"] = JsonNode.FromString(regionKind);
+            regDef["body"] = JsonNode.FromString(body);
+            regDef["extent"] = extent;
+            regDef["datum_m"] = JsonNode.FromLong(0);
+            regDef["ground_resolution_cm"] = JsonNode.FromLong(groundResCm);
+            regDef["background"] = bg;
+            regDef["theme"] = theme;
+
+            var entries = JsonNode.NewObject();
+            entries[packId] = WrapEntry("region", regDef);
+
+            void AddLoc(string id, string locName, string locKind, params (int x, int y)[] pts)
+            {
+                var lDef = JsonNode.NewObject();
+                lDef["name"] = JsonNode.FromString(locName);
+                lDef["kind"] = JsonNode.FromString(locKind);
+                lDef["region"] = JsonNode.FromString(packId);
+                lDef["footprint"] = MakePoly(pts);
+                entries[id] = WrapEntry("locality", lDef);
+            }
+
+            if (isOrbital)
+            {
+                AddLoc($"locality.{slug}_anchor", $"{label} Orbital Anchor", "port", (40, 40), (180, 40), (180, 180), (40, 180));
+                AddLoc($"locality.{slug}_relay", $"{label} Comms Relay", "relay", (220, 200), (360, 200), (360, 340), (220, 340));
+            }
+            else if (isIce)
+            {
+                AddLoc($"locality.{slug}_depot", $"{label} Melt Depot", "depot", (100, 100), (380, 100), (380, 320), (100, 320));
+                AddLoc($"locality.{slug}_outpost", $"{label} Ridge Outpost", "outpost", (560, 240), (880, 240), (880, 500), (560, 500));
+            }
+            else
+            {
+                AddLoc($"locality.{slug}_pad", $"{label} Landing Pad", "port", (80, 80), (280, 80), (280, 260), (80, 260));
+                AddLoc($"locality.{slug}_dig", $"{label} Ore Rim", "extraction", (420, 380), (720, 380), (720, 680), (420, 680));
+            }
+
+            var doc = BuildPackEnvelope(packId, "atlas_region", entries, new string[0]);
+
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Stations,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} region biome {label} ({repoPath}, 2 localities, {areaStr} km2).",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

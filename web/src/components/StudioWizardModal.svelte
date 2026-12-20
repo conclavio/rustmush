@@ -11,6 +11,7 @@
     buildNewEncounterDraft,
     buildNewLookDraft,
     buildNewQuestPackDraft,
+    buildNewRegionBiomeDraft,
     buildNewStationDraft,
     buildNewUnitDraft,
     previewWizardDraftQuality,
@@ -21,6 +22,7 @@
     type CorridorArchetype,
     type EncounterArchetype,
     type QuestPackArchetype,
+    type RegionBiomeArchetype,
     type StationArchetype,
     type UnitArchetype,
     type WizardResult,
@@ -46,7 +48,8 @@
     | "quest"
     | "arena"
     | "encounter"
-    | "cast";
+    | "cast"
+    | "region";
 
   interface GoodDraftRow {
     id: number;
@@ -132,6 +135,11 @@
   let castStationPackId = $state<string>("neighborhood.ceres_freeport");
   let castPrimaryRoom = $state<string>("room.c04_concourse");
   let castSecondaryRoom = $state<string>("room.c06_exchange");
+
+  // Region Biome fields
+  let regionArchetype = $state<RegionBiomeArchetype>("regolith_crater_basin");
+  let regionBody = $state<string>("vesta");
+  let regionResolutionCm = $state<number>(1000);
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -256,7 +264,9 @@
                       ? "belt_raiders"
                       : domain === "cast"
                         ? "vesta_hub"
-                        : "custom_component",
+                        : domain === "region"
+                          ? "vesta_basin"
+                          : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -348,6 +358,15 @@
           id: `tacsim.cast.${clean}`,
           repoPath: `cast/${clean}.json`,
           exists: isExisting(`tacsim.cast.${clean}`, `cast/${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "region") {
+      return [
+        {
+          id: `region.${clean}`,
+          repoPath: `atlas/region.${clean}.json`,
+          exists: isExisting(`region.${clean}`, `atlas/region.${clean}.json`),
         },
       ];
     }
@@ -456,6 +475,14 @@
           stationPackId: castStationPackId,
           primaryRoom: castPrimaryRoom,
           secondaryRoom: castSecondaryRoom,
+        });
+      } else if (domain === "region") {
+        result = buildNewRegionBiomeDraft({
+          slug,
+          label: title,
+          archetype: regionArchetype,
+          body: regionBody,
+          groundResolutionCm: regionResolutionCm,
         });
       } else {
         result = buildNewComponentDraft({
@@ -609,6 +636,12 @@
       castStationPackId = targetStation?.packId ?? "neighborhood.ceres_freeport";
       castPrimaryRoom = targetStation?.rooms[0]?.id ?? "room.c04_concourse";
       castSecondaryRoom = targetStation?.rooms[1]?.id ?? castPrimaryRoom;
+    } else if (next === "region") {
+      slug = "vesta_basin";
+      title = "Vesta Basin";
+      regionArchetype = "regolith_crater_basin";
+      regionBody = "vesta";
+      regionResolutionCm = 1000;
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -729,6 +762,16 @@
           secondaryRoom: castSecondaryRoom,
         }),
       );
+    } else if (domain === "region") {
+      onGenerate(
+        buildNewRegionBiomeDraft({
+          slug,
+          label: title,
+          archetype: regionArchetype,
+          body: regionBody,
+          groundResolutionCm: regionResolutionCm,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -827,6 +870,14 @@
       onclick={() => switchDomain("cast")}
     >
       New Cast Pack
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "region"}
+      onclick={() => switchDomain("region")}
+    >
+      New Region Biome
     </button>
   </div>
 
@@ -1213,6 +1264,23 @@
       <label class="field-label">
         <span>Secondary Room ID</span>
         <input type="text" bind:value={castSecondaryRoom} />
+      </label>
+    {:else if domain === "region"}
+      <label class="field-label">
+        <span>Region Biome Archetype</span>
+        <select bind:value={regionArchetype}>
+          <option value="regolith_crater_basin">Regolith Crater Basin (0.64 km2, surface)</option>
+          <option value="orbital_belt_cluster">Orbital Belt Cluster (0.16 km2, orbital)</option>
+          <option value="canyon_ice_shelf">Canyon Ice Shelf (0.60 km2, surface)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Celestial Body ID</span>
+        <input type="text" bind:value={regionBody} />
+      </label>
+      <label class="field-label">
+        <span>Ground Resolution (cm)</span>
+        <input type="number" min="50" max="10000" step="50" bind:value={regionResolutionCm} />
       </label>
     {:else}
       <label class="field-label">

@@ -368,4 +368,29 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.repoPath).toMatch(/^cast\/.+\.json$/);
     expect(res.summary).toContain("3 cast members, 1 lore pool");
   });
+
+  it("switches to New Region Biome domain, previews Grade A 100%, and stages atlas region pack (PR 257)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Region Biome" }));
+    expect(screen.getByLabelText("Region Biome Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Region Biome Archetype"), {
+      target: { value: "canyon_ice_shelf" },
+    });
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("stations");
+    expect(res.primary.repoPath).toBe("atlas/region.vesta_basin.json");
+    expect(res.summary).toContain("2 localities");
+  });
 });

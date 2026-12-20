@@ -15661,5 +15661,84 @@
         { "id": "iron_ore", "label": "Iron Ore", "family": "metals", "stowage": "stow.ore", "goodClass": "trade", "densityKgPerL": 2, "crPerTonne": 50, "crPerM3": 100, "priceTier": "staple", "limitingAxis": "mass" }
       ]
     }
+  },
+  "regionBiomeCreationWizard": {
+    "cases": [
+      {
+        "slug": "vesta_basin",
+        "label": "Vesta Basin",
+        "archetype": "regolith_crater_basin",
+        "body": "vesta",
+        "groundResolutionCm": 1000,
+        "expected": {
+          "packId": "region.vesta_basin",
+          "repoPath": "atlas/region.vesta_basin.json",
+          "summary": "Generated regolith_crater_basin region biome Vesta Basin (atlas/region.vesta_basin.json, 2 localities, 0.64 km2).",
+          "regionCount": 1,
+          "localityCount": 2,
+          "totalAreaKm2": 0.64,
+          "bannedTermCount": 8,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "ceres_cluster",
+        "label": "Ceres Cluster",
+        "archetype": "orbital_belt_cluster",
+        "body": "ceres",
+        "groundResolutionCm": 500,
+        "expected": {
+          "packId": "region.ceres_cluster",
+          "repoPath": "atlas/region.ceres_cluster.json",
+          "summary": "Generated orbital_belt_cluster region biome Ceres Cluster (atlas/region.ceres_cluster.json, 2 localities, 0.16 km2).",
+          "regionCount": 1,
+          "localityCount": 2,
+          "totalAreaKm2": 0.16,
+          "bannedTermCount": 8,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      },
+      {
+        "slug": "europa_shelf",
+        "label": "Europa Shelf",
+        "archetype": "canyon_ice_shelf",
+        "body": "europa",
+        "groundResolutionCm": 1500,
+        "expected": {
+          "packId": "region.europa_shelf",
+          "repoPath": "atlas/region.europa_shelf.json",
+          "summary": "Generated canyon_ice_shelf region biome Europa Shelf (atlas/region.europa_shelf.json, 2 localities, 0.6 km2).",
+          "regionCount": 1,
+          "localityCount": 2,
+          "totalAreaKm2": 0.6,
+          "bannedTermCount": 8,
+          "has2350ThemeGuardrails": true,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0,
+          "previewGrade": "A",
+          "previewScore": 100,
+          "readyToStage": true
+        }
+      }
+    ]
   }
 }
