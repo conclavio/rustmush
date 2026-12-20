@@ -1158,6 +1158,15 @@ namespace TacSim.UI
         private Button _rigLeaseCapexCoopBtn;
         public RelayServiceTariffAndSlaPlan LatestRelayServiceSla { get; private set; }
         public RigLeasePoolAndFacilityCapexPlan LatestRigLeaseCapex { get; private set; }
+        // Wave QR: System-Wide Daily Export Demand Sinks Atlas + NPC Port Mill Throughput & Restock Floor Atlas
+        private Button _exportSinkMarketBtn;
+        private Button _exportSinkBoardsBtn;
+        private Button _exportSinkAlloysBtn;
+        private Button _portMillVendorsBtn;
+        private Button _portMillMetalsBtn;
+        private Button _portMillAlloysBtn;
+        public SystemExportSinksPlan LatestSystemExportSinks { get; private set; }
+        public PortMillThroughputPlan LatestPortMillThroughput { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2674,6 +2683,12 @@ namespace TacSim.UI
                 "rig_lease_capex_tv" => _rigLeaseCapexTvBtn,
                 "rig_lease_capex_bay" => _rigLeaseCapexBayBtn,
                 "rig_lease_capex_coop" => _rigLeaseCapexCoopBtn,
+                "export_sink_market" => _exportSinkMarketBtn,
+                "export_sink_boards" => _exportSinkBoardsBtn,
+                "export_sink_alloys" => _exportSinkAlloysBtn,
+                "port_mill_vendors" => _portMillVendorsBtn,
+                "port_mill_metals" => _portMillMetalsBtn,
+                "port_mill_alloys" => _portMillAlloysBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4441,6 +4456,14 @@ namespace TacSim.UI
             _rigLeaseCapexTvBtn = null;
             _rigLeaseCapexBayBtn = null;
             _rigLeaseCapexCoopBtn = null;
+            LatestSystemExportSinks = null;
+            LatestPortMillThroughput = null;
+            _exportSinkMarketBtn = null;
+            _exportSinkBoardsBtn = null;
+            _exportSinkAlloysBtn = null;
+            _portMillVendorsBtn = null;
+            _portMillMetalsBtn = null;
+            _portMillAlloysBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9735,6 +9758,14 @@ namespace TacSim.UI
             _rigLeaseCapexTvBtn = null;
             _rigLeaseCapexBayBtn = null;
             _rigLeaseCapexCoopBtn = null;
+            LatestSystemExportSinks = null;
+            LatestPortMillThroughput = null;
+            _exportSinkMarketBtn = null;
+            _exportSinkBoardsBtn = null;
+            _exportSinkAlloysBtn = null;
+            _portMillVendorsBtn = null;
+            _portMillMetalsBtn = null;
+            _portMillAlloysBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13689,6 +13720,37 @@ namespace TacSim.UI
                 SetRect(_rigLeaseCapexBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigLeaseCapexCoopBtn = CreateButton(rlccQq.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcCoopCmdQq));
                 SetRect(_rigLeaseCapexCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QR: System-Wide Daily Export Demand Sinks Atlas + NPC Port Mill Throughput & Restock Floor Atlas
+                LatestSystemExportSinks = TacSimEconomyParsers.BuildSystemExportSinksAtlas(tradeForIndustry);
+                var sesQr = LatestSystemExportSinks;
+                var sescQr = CreateCardRow(_industryOrderCardsRoot, "SystemExportSinksCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var seslQr = CreateText(sescQr.transform, $"[EXPORT SINKS: {sesQr.StatusLabel}] {sesQr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(seslQr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sesMarketCmdQr = sesQr.CheckMarketCommand;
+                string sesBoardsCmdQr = sesQr.CheckBoardsDepthCommand;
+                string sesAlloysCmdQr = sesQr.CheckAlloysDepthCommand;
+                _exportSinkMarketBtn = CreateButton(sescQr.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sesMarketCmdQr));
+                SetRect(_exportSinkMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _exportSinkBoardsBtn = CreateButton(sescQr.transform, "BOARDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sesBoardsCmdQr));
+                SetRect(_exportSinkBoardsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _exportSinkAlloysBtn = CreateButton(sescQr.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sesAlloysCmdQr));
+                SetRect(_exportSinkAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortMillThroughput = TacSimEconomyParsers.BuildPortMillThroughputAtlas(tradeForIndustry);
+                var pmtQr = LatestPortMillThroughput;
+                var pmtcQr = CreateCardRow(_industryOrderCardsRoot, "PortMillThroughputCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var pmtlQr = CreateText(pmtcQr.transform, $"[PORT MILLS: {pmtQr.StatusLabel}] {pmtQr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pmtlQr.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pmtVendorsCmdQr = pmtQr.CheckVendorsCommand;
+                string pmtMetalsCmdQr = pmtQr.QuoteMetalsCommand;
+                string pmtAlloysCmdQr = pmtQr.QuoteAlloysCommand;
+                _portMillVendorsBtn = CreateButton(pmtcQr.transform, "VENDORS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pmtVendorsCmdQr));
+                SetRect(_portMillVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _portMillMetalsBtn = CreateButton(pmtcQr.transform, "METALS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmtMetalsCmdQr));
+                SetRect(_portMillMetalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _portMillAlloysBtn = CreateButton(pmtcQr.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pmtAlloysCmdQr));
+                SetRect(_portMillAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
