@@ -960,6 +960,15 @@ namespace TacSim.UI
         private Button _landingTwrEcoBtn;
         public ExportFaucetDemandSinkPlan LatestExportFaucetSinks { get; private set; }
         public LandingTwrAndThrottlePlan LatestLandingTwrThrottle { get; private set; }
+        // Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor
+        private Button _relayTariffPairBtn;
+        private Button _relayTariffStockBtn;
+        private Button _relayTariffFleetBtn;
+        private Button _paxBerthPassageBtn;
+        private Button _paxBerthShipBtn;
+        private Button _paxBerthStoresBtn;
+        public RelayServiceTariffPlan LatestRelayServiceTariff { get; private set; }
+        public PassengerBerthEconomicsPlan LatestPassengerBerthEconomics { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2344,6 +2353,12 @@ namespace TacSim.UI
                 "landing_twr_chart" => _landingTwrChartBtn,
                 "landing_twr_ceres" => _landingTwrCeresBtn,
                 "landing_twr_eco" => _landingTwrEcoBtn,
+                "relay_tariff_pair" => _relayTariffPairBtn,
+                "relay_tariff_stock" => _relayTariffStockBtn,
+                "relay_tariff_fleet" => _relayTariffFleetBtn,
+                "pax_berth_passage" => _paxBerthPassageBtn,
+                "pax_berth_ship" => _paxBerthShipBtn,
+                "pax_berth_stores" => _paxBerthStoresBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3935,6 +3950,14 @@ namespace TacSim.UI
             _landingTwrChartBtn = null;
             _landingTwrCeresBtn = null;
             _landingTwrEcoBtn = null;
+            LatestRelayServiceTariff = null;
+            LatestPassengerBerthEconomics = null;
+            _relayTariffPairBtn = null;
+            _relayTariffStockBtn = null;
+            _relayTariffFleetBtn = null;
+            _paxBerthPassageBtn = null;
+            _paxBerthShipBtn = null;
+            _paxBerthStoresBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9067,6 +9090,12 @@ namespace TacSim.UI
             _landingTwrChartBtn = null;
             _landingTwrCeresBtn = null;
             _landingTwrEcoBtn = null;
+            _relayTariffPairBtn = null;
+            _relayTariffStockBtn = null;
+            _relayTariffFleetBtn = null;
+            _paxBerthPassageBtn = null;
+            _paxBerthShipBtn = null;
+            _paxBerthStoresBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12330,6 +12359,40 @@ namespace TacSim.UI
                 SetRect(_landingTwrCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-226f, 4f), new Vector2(-120f, -4f));
                 _landingTwrEcoBtn = CreateButton(lttc.transform, "ECO 250‰", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lttEcoCmd));
                 SetRect(_landingTwrEcoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor
+                LatestRelayServiceTariff = TacSimEconomyParsers.BuildRelayServiceTariffAdvisor(tradeForIndustry);
+                var rst = LatestRelayServiceTariff;
+                var rstc = CreateCardRow(_industryOrderCardsRoot, "RelayServiceTariffCard", rst.Status == "pair_bom_funded" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var rstl = CreateText(rstc.transform, $"[RELAY TARIFF: {rst.StatusLabel}] {rst.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rstl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rstPairCmd = rst.RelayPairCommand;
+                string rstStockCmd = rst.RelayStockCommand;
+                string rstFleetCmd = rst.RelayFleetCommand;
+                _relayTariffPairBtn = CreateButton(rstc.transform, "PAIRS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstPairCmd));
+                SetRect(_relayTariffPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-218f, -4f));
+                _relayTariffStockBtn = CreateButton(rstc.transform, "STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rstStockCmd));
+                SetRect(_relayTariffStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-212f, 4f), new Vector2(-124f, -4f));
+                _relayTariffFleetBtn = CreateButton(rstc.transform, "FLEET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rstFleetCmd));
+                SetRect(_relayTariffFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-6f, -4f));
+
+                LatestPassengerBerthEconomics = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(tradeForIndustry);
+                var pbe = LatestPassengerBerthEconomics;
+                var pbec = CreateCardRow(_industryOrderCardsRoot, "PassengerBerthEconomicsCard", pbe.Status == "local_traveler_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (pbe.Status == "top_up_provisions" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var pbel = CreateText(pbec.transform, $"[PASSENGERS: {pbe.StatusLabel}] {pbe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pbel.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pbePassCmd = pbe.CheckPassageCommand;
+                string pbeShipCmd = pbe.CheckShipCommand;
+                _paxBerthPassageBtn = CreateButton(pbec.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pbePassCmd));
+                SetRect(_paxBerthPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-212f, -4f));
+                _paxBerthShipBtn = CreateButton(pbec.transform, "BERTHS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pbeShipCmd));
+                SetRect(_paxBerthShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-120f, -4f));
+                if (!string.IsNullOrEmpty(pbe.BuyProvisionsPreviewCommand))
+                {
+                    string pbeBuyCmd = pbe.BuyProvisionsPreviewCommand;
+                    _paxBerthStoresBtn = CreateButton(pbec.transform, "STORES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pbeBuyCmd));
+                    SetRect(_paxBerthStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                }
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

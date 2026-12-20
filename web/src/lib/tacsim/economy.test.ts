@@ -203,8 +203,10 @@ import {
   buildLandingTwrAndThrottleOptimizer,
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
+  buildPassengerBerthEconomicsAdvisor,
   buildPolityCustomsDutyAdvisor,
   buildRefitPlantAndCoreBudgetAdvisor,
+  buildRelayServiceTariffAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
@@ -5172,5 +5174,56 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const light = buildLandingTwrAndThrottleOptimizer({ venueId: "ceres" });
     expect(light.ceresMinThrottlePermille).toBe(384);
     expect(light.status).toBe("light_eco_ready");
+  });
+
+  it("Wave PV: computes relay service tariff payback days and passenger cabin berth net fare + provisions top-up", () => {
+    const trade = {
+      venueId: "stickney",
+      portName: "Stickney Yards",
+      creditsMinor: 300_000,
+      stowage: {
+        provisionsCrewDays: 10, // needs 14 for 2 souls * 7d -> missing 4d!
+      },
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 50 },
+        { listingId: 2, goodId: "instrument_boards", unitPriceMinor: 90_000, quantity: 50 },
+        { listingId: 3, goodId: "provisions", unitPriceMinor: 1_000, quantity: 100 },
+      ],
+      bids: [],
+    };
+
+    // 1. Entanglement Relay Service Tariff & Payback
+    const relay = buildRelayServiceTariffAdvisor(trade);
+    expect(relay.pairInputBomMinor).toBe(170_000); // 2*40k + 90k
+    expect(relay.sovereignPaybackDays).toBe(4); // ceil(170k / 50k)
+    expect(relay.priorityPaybackDays).toBe(17); // ceil(170k / 10k)
+    expect(relay.standardPaybackDays).toBe(68); // ceil(170k / 2.5k)
+    expect(relay.retailPriorityDispatchesToPayback).toBe(340); // ceil(170k / 500)
+    expect(relay.status).toBe("pair_bom_funded");
+    expect(relay.relayPairCommand).toBe("+relaypair");
+    expect(relay.relayStockCommand).toBe("+relaypair/stock");
+    expect(relay.relayFleetCommand).toBe("+relayfleet");
+
+    // 2. Passenger Cabin Berth & Provisions Margin (at Stickney -> Leila needs 4 more crew-days!)
+    const paxShort = buildPassengerBerthEconomicsAdvisor(trade);
+    expect(paxShort.status).toBe("top_up_provisions");
+    expect(paxShort.localTraveler?.id).toBe("leila");
+    expect(paxShort.localTraveler?.hasFollowUpQuest).toBe(true);
+    expect(paxShort.localTraveler?.openingNetMarginMinor).toBe(23_000); // 30k - 7k
+    expect(paxShort.localTraveler?.maxNetMarginMinor).toBe(43_000); // 50k - 7k
+    expect(paxShort.missingProvisionsDays).toBe(4);
+    expect(paxShort.buyProvisionsPreviewCommand).toBe("+market/buy provisions 4");
+    expect(paxShort.checkPassageCommand).toBe("+passage");
+    expect(paxShort.checkShipCommand).toBe("+ship");
+
+    // With 20d provisions at Ceres -> Nadia ready to board!
+    const paxReady = buildPassengerBerthEconomicsAdvisor({
+      venueId: "ceres",
+      stowage: { provisionsCrewDays: 20 },
+    });
+    expect(paxReady.status).toBe("local_traveler_ready");
+    expect(paxReady.localTraveler?.id).toBe("nadia");
+    expect(paxReady.missingProvisionsDays).toBe(0);
+    expect(paxReady.buyProvisionsPreviewCommand).toBe("");
   });
 });

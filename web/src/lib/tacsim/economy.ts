@@ -24571,3 +24571,256 @@ export function buildLandingTwrAndThrottleOptimizer(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor ──
+
+/** Shipped relay service tariffs verbatim from `crates/tacsim/content/relays/service-v1.json`. */
+const RELAY_RETAIL_STANDARD_MINOR = 100;
+const RELAY_RETAIL_PRIORITY_MINOR = 500;
+const RELAY_BILLING_STANDARD_DAILY_MINOR = 2_500;
+const RELAY_BILLING_PRIORITY_DAILY_MINOR = 10_000;
+const RELAY_BILLING_SOVEREIGN_DAILY_MINOR = 50_000;
+
+export interface RelayTariffTierRow {
+  tierId: "sovereign" | "priority" | "standard";
+  label: string;
+  dailyRevenueMinor: number;
+  paybackIcDays: number;
+}
+
+export interface RelayServiceTariffPlan {
+  pairInputBomMinor: number;
+  retailStandardMinor: number;
+  retailPriorityMinor: number;
+  retailPriorityDispatchesToPayback: number;
+  tiers: RelayTariffTierRow[];
+  sovereignPaybackDays: number;
+  priorityPaybackDays: number;
+  standardPaybackDays: number;
+  governmentAnchorCount: number;
+  cashCoversPairBom: boolean;
+  status: "pair_bom_funded" | "build_capital";
+  statusLabel: string;
+  advisoryNote: string;
+  relayPairCommand: string;
+  relayStockCommand: string;
+  relayFleetCommand: string;
+}
+
+export function buildRelayServiceTariffAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RelayServiceTariffPlan {
+  const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  // Relay blank = 2 structural_alloys + 1 instrument_boards (48 WU); private pair = 1 blank (120 WU)
+  const alloysAsk = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const boardsAsk = resolveGoodAskMinorWithRef(trade, "instrument_boards");
+  const pairInputBomMinor = 2 * alloysAsk + boardsAsk;
+
+  const sovereignPaybackDays = Math.ceil(pairInputBomMinor / RELAY_BILLING_SOVEREIGN_DAILY_MINOR);
+  const priorityPaybackDays = Math.ceil(pairInputBomMinor / RELAY_BILLING_PRIORITY_DAILY_MINOR);
+  const standardPaybackDays = Math.ceil(pairInputBomMinor / RELAY_BILLING_STANDARD_DAILY_MINOR);
+  const retailPriorityDispatchesToPayback = Math.ceil(pairInputBomMinor / RELAY_RETAIL_PRIORITY_MINOR);
+
+  const tiers: RelayTariffTierRow[] = [
+    {
+      tierId: "sovereign",
+      label: "Sovereign Institutional (500cr/d)",
+      dailyRevenueMinor: RELAY_BILLING_SOVEREIGN_DAILY_MINOR,
+      paybackIcDays: sovereignPaybackDays,
+    },
+    {
+      tierId: "priority",
+      label: "Priority Subscription (100cr/d)",
+      dailyRevenueMinor: RELAY_BILLING_PRIORITY_DAILY_MINOR,
+      paybackIcDays: priorityPaybackDays,
+    },
+    {
+      tierId: "standard",
+      label: "Standard Subscription (25cr/d)",
+      dailyRevenueMinor: RELAY_BILLING_STANDARD_DAILY_MINOR,
+      paybackIcDays: standardPaybackDays,
+    },
+  ];
+
+  const cashCoversPairBom = cashMinor >= pairInputBomMinor;
+  const status: RelayServiceTariffPlan["status"] = cashCoversPairBom ? "pair_bom_funded" : "build_capital";
+  const statusLabel = cashCoversPairBom
+    ? `Sovereign ROI ${sovereignPaybackDays}d · Priority ${priorityPaybackDays}d`
+    : `Pair BOM ${formatMinorCreditsCompact(pairInputBomMinor)}`;
+  const advisoryNote = `Relay pair BOM ${formatMinorCreditsCompact(pairInputBomMinor)} pays back in ${sovereignPaybackDays} IC days on 1 Sovereign anchor (500cr/d), ${priorityPaybackDays}d on Priority (100cr/d), ${standardPaybackDays}d on Standard (25cr/d), or ${retailPriorityDispatchesToPayback} retail Priority dispatches (5cr/msg; 4 institutional government ports).`;
+
+  return {
+    pairInputBomMinor,
+    retailStandardMinor: RELAY_RETAIL_STANDARD_MINOR,
+    retailPriorityMinor: RELAY_RETAIL_PRIORITY_MINOR,
+    retailPriorityDispatchesToPayback,
+    tiers,
+    sovereignPaybackDays,
+    priorityPaybackDays,
+    standardPaybackDays,
+    governmentAnchorCount: 4,
+    cashCoversPairBom,
+    status,
+    statusLabel,
+    advisoryNote,
+    relayPairCommand: "+relaypair",
+    relayStockCommand: "+relaypair/stock",
+    relayFleetCommand: "+relayfleet",
+  };
+}
+
+interface CorridorPassengerSpec {
+  id: string;
+  name: string;
+  originPort: string;
+  destPort: string;
+  roomLabel: string;
+  openingFareMinor: number;
+  maxFareMinor: number;
+  estTripDays: number;
+  hasFollowUpQuest: boolean;
+}
+
+/** Shipped independent corridor passengers verbatim from `crates/tacsim/content/passengers/ceres.json` & `stickney.json`. */
+const WAVE_PV_CORRIDOR_PASSENGERS: readonly CorridorPassengerSpec[] = [
+  {
+    id: "nadia",
+    name: "Nadia Okafor-Sato",
+    originPort: "ceres",
+    destPort: "stickney",
+    roomLabel: "The Slack Line",
+    openingFareMinor: 30_000,
+    maxFareMinor: 50_000,
+    estTripDays: 7,
+    hasFollowUpQuest: false,
+  },
+  {
+    id: "leila",
+    name: "Leila Mensah-Kovács",
+    originPort: "stickney",
+    destPort: "ceres",
+    roomLabel: "The Shift Board",
+    openingFareMinor: 30_000,
+    maxFareMinor: 50_000,
+    estTripDays: 7,
+    hasFollowUpQuest: true,
+  },
+];
+
+const DRAY_TOTAL_BERTHS = 2;
+const DRAY_SPARE_PASSENGER_BERTHS = 1;
+const DRAY_OCCUPANT_ALLOWANCE_KG = 100;
+
+export interface PassengerFareRow {
+  id: string;
+  name: string;
+  originPort: string;
+  destPort: string;
+  roomLabel: string;
+  openingFareMinor: number;
+  maxFareMinor: number;
+  estTripDays: number;
+  extraProvisionsCostMinor: number;
+  openingNetMarginMinor: number;
+  maxNetMarginMinor: number;
+  isAtCurrentPort: boolean;
+  hasFollowUpQuest: boolean;
+}
+
+export interface PassengerBerthEconomicsPlan {
+  totalBerths: number;
+  sparePassengerBerths: number;
+  occupantAllowanceKg: number;
+  storesCrewDaysAboard: number;
+  requiredTwoSoulDays: number;
+  missingProvisionsDays: number;
+  provisionsUnitMinor: number;
+  rows: PassengerFareRow[];
+  localTraveler: PassengerFareRow | null;
+  status: "local_traveler_ready" | "top_up_provisions" | "no_local_traveler";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPassageCommand: string;
+  checkShipCommand: string;
+  buyProvisionsPreviewCommand: string;
+}
+
+export function buildPassengerBerthEconomicsAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): PassengerBerthEconomicsPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+
+  let storesCrewDaysAboard = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
+  if (storesCrewDaysAboard === 0) {
+    for (const sLine of trade?.stowage?.supplyLines ?? []) {
+      const s = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === "provisions") storesCrewDaysAboard += Math.max(0, Math.trunc(sLine.qty || 0));
+    }
+  }
+
+  let provAsk: number | null = null;
+  for (const a of trade?.asks ?? []) {
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s === "provisions" && (provAsk === null || a.unitPriceMinor < provAsk)) provAsk = a.unitPriceMinor;
+  }
+  const provisionsUnitMinor = provAsk ?? 1_000;
+
+  const rows: PassengerFareRow[] = WAVE_PV_CORRIDOR_PASSENGERS.map((p) => {
+    const extraProv = p.estTripDays * provisionsUnitMinor;
+    return {
+      id: p.id,
+      name: p.name,
+      originPort: p.originPort,
+      destPort: p.destPort,
+      roomLabel: p.roomLabel,
+      openingFareMinor: p.openingFareMinor,
+      maxFareMinor: p.maxFareMinor,
+      estTripDays: p.estTripDays,
+      extraProvisionsCostMinor: extraProv,
+      openingNetMarginMinor: p.openingFareMinor - extraProv,
+      maxNetMarginMinor: p.maxFareMinor - extraProv,
+      isAtCurrentPort: localPortId === p.originPort,
+      hasFollowUpQuest: p.hasFollowUpQuest,
+    };
+  });
+
+  const localTraveler = rows.find((r) => r.isAtCurrentPort) ?? null;
+  const tripDays = localTraveler ? localTraveler.estTripDays : 7;
+  const requiredTwoSoulDays = tripDays * DRAY_TOTAL_BERTHS; // 14 crew-days for pilot + 1 passenger
+  const missingProvisionsDays = Math.max(0, requiredTwoSoulDays - storesCrewDaysAboard);
+
+  let status: PassengerBerthEconomicsPlan["status"] = "no_local_traveler";
+  let statusLabel = "1 Spare Berth Open";
+  let advisoryNote = `Dray carries ${DRAY_TOTAL_BERTHS} berths (1 spare passenger bunk, +${DRAY_OCCUPANT_ALLOWANCE_KG} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay 300–500cr gross (~230–430cr net after 7d provisions).`;
+
+  if (localTraveler && missingProvisionsDays > 0) {
+    status = "top_up_provisions";
+    statusLabel = `Need +${missingProvisionsDays}d Stores`;
+    advisoryNote = `${localTraveler.name} (${localTraveler.roomLabel} -> ${localTraveler.destPort}) pays ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net) — top up +${missingProvisionsDays} crew-days of provisions before boarding.`;
+  } else if (localTraveler) {
+    status = "local_traveler_ready";
+    statusLabel = `${localTraveler.name} (${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} Max Net)`;
+    const questHint = localTraveler.hasFollowUpQuest ? " Unlocks follow-up quest at Ceres." : "";
+    advisoryNote = `${localTraveler.name} at ${localTraveler.roomLabel} seeks passage to ${localTraveler.destPort}: negotiate ${formatMinorCreditsCompact(localTraveler.openingFareMinor)}–${formatMinorCreditsCompact(localTraveler.maxFareMinor)} (${formatMinorCreditsCompact(localTraveler.openingNetMarginMinor)}–${formatMinorCreditsCompact(localTraveler.maxNetMarginMinor)} net over ${localTraveler.estTripDays}d stores; ${storesCrewDaysAboard}d aboard ready).${questHint}`;
+  }
+
+  return {
+    totalBerths: DRAY_TOTAL_BERTHS,
+    sparePassengerBerths: DRAY_SPARE_PASSENGER_BERTHS,
+    occupantAllowanceKg: DRAY_OCCUPANT_ALLOWANCE_KG,
+    storesCrewDaysAboard,
+    requiredTwoSoulDays,
+    missingProvisionsDays,
+    provisionsUnitMinor,
+    rows,
+    localTraveler,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkPassageCommand: "+passage",
+    checkShipCommand: "+ship",
+    buyProvisionsPreviewCommand:
+      missingProvisionsDays > 0 ? `+market/buy provisions ${missingProvisionsDays}` : "",
+  };
+}
