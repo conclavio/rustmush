@@ -30638,6 +30638,52 @@ namespace TacSim.UI
             plan.Rules.Add(new JammedDamagedPartEffectsRuleRow { Id = "mobile_relay_delay_admission_parity_and_permanent_wreck_floor", Label = "Mobile Relay Order Delay (tacsim.relay.mobile), Admission Parity & Permanent Wrecks", ValueText = "Honors bay conditions at admission & after hits · carrier relay gates order delay · wrecks permanent", Detail = "Apply-part-effects runs at both unit admission (honoring bay-left conditions across checkout and join) and post-hit resolution, routes carrier tacsim.relay.mobile conditions into field order delivery delays, and leaves wrecked hulls permanently offline." });
             return plan;
         }
+
+        public static ServerSyncedAvatarProfilesRulesPlan BuildServerSyncedAvatarProfilesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ServerSyncedAvatarProfilesRulesPlan
+            {
+                AvatarFeedId = "tacsim.avatar",
+                PlayableArchetypesCount = 6,
+                MaxAvatarSpecBytes = 160,
+                MaxRoomAvatarsPerKeyframe = 48,
+                SchemaVersion = 1,
+                KeepsRoomAmbientInsideTwoKibBudget = true,
+                Status = "server_synced_avatar_profiles_rules_ready",
+                StatusLabel = "6 PC Archetypes · tacsim.avatar Feed (v1) · <=160 B Spec · <=48 Room Keyframe · Live Delta Sync",
+                AdvisoryNote = "Server-synced 3D character avatars persist validated compact specs (<= 160 bytes) across 6 playable PC archetypes (Stellar Trooper M/F, Street Fighter M/F, Astra, Celeste; Techwear Girl remains NPC-only) over the dedicated tacsim.avatar feed (<= 48 occupants/keyframe on subscribe plus live Delta pushes on update or room entry), keeping RoomView.ambient well inside its 8-key / 2,048-byte budget.",
+                CheckQuestCommand = "+quest",
+                CheckShipCommand = "+ship",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new ServerSyncedAvatarProfilesRuleRow { Id = "six_playable_pc_archetypes_and_npc_only_techwear_girl", Label = "6 Playable PC Archetypes (Trooper M/F, Street Fighter M/F, Astra, Celeste)", ValueText = "Six PC rigs (trooper_m/f, cyber_m/f, astra, celeste) · Techwear Girl stays NPC-only · per-rig bounds", Detail = "Six playable PC character archetypes support validated per-rig face, hairstyle, bangs, hair color/tip (0–11/12), eye (0–11), outfit (0–5), gear bitmask (0–63), and primary/accent hex trim, while Techwear Girl stays reserved for NPCs." });
+            plan.Rules.Add(new ServerSyncedAvatarProfilesRuleRow { Id = "dedicated_avatar_panel_feed_and_room_ambient_budget_isolation", Label = "Dedicated tacsim.avatar Feed (<= 48 Occupants) Protects Room Ambient Budget", ValueText = "Schema v1 · keyframe on room entry (<= 48 avatars) + live Delta pushes · preserves 2 KiB room ambient", Detail = "Room occupant avatar profiles ride the dedicated tacsim.avatar panel feed—pulling up to 48 avatars in a keyframe on subscribe and pushing live Delta updates on appearance edits or room entries—so RoomView.ambient stays inside its 8-key / 2,048-byte budget regardless of crowd size." });
+            plan.Rules.Add(new ServerSyncedAvatarProfilesRuleRow { Id = "compact_one_hundred_sixty_byte_validated_canonical_spec", Label = "Validated 160-Byte Canonical Spec String & Cross-Client Unity/Web Parity", ValueText = "Hard cap 160 bytes · persisted on character attribute · defaults helmet/mask off for visible hair", Detail = "Every avatar profile serializes into a strict v1 canonical spec capped at 160 bytes on the character's tacsim.avatar attribute, defaulting helmets and masks off so customized hair renders consistently across both Unity and Web 3D clients." });
+            return plan;
+        }
+
+        public static PolityOffenseLedgerRulesPlan BuildPolityOffenseLedgerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PolityOffenseLedgerRulesPlan
+            {
+                MaxOffenseRowsPerRecord = 64,
+                OffenderKindsCount = 3,
+                ClosedOffenseKindsCount = 7,
+                ProofKindsCount = 3,
+                EvidenceVariantsCount = 3,
+                AccountOffenderHoldsNoMoneyPrincipal = true,
+                Status = "polity_offense_ledger_rules_ready",
+                StatusLabel = "Actor-by-Polity Key (<=64 Rows) · 3 Offender Kinds · 7 Closed Offense Kinds · 3 Proofs · 3 Evidence Types",
+                AdvisoryNote = "Proven offenses store in a single actor-by-polity ledger (tacsim:offense:{offender}:{polity}, schema 1, <= 64 rows pruning oldest settled) across 3 offender scopes (Character, Organization, gateway Account—which holds no money principal), 7 closed OffenseKind variants, 3 Proof modes (Vacated, Reported, Audit), and 3 copied Evidence variants (Site, Audit, Receipt) so crime carries real polity geography.",
+                CheckSalvageCommand = "+salvage",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PolityOffenseLedgerRuleRow { Id = "actor_by_polity_key_sixty_four_row_cap_and_three_offender_scopes", Label = "Actor-by-Polity Ledger Key (<= 64 Rows) & 3 Offender Scopes (Char / Org / Account)", ValueText = "Tokens c{id}, o{id}, a{hash} · <= 64 rows (oldest settled pruned) · Account holds no money principal", Detail = "Every proven offense writes through record_offense into one per-offender, per-polity ledger capped at 64 rows: Character and Organization map to fineable economy principals while Account scopes license bars without a money principal." });
+            plan.Rules.Add(new PolityOffenseLedgerRuleRow { Id = "seven_closed_offense_kinds_and_de_facto_polity_geography", Label = "7 Closed Proven Offense Kinds & De Facto Polity Geography", ValueText = "Three salvage kinds + UnlicensedPossession + RestrictedSale/Purchase + UnpaidDuty · binds de facto only", Detail = "OffenseKind enumerates 7 closed variants (SalvagePickup, SalvageScrap, SalvageRecovery, UnlicensedPossession, RestrictedSale, RestrictedPurchase, UnpaidDuty); each row binds strictly at ports held de facto by its proving polity." });
+            plan.Rules.Add(new PolityOffenseLedgerRuleRow { Id = "three_proof_sources_and_copied_domain_evidence_preservation", Label = "3 Proof Modes (Vacated / Reported / Audit) & Copied Domain Evidence Snapshots", ValueText = "Proof: Vacated, Reported, Audit · Evidence: Site act, Audit hold finding, or Sale Receipt copied", Detail = "Because domain logs like a site's 64-row unlawful ring rotate, proving an offense via contest vacation, witness report, or port audit copies the underlying Site act, Audit hold count, or private-sale Receipt directly into the offense ledger." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -41474,5 +41520,55 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ServerSyncedAvatarProfilesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ServerSyncedAvatarProfilesRulesPlan
+    {
+        public string AvatarFeedId = "tacsim.avatar";
+        public int PlayableArchetypesCount = 6;
+        public int MaxAvatarSpecBytes = 160;
+        public int MaxRoomAvatarsPerKeyframe = 48;
+        public int SchemaVersion = 1;
+        public bool KeepsRoomAmbientInsideTwoKibBudget = true;
+        public List<ServerSyncedAvatarProfilesRuleRow> Rules { get; } = new List<ServerSyncedAvatarProfilesRuleRow>();
+        public string Status = "server_synced_avatar_profiles_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckShipCommand = "+ship";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class PolityOffenseLedgerRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PolityOffenseLedgerRulesPlan
+    {
+        public int MaxOffenseRowsPerRecord = 64;
+        public int OffenderKindsCount = 3;
+        public int ClosedOffenseKindsCount = 7;
+        public int ProofKindsCount = 3;
+        public int EvidenceVariantsCount = 3;
+        public bool AccountOffenderHoldsNoMoneyPrincipal = true;
+        public List<PolityOffenseLedgerRuleRow> Rules { get; } = new List<PolityOffenseLedgerRuleRow>();
+        public string Status = "polity_offense_ledger_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
     }
 }

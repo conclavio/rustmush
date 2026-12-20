@@ -47260,3 +47260,131 @@ export function buildJammedDamagedPartEffectsRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface ServerSyncedAvatarProfilesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ServerSyncedAvatarProfilesRulesPlan {
+  avatarFeedId: string;
+  playableArchetypesCount: number;
+  maxAvatarSpecBytes: number;
+  maxRoomAvatarsPerKeyframe: number;
+  schemaVersion: number;
+  keepsRoomAmbientInsideTwoKibBudget: boolean;
+  rules: ServerSyncedAvatarProfilesRuleRow[];
+  status: "server_synced_avatar_profiles_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkShipCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildServerSyncedAvatarProfilesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ServerSyncedAvatarProfilesRulesPlan {
+  const rules: ServerSyncedAvatarProfilesRuleRow[] = [
+    {
+      id: "six_playable_pc_archetypes_and_npc_only_techwear_girl",
+      label: "6 Playable PC Archetypes (Trooper M/F, Street Fighter M/F, Astra, Celeste)",
+      valueText: "Six PC rigs (trooper_m/f, cyber_m/f, astra, celeste) · Techwear Girl stays NPC-only · per-rig bounds",
+      detail: "Six playable PC character archetypes support validated per-rig face, hairstyle, bangs, hair color/tip (0–11/12), eye (0–11), outfit (0–5), gear bitmask (0–63), and primary/accent hex trim, while Techwear Girl stays reserved for NPCs.",
+    },
+    {
+      id: "dedicated_avatar_panel_feed_and_room_ambient_budget_isolation",
+      label: "Dedicated tacsim.avatar Feed (<= 48 Occupants) Protects Room Ambient Budget",
+      valueText: "Schema v1 · keyframe on room entry (<= 48 avatars) + live Delta pushes · preserves 2 KiB room ambient",
+      detail: "Room occupant avatar profiles ride the dedicated tacsim.avatar panel feed—pulling up to 48 avatars in a keyframe on subscribe and pushing live Delta updates on appearance edits or room entries—so RoomView.ambient stays inside its 8-key / 2,048-byte budget regardless of crowd size.",
+    },
+    {
+      id: "compact_one_hundred_sixty_byte_validated_canonical_spec",
+      label: "Validated 160-Byte Canonical Spec String & Cross-Client Unity/Web Parity",
+      valueText: "Hard cap 160 bytes · persisted on character attribute · defaults helmet/mask off for visible hair",
+      detail: "Every avatar profile serializes into a strict v1 canonical spec capped at 160 bytes on the character's tacsim.avatar attribute, defaulting helmets and masks off so customized hair renders consistently across both Unity and Web 3D clients.",
+    },
+  ];
+  return {
+    avatarFeedId: "tacsim.avatar",
+    playableArchetypesCount: 6,
+    maxAvatarSpecBytes: 160,
+    maxRoomAvatarsPerKeyframe: 48,
+    schemaVersion: 1,
+    keepsRoomAmbientInsideTwoKibBudget: true,
+    rules,
+    status: "server_synced_avatar_profiles_rules_ready",
+    statusLabel: "6 PC Archetypes · tacsim.avatar Feed (v1) · <=160 B Spec · <=48 Room Keyframe · Live Delta Sync",
+    advisoryNote:
+      "Server-synced 3D character avatars persist validated compact specs (<= 160 bytes) across 6 playable PC archetypes (Stellar Trooper M/F, Street Fighter M/F, Astra, Celeste; Techwear Girl remains NPC-only) over the dedicated tacsim.avatar feed (<= 48 occupants/keyframe on subscribe plus live Delta pushes on update or room entry), keeping RoomView.ambient well inside its 8-key / 2,048-byte budget.",
+    checkQuestCommand: "+quest",
+    checkShipCommand: "+ship",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface PolityOffenseLedgerRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PolityOffenseLedgerRulesPlan {
+  maxOffenseRowsPerRecord: number;
+  offenderKindsCount: number;
+  closedOffenseKindsCount: number;
+  proofKindsCount: number;
+  evidenceVariantsCount: number;
+  accountOffenderHoldsNoMoneyPrincipal: boolean;
+  rules: PolityOffenseLedgerRuleRow[];
+  status: "polity_offense_ledger_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPolityOffenseLedgerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PolityOffenseLedgerRulesPlan {
+  const rules: PolityOffenseLedgerRuleRow[] = [
+    {
+      id: "actor_by_polity_key_sixty_four_row_cap_and_three_offender_scopes",
+      label: "Actor-by-Polity Ledger Key (<= 64 Rows) & 3 Offender Scopes (Char / Org / Account)",
+      valueText: "Tokens c{id}, o{id}, a{hash} · <= 64 rows (oldest settled pruned) · Account holds no money principal",
+      detail: "Every proven offense writes through record_offense into one per-offender, per-polity ledger capped at 64 rows: Character and Organization map to fineable economy principals while Account scopes license bars without a money principal.",
+    },
+    {
+      id: "seven_closed_offense_kinds_and_de_facto_polity_geography",
+      label: "7 Closed Proven Offense Kinds & De Facto Polity Geography",
+      valueText: "Three salvage kinds + UnlicensedPossession + RestrictedSale/Purchase + UnpaidDuty · binds de facto only",
+      detail: "OffenseKind enumerates 7 closed variants (SalvagePickup, SalvageScrap, SalvageRecovery, UnlicensedPossession, RestrictedSale, RestrictedPurchase, UnpaidDuty); each row binds strictly at ports held de facto by its proving polity.",
+    },
+    {
+      id: "three_proof_sources_and_copied_domain_evidence_preservation",
+      label: "3 Proof Modes (Vacated / Reported / Audit) & Copied Domain Evidence Snapshots",
+      valueText: "Proof: Vacated, Reported, Audit · Evidence: Site act, Audit hold finding, or Sale Receipt copied",
+      detail: "Because domain logs like a site's 64-row unlawful ring rotate, proving an offense via contest vacation, witness report, or port audit copies the underlying Site act, Audit hold count, or private-sale Receipt directly into the offense ledger.",
+    },
+  ];
+  return {
+    maxOffenseRowsPerRecord: 64,
+    offenderKindsCount: 3,
+    closedOffenseKindsCount: 7,
+    proofKindsCount: 3,
+    evidenceVariantsCount: 3,
+    accountOffenderHoldsNoMoneyPrincipal: true,
+    rules,
+    status: "polity_offense_ledger_rules_ready",
+    statusLabel: "Actor-by-Polity Key (<=64 Rows) · 3 Offender Kinds · 7 Closed Offense Kinds · 3 Proofs · 3 Evidence Types",
+    advisoryNote:
+      "Proven offenses store in a single actor-by-polity ledger (tacsim:offense:{offender}:{polity}, schema 1, <= 64 rows pruning oldest settled) across 3 offender scopes (Character, Organization, gateway Account—which holds no money principal), 7 closed OffenseKind variants, 3 Proof modes (Vacated, Reported, Audit), and 3 copied Evidence variants (Site, Audit, Receipt) so crime carries real polity geography.",
+    checkSalvageCommand: "+salvage",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}
