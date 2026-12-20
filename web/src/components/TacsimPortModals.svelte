@@ -316,8 +316,10 @@
     buildMarketMakerSpreadAdvisor,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
+    buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
     buildSensorEcmConcealmentCalculator,
+    buildSlackLineCrewDirectory,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2848,6 +2850,12 @@
   );
   const liveCoopFleetAndVesta = $derived(
     buildCoopFleetAndVestaCompetitionAdvisor(app.tacsim.trade),
+  );
+  const liveMiningSiteTenure = $derived(
+    buildMiningSiteTenureAtlas(app.tacsim.trade),
+  );
+  const liveSlackLineCrew = $derived(
+    buildSlackLineCrewDirectory(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13671,6 +13679,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopFleetAndVesta.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Mining Site Tenure, Prospectivity &amp; Customs Duty Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMiningSiteTenure.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningSiteTenure.planCommonsCommand)}>
+                      Plan Commons
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningSiteTenure.planOccatorCommand)}>
+                      Plan Occator
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface mining site tenure prospectivity and customs duty atlas">
+                  <div class="order-card-head">
+                    <strong>Mining Site Tenure</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMiningSiteTenure.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMiningSiteTenure.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Slack Line Persistent Crew Hiring &amp; Duty Scope Directory</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSlackLineCrew.checkSortieCrewCommand)}>
+                      Crew Offers
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSlackLineCrew.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="slack line persistent crew hiring and duty scope directory">
+                  <div class="order-card-head">
+                    <strong>Slack Line Crew</strong>
+                    <span class="badge" data-tone={liveSlackLineCrew.atCeresSlackLinePort ? "ok" : "warn"}>
+                      {liveSlackLineCrew.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSlackLineCrew.advisoryNote}</p>
                 </div>
               </section>
             {/if}

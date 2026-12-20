@@ -220,8 +220,10 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
   buildSensorEcmConcealmentCalculator,
+  buildSlackLineCrewDirectory,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -6029,5 +6031,47 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(comp.checkCoopCommand).toBe("+coop");
     expect(comp.checkMarketCommand).toBe("+market");
     expect(comp.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave QL: maps 7 mining sites, Occator 5k bond prospectivity, regional duties, and 3 Slack Line crew offers", () => {
+    // 1. Surface Mining Site Tenure, Block Prospectivity & Regional Customs Duty Atlas
+    const atlas = buildMiningSiteTenureAtlas({});
+    expect(atlas.siteCount).toBe(7);
+    expect(atlas.ceresLicenseFeeMinor).toBe(250_000);
+    expect(atlas.claimStakeMinor).toBe(200_000);
+    expect(atlas.occatorOuterBondMinor).toBe(500_000);
+    expect(atlas.occatorBonusBlocks).toBe(12);
+    expect(atlas.occatorHeldBlocks).toBe(4);
+    expect(atlas.isidisImportDutyPermille).toBe(50);
+    expect(atlas.ceresRestrictedGood).toBe("strategic_ore");
+
+    const commons = atlas.sites.find((s) => s.siteId === "commons")!;
+    expect(commons.preWorkedPermille).toBe(400);
+    const occator = atlas.sites.find((s) => s.siteId === "occator")!;
+    expect(occator.paperIssuer).toBe("pallas_syndicate");
+    expect(occator.bonusProspectivityBlockCount).toBe(12);
+    const vesta = atlas.sites.find((s) => s.siteId === "rheasilvia")!;
+    expect(vesta.transitFromCeresLabel).toBe("36.2d");
+    expect(atlas.checkGroundChartCommand).toBe("+chart/ground");
+    expect(atlas.planCommonsCommand).toBe("+ship/plan commons");
+    expect(atlas.planOccatorCommand).toBe("+ship/plan occator");
+
+    // 2. Slack Line Persistent Crew Directory
+    const atCeres = buildSlackLineCrewDirectory({ venueId: "ceres" });
+    expect(atCeres.atCeresSlackLinePort).toBe(true);
+    expect(atCeres.status).toBe("at_slack_line_port");
+    expect(atCeres.crewCount).toBe(3);
+    expect(atCeres.miningCapableCount).toBe(2);
+    expect(atCeres.commanderCapableCount).toBe(1);
+    expect(atCeres.combatEscortCount).toBe(1);
+
+    const sana = atCeres.crew.find((c) => c.name === "Sana Okonkwo")!;
+    expect(sana.missionScope).toBe("detachment_commander");
+    const rook = atCeres.crew.find((c) => c.name === "Rook Adeyemi")!;
+    expect(rook.canMine).toBe(false);
+    expect(rook.canEscortCombat).toBe(true);
+    expect(atCeres.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(atCeres.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(atCeres.checkTvCommand).toBe("+tv");
   });
 });

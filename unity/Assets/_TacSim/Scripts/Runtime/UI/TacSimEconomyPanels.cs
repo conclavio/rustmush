@@ -1104,6 +1104,15 @@ namespace TacSim.UI
         private Button _vestaCoopChartBtn;
         public WorksRefiningAndAmmoPlan LatestWorksRefiningAndAmmo { get; private set; }
         public CoopFleetAndVestaCompetitionPlan LatestCoopFleetAndVesta { get; private set; }
+        // Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory
+        private Button _siteTenureChartBtn;
+        private Button _siteTenureCommonsBtn;
+        private Button _siteTenureOccatorBtn;
+        private Button _slackCrewOffersBtn;
+        private Button _slackCrewPlansBtn;
+        private Button _slackCrewTvBtn;
+        public MiningSiteTenureAtlasPlan LatestMiningSiteTenure { get; private set; }
+        public SlackLineCrewDirectoryPlan LatestSlackLineCrew { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2584,6 +2593,12 @@ namespace TacSim.UI
                 "vesta_coop_desk" => _vestaCoopDeskBtn,
                 "vesta_coop_market" => _vestaCoopMarketBtn,
                 "vesta_coop_chart" => _vestaCoopChartBtn,
+                "site_tenure_chart" => _siteTenureChartBtn,
+                "site_tenure_commons" => _siteTenureCommonsBtn,
+                "site_tenure_occator" => _siteTenureOccatorBtn,
+                "slack_crew_offers" => _slackCrewOffersBtn,
+                "slack_crew_plans" => _slackCrewPlansBtn,
+                "slack_crew_tv" => _slackCrewTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4303,6 +4318,14 @@ namespace TacSim.UI
             _vestaCoopDeskBtn = null;
             _vestaCoopMarketBtn = null;
             _vestaCoopChartBtn = null;
+            LatestMiningSiteTenure = null;
+            LatestSlackLineCrew = null;
+            _siteTenureChartBtn = null;
+            _siteTenureCommonsBtn = null;
+            _siteTenureOccatorBtn = null;
+            _slackCrewOffersBtn = null;
+            _slackCrewPlansBtn = null;
+            _slackCrewTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9549,6 +9572,14 @@ namespace TacSim.UI
             _vestaCoopDeskBtn = null;
             _vestaCoopMarketBtn = null;
             _vestaCoopChartBtn = null;
+            LatestMiningSiteTenure = null;
+            LatestSlackLineCrew = null;
+            _siteTenureChartBtn = null;
+            _siteTenureCommonsBtn = null;
+            _siteTenureOccatorBtn = null;
+            _slackCrewOffersBtn = null;
+            _slackCrewPlansBtn = null;
+            _slackCrewTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13317,6 +13348,37 @@ namespace TacSim.UI
                 SetRect(_vestaCoopMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _vestaCoopChartBtn = CreateButton(cfvc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cfvChartCmd));
                 SetRect(_vestaCoopChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory
+                LatestMiningSiteTenure = TacSimEconomyParsers.BuildMiningSiteTenureAtlas(tradeForIndustry);
+                var mst = LatestMiningSiteTenure;
+                var mstc = CreateCardRow(_industryOrderCardsRoot, "MiningSiteTenureCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var mstl = CreateText(mstc.transform, $"[SITE TENURE: {mst.StatusLabel}] {mst.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mstl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mstChartCmd = mst.CheckGroundChartCommand;
+                string mstCommonsCmd = mst.PlanCommonsCommand;
+                string mstOccatorCmd = mst.PlanOccatorCommand;
+                _siteTenureChartBtn = CreateButton(mstc.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mstChartCmd));
+                SetRect(_siteTenureChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _siteTenureCommonsBtn = CreateButton(mstc.transform, "COMMONS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mstCommonsCmd));
+                SetRect(_siteTenureCommonsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _siteTenureOccatorBtn = CreateButton(mstc.transform, "OCCATOR", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mstOccatorCmd));
+                SetRect(_siteTenureOccatorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSlackLineCrew = TacSimEconomyParsers.BuildSlackLineCrewDirectory(tradeForIndustry);
+                var slc = LatestSlackLineCrew;
+                var slcc = CreateCardRow(_industryOrderCardsRoot, "SlackLineCrewCard", slc.AtCeresSlackLinePort ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
+                var slcl = CreateText(slcc.transform, $"[CREW ROSTER: {slc.StatusLabel}] {slc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(slcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string slcOffersCmd = slc.CheckSortieCrewCommand;
+                string slcPlansCmd = slc.CheckSortiePlansCommand;
+                string slcTvCmd = slc.CheckTvCommand;
+                _slackCrewOffersBtn = CreateButton(slcc.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(slcOffersCmd));
+                SetRect(_slackCrewOffersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _slackCrewPlansBtn = CreateButton(slcc.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slcPlansCmd));
+                SetRect(_slackCrewPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _slackCrewTvBtn = CreateButton(slcc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slcTvCmd));
+                SetRect(_slackCrewTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

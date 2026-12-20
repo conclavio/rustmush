@@ -24307,6 +24307,85 @@ namespace TacSim.UI
             plan.NpcFreeGoods.AddRange(new[] { "metal_ore", "ice_ore", "carbon_ore", "strategic_ore", "metals", "industrial_parts" });
             return plan;
         }
+
+        // ── Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory ──
+
+        public static MiningSiteTenureAtlasPlan BuildMiningSiteTenureAtlas(TacSimTradeAndShipState trade)
+        {
+            var plan = new MiningSiteTenureAtlasPlan
+            {
+                SiteCount = 7,
+                CeresLicenseFeeMinor = 250000L,
+                CeresLicenseTermDays = 168,
+                CeresLicenseGraceDays = 28,
+                ClaimStakeMinor = 200000L,
+                ClaimTermMinor = 200000L,
+                OccatorOuterBondMinor = 500000L,
+                OccatorBonusBlocks = 12,
+                OccatorHeldBlocks = 4,
+                IsidisImportDutyPermille = 50,
+                KirkwoodTransitDutyPermille = 20,
+                CeresRestrictedGood = "strategic_ore",
+                Status = "tenure_atlas_ready",
+                StatusLabel = "7 Sites · Occator 12x +1 Prosp (5k Bond) · Isidis 5% Duty",
+                AdvisoryNote = "7 mining sites: Freeport Commons (1h, free, all 16 blocks 40% pre-worked); Kerwan/Ahuna/Juling/Urvara (1h, unworked open; 2.5k license 168+28d, 2k stake + 2k term); Occator Rim (12 blocks with +1 prospectivity need Pallas Syndicate 5k bond, F/G/J/K held by Occator); Rheasilvia (Vesta unworked commons, 36.2d!). Customs: strategic_ore needs freeport_prospecting at Ceres; Isidis charges 5% import duty on Belt ores/volatiles/propellant.",
+                CheckGroundChartCommand = "+chart/ground",
+                PlanCommonsCommand = "+ship/plan commons",
+                PlanOccatorCommand = "+ship/plan occator"
+            };
+
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "commons", Label = "Freeport Commons", DefaultTenure = "commons", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 400, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Commons tenure (no claim needed), but all 16 blocks (A–P) start 40% pre-worked." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "kerwan", Label = "Kerwan Floor", DefaultTenure = "open", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 0, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Unworked open ground on Ceres; stake claim via Freeport Registry (2k stake + 2k term)." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "ahuna", Label = "Ahuna Flank", DefaultTenure = "open", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 0, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Unworked open flank on Ceres; 1h hop from Freeport." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "juling", Label = "Juling Shadow", DefaultTenure = "open", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 0, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Unworked shadowed crater floor on Ceres; 1h hop from Freeport." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "urvara", Label = "Urvara Reach", DefaultTenure = "open", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 0, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Unworked open crater site on Ceres; 1h hop from Freeport." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "occator", Label = "Occator Rim", DefaultTenure = "open", TransitFromCeresLabel = "1.0h", PreWorkedPermille = 0, HeldBlockCount = 4, BonusProspectivityBlockCount = 12, PaperBondMinor = 500000L, PaperIssuer = "pallas_syndicate", Summary = "12 blocks (+1 prospectivity) require pallas_syndicate occator_outer paper (5,000cr bond); F/G/J/K held by Occator Yard." });
+            plan.Sites.Add(new MiningSiteTenureRow { SiteId = "rheasilvia", Label = "Rheasilvia Commons (Vesta)", DefaultTenure = "commons", TransitFromCeresLabel = "36.2d", PreWorkedPermille = 0, HeldBlockCount = 0, BonusProspectivityBlockCount = 0, PaperBondMinor = 0L, PaperIssuer = null, Summary = "Unworked Vesta commons (no claim fee), but 36.2d IC transit from Ceres — pack 40d+ stores." });
+            return plan;
+        }
+
+        public static SlackLineCrewDirectoryPlan BuildSlackLineCrewDirectory(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            bool atCeres = localPortId == "ceres";
+
+            var plan = new SlackLineCrewDirectoryPlan
+            {
+                LocalPortId = localPortId,
+                AtCeresSlackLinePort = atCeres,
+                CrewCount = 3,
+                MiningCapableCount = 2,
+                CommanderCapableCount = 1,
+                CombatEscortCount = 1,
+                Status = atCeres ? "at_slack_line_port" : "remote_hiring_advisory",
+                StatusLabel = atCeres
+                    ? "At Ceres · 3 Slack Line Crew (0cr Upfront)"
+                    : "Ceres Slack Line · 2 Mining/Rec + 1 Combat Escort",
+                AdvisoryNote = atCeres
+                    ? "Walk to the Slack Line (c10) and run +sortie/crew to hire persistent crew at 0cr upfront wage: Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner ONLY — refuses mining). Board hired crew with +sortie/board before launch."
+                    : "Three persistent crew await at Ceres Freeport Slack Line (c10, 0cr upfront wage): Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner for tv_escort). Persistent contracts survive reboots.",
+                CheckSortieCrewCommand = "+sortie/crew",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+
+            var ilya = new SlackLineCrewOfferRow { NpcId = "npc.ilya_mendes", Name = "Ilya Mendes", LoungeRoom = "c10_slack_line", MissionScope = "subordinate_operator", CanMine = true, CanRecover = true, CanEscortCombat = false, UpfrontWageMinor = 0L, RoleSummary = "Subordinate rig operator for mining & recovery sorties (Prospector / Tender / Wrecker)." };
+            ilya.Duties.AddRange(new[] { "mining", "recovery" });
+            plan.Crew.Add(ilya);
+
+            var sana = new SlackLineCrewOfferRow { NpcId = "npc.sana_okonkwo", Name = "Sana Okonkwo", LoungeRoom = "c10_slack_line", MissionScope = "detachment_commander", CanMine = true, CanRecover = true, CanEscortCombat = false, UpfrontWageMinor = 0L, RoleSummary = "Detachment commander for multi-rig mining & recovery operations; coordinates unit permissions." };
+            sana.Duties.AddRange(new[] { "mining", "recovery" });
+            plan.Crew.Add(sana);
+
+            var rook = new SlackLineCrewOfferRow { NpcId = "npc.rook_adeyemi", Name = "Rook Adeyemi", LoungeRoom = "c10_slack_line", MissionScope = "subordinate_operator", CanMine = false, CanRecover = false, CanEscortCombat = true, UpfrontWageMinor = 0L, RoleSummary = "Armed escort gunner (combat ONLY — no mining); holds fire until ordered, replies WILCO/NEGATIVE." };
+            rook.Duties.Add("combat");
+            plan.Crew.Add(rook);
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28488,5 +28567,74 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckMarketCommand = "+market";
         public string CheckChartCommand = "+chart";
+    }
+
+    // Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory DTOs
+    public sealed class MiningSiteTenureRow
+    {
+        public string SiteId = string.Empty;
+        public string Label = string.Empty;
+        public string DefaultTenure = "open";
+        public string TransitFromCeresLabel = string.Empty;
+        public int PreWorkedPermille;
+        public int HeldBlockCount;
+        public int BonusProspectivityBlockCount;
+        public long PaperBondMinor;
+        public string PaperIssuer;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class MiningSiteTenureAtlasPlan
+    {
+        public int SiteCount = 7;
+        public long CeresLicenseFeeMinor = 250000L;
+        public int CeresLicenseTermDays = 168;
+        public int CeresLicenseGraceDays = 28;
+        public long ClaimStakeMinor = 200000L;
+        public long ClaimTermMinor = 200000L;
+        public long OccatorOuterBondMinor = 500000L;
+        public int OccatorBonusBlocks = 12;
+        public int OccatorHeldBlocks = 4;
+        public int IsidisImportDutyPermille = 50;
+        public int KirkwoodTransitDutyPermille = 20;
+        public string CeresRestrictedGood = "strategic_ore";
+        public List<MiningSiteTenureRow> Sites { get; } = new List<MiningSiteTenureRow>();
+        public string Status = "tenure_atlas_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string PlanCommonsCommand = "+ship/plan commons";
+        public string PlanOccatorCommand = "+ship/plan occator";
+    }
+
+    public sealed class SlackLineCrewOfferRow
+    {
+        public string NpcId = string.Empty;
+        public string Name = string.Empty;
+        public string LoungeRoom = "c10_slack_line";
+        public string MissionScope = "subordinate_operator";
+        public List<string> Duties { get; } = new List<string>();
+        public bool CanMine;
+        public bool CanRecover;
+        public bool CanEscortCombat;
+        public long UpfrontWageMinor;
+        public string RoleSummary = string.Empty;
+    }
+
+    public sealed class SlackLineCrewDirectoryPlan
+    {
+        public string LocalPortId = string.Empty;
+        public bool AtCeresSlackLinePort;
+        public int CrewCount = 3;
+        public int MiningCapableCount = 2;
+        public int CommanderCapableCount = 1;
+        public int CombatEscortCount = 1;
+        public List<SlackLineCrewOfferRow> Crew { get; } = new List<SlackLineCrewOfferRow>();
+        public string Status = "remote_hiring_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortieCrewCommand = "+sortie/crew";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }

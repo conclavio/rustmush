@@ -29949,3 +29949,249 @@ export function buildCoopFleetAndVestaCompetitionAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave QL: Surface Mining Site Tenure, Block Prospectivity & Customs Duty Atlas + Slack Line Persistent Crew Directory ──
+
+export interface MiningSiteTenureRow {
+  siteId: string;
+  label: string;
+  defaultTenure: "commons" | "open";
+  transitFromCeresLabel: string;
+  preWorkedPermille: number;
+  heldBlockCount: number;
+  bonusProspectivityBlockCount: number;
+  paperBondMinor: number;
+  paperIssuer: string | null;
+  summary: string;
+}
+
+export interface MiningSiteTenureAtlasPlan {
+  siteCount: number;
+  ceresLicenseFeeMinor: number;
+  ceresLicenseTermDays: number;
+  ceresLicenseGraceDays: number;
+  claimStakeMinor: number;
+  claimTermMinor: number;
+  occatorOuterBondMinor: number;
+  occatorBonusBlocks: number;
+  occatorHeldBlocks: number;
+  isidisImportDutyPermille: number;
+  kirkwoodTransitDutyPermille: number;
+  ceresRestrictedGood: string;
+  sites: MiningSiteTenureRow[];
+  status: "tenure_atlas_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  planCommonsCommand: string;
+  planOccatorCommand: string;
+}
+
+export function buildMiningSiteTenureAtlas(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): MiningSiteTenureAtlasPlan {
+  const sites: MiningSiteTenureRow[] = [
+    {
+      siteId: "commons",
+      label: "Freeport Commons",
+      defaultTenure: "commons",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 400,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Commons tenure (no claim needed), but all 16 blocks (A–P) start 40% pre-worked.",
+    },
+    {
+      siteId: "kerwan",
+      label: "Kerwan Floor",
+      defaultTenure: "open",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 0,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Unworked open ground on Ceres; stake claim via Freeport Registry (2k stake + 2k term).",
+    },
+    {
+      siteId: "ahuna",
+      label: "Ahuna Flank",
+      defaultTenure: "open",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 0,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Unworked open flank on Ceres; 1h hop from Freeport.",
+    },
+    {
+      siteId: "juling",
+      label: "Juling Shadow",
+      defaultTenure: "open",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 0,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Unworked shadowed crater floor on Ceres; 1h hop from Freeport.",
+    },
+    {
+      siteId: "urvara",
+      label: "Urvara Reach",
+      defaultTenure: "open",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 0,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Unworked open crater site on Ceres; 1h hop from Freeport.",
+    },
+    {
+      siteId: "occator",
+      label: "Occator Rim",
+      defaultTenure: "open",
+      transitFromCeresLabel: "1.0h",
+      preWorkedPermille: 0,
+      heldBlockCount: 4, // F, G, J, K held by occator
+      bonusProspectivityBlockCount: 12, // A-E, H-I, L-P (+1 prospectivity)
+      paperBondMinor: 500_000, // 5,000 cr bond
+      paperIssuer: "pallas_syndicate",
+      summary: "12 blocks (+1 prospectivity) require pallas_syndicate occator_outer paper (5,000cr bond); F/G/J/K held by Occator Yard.",
+    },
+    {
+      siteId: "rheasilvia",
+      label: "Rheasilvia Commons (Vesta)",
+      defaultTenure: "commons",
+      transitFromCeresLabel: "36.2d",
+      preWorkedPermille: 0,
+      heldBlockCount: 0,
+      bonusProspectivityBlockCount: 0,
+      paperBondMinor: 0,
+      paperIssuer: null,
+      summary: "Unworked Vesta commons (no claim fee), but 36.2d IC transit from Ceres — pack 40d+ stores.",
+    },
+  ];
+
+  return {
+    siteCount: sites.length,
+    ceresLicenseFeeMinor: 250_000, // 2,500 cr
+    ceresLicenseTermDays: 168,
+    ceresLicenseGraceDays: 28,
+    claimStakeMinor: 200_000, // 2,000 cr
+    claimTermMinor: 200_000, // 2,000 cr
+    occatorOuterBondMinor: 500_000, // 5,000 cr
+    occatorBonusBlocks: 12,
+    occatorHeldBlocks: 4,
+    isidisImportDutyPermille: 50, // 5% on Belt exports
+    kirkwoodTransitDutyPermille: 20, // 2% (50cr floor)
+    ceresRestrictedGood: "strategic_ore",
+    sites,
+    status: "tenure_atlas_ready",
+    statusLabel: "7 Sites · Occator 12x +1 Prosp (5k Bond) · Isidis 5% Duty",
+    advisoryNote:
+      "7 mining sites: Freeport Commons (1h, free, all 16 blocks 40% pre-worked); Kerwan/Ahuna/Juling/Urvara (1h, unworked open; 2.5k license 168+28d, 2k stake + 2k term); Occator Rim (12 blocks with +1 prospectivity need Pallas Syndicate 5k bond, F/G/J/K held by Occator); Rheasilvia (Vesta unworked commons, 36.2d!). Customs: strategic_ore needs freeport_prospecting at Ceres; Isidis charges 5% import duty on Belt ores/volatiles/propellant.",
+    checkGroundChartCommand: "+chart/ground",
+    planCommonsCommand: "+ship/plan commons",
+    planOccatorCommand: "+ship/plan occator",
+  };
+}
+
+export interface SlackLineCrewOfferRow {
+  npcId: string;
+  name: string;
+  loungeRoom: string;
+  missionScope: "subordinate_operator" | "detachment_commander";
+  duties: string[];
+  canMine: boolean;
+  canRecover: boolean;
+  canEscortCombat: boolean;
+  upfrontWageMinor: number;
+  roleSummary: string;
+}
+
+export interface SlackLineCrewDirectoryPlan {
+  localPortId: string;
+  atCeresSlackLinePort: boolean;
+  crewCount: number;
+  miningCapableCount: number;
+  commanderCapableCount: number;
+  combatEscortCount: number;
+  crew: SlackLineCrewOfferRow[];
+  status: "at_slack_line_port" | "remote_hiring_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortieCrewCommand: string;
+  checkSortiePlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSlackLineCrewDirectory(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SlackLineCrewDirectoryPlan {
+  const localPortId = normalizeCorridorHubId(trade?.venueId || trade?.portName || "ceres") || "ceres";
+  const atCeres = localPortId === "ceres";
+
+  const crew: SlackLineCrewOfferRow[] = [
+    {
+      npcId: "npc.ilya_mendes",
+      name: "Ilya Mendes",
+      loungeRoom: "c10_slack_line",
+      missionScope: "subordinate_operator",
+      duties: ["mining", "recovery"],
+      canMine: true,
+      canRecover: true,
+      canEscortCombat: false,
+      upfrontWageMinor: 0,
+      roleSummary: "Subordinate rig operator for mining & recovery sorties (Prospector / Tender / Wrecker).",
+    },
+    {
+      npcId: "npc.sana_okonkwo",
+      name: "Sana Okonkwo",
+      loungeRoom: "c10_slack_line",
+      missionScope: "detachment_commander",
+      duties: ["mining", "recovery"],
+      canMine: true,
+      canRecover: true,
+      canEscortCombat: false,
+      upfrontWageMinor: 0,
+      roleSummary: "Detachment commander for multi-rig mining & recovery operations; coordinates unit permissions.",
+    },
+    {
+      npcId: "npc.rook_adeyemi",
+      name: "Rook Adeyemi",
+      loungeRoom: "c10_slack_line",
+      missionScope: "subordinate_operator",
+      duties: ["combat"],
+      canMine: false,
+      canRecover: false,
+      canEscortCombat: true,
+      upfrontWageMinor: 0,
+      roleSummary: "Armed escort gunner (combat ONLY — no mining); holds fire until ordered, replies WILCO/NEGATIVE.",
+    },
+  ];
+
+  return {
+    localPortId,
+    atCeresSlackLinePort: atCeres,
+    crewCount: crew.length,
+    miningCapableCount: 2,
+    commanderCapableCount: 1,
+    combatEscortCount: 1,
+    crew,
+    status: atCeres ? "at_slack_line_port" : "remote_hiring_advisory",
+    statusLabel: atCeres
+      ? "At Ceres · 3 Slack Line Crew (0cr Upfront)"
+      : "Ceres Slack Line · 2 Mining/Rec + 1 Combat Escort",
+    advisoryNote: atCeres
+      ? "Walk to the Slack Line (c10) and run +sortie/crew to hire persistent crew at 0cr upfront wage: Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner ONLY — refuses mining). Board hired crew with +sortie/board before launch."
+      : "Three persistent crew await at Ceres Freeport Slack Line (c10, 0cr upfront wage): Ilya Mendes (mining/recovery operator), Sana Okonkwo (mining/recovery detachment commander), and Rook Adeyemi (combat escort gunner for tv_escort). Persistent contracts survive reboots.",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
