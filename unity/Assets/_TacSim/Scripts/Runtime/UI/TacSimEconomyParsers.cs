@@ -23345,6 +23345,159 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner ──
+
+        private static readonly (string RouteId, string Label, string FromPort, string ToPort, int BaseSeconds, int Hazard, int Interdiction, string Note)[] WaveQECorridors =
+        {
+            ("ceres_stickney_direct", "Ceres <-> Stickney (Direct)", "ceres", "stickney", 952534, 0, 0, "Clean core freight corridor (11.0d IC, zero Kirkwood duty or interdiction)."),
+            ("ceres_stickney", "Ceres <-> Stickney (Via Kirkwood)", "ceres", "stickney", 1004773, 4, 3, "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3, 2% duty)."),
+            ("ceres_aitken", "Ceres -> Luna (Aitken)", "ceres", "luna", 1609856, 0, 0, "18.6d IC to Luna foundry (boards, relay fabrication & deep process mill bids)."),
+            ("aitken_voltaire", "Luna (Aitken) -> Deimos (Voltaire)", "luna", "deimos", 728633, 0, 0, "8.4d IC inner link to Deimos anchorage (2m orbital hop to Stickney)."),
+            ("voltaire_stickney", "Deimos (Voltaire) -> Stickney", "deimos", "stickney", 131, 0, 0, "2-minute Martian moon local orbital hop."),
+            ("stickney_isidis", "Stickney <-> Mars (Isidis)", "stickney", "isidis", 42, 0, 0, "42-second Mars orbital/surface shuttle leg."),
+            ("ceres_rheasilvia", "Ceres <-> Vesta (Rheasilvia)", "ceres", "rheasilvia", 3127945, 0, 0, "36.2d IC one-way (72.4d round-trip) — deep Vesta run, NOT a 1h Ceres local surface hop."),
+            ("aitken_ligeia", "Luna (Aitken) <-> Titan (Ligeia)", "luna", "titan", 6803208, 0, 0, "78.7d IC outer haul (requires >=79 crew-days solo or >=158 with 2 crew — exceeds Dray 120d locker with 2 crew!)."),
+            ("ligeia_voltaire", "Titan (Ligeia) -> Deimos (Voltaire)", "titan", "deimos", 6477235, 0, 0, "75.0d IC outer return — saves 3.8d vs returning via Luna/Aitken.")
+        };
+
+        public static InterplanetaryCorridorMatrixPlan BuildInterplanetaryCorridorMatrixPlanner(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            int storesDays = trade != null && trade.StoresCrewDays > 0 ? trade.StoresCrewDays : 0;
+            const int drayMaxDays = 120;
+
+            var plan = new InterplanetaryCorridorMatrixPlan
+            {
+                LocalPortId = localPortId,
+                StoresCrewDays = storesDays,
+                DrayLockerMaxCrewDays = drayMaxDays,
+                LocalCeresSurfaceHopSeconds = 3600,
+                VestaTransitDaysTenths = (int)Math.Round(3127945 * 10.0 / 86400.0),
+                TitanReturnSavingsDaysTenths = (int)Math.Round((6803208 - 6477235) * 10.0 / 86400.0),
+                CheckChartCommand = "+chart",
+                PlanCoreLegCommand = localPortId == "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+                CheckShipCommand = "+ship"
+            };
+
+            int cleared = 0;
+            for (int i = 0; i < WaveQECorridors.Length; i++)
+            {
+                var c = WaveQECorridors[i];
+                int soloDays = Math.Max(1, (int)Math.Ceiling(c.BaseSeconds / 86400.0));
+                int twoCrewDays = soloDays * 2;
+                bool okSolo = storesDays >= soloDays;
+                if (okSolo) cleared++;
+                plan.Rows.Add(new InterplanetaryCorridorRow
+                {
+                    RouteId = c.RouteId,
+                    Label = c.Label,
+                    FromPort = c.FromPort,
+                    ToPort = c.ToPort,
+                    BaseSeconds = c.BaseSeconds,
+                    TransitDaysTenths = (int)Math.Round(c.BaseSeconds * 10.0 / 86400.0),
+                    SoloProvisionsNeededDays = soloDays,
+                    TwoCrewProvisionsNeededDays = twoCrewDays,
+                    Hazard = c.Hazard,
+                    Interdiction = c.Interdiction,
+                    SoloStoresCleared = okSolo,
+                    TwoCrewExceedsDrayLocker = twoCrewDays > drayMaxDays,
+                    Note = c.Note
+                });
+            }
+
+            plan.SoloClearedCount = cleared;
+            if (storesDays >= 79)
+            {
+                plan.Status = "stores_deep_ready";
+                plan.StatusLabel = $"Outer-System Ready ({storesDays}d · {cleared}/{plan.Rows.Count} Legs)";
+            }
+            else if (storesDays >= 19)
+            {
+                plan.Status = "stores_core_ready";
+                plan.StatusLabel = $"Inner Belt Ready ({storesDays}d · {cleared}/{plan.Rows.Count} Legs)";
+            }
+            else
+            {
+                plan.Status = "stores_low";
+                plan.StatusLabel = $"Low Stores ({storesDays}d) · Stock Before Deep Legs";
+            }
+
+            string vestaStr = (plan.VestaTransitDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+            string titanSaveStr = (plan.TitanReturnSavingsDaysTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture);
+            plan.AdvisoryNote = $"Stores: {storesDays}d / {drayMaxDays}d locker ({cleared}/{plan.Rows.Count} solo legs cleared). Ceres local sites are 1.0h, but Vesta/Rheasilvia is {vestaStr}d one-way! Returning from Titan via Deimos/Voltaire (75.0d) saves {titanSaveStr}d vs Luna/Aitken (78.7d); Titan solo needs 79d (2 crew = 158d > 120d Dray cap).";
+            return plan;
+        }
+
+        public static TwoStageRelayChainPlan BuildTwoStageRelayChainPlanner(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            bool atLuna = localPortId == "luna";
+
+            long ResolveAsk(string slug, long fallback)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        if (NormalizeGoodSlug(l.GoodCode) == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? fallback;
+            }
+
+            long alloysAsk = ResolveAsk("structural_alloys", 40000L);
+            long boardsAsk = ResolveAsk("instrument_boards", 90000L);
+            long stage1Bom = 2 * alloysAsk + 1 * boardsAsk;
+            long stage2Add = 2 * boardsAsk;
+            long totalBom = stage1Bom + stage2Add;
+            const long stdDay = 2500L;
+            const long prioDay = 10000L;
+            const long sovDay = 50000L;
+            int paybackPrio = (int)Math.Ceiling(totalBom / (double)prioDay);
+            int paybackSov = (int)Math.Ceiling(totalBom / (double)sovDay);
+
+            var plan = new TwoStageRelayChainPlan
+            {
+                LocalPortId = localPortId,
+                AtLunaFoundry = atLuna,
+                AlloysAskMinor = alloysAsk,
+                BoardsAskMinor = boardsAsk,
+                Stage1BlankWorkUnits = 48,
+                Stage1BlankBomMinor = stage1Bom,
+                Stage1StowageRestriction = "stow.kit (1,200 kg / 1,500 L) — no ship hold carries relay blanks; fabricate both stages at Luna Foundry.",
+                Stage2PairWorkUnits = 120,
+                Stage2AdditionalBomMinor = stage2Add,
+                TotalChainWorkUnits = 168,
+                TotalChainDaysTenths = 70,
+                TotalChainBomMinor = totalBom,
+                RetailStandardDayMinor = stdDay,
+                RetailPriorityDayMinor = prioDay,
+                RetailSovereignDayMinor = sovDay,
+                PaybackDaysVsPriority = paybackPrio,
+                PaybackDaysVsSovereign = paybackSov,
+                TrunkCount = 4,
+                TitanHasPublicRelay = false,
+                Status = atLuna ? "luna_foundry_ready" : "remote_port_advisory",
+                StatusLabel = atLuna
+                    ? $"Luna Foundry On-Site · {FormatMinorCreditsCompact(totalBom)} / 7.0d"
+                    : $"Luna Only · {FormatMinorCreditsCompact(totalBom)} (Payback {paybackPrio}d Priority)",
+                AdvisoryNote = $"Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = {FormatMinorCreditsCompact(totalBom)} over 168 WU (7.0d IC). Pays back in {paybackPrio}d vs Priority (100cr/d) or {paybackSov}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayStockCommand = "+relaypair/stock",
+                CheckRelayFleetCommand = "+relayfleet"
+            };
+
+            plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "ceres", Label = "Ceres Relay Endpoint", CoveredRoomCount = 13, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
+            plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "kirkwood", Label = "Kirkwood Relay Endpoint", CoveredRoomCount = 2, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
+            plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "malapert", Label = "Malapert / Aitken Hub", CoveredRoomCount = 15, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
+            plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "mercury", Label = "Mercury Relay Endpoint", CoveredRoomCount = 2, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
+            plan.Nodes.Add(new RelayNetworkNodeRow { NodeId = "phobos", Label = "Phobos / Voltaire Endpoint", CoveredRoomCount = 25, TrunkCapacityUnitsPerSec = 8, TrunkBytesPerSec = 1024 });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -27004,5 +27157,80 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckShipCommand = "+ship";
+    }
+
+    // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner DTOs
+    public sealed class InterplanetaryCorridorRow
+    {
+        public string RouteId = string.Empty;
+        public string Label = string.Empty;
+        public string FromPort = string.Empty;
+        public string ToPort = string.Empty;
+        public int BaseSeconds;
+        public int TransitDaysTenths;
+        public int SoloProvisionsNeededDays;
+        public int TwoCrewProvisionsNeededDays;
+        public int Hazard;
+        public int Interdiction;
+        public bool SoloStoresCleared;
+        public bool TwoCrewExceedsDrayLocker;
+        public string Note = string.Empty;
+    }
+
+    public sealed class InterplanetaryCorridorMatrixPlan
+    {
+        public string LocalPortId = string.Empty;
+        public int StoresCrewDays;
+        public int DrayLockerMaxCrewDays = 120;
+        public int LocalCeresSurfaceHopSeconds = 3600;
+        public int VestaTransitDaysTenths;
+        public int TitanReturnSavingsDaysTenths;
+        public int SoloClearedCount;
+        public List<InterplanetaryCorridorRow> Rows { get; } = new List<InterplanetaryCorridorRow>();
+        public string Status = "stores_low";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string PlanCoreLegCommand = "+ship/plan stickney";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class RelayNetworkNodeRow
+    {
+        public string NodeId = string.Empty;
+        public string Label = string.Empty;
+        public int CoveredRoomCount;
+        public int TrunkCapacityUnitsPerSec = 8;
+        public int TrunkBytesPerSec = 1024;
+    }
+
+    public sealed class TwoStageRelayChainPlan
+    {
+        public string LocalPortId = string.Empty;
+        public bool AtLunaFoundry;
+        public long AlloysAskMinor;
+        public long BoardsAskMinor;
+        public int Stage1BlankWorkUnits = 48;
+        public long Stage1BlankBomMinor;
+        public string Stage1StowageRestriction = string.Empty;
+        public int Stage2PairWorkUnits = 120;
+        public long Stage2AdditionalBomMinor;
+        public int TotalChainWorkUnits = 168;
+        public int TotalChainDaysTenths = 70;
+        public long TotalChainBomMinor;
+        public long RetailStandardDayMinor = 2500L;
+        public long RetailPriorityDayMinor = 10000L;
+        public long RetailSovereignDayMinor = 50000L;
+        public int PaybackDaysVsPriority;
+        public int PaybackDaysVsSovereign;
+        public int TrunkCount = 4;
+        public bool TitanHasPublicRelay;
+        public List<RelayNetworkNodeRow> Nodes { get; } = new List<RelayNetworkNodeRow>();
+        public string Status = "remote_port_advisory";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayStockCommand = "+relaypair/stock";
+        public string CheckRelayFleetCommand = "+relayfleet";
     }
 }

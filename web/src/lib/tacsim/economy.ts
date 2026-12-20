@@ -27801,3 +27801,313 @@ export function buildHouseMindProvingPlanner(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave QE: Interplanetary Transit Corridor Matrix & Multi-Hop Provisions Planner + Two-Stage Entanglement Relay Chain & Coverage Planner ──
+
+interface InterplanetaryCorridorDef {
+  routeId: string;
+  label: string;
+  fromPort: string;
+  toPort: string;
+  baseSeconds: number;
+  hazard: number;
+  interdiction: number;
+  note: string;
+}
+
+/** Verbatim interplanetary transit legs from `crates/tacsim/content/lane/ceres_phobos.json`. */
+const WAVE_QE_CORRIDOR_MATRIX: readonly InterplanetaryCorridorDef[] = [
+  {
+    routeId: "ceres_stickney_direct",
+    label: "Ceres <-> Stickney (Direct)",
+    fromPort: "ceres",
+    toPort: "stickney",
+    baseSeconds: 952_534,
+    hazard: 0,
+    interdiction: 0,
+    note: "Clean core freight corridor (11.0d IC, zero Kirkwood duty or interdiction).",
+  },
+  {
+    routeId: "ceres_stickney",
+    label: "Ceres <-> Stickney (Via Kirkwood)",
+    fromPort: "ceres",
+    toPort: "stickney",
+    baseSeconds: 1_004_773,
+    hazard: 4,
+    interdiction: 3,
+    note: "11.6d IC (+14.5h slower than Direct); passes Kirkwood Depot (hazard 4, interdiction 3, 2% duty).",
+  },
+  {
+    routeId: "ceres_aitken",
+    label: "Ceres -> Luna (Aitken)",
+    fromPort: "ceres",
+    toPort: "luna",
+    baseSeconds: 1_609_856,
+    hazard: 0,
+    interdiction: 0,
+    note: "18.6d IC to Luna foundry (boards, relay fabrication & deep process mill bids).",
+  },
+  {
+    routeId: "aitken_voltaire",
+    label: "Luna (Aitken) -> Deimos (Voltaire)",
+    fromPort: "luna",
+    toPort: "deimos",
+    baseSeconds: 728_633,
+    hazard: 0,
+    interdiction: 0,
+    note: "8.4d IC inner link to Deimos anchorage (2m orbital hop to Stickney).",
+  },
+  {
+    routeId: "voltaire_stickney",
+    label: "Deimos (Voltaire) -> Stickney",
+    fromPort: "deimos",
+    toPort: "stickney",
+    baseSeconds: 131,
+    hazard: 0,
+    interdiction: 0,
+    note: "2-minute Martian moon local orbital hop.",
+  },
+  {
+    routeId: "stickney_isidis",
+    label: "Stickney <-> Mars (Isidis)",
+    fromPort: "stickney",
+    toPort: "isidis",
+    baseSeconds: 42,
+    hazard: 0,
+    interdiction: 0,
+    note: "42-second Mars orbital/surface shuttle leg.",
+  },
+  {
+    routeId: "ceres_rheasilvia",
+    label: "Ceres <-> Vesta (Rheasilvia)",
+    fromPort: "ceres",
+    toPort: "rheasilvia",
+    baseSeconds: 3_127_945,
+    hazard: 0,
+    interdiction: 0,
+    note: "36.2d IC one-way (72.4d round-trip) — deep Vesta run, NOT a 1h Ceres local surface hop.",
+  },
+  {
+    routeId: "aitken_ligeia",
+    label: "Luna (Aitken) <-> Titan (Ligeia)",
+    fromPort: "luna",
+    toPort: "titan",
+    baseSeconds: 6_803_208,
+    hazard: 0,
+    interdiction: 0,
+    note: "78.7d IC outer haul (requires >=79 crew-days solo or >=158 with 2 crew — exceeds Dray 120d locker with 2 crew!).",
+  },
+  {
+    routeId: "ligeia_voltaire",
+    label: "Titan (Ligeia) -> Deimos (Voltaire)",
+    fromPort: "titan",
+    toPort: "deimos",
+    baseSeconds: 6_477_235,
+    hazard: 0,
+    interdiction: 0,
+    note: "75.0d IC outer return — saves 3.8d vs returning via Luna/Aitken.",
+  },
+];
+
+export interface InterplanetaryCorridorRow {
+  routeId: string;
+  label: string;
+  fromPort: string;
+  toPort: string;
+  baseSeconds: number;
+  transitDaysTenths: number;
+  soloProvisionsNeededDays: number;
+  twoCrewProvisionsNeededDays: number;
+  hazard: number;
+  interdiction: number;
+  soloStoresCleared: boolean;
+  twoCrewExceedsDrayLocker: boolean;
+  note: string;
+}
+
+export interface InterplanetaryCorridorMatrixPlan {
+  localPortId: string;
+  storesCrewDays: number;
+  drayLockerMaxCrewDays: number;
+  localCeresSurfaceHopSeconds: number;
+  vestaTransitDaysTenths: number;
+  titanReturnSavingsDaysTenths: number;
+  soloClearedCount: number;
+  rows: InterplanetaryCorridorRow[];
+  status: "stores_deep_ready" | "stores_core_ready" | "stores_low";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  planCoreLegCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildInterplanetaryCorridorMatrixPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): InterplanetaryCorridorMatrixPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const storesCrewDays = Math.max(0, Math.round(trade?.stowage?.provisionsCrewDays ?? 0));
+  const drayLockerMaxCrewDays = 120;
+
+  const rows: InterplanetaryCorridorRow[] = WAVE_QE_CORRIDOR_MATRIX.map((c) => {
+    const transitDaysTenths = Math.round((c.baseSeconds * 10) / 86_400);
+    const soloDays = Math.max(1, Math.ceil(c.baseSeconds / 86_400));
+    const twoCrewDays = soloDays * 2;
+    return {
+      routeId: c.routeId,
+      label: c.label,
+      fromPort: c.fromPort,
+      toPort: c.toPort,
+      baseSeconds: c.baseSeconds,
+      transitDaysTenths,
+      soloProvisionsNeededDays: soloDays,
+      twoCrewProvisionsNeededDays: twoCrewDays,
+      hazard: c.hazard,
+      interdiction: c.interdiction,
+      soloStoresCleared: storesCrewDays >= soloDays,
+      twoCrewExceedsDrayLocker: twoCrewDays > drayLockerMaxCrewDays,
+      note: c.note,
+    };
+  });
+
+  const soloClearedCount = rows.filter((r) => r.soloStoresCleared).length;
+  const titanReturnSavingsDaysTenths = Math.round(((6_803_208 - 6_477_235) * 10) / 86_400); // 38 = 3.8d
+  const vestaTransitDaysTenths = Math.round((3_127_945 * 10) / 86_400); // 362 = 36.2d
+
+  let status: InterplanetaryCorridorMatrixPlan["status"] = "stores_low";
+  let statusLabel = `Low Stores (${storesCrewDays}d) · Stock Before Deep Legs`;
+  if (storesCrewDays >= 79) {
+    status = "stores_deep_ready";
+    statusLabel = `Outer-System Ready (${storesCrewDays}d · ${soloClearedCount}/${rows.length} Legs)`;
+  } else if (storesCrewDays >= 19) {
+    status = "stores_core_ready";
+    statusLabel = `Inner Belt Ready (${storesCrewDays}d · ${soloClearedCount}/${rows.length} Legs)`;
+  }
+
+  return {
+    localPortId,
+    storesCrewDays,
+    drayLockerMaxCrewDays,
+    localCeresSurfaceHopSeconds: 3_600,
+    vestaTransitDaysTenths,
+    titanReturnSavingsDaysTenths,
+    soloClearedCount,
+    rows,
+    status,
+    statusLabel,
+    advisoryNote: `Stores: ${storesCrewDays}d / ${drayLockerMaxCrewDays}d locker (${soloClearedCount}/${rows.length} solo legs cleared). Ceres local sites are 1.0h, but Vesta/Rheasilvia is ${(vestaTransitDaysTenths / 10).toFixed(1)}d one-way! Returning from Titan via Deimos/Voltaire (75.0d) saves ${(titanReturnSavingsDaysTenths / 10).toFixed(1)}d vs Luna/Aitken (78.7d); Titan solo needs 79d (2 crew = 158d > 120d Dray cap).`,
+    checkChartCommand: "+chart",
+    planCoreLegCommand: localPortId === "stickney" ? "+ship/plan ceres" : "+ship/plan stickney",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface RelayNetworkNodeRow {
+  nodeId: string;
+  label: string;
+  coveredRoomCount: number;
+  trunkCapacityUnitsPerSec: number;
+  trunkBytesPerSec: number;
+}
+
+export interface TwoStageRelayChainPlan {
+  localPortId: string;
+  atLunaFoundry: boolean;
+  alloysAskMinor: number;
+  boardsAskMinor: number;
+  stage1BlankWorkUnits: number;
+  stage1BlankBomMinor: number;
+  stage1StowageRestriction: string;
+  stage2PairWorkUnits: number;
+  stage2AdditionalBomMinor: number;
+  totalChainWorkUnits: number;
+  totalChainDaysTenths: number;
+  totalChainBomMinor: number;
+  retailStandardDayMinor: number;
+  retailPriorityDayMinor: number;
+  retailSovereignDayMinor: number;
+  paybackDaysVsPriority: number;
+  paybackDaysVsSovereign: number;
+  trunkCount: number;
+  titanHasPublicRelay: boolean;
+  nodes: RelayNetworkNodeRow[];
+  status: "luna_foundry_ready" | "remote_port_advisory";
+  statusLabel: string;
+  advisoryNote: string;
+  checkRelayPairCommand: string;
+  checkRelayStockCommand: string;
+  checkRelayFleetCommand: string;
+}
+
+export function buildTwoStageRelayChainPlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): TwoStageRelayChainPlan {
+  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const atLunaFoundry = localPortId === "luna";
+
+  const resolveAsk = (slug: string, fallback: number): number => {
+    let best: number | null = null;
+    for (const l of trade?.asks ?? []) {
+      if (l.unitPriceMinor <= 0 || l.quantity <= 0) continue;
+      if (l.goodId.replace(/^tacsim:/i, "").trim().toLowerCase() === slug) {
+        if (best === null || l.unitPriceMinor < best) best = l.unitPriceMinor;
+      }
+    }
+    return best ?? fallback;
+  };
+
+  const alloysAskMinor = resolveAsk("structural_alloys", 40_000);
+  const boardsAskMinor = resolveAsk("instrument_boards", 90_000);
+
+  // Stage 1: relay_blank = 2 structural_alloys + 1 instrument_boards (48 WU, stow.kit — non-haulable!)
+  const stage1BlankBomMinor = 2 * alloysAskMinor + 1 * boardsAskMinor;
+  // Stage 2: private_pair = 1 relay_blank + 2 instrument_boards (120 WU)
+  const stage2AdditionalBomMinor = 2 * boardsAskMinor;
+  const totalChainBomMinor = stage1BlankBomMinor + stage2AdditionalBomMinor; // 2 alloys + 3 boards = 3,500cr
+  const totalChainWorkUnits = 48 + 120; // 168 WU = 7.0d IC
+
+  const retailStandardDayMinor = 2_500;
+  const retailPriorityDayMinor = 10_000;
+  const retailSovereignDayMinor = 50_000;
+  const paybackDaysVsPriority = Math.ceil(totalChainBomMinor / retailPriorityDayMinor);
+  const paybackDaysVsSovereign = Math.ceil(totalChainBomMinor / retailSovereignDayMinor);
+
+  const nodes: RelayNetworkNodeRow[] = [
+    { nodeId: "ceres", label: "Ceres Relay Endpoint", coveredRoomCount: 13, trunkCapacityUnitsPerSec: 8, trunkBytesPerSec: 1_024 },
+    { nodeId: "kirkwood", label: "Kirkwood Relay Endpoint", coveredRoomCount: 2, trunkCapacityUnitsPerSec: 8, trunkBytesPerSec: 1_024 },
+    { nodeId: "malapert", label: "Malapert / Aitken Hub", coveredRoomCount: 15, trunkCapacityUnitsPerSec: 8, trunkBytesPerSec: 1_024 },
+    { nodeId: "mercury", label: "Mercury Relay Endpoint", coveredRoomCount: 2, trunkCapacityUnitsPerSec: 8, trunkBytesPerSec: 1_024 },
+    { nodeId: "phobos", label: "Phobos / Voltaire Endpoint", coveredRoomCount: 25, trunkCapacityUnitsPerSec: 8, trunkBytesPerSec: 1_024 },
+  ];
+
+  return {
+    localPortId,
+    atLunaFoundry,
+    alloysAskMinor,
+    boardsAskMinor,
+    stage1BlankWorkUnits: 48,
+    stage1BlankBomMinor,
+    stage1StowageRestriction: "stow.kit (1,200 kg / 1,500 L) — no ship hold carries relay blanks; fabricate both stages at Luna Foundry.",
+    stage2PairWorkUnits: 120,
+    stage2AdditionalBomMinor,
+    totalChainWorkUnits,
+    totalChainDaysTenths: 70, // 7.0d IC
+    totalChainBomMinor,
+    retailStandardDayMinor,
+    retailPriorityDayMinor,
+    retailSovereignDayMinor,
+    paybackDaysVsPriority,
+    paybackDaysVsSovereign,
+    trunkCount: 4,
+    titanHasPublicRelay: false,
+    nodes,
+    status: atLunaFoundry ? "luna_foundry_ready" : "remote_port_advisory",
+    statusLabel: atLunaFoundry
+      ? `Luna Foundry On-Site · ${formatMinorCreditsCompact(totalChainBomMinor)} / 7.0d`
+      : `Luna Only · ${formatMinorCreditsCompact(totalChainBomMinor)} (Payback ${paybackDaysVsPriority}d Priority)`,
+    advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (2 alloys + 1 board, 48 WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+2 boards, 120 WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} over 168 WU (7.0d IC). Pays back in ${paybackDaysVsPriority}d vs Priority (100cr/d) or ${paybackDaysVsSovereign}d vs Sovereign (500cr/d). Malapert Exchange runs 4 trunks (1,024 B/s) across 5 nodes; Titan has NO public relay.`,
+    checkRelayPairCommand: "+relaypair",
+    checkRelayStockCommand: "+relaypair/stock",
+    checkRelayFleetCommand: "+relayfleet",
+  };
+}
