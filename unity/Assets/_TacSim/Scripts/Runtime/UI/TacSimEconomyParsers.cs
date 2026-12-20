@@ -27492,6 +27492,51 @@ namespace TacSim.UI
             plan.Rules.Add(new BayPartProvenanceRuleRow { Id = "replay_ledger_and_draw_refund", Label = "Ordinal Replay Ledger (16 Tail), 32-Row Cap & 3-Try Draw Refund", ValueText = "Max 32 rows/act · 16 landed acts kept · 3 retries -> failed draw refunds fee", Detail = "Per-hull bay ledgers enforce strict next-ordinal replay safety across restarts; draws debit hold munitions, industrial parts, and fitted lots all-or-nothing, canceling the order and releasing the fee if 3 attempts fail." });
             return plan;
         }
+
+        public static SensorEcmMeshRulesPlan BuildSensorEcmMeshRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SensorEcmMeshRulesPlan
+            {
+                SensorPassStepsCount = 5,
+                FullSignaturePermille = 1000,
+                LightWoodsAttenuation = 25,
+                HeavyWoodsAttenuation = 60,
+                OpticsWorkWithoutPower = true,
+                EccmInverseNeverBeatsUnjammed = true,
+                Status = "sensor_mesh_rules_ready",
+                StatusLabel = "5-Step Pass · 25/60 Woods Attenuation · Cold Optics · ECM Affects Looker · Single-Hop Mesh",
+                AdvisoryNote = "Ground sensors run a 5-step directional pass (no cross-observer cache; light woods 25 / heavy woods 60 attenuation; 1,000‰ unhidden signature cap) where optics work unpowered while ECM pods require power and blind observers inside the bubble—including the carrier. Passive ECCM filters recover up to unjammed reach only, and classified contacts push via a single-hop continuous mesh.",
+                CheckBayCommand = "+bay ship",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SensorEcmMeshRuleRow { Id = "five_step_directional_pass", Label = "5-Step Directional Sensor Pass & Woods Attenuation Pricing", ValueText = "Candidates -> range -> LOS (25 light / 60 heavy woods) -> classify -> share", Detail = "Each staggered pass tests cheap integer signature range before walking line of sight (light woods 25, heavy woods 60), earns close-look condition readings inside condition reach, and runs directionally with zero cross-observer caching." });
+            plan.Rules.Add(new SensorEcmMeshRuleRow { Id = "cold_optics_and_looker_ecm", Label = "Unpowered Optics vs Powered ECM Bubble & Passive Inverse ECCM", ValueText = "Cold hull sees · powered ECM degrades lookers in radius (incl. self) · ECCM <= clear", Detail = "Visual sights operate without reactor startup (only wrecks go blind); active ECM pods shrink attenuation budget and signature reach for observers standing inside the bubble (silenced by Emcon off), while unpowered ECCM filters recover only up to unjammed baseline." });
+            plan.Rules.Add(new SensorEcmMeshRuleRow { Id = "continuous_single_hop_datalink", Label = "Continuous Single-Hop Datalink Mesh & Stale-Reading Preservation", ValueText = "Refreshes teammates in share range every pass · no second hop · keeps older scan", Detail = "Every sensor pass pushes classified contacts and close-look condition readings to line-of-sight teammates inside share range (refreshing before expiry with zero second-hop rebroadcast) while carrying forward older scan readings instead of erasing them." });
+            return plan;
+        }
+
+        public static ArenaControlIntentRulesPlan BuildArenaControlIntentRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaControlIntentRulesPlan
+            {
+                ControlStatesCount = 3,
+                ContinuousOrdersLatestWins = true,
+                EpochRaisePurgesStaleIntents = true,
+                LinkdeadKeepsContinuousBlocksDiscrete = true,
+                OrdersOnlyApplyToMachines = true,
+                Status = "arena_intent_rules_ready",
+                StatusLabel = "3 Seat States · Epoch Purge on Exit · Latest-Wins Continuous · Linkdead Blocks Discrete",
+                AdvisoryNote = "Arena seat control tracks 3 states (Live, Linkdead, Released) with monotonic per-(unit, channel) epochs that purge older queued intents on exit. Heading, speed, drive, and squad orders are latest-wins while discrete actions (startup, lock, fire, arming, emcon) queue in arrival order; linkdead tanks keep rolling but cannot fire, and squad orders apply strictly to machine-flown hulls.",
+                CheckMindsCommand = "+minds",
+                CheckBayCommand = "+bay ship",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new ArenaControlIntentRuleRow { Id = "epoch_purge_and_co_pilot_roster", Label = "Monotonic Control Epochs, Exit Purge & Co-Pilot Roster Safety", ValueText = "Live / Linkdead / Released · epoch raises purge stale intents · per-pilot release", Detail = "Raising a channel epoch purges every queued intent from earlier epochs so firing immediately before exiting never lands; releasing one pilot's seat preserves any co-pilot seated in the same hull." });
+            plan.Rules.Add(new ArenaControlIntentRuleRow { Id = "continuous_vs_discrete_split", Label = "Latest-Wins Continuous Helm vs Arrival-Ordered Discrete Queue", ValueText = "Heading/Speed/Drive latest-wins · Lock -> Fire/Condition ordered in phase 4", Detail = "Continuous helm inputs overwrite in place (negative speed drives reverse; heading wraps 360,000 mdeg), whereas discrete startup, lock, fire, condition-slot arming, and emcon commands queue per unit and resolve in exact arrival order at phase 4." });
+            plan.Rules.Add(new ArenaControlIntentRuleRow { Id = "linkdead_motion_and_machine_orders", Label = "Linkdead Rolling Motion, Power-Independent Emcon & Machine-Only Orders", ValueText = "Linkdead keeps rolling & blocks fire · Emcon flips cold · Orders refuse piloted hulls", Detail = "A disconnected tank keeps its last heading and speed while refusing all discrete fire/lock intents; emcon flips regardless of reactor power, squad orders refuse piloted hulls as NotMachine, and every refusal reports a named reason." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34909,5 +34954,54 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckSalvageCommand = "+salvage";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class SensorEcmMeshRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SensorEcmMeshRulesPlan
+    {
+        public int SensorPassStepsCount = 5;
+        public int FullSignaturePermille = 1000;
+        public int LightWoodsAttenuation = 25;
+        public int HeavyWoodsAttenuation = 60;
+        public bool OpticsWorkWithoutPower = true;
+        public bool EccmInverseNeverBeatsUnjammed = true;
+        public List<SensorEcmMeshRuleRow> Rules { get; } = new List<SensorEcmMeshRuleRow>();
+        public string Status = "sensor_mesh_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class ArenaControlIntentRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaControlIntentRulesPlan
+    {
+        public int ControlStatesCount = 3;
+        public bool ContinuousOrdersLatestWins = true;
+        public bool EpochRaisePurgesStaleIntents = true;
+        public bool LinkdeadKeepsContinuousBlocksDiscrete = true;
+        public bool OrdersOnlyApplyToMachines = true;
+        public List<ArenaControlIntentRuleRow> Rules { get; } = new List<ArenaControlIntentRuleRow>();
+        public string Status = "arena_intent_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCoreCommand = "+core";
     }
 }
