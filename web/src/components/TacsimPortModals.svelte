@@ -376,6 +376,8 @@
     buildMindMemoryBoundRulesAdvisor,
     buildSurfacePresenceBandsRulesAdvisor,
     buildHopperUnloadSplitRulesAdvisor,
+    buildSnapshotCapacityBudgetRulesAdvisor,
+    buildBubbleIncrementalSaveRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3416,6 +3418,12 @@
   );
   const liveHopperUnloadSplitRules = $derived(
     buildHopperUnloadSplitRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSnapshotCapacityBudgetRules = $derived(
+    buildSnapshotCapacityBudgetRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBubbleIncrementalSaveRules = $derived(
+    buildBubbleIncrementalSaveRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17647,6 +17655,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHopperUnloadSplitRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Opening Snapshot Capacity Budget &amp; 16–480 MiB Ceiling</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSnapshotCapacityBudgetRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSnapshotCapacityBudgetRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSnapshotCapacityBudgetRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena opening snapshot capacity budget and storage ceiling">
+                  <div class="order-card-head">
+                    <strong>Snapshot Capacity Budget</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSnapshotCapacityBudgetRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSnapshotCapacityBudgetRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Incremental Space Bubble Snapshot Split &amp; Active-Slot Safety</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBubbleIncrementalSaveRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBubbleIncrementalSaveRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBubbleIncrementalSaveRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="incremental space bubble snapshot split and active slot safety">
+                  <div class="order-card-head">
+                    <strong>Space Bubble Incremental Save</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBubbleIncrementalSaveRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBubbleIncrementalSaveRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

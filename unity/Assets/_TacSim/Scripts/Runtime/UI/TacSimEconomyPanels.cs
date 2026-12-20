@@ -1743,6 +1743,15 @@ namespace TacSim.UI
         private Button _hopUnldMarketBtn;
         public SurfacePresenceBandsRulesPlan LatestSurfacePresenceBandsRules { get; private set; }
         public HopperUnloadSplitRulesPlan LatestHopperUnloadSplitRules { get; private set; }
+        // Wave TE (PR 140): Arena Opening Snapshot Capacity Budget + Incremental Space Bubble Snapshot Persistence
+        private Button _snapCapPlansBtn;
+        private Button _snapCapMindsBtn;
+        private Button _snapCapCoreBtn;
+        private Button _bubSaveShipBtn;
+        private Button _bubSaveChartBtn;
+        private Button _bubSaveMindsBtn;
+        public SnapshotCapacityBudgetRulesPlan LatestSnapshotCapacityBudgetRules { get; private set; }
+        public BubbleIncrementalSaveRulesPlan LatestBubbleIncrementalSaveRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3649,6 +3658,12 @@ namespace TacSim.UI
                 "hop_unld_tv" => _hopUnldTvBtn,
                 "hop_unld_ship" => _hopUnldShipBtn,
                 "hop_unld_market" => _hopUnldMarketBtn,
+                "snap_cap_plans" => _snapCapPlansBtn,
+                "snap_cap_minds" => _snapCapMindsBtn,
+                "snap_cap_core" => _snapCapCoreBtn,
+                "bub_save_ship" => _bubSaveShipBtn,
+                "bub_save_chart" => _bubSaveChartBtn,
+                "bub_save_minds" => _bubSaveMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5936,6 +5951,14 @@ namespace TacSim.UI
             _hopUnldTvBtn = null;
             _hopUnldShipBtn = null;
             _hopUnldMarketBtn = null;
+            LatestSnapshotCapacityBudgetRules = null;
+            LatestBubbleIncrementalSaveRules = null;
+            _snapCapPlansBtn = null;
+            _snapCapMindsBtn = null;
+            _snapCapCoreBtn = null;
+            _bubSaveShipBtn = null;
+            _bubSaveChartBtn = null;
+            _bubSaveMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11750,6 +11773,14 @@ namespace TacSim.UI
             _hopUnldTvBtn = null;
             _hopUnldShipBtn = null;
             _hopUnldMarketBtn = null;
+            LatestSnapshotCapacityBudgetRules = null;
+            LatestBubbleIncrementalSaveRules = null;
+            _snapCapPlansBtn = null;
+            _snapCapMindsBtn = null;
+            _snapCapCoreBtn = null;
+            _bubSaveShipBtn = null;
+            _bubSaveChartBtn = null;
+            _bubSaveMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17719,6 +17750,37 @@ namespace TacSim.UI
                 SetRect(_hopUnldShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _hopUnldMarketBtn = CreateButton(huscTd.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(husMarketCmdTd));
                 SetRect(_hopUnldMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TE (PR 140): Arena Opening Snapshot Capacity Budget + Incremental Space Bubble Snapshot Persistence
+                LatestSnapshotCapacityBudgetRules = TacSimEconomyParsers.BuildSnapshotCapacityBudgetRulesAdvisor(tradeForIndustry);
+                var scbTe = LatestSnapshotCapacityBudgetRules;
+                var scbcTe = CreateCardRow(_industryOrderCardsRoot, "SnapshotCapacityBudgetCard", new Color(0.20f, 0.18f, 0.26f, 0.96f), 40f);
+                var scblTe = CreateText(scbcTe.transform, $"[SNAPSHOT CAP: {scbTe.StatusLabel}] {scbTe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scblTe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scbPlansCmdTe = scbTe.CheckSortiePlansCommand;
+                string scbMindsCmdTe = scbTe.CheckMindsCommand;
+                string scbCoreCmdTe = scbTe.CheckCoreCommand;
+                _snapCapPlansBtn = CreateButton(scbcTe.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scbPlansCmdTe));
+                SetRect(_snapCapPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _snapCapMindsBtn = CreateButton(scbcTe.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scbMindsCmdTe));
+                SetRect(_snapCapMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _snapCapCoreBtn = CreateButton(scbcTe.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scbCoreCmdTe));
+                SetRect(_snapCapCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBubbleIncrementalSaveRules = TacSimEconomyParsers.BuildBubbleIncrementalSaveRulesAdvisor(tradeForIndustry);
+                var bisTe = LatestBubbleIncrementalSaveRules;
+                var biscTe = CreateCardRow(_industryOrderCardsRoot, "BubbleIncrementalSaveCard", new Color(0.16f, 0.22f, 0.24f, 0.96f), 40f);
+                var bislTe = CreateText(biscTe.transform, $"[BUBBLE SAVE: {bisTe.StatusLabel}] {bisTe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bislTe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bisShipCmdTe = bisTe.CheckShipCommand;
+                string bisChartCmdTe = bisTe.CheckChartCommand;
+                string bisMindsCmdTe = bisTe.CheckMindsCommand;
+                _bubSaveShipBtn = CreateButton(biscTe.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bisShipCmdTe));
+                SetRect(_bubSaveShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bubSaveChartBtn = CreateButton(biscTe.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bisChartCmdTe));
+                SetRect(_bubSaveChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bubSaveMindsBtn = CreateButton(biscTe.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bisMindsCmdTe));
+                SetRect(_bubSaveMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

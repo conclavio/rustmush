@@ -301,6 +301,8 @@ import {
   buildMindMemoryBoundRulesAdvisor,
   buildSurfacePresenceBandsRulesAdvisor,
   buildHopperUnloadSplitRulesAdvisor,
+  buildSnapshotCapacityBudgetRulesAdvisor,
+  buildBubbleIncrementalSaveRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8562,5 +8564,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(unld.checkTvCommand).toBe("+tv");
     expect(unld.checkShipCommand).toBe("+ship");
     expect(unld.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave TE: computes arena snapshot capacity budget and incremental space bubble persistence rules", () => {
+    // 1. Arena Opening Snapshot Capacity Budget & 16-480 MiB Storage Ceiling
+    const cap = buildSnapshotCapacityBudgetRulesAdvisor({});
+    expect(cap.status).toBe("snapshot_capacity_budget_rules_ready");
+    expect(cap.snapshotMinMiB).toBe(16);
+    expect(cap.snapshotMaxMiB).toBe(480);
+    expect(cap.hullTableEnvelopeKiB).toBe(160);
+    expect(cap.contactPairBytes).toBe(1344);
+    expect(cap.projectileBytes).toBe(4096);
+    expect(cap.dueEventBytes).toBe(256);
+    expect(cap.admittedBeforeCheckoutPublication).toBe(true);
+    expect(cap.rules).toHaveLength(3);
+    expect(cap.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(cap.checkMindsCommand).toBe("+minds");
+    expect(cap.checkCoreCommand).toBe("+core");
+
+    // 2. Incremental Space Bubble Snapshot Splitting & Active-Slot Safety
+    const save = buildBubbleIncrementalSaveRulesAdvisor({});
+    expect(save.status).toBe("bubble_incremental_save_rules_ready");
+    expect(save.snapshotStoreKeyPrefix).toBe("tacsim:space:bubble_snapshot:");
+    expect(save.snapshotDocumentPartsCount).toBe(2);
+    expect(save.eachSnapshotWrittenOnceNeverMutated).toBe(true);
+    expect(save.slotNeverReusedWhileReferenced).toBe(true);
+    expect(save.missingSnapshotHoldsDomainForStaff).toBe(true);
+    expect(save.rules).toHaveLength(3);
+    expect(save.checkShipCommand).toBe("+ship");
+    expect(save.checkChartCommand).toBe("+chart");
+    expect(save.checkMindsCommand).toBe("+minds");
   });
 });
