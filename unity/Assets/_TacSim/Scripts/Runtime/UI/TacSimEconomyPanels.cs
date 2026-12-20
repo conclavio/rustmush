@@ -2472,6 +2472,15 @@ namespace TacSim.UI
         private Button _arnWpnShipBtn;
         public NpcGroundingCheckRulesPlan LatestNpcGroundingCheckRules { get; private set; }
         public ArenaShotAcceptanceRulesPlan LatestArenaShotAcceptanceRules { get; private set; }
+        // Wave WH (PR 221): Arena Keyed-Hash RNG + Absent-Player Mind Rule & Guard Leash
+        private Button _arnRngPlansBtn;
+        private Button _arnRngMindsBtn;
+        private Button _arnRngShipBtn;
+        private Button _arnAbsPlansBtn;
+        private Button _arnAbsMindsBtn;
+        private Button _arnAbsTvBtn;
+        public ArenaKeyedHashRngRulesPlan LatestArenaKeyedHashRngRules { get; private set; }
+        public ArenaAbsentPlayerMindRulesPlan LatestArenaAbsentPlayerMindRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4864,6 +4873,12 @@ namespace TacSim.UI
                 "arn_wpn_plans" => _arnWpnPlansBtn,
                 "arn_wpn_bay" => _arnWpnBayBtn,
                 "arn_wpn_ship" => _arnWpnShipBtn,
+                "arn_rng_plans" => _arnRngPlansBtn,
+                "arn_rng_minds" => _arnRngMindsBtn,
+                "arn_rng_ship" => _arnRngShipBtn,
+                "arn_abs_plans" => _arnAbsPlansBtn,
+                "arn_abs_minds" => _arnAbsMindsBtn,
+                "arn_abs_tv" => _arnAbsTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7799,6 +7814,14 @@ namespace TacSim.UI
             _arnWpnPlansBtn = null;
             _arnWpnBayBtn = null;
             _arnWpnShipBtn = null;
+            LatestArenaKeyedHashRngRules = null;
+            LatestArenaAbsentPlayerMindRules = null;
+            _arnRngPlansBtn = null;
+            _arnRngMindsBtn = null;
+            _arnRngShipBtn = null;
+            _arnAbsPlansBtn = null;
+            _arnAbsMindsBtn = null;
+            _arnAbsTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14261,6 +14284,14 @@ namespace TacSim.UI
             _arnWpnPlansBtn = null;
             _arnWpnBayBtn = null;
             _arnWpnShipBtn = null;
+            LatestArenaKeyedHashRngRules = null;
+            LatestArenaAbsentPlayerMindRules = null;
+            _arnRngPlansBtn = null;
+            _arnRngMindsBtn = null;
+            _arnRngShipBtn = null;
+            _arnAbsPlansBtn = null;
+            _arnAbsMindsBtn = null;
+            _arnAbsTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22727,6 +22758,37 @@ namespace TacSim.UI
                 SetRect(_arnWpnBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arnWpnShipBtn = CreateButton(wpncWg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnShipCmdWg));
                 SetRect(_arnWpnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WH (PR 221): Arena Keyed-Hash RNG + Absent-Player Mind Rule & Guard Leash
+                LatestArenaKeyedHashRngRules = TacSimEconomyParsers.BuildArenaKeyedHashRngRulesAdvisor(tradeForIndustry);
+                var rngWh = LatestArenaKeyedHashRngRules;
+                var rngcWh = CreateCardRow(_industryOrderCardsRoot, "ArenaKeyedHashRngCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var rnglWh = CreateText(rngcWh.transform, $"[ARENA RNG: {rngWh.StatusLabel}] {rngWh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rnglWh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rngPlansCmdWh = rngWh.CheckPlansCommand;
+                string rngMindsCmdWh = rngWh.CheckMindsCommand;
+                string rngShipCmdWh = rngWh.CheckShipCommand;
+                _arnRngPlansBtn = CreateButton(rngcWh.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rngPlansCmdWh));
+                SetRect(_arnRngPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnRngMindsBtn = CreateButton(rngcWh.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rngMindsCmdWh));
+                SetRect(_arnRngMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnRngShipBtn = CreateButton(rngcWh.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rngShipCmdWh));
+                SetRect(_arnRngShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaAbsentPlayerMindRules = TacSimEconomyParsers.BuildArenaAbsentPlayerMindRulesAdvisor(tradeForIndustry);
+                var absWh = LatestArenaAbsentPlayerMindRules;
+                var abscWh = CreateCardRow(_industryOrderCardsRoot, "ArenaAbsentPlayerMindCard", new Color(0.24f, 0.20f, 0.26f, 0.96f), 40f);
+                var abslWh = CreateText(abscWh.transform, $"[ABSENT MIND: {absWh.StatusLabel}] {absWh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(abslWh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string absPlansCmdWh = absWh.CheckPlansCommand;
+                string absMindsCmdWh = absWh.CheckMindsCommand;
+                string absTvCmdWh = absWh.CheckTvCommand;
+                _arnAbsPlansBtn = CreateButton(abscWh.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(absPlansCmdWh));
+                SetRect(_arnAbsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnAbsMindsBtn = CreateButton(abscWh.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(absMindsCmdWh));
+                SetRect(_arnAbsMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnAbsTvBtn = CreateButton(abscWh.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(absTvCmdWh));
+                SetRect(_arnAbsTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
