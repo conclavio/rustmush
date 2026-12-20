@@ -70,10 +70,21 @@
     formatPersonalPostCommand,
     isValidPersonalPostTarget,
     formatSailingOrderLegCommand,
+    formatSalvageAskConsentCommand,
+    formatSalvageAuthorizeCommand,
+    formatSalvageBuyCommand,
+    formatSalvageClaimCommand,
+    formatSalvageContestCommand,
+    formatSalvageInspectCommand,
+    formatSalvageRefuseConsentCommand,
+    formatSalvageRegistryLogCommand,
+    formatSalvageReportCommand,
+    formatSalvageRetrieveCommand,
     formatSurveyAcceptCommand,
     type SailingOrderLegAction,
     type SailingOrderQtyMode,
     type SailingOrderShortPolicy,
+    type SalvageContestGround,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
     MAX_AWAIT_RIG_IC_HOURS,
@@ -95,6 +106,7 @@
     parsePersonalMarketLines,
     parsePilotConditionLines,
     parseSailingPlanLines,
+    parseSalvageDeskLines,
     parseSortieBoardLines,
     resolveJobCommandWithHull,
     SequentialBatchDispatcher,
@@ -304,6 +316,28 @@
   let coreOfferTargetDraft = $state<string>("");
   let coreOfferBuyerDraft = $state<string>("");
   let coreOfferPriceCreditsDraft = $state<string>("");
+  // Wave OA: Salvage Claims Desk, Legal Recovery & Restored Hull Dealership state.
+  let salvageDeskOpen = $state<boolean>(false);
+  let armedSalvageAction = $state<string>("");
+  let salvageContestGround = $state<SalvageContestGround>("");
+  let salvageReportWhoDraft = $state<string>("");
+  let salvageRetrieveHullDraft = $state<string>("");
+  let salvageRetrievePortDraft = $state<string>("");
+  let salvageRetrieveFeeDraft = $state<string>("");
+  let salvageAuthTargetDraft = $state<string>("");
+  let salvageAuthWhoDraft = $state<string>("");
+  let salvageAuthUntilDraft = $state<string>("");
+  let salvageRegistrySiteDraft = $state<string>("");
+
+  function confirmSalvageAction(key: string, cmd: string): void {
+    if (!cmd) return;
+    if (armedSalvageAction !== key) {
+      armedSalvageAction = key;
+      return;
+    }
+    armedSalvageAction = "";
+    onCmd(cmd);
+  }
 
   function confirmCoreAction(key: string, cmd: string): void {
     if (armedCoreAction !== key) {
@@ -579,6 +613,7 @@
   }
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
+  const parsedSalvageDesk = $derived(parseSalvageDeskLines(app.tacsim.salvageDeskLines ?? []));
   const holdTracedPartSlugs = $derived.by(() => {
     const out: string[] = [];
     const seen = new Set<string>();
@@ -4794,6 +4829,22 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>Escorts</button>
                     <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
                     <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrievals</button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        salvageDeskOpen = true;
+                        runQuery("+salvage");
+                      }}>Salvage Claims</button
+                    >
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        salvageDeskOpen = true;
+                        runQuery("+salvage/forsale");
+                      }}>Used Hulls</button
+                    >
                   </div>
                 </div>
                 {#if parsedActiveContracts.contracts.length > 0}
@@ -4840,6 +4891,361 @@
                   <p class="muted sailing-empty-hint">{parsedActiveContracts.emptyNotice}</p>
                 {/if}
               </div>
+            {/if}
+
+            {#if salvageDeskOpen || parsedSalvageDesk.hasData}
+              <section class="card-section salvage-desk-panel" aria-label="salvage claims and restored hull dealership">
+                <div class="card-section-head">
+                  <h3>Salvage Claims &amp; Restored Hull Dealership</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage")}>
+                      Refresh Claims
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/forsale")}>
+                      Used Hulls
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>
+                      Retrieval Jobs
+                    </button>
+                  </div>
+                </div>
+
+                {#if parsedSalvageDesk.blackBoxReadout}
+                  <div class="bay-order-strip ready" aria-label="salvage black box readout">
+                    <span>
+                      <strong>Black Box — {parsedSalvageDesk.blackBoxReadout.hullName}:</strong>{" "}
+                      {parsedSalvageDesk.blackBoxReadout.lines}
+                    </span>
+                  </div>
+                {/if}
+
+                {#if parsedSalvageDesk.buyPreview}
+                  {@const bp = parsedSalvageDesk.buyPreview}
+                  <div class="bay-order-strip ready" aria-label="restored hull buy preview">
+                    <span>
+                      <strong>{bp.house}</strong> sells <strong>{bp.hullName}</strong> ({bp.port}) for{" "}
+                      <strong>{bp.priceText}</strong> · Title passes at next settlement.
+                    </span>
+                  </div>
+                {/if}
+
+                {#if parsedSalvageDesk.latestNotice}
+                  <div class="bay-order-strip">
+                    <span>{parsedSalvageDesk.latestNotice}</span>
+                  </div>
+                {/if}
+
+                {#if parsedSalvageDesk.forSaleHulls.length > 0}
+                  <div class="action-cards" aria-label="restored hulls for sale">
+                    {#each parsedSalvageDesk.forSaleHulls as hull (hull.hullId)}
+                      <div class="action-card ready-card">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill ready">Used Hull {hull.hullRef}</span>
+                            <strong>{hull.hullName}</strong>
+                            <span class="pill-info">{hull.priceText}</span>
+                          </div>
+                          <span class="muted">Restored by {hull.house} · Berthed at {hull.port}</span>
+                        </div>
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => runQuery(formatSalvageBuyCommand(hull.hullRef, false))}
+                          >
+                            Quote Sale
+                          </button>
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => confirmSalvageAction(`buy:${hull.hullId}`, formatSalvageBuyCommand(hull.hullRef, true))}
+                          >
+                            {armedSalvageAction === `buy:${hull.hullId}`
+                              ? `Confirm Buy ${hull.hullRef}`
+                              : "Buy Restored Hull"}
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedSalvageDesk.noForSale}
+                  <p class="muted">No recovery house currently has a restored hull for sale.</p>
+                {/if}
+
+                {#if parsedSalvageDesk.claims.length > 0}
+                  <div class="bay-order-strip" aria-label="salvage contest and evidence controls">
+                    <div class="act-row">
+                      <span class="muted">Contest ground:</span>
+                      <select
+                        class="mini-input"
+                        aria-label="salvage contest ground"
+                        bind:value={salvageContestGround}
+                      >
+                        <option value="">Best Ground (Auto)</option>
+                        <option value="recovery">Unlawful Recovery</option>
+                        <option value="procedure">Defective Procedure</option>
+                        <option value="right">Prior Authorization Right</option>
+                      </select>
+                      <input
+                        type="text"
+                        class="mini-input"
+                        aria-label="evidence recipient"
+                        placeholder="Report evidence to player"
+                        bind:value={salvageReportWhoDraft}
+                      />
+                    </div>
+                  </div>
+                  <div class="action-cards" aria-label="active salvage claims">
+                    {#each parsedSalvageDesk.claims as claim (claim.hullId)}
+                      {@const claimPreviewCmd = formatSalvageClaimCommand(claim.hullRef, false)}
+                      {@const claimGoCmd = formatSalvageClaimCommand(claim.hullRef, true)}
+                      {@const contestPreviewCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, false)}
+                      {@const contestGoCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, true)}
+                      {@const reportGoCmd = formatSalvageReportCommand(claim.hullRef, salvageReportWhoDraft, true)}
+                      <div class="action-card" class:contract-active={claim.claimStage === "filed"}>
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill" class:ready={claim.claimStage === "owed"}>
+                              {claim.claimStage === "filed"
+                                ? `Claim #${claim.contractId ?? "?"}`
+                                : "Claim Owed"}
+                            </span>
+                            <strong>{claim.hullRef} {claim.hullName}</strong>
+                            {#each claim.roles as role (role)}
+                              <span class="pill-info">{role}</span>
+                            {/each}
+                          </div>
+                          <span class="muted">
+                            Recovered at {claim.site} · Bay: {claim.carrier} · {claim.windowText}{claim.claimStage === "filed"
+                              ? ` · ${claim.contestCount} contest(s)`
+                              : ""}
+                          </span>
+                        </div>
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => runQuery(formatSalvageInspectCommand(claim.hullRef))}
+                          >
+                            Inspect Box
+                          </button>
+                          {#if claim.isCustodian && claim.claimStage === "owed"}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => runQuery(claimPreviewCmd)}
+                            >
+                              Preview Claim
+                            </button>
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() => confirmSalvageAction(`claim:${claim.hullId}`, claimGoCmd)}
+                            >
+                              {armedSalvageAction === `claim:${claim.hullId}`
+                                ? "Confirm File Claim"
+                                : "File Claim"}
+                            </button>
+                          {/if}
+                          {#if claim.claimStage === "filed"}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => runQuery(contestPreviewCmd)}
+                            >
+                              Preview Contest
+                            </button>
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() => confirmSalvageAction(`contest:${claim.hullId}:${salvageContestGround}`, contestGoCmd)}
+                            >
+                              {armedSalvageAction === `contest:${claim.hullId}:${salvageContestGround}`
+                                ? "Confirm Contest"
+                                : "Contest Claim"}
+                            </button>
+                          {/if}
+                          {#if claim.holdsEvidence}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              disabled={!reportGoCmd}
+                              title={reportGoCmd || "Enter a recipient character name above to hand off recovery evidence"}
+                              onclick={() => confirmSalvageAction(`report:${claim.hullId}:${salvageReportWhoDraft}`, reportGoCmd)}
+                            >
+                              {armedSalvageAction === `report:${claim.hullId}:${salvageReportWhoDraft}` && reportGoCmd
+                                ? "Confirm Hand Off"
+                                : "Hand Off Evidence"}
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedSalvageDesk.noClaims}
+                  <p class="muted">You currently stand in no active salvage claims.</p>
+                {/if}
+
+                <div class="bay-order-strip" aria-label="post retrieval job composer">
+                  <div class="act-row">
+                    <strong>Post Retrieval</strong>
+                    <input
+                      type="text"
+                      class="mini-input bay-target-mini"
+                      aria-label="retrieval hull ref"
+                      placeholder="#hull"
+                      bind:value={salvageRetrieveHullDraft}
+                    />
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="retrieval destination port"
+                      placeholder="Dest port (opt)"
+                      bind:value={salvageRetrievePortDraft}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="mini-input"
+                      aria-label="retrieval fee credits"
+                      placeholder="Fee cr (opt)"
+                      bind:value={salvageRetrieveFeeDraft}
+                    />
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={!salvageRetrieveHullDraft.trim()}
+                      onclick={() => {
+                        const feeVal = Number.parseInt(salvageRetrieveFeeDraft, 10);
+                        const cmd = formatSalvageRetrieveCommand(
+                          salvageRetrieveHullDraft,
+                          salvageRetrievePortDraft,
+                          Number.isFinite(feeVal) && feeVal > 0 ? feeVal : null,
+                          false,
+                        );
+                        if (cmd) runQuery(cmd);
+                      }}
+                    >
+                      Quote Retrieval
+                    </button>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      disabled={!salvageRetrieveHullDraft.trim()}
+                      onclick={() => {
+                        const feeVal = Number.parseInt(salvageRetrieveFeeDraft, 10);
+                        const cmd = formatSalvageRetrieveCommand(
+                          salvageRetrieveHullDraft,
+                          salvageRetrievePortDraft,
+                          Number.isFinite(feeVal) && feeVal > 0 ? feeVal : null,
+                          true,
+                        );
+                        confirmSalvageAction(`retrieve:${cmd}`, cmd);
+                      }}
+                    >
+                      {armedSalvageAction.startsWith("retrieve:") && salvageRetrieveHullDraft.trim()
+                        ? "Confirm Post Retrieval"
+                        : "Post Retrieval"}
+                    </button>
+                  </div>
+                </div>
+
+                <div class="bay-order-strip" aria-label="recovery authorization and block consent">
+                  <div class="act-row">
+                    <strong>Authority &amp; Consent</strong>
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="salvage authority target"
+                      placeholder="#hull or site/block"
+                      bind:value={salvageAuthTargetDraft}
+                    />
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="salvage authority player"
+                      placeholder="Player name"
+                      bind:value={salvageAuthWhoDraft}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="mini-input"
+                      aria-label="salvage authority until seconds"
+                      placeholder="Until sec (opt)"
+                      bind:value={salvageAuthUntilDraft}
+                    />
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      disabled={!salvageAuthTargetDraft.trim() || !salvageAuthWhoDraft.trim()}
+                      onclick={() => {
+                        const untilVal = Number.parseInt(salvageAuthUntilDraft, 10);
+                        const cmd = formatSalvageAuthorizeCommand(
+                          salvageAuthTargetDraft,
+                          salvageAuthWhoDraft,
+                          Number.isFinite(untilVal) && untilVal > 0 ? untilVal : null,
+                          true,
+                        );
+                        confirmSalvageAction(`auth:${cmd}`, cmd);
+                      }}
+                    >
+                      {armedSalvageAction.startsWith("auth:") ? "Confirm Authorize" : "Authorize"}
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={!salvageAuthTargetDraft.includes("/")}
+                      onclick={() => {
+                        const cmd = formatSalvageAskConsentCommand(salvageAuthTargetDraft, true);
+                        confirmSalvageAction(`ask:${cmd}`, cmd);
+                      }}
+                    >
+                      {armedSalvageAction.startsWith("ask:") ? "Confirm Ask" : "Ask Block Consent"}
+                    </button>
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      disabled={!salvageAuthTargetDraft.includes("/") || !salvageAuthWhoDraft.trim()}
+                      onclick={() => {
+                        const cmd = formatSalvageRefuseConsentCommand(
+                          salvageAuthTargetDraft,
+                          salvageAuthWhoDraft,
+                          true,
+                        );
+                        confirmSalvageAction(`refuse:${cmd}`, cmd);
+                      }}
+                    >
+                      {armedSalvageAction.startsWith("refuse:") ? "Confirm Refuse" : "Refuse Block"}
+                    </button>
+                  </div>
+                  <div class="act-row">
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="registry log site"
+                      placeholder="Site (e.g. occator)"
+                      bind:value={salvageRegistrySiteDraft}
+                    />
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      disabled={!salvageRegistrySiteDraft.trim()}
+                      onclick={() => {
+                        const cmd = formatSalvageRegistryLogCommand(
+                          salvageRegistrySiteDraft,
+                          salvageAuthWhoDraft,
+                        );
+                        if (cmd) runQuery(cmd);
+                      }}
+                    >
+                      Site Registry Log
+                    </button>
+                  </div>
+                </div>
+              </section>
             {/if}
 
             {#if sortieBoardOpen || parsedSortieBoard.hasData}
@@ -5098,6 +5504,22 @@
                   <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>My Escorts</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      salvageDeskOpen = true;
+                      runQuery("+salvage");
+                    }}>Salvage Claims</button
+                  >
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      salvageDeskOpen = true;
+                      runQuery("+salvage/forsale");
+                    }}>Used Hulls</button
+                  >
                   <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
                   <button
                     type="button"

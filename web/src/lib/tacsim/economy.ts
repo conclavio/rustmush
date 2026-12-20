@@ -6660,3 +6660,379 @@ export class SequentialBatchDispatcher {
     return true;
   }
 }
+
+// ── Wave OA: Salvage Claims Desk, Legal Recovery Actions, Retrieval Posting & Restored Hull Dealership ──
+
+export type SalvageContestGround = "" | "recovery" | "procedure" | "right";
+
+export interface ParsedSalvageClaimRow {
+  hullId: string;
+  hullRef: string;
+  hullName: string;
+  site: string;
+  carrier: string;
+  claimStage: "owed" | "filed";
+  contractId: string | null;
+  windowText: string;
+  contestCount: number;
+  roles: string[];
+  isCustodian: boolean;
+  answersForTitle: boolean;
+  isLandholder: boolean;
+  holdsEvidence: boolean;
+}
+
+export interface ParsedRestoredHullListing {
+  hullId: string;
+  hullRef: string;
+  hullName: string;
+  house: string;
+  port: string;
+  priceText: string;
+  previewCommand: string;
+  buyCommand: string;
+}
+
+export interface ParsedSalvageBlackBox {
+  hullName: string;
+  lines: string;
+}
+
+export interface ParsedSalvageBuyPreview {
+  house: string;
+  hullName: string;
+  port: string;
+  priceText: string;
+}
+
+export interface ParsedSalvageDesk {
+  hasData: boolean;
+  noClaims: boolean;
+  noForSale: boolean;
+  claims: ParsedSalvageClaimRow[];
+  forSaleHulls: ParsedRestoredHullListing[];
+  blackBoxReadout: ParsedSalvageBlackBox | null;
+  buyPreview: ParsedSalvageBuyPreview | null;
+  latestNotice: string | null;
+}
+
+function normalizeSalvageHullRef(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "";
+  return /^\d+$/.test(clean) ? `#${clean}` : clean;
+}
+
+/** Wave OA: `+salvage/claim <hull> [go]` */
+export function formatSalvageClaimCommand(hullRef: string, confirm: boolean): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  if (!ref) return "";
+  return confirm ? `+salvage/claim ${ref} go` : `+salvage/claim ${ref}`;
+}
+
+/** Wave OA: `+salvage/contest <hull>[=recovery|procedure|right] [go]` */
+export function formatSalvageContestCommand(
+  hullRef: string,
+  kind: SalvageContestGround,
+  confirm: boolean,
+): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  if (!ref) return "";
+  const suffix = kind ? `=${kind}` : "";
+  return confirm ? `+salvage/contest ${ref}${suffix} go` : `+salvage/contest ${ref}${suffix}`;
+}
+
+/** Wave OA: `+salvage/inspect <hull>` */
+export function formatSalvageInspectCommand(hullRef: string): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  return ref ? `+salvage/inspect ${ref}` : "";
+}
+
+/** Wave OA: `+salvage/report <hull>=<who> [go]` */
+export function formatSalvageReportCommand(
+  hullRef: string,
+  recipient: string,
+  confirm: boolean,
+): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  const who = recipient.trim();
+  if (!ref || !who) return "";
+  return confirm ? `+salvage/report ${ref}=${who} go` : `+salvage/report ${ref}=${who}`;
+}
+
+/** Wave OA: `+salvage/report <site>[=<who>|#<hull>] registry` */
+export function formatSalvageRegistryLogCommand(site: string, filter = ""): string {
+  const cleanSite = site.trim();
+  if (!cleanSite) return "";
+  const cleanFilter = filter.trim();
+  return cleanFilter
+    ? `+salvage/report ${cleanSite}=${cleanFilter} registry`
+    : `+salvage/report ${cleanSite} registry`;
+}
+
+/** Wave OA: `+salvage/authorize <hull|site/block>=<who> [until=<sec>] [go]` */
+export function formatSalvageAuthorizeCommand(
+  targetRef: string,
+  who: string,
+  untilSec: number | null,
+  confirm: boolean,
+): string {
+  const cleanTarget = targetRef.trim();
+  const cleanWho = who.trim();
+  if (!cleanTarget || !cleanWho) return "";
+  const target = /^\d+$/.test(cleanTarget) ? `#${cleanTarget}` : cleanTarget;
+  const untilPart =
+    untilSec !== null && Number.isFinite(untilSec) && Math.trunc(untilSec) > 0
+      ? ` until=${Math.trunc(untilSec)}`
+      : "";
+  return confirm
+    ? `+salvage/authorize ${target}=${cleanWho}${untilPart} go`
+    : `+salvage/authorize ${target}=${cleanWho}${untilPart}`;
+}
+
+/** Wave OA: `+salvage/ask <site>/<block> [go]` */
+export function formatSalvageAskConsentCommand(siteBlock: string, confirm: boolean): string {
+  const clean = siteBlock.trim();
+  if (!clean || !clean.includes("/")) return "";
+  return confirm ? `+salvage/ask ${clean} go` : `+salvage/ask ${clean}`;
+}
+
+/** Wave OA: `+salvage/refuse <site>/<block>=<who> [go]` */
+export function formatSalvageRefuseConsentCommand(
+  siteBlock: string,
+  who: string,
+  confirm: boolean,
+): string {
+  const cleanBlock = siteBlock.trim();
+  const cleanWho = who.trim();
+  if (!cleanBlock || !cleanBlock.includes("/") || !cleanWho) return "";
+  return confirm
+    ? `+salvage/refuse ${cleanBlock}=${cleanWho} go`
+    : `+salvage/refuse ${cleanBlock}=${cleanWho}`;
+}
+
+/** Wave OA: `+salvage/retrieve <hull>[=<port>] [fee=<cr>] [go]` (`fee=` in whole credits per `retrieval.rs:1028`). */
+export function formatSalvageRetrieveCommand(
+  hullRef: string,
+  destPort: string,
+  feeCredits: number | null,
+  confirm: boolean,
+): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  if (!ref) return "";
+  const port = destPort.trim();
+  const head = port ? `${ref}=${port}` : ref;
+  const feePart =
+    feeCredits !== null && Number.isFinite(feeCredits) && Math.trunc(feeCredits) > 0
+      ? ` fee=${Math.trunc(feeCredits)}`
+      : "";
+  return confirm ? `+salvage/retrieve ${head}${feePart} go` : `+salvage/retrieve ${head}${feePart}`;
+}
+
+/** Wave OA: `+salvage/buy <hull> [go]` */
+export function formatSalvageBuyCommand(hullRef: string, confirm: boolean): string {
+  const ref = normalizeSalvageHullRef(hullRef);
+  if (!ref) return "";
+  return confirm ? `+salvage/buy ${ref} go` : `+salvage/buy ${ref}`;
+}
+
+const SALVAGE_NO_CLAIMS_RE = /^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$/i;
+const SALVAGE_CLAIM_ROW_RE =
+  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+)\.?$/i;
+const SALVAGE_FILED_STAGE_RE =
+  /^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$/i;
+const SALVAGE_FORSALE_HEAD_RE = /^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$/i;
+const SALVAGE_NONE_FORSALE_RE = /^No\s+recovery\s+house\s+has\s+a\s+hull\s+for\s+sale\.?$/i;
+const SALVAGE_FORSALE_ROW_RE =
+  /^#(\d+)\s+(.+?),\s+restored\s+by\s+(.+?)\s+at\s+(.+?):\s*(.+?)\.?$/i;
+const SALVAGE_BUY_PREVIEW_RE =
+  /^(.+?)\s+sells\s+the\s+(.+?),\s+berthed\s+in\s+its\s+workshop\s+at\s+(.+?),\s+for\s+(.+?)\.\s+Her\s+title\s+passes/i;
+const SALVAGE_BUY_FILED_RE =
+  /^The\s+Registry\s+writes\s+the\s+sale\s+of\s+the\s+(.+?):\s*(.+?)\s+is\s+held\s+against\s+it/i;
+const SALVAGE_INSPECTED_RE =
+  /^You\s+read\s+the\s+(.+?)'s\s+black\s+box:\s*(.+?)\.\s+What\s+you\s+read\s+is\s+your\s+evidence/i;
+const SALVAGE_NOTICE_RE =
+  /^(?:You\s+(?:would\s+(?:file|contest|hand|authorize|ask|refuse)|file\s+(?:a\s+salvage|your\s+contest)|hand\s+your\s+evidence|authorize)|The\s+registry\s+(?:has\s+sent|records\s+your\s+refusal|awards|vacates)|Post\s+a\s+retrieval\s+of|Retrieval\s+job\s+\S+\s+posted)/i;
+
+/** Wave OA: Rolling accumulator for `+salvage`, `+salvage/forsale`, and legal recovery replies. */
+export function foldSalvageDeskLines(current: readonly string[], rawLine: string): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => SALVAGE_FORSALE_HEAD_RE.test(l) || SALVAGE_NONE_FORSALE_RE.test(l))) {
+    const keptClaims = current.filter(
+      (block) =>
+        !block
+          .split(/\r?\n/)
+          .some(
+            (s) =>
+              SALVAGE_FORSALE_HEAD_RE.test(s.trim()) ||
+              SALVAGE_FORSALE_ROW_RE.test(s.trim()) ||
+              SALVAGE_NONE_FORSALE_RE.test(s.trim()),
+          ),
+    );
+    return [...keptClaims, trimmed];
+  }
+
+  if (sublines.some((l) => SALVAGE_NO_CLAIMS_RE.test(l))) {
+    const keptRest = current.filter(
+      (block) =>
+        !block
+          .split(/\r?\n/)
+          .some((s) => SALVAGE_CLAIM_ROW_RE.test(s.trim()) || SALVAGE_NO_CLAIMS_RE.test(s.trim())),
+    );
+    return [...keptRest, trimmed];
+  }
+
+  if (
+    sublines.some(
+      (l) =>
+        SALVAGE_CLAIM_ROW_RE.test(l) ||
+        SALVAGE_FORSALE_ROW_RE.test(l) ||
+        SALVAGE_BUY_PREVIEW_RE.test(l) ||
+        SALVAGE_BUY_FILED_RE.test(l) ||
+        SALVAGE_INSPECTED_RE.test(l) ||
+        SALVAGE_NOTICE_RE.test(l),
+    )
+  ) {
+    const next = [...current, trimmed];
+    if (next.length > 48) next.splice(0, next.length - 48);
+    return next;
+  }
+
+  return null;
+}
+
+/** Wave OA: Parses `+salvage`, `+salvage/forsale`, `+salvage/inspect`, and recovery house sale/legal prose. */
+export function parseSalvageDeskLines(lines: readonly string[]): ParsedSalvageDesk {
+  const desk: ParsedSalvageDesk = {
+    hasData: false,
+    noClaims: false,
+    noForSale: false,
+    claims: [],
+    forSaleHulls: [],
+    blackBoxReadout: null,
+    buyPreview: null,
+    latestNotice: null,
+  };
+  const claimMap = new Map<string, ParsedSalvageClaimRow>();
+  const hullMap = new Map<string, ParsedRestoredHullListing>();
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (SALVAGE_NO_CLAIMS_RE.test(line)) {
+        desk.hasData = true;
+        desk.noClaims = true;
+        claimMap.clear();
+        continue;
+      }
+
+      if (SALVAGE_FORSALE_HEAD_RE.test(line)) {
+        desk.hasData = true;
+        desk.noForSale = false;
+        hullMap.clear();
+        continue;
+      }
+
+      if (SALVAGE_NONE_FORSALE_RE.test(line)) {
+        desk.hasData = true;
+        desk.noForSale = true;
+        hullMap.clear();
+        continue;
+      }
+
+      const cm = SALVAGE_CLAIM_ROW_RE.exec(line);
+      if (cm && cm[1] && cm[2] && cm[3] && cm[4] && cm[5] && cm[6]) {
+        desk.hasData = true;
+        desk.noClaims = false;
+        const hullId = cm[1].trim();
+        const rawStage = cm[5].trim();
+        const fm = SALVAGE_FILED_STAGE_RE.exec(rawStage);
+        const roles = cm[6]
+          .split(",")
+          .map((r) => r.trim())
+          .filter(Boolean);
+        const lowRoles = roles.map((r) => r.toLowerCase());
+        claimMap.set(hullId, {
+          hullId,
+          hullRef: `#${hullId}`,
+          hullName: cm[2].trim(),
+          site: cm[3].trim(),
+          carrier: cm[4].trim(),
+          claimStage: fm ? "filed" : "owed",
+          contractId: fm && fm[1] ? fm[1].trim() : null,
+          windowText: fm && fm[2] ? fm[2].trim() : rawStage,
+          contestCount: fm && fm[3] ? Number.parseInt(fm[3], 10) || 0 : 0,
+          roles,
+          isCustodian: lowRoles.includes("custodian"),
+          answersForTitle: lowRoles.some((r) => r.includes("answers for the title")),
+          isLandholder: lowRoles.includes("landholder"),
+          holdsEvidence: lowRoles.some((r) => r.includes("evidence")),
+        });
+        continue;
+      }
+
+      const fsm = SALVAGE_FORSALE_ROW_RE.exec(line);
+      if (fsm && fsm[1] && fsm[2] && fsm[3] && fsm[4] && fsm[5]) {
+        desk.hasData = true;
+        desk.noForSale = false;
+        const hullId = fsm[1].trim();
+        hullMap.set(hullId, {
+          hullId,
+          hullRef: `#${hullId}`,
+          hullName: fsm[2].trim(),
+          house: fsm[3].trim(),
+          port: fsm[4].trim(),
+          priceText: fsm[5].trim(),
+          previewCommand: `+salvage/buy #${hullId}`,
+          buyCommand: `+salvage/buy #${hullId} go`,
+        });
+        continue;
+      }
+
+      const bpm = SALVAGE_BUY_PREVIEW_RE.exec(line);
+      if (bpm && bpm[1] && bpm[2] && bpm[3] && bpm[4]) {
+        desk.hasData = true;
+        desk.buyPreview = {
+          house: bpm[1].trim(),
+          hullName: bpm[2].trim(),
+          port: bpm[3].trim(),
+          priceText: bpm[4].trim(),
+        };
+        desk.latestNotice = line;
+        continue;
+      }
+
+      if (SALVAGE_BUY_FILED_RE.test(line)) {
+        desk.hasData = true;
+        desk.buyPreview = null;
+        desk.latestNotice = line;
+        continue;
+      }
+
+      const im = SALVAGE_INSPECTED_RE.exec(line);
+      if (im && im[1] && im[2]) {
+        desk.hasData = true;
+        desk.blackBoxReadout = {
+          hullName: im[1].trim(),
+          lines: im[2].trim(),
+        };
+        desk.latestNotice = line;
+        continue;
+      }
+
+      if (SALVAGE_NOTICE_RE.test(line)) {
+        desk.hasData = true;
+        desk.latestNotice = line;
+      }
+    }
+  }
+
+  desk.claims = [...claimMap.values()];
+  desk.forSaleHulls = [...hullMap.values()];
+  return desk;
+}

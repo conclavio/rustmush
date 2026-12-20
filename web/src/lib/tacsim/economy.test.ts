@@ -36,6 +36,16 @@ import {
   formatPersonalBidCommand,
   formatPersonalPostCommand,
   formatSailingOrderLegCommand,
+  formatSalvageAskConsentCommand,
+  formatSalvageAuthorizeCommand,
+  formatSalvageBuyCommand,
+  formatSalvageClaimCommand,
+  formatSalvageContestCommand,
+  formatSalvageInspectCommand,
+  formatSalvageRefuseConsentCommand,
+  formatSalvageRegistryLogCommand,
+  formatSalvageReportCommand,
+  formatSalvageRetrieveCommand,
   formatSurveyAcceptCommand,
   foldAccountStandingLines,
   foldActiveContractsLines,
@@ -50,6 +60,7 @@ import {
   foldPilotConditionLines,
   SequentialBatchDispatcher,
   foldSailingOrderLines,
+  foldSalvageDeskLines,
   foldSortieBoardLines,
   HISTORY_GOODS,
   isIndustryOrderCancelPastHalf,
@@ -73,6 +84,7 @@ import {
   parsePersonalMarketLines,
   parsePilotConditionLines,
   parseSailingPlanLines,
+  parseSalvageDeskLines,
   parseSortieBoardLines,
   resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
@@ -1539,5 +1551,84 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const afterSell = parseCoreLines(coreLines);
     expect(afterSell.coresInHand).toHaveLength(0);
     expect(afterSell.sellQuote).toBeNull();
+  });
+
+  it("Wave OA: formats all 10 +salvage/* legal recovery & dealership verbs and parses claims, black-box inspect, and restored hulls", () => {
+    expect(formatSalvageClaimCommand("801", false)).toBe("+salvage/claim #801");
+    expect(formatSalvageClaimCommand("#801", true)).toBe("+salvage/claim #801 go");
+    expect(formatSalvageContestCommand("801", "", false)).toBe("+salvage/contest #801");
+    expect(formatSalvageContestCommand("#801", "procedure", true)).toBe("+salvage/contest #801=procedure go");
+    expect(formatSalvageContestCommand("801", "right", false)).toBe("+salvage/contest #801=right");
+    expect(formatSalvageInspectCommand("801")).toBe("+salvage/inspect #801");
+    expect(formatSalvageReportCommand("#801", "Maren", true)).toBe("+salvage/report #801=Maren go");
+    expect(formatSalvageRegistryLogCommand("occator", "#801")).toBe("+salvage/report occator=#801 registry");
+    expect(formatSalvageRegistryLogCommand("occator")).toBe("+salvage/report occator registry");
+    expect(formatSalvageAuthorizeCommand("801", "Maren", 1800000000, true)).toBe(
+      "+salvage/authorize #801=Maren until=1800000000 go",
+    );
+    expect(formatSalvageAuthorizeCommand("occator/A1", "Maren", null, false)).toBe(
+      "+salvage/authorize occator/A1=Maren",
+    );
+    expect(formatSalvageAskConsentCommand("occator/A1", true)).toBe("+salvage/ask occator/A1 go");
+    expect(formatSalvageAskConsentCommand("invalid_no_slash", true)).toBe("");
+    expect(formatSalvageRefuseConsentCommand("occator/A1", "Vex", true)).toBe(
+      "+salvage/refuse occator/A1=Vex go",
+    );
+    expect(formatSalvageRetrieveCommand("801", "ceres", 450, true)).toBe(
+      "+salvage/retrieve #801=ceres fee=450 go",
+    );
+    expect(formatSalvageRetrieveCommand("#801", "", null, false)).toBe("+salvage/retrieve #801");
+    expect(formatSalvageBuyCommand("904", false)).toBe("+salvage/buy #904");
+    expect(formatSalvageBuyCommand("#904", true)).toBe("+salvage/buy #904 go");
+
+    let lines: string[] = [];
+    for (const raw of [
+      "#801 the Dust Devil — recovered at Occator Crater, in the Slack Water's bay; a claim owed; custodian, you hold evidence.",
+      "#802 the Iron Moth — recovered at Ceres Halo, in the Red Kite's bay; filed as contract #44, its window closing in 12 days, 1 contest(s); answers for the title.",
+      "Hulls for sale by the recovery houses:\n  #904  Dray-P, restored by Tycho Mutual at Ceres Freeport: 18500.00cr.",
+      "You read the Dust Devil's black box: 04-12 08:15 disabled by overload. What you read is your evidence of its recovery.",
+      "Tycho Mutual sells the Dray-P, berthed in its workshop at Ceres Freeport, for 18500.00cr. Her title passes to you at the next settlement; she stays berthed until you stow her. Add go to buy her.",
+    ]) {
+      lines = foldSalvageDeskLines(lines, raw) ?? lines;
+    }
+
+    const desk = parseSalvageDeskLines(lines);
+    expect(desk.hasData).toBe(true);
+    expect(desk.claims).toHaveLength(2);
+    expect(desk.claims[0]).toMatchObject({
+      hullId: "801",
+      hullRef: "#801",
+      hullName: "Dust Devil",
+      site: "Occator Crater",
+      carrier: "Slack Water",
+      claimStage: "owed",
+      isCustodian: true,
+      holdsEvidence: true,
+    });
+    expect(desk.claims[1]).toMatchObject({
+      hullId: "802",
+      claimStage: "filed",
+      contractId: "44",
+      contestCount: 1,
+      answersForTitle: true,
+    });
+    expect(desk.forSaleHulls).toHaveLength(1);
+    expect(desk.forSaleHulls[0]).toMatchObject({
+      hullId: "904",
+      hullName: "Dray-P",
+      house: "Tycho Mutual",
+      port: "Ceres Freeport",
+      priceText: "18500.00cr",
+      buyCommand: "+salvage/buy #904 go",
+    });
+    expect(desk.blackBoxReadout?.hullName).toBe("Dust Devil");
+    expect(desk.buyPreview?.priceText).toBe("18500.00cr");
+
+    // Empty stock notice clears previous listings cleanly.
+    lines = foldSalvageDeskLines(lines, "No recovery house has a hull for sale.") ?? lines;
+    const afterEmpty = parseSalvageDeskLines(lines);
+    expect(afterEmpty.noForSale).toBe(true);
+    expect(afterEmpty.forSaleHulls).toHaveLength(0);
+    expect(afterEmpty.claims).toHaveLength(2);
   });
 });

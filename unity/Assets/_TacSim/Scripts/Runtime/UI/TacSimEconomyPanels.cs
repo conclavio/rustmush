@@ -415,6 +415,12 @@ namespace TacSim.UI
         public int ParsedIndustryOrderCount { get; private set; }
         public ParsedBayReport LatestBayReport { get; private set; } = new ParsedBayReport();
         public ParsedCoreDesk LatestCoreDesk { get; private set; } = new ParsedCoreDesk();
+        public ParsedSalvageDesk LatestSalvageDesk { get; private set; } = new ParsedSalvageDesk();
+        public string SalvageDeskSummarySnapshot { get; private set; } = string.Empty;
+        private string _salvageContestGround = string.Empty;
+        private InputField _salvageTargetInput;
+        private InputField _salvageWhoOrPortInput;
+        private InputField _salvageFeeInput;
         public string CoreDeskSummarySnapshot { get; private set; } = string.Empty;
         private InputField _coreOfferTargetInput;
         private InputField _coreOfferBuyerInput;
@@ -1257,6 +1263,64 @@ namespace TacSim.UI
         public bool TriggerEndUserApplyForTests(bool confirm = false)
         {
             _emitCommand?.Invoke(confirm ? "+enduser/apply go" : "+enduser/apply");
+            return true;
+        }
+
+        public bool TriggerSalvageBuyForTests(string hullRef, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageBuyCommand(hullRef, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageClaimForTests(string hullRef, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageClaimCommand(hullRef, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageContestForTests(string hullRef, string ground = "", bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageContestCommand(hullRef, ground, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageRetrieveForTests(string hullRef, string destPort = "", int? feeCredits = null, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageRetrieveCommand(hullRef, destPort, feeCredits, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageAuthorizeForTests(string targetRef, string who, long? untilSec = null, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageAuthorizeCommand(targetRef, who, untilSec, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageConsentForTests(string siteBlock, string refuseWho = "", bool confirm = true)
+        {
+            string cmd = string.IsNullOrWhiteSpace(refuseWho)
+                ? TacSimEconomyParsers.FormatSalvageAskConsentCommand(siteBlock, confirm)
+                : TacSimEconomyParsers.FormatSalvageRefuseConsentCommand(siteBlock, refuseWho, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerSalvageReportForTests(string hullRef, string recipient, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatSalvageReportCommand(hullRef, recipient, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
             return true;
         }
 
@@ -2932,6 +2996,8 @@ namespace TacSim.UI
             _jobsVenueBtnLbl = _jobsVenueBtn.GetComponentInChildren<Text>();
             CreateButton(filterRow, "Crew Roster", new Color(0.16f, 0.48f, 0.40f), () => _emitCommand?.Invoke("+sortie/crew"));
             CreateButton(filterRow, "Sortie Plans", new Color(0.24f, 0.34f, 0.56f), () => _emitCommand?.Invoke("+sortie/plans"));
+            CreateButton(filterRow, "Salvage", new Color(0.42f, 0.30f, 0.16f), () => _emitCommand?.Invoke("+salvage"));
+            CreateButton(filterRow, "Used Hulls", new Color(0.20f, 0.40f, 0.36f), () => _emitCommand?.Invoke("+salvage/forsale"));
             CreateButton(filterRow, "Medical", new Color(0.36f, 0.26f, 0.42f), () => _emitCommand?.Invoke("+sortie/condition"));
 
             var paramsRow = CreateRow(JobsTabBody.transform, "JobsParamsRow", -82f, -44f);
@@ -4045,13 +4111,17 @@ namespace TacSim.UI
             TacSimEconomyParsers.ParseActiveCrewAndPassages(echoLines, out var activeCrew, out var passengers);
             var activeContracts = TacSimEconomyParsers.ParseActiveContractsLines(echoLines);
             var sortieBoard = TacSimSortieParsers.ParseSortieBoardLines(echoLines);
+            var salvageDesk = TacSimEconomyParsers.ParseSalvageDeskLines(echoLines);
             ParsedJobCardCount = cards.Count;
             ParsedActiveCrewCount = activeCrew.Count;
             ParsedPassengerCount = passengers.Count;
             ParsedActiveContractCount = activeContracts.Count;
             LatestSortieBoard = sortieBoard;
+            LatestSalvageDesk = salvageDesk;
+            SalvageDeskSummarySnapshot = string.Empty;
             int totalCards = cards.Count + activeCrew.Count + passengers.Count + activeContracts.Count
-                + (sortieBoard.HasData ? 1 : 0);
+                + (sortieBoard.HasData ? 1 : 0)
+                + (salvageDesk.HasData ? 1 : 0);
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
             if (totalCards == 0)
             {
@@ -4070,6 +4140,159 @@ namespace TacSim.UI
 
             _jobCardsPanel.SetActive(true);
             UpdateJobsVerticalLayout();
+
+            // Wave OA: Salvage Claims Desk, Legal Recovery Actions & Restored Hull Dealership
+            if (salvageDesk.HasData)
+            {
+                var salvSb = new List<string>();
+                if (!string.IsNullOrEmpty(salvageDesk.BlackBoxLines))
+                {
+                    string bbTxt = $"[BLACK BOX: {salvageDesk.BlackBoxHullName}] {salvageDesk.BlackBoxLines}";
+                    salvSb.Add(bbTxt);
+                    var bbCard = CreateCardRow(_jobCardsRoot, "SalvageBlackBoxCard", new Color(0.10f, 0.28f, 0.30f, 0.95f), 40f);
+                    var bbLbl = CreateText(bbCard.transform, bbTxt, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.98f, 1f));
+                    SetRect(bbLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+                if (!string.IsNullOrEmpty(salvageDesk.BuyPreviewSummary))
+                {
+                    string bpTxt = $"[SALE QUOTE] {salvageDesk.BuyPreviewSummary}";
+                    salvSb.Add(bpTxt);
+                    var bpCard = CreateCardRow(_jobCardsRoot, "SalvageBuyPreviewCard", new Color(0.14f, 0.30f, 0.20f, 0.95f), 38f);
+                    var bpLbl = CreateText(bpCard.transform, bpTxt, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.88f, 1f, 0.88f));
+                    SetRect(bpLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+                if (!string.IsNullOrEmpty(salvageDesk.LatestNotice))
+                    salvSb.Add(salvageDesk.LatestNotice);
+
+                for (int h = 0; h < salvageDesk.ForSaleHulls.Count; h++)
+                {
+                    var hull = salvageDesk.ForSaleHulls[h];
+                    string hid = hull.HullId;
+                    string previewCmd = TacSimEconomyParsers.FormatSalvageBuyCommand(hull.HullRef, false);
+                    string buyCmd = TacSimEconomyParsers.FormatSalvageBuyCommand(hull.HullRef, true);
+                    salvSb.Add($"Used {hull.HullRef} {hull.HullName} {hull.PriceText}");
+                    var hc = CreateCardRow(_jobCardsRoot, $"SalvageForSale_{hid}", new Color(0.08f, 0.26f, 0.24f, 0.95f), 44f);
+                    var hl = CreateText(hc.transform,
+                        $"[USED HULL {hull.HullRef}] {hull.HullName} · {hull.House} @ {hull.Port} · {hull.PriceText}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    var buyBtn = CreateConfirmButton(
+                        hc.transform,
+                        $"salvage_buy_{hid}",
+                        "BUY HULL",
+                        "CONFIRM BUY",
+                        new Color(0.14f, 0.50f, 0.36f),
+                        onFirstClickPreview: () => _emitCommand?.Invoke(previewCmd),
+                        onConfirmed: () => _emitCommand?.Invoke(buyCmd));
+                    SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 5f), new Vector2(-8f, -5f));
+                }
+
+                for (int c = 0; c < salvageDesk.Claims.Count; c++)
+                {
+                    var claim = salvageDesk.Claims[c];
+                    string cid = claim.HullId;
+                    string cref = claim.HullRef;
+                    string stageTag = claim.IsFiled ? $"CLAIM #{claim.ContractId} ({claim.ContestCount}c)" : "CLAIM OWED";
+                    salvSb.Add($"Claim {cref} {stageTag} {claim.RolesText}");
+                    var cc = CreateCardRow(_jobCardsRoot, $"SalvageClaim_{cid}",
+                        claim.IsFiled ? new Color(0.22f, 0.16f, 0.28f, 0.95f) : new Color(0.24f, 0.20f, 0.12f, 0.95f), 46f);
+                    var cl = CreateText(cc.transform,
+                        $"[{stageTag}] {cref} {claim.HullName} · {claim.Site} ({claim.Carrier}) · {claim.RolesText}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-228f, -2f));
+
+                    var insBtn = CreateButton(cc.transform, "INSPECT", new Color(0.18f, 0.34f, 0.48f),
+                        () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageInspectCommand(cref)));
+                    SetRect(insBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-222f, 5f), new Vector2(-148f, -5f));
+
+                    if (claim.IsCustodian && !claim.IsFiled)
+                    {
+                        var fileBtn = CreateConfirmButton(
+                            cc.transform,
+                            $"salvage_claim_{cid}",
+                            "FILE CLAIM",
+                            "CONFIRM CLAIM",
+                            new Color(0.14f, 0.48f, 0.36f),
+                            onFirstClickPreview: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageClaimCommand(cref, false)),
+                            onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageClaimCommand(cref, true)));
+                        SetRect(fileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 5f), new Vector2(-8f, -5f));
+                    }
+                    else if (claim.IsFiled)
+                    {
+                        string groundSnap = _salvageContestGround;
+                        var contBtn = CreateConfirmButton(
+                            cc.transform,
+                            $"salvage_contest_{cid}",
+                            string.IsNullOrEmpty(groundSnap) ? "CONTEST" : $"CONTEST:{groundSnap.ToUpperInvariant()}",
+                            "CONFIRM CONTEST",
+                            new Color(0.54f, 0.22f, 0.16f),
+                            onFirstClickPreview: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageContestCommand(cref, _salvageContestGround, false)),
+                            onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatSalvageContestCommand(cref, _salvageContestGround, true)));
+                        SetRect(contBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-142f, 5f), new Vector2(-8f, -5f));
+                    }
+                }
+
+                // Wave OA: Salvage Retrieval, Authority, Consent & Contest Ground toolbar
+                var sRow = CreateCardRow(_jobCardsRoot, "SalvageActionComposerRow", new Color(0.10f, 0.16f, 0.24f, 0.94f), 40f);
+                var sHlg = sRow.AddComponent<HorizontalLayoutGroup>();
+                sHlg.spacing = 4f;
+                sHlg.padding = new RectOffset(6, 6, 4, 4);
+                sHlg.childControlWidth = true;
+                sHlg.childControlHeight = true;
+                sHlg.childForceExpandWidth = true;
+                string prevTgt = _salvageTargetInput != null ? _salvageTargetInput.text : string.Empty;
+                string prevWho = _salvageWhoOrPortInput != null ? _salvageWhoOrPortInput.text : string.Empty;
+                string prevFee = _salvageFeeInput != null ? _salvageFeeInput.text : string.Empty;
+                _salvageTargetInput = CreateMiniInput(sRow.transform, "#hull / site/blk", prevTgt);
+                _salvageWhoOrPortInput = CreateMiniInput(sRow.transform, "Who / Port", prevWho);
+                _salvageFeeInput = CreateMiniInput(sRow.transform, "Fee cr", prevFee);
+                CreateButton(sRow.transform, string.IsNullOrEmpty(_salvageContestGround) ? "Ground: Auto" : $"Ground: {_salvageContestGround}", new Color(0.24f, 0.26f, 0.42f), () =>
+                {
+                    _salvageContestGround = _salvageContestGround switch
+                    {
+                        "" => "recovery",
+                        "recovery" => "procedure",
+                        "procedure" => "right",
+                        _ => ""
+                    };
+                    RebuildJobCards(_lastJobsEchoLines);
+                });
+                CreateConfirmButton(
+                    sRow.transform,
+                    "salvage_retrieve_post",
+                    "RETRIEVE",
+                    "CONFIRM RET",
+                    new Color(0.18f, 0.42f, 0.48f),
+                    onFirstClickPreview: () =>
+                    {
+                        int? fee = int.TryParse(_salvageFeeInput?.text?.Trim(), out int fv) && fv > 0 ? fv : (int?)null;
+                        string cmd = TacSimEconomyParsers.FormatSalvageRetrieveCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, fee, false);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    },
+                    onConfirmed: () =>
+                    {
+                        int? fee = int.TryParse(_salvageFeeInput?.text?.Trim(), out int fv) && fv > 0 ? fv : (int?)null;
+                        string cmd = TacSimEconomyParsers.FormatSalvageRetrieveCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, fee, true);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    });
+                CreateConfirmButton(
+                    sRow.transform,
+                    "salvage_authorize",
+                    "AUTHORIZE",
+                    "CONFIRM AUTH",
+                    new Color(0.16f, 0.44f, 0.34f),
+                    onFirstClickPreview: () =>
+                    {
+                        string cmd = TacSimEconomyParsers.FormatSalvageAuthorizeCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, null, false);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    },
+                    onConfirmed: () =>
+                    {
+                        string cmd = TacSimEconomyParsers.FormatSalvageAuthorizeCommand(_salvageTargetInput?.text, _salvageWhoOrPortInput?.text, null, true);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    });
+                SalvageDeskSummarySnapshot = string.Join(" | ", salvSb);
+            }
 
             // Wave K: Sortie Roster & Launch Board cards (drafts, preflight lights, slot launch/seat/recover)
             if (sortieBoard.HasData)
