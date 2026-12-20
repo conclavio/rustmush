@@ -1482,6 +1482,15 @@ namespace TacSim.UI
         private Button _spaceBackupCoreBtn;
         public CollectorDroneSortieRulesPlan LatestCollectorDroneSortieRules { get; private set; }
         public SpaceBackupMindSeatRulesPlan LatestSpaceBackupMindSeatRules { get; private set; }
+        // Wave SB (PR 111): Synodic Reach Demand-Side Bid Premium + Voyage Clearance & Launch Arm Rules
+        private Button _synodicReachMarketBtn;
+        private Button _synodicReachChartBtn;
+        private Button _synodicReachPlanBtn;
+        private Button _voyageClearanceShipBtn;
+        private Button _voyageClearancePlanBtn;
+        private Button _voyageClearanceChartBtn;
+        public SynodicReachBidPremiumPlan LatestSynodicReachBidPremium { get; private set; }
+        public VoyageClearanceAndLaunchRulesPlan LatestVoyageClearanceAndLaunchRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3214,6 +3223,12 @@ namespace TacSim.UI
                 "space_backup_ship" => _spaceBackupShipBtn,
                 "space_backup_minds" => _spaceBackupMindsBtn,
                 "space_backup_core" => _spaceBackupCoreBtn,
+                "synodic_reach_market" => _synodicReachMarketBtn,
+                "synodic_reach_chart" => _synodicReachChartBtn,
+                "synodic_reach_plan" => _synodicReachPlanBtn,
+                "voyage_clearance_ship" => _voyageClearanceShipBtn,
+                "voyage_clearance_plan" => _voyageClearancePlanBtn,
+                "voyage_clearance_chart" => _voyageClearanceChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5269,6 +5284,14 @@ namespace TacSim.UI
             _spaceBackupShipBtn = null;
             _spaceBackupMindsBtn = null;
             _spaceBackupCoreBtn = null;
+            LatestSynodicReachBidPremium = null;
+            LatestVoyageClearanceAndLaunchRules = null;
+            _synodicReachMarketBtn = null;
+            _synodicReachChartBtn = null;
+            _synodicReachPlanBtn = null;
+            _voyageClearanceShipBtn = null;
+            _voyageClearancePlanBtn = null;
+            _voyageClearanceChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10851,6 +10874,14 @@ namespace TacSim.UI
             _spaceBackupShipBtn = null;
             _spaceBackupMindsBtn = null;
             _spaceBackupCoreBtn = null;
+            LatestSynodicReachBidPremium = null;
+            LatestVoyageClearanceAndLaunchRules = null;
+            _synodicReachMarketBtn = null;
+            _synodicReachChartBtn = null;
+            _synodicReachPlanBtn = null;
+            _voyageClearanceShipBtn = null;
+            _voyageClearancePlanBtn = null;
+            _voyageClearanceChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15921,6 +15952,37 @@ namespace TacSim.UI
                 SetRect(_spaceBackupMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _spaceBackupCoreBtn = CreateButton(sbmcSa.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sbmCoreCmdSa));
                 SetRect(_spaceBackupCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SB (PR 111): Synodic Reach Demand-Side Bid Premium + Voyage Clearance & Launch Arm Rules
+                LatestSynodicReachBidPremium = TacSimEconomyParsers.BuildSynodicReachBidPremiumAdvisor(tradeForIndustry);
+                var srpSb = LatestSynodicReachBidPremium;
+                var srpcSb = CreateCardRow(_industryOrderCardsRoot, "SynodicReachBidPremiumCard", new Color(0.18f, 0.24f, 0.16f, 0.96f), 40f);
+                var srplSb = CreateText(srpcSb.transform, $"[SYNODIC PREMIUM: {srpSb.StatusLabel}] {srpSb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srplSb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srpMarketCmdSb = srpSb.CheckMarketCommand;
+                string srpChartCmdSb = srpSb.CheckChartCommand;
+                string srpPlanCmdSb = srpSb.CheckShipPlanCommand;
+                _synodicReachMarketBtn = CreateButton(srpcSb.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srpMarketCmdSb));
+                SetRect(_synodicReachMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _synodicReachChartBtn = CreateButton(srpcSb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srpChartCmdSb));
+                SetRect(_synodicReachChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _synodicReachPlanBtn = CreateButton(srpcSb.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srpPlanCmdSb));
+                SetRect(_synodicReachPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestVoyageClearanceAndLaunchRules = TacSimEconomyParsers.BuildVoyageClearanceAndLaunchRulesAdvisor(tradeForIndustry);
+                var vclSb = LatestVoyageClearanceAndLaunchRules;
+                var vclcSb = CreateCardRow(_industryOrderCardsRoot, "VoyageClearanceLaunchCard", new Color(0.14f, 0.22f, 0.30f, 0.96f), 40f);
+                var vcllSb = CreateText(vclcSb.transform, $"[VOYAGE CLEARANCE: {vclSb.StatusLabel}] {vclSb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(vcllSb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string vclShipCmdSb = vclSb.CheckShipCommand;
+                string vclPlanCmdSb = vclSb.CheckShipPlanCommand;
+                string vclChartCmdSb = vclSb.CheckChartCommand;
+                _voyageClearanceShipBtn = CreateButton(vclcSb.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(vclShipCmdSb));
+                SetRect(_voyageClearanceShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _voyageClearancePlanBtn = CreateButton(vclcSb.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vclPlanCmdSb));
+                SetRect(_voyageClearancePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _voyageClearanceChartBtn = CreateButton(vclcSb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vclChartCmdSb));
+                SetRect(_voyageClearanceChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -277,7 +277,9 @@ import {
   buildSurfaceMiningCyclesAdvisor,
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
+  buildSynodicReachBidPremiumAdvisor,
   buildTychoUnderwritingTermsAdvisor,
+  buildVoyageClearanceAndLaunchRulesAdvisor,
   buildWorksOrderContractRulesAdvisor,
   buildYardCommissionPipelineAdvisor,
   buildLineTankVariantRefitAdvisor,
@@ -7635,5 +7637,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(backup.checkShipCommand).toBe("+ship");
     expect(backup.checkMindsCommand).toBe("+minds");
     expect(backup.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave SB: computes synodic reach bid premium formula and voyage clearance/launch arm rules", () => {
+    // 1. Synodic Reach Demand-Side Bid Premium Formula
+    const reach = buildSynodicReachBidPremiumAdvisor({});
+    expect(reach.status).toBe("synodic_reach_premium_ready");
+    expect(reach.defaultSlopePermille).toBe(300);
+    expect(reach.defaultCapPermille).toBe(500);
+    expect(reach.maxScanIcDays).toBe(2000);
+    expect(reach.maxScanSamples).toBe(400);
+    expect(reach.floorRoundedMajorUnits).toBe(true);
+    expect(reach.repricesOnBidExpiryNotLive).toBe(true);
+    expect(reach.rules).toHaveLength(3);
+    expect(reach.checkMarketCommand).toBe("+market");
+    expect(reach.checkChartCommand).toBe("+chart");
+    expect(reach.checkShipPlanCommand).toBe("+ship/plan ceres");
+
+    // 2. Sailing Clearance, Launch Grace & Pending-Goods Hold Lock
+    const voy = buildVoyageClearanceAndLaunchRulesAdvisor({});
+    expect(voy.status).toBe("voyage_clearance_ready");
+    expect(voy.launchGraceFires).toBe(24);
+    expect(voy.launchWatchFires).toBe(24);
+    expect(voy.planIsWriteNothingDryRun).toBe(true);
+    expect(voy.undockChecksAllRefusalsBeforeWrite).toBe(true);
+    expect(voy.pendingOrLeavingGoodsBlockUndock).toBe(true);
+    expect(voy.burnSequenceNeverReused).toBe(true);
+    expect(voy.rules).toHaveLength(3);
+    expect(voy.checkShipCommand).toBe("+ship");
+    expect(voy.checkShipPlanCommand).toBe("+ship/plan ceres");
+    expect(voy.checkChartCommand).toBe("+chart");
   });
 });

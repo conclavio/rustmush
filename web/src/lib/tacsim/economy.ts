@@ -36480,3 +36480,133 @@ export function buildSpaceBackupMindSeatRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave SB (PR 111): Synodic Reach Demand-Side Bid Premium + Voyage Clearance & Launch Arm Rules ──
+
+export interface SynodicReachRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SynodicReachBidPremiumPlan {
+  defaultSlopePermille: number;
+  defaultCapPermille: number;
+  maxScanIcDays: number;
+  maxScanSamples: number;
+  floorRoundedMajorUnits: boolean;
+  repricesOnBidExpiryNotLive: boolean;
+  rules: SynodicReachRuleRow[];
+  status: "synodic_reach_premium_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+  checkShipPlanCommand: string;
+}
+
+export function buildSynodicReachBidPremiumAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SynodicReachBidPremiumPlan {
+  const rules: SynodicReachRuleRow[] = [
+    {
+      id: "reach_premium_formula",
+      label: "Synodic Reach Premium Formula & Default 300‰ / 500‰ Bounds",
+      valueText: "min(cap, k * (now / median - 1)) · default k=300‰, cap=500‰ · floor cr",
+      detail: "When least supplier passage exceeds a port's synodic median reach, bids pay authored * (1000 + premium) / 1000 floored to whole major credits (default slope 300 permille, cap 500 permille = +50%; zero below median).",
+    },
+    {
+      id: "synodic_scan_budget",
+      label: "2,000-Day / 400-Sample Synodic Median Scan Window",
+      valueText: "Up to 2,000 IC days · max 400 samples · cached per IC day bucket",
+      detail: "Each destination computes its supplier reach median across the synodic season capped at 2,000 IC days and 400 sample points (e.g., Ceres-Mars's 1,162-day season sampled every 3 days).",
+    },
+    {
+      id: "repost_cadence_and_finite_capital",
+      label: "Re-Priced on Bid Expiry Only & Bounded by House Capital",
+      valueText: "Signed re-post on expiry · quotes stay frozen · zero minted credits",
+      detail: "Reach premiums apply when bids are posted or re-posted upon expiry (never rewritten live mid-quote); dearer bids draw strictly on the house's finite capital, so unfunded tonnes simply are not posted.",
+    },
+  ];
+  return {
+    defaultSlopePermille: 300,
+    defaultCapPermille: 500,
+    maxScanIcDays: 2000,
+    maxScanSamples: 400,
+    floorRoundedMajorUnits: true,
+    repricesOnBidExpiryNotLive: true,
+    rules,
+    status: "synodic_reach_premium_ready",
+    statusLabel: "Default k=300‰ / Cap +500‰ · 2,000-Day / 400-Sample Median · Finite Capital",
+    advisoryNote:
+      "Port demand bids rise when orbital passage exceeds the synodic median (2,000 IC-day / 400-sample scan) by min(cap, k * (now/median - 1)) floored to whole credits (default k=300‰, cap=500‰). Bids re-price only when re-posted on expiry, existing quotes stay frozen, and zero credits are ever minted.",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+    checkShipPlanCommand: "+ship/plan ceres",
+  };
+}
+
+export interface VoyageClearanceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface VoyageClearanceAndLaunchRulesPlan {
+  launchGraceFires: number;
+  launchWatchFires: number;
+  planIsWriteNothingDryRun: boolean;
+  undockChecksAllRefusalsBeforeWrite: boolean;
+  pendingOrLeavingGoodsBlockUndock: boolean;
+  burnSequenceNeverReused: boolean;
+  rules: VoyageClearanceRuleRow[];
+  status: "voyage_clearance_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkShipPlanCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildVoyageClearanceAndLaunchRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): VoyageClearanceAndLaunchRulesPlan {
+  const rules: VoyageClearanceRuleRow[] = [
+    {
+      id: "dry_run_plan_and_atomic_undock",
+      label: "Write-Nothing +ship/plan & Pre-Validated +ship/undock Burn",
+      valueText: "+ship/plan writes nothing · +ship/undock checks every refusal first",
+      detail: "+ship/plan is a pure dry run showing hold slacks, binding measure, burn, stores, and IC/real ETA; +ship/undock checks depart_ineligible before writing tacsim:voyage and submitting one tacsim_port_burn.",
+    },
+    {
+      id: "pending_and_leaving_goods_lock",
+      label: "Unsettled Inbound & Outbound Cargo Holds Ship at Berth",
+      valueText: "Promised inbound or leaving sale cargo blocks departure clearance",
+      detail: "If market goods are still pending delivery into the hold or a settled sale's cargo is still leaving the hold, departure clearance is refused until transfers complete.",
+    },
+    {
+      id: "launch_arm_grace_and_seq",
+      label: "24-Fire Launch Grace, Monotonic Burn Sequence & Seal Epoch",
+      valueText: "24-fire grace & watch (~2 m) · frozen leg times · monotonic burn seq",
+      detail: "The port tick launches directly from the burned ticket using leg times frozen at depart_ic (recording the ship's seal epoch separately), lapsing an unlanded burn or retrying a held launch after 24 fires (~2 min).",
+    },
+  ];
+  return {
+    launchGraceFires: 24,
+    launchWatchFires: 24,
+    planIsWriteNothingDryRun: true,
+    undockChecksAllRefusalsBeforeWrite: true,
+    pendingOrLeavingGoodsBlockUndock: true,
+    burnSequenceNeverReused: true,
+    rules,
+    status: "voyage_clearance_ready",
+    statusLabel: "Pure Dry-Run Plan · Pending Goods Hold Lock · 24-Fire Grace (~2 m) · Frozen Legs",
+    advisoryNote:
+      "+ship/plan is a write-nothing dry run; +ship/undock validates every departure refusal (including unsettled inbound or leaving sale cargo) before filing tacsim:voyage and one monotonic tacsim_port_burn. The port tick launches with leg times frozen at depart_ic under a 24-fire (~2 m) grace and verification watch.",
+    checkShipCommand: "+ship",
+    checkShipPlanCommand: "+ship/plan ceres",
+    checkChartCommand: "+chart",
+  };
+}
