@@ -2005,5 +2005,34 @@
     "thinEndingAfter": 28000,
     "chandleryEndingAfter": 343000,
     "secondRunVendorsStabilized": 0
+  },
+  "mindScriptCallGraphAndPruner": {
+    "beforePrune": {
+      "definedFunctions": ["helper_live", "dead_legacy_scan", "dead_helper_chain", "think"],
+      "reachableFunctions": ["think", "helper_live"],
+      "deadFunctions": ["dead_legacy_scan", "dead_helper_chain"],
+      "callEdgeCount": 2,
+      "maxCallDepth": 1,
+      "hasRecursion": false,
+      "writtenMemoryKeys": ["last_target", "unused_debug"],
+      "readMemoryKeys": ["last_target", "never_set"],
+      "writeOnlyMemoryKeys": ["unused_debug"],
+      "uninitializedMemoryReads": ["never_set"],
+      "cyclomaticComplexity": 2,
+      "qualityScore": 66,
+      "qualityGrade": "C"
+    },
+    "afterPrune": {
+      "prunedFunctions": ["dead_legacy_scan", "dead_helper_chain"],
+      "bytesSaved": 131,
+      "secondPruneCount": 0,
+      "qualityScore": 86,
+      "qualityGrade": "B"
+    },
+    "recursionCase": {
+      "hasRecursion": true,
+      "maxCallDepth": 2,
+      "qualityScore": 85
+    }
   }
 }

@@ -498,5 +498,41 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_MindScriptCallGraphAndPruner_WorksEndToEnd()
+        {
+            var host = new GameObject("CompViewMindCallGraphHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var mindDoc = JsonNode.NewObject();
+                mindDoc["kind"] = JsonNode.FromString("mind_script");
+                mindDoc["repo_path"] = JsonNode.FromString("minds/hygiene.rhai");
+                mindDoc["source"] = JsonNode.FromString(
+                    "fn helper_live(v) { return best_hostile(v); }\n" +
+                    "fn dead_legacy(v) { return range_to(v, 0); }\n" +
+                    "fn dead_chain(v) { return dead_legacy(v); }\n" +
+                    "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }");
+
+                view.Refresh(mindDoc, "minds/hygiene.rhai", MakeCatalog());
+                Assert.IsNotNull(view.LastMindCallGraphAudit);
+                Assert.AreEqual(2, view.LastMindCallGraphAudit.DeadFunctions.Count);
+                Assert.AreEqual(80, view.LastMindCallGraphAudit.QualityScore);
+
+                Assert.AreEqual(2, view.TriggerPruneDeadMindFunctions());
+                Assert.IsNotNull(lastDoc);
+                view.Refresh(lastDoc, "minds/hygiene.rhai", MakeCatalog());
+                Assert.AreEqual(0, view.LastMindCallGraphAudit.DeadFunctions.Count);
+                Assert.AreEqual(100, view.LastMindCallGraphAudit.QualityScore);
+                Assert.AreEqual("A", view.LastMindCallGraphAudit.QualityGrade);
+                Assert.AreEqual(0, view.TriggerPruneDeadMindFunctions());
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

@@ -463,5 +463,339 @@ namespace TacSim.UI
             }
             return "// Patrol picket interception doctrine (Class I)\nfn think(v, c) {\n    for row in v.contacts {\n        if row.relation == \"hostile\" && row.reads_dead != true {\n            emcon(true);\n            lock(row.id);\n            trace(\"picket_lock_hostile\");\n            return;\n        }\n    }\n    hold();\n}";
         }
+
+        public sealed class StudioMindCallGraphFinding
+        {
+            public bool IsError;
+            public string Code = string.Empty;
+            public string Symbol = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioMindCallGraphAuditReport
+        {
+            public readonly List<string> DefinedFunctions = new List<string>();
+            public readonly List<string> ReachableFunctions = new List<string>();
+            public readonly List<string> DeadFunctions = new List<string>();
+            public int CallEdgeCount;
+            public int MaxCallDepth;
+            public bool HasRecursion;
+            public readonly List<string> WrittenMemoryKeys = new List<string>();
+            public readonly List<string> ReadMemoryKeys = new List<string>();
+            public readonly List<string> WriteOnlyMemoryKeys = new List<string>();
+            public readonly List<string> UninitializedMemoryReads = new List<string>();
+            public int CyclomaticComplexity = 1;
+            public int LineToCallCount;
+            public int QualityScore = 100;
+            public string QualityGrade = "A";
+            public readonly List<StudioMindCallGraphFinding> Findings = new List<StudioMindCallGraphFinding>();
+        }
+
+        private sealed class ParsedFnSpan
+        {
+            public string Name;
+            public int DeclStart;
+            public int OpenBraceIdx;
+            public int CloseBraceIdx;
+            public string BodyMasked;
+        }
+
+        private static string MaskCommentsAndStrings(string normalized)
+        {
+            int len = normalized.Length;
+            var chars = new char[len];
+            bool inString = false, escaped = false, inLine = false, inBlock = false;
+            for (int i = 0; i < len; i++)
+            {
+                char ch = normalized[i];
+                char next = i + 1 < len ? normalized[i + 1] : '\0';
+                if (inLine)
+                {
+                    if (ch == '\n') { inLine = false; chars[i] = '\n'; }
+                    else chars[i] = ' ';
+                    continue;
+                }
+                if (inBlock)
+                {
+                    if (ch == '*' && next == '/') { inBlock = false; chars[i] = ' '; chars[i + 1] = ' '; i++; }
+                    else chars[i] = ch == '\n' ? '\n' : ' ';
+                    continue;
+                }
+                if (inString)
+                {
+                    if (escaped) { escaped = false; chars[i] = ch == '\n' ? '\n' : ' '; }
+                    else if (ch == '\\') { escaped = true; chars[i] = ' '; }
+                    else if (ch == '"') { inString = false; chars[i] = '"'; }
+                    else chars[i] = ch == '\n' ? '\n' : ' ';
+                    continue;
+                }
+                if (ch == '"') { inString = true; chars[i] = '"'; }
+                else if (ch == '/' && next == '/') { inLine = true; chars[i] = ' '; chars[i + 1] = ' '; i++; }
+                else if (ch == '/' && next == '*') { inBlock = true; chars[i] = ' '; chars[i + 1] = ' '; i++; }
+                else chars[i] = ch;
+            }
+            return new string(chars);
+        }
+
+        private static List<ParsedFnSpan> ParseFnSpans(string normalized, string masked)
+        {
+            var spans = new List<ParsedFnSpan>();
+            var fnHdrRe = new Regex(@"\b(?:private\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\)\s*\{");
+            int searchPos = 0;
+            while (searchPos < masked.Length)
+            {
+                var m = fnHdrRe.Match(masked, searchPos);
+                if (!m.Success) break;
+                string name = m.Groups[1].Value;
+                int declStart = m.Index;
+                while (declStart > 0 && (normalized[declStart - 1] == ' ' || normalized[declStart - 1] == '\t'))
+                    declStart--;
+                int openBrace = m.Index + m.Length - 1;
+                int depth = 0, closeBrace = -1;
+                for (int i = openBrace; i < masked.Length; i++)
+                {
+                    if (masked[i] == '{') depth++;
+                    else if (masked[i] == '}')
+                    {
+                        depth--;
+                        if (depth == 0) { closeBrace = i; break; }
+                    }
+                }
+                if (!string.IsNullOrEmpty(name) && closeBrace > openBrace)
+                {
+                    spans.Add(new ParsedFnSpan
+                    {
+                        Name = name,
+                        DeclStart = declStart,
+                        OpenBraceIdx = openBrace,
+                        CloseBraceIdx = closeBrace,
+                        BodyMasked = masked.Substring(openBrace + 1, closeBrace - openBrace - 1),
+                    });
+                    searchPos = closeBrace + 1;
+                }
+                else
+                {
+                    searchPos = m.Index + m.Length;
+                }
+            }
+            return spans;
+        }
+
+        private static List<string> ExtractLocalCallees(string bodyMasked, HashSet<string> definedSet)
+        {
+            var callees = new List<string>();
+            var matches = Regex.Matches(bodyMasked, @"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(");
+            for (int i = 0; i < matches.Count; i++)
+            {
+                var m = matches[i];
+                string name = m.Groups[1].Value;
+                if (!definedSet.Contains(name)) continue;
+                int p = m.Index - 1;
+                while (p >= 0 && char.IsWhiteSpace(bodyMasked[p])) p--;
+                char prevChar = p >= 0 ? bodyMasked[p] : '\0';
+                bool valid = true;
+                if (prevChar == ':')
+                {
+                    valid = false;
+                }
+                else if (prevChar == '.')
+                {
+                    int q = p - 1;
+                    while (q >= 0 && char.IsWhiteSpace(bodyMasked[q])) q--;
+                    valid = q >= 3 &&
+                        bodyMasked.Substring(q - 3, 4) == "this" &&
+                        (q - 4 < 0 || !(char.IsLetterOrDigit(bodyMasked[q - 4]) || bodyMasked[q - 4] == '_'));
+                }
+                else if (p >= 1 && bodyMasked[p - 1] == 'f' && bodyMasked[p] == 'n' &&
+                    (p - 2 < 0 || !(char.IsLetterOrDigit(bodyMasked[p - 2]) || bodyMasked[p - 2] == '_')))
+                {
+                    valid = false;
+                }
+                if (valid && !callees.Contains(name)) callees.Add(name);
+            }
+            return callees;
+        }
+
+        public static StudioMindCallGraphAuditReport AuditCallGraph(string source)
+        {
+            source ??= string.Empty;
+            string normalized = source.Replace("\r\n", "\n");
+            var analysis = Analyze(source);
+            string codeOnly = StripComments(normalized, out string codeNoStrings, out _);
+            string masked = MaskCommentsAndStrings(normalized);
+            var spans = ParseFnSpans(normalized, masked);
+
+            var rep = new StudioMindCallGraphAuditReport();
+            for (int i = 0; i < spans.Count; i++)
+            {
+                if (!rep.DefinedFunctions.Contains(spans[i].Name))
+                    rep.DefinedFunctions.Add(spans[i].Name);
+            }
+            var definedSet = new HashSet<string>(rep.DefinedFunctions, StringComparer.Ordinal);
+            var adj = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < rep.DefinedFunctions.Count; i++)
+                adj[rep.DefinedFunctions[i]] = new List<string>();
+
+            for (int i = 0; i < spans.Count; i++)
+            {
+                var list = adj[spans[i].Name];
+                var callees = ExtractLocalCallees(spans[i].BodyMasked, definedSet);
+                for (int j = 0; j < callees.Count; j++)
+                    if (!list.Contains(callees[j])) list.Add(callees[j]);
+            }
+
+            foreach (var kv in adj) rep.CallEdgeCount += kv.Value.Count;
+
+            if (definedSet.Contains("think"))
+            {
+                var visited = new HashSet<string>(StringComparer.Ordinal) { "think" };
+                var queue = new Queue<string>();
+                queue.Enqueue("think");
+                while (queue.Count > 0)
+                {
+                    string cur = queue.Dequeue();
+                    rep.ReachableFunctions.Add(cur);
+                    var nexts = adj[cur];
+                    for (int i = 0; i < nexts.Count; i++)
+                    {
+                        if (visited.Add(nexts[i])) queue.Enqueue(nexts[i]);
+                    }
+                }
+            }
+            var reachSet = new HashSet<string>(rep.ReachableFunctions, StringComparer.Ordinal);
+            for (int i = 0; i < rep.DefinedFunctions.Count; i++)
+            {
+                if (!reachSet.Contains(rep.DefinedFunctions[i]))
+                    rep.DeadFunctions.Add(rep.DefinedFunctions[i]);
+            }
+
+            var color = new Dictionary<string, int>(StringComparer.Ordinal);
+            void DfsCycle(string u)
+            {
+                color[u] = 1;
+                var nexts = adj[u];
+                for (int i = 0; i < nexts.Count; i++)
+                {
+                    string v = nexts[i];
+                    color.TryGetValue(v, out int c);
+                    if (c == 1) rep.HasRecursion = true;
+                    else if (c == 0) DfsCycle(v);
+                }
+                color[u] = 2;
+            }
+            for (int i = 0; i < rep.DefinedFunctions.Count; i++)
+            {
+                string fn = rep.DefinedFunctions[i];
+                color.TryGetValue(fn, out int c);
+                if (c == 0) DfsCycle(fn);
+            }
+
+            if (definedSet.Contains("think"))
+            {
+                var inPath = new HashSet<string>(StringComparer.Ordinal) { "think" };
+                void DfsDepth(string u, int d)
+                {
+                    if (d > rep.MaxCallDepth) rep.MaxCallDepth = d;
+                    var nexts = adj[u];
+                    for (int i = 0; i < nexts.Count; i++)
+                    {
+                        string v = nexts[i];
+                        if (inPath.Add(v))
+                        {
+                            DfsDepth(v, d + 1);
+                            inPath.Remove(v);
+                        }
+                    }
+                }
+                DfsDepth("think", 0);
+            }
+
+            rep.WrittenMemoryKeys.AddRange(analysis.MemoryKeys);
+            var readDot = Regex.Matches(codeNoStrings, @"\bthis\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*(?:\(|=(?!=)|\+=|-=|\*=|\/=))");
+            for (int i = 0; i < readDot.Count; i++)
+            {
+                string k = readDot[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(k) && !rep.ReadMemoryKeys.Contains(k))
+                    rep.ReadMemoryKeys.Add(k);
+            }
+            var readBracket = Regex.Matches(codeOnly, @"\bthis\s*\[\s*""([^""]+)""\s*\](?!\s*(?:=(?!=)|\+=|-=|\*=|\/=))");
+            for (int i = 0; i < readBracket.Count; i++)
+            {
+                string k = readBracket[i].Groups[1].Value;
+                if (!string.IsNullOrEmpty(k) && !rep.ReadMemoryKeys.Contains(k))
+                    rep.ReadMemoryKeys.Add(k);
+            }
+
+            var readSet = new HashSet<string>(rep.ReadMemoryKeys, StringComparer.Ordinal);
+            var writtenSet = new HashSet<string>(rep.WrittenMemoryKeys, StringComparer.Ordinal);
+            for (int i = 0; i < rep.WrittenMemoryKeys.Count; i++)
+                if (!readSet.Contains(rep.WrittenMemoryKeys[i])) rep.WriteOnlyMemoryKeys.Add(rep.WrittenMemoryKeys[i]);
+            for (int i = 0; i < rep.ReadMemoryKeys.Count; i++)
+                if (!writtenSet.Contains(rep.ReadMemoryKeys[i])) rep.UninitializedMemoryReads.Add(rep.ReadMemoryKeys[i]);
+
+            rep.CyclomaticComplexity = 1 + analysis.BranchCount + analysis.LoopCount;
+            rep.LineToCallCount = Regex.Matches(masked, @"\bline_to\s*\(").Count;
+
+            for (int i = 0; i < rep.DeadFunctions.Count; i++)
+                rep.Findings.Add(new StudioMindCallGraphFinding { IsError = false, Code = "DEAD_FUNCTION", Symbol = rep.DeadFunctions[i], Message = $"Helper function `{rep.DeadFunctions[i]}()` is never reached from `think()`." });
+            for (int i = 0; i < rep.WriteOnlyMemoryKeys.Count; i++)
+                rep.Findings.Add(new StudioMindCallGraphFinding { IsError = false, Code = "WRITE_ONLY_MEMORY_KEY", Symbol = rep.WriteOnlyMemoryKeys[i], Message = $"Memory key `this.{rep.WriteOnlyMemoryKeys[i]}` is written but never read." });
+            for (int i = 0; i < rep.UninitializedMemoryReads.Count; i++)
+                rep.Findings.Add(new StudioMindCallGraphFinding { IsError = false, Code = "UNINITIALIZED_MEMORY_READ", Symbol = rep.UninitializedMemoryReads[i], Message = $"Memory key `this.{rep.UninitializedMemoryReads[i]}` is read without an explicit write initializer." });
+            if (rep.HasRecursion)
+                rep.Findings.Add(new StudioMindCallGraphFinding { IsError = true, Code = "RECURSIVE_CALL_CYCLE", Symbol = "think", Message = "Recursive function call cycle detected; sandbox stack/op budgets may fault." });
+            if (rep.CyclomaticComplexity > 15)
+                rep.Findings.Add(new StudioMindCallGraphFinding { IsError = false, Code = "HIGH_CYCLOMATIC_COMPLEXITY", Symbol = "think", Message = $"Cyclomatic complexity ({rep.CyclomaticComplexity}) exceeds recommended 15 threshold." });
+
+            int score = 100
+                - (!analysis.HasThinkFn ? 35 : 0)
+                - Math.Min(30, rep.DeadFunctions.Count * 10)
+                - Math.Min(20, rep.WriteOnlyMemoryKeys.Count * 6)
+                - Math.Min(20, rep.UninitializedMemoryReads.Count * 8)
+                - (rep.HasRecursion ? 15 : 0)
+                - (rep.CyclomaticComplexity > 15 ? 10 : 0)
+                - (analysis.ForbiddenSymbols.Count > 0 ? 25 : 0)
+                - (analysis.UnknownCalls.Count > 0 ? 15 : 0);
+            rep.QualityScore = Math.Max(0, score);
+            rep.QualityGrade = rep.QualityScore >= 90 ? "A" : rep.QualityScore >= 75 ? "B" : rep.QualityScore >= 55 ? "C" : "D";
+            return rep;
+        }
+
+        public static string PruneDeadFunctions(string source, out List<string> prunedFunctions, out int bytesSaved)
+        {
+            prunedFunctions = new List<string>();
+            bytesSaved = 0;
+            source ??= string.Empty;
+            var rep = AuditCallGraph(source);
+            if (rep.DeadFunctions.Count == 0 || !rep.ReachableFunctions.Contains("think"))
+                return source;
+
+            string normalized = source.Replace("\r\n", "\n");
+            string masked = MaskCommentsAndStrings(normalized);
+            var spans = ParseFnSpans(normalized, masked);
+            var deadSet = new HashSet<string>(rep.DeadFunctions, StringComparer.Ordinal);
+            var toRemove = new List<ParsedFnSpan>();
+            for (int i = 0; i < spans.Count; i++)
+                if (deadSet.Contains(spans[i].Name)) toRemove.Add(spans[i]);
+            if (toRemove.Count == 0) return source;
+            toRemove.Sort((a, b) => b.DeclStart.CompareTo(a.DeclStart));
+
+            string next = normalized;
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                var sp = toRemove[i];
+                int end = sp.CloseBraceIdx + 1;
+                while (end < next.Length && (next[end] == ' ' || next[end] == '\t')) end++;
+                if (end < next.Length && next[end] == '\n') end++;
+                next = next.Substring(0, sp.DeclStart) + next.Substring(end);
+            }
+            next = Regex.Replace(next, @"\n{3,}", "\n\n").TrimStart('\n');
+
+            int beforeBytes = System.Text.Encoding.UTF8.GetByteCount(source);
+            int afterBytes = System.Text.Encoding.UTF8.GetByteCount(next);
+            prunedFunctions.AddRange(rep.DeadFunctions);
+            bytesSaved = Math.Max(0, beforeBytes - afterBytes);
+            return next;
+        }
     }
 }

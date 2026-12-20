@@ -3307,6 +3307,80 @@ namespace TacSim.Tests
                 TacSimStorefrontEconomicsModel.StabilizePortSolvencyDef(psNext, null, out var psRep2, 30, 100, 20);
                 Assert.AreEqual(psSec.Int("secondRunVendorsStabilized", -1), psRep2.VendorsStabilized);
             }
+
+            // Rhai Mind Script Call-Graph Reachability, Memory Hygiene & Dead-Function Pruner (engine #63)
+            {
+                var cgSec = fx["mindScriptCallGraphAndPruner"];
+                string cgDirty = string.Join("\n", new[]
+                {
+                    "fn helper_live(v) {",
+                    "    return best_hostile(v);",
+                    "}",
+                    "",
+                    "fn dead_legacy_scan(v) {",
+                    "    let x = range_to(v, 0);",
+                    "    return x;",
+                    "}",
+                    "",
+                    "fn dead_helper_chain(v) {",
+                    "    return dead_legacy_scan(v);",
+                    "}",
+                    "",
+                    "fn think(v, c) {",
+                    "    this.last_target = 1;",
+                    "    let prev = this.last_target;",
+                    "    this.unused_debug = 42;",
+                    "    let ghost = this.never_set;",
+                    "    let foe = this.helper_live(v);",
+                    "    if foe != () && prev > 0 && ghost == () {",
+                    "        lock(foe.id);",
+                    "        fire(0, 1);",
+                    "    }",
+                    "    trace(\"ok\");",
+                    "}",
+                });
+                void AssertStrList(JsonNode expArrNode, List<string> actual)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var expB = cgSec["beforePrune"];
+                var cgBefore = TacSimMindScriptModel.AuditCallGraph(cgDirty);
+                AssertStrList(expB["definedFunctions"], cgBefore.DefinedFunctions);
+                AssertStrList(expB["reachableFunctions"], cgBefore.ReachableFunctions);
+                AssertStrList(expB["deadFunctions"], cgBefore.DeadFunctions);
+                Assert.AreEqual(expB.Int("callEdgeCount", -1), cgBefore.CallEdgeCount);
+                Assert.AreEqual(expB.Int("maxCallDepth", -1), cgBefore.MaxCallDepth);
+                Assert.AreEqual(expB.Bool("hasRecursion", true), cgBefore.HasRecursion);
+                AssertStrList(expB["writtenMemoryKeys"], cgBefore.WrittenMemoryKeys);
+                AssertStrList(expB["readMemoryKeys"], cgBefore.ReadMemoryKeys);
+                AssertStrList(expB["writeOnlyMemoryKeys"], cgBefore.WriteOnlyMemoryKeys);
+                AssertStrList(expB["uninitializedMemoryReads"], cgBefore.UninitializedMemoryReads);
+                Assert.AreEqual(expB.Int("cyclomaticComplexity", -1), cgBefore.CyclomaticComplexity);
+                Assert.AreEqual(expB.Int("qualityScore", -1), cgBefore.QualityScore);
+                Assert.AreEqual(expB.Str("qualityGrade", ""), cgBefore.QualityGrade);
+
+                var expA = cgSec["afterPrune"];
+                string cgPrunedSrc = TacSimMindScriptModel.PruneDeadFunctions(cgDirty, out var prunedFns, out int bytesSaved);
+                AssertStrList(expA["prunedFunctions"], prunedFns);
+                Assert.AreEqual(expA.Int("bytesSaved", -1), bytesSaved);
+                TacSimMindScriptModel.PruneDeadFunctions(cgPrunedSrc, out var prunedFns2, out _);
+                Assert.AreEqual(expA.Int("secondPruneCount", -1), prunedFns2.Count);
+                var cgAfter = TacSimMindScriptModel.AuditCallGraph(cgPrunedSrc);
+                Assert.AreEqual(0, cgAfter.DeadFunctions.Count);
+                Assert.AreEqual(expA.Int("qualityScore", -1), cgAfter.QualityScore);
+                Assert.AreEqual(expA.Str("qualityGrade", ""), cgAfter.QualityGrade);
+
+                var expR = cgSec["recursionCase"];
+                var cgRec = TacSimMindScriptModel.AuditCallGraph(
+                    "fn ping(n) { return pong(n); }\nfn pong(n) { return ping(n); }\nfn think(v, c) { ping(1); hold(); }");
+                Assert.AreEqual(expR.Bool("hasRecursion", false), cgRec.HasRecursion);
+                Assert.AreEqual(expR.Int("maxCallDepth", -1), cgRec.MaxCallDepth);
+                Assert.AreEqual(expR.Int("qualityScore", -1), cgRec.QualityScore);
+            }
         }
     }
 }

@@ -274,4 +274,41 @@ describe("CatalogStudio MindEnvelopeStudio integration", () => {
     expect(updated.functions).toHaveLength(6);
     expect(updated.profiles).toHaveLength(4);
   });
+
+  it("audits Mind Script call-graph & memory hygiene and prunes unreachable helpers in one click", async () => {
+    const dirtySrc = [
+      "fn helper_live(v) { return best_hostile(v); }",
+      "fn dead_legacy(v) { return range_to(v, 0); }",
+      "fn dead_chain(v) { return dead_legacy(v); }",
+      "fn think(v, c) { let f = helper_live(v); if f != () { lock(f.id); } hold(); }",
+    ].join("\n");
+    let mindDoc: JsonValue = { kind: "mind_script", repo_path: "minds/hygiene.rhai", source: dirtySrc };
+    const { getByRole, getByTestId, rerender } = render(CatalogStudio, {
+      props: {
+        documentJson: mindDoc,
+        catalog: null,
+        onChange: (next: JsonValue) => {
+          mindDoc = next;
+        },
+      },
+    });
+
+    const boxBefore = getByTestId("mind-callgraph-audit");
+    expect(boxBefore.textContent).toContain("Reachable 2/4 fns");
+    expect(boxBefore.textContent).toContain("DEAD_FUNCTION");
+
+    await fireEvent.click(getByRole("button", { name: "Prune Dead Functions (2)" }));
+    await rerender({
+      documentJson: mindDoc,
+      catalog: null,
+      onChange: (next: JsonValue) => {
+        mindDoc = next;
+      },
+    });
+
+    const boxAfter = getByTestId("mind-callgraph-audit");
+    expect(boxAfter.textContent).toContain("100% (Grade A)");
+    expect(boxAfter.textContent).toContain("Reachable 2/2 fns");
+    expect((mindDoc as { source: string }).source).not.toContain("dead_legacy");
+  });
 });

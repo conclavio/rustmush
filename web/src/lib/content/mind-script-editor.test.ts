@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { analyzeMindScript, buildMindStarterTemplate } from "./mind-script-editor";
+import {
+  analyzeMindScript,
+  auditMindCallGraph,
+  buildMindStarterTemplate,
+  pruneDeadMindFunctions,
+} from "./mind-script-editor";
 
 describe("mind-script-editor", () => {
   it("analyzes Rhai mind scripts for think entry, host APIs, trace tags, and Class I/II/III op headroom", () => {
@@ -130,5 +135,59 @@ describe("mind-script-editor", () => {
     expect(analysis.apiCalls).toEqual(["hold", "trace"]);
     expect(analysis.traceTags).toEqual(["fn fake() eval() sleep() for if loop { lock() }"]);
     expect(analysis.warnings).toEqual([]);
+  });
+
+  it("audits call-graph reachability, dead functions, memory hygiene, recursion, and prunes dead helpers", () => {
+    const dirtySrc = [
+      "fn helper_live(v) {",
+      "    return best_hostile(v);",
+      "}",
+      "",
+      "fn dead_legacy_scan(v) {",
+      "    let x = range_to(v, 0);",
+      "    return x;",
+      "}",
+      "",
+      "fn dead_helper_chain(v) {",
+      "    return dead_legacy_scan(v);",
+      "}",
+      "",
+      "fn think(v, c) {",
+      "    this.last_target = 1;",
+      "    let prev = this.last_target;",
+      "    this.unused_debug = 42;",
+      "    let ghost = this.never_set;",
+      "    let foe = this.helper_live(v);",
+      "    if foe != () && prev > 0 && ghost == () {",
+      "        lock(foe.id);",
+      "        fire(0, 1);",
+      "    }",
+      "    trace(\"ok\");",
+      "}",
+    ].join("\n");
+
+    const before = auditMindCallGraph(dirtySrc);
+    const pruned = pruneDeadMindFunctions(dirtySrc);
+    const after = auditMindCallGraph(pruned.source);
+    const second = pruneDeadMindFunctions(pruned.source);
+
+    const recSrc = [
+      "fn ping(n) { return pong(n); }",
+      "fn pong(n) { return ping(n); }",
+      "fn think(v, c) { ping(1); hold(); }",
+    ].join("\n");
+    const recAudit = auditMindCallGraph(recSrc);
+
+    expect(before.deadFunctions).toEqual(["dead_legacy_scan", "dead_helper_chain"]);
+    expect(before.reachableFunctions).toEqual(["think", "helper_live"]);
+    expect(before.writeOnlyMemoryKeys).toEqual(["unused_debug"]);
+    expect(before.uninitializedMemoryReads).toEqual(["never_set"]);
+    expect(after.deadFunctions).toEqual([]);
+    expect(second.prunedFunctions).toEqual([]);
+    expect(recAudit.hasRecursion).toBe(true);
+    expect(before.qualityScore).toBe(66);
+    expect(pruned.bytesSaved).toBe(131);
+    expect(after.qualityScore).toBe(86);
+    expect(recAudit.maxCallDepth).toBe(2);
   });
 });

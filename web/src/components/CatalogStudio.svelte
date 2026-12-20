@@ -126,7 +126,9 @@
   } from "$lib/content/weapon-compare";
   import {
     analyzeMindScript,
+    auditMindCallGraph,
     buildMindStarterTemplate,
+    pruneDeadMindFunctions,
   } from "$lib/content/mind-script-editor";
   import {
     GOVERNED_HARDWARE_PRESETS,
@@ -3961,6 +3963,7 @@
     {@const mindDoc = documentJson as Record<string, unknown>}
     {@const sourceText = String(mindDoc.source ?? "")}
     {@const analysis = analyzeMindScript(sourceText)}
+    {@const callGraph = auditMindCallGraph(sourceText)}
     <div class="inspector-pane">
       <div class="inspector-head">
         <h4>
@@ -4063,6 +4066,33 @@
             {/each}
           </div>
         {/if}
+
+        <div class="calc-box" data-testid="mind-callgraph-audit">
+          <div class="calc-head">
+            <strong>
+              Call-Graph &amp; Memory Hygiene: {callGraph.qualityScore}% (Grade {callGraph.qualityGrade}) ·
+              Reachable {callGraph.reachableFunctions.length}/{callGraph.definedFunctions.length} fns ·
+              Depth {callGraph.maxCallDepth} · Complexity {callGraph.cyclomaticComplexity}
+            </strong>
+            {#if callGraph.deadFunctions.length > 0 && callGraph.reachableFunctions.includes("think")}
+              <button
+                type="button"
+                class="mini-btn"
+                onclick={() => {
+                  const res = pruneDeadMindFunctions(sourceText);
+                  if (res.prunedFunctions.length > 0) {
+                    onChange({ ...mindDoc, source: res.source } as JsonValue);
+                  }
+                }}
+              >
+                Prune Dead Functions ({callGraph.deadFunctions.length})
+              </button>
+            {/if}
+          </div>
+          {#each callGraph.findings as f, idx (`${f.code}-${f.symbol}-${idx}`)}
+            <div class="warn-line">[{f.code}] {f.message}</div>
+          {/each}
+        </div>
         {#if analysis.memoryKeys.length > 0}
           <div class="mind-chip-row">
             <span class="card-sub">Memory keys ({analysis.memoryKeys.length}):</span>
