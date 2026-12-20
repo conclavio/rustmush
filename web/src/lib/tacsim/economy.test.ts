@@ -205,6 +205,7 @@ import {
   buildOrbitalClusterMiningPlanner,
   buildPassengerBerthEconomicsAdvisor,
   buildCargoDensityCubeOutOptimizer,
+  buildArenaMobilityAndObjectiveAtlas,
   buildCabAndCoreSpecMatrixAdvisor,
   buildCoopDormancyAndReleaseGuard,
   buildCoopFleetAndVestaCompetitionAdvisor,
@@ -230,6 +231,7 @@ import {
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
+  buildTychoRecoveryAndRelayRiskAdvisor,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -6220,5 +6222,43 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rig.checkTvCommand).toBe("+tv");
     expect(rig.checkGroundChartCommand).toBe("+chart/ground");
     expect(rig.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave QP: models Tycho 400t/430t heavy recovery & permanent relay core loss plus 3 ground arena mobility profiles", () => {
+    // 1. Tycho Heavy Recovery & Relay Destruction Risk Advisor
+    const tycho = buildTychoRecoveryAndRelayRiskAdvisor({});
+    expect(tycho.lifterMark).toBe("TMA-LF-01");
+    expect(tycho.lifterDryMassTonnes).toBe(600);
+    expect(tycho.lifterBayMassTonnes).toBe(430);
+    expect(tycho.lifterBayVolumeM3).toBe(1_600);
+    expect(tycho.lifterCasualtyMassTonnes).toBe(300);
+    expect(tycho.lifterRequiresHeavyYard).toBe(true);
+    expect(tycho.crawlerMark).toBe("TMA-CR-01");
+    expect(tycho.crawlerTowCapTonnes).toBe(400);
+    expect(tycho.relayCoreLossPermanent).toBe(true);
+    expect(tycho.relayPowerLossRepairable).toBe(true);
+    expect(tycho.checkSalvageCommand).toBe("+salvage");
+    expect(tycho.quoteLifterCommand).toBe("+yard/quote tycho_lifter");
+    expect(tycho.quoteCrawlerCommand).toBe("+yard/quote tycho_crawler");
+
+    // 2. Ground Combat Arena Mobility & Hold-Objective Tactical Atlas
+    const arenas = buildArenaMobilityAndObjectiveAtlas({});
+    expect(arenas.arenaCount).toBe(3);
+    expect(arenas.teamSlotsPerSide).toBe(6);
+    expect(arenas.bluffHeightMeters).toBe(7);
+    expect(arenas.bluffClimbedByLegsOnly).toBe(true);
+
+    const winter = arenas.arenas.find((a) => a.arenaId === "winter_valley")!;
+    expect(winter.wheeledPassablePct).toBe(88);
+    expect(winter.trackedPassablePct).toBe(95);
+    expect(winter.leggedPassablePct).toBe(100);
+    expect(winter.roadGradePct).toBe(20);
+
+    const mars = arenas.arenas.find((a) => a.arenaId === "mars_canyon")!;
+    expect(mars.maxGradePct).toBe(80);
+    expect(mars.holdDurationSeconds).toBe(120);
+    expect(arenas.checkBayCommand).toBe("+bay ship");
+    expect(arenas.checkMindsCommand).toBe("+minds");
+    expect(arenas.checkCoreCommand).toBe("+core");
   });
 });

@@ -1140,6 +1140,15 @@ namespace TacSim.UI
         private Button _rigEnergySurveyBtn;
         public SpaceCombatMountAndScreenPlan LatestSpaceCombatScreen { get; private set; }
         public RigBatteryAndMastBudgetPlan LatestRigBatteryBudget { get; private set; }
+        // Wave QP: Tycho Heavy Recovery & Relay Destruction Risk Advisor + Ground Arena Mobility & Objective Tactical Atlas
+        private Button _tychoSpecSalvageBtn;
+        private Button _tychoSpecLifterBtn;
+        private Button _tychoSpecCrawlerBtn;
+        private Button _arenaAtlasBayBtn;
+        private Button _arenaAtlasMindsBtn;
+        private Button _arenaAtlasCoreBtn;
+        public TychoRecoveryAndRelayRiskPlan LatestTychoRecoveryRisk { get; private set; }
+        public ArenaMobilityAndObjectivePlan LatestArenaMobilityAtlas { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2644,6 +2653,12 @@ namespace TacSim.UI
                 "rig_energy_tv" => _rigEnergyTvBtn,
                 "rig_energy_chart" => _rigEnergyChartBtn,
                 "rig_energy_survey" => _rigEnergySurveyBtn,
+                "tycho_spec_salvage" => _tychoSpecSalvageBtn,
+                "tycho_spec_lifter" => _tychoSpecLifterBtn,
+                "tycho_spec_crawler" => _tychoSpecCrawlerBtn,
+                "arena_atlas_bay" => _arenaAtlasBayBtn,
+                "arena_atlas_minds" => _arenaAtlasMindsBtn,
+                "arena_atlas_core" => _arenaAtlasCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4395,6 +4410,14 @@ namespace TacSim.UI
             _rigEnergyTvBtn = null;
             _rigEnergyChartBtn = null;
             _rigEnergySurveyBtn = null;
+            LatestTychoRecoveryRisk = null;
+            LatestArenaMobilityAtlas = null;
+            _tychoSpecSalvageBtn = null;
+            _tychoSpecLifterBtn = null;
+            _tychoSpecCrawlerBtn = null;
+            _arenaAtlasBayBtn = null;
+            _arenaAtlasMindsBtn = null;
+            _arenaAtlasCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9673,6 +9696,14 @@ namespace TacSim.UI
             _rigEnergyTvBtn = null;
             _rigEnergyChartBtn = null;
             _rigEnergySurveyBtn = null;
+            LatestTychoRecoveryRisk = null;
+            LatestArenaMobilityAtlas = null;
+            _tychoSpecSalvageBtn = null;
+            _tychoSpecLifterBtn = null;
+            _tychoSpecCrawlerBtn = null;
+            _arenaAtlasBayBtn = null;
+            _arenaAtlasMindsBtn = null;
+            _arenaAtlasCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13565,6 +13596,37 @@ namespace TacSim.UI
                 SetRect(_rigEnergyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigEnergySurveyBtn = CreateButton(rbbc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbbSurveyCmd));
                 SetRect(_rigEnergySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QP: Tycho Heavy Recovery & Relay Destruction Risk Advisor + Ground Arena Mobility & Objective Tactical Atlas
+                LatestTychoRecoveryRisk = TacSimEconomyParsers.BuildTychoRecoveryAndRelayRiskAdvisor(tradeForIndustry);
+                var trrQp = LatestTychoRecoveryRisk;
+                var trrcQp = CreateCardRow(_industryOrderCardsRoot, "TychoRecoveryRiskCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var trrlQp = CreateText(trrcQp.transform, $"[TYCHO/RELAY: {trrQp.StatusLabel}] {trrQp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(trrlQp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string trrSalvageCmd = trrQp.CheckSalvageCommand;
+                string trrLifterCmd = trrQp.QuoteLifterCommand;
+                string trrCrawlerCmd = trrQp.QuoteCrawlerCommand;
+                _tychoSpecSalvageBtn = CreateButton(trrcQp.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(trrSalvageCmd));
+                SetRect(_tychoSpecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tychoSpecLifterBtn = CreateButton(trrcQp.transform, "LIFTER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trrLifterCmd));
+                SetRect(_tychoSpecLifterBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tychoSpecCrawlerBtn = CreateButton(trrcQp.transform, "CRAWLER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trrCrawlerCmd));
+                SetRect(_tychoSpecCrawlerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestArenaMobilityAtlas = TacSimEconomyParsers.BuildArenaMobilityAndObjectiveAtlas(tradeForIndustry);
+                var amaQp = LatestArenaMobilityAtlas;
+                var amacQp = CreateCardRow(_industryOrderCardsRoot, "ArenaMobilityAtlasCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var amalQp = CreateText(amacQp.transform, $"[ARENAS: {amaQp.StatusLabel}] {amaQp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(amalQp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string amaBayCmd = amaQp.CheckBayCommand;
+                string amaMindsCmd = amaQp.CheckMindsCommand;
+                string amaCoreCmd = amaQp.CheckCoreCommand;
+                _arenaAtlasBayBtn = CreateButton(amacQp.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(amaBayCmd));
+                SetRect(_arenaAtlasBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arenaAtlasMindsBtn = CreateButton(amacQp.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(amaMindsCmd));
+                SetRect(_arenaAtlasMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arenaAtlasCoreBtn = CreateButton(amacQp.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(amaCoreCmd));
+                SetRect(_arenaAtlasCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

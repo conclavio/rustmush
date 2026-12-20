@@ -32,6 +32,7 @@
   import {
     auditIndustryOrder,
     buildArbitrageLoopCommands,
+    buildArenaMobilityAndObjectiveAtlas,
     buildBayBerthCommand,
     buildBayFitCommand,
     buildBayReturnBaleCommand,
@@ -326,6 +327,7 @@
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
+    buildTychoRecoveryAndRelayRiskAdvisor,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2880,6 +2882,12 @@
   );
   const liveRigBatteryBudget = $derived(
     buildRigBatteryAndMastBudgetPlanner(app.tacsim.trade),
+  );
+  const liveTychoRecoveryRisk = $derived(
+    buildTychoRecoveryAndRelayRiskAdvisor(app.tacsim.trade),
+  );
+  const liveArenaMobilityAtlas = $derived(
+    buildArenaMobilityAndObjectiveAtlas(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13895,6 +13903,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBatteryBudget.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Tycho Heavy Recovery &amp; Relay Station Destruction Risk</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTychoRecoveryRisk.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTychoRecoveryRisk.quoteLifterCommand)}>
+                      Quote Lifter
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTychoRecoveryRisk.quoteCrawlerCommand)}>
+                      Quote Crawler
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tycho heavy recovery and relay station destruction risk advisor">
+                  <div class="order-card-head">
+                    <strong>Tycho Recovery &amp; Relay</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTychoRecoveryRisk.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTychoRecoveryRisk.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Combat Arena Mobility &amp; Hold-Objective Tactical Atlas</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaMobilityAtlas.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMobilityAtlas.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaMobilityAtlas.checkCoreCommand)}>
+                      Cores
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground combat arena mobility and hold-objective tactical atlas">
+                  <div class="order-card-head">
+                    <strong>Arena Mobility Atlas</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaMobilityAtlas.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaMobilityAtlas.advisoryNote}</p>
                 </div>
               </section>
             {/if}
