@@ -41626,3 +41626,129 @@ export function buildMicroradianResolutionRulesAdvisor(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+// ── Wave TP (PR 151): Native Station-Rule Grammar & Compact Floor + Ore Pocket Cursor & Deposit Re-Roll Ledger ──
+
+export interface StationRuleGrammarRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StationRuleGrammarRulesPlan {
+  maxRulePredicates: number;
+  maxRuleCommandBytes: number;
+  maxRuleRangeMeters: number;
+  maxRuleSlots: number;
+  compactFloorRefusedNeverSilentlyClamped: boolean;
+  rules: StationRuleGrammarRuleRow[];
+  status: "station_rule_grammar_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildStationRuleGrammarRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StationRuleGrammarRulesPlan {
+  const rules: StationRuleGrammarRuleRow[] = [
+    {
+      id: "bounded_native_station_rule_limits",
+      label: "Bounded Native Station-Rule Limits — 4 Predicates, 1,024 B, 10 km Range & 6 Slots",
+      valueText: "<=4 predicates · <=1,024 UTF-8 bytes · <=10,000 m range · slots 1..=6 (core may grant fewer)",
+      detail: "Native station-rule commands (FIRE/HOLD/LOCK WHEN) cap at 4 predicates (including any target selector), 1,024 UTF-8 bytes, 10,000 meters range, and physical slots 1 through 6, with ALL expanding as one atomic arming.",
+    },
+    {
+      id: "compact_floor_refused_and_identified_contacts_only",
+      label: "Compact Odds Floor Refused Never Clamped — Only Identified Contacts Named",
+      valueText: "Unlawful odds refused as typed · unclassified contacts rejected · unknown readings evaluate false",
+      detail: "Rules asking for odds below the captured Compact floor are rejected verbatim rather than silently raised, native rules may only cite contacts already classified on the caller's own plot, and unearned sensor readings evaluate false.",
+    },
+    {
+      id: "projection_only_parser_and_dormant_think_guard",
+      label: "Permitted Projection Parsing & Dormant-Mind Think-Only Refusal",
+      valueText: "Zero world-truth lookup during parse · think-only terms refused on pilot's dormant mind",
+      detail: "Rule parsing reads only the caller's permitted frame projection—never world truth—and rejects think-only predicates when a pilot's mind is dormant, deferring slot capacity and channel authority checks to arena admission.",
+    },
+  ];
+  return {
+    maxRulePredicates: 4,
+    maxRuleCommandBytes: 1024,
+    maxRuleRangeMeters: 10000,
+    maxRuleSlots: 6,
+    compactFloorRefusedNeverSilentlyClamped: true,
+    rules,
+    status: "station_rule_grammar_rules_ready",
+    statusLabel: "4 Predicates · 1,024 B · 10 km Max · 6 Slots · Compact Floor Refused Never Clamped",
+    advisoryNote:
+      "Native station rules cap at 4 predicates, 1,024 UTF-8 bytes, 10,000 meters range, and physical slots 1 through 6 (with ALL arming atomically). Odds under the Compact floor are refused as typed never silently clamped, rules may name only classified contacts on the caller's own plot, and think-only conditions refuse on a dormant mind.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface PocketCursorRerollRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PocketCursorRerollRulesPlan {
+  maxCursorRows: number;
+  maxPocketTonnes: number;
+  maxPocketNumberWideSite: number;
+  industrySweepAuditSeconds: number;
+  rerollPreservesWorkedTonnesAndLockedPockets: boolean;
+  rules: PocketCursorRerollRuleRow[];
+  status: "pocket_cursor_reroll_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildPocketCursorRerollRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PocketCursorRerollRulesPlan {
+  const rules: PocketCursorRerollRuleRow[] = [
+    {
+      id: "cursor_row_tonnage_and_address_bounds",
+      label: "64-Row Deposit Cursor, 24 t Pocket Ceiling & 1..=1,024 Wide-Site Pocket Index",
+      valueText: "<=64 drawn/locked rows · <=24 t max pocket yield · pocket #1..=1,024 (256 on standard site)",
+      detail: "Each surface deposit's tacsim.pockets sidecar tracks up to 64 drawn or locked ore pockets in strictly increasing pocket-number order (1..=256 on 256 sites, 1..=1,024 on 512 sites), with no rich pocket ever exceeding 24 tonnes.",
+    },
+    {
+      id: "sixty_second_industry_audit_and_single_lock_home",
+      label: "60 s Conservation Audit Invariant & Single Home for Active Rig Pocket Locks",
+      valueText: "initial_reserve - pool == audit_drawn every 60 s · mismatch closes block · never projected to players",
+      detail: "Industry's 60-second sweep verifies initial_reserve minus pool equals audit_drawn on every deposit (closing the block on mismatch) while tacsim.pockets acts as the sole lock home and stays strictly server-side, never projected into player text or offers.",
+    },
+    {
+      id: "worked_out_deposit_reroll_ledger_preserves_totals",
+      label: "Worked-Out Deposit Re-Roll Ledger — Preserves Renewal Tonnes & Active Locks",
+      valueText: "After ore_reroll_ic_days · credits reserve · moves drawn_t -> carried_t · rerolled_t <= carried_t",
+      detail: "Once worked out and past ore_reroll_ic_days, a deposit re-rolls in one bundle: crediting its reserve, shifting cleared drawn_t into carried_t so claim renewal worked tonnes never drop, keeping locked rows intact, and holding rerolled_t at or below carried_t.",
+    },
+  ];
+  return {
+    maxCursorRows: 64,
+    maxPocketTonnes: 24,
+    maxPocketNumberWideSite: 1024,
+    industrySweepAuditSeconds: 60,
+    rerollPreservesWorkedTonnesAndLockedPockets: true,
+    rules,
+    status: "pocket_cursor_reroll_rules_ready",
+    statusLabel: "64 Rows · 24 t Pocket Cap · 60 s Conservation Sweep · Re-Roll Preserves Renewal Tonnes",
+    advisoryNote:
+      "Surface deposit cursors (tacsim.pockets) track up to 64 drawn or locked pockets (max 24 t per rich pocket, indices 1..=1,024 on 512 sites) under a 60-second conservation sweep (initial_reserve - pool == audit_drawn) and stay strictly server-side. Worked-out deposit re-rolls preserve active locks and shift cleared draws into carried_t so claim renewal worked totals never fall.",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+  };
+}

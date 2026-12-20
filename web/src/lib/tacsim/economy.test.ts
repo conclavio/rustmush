@@ -323,6 +323,8 @@ import {
   buildArenaImpactDamageRulesAdvisor,
   buildWeaponFireRefusalRulesAdvisor,
   buildMicroradianResolutionRulesAdvisor,
+  buildStationRuleGrammarRulesAdvisor,
+  buildPocketCursorRerollRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8902,5 +8904,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(res.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(res.checkBayCommand).toBe("+bay ship");
     expect(res.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave TP: computes station-rule grammar bounds and ore pocket cursor re-roll rules", () => {
+    // 1. Native Station-Rule Grammar & Lawful Compact Floor
+    const rul = buildStationRuleGrammarRulesAdvisor({});
+    expect(rul.status).toBe("station_rule_grammar_rules_ready");
+    expect(rul.maxRulePredicates).toBe(4);
+    expect(rul.maxRuleCommandBytes).toBe(1024);
+    expect(rul.maxRuleRangeMeters).toBe(10000);
+    expect(rul.maxRuleSlots).toBe(6);
+    expect(rul.compactFloorRefusedNeverSilentlyClamped).toBe(true);
+    expect(rul.rules).toHaveLength(3);
+    expect(rul.checkMindsCommand).toBe("+minds");
+    expect(rul.checkCoreCommand).toBe("+core");
+    expect(rul.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Ore Pocket Cursor Sidecar, 60 s Audit Invariant & Deposit Re-Roll Ledger
+    const cur = buildPocketCursorRerollRulesAdvisor({});
+    expect(cur.status).toBe("pocket_cursor_reroll_rules_ready");
+    expect(cur.maxCursorRows).toBe(64);
+    expect(cur.maxPocketTonnes).toBe(24);
+    expect(cur.maxPocketNumberWideSite).toBe(1024);
+    expect(cur.industrySweepAuditSeconds).toBe(60);
+    expect(cur.rerollPreservesWorkedTonnesAndLockedPockets).toBe(true);
+    expect(cur.rules).toHaveLength(3);
+    expect(cur.checkGroundChartCommand).toBe("+chart/ground");
+    expect(cur.checkTvCommand).toBe("+tv");
+    expect(cur.checkSurveyCommand).toBe("+survey");
   });
 });

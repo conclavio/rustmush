@@ -398,6 +398,8 @@
     buildArenaImpactDamageRulesAdvisor,
     buildWeaponFireRefusalRulesAdvisor,
     buildMicroradianResolutionRulesAdvisor,
+    buildStationRuleGrammarRulesAdvisor,
+    buildPocketCursorRerollRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3504,6 +3506,12 @@
   );
   const liveMicroradianResolutionRules = $derived(
     buildMicroradianResolutionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStationRuleGrammarRules = $derived(
+    buildStationRuleGrammarRulesAdvisor(app.tacsim.trade),
+  );
+  const livePocketCursorRerollRules = $derived(
+    buildPocketCursorRerollRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18263,6 +18271,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMicroradianResolutionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Native Station-Rule Grammar &amp; Lawful Compact Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStationRuleGrammarRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStationRuleGrammarRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStationRuleGrammarRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="native station rule grammar bounds and compact floor enforcement">
+                  <div class="order-card-head">
+                    <strong>Station-Rule Grammar &amp; Compact Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStationRuleGrammarRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStationRuleGrammarRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ore Pocket Cursor Sidecar, 60 s Audit &amp; Re-Roll Ledger</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePocketCursorRerollRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePocketCursorRerollRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePocketCursorRerollRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ore pocket cursor sidecar sixty second audit and deposit reroll ledger rules">
+                  <div class="order-card-head">
+                    <strong>Pocket Cursor &amp; Deposit Re-Roll Ledger</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePocketCursorRerollRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePocketCursorRerollRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
