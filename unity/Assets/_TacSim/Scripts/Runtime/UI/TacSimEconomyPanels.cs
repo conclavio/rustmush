@@ -1518,6 +1518,15 @@ namespace TacSim.UI
         private Button _haulSquareShipBtn;
         public MatterCensusConservationPlan LatestMatterCensusConservation { get; private set; }
         public StorefrontHaulSquaringPlan LatestStorefrontHaulSquaring { get; private set; }
+        // Wave SF (PR 115): Ship Room Gauges & Truncated Capacity + Public Berth Boards & Pilot Wallet Semantics
+        private Button _shipGaugesShipBtn;
+        private Button _shipGaugesPlanBtn;
+        private Button _shipGaugesMarketBtn;
+        private Button _publicTrafficCreditBtn;
+        private Button _publicTrafficShipBtn;
+        private Button _publicTrafficChartBtn;
+        public ShipRoomGaugesRulesPlan LatestShipRoomGaugesRules { get; private set; }
+        public PublicTrafficAndWalletRulesPlan LatestPublicTrafficAndWalletRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3274,6 +3283,12 @@ namespace TacSim.UI
                 "haul_square_market" => _haulSquareMarketBtn,
                 "haul_square_vendors" => _haulSquareVendorsBtn,
                 "haul_square_ship" => _haulSquareShipBtn,
+                "ship_gauges_ship" => _shipGaugesShipBtn,
+                "ship_gauges_plan" => _shipGaugesPlanBtn,
+                "ship_gauges_market" => _shipGaugesMarketBtn,
+                "public_traffic_credit" => _publicTrafficCreditBtn,
+                "public_traffic_ship" => _publicTrafficShipBtn,
+                "public_traffic_chart" => _publicTrafficChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5361,6 +5376,14 @@ namespace TacSim.UI
             _haulSquareMarketBtn = null;
             _haulSquareVendorsBtn = null;
             _haulSquareShipBtn = null;
+            LatestShipRoomGaugesRules = null;
+            LatestPublicTrafficAndWalletRules = null;
+            _shipGaugesShipBtn = null;
+            _shipGaugesPlanBtn = null;
+            _shipGaugesMarketBtn = null;
+            _publicTrafficCreditBtn = null;
+            _publicTrafficShipBtn = null;
+            _publicTrafficChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10975,6 +10998,14 @@ namespace TacSim.UI
             _haulSquareMarketBtn = null;
             _haulSquareVendorsBtn = null;
             _haulSquareShipBtn = null;
+            LatestShipRoomGaugesRules = null;
+            LatestPublicTrafficAndWalletRules = null;
+            _shipGaugesShipBtn = null;
+            _shipGaugesPlanBtn = null;
+            _shipGaugesMarketBtn = null;
+            _publicTrafficCreditBtn = null;
+            _publicTrafficShipBtn = null;
+            _publicTrafficChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16169,6 +16200,37 @@ namespace TacSim.UI
                 SetRect(_haulSquareVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _haulSquareShipBtn = CreateButton(shscSe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shsShipCmdSe));
                 SetRect(_haulSquareShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SF (PR 115): Ship Room Gauges & Truncated Capacity + Public Berth Boards & Pilot Wallet Semantics
+                LatestShipRoomGaugesRules = TacSimEconomyParsers.BuildShipRoomGaugesRulesAdvisor(tradeForIndustry);
+                var srgSf = LatestShipRoomGaugesRules;
+                var srgcSf = CreateCardRow(_industryOrderCardsRoot, "ShipRoomGaugesCard", new Color(0.16f, 0.24f, 0.26f, 0.96f), 40f);
+                var srglSf = CreateText(srgcSf.transform, $"[SHIP GAUGES: {srgSf.StatusLabel}] {srgSf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srglSf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srgShipCmdSf = srgSf.CheckShipCommand;
+                string srgPlanCmdSf = srgSf.CheckShipPlanCommand;
+                string srgMarketCmdSf = srgSf.CheckMarketCommand;
+                _shipGaugesShipBtn = CreateButton(srgcSf.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srgShipCmdSf));
+                SetRect(_shipGaugesShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shipGaugesPlanBtn = CreateButton(srgcSf.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srgPlanCmdSf));
+                SetRect(_shipGaugesPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shipGaugesMarketBtn = CreateButton(srgcSf.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srgMarketCmdSf));
+                SetRect(_shipGaugesMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPublicTrafficAndWalletRules = TacSimEconomyParsers.BuildPublicTrafficAndWalletRulesAdvisor(tradeForIndustry);
+                var ptwSf = LatestPublicTrafficAndWalletRules;
+                var ptwcSf = CreateCardRow(_industryOrderCardsRoot, "PublicTrafficWalletCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var ptwlSf = CreateText(ptwcSf.transform, $"[TRAFFIC & WALLET: {ptwSf.StatusLabel}] {ptwSf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ptwlSf.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ptwCreditCmdSf = ptwSf.CheckCreditCommand;
+                string ptwShipCmdSf = ptwSf.CheckShipCommand;
+                string ptwChartCmdSf = ptwSf.CheckChartCommand;
+                _publicTrafficCreditBtn = CreateButton(ptwcSf.transform, "CREDIT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ptwCreditCmdSf));
+                SetRect(_publicTrafficCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _publicTrafficShipBtn = CreateButton(ptwcSf.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ptwShipCmdSf));
+                SetRect(_publicTrafficShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _publicTrafficChartBtn = CreateButton(ptwcSf.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ptwChartCmdSf));
+                SetRect(_publicTrafficChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

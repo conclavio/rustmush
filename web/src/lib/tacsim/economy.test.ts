@@ -252,6 +252,7 @@ import {
   buildPortFacilityCapabilitiesAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
+  buildPublicTrafficAndWalletRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -259,6 +260,7 @@ import {
   buildRigLoanCapabilitiesAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
   buildShipMindSealRulesAdvisor,
+  buildShipRoomGaugesRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceAsteroidMiningRulesAdvisor,
   buildSpaceBackupMindSeatRulesAdvisor,
@@ -7757,5 +7759,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sq.checkMarketCommand).toBe("+market");
     expect(sq.checkVendorsCommand).toBe("+market/vendors");
     expect(sq.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave SF: computes ship room gauge truncation rules and public berth traffic / wallet semantics", () => {
+    // 1. Ship Room Gauges, Compartment Words & Truncated Capacity Display
+    const gauges = buildShipRoomGaugesRulesAdvisor({});
+    expect(gauges.status).toBe("ship_gauges_ready");
+    expect(gauges.namedRoomInstrumentsCount).toBe(5);
+    expect(gauges.namedCompartmentCount).toBe(3);
+    expect(gauges.truncatesNeverRoundsUp).toBe(true);
+    expect(gauges.darkReadOnCapacityError).toBe(true);
+    expect(gauges.fullFlagsEveryBindingMeasure).toBe(true);
+    expect(gauges.rules).toHaveLength(3);
+    expect(gauges.checkShipCommand).toBe("+ship");
+    expect(gauges.checkShipPlanCommand).toBe("+ship/plan ceres");
+    expect(gauges.checkMarketCommand).toBe("+market");
+
+    // 2. Public Berth/Departure Boards & Pilot Wallet Read Semantics
+    const pub = buildPublicTrafficAndWalletRulesAdvisor({});
+    expect(pub.status).toBe("public_traffic_wallet_ready");
+    expect(pub.walletFieldsCount).toBe(3);
+    expect(pub.onlyActiveHeadDeparturePublic).toBe(true);
+    expect(pub.hiddenOrgShownAsPrivateRegistry).toBe(true);
+    expect(pub.creditReadsAnywhereNoDebtColumn).toBe(true);
+    expect(pub.rules).toHaveLength(3);
+    expect(pub.checkCreditCommand).toBe("+credit");
+    expect(pub.checkShipCommand).toBe("+ship");
+    expect(pub.checkChartCommand).toBe("+chart");
   });
 });

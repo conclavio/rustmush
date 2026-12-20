@@ -36988,3 +36988,127 @@ export function buildStorefrontHaulSquaringAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave SF (PR 115): Ship Room Gauges & Truncated Capacity + Public Berth Boards & Pilot Wallet Semantics ──
+
+export interface ShipGaugesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ShipRoomGaugesRulesPlan {
+  namedRoomInstrumentsCount: number;
+  namedCompartmentCount: number;
+  truncatesNeverRoundsUp: boolean;
+  darkReadOnCapacityError: boolean;
+  fullFlagsEveryBindingMeasure: boolean;
+  rules: ShipGaugesRuleRow[];
+  status: "ship_gauges_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkShipPlanCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildShipRoomGaugesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ShipRoomGaugesRulesPlan {
+  const rules: ShipGaugesRuleRow[] = [
+    {
+      id: "five_room_instruments",
+      label: "5 Live Room Instruments & 3 Stowage Compartment Classes",
+      valueText: "Hold/Load cells · Passage/Manifest · Bridge/Displays · Crew/Locker · Eng/Tank",
+      detail: "Each hull room renders live vault loads directly under its instrument (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) across multi-good cargo hold and single-good propellant tank and provisions locker.",
+    },
+    {
+      id: "truncated_never_rounded_up",
+      label: "Conservative Truncation — Whole Tonnes & Tenth Cubic Meters",
+      valueText: "Whole tonnes truncated · m3 to 0.1 truncated (never rounded up)",
+      detail: "Mass loads render as truncated whole tonnes and volumes as truncated tenths of a cubic meter (limits as whole units), ensuring room gauges never round up or over-promise remaining hold slack.",
+    },
+    {
+      id: "binding_full_and_dark_read",
+      label: "Binding-Measure FULL Callout & Fail-Closed Dark Read",
+      valueText: "Names every binding ceiling (mass, packed volume) · error -> dark.",
+      detail: "When a compartment hits a limit, FULL names every limited measure that reached its cap (such as mass or packed volume); any capacity read failure renders '{Instrument}: dark.' rather than stale prose.",
+    },
+  ];
+  return {
+    namedRoomInstrumentsCount: 5,
+    namedCompartmentCount: 3,
+    truncatesNeverRoundsUp: true,
+    darkReadOnCapacityError: true,
+    fullFlagsEveryBindingMeasure: true,
+    rules,
+    status: "ship_gauges_ready",
+    statusLabel: "5 Room Instruments · 3 Compartments · Truncated Loads (Never Rounded Up) · Dark on Error",
+    advisoryNote:
+      "Ship room gauges read live vault contents across 5 room instruments (Load cells, Manifest slate, Displays, Locker tally, Tank gauges) and 3 compartments (multi-good cargo hold; single-good tank and stores locker). Loads truncate to whole tonnes and 0.1 m3 (never rounded up), flag every binding measure on FULL, and fail closed as dark on read error.",
+    checkShipCommand: "+ship",
+    checkShipPlanCommand: "+ship/plan ceres",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PublicTrafficRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PublicTrafficAndWalletRulesPlan {
+  walletFieldsCount: number;
+  onlyActiveHeadDeparturePublic: boolean;
+  hiddenOrgShownAsPrivateRegistry: boolean;
+  creditReadsAnywhereNoDebtColumn: boolean;
+  rules: PublicTrafficRuleRow[];
+  status: "public_traffic_wallet_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPublicTrafficAndWalletRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PublicTrafficAndWalletRulesPlan {
+  const rules: PublicTrafficRuleRow[] = [
+    {
+      id: "head_departure_only_public",
+      label: "Public Berth & Departure Boards — Active Head Departure Only",
+      valueText: "Shows placement, public title & runnable head departure · hides private plan",
+      detail: "Station traffic boards display only hull placement, public legal title, an active runnable head departure, filed clearance, and carrier journey—never leaking later queued departures, paused/held plans, cargo, passengers, prices, or hold reasons.",
+    },
+    {
+      id: "hidden_org_private_registry",
+      label: "Hidden Organizations & Dark Owners Masked as Private Registry",
+      valueText: "Hidden org or dark owner -> private registry · zero store writes",
+      detail: "Traffic board lookups are strictly read-only projections that mask hidden organizations and dark or going owners as 'private registry', preserving operational secrecy without leaking identities.",
+    },
+    {
+      id: "self_only_credit_wallet",
+      label: "Anywhere Self-Only +credit Wallet (Posted, Held & Available)",
+      valueText: "3 balances (posted/held/available) · reads anywhere · no existence oracle",
+      detail: "The +credit wallet reads your own lowest-ID active unscoped tacsim.credit account from any room (Limbo, station, or hull) showing posted, held, and available credits—taking zero arguments so it can never probe other accounts.",
+    },
+  ];
+  return {
+    walletFieldsCount: 3,
+    onlyActiveHeadDeparturePublic: true,
+    hiddenOrgShownAsPrivateRegistry: true,
+    creditReadsAnywhereNoDebtColumn: true,
+    rules,
+    status: "public_traffic_wallet_ready",
+    statusLabel: "Head Departure Only Public · Hidden Org Masked · 3-Balance Self-Only +credit",
+    advisoryNote:
+      "Public berth and departure boards expose only placement, public title, runnable head departure, and filed clearance—never private queued orders, cargo, passengers, prices, or hold reasons (masking hidden organizations as private registry). +credit reads your own posted, held, and available balances anywhere with zero arguments.",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
