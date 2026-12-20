@@ -51,6 +51,37 @@ namespace TacSim.UI
         public readonly List<StudioArenaRouteFinding> Findings = new List<StudioArenaRouteFinding>();
     }
 
+    public sealed class StudioArenaHoldContestationWindow
+    {
+        public int ModeIndex;
+        public string SpotName = string.Empty;
+        public int HoldSeconds;
+        public int RedTankS;
+        public int BlueTankS;
+        public string FirstArrivalTeam = "tie";
+        public int ArrivalAdvantageS;
+        public int EarliestCaptureWindowS;
+        public int ContestMarginS;
+        public bool ContestedBeforeCapture;
+    }
+
+    public sealed class StudioArenaMatchFairnessReport
+    {
+        public int RedSpawnCount;
+        public int BlueSpawnCount;
+        public int SpawnDelta;
+        public int RedEntryAreaCells;
+        public int BlueEntryAreaCells;
+        public int EntryAreaDeltaPct;
+        public int MinSpotSeparationM;
+        public int MaxArrivalAdvantageS;
+        public int UncontestableModeCount;
+        public readonly List<StudioArenaHoldContestationWindow> HoldWindows = new List<StudioArenaHoldContestationWindow>();
+        public int MatchFairnessScore = 100;
+        public string FairnessGrade = "A";
+        public readonly List<StudioArenaRouteFinding> Findings = new List<StudioArenaRouteFinding>();
+    }
+
     public static class TacSimArenaRouteAuditModel
     {
         public const double TrackedTankSpeedMps = 15.0;
@@ -661,6 +692,267 @@ namespace TacSim.UI
 
             fixedCount = changes;
             return changes > 0 ? cloned : doc;
+        }
+
+        public static StudioArenaMatchFairnessReport AnalyzeMatchFairness(JsonNode doc)
+        {
+            if (!TryLocateArena(doc, out _, out var def)) return null;
+            var routeAudit = Analyze(doc);
+            if (routeAudit == null) return null;
+
+            int cellCm = Math.Max(1, def.Int("cell_cm", 1000));
+            var rep = new StudioArenaMatchFairnessReport();
+
+            var rawTanks = def["tanks"].AsArray();
+            if (rawTanks != null)
+            {
+                for (int i = 0; i < rawTanks.Count; i++)
+                {
+                    if (!rawTanks[i].IsObject) continue;
+                    string team = rawTanks[i].Str("team", string.Empty);
+                    if (team == "red") rep.RedSpawnCount++;
+                    else if (team == "blue") rep.BlueSpawnCount++;
+                }
+            }
+            rep.SpawnDelta = Math.Abs(rep.RedSpawnCount - rep.BlueSpawnCount);
+
+            var rawZones = def["entry_zones"].AsArray();
+            if (rawZones != null)
+            {
+                for (int i = 0; i < rawZones.Count; i++)
+                {
+                    var z = rawZones[i];
+                    if (!z.IsObject) continue;
+                    int area = (Math.Abs(z.Int("x1", 0) - z.Int("x0", 0)) + 1) * (Math.Abs(z.Int("y1", 0) - z.Int("y0", 0)) + 1);
+                    string team = z.Str("team", string.Empty);
+                    if (team == "red") rep.RedEntryAreaCells += area;
+                    else if (team == "blue") rep.BlueEntryAreaCells += area;
+                }
+            }
+            int maxArea = Math.Max(rep.RedEntryAreaCells, rep.BlueEntryAreaCells);
+            rep.EntryAreaDeltaPct = maxArea > 0
+                ? (int)Math.Round((Math.Abs(rep.RedEntryAreaCells - rep.BlueEntryAreaCells) / (double)maxArea) * 100.0, MidpointRounding.AwayFromZero)
+                : 0;
+
+            var spots = new List<(string name, int x, int y)>();
+            var rawSpots = def["key_spots"].AsArray();
+            if (rawSpots != null)
+            {
+                for (int i = 0; i < rawSpots.Count; i++)
+                {
+                    var s = rawSpots[i];
+                    if (!s.IsObject) continue;
+                    spots.Add((s.Str("name", string.Empty), s.Int("x", 0), s.Int("y", 0)));
+                }
+            }
+            if (spots.Count >= 2)
+            {
+                double minD = double.PositiveInfinity;
+                for (int i = 0; i < spots.Count; i++)
+                {
+                    for (int j = i + 1; j < spots.Count; j++)
+                    {
+                        double d = DistM(spots[i].x, spots[i].y, spots[j].x, spots[j].y, cellCm);
+                        if (d < minD) minD = d;
+                    }
+                }
+                if (!double.IsPositiveInfinity(minD))
+                    rep.MinSpotSeparationM = (int)Math.Round(minD, MidpointRounding.AwayFromZero);
+            }
+
+            var timingBySpot = new Dictionary<string, StudioArenaObjectiveRoadTiming>(StringComparer.Ordinal);
+            for (int i = 0; i < routeAudit.Objectives.Count; i++)
+                timingBySpot[routeAudit.Objectives[i].SpotName] = routeAudit.Objectives[i];
+
+            var rawModes = def["modes"].AsArray();
+            if (rawModes != null)
+            {
+                for (int i = 0; i < rawModes.Count; i++)
+                {
+                    var m = rawModes[i];
+                    if (!m.IsObject) continue;
+                    string spotName = m.Str("spot", string.Empty);
+                    int holdSec = (int)Math.Round(m.Int("hold_ms", 0) / 1000.0, MidpointRounding.AwayFromZero);
+                    timingBySpot.TryGetValue(spotName, out var timing);
+                    int redS = timing != null ? timing.RedTankS : 0;
+                    int blueS = timing != null ? timing.BlueTankS : 0;
+                    int advS = Math.Abs(redS - blueS);
+                    string firstTeam = advS <= 3 ? "tie" : (redS < blueS ? "red" : "blue");
+                    int earliestCap = Math.Min(redS, blueS) + holdSec;
+                    int marginS = earliestCap - Math.Max(redS, blueS);
+                    bool contested = marginS > 0;
+                    if (advS > rep.MaxArrivalAdvantageS) rep.MaxArrivalAdvantageS = advS;
+                    if (!contested) rep.UncontestableModeCount++;
+
+                    rep.HoldWindows.Add(new StudioArenaHoldContestationWindow
+                    {
+                        ModeIndex = i,
+                        SpotName = spotName,
+                        HoldSeconds = holdSec,
+                        RedTankS = redS,
+                        BlueTankS = blueS,
+                        FirstArrivalTeam = firstTeam,
+                        ArrivalAdvantageS = advS,
+                        EarliestCaptureWindowS = earliestCap,
+                        ContestMarginS = marginS,
+                        ContestedBeforeCapture = contested,
+                    });
+                }
+            }
+
+            int score = 100;
+            if (rep.SpawnDelta > 0)
+            {
+                score -= 25;
+                rep.Findings.Add(new StudioArenaRouteFinding
+                {
+                    Severity = "error",
+                    Code = "UNEQUAL_TEAM_SPAWNS",
+                    Message = $"Unequal team force count: Red {rep.RedSpawnCount} vs Blue {rep.BlueSpawnCount}.",
+                });
+            }
+            if (rep.UncontestableModeCount > 0)
+            {
+                score -= Math.Min(40, rep.UncontestableModeCount * 20);
+                for (int i = 0; i < rep.HoldWindows.Count; i++)
+                {
+                    var hw = rep.HoldWindows[i];
+                    if (!hw.ContestedBeforeCapture)
+                    {
+                        rep.Findings.Add(new StudioArenaRouteFinding
+                        {
+                            Severity = "error",
+                            Code = "UNCONTESTABLE_HOLD_MODE",
+                            Message = $"Hold on \"{hw.SpotName}\" ({hw.HoldSeconds}s) completes before the slower team can arrive ({hw.ArrivalAdvantageS}s skew).",
+                        });
+                    }
+                }
+            }
+            if (rep.MaxArrivalAdvantageS > 15)
+            {
+                score -= 15;
+                rep.Findings.Add(new StudioArenaRouteFinding
+                {
+                    Severity = "warning",
+                    Code = "SEVERE_ARRIVAL_SKEW",
+                    Message = $"Team tank arrival skew reaches {rep.MaxArrivalAdvantageS}s (recommend <= 15s).",
+                });
+            }
+            if (rep.RedEntryAreaCells > 0 && rep.BlueEntryAreaCells > 0 && rep.EntryAreaDeltaPct > 25)
+            {
+                score -= 10;
+                rep.Findings.Add(new StudioArenaRouteFinding
+                {
+                    Severity = "warning",
+                    Code = "ASYMMETRIC_ENTRY_ZONES",
+                    Message = $"Entry zone footprint differs by {rep.EntryAreaDeltaPct}% (Red {rep.RedEntryAreaCells} vs Blue {rep.BlueEntryAreaCells} cells).",
+                });
+            }
+            if (spots.Count >= 2 && rep.MinSpotSeparationM < 250)
+            {
+                score -= 10;
+                rep.Findings.Add(new StudioArenaRouteFinding
+                {
+                    Severity = "warning",
+                    Code = "CLUSTERED_KEY_SPOTS",
+                    Message = $"Closest key spots are only {rep.MinSpotSeparationM}m apart (recommend >= 250m).",
+                });
+            }
+            if (rep.HoldWindows.Count == 0)
+            {
+                score -= 10;
+                rep.Findings.Add(new StudioArenaRouteFinding
+                {
+                    Severity = "warning",
+                    Code = "NO_HOLD_OBJECTIVES",
+                    Message = "Arena defines zero Hold capture objectives.",
+                });
+            }
+
+            rep.MatchFairnessScore = Math.Max(0, score);
+            rep.FairnessGrade = rep.MatchFairnessScore >= 90 ? "A"
+                : rep.MatchFairnessScore >= 75 ? "B"
+                : rep.MatchFairnessScore >= 60 ? "C" : "D";
+            return rep;
+        }
+
+        public static JsonNode AutoBalanceFairness(JsonNode doc, out int fixesCount)
+        {
+            fixesCount = 0;
+            if (!TryLocateArena(doc, out string entryId, out var origDef)) return doc;
+            var fairness = AnalyzeMatchFairness(doc);
+            if (fairness == null) return doc;
+
+            int cols = Math.Max(1, origDef.Int("cols", 256));
+            JsonNode work = doc.Clone();
+            int changes = 0;
+
+            if (fairness.RedEntryAreaCells > 0 && fairness.EntryAreaDeltaPct > 25)
+            {
+                var rawZones = work["entries"][entryId]["def"]["entry_zones"].AsArray();
+                JsonNode redZ = null, blueZ = null;
+                if (rawZones != null)
+                {
+                    for (int i = 0; i < rawZones.Count; i++)
+                    {
+                        if (!rawZones[i].IsObject) continue;
+                        string tm = rawZones[i].Str("team", string.Empty);
+                        if (tm == "red" && redZ == null) redZ = rawZones[i];
+                        else if (tm == "blue" && blueZ == null) blueZ = rawZones[i];
+                    }
+                }
+                if (redZ != null && blueZ != null)
+                {
+                    int rx0 = redZ.Int("x0", 0);
+                    int rx1 = redZ.Int("x1", 0);
+                    int ry0 = redZ.Int("y0", 0);
+                    int ry1 = redZ.Int("y1", 0);
+                    blueZ.AsObject()["x0"] = JsonNode.FromLong(Math.Max(0, cols - 1 - Math.Max(rx0, rx1)));
+                    blueZ.AsObject()["x1"] = JsonNode.FromLong(Math.Min(cols - 1, cols - 1 - Math.Min(rx0, rx1)));
+                    blueZ.AsObject()["y0"] = JsonNode.FromLong(ry0);
+                    blueZ.AsObject()["y1"] = JsonNode.FromLong(ry1);
+                    changes++;
+                }
+            }
+
+            if (fairness.SpawnDelta > 0 && fairness.RedSpawnCount > 0)
+            {
+                work = TacSimArenaStudioModel.MirrorRedToBlueSpawns(work);
+                changes++;
+            }
+
+            var def = work["entries"][entryId]["def"];
+            var rawModes = def["modes"].AsArray();
+            if (rawModes != null)
+            {
+                for (int i = 0; i < fairness.HoldWindows.Count; i++)
+                {
+                    var hw = fairness.HoldWindows[i];
+                    if (!hw.ContestedBeforeCapture && hw.ModeIndex < rawModes.Count && rawModes[hw.ModeIndex].IsObject)
+                    {
+                        int targetSec = (int)(Math.Ceiling((hw.ArrivalAdvantageS + 15) / 5.0) * 5);
+                        int nextMs = Math.Max(TacSimArenaStudioModel.MinHoldMs, Math.Min(TacSimArenaStudioModel.MaxHoldMs, targetSec * 1000));
+                        rawModes[hw.ModeIndex].AsObject()["hold_ms"] = JsonNode.FromLong(nextMs);
+                        changes++;
+                    }
+                }
+            }
+            if ((rawModes == null || rawModes.Count == 0) && def["key_spots"].IsArray && def["key_spots"].AsArray().Count > 0)
+            {
+                string firstSpot = def["key_spots"].AsArray()[0].Str("name", string.Empty);
+                var modesArr = JsonNode.NewArray();
+                var mObj = JsonNode.NewObject();
+                mObj["mode"] = JsonNode.FromString("hold");
+                mObj["spot"] = JsonNode.FromString(firstSpot);
+                mObj["radius_cells"] = JsonNode.FromLong(6);
+                mObj["hold_ms"] = JsonNode.FromLong(60000);
+                modesArr.Add(mObj);
+                def.AsObject()["modes"] = modesArr;
+                changes++;
+            }
+
+            fixesCount = changes;
+            return changes > 0 ? work : doc;
         }
 
         private static void AddFinding(StudioArenaRouteAuditReport rep, string sev, string code, string msg)

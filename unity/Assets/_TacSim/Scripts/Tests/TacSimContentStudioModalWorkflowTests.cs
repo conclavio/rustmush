@@ -1817,5 +1817,64 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentStudioView_ArenaMatchFairnessAndAutoBalance_RestoresParity()
+        {
+            var host = new GameObject("ArenaFairnessHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (d, _) => committed = d, _ => { });
+                var arenaDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.arena_fair"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""tacsim.arena.proving_ground"": {
+                            ""kind"": ""arena"",
+                            ""def"": {
+                                ""label"": ""Skewed Basin"", ""cols"": 256, ""rows"": 256, ""cell_cm"": 1000,
+                                ""entry_zones"": [
+                                    { ""team"": ""red"", ""x0"": 0, ""y0"": 0, ""x1"": 15, ""y1"": 255 },
+                                    { ""team"": ""blue"", ""x0"": 248, ""y0"": 0, ""x1"": 255, ""y1"": 255 }
+                                ],
+                                ""key_spots"": [{ ""name"": ""Forward Outpost"", ""x"": 70, ""y"": 128 }],
+                                ""waypoints"": {
+                                    ""nodes"": [
+                                        { ""id"": ""muster_red"", ""x"": 10, ""y"": 128 },
+                                        { ""id"": ""forward_red"", ""x"": 70, ""y"": 128 },
+                                        { ""id"": ""muster_blue"", ""x"": 250, ""y"": 128 }
+                                    ],
+                                    ""edges"": [[""muster_red"", ""forward_red""], [""forward_red"", ""muster_blue""]]
+                                },
+                                ""modes"": [{ ""mode"": ""hold"", ""spot"": ""Forward Outpost"", ""radius_cells"": 6, ""hold_ms"": 45000 }],
+                                ""tanks"": [
+                                    { ""id"": ""red_1"", ""name"": ""Red 1"", ""team"": ""red"", ""x"": 6, ""y"": 128, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""red_2"", ""name"": ""Red 2"", ""team"": ""red"", ""x"": 6, ""y"": 124, ""heading_mdeg"": 90000, ""unit"": ""tacsim.unit.line_tank"" },
+                                    { ""id"": ""blue_1"", ""name"": ""Blue 1"", ""team"": ""blue"", ""x"": 250, ""y"": 128, ""heading_mdeg"": 270000, ""unit"": ""tacsim.unit.line_tank"" }
+                                ]
+                            }
+                        }
+                    }
+                }");
+                view.Refresh(arenaDoc, "tacsim.arena.proving_ground", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastArenaMatchFairness);
+                Assert.AreEqual(1, view.LastArenaMatchFairness.UncontestableModeCount);
+                Assert.AreEqual(1, view.LastArenaMatchFairness.SpawnDelta);
+
+                int fixes = view.TriggerAutoBalanceArenaFairness();
+                Assert.AreEqual(3, fixes);
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.arena.proving_ground", ContentStudioCatalog.Empty());
+                Assert.AreEqual(0, view.LastArenaMatchFairness.UncontestableModeCount);
+                Assert.AreEqual(0, view.LastArenaMatchFairness.SpawnDelta);
+                Assert.AreEqual(0, view.LastArenaMatchFairness.EntryAreaDeltaPct);
+                Assert.AreEqual(85, view.LastArenaMatchFairness.MatchFairnessScore);
+                Assert.AreEqual("B", view.LastArenaMatchFairness.FairnessGrade);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
