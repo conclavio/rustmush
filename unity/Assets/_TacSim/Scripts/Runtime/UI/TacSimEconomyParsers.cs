@@ -27156,6 +27156,52 @@ namespace TacSim.UI
             plan.Rules.Add(new BayFacilityClassRuleRow { Id = "store_part_fee_and_bale_draw", Label = "Store Replacement Catalog Fee vs Hold-Lot Fit & Bale Material Draw", ValueText = "Fee = labor + store part catalog price · hold lot = 0 part fee", Detail = "Replacing a part from workshop stores bills its catalog price alongside labor, whereas fitting a traced part lot from the carrier hold bills zero part fee; structural points draw alloys and fittings through the hull bale rounded up." });
             return plan;
         }
+
+        public static SpaceCombatCustodyRulesPlan BuildSpaceCombatCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceCombatCustodyRulesPlan
+            {
+                PersistedSubsystemCritsCount = 4,
+                PersistedWeaponMagazineGroupsCount = 3,
+                RepairClearsSubsystemsNotMagazines = true,
+                FullMagazinesCarryZeroRecordBytes = true,
+                SpaceSalvageSharesGroundClaimWindow = true,
+                Status = "space_custody_rules_ready",
+                StatusLabel = "4 Subsystem Crits · 3 Magazine Groups · Repair != Rearm · Shared +salvage Window",
+                AdvisoryNote = "Space custody persists 4 subsystem crits (PdcOffline, SensorDegraded, RadiatorDamaged, DriveDegraded) under tacsim.space.subsystems and 3 spent magazine groups (torpedo tubes, railguns, point-defense rotaries) separately under tacsim.space.magazines so a bay repair never silently rearms spent ammo. Towed space derelicts settle through +salvage on the same claim window as ground wrecks.",
+                CheckBayCommand = "+bay ship",
+                CheckShipCommand = "+ship",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new SpaceCombatCustodyRuleRow { Id = "separate_magazine_capability", Label = "Bay Repair Clears Crits — Never Silently Rearms Magazines", ValueText = "tacsim.space.subsystems vs tacsim.space.magazines · spent ammo persists", Detail = "Torpedo tubes, spinal railguns, and point-defense rotaries persist spent rounds separately from subsystem crits across fights, server restarts, and custody moves, revoking the magazine record only when all mounts are full." });
+            plan.Rules.Add(new SpaceCombatCustodyRuleRow { Id = "four_subsystem_crits_and_black_box", Label = "4 Persisted Space Crits & Tamper-Evident Black-Box Forensics", ValueText = "PdcOffline, SensorDegraded, RadiatorDamaged, DriveDegraded + hit forensics", Detail = "Check-in translates section armor, internals, heat, and all 4 space subsystem crits (plus per-PDC flags and slow_pct) into UnitStore custody while recording torpedo, laser, and railgun hits into the black-box claim book." });
+            plan.Rules.Add(new SpaceCombatCustodyRuleRow { Id = "space_derelict_salvage_window", Label = "Towed Space Derelict Custody & Default Dray Fit Fallback", ValueText = "SpaceCustodyBook uses ground claim_window_ic_days · fallback tacsim.space_fit.dray", Detail = "Because space sites lack a ground SiteRecord, towed derelicts persist in SpaceCustodyBook and resolve filing, contesting, and settlement through the same +salvage window; hulls without a dedicated fit default to tacsim.space_fit.dray." });
+            return plan;
+        }
+
+        public static PicketCustomsRulingRulesPlan BuildPicketCustomsRulingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PicketCustomsRulingRulesPlan
+            {
+                RulingFindingsCount = 4,
+                MaxLandedRulingsPerHull = 16,
+                MaxPendingRulingsWorld = 32,
+                RetryAfterTicks = 3,
+                MaxRetryAttempts = 3,
+                SeizureMovesOreInSameTxn = true,
+                UncollectedFineOrLapseDeniesClearance = true,
+                Status = "picket_ruling_rules_ready",
+                StatusLabel = "4 Findings · 16 Landed/Hull · 3-Tick / 3-Try Queue · Atomic Seizure Txn",
+                AdvisoryNote = "Kirkwood customs rulings settle via one authoritative action across 4 findings (cleared, fined, seized, ran), retaining up to 16 landed rulings per hull (32 pending world-wide) with 3-tick retry up to 3 attempts. Seizures move unlicensed strategic_ore (whole lots first, failing held hauls) to the authority vault in the same transaction; uncollected fines or lapses refuse clearance.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new PicketCustomsRulingRuleRow { Id = "four_findings_atomic_seizure", Label = "4 Customs Findings & Atomic Seizure Into Authority Vault", ValueText = "cleared, fined, seized, ran · lots taken whole before pool in 1 txn", Detail = "Unlicensed strategic_ore is fined if the hull principal can pay or seized directly into the enforcing authority's vault in the same transaction that commits the ruling, taking whole lots first and failing any held haul contracts on seized ore." });
+            plan.Rules.Add(new PicketCustomsRulingRuleRow { Id = "bounded_queue_and_retry_limits", Label = "Bounded Ruling History (16/Hull) & 3-Attempt Tick Retry", ValueText = "16 landed/hull · 32 pending world · retry after 3 ticks (max 3 tries)", Detail = "Each hull stores up to 16 ascending landed rulings (deduplicated by sequence so a ruling lands once), while pending rulings survive restarts and retry every 3 space ticks up to 3 attempts before lapsing." });
+            plan.Rules.Add(new PicketCustomsRulingRuleRow { Id = "fail_closed_clearance_gate", Label = "Fail-Closed Clearance on Pending, Lapsed, or Uncollected Fine", ValueText = "Blocks duplicate submit while pending · uncollected fine keeps ship uncleared", Detail = "While a prior ruling is pending, new submissions are refused; if a ruling lapses after 3 attempts or a committed fine fails to collect, nothing clears and the ship must heave to and re-submit." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34209,5 +34255,55 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckBayQuoteCommand = "+bay/quote ship";
         public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class SpaceCombatCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceCombatCustodyRulesPlan
+    {
+        public int PersistedSubsystemCritsCount = 4;
+        public int PersistedWeaponMagazineGroupsCount = 3;
+        public bool RepairClearsSubsystemsNotMagazines = true;
+        public bool FullMagazinesCarryZeroRecordBytes = true;
+        public bool SpaceSalvageSharesGroundClaimWindow = true;
+        public List<SpaceCombatCustodyRuleRow> Rules { get; } = new List<SpaceCombatCustodyRuleRow>();
+        public string Status = "space_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckShipCommand = "+ship";
+        public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class PicketCustomsRulingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PicketCustomsRulingRulesPlan
+    {
+        public int RulingFindingsCount = 4;
+        public int MaxLandedRulingsPerHull = 16;
+        public int MaxPendingRulingsWorld = 32;
+        public int RetryAfterTicks = 3;
+        public int MaxRetryAttempts = 3;
+        public bool SeizureMovesOreInSameTxn = true;
+        public bool UncollectedFineOrLapseDeniesClearance = true;
+        public List<PicketCustomsRulingRuleRow> Rules { get; } = new List<PicketCustomsRulingRuleRow>();
+        public string Status = "picket_ruling_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
     }
 }

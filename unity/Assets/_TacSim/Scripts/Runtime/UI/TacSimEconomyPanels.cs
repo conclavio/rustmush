@@ -1554,6 +1554,15 @@ namespace TacSim.UI
         private Button _bayClassWorksBtn;
         public PortContrabandAuditRulesPlan LatestPortContrabandAuditRules { get; private set; }
         public BayFacilityClassesRulesPlan LatestBayFacilityClassesRules { get; private set; }
+        // Wave SJ (PR 119): Space Combat Custody & Separate Spent Magazines + Kirkwood Customs Picket Ruling Queue
+        private Button _spaceCustodyBayBtn;
+        private Button _spaceCustodyShipBtn;
+        private Button _spaceCustodySalvageBtn;
+        private Button _picketRulingShipBtn;
+        private Button _picketRulingChartBtn;
+        private Button _picketRulingMarketBtn;
+        public SpaceCombatCustodyRulesPlan LatestSpaceCombatCustodyRules { get; private set; }
+        public PicketCustomsRulingRulesPlan LatestPicketCustomsRulingRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3334,6 +3343,12 @@ namespace TacSim.UI
                 "bay_class_bay" => _bayClassBayBtn,
                 "bay_class_quote" => _bayClassQuoteBtn,
                 "bay_class_works" => _bayClassWorksBtn,
+                "space_custody_bay" => _spaceCustodyBayBtn,
+                "space_custody_ship" => _spaceCustodyShipBtn,
+                "space_custody_salvage" => _spaceCustodySalvageBtn,
+                "picket_ruling_ship" => _picketRulingShipBtn,
+                "picket_ruling_chart" => _picketRulingChartBtn,
+                "picket_ruling_market" => _picketRulingMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5453,6 +5468,14 @@ namespace TacSim.UI
             _bayClassBayBtn = null;
             _bayClassQuoteBtn = null;
             _bayClassWorksBtn = null;
+            LatestSpaceCombatCustodyRules = null;
+            LatestPicketCustomsRulingRules = null;
+            _spaceCustodyBayBtn = null;
+            _spaceCustodyShipBtn = null;
+            _spaceCustodySalvageBtn = null;
+            _picketRulingShipBtn = null;
+            _picketRulingChartBtn = null;
+            _picketRulingMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11099,6 +11122,14 @@ namespace TacSim.UI
             _bayClassBayBtn = null;
             _bayClassQuoteBtn = null;
             _bayClassWorksBtn = null;
+            LatestSpaceCombatCustodyRules = null;
+            LatestPicketCustomsRulingRules = null;
+            _spaceCustodyBayBtn = null;
+            _spaceCustodyShipBtn = null;
+            _spaceCustodySalvageBtn = null;
+            _picketRulingShipBtn = null;
+            _picketRulingChartBtn = null;
+            _picketRulingMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16417,6 +16448,37 @@ namespace TacSim.UI
                 SetRect(_bayClassQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _bayClassWorksBtn = CreateButton(bfccSi.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bfcWorksCmdSi));
                 SetRect(_bayClassWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SJ (PR 119): Space Combat Custody & Separate Spent Magazines + Kirkwood Customs Picket Ruling Queue
+                LatestSpaceCombatCustodyRules = TacSimEconomyParsers.BuildSpaceCombatCustodyRulesAdvisor(tradeForIndustry);
+                var sccSj = LatestSpaceCombatCustodyRules;
+                var scccSj = CreateCardRow(_industryOrderCardsRoot, "SpaceCombatCustodyCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var scclSj = CreateText(scccSj.transform, $"[SPACE CUSTODY: {sccSj.StatusLabel}] {sccSj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scclSj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sccBayCmdSj = sccSj.CheckBayCommand;
+                string sccShipCmdSj = sccSj.CheckShipCommand;
+                string sccSalvageCmdSj = sccSj.CheckSalvageCommand;
+                _spaceCustodyBayBtn = CreateButton(scccSj.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sccBayCmdSj));
+                SetRect(_spaceCustodyBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceCustodyShipBtn = CreateButton(scccSj.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sccShipCmdSj));
+                SetRect(_spaceCustodyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceCustodySalvageBtn = CreateButton(scccSj.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sccSalvageCmdSj));
+                SetRect(_spaceCustodySalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPicketCustomsRulingRules = TacSimEconomyParsers.BuildPicketCustomsRulingRulesAdvisor(tradeForIndustry);
+                var pcrSj = LatestPicketCustomsRulingRules;
+                var pcrcSj = CreateCardRow(_industryOrderCardsRoot, "PicketCustomsRulingCard", new Color(0.26f, 0.18f, 0.16f, 0.96f), 40f);
+                var pcrlSj = CreateText(pcrcSj.transform, $"[PICKET RULINGS: {pcrSj.StatusLabel}] {pcrSj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pcrlSj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pcrShipCmdSj = pcrSj.CheckShipCommand;
+                string pcrChartCmdSj = pcrSj.CheckChartCommand;
+                string pcrMarketCmdSj = pcrSj.CheckMarketCommand;
+                _picketRulingShipBtn = CreateButton(pcrcSj.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pcrShipCmdSj));
+                SetRect(_picketRulingShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _picketRulingChartBtn = CreateButton(pcrcSj.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcrChartCmdSj));
+                SetRect(_picketRulingChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _picketRulingMarketBtn = CreateButton(pcrcSj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pcrMarketCmdSj));
+                SetRect(_picketRulingMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -334,6 +334,8 @@
     buildVendorStorefrontVaultRulesAdvisor,
     buildPortContrabandAuditRulesAdvisor,
     buildBayFacilityClassesRulesAdvisor,
+    buildSpaceCombatCustodyRulesAdvisor,
+    buildPicketCustomsRulingRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3248,6 +3250,12 @@
   );
   const liveBayFacilityClassesRules = $derived(
     buildBayFacilityClassesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceCombatCustodyRules = $derived(
+    buildSpaceCombatCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const livePicketCustomsRulingRules = $derived(
+    buildPicketCustomsRulingRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16471,6 +16479,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveBayFacilityClassesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Combat Custody &amp; Separate Spent-Magazine Persistence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceCombatCustodyRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceCombatCustodyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceCombatCustodyRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space combat custody and separate spent-magazine persistence">
+                  <div class="order-card-head">
+                    <strong>Space Crits &amp; Magazine Persistence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceCombatCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceCombatCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Kirkwood Customs Picket Atomic Ruling &amp; Seizure Queue</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePicketCustomsRulingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePicketCustomsRulingRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePicketCustomsRulingRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="kirkwood customs picket atomic ruling and seizure queue">
+                  <div class="order-card-head">
+                    <strong>Picket Ruling &amp; Seizure Queue</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePicketCustomsRulingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePicketCustomsRulingRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

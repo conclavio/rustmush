@@ -37490,3 +37490,131 @@ export function buildBayFacilityClassesRulesAdvisor(
     checkWorksCommand: "+works",
   };
 }
+
+export interface SpaceCombatCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceCombatCustodyRulesPlan {
+  persistedSubsystemCritsCount: number;
+  persistedWeaponMagazineGroupsCount: number;
+  repairClearsSubsystemsNotMagazines: boolean;
+  fullMagazinesCarryZeroRecordBytes: boolean;
+  spaceSalvageSharesGroundClaimWindow: boolean;
+  rules: SpaceCombatCustodyRuleRow[];
+  status: "space_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkShipCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildSpaceCombatCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceCombatCustodyRulesPlan {
+  const rules: SpaceCombatCustodyRuleRow[] = [
+    {
+      id: "separate_magazine_capability",
+      label: "Bay Repair Clears Crits — Never Silently Rearms Magazines",
+      valueText: "tacsim.space.subsystems vs tacsim.space.magazines · spent ammo persists",
+      detail: "Torpedo tubes, spinal railguns, and point-defense rotaries persist spent rounds separately from subsystem crits across fights, server restarts, and custody moves, revoking the magazine record only when all mounts are full.",
+    },
+    {
+      id: "four_subsystem_crits_and_black_box",
+      label: "4 Persisted Space Crits & Tamper-Evident Black-Box Forensics",
+      valueText: "PdcOffline, SensorDegraded, RadiatorDamaged, DriveDegraded + hit forensics",
+      detail: "Check-in translates section armor, internals, heat, and all 4 space subsystem crits (plus per-PDC flags and slow_pct) into UnitStore custody while recording torpedo, laser, and railgun hits into the black-box claim book.",
+    },
+    {
+      id: "space_derelict_salvage_window",
+      label: "Towed Space Derelict Custody & Default Dray Fit Fallback",
+      valueText: "SpaceCustodyBook uses ground claim_window_ic_days · fallback tacsim.space_fit.dray",
+      detail: "Because space sites lack a ground SiteRecord, towed derelicts persist in SpaceCustodyBook and resolve filing, contesting, and settlement through the same +salvage window; hulls without a dedicated fit default to tacsim.space_fit.dray.",
+    },
+  ];
+  return {
+    persistedSubsystemCritsCount: 4,
+    persistedWeaponMagazineGroupsCount: 3,
+    repairClearsSubsystemsNotMagazines: true,
+    fullMagazinesCarryZeroRecordBytes: true,
+    spaceSalvageSharesGroundClaimWindow: true,
+    rules,
+    status: "space_custody_rules_ready",
+    statusLabel: "4 Subsystem Crits · 3 Magazine Groups · Repair != Rearm · Shared +salvage Window",
+    advisoryNote:
+      "Space custody persists 4 subsystem crits (PdcOffline, SensorDegraded, RadiatorDamaged, DriveDegraded) under tacsim.space.subsystems and 3 spent magazine groups (torpedo tubes, railguns, point-defense rotaries) separately under tacsim.space.magazines so a bay repair never silently rearms spent ammo. Towed space derelicts settle through +salvage on the same claim window as ground wrecks.",
+    checkBayCommand: "+bay ship",
+    checkShipCommand: "+ship",
+    checkSalvageCommand: "+salvage",
+  };
+}
+
+export interface PicketCustomsRulingRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PicketCustomsRulingRulesPlan {
+  rulingFindingsCount: number;
+  maxLandedRulingsPerHull: number;
+  maxPendingRulingsWorld: number;
+  retryAfterTicks: number;
+  maxRetryAttempts: number;
+  seizureMovesOreInSameTxn: boolean;
+  uncollectedFineOrLapseDeniesClearance: boolean;
+  rules: PicketCustomsRulingRuleRow[];
+  status: "picket_ruling_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildPicketCustomsRulingRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PicketCustomsRulingRulesPlan {
+  const rules: PicketCustomsRulingRuleRow[] = [
+    {
+      id: "four_findings_atomic_seizure",
+      label: "4 Customs Findings & Atomic Seizure Into Authority Vault",
+      valueText: "cleared, fined, seized, ran · lots taken whole before pool in 1 txn",
+      detail: "Unlicensed strategic_ore is fined if the hull principal can pay or seized directly into the enforcing authority's vault in the same transaction that commits the ruling, taking whole lots first and failing any held haul contracts on seized ore.",
+    },
+    {
+      id: "bounded_queue_and_retry_limits",
+      label: "Bounded Ruling History (16/Hull) & 3-Attempt Tick Retry",
+      valueText: "16 landed/hull · 32 pending world · retry after 3 ticks (max 3 tries)",
+      detail: "Each hull stores up to 16 ascending landed rulings (deduplicated by sequence so a ruling lands once), while pending rulings survive restarts and retry every 3 space ticks up to 3 attempts before lapsing.",
+    },
+    {
+      id: "fail_closed_clearance_gate",
+      label: "Fail-Closed Clearance on Pending, Lapsed, or Uncollected Fine",
+      valueText: "Blocks duplicate submit while pending · uncollected fine keeps ship uncleared",
+      detail: "While a prior ruling is pending, new submissions are refused; if a ruling lapses after 3 attempts or a committed fine fails to collect, nothing clears and the ship must heave to and re-submit.",
+    },
+  ];
+  return {
+    rulingFindingsCount: 4,
+    maxLandedRulingsPerHull: 16,
+    maxPendingRulingsWorld: 32,
+    retryAfterTicks: 3,
+    maxRetryAttempts: 3,
+    seizureMovesOreInSameTxn: true,
+    uncollectedFineOrLapseDeniesClearance: true,
+    rules,
+    status: "picket_ruling_rules_ready",
+    statusLabel: "4 Findings · 16 Landed/Hull · 3-Tick / 3-Try Queue · Atomic Seizure Txn",
+    advisoryNote:
+      "Kirkwood customs rulings settle via one authoritative action across 4 findings (cleared, fined, seized, ran), retaining up to 16 landed rulings per hull (32 pending world-wide) with 3-tick retry up to 3 attempts. Seizures move unlicensed strategic_ore (whole lots first, failing held hauls) to the authority vault in the same transaction; uncollected fines or lapses refuse clearance.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}
