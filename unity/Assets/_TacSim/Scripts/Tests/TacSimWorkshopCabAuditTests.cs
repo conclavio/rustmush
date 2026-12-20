@@ -154,5 +154,79 @@ namespace TacSim.Tests
             Assert.That(cabRep.Findings.Exists(f => f.Code == "INVALID_TEMPLATE_VERSION"), Is.True);
             Assert.That(cabRep.Findings.Exists(f => f.Code == "UNKNOWN_TEMPLATE_CLASS"), Is.True);
         }
+
+        [Test]
+        public void ComponentStudioView_WorkshopAndCabReadinessHealers_WorkEndToEnd()
+        {
+            var rootGo = new UnityEngine.GameObject("WorkshopCabViewTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                string statusMsg = null;
+                var view = new TacSimComponentStudioView(rootGo.transform, null, (doc, msg) =>
+                {
+                    committed = doc;
+                    statusMsg = msg;
+                });
+
+                var catalog = new ContentStudioCatalog();
+                catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.line_tank", UnitClass = "vehicle", IsShip = false });
+                catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", UnitClass = "walker", IsShip = false });
+
+                var brokenTariff = JsonNode.Parse(@"{
+                    ""version"": 2,
+                    ""tariff"": {
+                        ""cost_per_structural_point_repair"": 100, ""duration_ic_per_structural_point_repair"": 36,
+                        ""base_cost_reconstruct_section"": 80000, ""base_duration_ic_reconstruct_section"": 28800,
+                        ""cost_repair_component"": 0, ""duration_ic_repair_component"": 7200,
+                        ""labor_cost_replace_component"": 50000, ""duration_ic_replace_component"": 14400,
+                        ""cost_per_ammo_round"": 25, ""min_multiplier_permille"": 1200, ""max_multiplier_permille"": 2500
+                    }
+                }");
+                view.Refresh(brokenTariff, "", catalog);
+                Assert.IsNotNull(view.LastWorkshopReadiness);
+                Assert.AreEqual("F", view.LastWorkshopReadiness.Grade);
+
+                var tRes = view.TriggerHealWorkshopTariffCompliance();
+                Assert.IsNotNull(tRes);
+                Assert.IsTrue(tRes.Changed);
+                Assert.IsNotNull(committed);
+                StringAssert.Contains("Grade A", statusMsg);
+                view.Refresh(committed, "", catalog);
+                Assert.AreEqual(100, view.LastWorkshopReadiness.ReadinessScore);
+                Assert.IsFalse(view.TriggerHealWorkshopTariffCompliance().Changed);
+
+                committed = null;
+                var brokenCab = JsonNode.Parse(@"{
+                    ""version"": 2,
+                    ""templates"": {
+                        ""custom_cab"": {
+                            ""applies"": [""tacsim.unit.line_tank""],
+                            ""logistics"": { ""berths"": 1, ""occupant_allowance_kg"": 100, ""payload_ceiling_kg"": 220 },
+                            ""interior"": { ""space"": ""cab"", ""store"": ""locker"", ""rooms"": [] }
+                        }
+                    }
+                }");
+                view.Refresh(brokenCab, "custom_cab", catalog);
+                Assert.IsNotNull(view.LastCabTemplatesReadiness);
+                Assert.AreEqual("F", view.LastCabTemplatesReadiness.Grade);
+                Assert.AreEqual(50, view.LastCabTemplatesReadiness.FleetCoveragePct);
+
+                var cRes = view.TriggerHealCabTemplatesFull();
+                Assert.IsNotNull(cRes);
+                Assert.IsTrue(cRes.Changed);
+                Assert.AreEqual(2, cRes.TemplatesSynthesized);
+                Assert.IsNotNull(committed);
+                StringAssert.Contains("Grade A", statusMsg);
+                view.Refresh(committed, "armour_cab", catalog);
+                Assert.AreEqual(100, view.LastCabTemplatesReadiness.ReadinessScore);
+                Assert.AreEqual(100, view.LastCabTemplatesReadiness.FleetCoveragePct);
+                Assert.IsFalse(view.TriggerHealCabTemplatesFull().Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

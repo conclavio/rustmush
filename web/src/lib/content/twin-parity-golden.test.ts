@@ -167,7 +167,7 @@ import {
   healPackReleaseGraph,
   planPackReleaseWaves,
 } from "./pack-dependency-dag";
-import { emptyCatalog, type CatalogData, type GoodCatalogEntry } from "./store";
+import { emptyCatalog, type CatalogData, type GoodCatalogEntry, type UnitCatalogEntry } from "./store";
 import {
   extractLorePools,
   extractNpcModels,
@@ -287,11 +287,15 @@ import {
   compareWeaponDefs,
 } from "./weapon-compare";
 import {
+  analyzeCabTemplatesReadiness,
+  analyzeWorkshopTariffReadiness,
   applyWorkshopTariffPreset,
   auditCabTemplates,
   auditWorkshopTariff,
   autoAssignUncoveredCabUnits,
   estimateFleetRefitBill,
+  healCabTemplatesFull,
+  healWorkshopTariffCompliance,
   type WorkshopTariffPresetId,
 } from "./workshop-cab-audit";
 import { filterUnifiedDiffLines, type DiffLine } from "./workspace-pr";
@@ -6134,6 +6138,138 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lvLcAfter.autoFixableCount).toBe(lvSec.lowContrastAfter.autoFixableCountAfter);
       expect(healLookVisualQuality(lvLcHeal.doc, lvModels).changed).toBe(
         lvSec.lowContrastAfter.secondRunChanged,
+      );
+    }
+
+    // Workshop Tariff & Cab Fleet Coverage Readiness + 1-Click Full Compliance Healers (engine #80)
+    {
+      const wcSec = FIXTURE.workshopTariffAndCabComplianceHealer;
+      const wcBrokenTariff: JsonValue = {
+        version: 2,
+        tariff: {
+          cost_per_structural_point_repair: 100,
+          duration_ic_per_structural_point_repair: 36,
+          base_cost_reconstruct_section: 80000,
+          base_duration_ic_reconstruct_section: 28800,
+          cost_repair_component: 0,
+          duration_ic_repair_component: 7200,
+          labor_cost_replace_component: 50000,
+          duration_ic_replace_component: 14400,
+          cost_per_ammo_round: 2_000_000_000,
+          min_multiplier_permille: 1200,
+          max_multiplier_permille: 2500,
+        },
+      };
+      const wcTariffBefore = analyzeWorkshopTariffReadiness(wcBrokenTariff);
+      expect(wcTariffBefore.versionValid).toBe(wcSec.tariffBefore.versionValid);
+      expect(wcTariffBefore.missingFieldKeys).toEqual(wcSec.tariffBefore.missingFieldKeys);
+      expect(wcTariffBefore.audit.errorCount).toBe(wcSec.tariffBefore.errorCount);
+      expect(wcTariffBefore.bayCeilingHeadroomCr).toBe(wcSec.tariffBefore.bayCeilingHeadroomCr);
+      expect(wcTariffBefore.bayCeilingUtilizationPct).toBe(
+        wcSec.tariffBefore.bayCeilingUtilizationPct,
+      );
+      expect(wcTariffBefore.autoFixableCount).toBe(wcSec.tariffBefore.autoFixableCount);
+      expect(wcTariffBefore.readinessScore).toBe(wcSec.tariffBefore.readinessScore);
+      expect(wcTariffBefore.grade).toBe(wcSec.tariffBefore.grade);
+      expect(wcTariffBefore.readyForRelease).toBe(wcSec.tariffBefore.readyForRelease);
+
+      const wcTariffHeal = healWorkshopTariffCompliance(wcBrokenTariff);
+      expect(wcTariffHeal.changed).toBe(wcSec.tariffAfter.changed);
+      expect(wcTariffHeal.totalFixes).toBe(wcSec.tariffAfter.totalFixes);
+      expect(wcTariffHeal.versionFixed).toBe(wcSec.tariffAfter.versionFixed);
+      expect(wcTariffHeal.missingFieldsAdded).toBe(wcSec.tariffAfter.missingFieldsAdded);
+      expect(wcTariffHeal.ratesRepaired).toBe(wcSec.tariffAfter.ratesRepaired);
+      expect(wcTariffHeal.multiplierBandFixed).toBe(wcSec.tariffAfter.multiplierBandFixed);
+      expect(wcTariffHeal.bayCeilingClamped).toBe(wcSec.tariffAfter.bayCeilingClamped);
+      const wcTariffAfter = analyzeWorkshopTariffReadiness(wcTariffHeal.doc);
+      expect(wcTariffAfter.audit.maxMultPermille).toBe(wcSec.tariffAfter.maxMultAfter);
+      expect(wcTariffAfter.bayCeilingHeadroomCr).toBe(
+        wcSec.tariffAfter.bayCeilingHeadroomCrAfter,
+      );
+      expect(wcTariffAfter.bayCeilingUtilizationPct).toBe(
+        wcSec.tariffAfter.bayCeilingUtilizationPctAfter,
+      );
+      expect(wcTariffAfter.readinessScore).toBe(wcSec.tariffAfter.readinessScoreAfter);
+      expect(wcTariffAfter.grade).toBe(wcSec.tariffAfter.gradeAfter);
+      expect(wcTariffAfter.readyForRelease).toBe(wcSec.tariffAfter.readyForReleaseAfter);
+      expect(wcTariffAfter.autoFixableCount).toBe(wcSec.tariffAfter.autoFixableCountAfter);
+      expect(healWorkshopTariffCompliance(wcTariffHeal.doc).changed).toBe(
+        wcSec.tariffAfter.secondRunChanged,
+      );
+
+      const wcUnits: UnitCatalogEntry[] = [
+        { pack_id: "tacsim.unit.line_tank", repo_path: "units/line_tank.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "vehicle", is_ship: false, total_armor: 400, total_internals: 200, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 45 },
+        { pack_id: "tacsim.unit.heavy_mk1", repo_path: "units/heavy_mk1.json", unit_id: "tacsim.unit.heavy_mk1", label: "Heavy Tank", class: "vehicle", is_ship: false, total_armor: 600, total_internals: 280, section_count: 4, weapon_count: 3, interior_room_count: 2, dry_mass_t: 65 },
+        { pack_id: "tacsim.unit.biped_mk1", repo_path: "units/biped_mk1.json", unit_id: "tacsim.unit.biped_mk1", label: "Biped Mk1", class: "walker", is_ship: false, total_armor: 320, total_internals: 180, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 38 },
+        { pack_id: "tacsim.unit.biped_mk2", repo_path: "units/biped_mk2.json", unit_id: "tacsim.unit.biped_mk2", label: "Biped Mk2", class: "walker", is_ship: false, total_armor: 360, total_internals: 200, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 42 },
+        { pack_id: "tacsim.unit.dray", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray", class: "ship", is_ship: true, total_armor: 100, total_internals: 200, section_count: 3, weapon_count: 1, interior_room_count: 4, dry_mass_t: 320 },
+      ];
+      const wcBrokenCab: JsonValue = {
+        version: 2,
+        templates: {
+          armour_cab: {
+            applies: ["tacsim.unit.line_tank", "tacsim.unit.biped_mk1", "tacsim.unit.biped_mk2"],
+            logistics: { berths: 2, occupant_allowance_kg: 100, payload_ceiling_kg: 150 },
+            interior: { space: "ghost_cab", store: "ghost_locker", rooms: [{ id: "cab" }, { id: "locker" }] },
+          },
+          custom_cab: {
+            applies: ["tacsim.unit.scout_mk1"],
+            logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+            interior: { space: "cab", store: "locker", rooms: [] },
+          },
+          walker_cab: {
+            applies: ["tacsim.unit.biped_mk1"],
+            logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+            interior: { space: "cab", store: "locker", rooms: [] },
+          },
+        },
+      };
+      const wcCabBefore = analyzeCabTemplatesReadiness(wcBrokenCab, wcUnits);
+      expect(wcCabBefore.versionValid).toBe(wcSec.cabBefore.versionValid);
+      expect(wcCabBefore.unknownTemplateClasses).toEqual(wcSec.cabBefore.unknownTemplateClasses);
+      expect(wcCabBefore.eligibleGroundUnitCount).toBe(wcSec.cabBefore.eligibleGroundUnitCount);
+      expect(wcCabBefore.fleetCoveragePct).toBe(wcSec.cabBefore.fleetCoveragePct);
+      expect(wcCabBefore.misclassifiedUnits).toEqual(wcSec.cabBefore.misclassifiedUnits);
+      expect(wcCabBefore.minCargoMarginKg).toBe(wcSec.cabBefore.minCargoMarginKg);
+      expect(wcCabBefore.emptyRoomTemplates).toEqual(wcSec.cabBefore.emptyRoomTemplates);
+      expect(wcCabBefore.autoFixableCount).toBe(wcSec.cabBefore.autoFixableCount);
+      expect(wcCabBefore.readinessScore).toBe(wcSec.cabBefore.readinessScore);
+      expect(wcCabBefore.grade).toBe(wcSec.cabBefore.grade);
+      expect(wcCabBefore.readyForRelease).toBe(wcSec.cabBefore.readyForRelease);
+
+      const wcCabHeal = healCabTemplatesFull(wcBrokenCab, wcUnits);
+      expect(wcCabHeal.changed).toBe(wcSec.cabAfter.changed);
+      expect(wcCabHeal.totalFixes).toBe(wcSec.cabAfter.totalFixes);
+      expect(wcCabHeal.versionFixed).toBe(wcSec.cabAfter.versionFixed);
+      expect(wcCabHeal.unknownClassesRemoved).toBe(wcSec.cabAfter.unknownClassesRemoved);
+      expect(wcCabHeal.migratedFromUnknown).toBe(wcSec.cabAfter.migratedFromUnknown);
+      expect(wcCabHeal.templatesSynthesized).toBe(wcSec.cabAfter.templatesSynthesized);
+      expect(wcCabHeal.duplicatesRemoved).toBe(wcSec.cabAfter.duplicatesRemoved);
+      expect(wcCabHeal.misclassifiedReassigned).toBe(wcSec.cabAfter.misclassifiedReassigned);
+      expect(wcCabHeal.uncoveredAssigned).toBe(wcSec.cabAfter.uncoveredAssigned);
+      expect(wcCabHeal.payloadCeilingsRaised).toBe(wcSec.cabAfter.payloadCeilingsRaised);
+      expect(wcCabHeal.interiorsSeeded).toBe(wcSec.cabAfter.interiorsSeeded);
+      expect(wcCabHeal.anchorsRepaired).toBe(wcSec.cabAfter.anchorsRepaired);
+      const wcHealedCabObj = wcCabHeal.doc as {
+        templates: {
+          armour_cab: { applies: string[]; logistics: { payload_ceiling_kg: number } };
+          walker_cab: { applies: string[] };
+        };
+      };
+      expect(wcHealedCabObj.templates.armour_cab.applies).toEqual(wcSec.cabAfter.armourAppliesAfter);
+      expect(wcHealedCabObj.templates.walker_cab.applies).toEqual(wcSec.cabAfter.walkerAppliesAfter);
+      expect(wcHealedCabObj.templates.armour_cab.logistics.payload_ceiling_kg).toBe(
+        wcSec.cabAfter.armourPayloadAfter,
+      );
+      const wcCabAfter = analyzeCabTemplatesReadiness(wcCabHeal.doc, wcUnits);
+      expect(wcCabAfter.fleetCoveragePct).toBe(wcSec.cabAfter.fleetCoveragePctAfter);
+      expect(wcCabAfter.minCargoMarginKg).toBe(wcSec.cabAfter.minCargoMarginKgAfter);
+      expect(wcCabAfter.readinessScore).toBe(wcSec.cabAfter.readinessScoreAfter);
+      expect(wcCabAfter.grade).toBe(wcSec.cabAfter.gradeAfter);
+      expect(wcCabAfter.readyForRelease).toBe(wcSec.cabAfter.readyForReleaseAfter);
+      expect(wcCabAfter.autoFixableCount).toBe(wcSec.cabAfter.autoFixableCountAfter);
+      expect(healCabTemplatesFull(wcCabHeal.doc, wcUnits).changed).toBe(
+        wcSec.cabAfter.secondRunChanged,
       );
     }
   });

@@ -74,8 +74,10 @@ namespace TacSim.UI
         public TacSimGoodsAuditModel.StudioGoodsValueChainReport LastGoodsValueChain { get; private set; }
         public string CargoPlannerHullId { get; private set; } = "dray";
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
+        public TacSimWorkshopCabAuditModel.StudioWorkshopTariffReadinessReport LastWorkshopReadiness { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioFleetRefitBill LastFleetRefitEstimate { get; private set; }
         public StudioCabTemplatesAuditReport LastCabTemplatesAudit { get; private set; }
+        public TacSimWorkshopCabAuditModel.StudioCabTemplatesReadinessReport LastCabTemplatesReadiness { get; private set; }
         public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
         public StudioToolSortieReport LastToolSortieAudit { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningShiftReport LastMiningShift { get; private set; }
@@ -1400,7 +1402,9 @@ namespace TacSim.UI
         private void RenderWorkshopTariff(List<(string label, float pct, string value, Color color)> bars)
         {
             var prev = TacSimComponentStudioModel.ComputeWorkshopTariffPreview(_doc);
-            var audit = TacSimWorkshopCabAuditModel.AuditWorkshopTariff(_doc);
+            var readiness = TacSimWorkshopCabAuditModel.AnalyzeWorkshopTariffReadiness(_doc);
+            var audit = readiness.Audit;
+            LastWorkshopReadiness = readiness;
             LastWorkshopAudit = audit;
             var lanceEst = TacSimWorkshopCabAuditModel.EstimateFleetRefitBill(_doc, new TacSimWorkshopCabAuditModel.StudioFleetRefitRequest
             {
@@ -1422,7 +1426,7 @@ namespace TacSim.UI
                 ? $"  |  Tank Turnaround: {audit.Estimates[0].BaseBillCr} cr ({audit.Estimates[0].MinBillCr}..{audit.Estimates[0].MaxBillCr} cr)"
                 : string.Empty;
             _telemetryText.text =
-                $"Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr{tankLine}\n" +
+                $"Tariff Readiness: Grade {readiness.Grade} ({readiness.ReadinessScore}%) | Headroom: {readiness.BayCeilingHeadroomCr:0.##} cr ({readiness.BayCeilingUtilizationPct}%) | Refit Labor: {prev.ReplaceComponentCr:0.##} cr ({prev.ReplaceComponentHours:0.#} IC hr)  |  Operator Band: {prev.RefitMinCr:0.#} cr to {prev.RefitMaxCr:0.#} cr{tankLine}\n" +
                 $"Structural: {prev.RepairPointCr:0.##} cr/pt ({prev.RepairPointSec}s)  |  Rebuild: {prev.ReconstructSectionCr:0.#} cr  |  4-Hull Lance (2 berths): {lanceEst.FleetTotalBillCr} cr ({lanceEst.FleetWallHours:0.#}h)";
             _chartTitleText.text = "WORKSHOP TARIFF SCHEDULE VS 1,000 CR CEILING";
             bars.Add(("Component Rep", (float)Math.Min(1.0, prev.RepairComponentCr / 1000.0), $"{prev.RepairComponentCr:0.#} cr ({prev.RepairComponentHours:0.#}h)", new Color(0.28f, 0.62f, 0.94f)));
@@ -1435,7 +1439,9 @@ namespace TacSim.UI
 
         private void RenderCabTemplates(List<(string label, float pct, string value, Color color)> bars)
         {
-            var cabAudit = TacSimWorkshopCabAuditModel.AuditCabTemplates(_doc, _catalog != null ? _catalog.Units : null);
+            var cabReadiness = TacSimWorkshopCabAuditModel.AnalyzeCabTemplatesReadiness(_doc, _catalog != null ? _catalog.Units : null);
+            var cabAudit = cabReadiness.Audit;
+            LastCabTemplatesReadiness = cabReadiness;
             LastCabTemplatesAudit = cabAudit;
             var templates = _doc["templates"].AsObject();
             if (templates == null || templates.Count == 0) return;
@@ -1456,7 +1462,7 @@ namespace TacSim.UI
             int appliesCount = tmpl["applies"].IsArray ? tmpl["applies"].Count : 0;
             _headerText.text = $"Cab Template: {_entryId}  ({appliesCount} units · {cabAudit.CoveredUnitCount} total covered)";
             _telemetryText.text =
-                $"Berths: {logi.Int("berths", 1)}  |  Occupant Allowance: {logi.Int("occupant_allowance_kg", 100)} kg  |  Payload Ceiling: {logi.Int("payload_ceiling_kg", 220)} kg  |  Audit: {cabAudit.ErrorCount} err, {cabAudit.WarningCount} warn";
+                $"Cab Fleet Readiness: Grade {cabReadiness.Grade} ({cabReadiness.ReadinessScore}%) | Coverage: {cabReadiness.FleetCoveragePct}% | Berths: {logi.Int("berths", 1)}  |  Occupant Allowance: {logi.Int("occupant_allowance_kg", 100)} kg  |  Payload Ceiling: {logi.Int("payload_ceiling_kg", 220)} kg  |  Audit: {cabAudit.ErrorCount} err, {cabAudit.WarningCount} warn";
             _chartTitleText.text = "CAB TEMPLATE COVERAGE & LOGISTICS";
             bars.Add(("Applied Units", (float)Math.Min(1.0, appliesCount / 12.0), $"{appliesCount} designs", new Color(0.28f, 0.62f, 0.94f)));
             bars.Add(("Payload Cap", (float)Math.Min(1.0, logi.Double("payload_ceiling_kg", 220.0) / 500.0), $"{logi.Int("payload_ceiling_kg", 220)} kg", new Color(0.24f, 0.74f, 0.42f)));
@@ -1482,6 +1488,14 @@ namespace TacSim.UI
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Clamped workshop tariff to 1,000 cr bay ceiling ({fixedCount} field(s)).");
         }
 
+        public TacSimWorkshopCabAuditModel.StudioWorkshopTariffHealResult TriggerHealWorkshopTariffCompliance()
+        {
+            if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return null;
+            var res = TacSimWorkshopCabAuditModel.HealWorkshopTariffCompliance(_doc);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
         public bool TriggerApplyWorkshopTariffPreset(string presetId)
         {
             if (_doc == null || _shape != ComponentDocShape.WorkshopTariff) return false;
@@ -1504,6 +1518,14 @@ namespace TacSim.UI
             var next = TacSimWorkshopCabAuditModel.AutoAssignUncoveredCabUnits(_doc, _catalog?.Units, out int assignedCount);
             if (assignedCount > 0) _onCommitDoc?.Invoke(next, $"Assigned {assignedCount} uncovered ground unit(s) to canonical cab templates.");
             return assignedCount;
+        }
+
+        public TacSimWorkshopCabAuditModel.StudioCabTemplatesHealResult TriggerHealCabTemplatesFull()
+        {
+            if (_doc == null || _shape != ComponentDocShape.CabTemplates) return null;
+            var res = TacSimWorkshopCabAuditModel.HealCabTemplatesFull(_doc, _catalog != null ? _catalog.Units : null);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         private void RenderToolDef(List<(string label, float pct, string value, Color color)> bars)

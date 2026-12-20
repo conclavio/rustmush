@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeCabTemplatesReadiness,
+  analyzeWorkshopTariffReadiness,
   auditCabTemplates,
   auditWorkshopTariff,
   clampTariffToBayCeiling,
+  healCabTemplatesFull,
+  healWorkshopTariffCompliance,
   repairCabTemplateConflicts,
 } from "./workshop-cab-audit";
 
@@ -172,5 +176,63 @@ describe("auditCabTemplates & repairCabTemplateConflicts", () => {
     const cabRep = auditCabTemplates(badVersionCab);
     expect(cabRep.findings.some((f) => f.code === "INVALID_TEMPLATE_VERSION")).toBe(true);
     expect(cabRep.findings.some((f) => f.code === "UNKNOWN_TEMPLATE_CLASS")).toBe(true);
+  });
+
+  it("synthesizes missing canonical walker_cab template and heals workshop tariff compliance idempotently", () => {
+    const partialTariff: JsonValue = {
+      version: 2,
+      tariff: {
+        cost_per_structural_point_repair: 100,
+        duration_ic_per_structural_point_repair: 36,
+        base_cost_reconstruct_section: 80000,
+        base_duration_ic_reconstruct_section: 28800,
+        cost_repair_component: 0,
+        duration_ic_repair_component: 7200,
+        labor_cost_replace_component: 50000,
+        duration_ic_replace_component: 14400,
+        cost_per_ammo_round: 25,
+        min_multiplier_permille: 1200,
+        max_multiplier_permille: 2500,
+      },
+    };
+    const tBefore = analyzeWorkshopTariffReadiness(partialTariff);
+    expect(tBefore.grade).toBe("F");
+    expect(tBefore.missingFieldKeys).toEqual(["duration_ic_rearm_component"]);
+    const tHeal = healWorkshopTariffCompliance(partialTariff);
+    expect(tHeal.changed).toBe(true);
+    expect(tHeal.versionFixed).toBe(true);
+    expect(tHeal.missingFieldsAdded).toBe(1);
+    expect(tHeal.bayCeilingClamped).toBe(true);
+    const tAfter = analyzeWorkshopTariffReadiness(tHeal.doc);
+    expect(tAfter.readinessScore).toBe(100);
+    expect(tAfter.readyForRelease).toBe(true);
+    expect(healWorkshopTariffCompliance(tHeal.doc).changed).toBe(false);
+
+    // Cab table missing walker_cab completely with an uncovered walker unit
+    const armorOnlyCab: JsonValue = {
+      version: 2,
+      templates: {
+        armour_cab: {
+          applies: ["tacsim.unit.line_tank"],
+          logistics: { berths: 1, occupant_allowance_kg: 100, payload_ceiling_kg: 220 },
+          interior: { space: "cab", store: "locker", rooms: [{ id: "cab" }, { id: "locker" }] },
+        },
+      },
+    };
+    const catalogUnits = [
+      { pack_id: "tacsim.unit.line_tank", repo_path: "units/line_tank.json", unit_id: "tacsim.unit.line_tank", label: "Line Tank", class: "vehicle", is_ship: false, total_armor: 400, total_internals: 200, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 45 },
+      { pack_id: "tacsim.unit.biped_mk1", repo_path: "units/biped_mk1.json", unit_id: "tacsim.unit.biped_mk1", label: "Biped Mk1", class: "walker", is_ship: false, total_armor: 320, total_internals: 180, section_count: 4, weapon_count: 2, interior_room_count: 2, dry_mass_t: 38 },
+    ];
+    const cBefore = analyzeCabTemplatesReadiness(armorOnlyCab, catalogUnits);
+    expect(cBefore.fleetCoveragePct).toBe(50);
+    const cHeal = healCabTemplatesFull(armorOnlyCab, catalogUnits);
+    expect(cHeal.changed).toBe(true);
+    expect(cHeal.templatesSynthesized).toBe(1);
+    expect(cHeal.uncoveredAssigned).toBe(1);
+    const cAfter = analyzeCabTemplatesReadiness(cHeal.doc, catalogUnits);
+    expect(cAfter.fleetCoveragePct).toBe(100);
+    expect(cAfter.readinessScore).toBe(100);
+    expect(cAfter.readyForRelease).toBe(true);
+    expect(healCabTemplatesFull(cHeal.doc, catalogUnits).changed).toBe(false);
   });
 });
