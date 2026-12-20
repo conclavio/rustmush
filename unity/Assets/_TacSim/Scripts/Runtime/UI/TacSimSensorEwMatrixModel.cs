@@ -529,5 +529,373 @@ namespace TacSim.UI
 
             return rep;
         }
+
+        // =========================================================================
+        // Sensor & EW Pack Readiness Scorecard & 4-Stage Pack Healer (PR 203)
+        // =========================================================================
+
+        public sealed class StudioSensorEwPackReadinessReport
+        {
+            public bool IsSensorPack;
+            public int SensorCount;
+            public int SightCount;
+            public int JammerCount;
+            public int FilterCount;
+            public bool HasFullEwTriad;
+            public readonly List<string> DualRoleConflictIds = new List<string>();
+            public readonly List<string> EwFloorDriftIds = new List<string>();
+            public readonly List<string> OverCancellingFilterIds = new List<string>();
+            public int TriadClearRangeM;
+            public int TriadJammedRangeM;
+            public int TriadBurnThroughRangeM;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioSensorEwPackHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int ResolvedDualRoleConflicts;
+            public int RepairedEwFloorFields;
+            public int NormalizedSensorFields;
+            public int CappedOverCancellingFilters;
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static bool IsNumericNode(JsonNode node)
+        {
+            return node != null && (node.Kind == JsonKind.Int || node.Kind == JsonKind.Float);
+        }
+
+        private static bool HasEwFloorDrift(JsonNode def)
+        {
+            if (def == null || !def.IsObject) return false;
+            if (def.ContainsKey("max_range_cells") && !def["max_range_cells"].IsNull)
+            {
+                if (!IsNumericNode(def["max_range_cells"])) return true;
+                int r = def.Int("max_range_cells", 0);
+                if (r < 1 || r > MaxSensorRangeCells) return true;
+            }
+            if (def.ContainsKey("max_attenuation") && !def["max_attenuation"].IsNull)
+            {
+                if (!IsNumericNode(def["max_attenuation"])) return true;
+                int a = def.Int("max_attenuation", -1);
+                if (a < 0 || a > MaxSensorAttenuation) return true;
+            }
+            if (def.ContainsKey("classify_after_ms") && !def["classify_after_ms"].IsNull)
+            {
+                if (!IsNumericNode(def["classify_after_ms"])) return true;
+                int c = def.Int("classify_after_ms", -1);
+                if (c < 0 || c > MaxSensorClassifyMs) return true;
+            }
+            if (def.ContainsKey("share_range_cells") && !def["share_range_cells"].IsNull)
+            {
+                if (!IsNumericNode(def["share_range_cells"])) return true;
+                int s = def.Int("share_range_cells", -1);
+                if (s < 0 || s > MaxSensorShareCells) return true;
+            }
+            return false;
+        }
+
+        public static StudioSensorEwPackReadinessReport AnalyzePackReadiness(JsonNode doc)
+        {
+            var rep = new StudioSensorEwPackReadinessReport();
+            string manifestId = doc != null && doc.IsObject && doc["manifest"].IsObject
+                ? doc["manifest"].Str("id", string.Empty).ToLowerInvariant()
+                : string.Empty;
+
+            var sensorIds = new List<string>();
+            var entriesObj = doc != null && doc.IsObject && doc["entries"].IsObject ? doc["entries"].AsObject() : null;
+            if (entriesObj != null)
+            {
+                foreach (var kv in entriesObj)
+                {
+                    if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "sensor")
+                        sensorIds.Add(kv.Key);
+                }
+            }
+            sensorIds.Sort(StringComparer.Ordinal);
+
+            var filterSigByEntry = new List<(string id, int sigRec)>();
+            int maxSightClearRangeM = 0;
+            int minJamSigPm = MaxSensorSignaturePermille;
+            int maxJamSigPm = 0;
+            int maxFilterSigRecPm = 0;
+
+            for (int i = 0; i < sensorIds.Count; i++)
+            {
+                string id = sensorIds[i];
+                var def = entriesObj[id]["def"];
+                bool hasJam = def != null && def.IsObject && def["jamming"].IsObject;
+                bool hasEm = def != null && def.IsObject && def["emission"].IsObject;
+                var sRep = Analyze(def);
+
+                rep.TotalErrors += sRep.ErrorCount;
+                rep.TotalWarnings += sRep.WarningCount;
+
+                if (hasJam && hasEm)
+                {
+                    rep.DualRoleConflictIds.Add(id);
+                    rep.TotalErrors++;
+                }
+
+                if (sRep.Role == "jammer")
+                {
+                    rep.JammerCount++;
+                    if (HasEwFloorDrift(def))
+                    {
+                        rep.EwFloorDriftIds.Add(id);
+                        rep.TotalErrors++;
+                    }
+                    int sig = Math.Max(0, Math.Min(MaxSensorSignaturePermille, def["jamming"].Int("signature_permille", RefJamSigPermille)));
+                    if (sig < minJamSigPm) minJamSigPm = sig;
+                    if (sig > maxJamSigPm) maxJamSigPm = sig;
+                }
+                else if (sRep.Role == "filter")
+                {
+                    rep.FilterCount++;
+                    if (HasEwFloorDrift(def))
+                    {
+                        rep.EwFloorDriftIds.Add(id);
+                        rep.TotalErrors++;
+                    }
+                    int sigRec = Math.Max(0, Math.Min(MaxSensorSignaturePermille, def["emission"].Int("signature_recovery_permille", 0)));
+                    filterSigByEntry.Add((id, sigRec));
+                    if (sigRec > maxFilterSigRecPm) maxFilterSigRecPm = sigRec;
+                }
+                else
+                {
+                    rep.SightCount++;
+                    if (sRep.ClearRangeM > maxSightClearRangeM) maxSightClearRangeM = sRep.ClearRangeM;
+                }
+            }
+
+            if (rep.JammerCount > 0 && rep.FilterCount > 0)
+            {
+                for (int i = 0; i < filterSigByEntry.Count; i++)
+                {
+                    if (maxJamSigPm + filterSigByEntry[i].sigRec >= MaxSensorSignaturePermille)
+                    {
+                        rep.OverCancellingFilterIds.Add(filterSigByEntry[i].id);
+                        rep.TotalWarnings++;
+                    }
+                }
+            }
+
+            rep.TriadClearRangeM = rep.SightCount > 0 ? maxSightClearRangeM : RefSightClearGroundM;
+            int activeJamSigPm = rep.JammerCount > 0 ? minJamSigPm : RefJamSigPermille;
+            int activeFilterSigRecPm = rep.FilterCount > 0 ? maxFilterSigRecPm : RefFilterSigPermille;
+            rep.TriadJammedRangeM = (rep.TriadClearRangeM * activeJamSigPm) / 1000;
+            rep.TriadBurnThroughRangeM = (rep.TriadClearRangeM * Math.Min(1000, activeJamSigPm + activeFilterSigRecPm)) / 1000;
+
+            rep.SensorCount = sensorIds.Count;
+            rep.IsSensorPack = rep.SensorCount > 0 ||
+                manifestId.IndexOf("sensor", StringComparison.Ordinal) >= 0 ||
+                manifestId.IndexOf("visual", StringComparison.Ordinal) >= 0 ||
+                manifestId.IndexOf("thermal", StringComparison.Ordinal) >= 0 ||
+                manifestId.IndexOf("ecm", StringComparison.Ordinal) >= 0 ||
+                manifestId.IndexOf("eccm", StringComparison.Ordinal) >= 0;
+            rep.HasFullEwTriad = rep.SightCount > 0 && rep.JammerCount > 0 && rep.FilterCount > 0;
+            rep.ReadinessScore = rep.SensorCount == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = rep.SensorCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
+            rep.AutoFixableCount = rep.SensorCount > 0 ? (rep.TotalErrors + rep.TotalWarnings) : 0;
+
+            if (rep.SensorCount == 0)
+                rep.NextPriorityAction = "Add a sensor sight, jamming pod, or counter-filter entry.";
+            else if (rep.DualRoleConflictIds.Count > 0)
+                rep.NextPriorityAction = $"Resolve {rep.DualRoleConflictIds.Count} dual-role sensor(s) declaring both jamming and emission blocks.";
+            else if (rep.EwFloorDriftIds.Count > 0)
+                rep.NextPriorityAction = $"Restore Doc 16 schema floor bounds on {rep.EwFloorDriftIds.Count} jammer/filter entry(s).";
+            else if (rep.TotalErrors > 0)
+                rep.NextPriorityAction = $"Fix {rep.TotalErrors} Doc 16 sensor/EW loader-bound error(s).";
+            else if (rep.OverCancellingFilterIds.Count > 0)
+                rep.NextPriorityAction = $"Cap {rep.OverCancellingFilterIds.Count} counter-filter(s) that completely cancel pack jamming (partial burn-through required).";
+            else if (rep.TotalWarnings > 0)
+                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} sensor/EW balance warning(s) (signature order, share radius, or attenuation).";
+            else
+                rep.NextPriorityAction = $"All {rep.SensorCount} sensor/EW entry(s) pass Doc 16 attenuation, signature, and counter-detection checks.";
+
+            return rep;
+        }
+
+        public static StudioSensorEwPackHealResult HealPack(JsonNode doc)
+        {
+            var before = AnalyzePackReadiness(doc);
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioSensorEwPackHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No sensor/EW document available to heal.",
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            if (!workingDoc["entries"].IsObject) workingDoc["entries"] = JsonNode.NewObject();
+            var entriesObj = workingDoc["entries"].AsObject();
+
+            var sensorIds = new List<string>();
+            foreach (var kv in entriesObj)
+            {
+                if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "sensor")
+                    sensorIds.Add(kv.Key);
+            }
+            sensorIds.Sort(StringComparer.Ordinal);
+
+            int resolvedDualRoleConflicts = 0;
+            int repairedEwFloorFields = 0;
+            int normalizedSensorFields = 0;
+            int cappedOverCancellingFilters = 0;
+
+            // Stage 1: Resolve dual-role conflicts
+            for (int i = 0; i < sensorIds.Count; i++)
+            {
+                string id = sensorIds[i];
+                var def = workingDoc["entries"][id]["def"];
+                if (def == null || !def.IsObject) continue;
+                bool hasJam = def["jamming"].IsObject;
+                bool hasEm = def["emission"].IsObject;
+                if (hasJam && hasEm)
+                {
+                    string hay = $"{id} {def.Str("label", string.Empty)}".ToLowerInvariant();
+                    if (hay.IndexOf("eccm", StringComparison.Ordinal) >= 0 || hay.IndexOf("filter", StringComparison.Ordinal) >= 0)
+                        def["jamming"] = JsonNode.Null;
+                    else
+                        def["emission"] = JsonNode.Null;
+                    resolvedDualRoleConflicts++;
+                }
+            }
+
+            // Stage 2: Restore Doc 16 schema floor bounds on jammer/filter entries
+            for (int i = 0; i < sensorIds.Count; i++)
+            {
+                string id = sensorIds[i];
+                var def = workingDoc["entries"][id]["def"];
+                if (def == null || !def.IsObject) continue;
+                bool isEwPod = def["jamming"].IsObject || def["emission"].IsObject;
+                if (!isEwPod) continue;
+
+                if (def.ContainsKey("max_range_cells") && !def["max_range_cells"].IsNull &&
+                    (!IsNumericNode(def["max_range_cells"]) || def.Int("max_range_cells", 0) < 1 || def.Int("max_range_cells", 0) > MaxSensorRangeCells))
+                {
+                    def["max_range_cells"] = JsonNode.FromLong(1L);
+                    repairedEwFloorFields++;
+                }
+                if (def.ContainsKey("max_attenuation") && !def["max_attenuation"].IsNull &&
+                    (!IsNumericNode(def["max_attenuation"]) || def.Int("max_attenuation", -1) < 0 || def.Int("max_attenuation", -1) > MaxSensorAttenuation))
+                {
+                    def["max_attenuation"] = JsonNode.FromLong(0L);
+                    repairedEwFloorFields++;
+                }
+                if (def.ContainsKey("classify_after_ms") && !def["classify_after_ms"].IsNull &&
+                    (!IsNumericNode(def["classify_after_ms"]) || def.Int("classify_after_ms", -1) < 0 || def.Int("classify_after_ms", -1) > MaxSensorClassifyMs))
+                {
+                    def["classify_after_ms"] = JsonNode.FromLong(0L);
+                    repairedEwFloorFields++;
+                }
+                if (def.ContainsKey("share_range_cells") && !def["share_range_cells"].IsNull &&
+                    (!IsNumericNode(def["share_range_cells"]) || def.Int("share_range_cells", -1) < 0 || def.Int("share_range_cells", -1) > MaxSensorShareCells))
+                {
+                    def["share_range_cells"] = JsonNode.FromLong(0L);
+                    repairedEwFloorFields++;
+                }
+            }
+
+            // Stage 3: Run NormalizeBounds on every sensor entry
+            for (int i = 0; i < sensorIds.Count; i++)
+            {
+                string id = sensorIds[i];
+                var fixedDoc = NormalizeBounds(workingDoc, id, out int fixedCount);
+                if (fixedCount > 0)
+                {
+                    workingDoc = fixedDoc;
+                    normalizedSensorFields += fixedCount;
+                }
+            }
+
+            // Stage 4: Cap counter-filters that completely cancel pack jamming
+            bool hasJammer = false;
+            int maxJamSigPm = 0;
+            for (int i = 0; i < sensorIds.Count; i++)
+            {
+                string id = sensorIds[i];
+                var def = workingDoc["entries"][id]["def"];
+                if (def != null && def.IsObject && def["jamming"].IsObject)
+                {
+                    hasJammer = true;
+                    int sig = Math.Max(0, Math.Min(MaxSensorSignaturePermille, def["jamming"].Int("signature_permille", RefJamSigPermille)));
+                    if (sig > maxJamSigPm) maxJamSigPm = sig;
+                }
+            }
+            if (hasJammer)
+            {
+                int maxAllowedFilterSigRec = Math.Min(849, Math.Max(0, 999 - maxJamSigPm));
+                for (int i = 0; i < sensorIds.Count; i++)
+                {
+                    string id = sensorIds[i];
+                    var def = workingDoc["entries"][id]["def"];
+                    if (def == null || !def.IsObject || def["jamming"].IsObject || !def["emission"].IsObject) continue;
+                    var em = def["emission"];
+                    int curRec = em.Int("signature_recovery_permille", 0);
+                    if (maxJamSigPm + curRec >= MaxSensorSignaturePermille)
+                    {
+                        em["signature_recovery_permille"] = JsonNode.FromLong(maxAllowedFilterSigRec);
+                        cappedOverCancellingFilters++;
+                    }
+                }
+            }
+
+            int totalActions = resolvedDualRoleConflicts + repairedEwFloorFields + normalizedSensorFields + cappedOverCancellingFilters;
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzePackReadiness(outDoc);
+            string summary = changed
+                ? $"Healed sensor/EW pack ({totalActions} action(s): {resolvedDualRoleConflicts} dual-role fix(es), {repairedEwFloorFields} floor repair(s), {normalizedSensorFields} bound fix(es), {cappedOverCancellingFilters} filter cap(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Sensor/EW pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            return new StudioSensorEwPackHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                ResolvedDualRoleConflicts = resolvedDualRoleConflicts,
+                RepairedEwFloorFields = repairedEwFloorFields,
+                NormalizedSensorFields = normalizedSensorFields,
+                CappedOverCancellingFilters = cappedOverCancellingFilters,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+        }
     }
 }

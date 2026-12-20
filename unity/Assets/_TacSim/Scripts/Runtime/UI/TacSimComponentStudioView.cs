@@ -70,6 +70,7 @@ namespace TacSim.UI
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackReadinessReport LastGroundWeaponPackReadiness { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
+        public TacSimSensorEwMatrixModel.StudioSensorEwPackReadinessReport LastSensorEwPackReadiness { get; private set; }
         public TacSimSensorEwMatrixModel.StudioSensorEnvelopeReport LastSensorEnvelope { get; private set; }
         public int SensorEnvelopeJamPods { get; private set; } = 1;
         public bool SensorEnvelopeHasFilter { get; private set; }
@@ -546,9 +547,11 @@ namespace TacSim.UI
                 var prof = TacSimComponentStudioModel.ComputeSensorProfile(def);
                 var ew = TacSimSensorEwMatrixModel.Analyze(def);
                 LastSensorEwReport = ew;
+                var ewPack = TacSimSensorEwMatrixModel.AnalyzePackReadiness(_doc);
+                LastSensorEwPackReadiness = ewPack;
                 var env = TacSimSensorEwMatrixModel.SimulateDetectionEnvelope(def, SensorEnvelopeJamPods, SensorEnvelopeHasFilter);
                 LastSensorEnvelope = env;
-                string envTag = $"  |  Envelope ({env.JamPodCount}x{(env.HasFilter ? "+Filter" : "")}): budget {env.AttenuationBudget}, {env.PiercedCoverCount}/6 cover";
+                string envTag = $"  |  Envelope ({env.JamPodCount}x{(env.HasFilter ? "+Filter" : "")}): budget {env.AttenuationBudget}, {env.PiercedCoverCount}/6 cover  |  EW Readiness: Grade {ewPack.Grade} ({ewPack.ReadinessScore}%)";
                 if (prof.IsJammer)
                 {
                     _telemetryText.text = $"Jamming Bubble: {prof.JammingRadiusM} m radius  |  Attenuation +{prof.JammingAttenuation}  |  Signature {prof.JammingSignaturePct}%\nVs Mk1 Sight: {ew.ClearRangeM}m -> {ew.JammedOnePodRangeM}m jammed ({ew.BurnThroughOnePodRangeM}m filtered){envTag}";
@@ -568,7 +571,11 @@ namespace TacSim.UI
                         bars.Add((tp.Terrain, ratio, $"{tp.MovingRangeM}m / {tp.StoppedRangeM}m", new Color(0.28f, 0.74f, 0.68f)));
                     }
                 }
-                _detailText.text = ew.Findings.Count > 0 ? $"{ew.Findings[0].Code}: {ew.Findings[0].Message}" : def.Str("note", string.Empty);
+                _detailText.text = ew.Findings.Count > 0
+                    ? $"{ew.Findings[0].Code}: {ew.Findings[0].Message} | {ewPack.NextPriorityAction}"
+                    : !string.IsNullOrEmpty(ewPack.NextPriorityAction)
+                        ? $"{ewPack.NextPriorityAction} | {def.Str("note", string.Empty)}"
+                        : def.Str("note", string.Empty);
                 SetActionLabels("Visual Mk1", "Thermal Mk1", "Jammer Mk1", "Filter Mk1");
             }
             else if (kind == "space_mount")
@@ -1775,6 +1782,14 @@ namespace TacSim.UI
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
             var res = TacSimSpaceMountBallisticsModel.HealPack(_doc);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
+        public TacSimSensorEwMatrixModel.StudioSensorEwPackHealResult TriggerHealSensorEwPack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimSensorEwMatrixModel.HealPack(_doc);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }
