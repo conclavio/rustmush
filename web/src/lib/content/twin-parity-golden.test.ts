@@ -213,7 +213,9 @@ import {
 } from "./ship-logistics-rail-audit";
 import {
   analyzeSensorEwMatrix,
+  analyzeSensorEwPackReadiness,
   applySensorEwPreset,
+  healSensorEwPack,
   simulateSensorDetectionEnvelope,
   type SensorEwPresetId,
 } from "./sensor-ew-matrix";
@@ -6762,6 +6764,143 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smpAfter.readyForRelease).toBe(smpSec.afterHeal.readyForReleaseAfter);
       expect(smpAfter.autoFixableCount).toBe(smpSec.afterHeal.autoFixableCountAfter);
       expect(healSpaceMountPack(smpHeal.doc).changed).toBe(smpSec.afterHeal.secondRunChanged);
+    }
+
+    // Sensor & EW Pack Readiness Scorecard & 1-Click 4-Stage Pack Healer (engine #85)
+    {
+      const sewSec = FIXTURE.sensorEwPackReadinessAndHealer;
+      const sewDoc: JsonValue = {
+        manifest: {
+          id: "tacsim.pack.ew_suite",
+          version: 1,
+          kind: "rules_definition",
+          requires: [],
+        },
+        entries: {
+          "tacsim.sensor.recon_sight": {
+            kind: "sensor",
+            def: {
+              label: "Recon Sight",
+              max_range_cells: 80,
+              max_attenuation: 0,
+              classify_after_ms: 4000,
+              sees_wrecks: false,
+              share_range_cells: 100,
+              signature: [
+                { class: "ground", moving_permille: 1000, stopped_permille: 900 },
+                { class: "woods_heavy", moving_permille: 600, stopped_permille: 850 },
+              ],
+              emission: null,
+              jamming: null,
+            },
+          },
+          "tacsim.sensor.hybrid_ecm": {
+            kind: "sensor",
+            def: {
+              label: "Hybrid Jammer Pod",
+              max_range_cells: 0,
+              max_attenuation: 0,
+              classify_after_ms: 0,
+              sees_wrecks: false,
+              share_range_cells: 0,
+              signature: [],
+              jamming: {
+                radius_cells: 0,
+                attenuation_cost: 25,
+                signature_permille: 600,
+              },
+              emission: {
+                attenuation_recovery: 10,
+                signature_recovery_permille: 50,
+              },
+            },
+          },
+          "tacsim.sensor.heavy_eccm": {
+            kind: "sensor",
+            def: {
+              label: "Heavy Counter-Filter",
+              max_range_cells: 1,
+              max_attenuation: 0,
+              classify_after_ms: 0,
+              sees_wrecks: false,
+              share_range_cells: 0,
+              signature: [],
+              emission: {
+                attenuation_recovery: 25,
+                signature_recovery_permille: 500,
+              },
+              jamming: null,
+            },
+          },
+        },
+      };
+
+      const sewBefore = analyzeSensorEwPackReadiness(sewDoc);
+      expect(sewBefore.isSensorPack).toBe(sewSec.beforeHeal.isSensorPack);
+      expect(sewBefore.sensorCount).toBe(sewSec.beforeHeal.sensorCount);
+      expect(sewBefore.sightCount).toBe(sewSec.beforeHeal.sightCount);
+      expect(sewBefore.jammerCount).toBe(sewSec.beforeHeal.jammerCount);
+      expect(sewBefore.filterCount).toBe(sewSec.beforeHeal.filterCount);
+      expect(sewBefore.hasFullEwTriad).toBe(sewSec.beforeHeal.hasFullEwTriad);
+      expect(sewBefore.dualRoleConflictIds).toEqual(sewSec.beforeHeal.dualRoleConflictIds);
+      expect(sewBefore.ewFloorDriftIds).toEqual(sewSec.beforeHeal.ewFloorDriftIds);
+      expect(sewBefore.overCancellingFilterIds).toEqual(sewSec.beforeHeal.overCancellingFilterIds);
+      expect(sewBefore.triadClearRangeM).toBe(sewSec.beforeHeal.triadClearRangeM);
+      expect(sewBefore.triadJammedRangeM).toBe(sewSec.beforeHeal.triadJammedRangeM);
+      expect(sewBefore.triadBurnThroughRangeM).toBe(sewSec.beforeHeal.triadBurnThroughRangeM);
+      expect(sewBefore.totalErrors).toBe(sewSec.beforeHeal.totalErrors);
+      expect(sewBefore.totalWarnings).toBe(sewSec.beforeHeal.totalWarnings);
+      expect(sewBefore.autoFixableCount).toBe(sewSec.beforeHeal.autoFixableCount);
+      expect(sewBefore.readinessScore).toBe(sewSec.beforeHeal.readinessScore);
+      expect(sewBefore.grade).toBe(sewSec.beforeHeal.grade);
+      expect(sewBefore.readyForRelease).toBe(sewSec.beforeHeal.readyForRelease);
+
+      const sewHeal = healSensorEwPack(sewDoc);
+      expect(sewHeal.changed).toBe(sewSec.afterHeal.changed);
+      expect(sewHeal.resolvedDualRoleConflicts).toBe(sewSec.afterHeal.resolvedDualRoleConflicts);
+      expect(sewHeal.repairedEwFloorFields).toBe(sewSec.afterHeal.repairedEwFloorFields);
+      expect(sewHeal.normalizedSensorFields).toBe(sewSec.afterHeal.normalizedSensorFields);
+      expect(sewHeal.cappedOverCancellingFilters).toBe(sewSec.afterHeal.cappedOverCancellingFilters);
+      expect(sewHeal.totalActions).toBe(sewSec.afterHeal.totalActions);
+
+      const sewEntries = (sewHeal.doc as {
+        entries: {
+          "tacsim.sensor.hybrid_ecm": {
+            def: {
+              max_range_cells: number;
+              emission: unknown;
+              jamming: { radius_cells: number };
+            };
+          };
+          "tacsim.sensor.heavy_eccm": {
+            def: { emission: { signature_recovery_permille: number } };
+          };
+        };
+      }).entries;
+      expect(sewEntries["tacsim.sensor.hybrid_ecm"].def.jamming.radius_cells).toBe(
+        sewSec.afterHeal.hybridEcmRadiusAfter,
+      );
+      expect(sewEntries["tacsim.sensor.hybrid_ecm"].def.max_range_cells).toBe(
+        sewSec.afterHeal.hybridEcmMaxRangeAfter,
+      );
+      expect(sewEntries["tacsim.sensor.hybrid_ecm"].def.emission === null).toBe(
+        sewSec.afterHeal.hybridEcmEmissionNullAfter,
+      );
+      expect(sewEntries["tacsim.sensor.heavy_eccm"].def.emission.signature_recovery_permille).toBe(
+        sewSec.afterHeal.heavyEccmSigRecAfter,
+      );
+
+      const sewAfter = analyzeSensorEwPackReadiness(sewHeal.doc);
+      expect(sewAfter.triadClearRangeM).toBe(sewSec.afterHeal.triadClearRangeAfter);
+      expect(sewAfter.triadJammedRangeM).toBe(sewSec.afterHeal.triadJammedRangeAfter);
+      expect(sewAfter.triadBurnThroughRangeM).toBe(sewSec.afterHeal.triadBurnThroughRangeAfter);
+      expect(sewAfter.totalErrors).toBe(sewSec.afterHeal.totalErrorsAfter);
+      expect(sewAfter.totalWarnings).toBe(sewSec.afterHeal.totalWarningsAfter);
+      expect(sewAfter.readinessScore).toBe(sewSec.afterHeal.readinessScoreAfter);
+      expect(sewAfter.grade).toBe(sewSec.afterHeal.gradeAfter);
+      expect(sewAfter.readyForRelease).toBe(sewSec.afterHeal.readyForReleaseAfter);
+      expect(sewAfter.autoFixableCount).toBe(sewSec.afterHeal.autoFixableCountAfter);
+      expect(healSensorEwPack(sewHeal.doc).changed).toBe(sewSec.afterHeal.secondRunChanged);
     }
   });
 });

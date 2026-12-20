@@ -1,7 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeSensorEwMatrix,
+  analyzeSensorEwPackReadiness,
+  healSensorEwPack,
   normalizeSensorCounterBounds,
 } from "./sensor-ew-matrix";
 
@@ -150,5 +154,49 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
       },
     };
     expect(normalizeSensorCounterBounds(sigOnlyFilter, "tacsim.sensor.sig_filter").fixedCount).toBe(0);
+  });
+
+  it("scores all 4 real shipped sensor packs at 100% Grade A and heals filter-named dual-role conflicts", () => {
+    const shippedFiles = ["visual_mk1.json", "thermal_mk1.json", "ecm_mk1.json", "eccm_mk1.json"];
+    for (const file of shippedFiles) {
+      const p = path.resolve(__dirname, "../../../../crates/tacsim/content/sensors", file);
+      const doc = JSON.parse(readFileSync(p, "utf-8")) as JsonValue;
+      const rep = analyzeSensorEwPackReadiness(doc);
+      expect(rep.isSensorPack).toBe(true);
+      expect(rep.sensorCount).toBe(1);
+      expect(rep.totalErrors).toBe(0);
+      expect(rep.totalWarnings).toBe(0);
+      expect(rep.readinessScore).toBe(100);
+      expect(rep.grade).toBe("A");
+      expect(rep.readyForRelease).toBe(true);
+      expect(rep.autoFixableCount).toBe(0);
+      expect(healSensorEwPack(doc).changed).toBe(false);
+    }
+
+    // Filter-named dual-role conflict keeps emission and clears jamming
+    const filterConflict: JsonValue = {
+      manifest: { id: "tacsim.pack.eccm_dual", version: 1 },
+      entries: {
+        "tacsim.sensor.eccm_hybrid": {
+          kind: "sensor",
+          def: {
+            label: "ECCM Filter Hybrid",
+            max_range_cells: 1,
+            jamming: { radius_cells: 6, attenuation_cost: 25, signature_permille: 150 },
+            emission: { attenuation_recovery: 25, signature_recovery_permille: 75 },
+          },
+        },
+      },
+    };
+    const healed = healSensorEwPack(filterConflict);
+    expect(healed.changed).toBe(true);
+    expect(healed.resolvedDualRoleConflicts).toBe(1);
+    const healedDef = (healed.doc as {
+      entries: { "tacsim.sensor.eccm_hybrid": { def: { jamming: unknown; emission: unknown } } };
+    }).entries["tacsim.sensor.eccm_hybrid"].def;
+    expect(healedDef.jamming).toBeNull();
+    expect(healedDef.emission).toBeTruthy();
+    expect(analyzeSensorEwPackReadiness(healed.doc).readyForRelease).toBe(true);
+    expect(healSensorEwPack(healed.doc).changed).toBe(false);
   });
 });

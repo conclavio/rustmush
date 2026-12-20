@@ -5697,6 +5697,118 @@ namespace TacSim.Tests
                 Assert.AreEqual(smpA.Int("autoFixableCountAfter", -1), smpAfter.AutoFixableCount);
                 Assert.AreEqual(smpA.Bool("secondRunChanged", true), TacSimSpaceMountBallisticsModel.HealPack(smpHeal.Doc).Changed);
             }
+
+            // Sensor & EW Pack Readiness Scorecard & 1-Click 4-Stage Pack Healer (engine #85)
+            {
+                var sewSec = fx["sensorEwPackReadinessAndHealer"];
+                void AssertSewList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var sewDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.ew_suite"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                    ""entries"": {
+                        ""tacsim.sensor.recon_sight"": {
+                            ""kind"": ""sensor"",
+                            ""def"": {
+                                ""label"": ""Recon Sight"",
+                                ""max_range_cells"": 80,
+                                ""max_attenuation"": 0,
+                                ""classify_after_ms"": 4000,
+                                ""sees_wrecks"": false,
+                                ""share_range_cells"": 100,
+                                ""signature"": [
+                                    { ""class"": ""ground"", ""moving_permille"": 1000, ""stopped_permille"": 900 },
+                                    { ""class"": ""woods_heavy"", ""moving_permille"": 600, ""stopped_permille"": 850 }
+                                ],
+                                ""emission"": null,
+                                ""jamming"": null
+                            }
+                        },
+                        ""tacsim.sensor.hybrid_ecm"": {
+                            ""kind"": ""sensor"",
+                            ""def"": {
+                                ""label"": ""Hybrid Jammer Pod"",
+                                ""max_range_cells"": 0,
+                                ""max_attenuation"": 0,
+                                ""classify_after_ms"": 0,
+                                ""sees_wrecks"": false,
+                                ""share_range_cells"": 0,
+                                ""signature"": [],
+                                ""jamming"": { ""radius_cells"": 0, ""attenuation_cost"": 25, ""signature_permille"": 600 },
+                                ""emission"": { ""attenuation_recovery"": 10, ""signature_recovery_permille"": 50 }
+                            }
+                        },
+                        ""tacsim.sensor.heavy_eccm"": {
+                            ""kind"": ""sensor"",
+                            ""def"": {
+                                ""label"": ""Heavy Counter-Filter"",
+                                ""max_range_cells"": 1,
+                                ""max_attenuation"": 0,
+                                ""classify_after_ms"": 0,
+                                ""sees_wrecks"": false,
+                                ""share_range_cells"": 0,
+                                ""signature"": [],
+                                ""emission"": { ""attenuation_recovery"": 25, ""signature_recovery_permille"": 500 },
+                                ""jamming"": null
+                            }
+                        }
+                    }
+                }");
+
+                var sewB = sewSec["beforeHeal"];
+                var sewBefore = TacSimSensorEwMatrixModel.AnalyzePackReadiness(sewDoc);
+                Assert.AreEqual(sewB.Bool("isSensorPack", false), sewBefore.IsSensorPack);
+                Assert.AreEqual(sewB.Int("sensorCount", -1), sewBefore.SensorCount);
+                Assert.AreEqual(sewB.Int("sightCount", -1), sewBefore.SightCount);
+                Assert.AreEqual(sewB.Int("jammerCount", -1), sewBefore.JammerCount);
+                Assert.AreEqual(sewB.Int("filterCount", -1), sewBefore.FilterCount);
+                Assert.AreEqual(sewB.Bool("hasFullEwTriad", false), sewBefore.HasFullEwTriad);
+                AssertSewList(sewB["dualRoleConflictIds"], sewBefore.DualRoleConflictIds);
+                AssertSewList(sewB["ewFloorDriftIds"], sewBefore.EwFloorDriftIds);
+                AssertSewList(sewB["overCancellingFilterIds"], sewBefore.OverCancellingFilterIds);
+                Assert.AreEqual(sewB.Int("triadClearRangeM", -1), sewBefore.TriadClearRangeM);
+                Assert.AreEqual(sewB.Int("triadJammedRangeM", -1), sewBefore.TriadJammedRangeM);
+                Assert.AreEqual(sewB.Int("triadBurnThroughRangeM", -1), sewBefore.TriadBurnThroughRangeM);
+                Assert.AreEqual(sewB.Int("totalErrors", -1), sewBefore.TotalErrors);
+                Assert.AreEqual(sewB.Int("totalWarnings", -1), sewBefore.TotalWarnings);
+                Assert.AreEqual(sewB.Int("autoFixableCount", -1), sewBefore.AutoFixableCount);
+                Assert.AreEqual(sewB.Int("readinessScore", -1), sewBefore.ReadinessScore);
+                Assert.AreEqual(sewB.Str("grade", ""), sewBefore.Grade);
+                Assert.AreEqual(sewB.Bool("readyForRelease", true), sewBefore.ReadyForRelease);
+
+                var sewA = sewSec["afterHeal"];
+                var sewHeal = TacSimSensorEwMatrixModel.HealPack(sewDoc);
+                Assert.AreEqual(sewA.Bool("changed", false), sewHeal.Changed);
+                Assert.AreEqual(sewA.Int("resolvedDualRoleConflicts", -1), sewHeal.ResolvedDualRoleConflicts);
+                Assert.AreEqual(sewA.Int("repairedEwFloorFields", -1), sewHeal.RepairedEwFloorFields);
+                Assert.AreEqual(sewA.Int("normalizedSensorFields", -1), sewHeal.NormalizedSensorFields);
+                Assert.AreEqual(sewA.Int("cappedOverCancellingFilters", -1), sewHeal.CappedOverCancellingFilters);
+                Assert.AreEqual(sewA.Int("totalActions", -1), sewHeal.TotalActions);
+
+                var sewHybrid = sewHeal.Doc["entries"]["tacsim.sensor.hybrid_ecm"]["def"];
+                Assert.AreEqual(sewA.Int("hybridEcmRadiusAfter", -1), sewHybrid["jamming"].Int("radius_cells", -1));
+                Assert.AreEqual(sewA.Int("hybridEcmMaxRangeAfter", -1), sewHybrid.Int("max_range_cells", -1));
+                Assert.AreEqual(sewA.Bool("hybridEcmEmissionNullAfter", false), sewHybrid["emission"].IsNull);
+                Assert.AreEqual(sewA.Int("heavyEccmSigRecAfter", -1), sewHeal.Doc["entries"]["tacsim.sensor.heavy_eccm"]["def"]["emission"].Int("signature_recovery_permille", -1));
+
+                var sewAfter = TacSimSensorEwMatrixModel.AnalyzePackReadiness(sewHeal.Doc);
+                Assert.AreEqual(sewA.Int("triadClearRangeAfter", -1), sewAfter.TriadClearRangeM);
+                Assert.AreEqual(sewA.Int("triadJammedRangeAfter", -1), sewAfter.TriadJammedRangeM);
+                Assert.AreEqual(sewA.Int("triadBurnThroughRangeAfter", -1), sewAfter.TriadBurnThroughRangeM);
+                Assert.AreEqual(sewA.Int("totalErrorsAfter", -1), sewAfter.TotalErrors);
+                Assert.AreEqual(sewA.Int("totalWarningsAfter", -1), sewAfter.TotalWarnings);
+                Assert.AreEqual(sewA.Int("readinessScoreAfter", -1), sewAfter.ReadinessScore);
+                Assert.AreEqual(sewA.Str("gradeAfter", ""), sewAfter.Grade);
+                Assert.AreEqual(sewA.Bool("readyForReleaseAfter", false), sewAfter.ReadyForRelease);
+                Assert.AreEqual(sewA.Int("autoFixableCountAfter", -1), sewAfter.AutoFixableCount);
+                Assert.AreEqual(sewA.Bool("secondRunChanged", true), TacSimSensorEwMatrixModel.HealPack(sewHeal.Doc).Changed);
+            }
         }
     }
 }

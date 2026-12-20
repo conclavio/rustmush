@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -140,6 +141,50 @@ namespace TacSim.Tests
             TacSimSensorEwMatrixModel.NormalizeBounds(filterDoc, "tacsim.sensor.sig", out int filterFixes);
             Assert.AreEqual(0, filterFixes);
             Assert.AreEqual(3, TacSimSensorEwMatrixModel.Analyze(filterDoc["entries"]["tacsim.sensor.sig"]["def"]).Scenarios.Count);
+        }
+
+        [Test]
+        public void SensorEwPackReadinessAndFourStageHealerWireThroughComponentStudioView()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.ew_suite"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.sensor.eccm_dual"": {
+                        ""kind"": ""sensor"",
+                        ""def"": {
+                            ""label"": ""ECCM Filter Hybrid"",
+                            ""max_range_cells"": 0,
+                            ""jamming"": { ""radius_cells"": 6, ""attenuation_cost"": 25, ""signature_permille"": 150 },
+                            ""emission"": { ""attenuation_recovery"": 25, ""signature_recovery_permille"": 75 }
+                        }
+                    }
+                }
+            }");
+
+            var parent = new GameObject("SensorEwViewTest");
+            JsonNode committed = null;
+            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            view.Refresh(doc, "tacsim.sensor.eccm_dual", new ContentStudioCatalog());
+
+            Assert.IsNotNull(view.LastSensorEwPackReadiness);
+            Assert.AreEqual(70, view.LastSensorEwPackReadiness.ReadinessScore);
+            Assert.AreEqual("C", view.LastSensorEwPackReadiness.Grade);
+            StringAssert.Contains("EW Readiness: Grade C", view.TelemetryText);
+
+            var heal = view.TriggerHealSensorEwPack();
+            Assert.IsNotNull(heal);
+            Assert.IsTrue(heal.Changed);
+            Assert.AreEqual(1, heal.ResolvedDualRoleConflicts);
+            Assert.AreEqual(1, heal.RepairedEwFloorFields);
+            Assert.IsNotNull(committed);
+            Assert.IsTrue(committed["entries"]["tacsim.sensor.eccm_dual"]["def"]["jamming"].IsNull);
+            Assert.IsTrue(committed["entries"]["tacsim.sensor.eccm_dual"]["def"]["emission"].IsObject);
+
+            view.Refresh(committed, "tacsim.sensor.eccm_dual", new ContentStudioCatalog());
+            Assert.AreEqual(100, view.LastSensorEwPackReadiness.ReadinessScore);
+            Assert.IsTrue(view.LastSensorEwPackReadiness.ReadyForRelease);
+            Assert.AreEqual(0, view.LastSensorEwPackReadiness.AutoFixableCount);
+            Assert.IsFalse(TacSimSensorEwMatrixModel.HealPack(committed).Changed);
         }
     }
 }

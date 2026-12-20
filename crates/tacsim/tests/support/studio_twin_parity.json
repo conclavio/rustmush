@@ -3188,5 +3188,55 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "sensorEwPackReadinessAndHealer": {
+    "beforeHeal": {
+      "isSensorPack": true,
+      "sensorCount": 3,
+      "sightCount": 1,
+      "jammerCount": 1,
+      "filterCount": 1,
+      "hasFullEwTriad": true,
+      "dualRoleConflictIds": [
+        "tacsim.sensor.hybrid_ecm"
+      ],
+      "ewFloorDriftIds": [
+        "tacsim.sensor.hybrid_ecm"
+      ],
+      "overCancellingFilterIds": [
+        "tacsim.sensor.heavy_eccm"
+      ],
+      "triadClearRangeM": 720,
+      "triadJammedRangeM": 432,
+      "triadBurnThroughRangeM": 720,
+      "totalErrors": 3,
+      "totalWarnings": 4,
+      "autoFixableCount": 7,
+      "readinessScore": 31,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "resolvedDualRoleConflicts": 1,
+      "repairedEwFloorFields": 1,
+      "normalizedSensorFields": 4,
+      "cappedOverCancellingFilters": 1,
+      "totalActions": 7,
+      "hybridEcmRadiusAfter": 6,
+      "hybridEcmMaxRangeAfter": 1,
+      "hybridEcmEmissionNullAfter": true,
+      "heavyEccmSigRecAfter": 399,
+      "triadClearRangeAfter": 720,
+      "triadJammedRangeAfter": 432,
+      "triadBurnThroughRangeAfter": 719,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

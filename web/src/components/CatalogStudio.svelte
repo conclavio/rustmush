@@ -118,7 +118,9 @@
   import {
     SENSOR_EW_PRESETS,
     analyzeSensorEwMatrix,
+    analyzeSensorEwPackReadiness,
     applySensorEwPreset,
+    healSensorEwPack,
     normalizeSensorCounterBounds,
     simulateSensorDetectionEnvelope,
   } from "$lib/content/sensor-ew-matrix";
@@ -1245,7 +1247,38 @@
               sensorEnvJamPods,
               sensorEnvHasFilter,
             )}
+            {@const sensorPackReadiness = analyzeSensorEwPackReadiness(documentJson)}
             <div class="calc-box" data-testid="sensor-ew-matrix">
+              {#if sensorPackReadiness.isSensorPack}
+                <div class="calc-head" data-testid="sensor-ew-pack-readiness-bar">
+                  <span>
+                    <strong>
+                      EW Suite Readiness Grade {sensorPackReadiness.grade} ({sensorPackReadiness.readinessScore}%)
+                    </strong>
+                    · {sensorPackReadiness.sensorCount} entry(s) ({sensorPackReadiness.sightCount} sight / {sensorPackReadiness.jammerCount} jammer / {sensorPackReadiness.filterCount} filter) · Triad {sensorPackReadiness.triadClearRangeM}m → {sensorPackReadiness.triadJammedRangeM}m → {sensorPackReadiness.triadBurnThroughRangeM}m
+                    {#if sensorPackReadiness.dualRoleConflictIds.length > 0}
+                      · {sensorPackReadiness.dualRoleConflictIds.length} dual-role conflict(s)
+                    {/if}
+                    {#if sensorPackReadiness.overCancellingFilterIds.length > 0}
+                      · {sensorPackReadiness.overCancellingFilterIds.length} over-cancelling filter(s)
+                    {/if}
+                  </span>
+                  {#if documentJson && sensorPackReadiness.autoFixableCount > 0}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="sensor-ew-heal-pack-btn"
+                      onclick={() => {
+                        if (!documentJson) return;
+                        const res = healSensorEwPack(documentJson);
+                        if (res.changed) onChange(res.doc);
+                      }}
+                    >
+                      Heal Sensor/EW Pack ({sensorPackReadiness.autoFixableCount})
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               <div class="calc-head">
                 <strong>
                   Doc 16 Counter-Detection Matrix ({ewReport.clearRangeM}m clear → {ewReport.jammedOnePodRangeM}m jammed → {ewReport.burnThroughOnePodRangeM}m filtered)
