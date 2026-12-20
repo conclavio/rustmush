@@ -898,6 +898,13 @@ namespace TacSim.UI
         private Button _relayMfgDepthBtn;
         public RigBatteryEndurancePlan LatestRigBatteryEndurance { get; private set; }
         public RelayManufacturingPlan LatestRelayManufacturing { get; private set; }
+        // Wave PO: Rig Lease vs Shipyard Build Break-Even Advisor & Instant Bid vs Personal Ask Net Proceeds Calculator
+        private Button _rigLeasePreviewBtn;
+        private Button _rigBuildQuoteBtn;
+        private Button _bidVsAskMineBtn;
+        private Button _bidVsAskDepthBtn;
+        public RigLeaseVsBuildPlan LatestRigLeaseVsBuild { get; private set; }
+        public BidVsAskNetProceedsPlan LatestBidVsAskProceeds { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2241,6 +2248,10 @@ namespace TacSim.UI
                 "relay_mfg_facilities" => _relayMfgFacilitiesBtn,
                 "relay_mfg_workorders" => _relayMfgWorkOrdersBtn,
                 "relay_mfg_depth" => _relayMfgDepthBtn,
+                "rig_lease_preview" => _rigLeasePreviewBtn,
+                "rig_build_quote" => _rigBuildQuoteBtn,
+                "bid_vs_ask_mine" => _bidVsAskMineBtn,
+                "bid_vs_ask_depth" => _bidVsAskDepthBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3777,6 +3788,12 @@ namespace TacSim.UI
             _relayMfgFacilitiesBtn = null;
             _relayMfgWorkOrdersBtn = null;
             _relayMfgDepthBtn = null;
+            LatestRigLeaseVsBuild = null;
+            LatestBidVsAskProceeds = null;
+            _rigLeasePreviewBtn = null;
+            _rigBuildQuoteBtn = null;
+            _bidVsAskMineBtn = null;
+            _bidVsAskDepthBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8868,6 +8885,10 @@ namespace TacSim.UI
             _relayMfgFacilitiesBtn = null;
             _relayMfgWorkOrdersBtn = null;
             _relayMfgDepthBtn = null;
+            _rigLeasePreviewBtn = null;
+            _rigBuildQuoteBtn = null;
+            _bidVsAskMineBtn = null;
+            _bidVsAskDepthBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11887,6 +11908,37 @@ namespace TacSim.UI
                 SetRect(_relayMfgWorkOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-112f, -4f));
                 _relayMfgDepthBtn = CreateButton(rmfc.transform, "DEPTH", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rmfDepCmd));
                 SetRect(_relayMfgDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+
+                // Wave PO: Rig Lease vs Shipyard Build Break-Even Advisor & Instant Bid vs Personal Ask Net Proceeds Calculator
+                LatestRigLeaseVsBuild = TacSimEconomyParsers.BuildRigLeaseVsBuildAdvisor(tradeForIndustry);
+                var rlb = LatestRigLeaseVsBuild;
+                var rlbc = CreateCardRow(_industryOrderCardsRoot, "RigLeaseVsBuildCard", rlb.Status == "build_beats_lease" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var rlbl = CreateText(rlbc.transform, $"[LEASE VS BUILD: {rlb.StatusLabel}] {rlb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-236f, -2f));
+                if (rlb.ProspectorRow != null)
+                {
+                    string rlLeaseCmd = rlb.ProspectorRow.LeasePreviewCommand;
+                    string rlBuildCmd = rlb.ProspectorRow.YardQuoteCommand;
+                    _rigLeasePreviewBtn = CreateButton(rlbc.transform, "LEASE PREV", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlLeaseCmd));
+                    SetRect(_rigLeasePreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-120f, -4f));
+                    _rigBuildQuoteBtn = CreateButton(rlbc.transform, "BUILD QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlBuildCmd));
+                    SetRect(_rigBuildQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+                }
+
+                LatestBidVsAskProceeds = TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(tradeForIndustry, parsedCoop);
+                var bva = LatestBidVsAskProceeds;
+                var bvac = CreateCardRow(_industryOrderCardsRoot, "BidVsAskProceedsCard", bva.Status == "post_ask_edge" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (bva.Status == "hit_bids" ? new Color(0.28f, 0.18f, 0.14f, 0.96f) : new Color(0.16f, 0.22f, 0.28f, 0.96f)), 40f);
+                var bval = CreateText(bvac.transform, $"[BID VS ASK: {bva.StatusLabel}] {bva.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bval.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-236f, -2f));
+                string bvaMineCmd = bva.CheckMineCommand;
+                _bidVsAskMineBtn = CreateButton(bvac.transform, "LISTINGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bvaMineCmd));
+                SetRect(_bidVsAskMineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-132f, -4f));
+                if (bva.TopPostAskRow != null)
+                {
+                    string bvaDepCmd = bva.TopPostAskRow.DepthCommand;
+                    _bidVsAskDepthBtn = CreateButton(bvac.transform, "DEPTH", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bvaDepCmd));
+                    SetRect(_bidVsAskDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                }
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
