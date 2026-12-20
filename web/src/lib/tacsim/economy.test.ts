@@ -439,6 +439,8 @@ import {
   buildWorkshopTariffScheduleRulesAdvisor,
   buildTenCommodityFamiliesRulesAdvisor,
   buildHullLogisticsInteriorBoundsRulesAdvisor,
+  buildAuthoredUnitSpecSchemasRulesAdvisor,
+  buildHullMassBudgetPartitionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10733,5 +10735,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(log.checkShipCommand).toBe("+ship");
     expect(log.checkBayShipCommand).toBe("+bay ship");
     expect(log.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave VV: exposes authored UnitSpec schemas (3 mobility modes, 5% jam/10% dmg odds) and hull dry-mass partition (3% loss, 60% scrap, 25% yard margin) rules", () => {
+    // 1. Authored UnitSpec Schemas & Default Component Hit Odds
+    const unt = buildAuthoredUnitSpecSchemasRulesAdvisor({});
+    expect(unt.status).toBe("authored_unit_spec_schemas_rules_ready");
+    expect(unt.groundLocomotionSchemasCount).toBe(3);
+    expect(unt.maxStowageVolumeLiters).toBe(1000000000);
+    expect(unt.coreClassMaxOrdinal).toBe(3);
+    expect(unt.defaultComponentJamPermille).toBe(50);
+    expect(unt.defaultComponentDamagePermille).toBe(100);
+    expect(unt.singleBindMintGuaranteesCatalogAgreement).toBe(true);
+    expect(unt.rules).toHaveLength(3);
+    expect(unt.checkBayShipCommand).toBe("+bay ship");
+    expect(unt.checkCoreCommand).toBe("+core");
+    expect(unt.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Hull Mass-Budget Partition & Yard/Scrap Economics
+    const mss = buildHullMassBudgetPartitionRulesAdvisor({});
+    expect(mss.status).toBe("hull_mass_budget_partition_rules_ready");
+    expect(mss.assemblyLossPermille).toBe(30);
+    expect(mss.scrapRecoveryPermille).toBe(600);
+    expect(mss.yardWorkUnitMinor).toBe(6875);
+    expect(mss.yardMarginPermille).toBe(250);
+    expect(mss.coreClassIKg).toBe(150);
+    expect(mss.coreClassIIKg).toBe(250);
+    expect(mss.coreClassIIIKg).toBe(500);
+    expect(mss.armorVehicleHaulerStructureSharePermille).toBe(750);
+    expect(mss.walkerStructureSharePermille).toBe(700);
+    expect(mss.droneStructureSharePermille).toBe(650);
+    expect(mss.repairsRoundUpScrapRoundsDown).toBe(true);
+    expect(mss.rules).toHaveLength(3);
+    expect(mss.checkYardCommand).toBe("+yard");
+    expect(mss.checkWorksCommand).toBe("+works");
+    expect(mss.checkSalvageCommand).toBe("+salvage");
   });
 });

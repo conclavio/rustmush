@@ -2364,6 +2364,15 @@ namespace TacSim.UI
         private Button _defLogTvBtn;
         public TenCommodityFamiliesRulesPlan LatestTenCommodityFamiliesRules { get; private set; }
         public HullLogisticsInteriorBoundsRulesPlan LatestHullLogisticsInteriorBoundsRules { get; private set; }
+        // Wave VV (PR 209): Authored UnitSpec Schemas + Hull Mass-Budget Partition
+        private Button _defUntBayBtn;
+        private Button _defUntCoreBtn;
+        private Button _defUntPlansBtn;
+        private Button _defMssYardBtn;
+        private Button _defMssWorksBtn;
+        private Button _defMssSalvageBtn;
+        public AuthoredUnitSpecSchemasRulesPlan LatestAuthoredUnitSpecSchemasRules { get; private set; }
+        public HullMassBudgetPartitionRulesPlan LatestHullMassBudgetPartitionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4684,6 +4693,12 @@ namespace TacSim.UI
                 "def_log_ship" => _defLogShipBtn,
                 "def_log_bay" => _defLogBayBtn,
                 "def_log_tv" => _defLogTvBtn,
+                "def_unt_bay" => _defUntBayBtn,
+                "def_unt_core" => _defUntCoreBtn,
+                "def_unt_plans" => _defUntPlansBtn,
+                "def_mss_yard" => _defMssYardBtn,
+                "def_mss_works" => _defMssWorksBtn,
+                "def_mss_salvage" => _defMssSalvageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7523,6 +7538,14 @@ namespace TacSim.UI
             _defLogShipBtn = null;
             _defLogBayBtn = null;
             _defLogTvBtn = null;
+            LatestAuthoredUnitSpecSchemasRules = null;
+            LatestHullMassBudgetPartitionRules = null;
+            _defUntBayBtn = null;
+            _defUntCoreBtn = null;
+            _defUntPlansBtn = null;
+            _defMssYardBtn = null;
+            _defMssWorksBtn = null;
+            _defMssSalvageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13889,6 +13912,14 @@ namespace TacSim.UI
             _defLogShipBtn = null;
             _defLogBayBtn = null;
             _defLogTvBtn = null;
+            LatestAuthoredUnitSpecSchemasRules = null;
+            LatestHullMassBudgetPartitionRules = null;
+            _defUntBayBtn = null;
+            _defUntCoreBtn = null;
+            _defUntPlansBtn = null;
+            _defMssYardBtn = null;
+            _defMssWorksBtn = null;
+            _defMssSalvageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21983,6 +22014,37 @@ namespace TacSim.UI
                 SetRect(_defLogBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defLogTvBtn = CreateButton(logcVu.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(logTvCmdVu));
                 SetRect(_defLogTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VV (PR 209): Authored UnitSpec Schemas + Hull Mass-Budget Partition
+                LatestAuthoredUnitSpecSchemasRules = TacSimEconomyParsers.BuildAuthoredUnitSpecSchemasRulesAdvisor(tradeForIndustry);
+                var untVv = LatestAuthoredUnitSpecSchemasRules;
+                var untcVv = CreateCardRow(_industryOrderCardsRoot, "AuthoredUnitSpecSchemasCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var untlVv = CreateText(untcVv.transform, $"[UNIT SCHEMAS: {untVv.StatusLabel}] {untVv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(untlVv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string untBayCmdVv = untVv.CheckBayShipCommand;
+                string untCoreCmdVv = untVv.CheckCoreCommand;
+                string untPlansCmdVv = untVv.CheckSortiePlansCommand;
+                _defUntBayBtn = CreateButton(untcVv.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(untBayCmdVv));
+                SetRect(_defUntBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defUntCoreBtn = CreateButton(untcVv.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(untCoreCmdVv));
+                SetRect(_defUntCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defUntPlansBtn = CreateButton(untcVv.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(untPlansCmdVv));
+                SetRect(_defUntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHullMassBudgetPartitionRules = TacSimEconomyParsers.BuildHullMassBudgetPartitionRulesAdvisor(tradeForIndustry);
+                var mssVv = LatestHullMassBudgetPartitionRules;
+                var msscVv = CreateCardRow(_industryOrderCardsRoot, "HullMassBudgetPartitionCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var msslVv = CreateText(msscVv.transform, $"[MASS BUDGET: {mssVv.StatusLabel}] {mssVv.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(msslVv.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mssYardCmdVv = mssVv.CheckYardCommand;
+                string mssWorksCmdVv = mssVv.CheckWorksCommand;
+                string mssSalvageCmdVv = mssVv.CheckSalvageCommand;
+                _defMssYardBtn = CreateButton(msscVv.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mssYardCmdVv));
+                SetRect(_defMssYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defMssWorksBtn = CreateButton(msscVv.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mssWorksCmdVv));
+                SetRect(_defMssWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defMssSalvageBtn = CreateButton(msscVv.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mssSalvageCmdVv));
+                SetRect(_defMssSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -49028,3 +49028,143 @@ export function buildHullLogisticsInteriorBoundsRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave VV (PR 209): Authored UnitSpec Schemas & Default Hit Odds + Hull Mass-Budget Partition Rules ──
+
+export interface AuthoredUnitSpecSchemasRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthoredUnitSpecSchemasRulesPlan {
+  groundLocomotionSchemasCount: number;
+  maxStowageVolumeLiters: number;
+  coreClassMaxOrdinal: number;
+  defaultComponentJamPermille: number;
+  defaultComponentDamagePermille: number;
+  singleBindMintGuaranteesCatalogAgreement: boolean;
+  rules: AuthoredUnitSpecSchemasRuleRow[];
+  status: "authored_unit_spec_schemas_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayShipCommand: string;
+  checkCoreCommand: string;
+  checkSortiePlansCommand: string;
+}
+
+export function buildAuthoredUnitSpecSchemasRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthoredUnitSpecSchemasRulesPlan {
+  const rules: AuthoredUnitSpecSchemasRuleRow[] = [
+    {
+      id: "single_bind_m32_anatomy_and_opaque_tacsim_rules_schemas",
+      label: "Single-Source bind() Minting & M32 Anatomy vs TacSim Rules Separation",
+      valueText: "UnitCatalog & registry descriptors share exact bind() refs · max 1,000,000,000 L stowage",
+      detail: "One bind() function mints every DefinitionRef for both UnitCatalog and Registrar::definition so they can never diverge, storing sections, facets, armor/internals cells, and components in M32 while keeping TacSim-specific silhouettes and rules in opaque RulesValue blobs (stowage capped at 1,000,000,000 liters).",
+    },
+    {
+      id: "three_ground_locomotion_schemas_and_core_class_cell",
+      label: "3 Atlas-Aligned Ground Mobility Schemas & Live core_class Cell (0–3)",
+      valueText: "tracked · legged · wheeled · tacsim.core capability + core_class cell (0..=3; absent core = Class 0)",
+      detail: "Ground chassis declare 3 distinct mobility schemas (tracked, legged, wheeled) keyed identically to atlas BASE_LOCOMOTIONS, while core components install the tacsim.core capability and live core_class cell (0–3; a hull with no core component runs Class 0 ROM).",
+    },
+    {
+      id: "default_survivable_component_hit_jam_and_damage_odds",
+      label: "Default Survivable Hit Component Odds (5% Jam / 10% Damage)",
+      valueText: "50 permille (1-in-20) jam chance · 100 permille (1-in-10) damage chance on struck section",
+      detail: "For any unit that does not author custom component hit tables, each survivable hit against a section rolls a 50-permille (5%) chance to jam a part in that section and a 100-permille (10%) chance to damage one.",
+    },
+  ];
+  return {
+    groundLocomotionSchemasCount: 3,
+    maxStowageVolumeLiters: 1000000000,
+    coreClassMaxOrdinal: 3,
+    defaultComponentJamPermille: 50,
+    defaultComponentDamagePermille: 100,
+    singleBindMintGuaranteesCatalogAgreement: true,
+    rules,
+    status: "authored_unit_spec_schemas_rules_ready",
+    statusLabel: "Single-Bind M32 Refs · 3 Mobility Schemas · Core Cell 0–3 · Default 5% Jam / 10% Damage Odds",
+    advisoryNote:
+      "Authored UnitSpecs bind once into M32 anatomy and TacSim rules blobs (1B L stowage cap), align tracked/legged/wheeled mobility to atlas locomotions, mount live core_class cells (0–3), and default survivable section hits to 50‰ (5%) part jam and 100‰ (10%) part damage odds.",
+    checkBayShipCommand: "+bay ship",
+    checkCoreCommand: "+core",
+    checkSortiePlansCommand: "+sortie/plans",
+  };
+}
+
+export interface HullMassBudgetPartitionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HullMassBudgetPartitionRulesPlan {
+  assemblyLossPermille: number;
+  scrapRecoveryPermille: number;
+  yardWorkUnitMinor: number;
+  yardMarginPermille: number;
+  coreClassIKg: number;
+  coreClassIIKg: number;
+  coreClassIIIKg: number;
+  armorVehicleHaulerStructureSharePermille: number;
+  walkerStructureSharePermille: number;
+  droneStructureSharePermille: number;
+  repairsRoundUpScrapRoundsDown: boolean;
+  rules: HullMassBudgetPartitionRuleRow[];
+  status: "hull_mass_budget_partition_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkWorksCommand: string;
+  checkSalvageCommand: string;
+}
+
+export function buildHullMassBudgetPartitionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HullMassBudgetPartitionRulesPlan {
+  const rules: HullMassBudgetPartitionRuleRow[] = [
+    {
+      id: "complete_dry_mass_partition_and_core_weights_by_class",
+      label: "Complete Dry-Mass Partition (Parts + Core + Structure + Fittings) & Core Masses",
+      valueText: "dry_mass = parts + core + structure + fittings · Core I=150 kg, II=250 kg, III=500 kg (ROM 0 kg)",
+      detail: "At catalog build, every buildable hull partitions dry mass cleanly into fitted parts, core mass (0 / 150 / 250 / 500 kg for Class 0 / I / II / III), structural alloys, and industrial-parts fittings spread over armor and internal points (never heat cells).",
+    },
+    {
+      id: "class_structure_shares_and_unpartitioned_capital_station_hulls",
+      label: "Class Structure Shares (75% Armor/Vehicle/Hauler, 70% Walker, 65% Drone)",
+      valueText: "750‰ Armor/Vehicle/Hauler · 700‰ Walker · 650‰ Drone · Capital & Station unpartitioned",
+      detail: "Remainder mass splits into structural alloys vs industrial fittings by hull class—75% structure for Armor, Vehicle, and Hauler designs, 70% for Walkers, and 65% for Drones—while Capital hulls and Stations remain unpartitioned.",
+    },
+    {
+      id: "build_loss_scrap_recovery_rounding_and_yard_margin_basis",
+      label: "3% Assembly Loss, 60% Scrap Recovery, Conservative Rounding & 25% Yard Margin",
+      valueText: "30‰ (3%) build loss · 600‰ (60%) scrap alloys · repair rounds UP, scrap rounds DOWN · 68.75 cr/WU + 25% margin",
+      detail: "Yard bills add 30 permille (3%) assembly loss rounded up to whole tonnes with a 68.75 cr (6,875 minor) work-unit basis and 250 permille (25%) margin; repairs always round alloy/fitting draws UP while scrap and site remains recover 600 permille (60%) of structure rounded DOWN.",
+    },
+  ];
+  return {
+    assemblyLossPermille: 30,
+    scrapRecoveryPermille: 600,
+    yardWorkUnitMinor: 6875,
+    yardMarginPermille: 250,
+    coreClassIKg: 150,
+    coreClassIIKg: 250,
+    coreClassIIIKg: 500,
+    armorVehicleHaulerStructureSharePermille: 750,
+    walkerStructureSharePermille: 700,
+    droneStructureSharePermille: 650,
+    repairsRoundUpScrapRoundsDown: true,
+    rules,
+    status: "hull_mass_budget_partition_rules_ready",
+    statusLabel: "Parts+Core(150/250/500kg)+Structure(75/70/65%) · 3% Loss · 60% Scrap · 68.75cr/WU + 25% Margin",
+    advisoryNote:
+      "Every buildable design partitions dry mass into parts, core (150/250/500 kg), structural alloys (75% Armor/Vehicle/Hauler, 70% Walker, 65% Drone), and fittings: repairs round UP, scrap recovers 60% rounded DOWN, and yard builds add 3% assembly loss at 68.75 cr/WU + 25% margin.",
+    checkYardCommand: "+yard",
+    checkWorksCommand: "+works",
+    checkSalvageCommand: "+salvage",
+  };
+}
