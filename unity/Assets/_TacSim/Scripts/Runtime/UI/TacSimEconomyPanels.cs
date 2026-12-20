@@ -1338,6 +1338,15 @@ namespace TacSim.UI
         private Button _ownStockMillPropBtn;
         public CoopDrayRefitGatePlan LatestCoopDrayRefit { get; private set; }
         public OwnStockMillCadencePlan LatestOwnStockMill { get; private set; }
+        // Wave RL: Relay Node Destruction Anathema & Concord Relief + House Mind Procurement Ranking
+        private Button _relayLossPairBtn;
+        private Button _relayLossFleetBtn;
+        private Button _relayLossStockBtn;
+        private Button _procurRankMindsBtn;
+        private Button _procurRankCoreBtn;
+        private Button _procurRankMarketBtn;
+        public RelayLossAndConcordReliefPlan LatestRelayLossConcord { get; private set; }
+        public MindProcurementRankingPlan LatestMindProcurementRank { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2974,6 +2983,12 @@ namespace TacSim.UI
                 "own_stock_mill_market" => _ownStockMillMarketBtn,
                 "own_stock_mill_vendors" => _ownStockMillVendorsBtn,
                 "own_stock_mill_prop" => _ownStockMillPropBtn,
+                "relay_loss_pair" => _relayLossPairBtn,
+                "relay_loss_fleet" => _relayLossFleetBtn,
+                "relay_loss_stock" => _relayLossStockBtn,
+                "procur_rank_minds" => _procurRankMindsBtn,
+                "procur_rank_core" => _procurRankCoreBtn,
+                "procur_rank_market" => _procurRankMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4901,6 +4916,14 @@ namespace TacSim.UI
             _ownStockMillMarketBtn = null;
             _ownStockMillVendorsBtn = null;
             _ownStockMillPropBtn = null;
+            LatestRelayLossConcord = null;
+            LatestMindProcurementRank = null;
+            _relayLossPairBtn = null;
+            _relayLossFleetBtn = null;
+            _relayLossStockBtn = null;
+            _procurRankMindsBtn = null;
+            _procurRankCoreBtn = null;
+            _procurRankMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10355,6 +10378,14 @@ namespace TacSim.UI
             _ownStockMillMarketBtn = null;
             _ownStockMillVendorsBtn = null;
             _ownStockMillPropBtn = null;
+            LatestRelayLossConcord = null;
+            LatestMindProcurementRank = null;
+            _relayLossPairBtn = null;
+            _relayLossFleetBtn = null;
+            _relayLossStockBtn = null;
+            _procurRankMindsBtn = null;
+            _procurRankCoreBtn = null;
+            _procurRankMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14929,6 +14960,37 @@ namespace TacSim.UI
                 SetRect(_ownStockMillVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ownStockMillPropBtn = CreateButton(osmcRk.transform, "PROPELLANT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osmPropCmdRk));
                 SetRect(_ownStockMillPropBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RL: Relay Node Destruction Anathema & Concord Relief + House Mind Procurement Ranking
+                LatestRelayLossConcord = TacSimEconomyParsers.BuildRelayLossAndConcordReliefAdvisor(tradeForIndustry);
+                var rlcRl = LatestRelayLossConcord;
+                var rlccRl = CreateCardRow(_industryOrderCardsRoot, "RelayLossConcordCard", new Color(0.28f, 0.14f, 0.14f, 0.96f), 40f);
+                var rlclRl = CreateText(rlccRl.transform, $"[RELAY & RELIEF: {rlcRl.StatusLabel}] {rlcRl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlclRl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlcPairCmdRl = rlcRl.CheckRelayPairCommand;
+                string rlcFleetCmdRl = rlcRl.CheckRelayFleetCommand;
+                string rlcStockCmdRl = rlcRl.CheckRelayStockCommand;
+                _relayLossPairBtn = CreateButton(rlccRl.transform, "RELAY PAIR", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlcPairCmdRl));
+                SetRect(_relayLossPairBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _relayLossFleetBtn = CreateButton(rlccRl.transform, "RELAY FLEET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcFleetCmdRl));
+                SetRect(_relayLossFleetBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _relayLossStockBtn = CreateButton(rlccRl.transform, "RELAY STOCK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcStockCmdRl));
+                SetRect(_relayLossStockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindProcurementRank = TacSimEconomyParsers.BuildMindProcurementRankingAdvisor(tradeForIndustry);
+                var mprRl = LatestMindProcurementRank;
+                var mprcRl = CreateCardRow(_industryOrderCardsRoot, "MindProcurementRankCard", new Color(0.16f, 0.18f, 0.30f, 0.96f), 40f);
+                var mprlRl = CreateText(mprcRl.transform, $"[MIND PROCUREMENT: {mprRl.StatusLabel}] {mprRl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mprlRl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mprMindsCmdRl = mprRl.CheckMindsCommand;
+                string mprCoreCmdRl = mprRl.CheckCoreCommand;
+                string mprMarketCmdRl = mprRl.CheckMarketCommand;
+                _procurRankMindsBtn = CreateButton(mprcRl.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mprMindsCmdRl));
+                SetRect(_procurRankMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _procurRankCoreBtn = CreateButton(mprcRl.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mprCoreCmdRl));
+                SetRect(_procurRankCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _procurRankMarketBtn = CreateButton(mprcRl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mprMarketCmdRl));
+                SetRect(_procurRankMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

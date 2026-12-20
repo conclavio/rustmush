@@ -25984,6 +25984,57 @@ namespace TacSim.UI
             plan.Rules.Add(new OwnStockMillRuleRow { Id = "restock_defer_lineage", Label = "Unsettled Draw Restock Wait & Unrooted Output", RatioText = "Open Draw defers restock · milled output unrooted", Detail = "While any Draw quote on the house pool remains unsettled, milled restocks wait without loss until settlement or expiry; milled product enters unrooted and moves by Draw/Deliver without minting." });
             return plan;
         }
+
+        // ── Wave RL: Relay Node Destruction Anathema & Concord Relief + House Mind Procurement Ranking ──
+
+        public static RelayLossAndConcordReliefPlan BuildRelayLossAndConcordReliefAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayLossAndConcordReliefPlan
+            {
+                ConcordMonthlyPaymentCr = 10000,
+                ConcordMonthIcDays = 30,
+                ConcordPaymentCount = 6,
+                ConcordTotalPaymentsCr = 60000,
+                ConcordLaunchMilestones = 8,
+                ConcordHullClass = "halcyon",
+                DestroyingRelayOrphansRemoteHalves = true,
+                ExchangeDeclaresPermanentAnathema = true,
+                TychoVoidsInsuranceCover = true,
+                Status = "relay_loss_concord_ready",
+                StatusLabel = "Relay Loss = Orphaned Halves & Void Cover · Concord Halcyon 8 Steps (60k cr)",
+                AdvisoryNote = "Destroying a relay station orphans its remote halves permanently, condemns the culprit with permanent Exchange anathema, and voids Tycho Mutual insurance cover. The Concord mobile relief program launches a moving relay half aboard a Halcyon capital hull after 8 verified milestones: 6 monthly 10,000 cr payments (30 IC d cadence, 60,000 cr total), consent, and refit.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckRelayStockCommand = "+relaypair/stock"
+            };
+            plan.Rules.Add(new RelayLossConcordRuleRow { Id = "relay_destruction_anathema", Label = "Relay Station Destruction, Orphaning & Anathema", ValueText = "Orphans remote halves · permanent anathema · Tycho cover void", Detail = "Destroying a persistent relay station orphans every remote paired half, records public canon, condemns the responsible actor with permanent Exchange anathema, and voids Tycho Mutual insurance cover." });
+            plan.Rules.Add(new RelayLossConcordRuleRow { Id = "concord_relief_milestones", Label = "Concord Mobile Relief Halcyon Milestones", ValueText = "6 x 10,000 cr / 30 IC d + consent + refit = 8 steps", Detail = "The Concord relief program commissions a Halcyon capital hull carrying a moving relay half after 6 monthly 10,000 cr payments (60,000 cr total), consent, and refit (8 verified milestones before launch)." });
+            plan.Rules.Add(new RelayLossConcordRuleRow { Id = "commander_assignment_gate", Label = "Active Fleet Commander Assignment Gate", ValueText = "Active trust title · unfrozen · non-expired assignment", Detail = "Only the assigned commander of the unfrozen, Trust-titled Halcyon may operate the mobile relay program; expired or frozen assignments lose command authority automatically." });
+            return plan;
+        }
+
+        public static MindProcurementRankingPlan BuildMindProcurementRankingAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindProcurementRankingPlan
+            {
+                ScoreCacheScanBound = 256,
+                ExampleDiversityCapPermille = 400,
+                ListingFormCount = 3,
+                RanksByExactScorePerCredit = true,
+                CountsFundedRowsTowardCap = true,
+                ClosesMonthWhenLedgerFull = true,
+                Status = "mind_procurement_ready",
+                StatusLabel = "256-Listing Monthly Scan · Exact Score/Credit Rank · Fleet Diversity Cap",
+                AdvisoryNote = "Automated house mind procurement scans up to 256 listings per month across Sealed, Open, and OpenResale forms, ranking offers by exact cross-multiplied score per credit (then score, cheaper price, token). Fleet diversity caps licenses per charter at floor(cap_permille x titled_hulls / 1,000)—counting both active Roll seats and paid Funded rows—and closes the month cleanly if the ledger fills.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new MindProcurementRuleRow { Id = "exact_score_per_credit", Label = "Exact Score-Per-Credit Cross-Multiplied Ranking", ValueText = "Exact score/cr -> higher score -> cheaper -> token", Detail = "Monthly house procurement scans up to 256 listings across 3 forms (Sealed, Open, OpenResale) and ranks candidates by exact cross-multiplied score per credit so low-budget tiers never tie on truncation." });
+            plan.Rules.Add(new MindProcurementRuleRow { Id = "charter_diversity_cap", Label = "Fleet Charter Diversity Cap", ValueText = "floor(cap_permille x titled_hulls / 1,000) (e.g., 400 permille = 4/10)", Detail = "Organizations cap licenses per mind charter against their titled fleet size, counting both active Roll holdings and paid Funded ledger rows so parallel purchases never overshoot." });
+            plan.Rules.Add(new MindProcurementRuleRow { Id = "monthly_budget_closure", Label = "Monthly Spend Accounting & Full-Ledger Closure", ValueText = "Excludes refunded rows · closes month at ledger limit", Detail = "Monthly spend sums only non-refunded rows and closes the buying window cleanly when the monthly ledger limit is reached rather than risking double-spend or ordinal reuse." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31811,5 +31862,58 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckDepthPropellantCommand = "+market/depth tacsim:propellant";
+    }
+
+    public sealed class RelayLossConcordRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RelayLossAndConcordReliefPlan
+    {
+        public int ConcordMonthlyPaymentCr = 10000;
+        public int ConcordMonthIcDays = 30;
+        public int ConcordPaymentCount = 6;
+        public int ConcordTotalPaymentsCr = 60000;
+        public int ConcordLaunchMilestones = 8;
+        public string ConcordHullClass = "halcyon";
+        public bool DestroyingRelayOrphansRemoteHalves = true;
+        public bool ExchangeDeclaresPermanentAnathema = true;
+        public bool TychoVoidsInsuranceCover = true;
+        public List<RelayLossConcordRuleRow> Rules { get; } = new List<RelayLossConcordRuleRow>();
+        public string Status = "relay_loss_concord_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckRelayStockCommand = "+relaypair/stock";
+    }
+
+    public sealed class MindProcurementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindProcurementRankingPlan
+    {
+        public int ScoreCacheScanBound = 256;
+        public int ExampleDiversityCapPermille = 400;
+        public int ListingFormCount = 3;
+        public bool RanksByExactScorePerCredit = true;
+        public bool CountsFundedRowsTowardCap = true;
+        public bool ClosesMonthWhenLedgerFull = true;
+        public List<MindProcurementRuleRow> Rules { get; } = new List<MindProcurementRuleRow>();
+        public string Status = "mind_procurement_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckMarketCommand = "+market";
     }
 }
