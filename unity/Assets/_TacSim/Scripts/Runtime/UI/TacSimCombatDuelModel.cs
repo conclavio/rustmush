@@ -595,5 +595,339 @@ namespace TacSim.UI
                                 : "close_brawler";
             return rep;
         }
+
+        public sealed class StudioUnitBenchmarkMatchupRow
+        {
+            public string OpponentId = string.Empty;
+            public string OpponentLabel = string.Empty;
+            public double? AttackerTtkS;
+            public double? OpponentTtkS;
+            public double? TtkDeltaS;
+            public string Outcome = "draw";
+            public bool RunsDryBeforeKill;
+        }
+
+        public sealed class StudioUnitBenchmarkMatrixReport
+        {
+            public double RangeM;
+            public string TargetFacet = "front";
+            public readonly List<StudioUnitBenchmarkMatchupRow> Rows = new List<StudioUnitBenchmarkMatchupRow>();
+            public int WinCount;
+            public int DrawCount;
+            public int LossCount;
+            public int WinRatePct;
+            public double? AvgAttackerTtkS;
+            public string FastestKillTargetId = string.Empty;
+            public string ToughestMatchupTargetId = string.Empty;
+            public string MetaVerdict = "unarmed";
+        }
+
+        public sealed class StudioFleetTournamentStanding
+        {
+            public string UnitId = string.Empty;
+            public string Label = string.Empty;
+            public int Wins;
+            public int Draws;
+            public int Losses;
+            public int WinRatePct;
+            public double? AvgOutgoingTtkS;
+            public double? AvgTtkDeltaS;
+            public string Status = "balanced";
+        }
+
+        public sealed class StudioFleetRoundRobinReport
+        {
+            public double RangeM;
+            public string TargetFacet = "front";
+            public int CombatantCount;
+            public int MatchCount;
+            public readonly List<StudioFleetTournamentStanding> Standings = new List<StudioFleetTournamentStanding>();
+            public readonly List<string> OvertunedIds = new List<string>();
+            public readonly List<string> UnderpoweredIds = new List<string>();
+            public int WinRateSpreadPct;
+            public int MetaBalanceScore = 100;
+            public string MetaGrade = "A";
+        }
+
+        private static readonly (string id, string label, int f, int s, int r, int ints, int fw, int sw, int rw, bool isShip, string uClass, string[] weapons)[] BenchmarkSpecs =
+        {
+            ("line_tank", "Line Tank", 400, 250, 150, 200, 350, 700, 350, false, "armour", new[] { "tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax" }),
+            ("heavy_mk1", "Heavy Tank Mk1", 700, 450, 250, 320, 400, 750, 400, false, "armour", new[] { "tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30" }),
+            ("scout_mk1", "Scout Recon Mk1", 200, 140, 100, 120, 240, 480, 240, false, "armour", new[] { "tacsim.weapon.autocannon_30" }),
+            ("biped_mk1", "Biped Walker Mk1", 450, 300, 220, 260, 520, 520, 520, false, "walker", new[] { "tacsim.weapon.laser_mk1", "tacsim.weapon.mg_coax" }),
+            ("dray", "Dray Bulk Hauler", 120, 80, 60, 600, 1800, 6000, 1800, true, "ship", Array.Empty<string>()),
+            ("corvette", "Customs Corvette", 120, 80, 60, 600, 1800, 6000, 1800, true, "ship", new[] { "tacsim.weapon.laser_mk1", "tacsim.weapon.missile_lr" }),
+        };
+
+        public static UnitShipModel BuildBenchmarkOpponentModel(string presetId)
+        {
+            var spec = BenchmarkSpecs[0];
+            for (int i = 0; i < BenchmarkSpecs.Length; i++)
+            {
+                if (string.Equals(BenchmarkSpecs[i].id, presetId, StringComparison.Ordinal))
+                {
+                    spec = BenchmarkSpecs[i];
+                    break;
+                }
+            }
+            int totalArmor = spec.f + spec.s * 2 + spec.r;
+            var model = new UnitShipModel
+            {
+                PackId = $"tacsim.benchmark.{spec.id}",
+                UnitId = spec.id,
+                Label = spec.label,
+                UnitClass = spec.uClass,
+                IsShip = spec.isShip,
+                SensorHeightCm = spec.isShip ? 1200 : 220,
+                HeatMax = 150,
+                HeatDissipationPerS = 18,
+                HasLogistics = spec.isShip,
+                HasDrive = spec.isShip,
+                TotalArmor = totalArmor,
+                TotalInternals = spec.ints,
+                MaxSectionArmor = spec.f,
+            };
+            var sec = new UnitSectionInfo { Id = "hull", Internals = spec.ints, TotalArmor = totalArmor };
+            sec.Facets.Add(new UnitFacetArmor { Id = "front", Armor = spec.f });
+            sec.Facets.Add(new UnitFacetArmor { Id = "left", Armor = spec.s });
+            sec.Facets.Add(new UnitFacetArmor { Id = "right", Armor = spec.s });
+            sec.Facets.Add(new UnitFacetArmor { Id = "rear", Armor = spec.r });
+            model.Sections.Add(sec);
+            for (int i = 0; i < spec.weapons.Length; i++)
+            {
+                model.Components.Add(new UnitComponentInfo
+                {
+                    Index = i,
+                    Id = $"w_{i}",
+                    Section = "hull",
+                    RoleKind = "weapon",
+                    RefId = spec.weapons[i],
+                    Coaxial = spec.weapons[i] == "tacsim.weapon.mg_coax",
+                });
+            }
+            int hCm = spec.isShip ? 1200 : 240;
+            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "front", WidthCm = spec.fw, HeightCm = hCm });
+            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "left", WidthCm = spec.sw, HeightCm = hCm });
+            model.Silhouettes.Add(new UnitSilhouetteBand { Band = "rear", WidthCm = spec.rw, HeightCm = hCm });
+            return model;
+        }
+
+        private static (string outcome, double? deltaS) ResolveHeadToHeadPair(double? attackerTtkS, double? opponentTtkS)
+        {
+            if (attackerTtkS.HasValue && opponentTtkS.HasValue)
+            {
+                int diffTenths = (int)Math.Round((opponentTtkS.Value - attackerTtkS.Value) * 10.0, MidpointRounding.AwayFromZero);
+                double deltaS = diffTenths / 10.0;
+                string outcome = diffTenths > 10 ? "win" : diffTenths < -10 ? "loss" : "draw";
+                return (outcome, deltaS);
+            }
+            if (attackerTtkS.HasValue && !opponentTtkS.HasValue) return ("win", null);
+            if (!attackerTtkS.HasValue && opponentTtkS.HasValue) return ("loss", null);
+            return ("draw", null);
+        }
+
+        private static double MatchupDominanceMetric(double? attackerTtkS, double? opponentTtkS, double? ttkDeltaS)
+        {
+            if (ttkDeltaS.HasValue) return ttkDeltaS.Value;
+            if (!attackerTtkS.HasValue && opponentTtkS.HasValue) return -10000.0 - (10000.0 - opponentTtkS.Value);
+            if (attackerTtkS.HasValue && !opponentTtkS.HasValue) return 10000.0 - attackerTtkS.Value;
+            return 0.0;
+        }
+
+        public static StudioUnitBenchmarkMatrixReport EvaluateUnitAgainstBenchmarks(
+            UnitShipModel attacker,
+            double rangeM = 1000.0,
+            string targetFacet = "front",
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
+        {
+            double clampedRange = Math.Max(50.0, Math.Min(4000.0, rangeM));
+            string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
+            var rep = new StudioUnitBenchmarkMatrixReport
+            {
+                RangeM = clampedRange,
+                TargetFacet = normFacet,
+            };
+
+            double ttkSum = 0.0;
+            int killCount = 0;
+            double fastestKill = double.PositiveInfinity;
+            double lowestDom = double.PositiveInfinity;
+
+            for (int i = 0; i < BenchmarkSpecs.Length; i++)
+            {
+                var spec = BenchmarkSpecs[i];
+                var opp = BuildBenchmarkOpponentModel(spec.id);
+                var outSim = SimulateUnitDuel(attacker, spec.id, clampedRange, normFacet, weaponOverrides, opp);
+                var inSim = SimulateUnitDuel(opp, attacker.UnitId, clampedRange, normFacet, weaponOverrides, attacker);
+                var pair = ResolveHeadToHeadPair(outSim.TimeToKillS, inSim.TimeToKillS);
+
+                if (pair.outcome == "win") rep.WinCount++;
+                else if (pair.outcome == "draw") rep.DrawCount++;
+                else rep.LossCount++;
+
+                if (outSim.TimeToKillS.HasValue)
+                {
+                    ttkSum += outSim.TimeToKillS.Value;
+                    killCount++;
+                    if (outSim.TimeToKillS.Value < fastestKill)
+                    {
+                        fastestKill = outSim.TimeToKillS.Value;
+                        rep.FastestKillTargetId = spec.id;
+                    }
+                }
+
+                double dom = MatchupDominanceMetric(outSim.TimeToKillS, inSim.TimeToKillS, pair.deltaS);
+                if (dom < lowestDom)
+                {
+                    lowestDom = dom;
+                    rep.ToughestMatchupTargetId = spec.id;
+                }
+
+                rep.Rows.Add(new StudioUnitBenchmarkMatchupRow
+                {
+                    OpponentId = spec.id,
+                    OpponentLabel = spec.label,
+                    AttackerTtkS = outSim.TimeToKillS,
+                    OpponentTtkS = inSim.TimeToKillS,
+                    TtkDeltaS = pair.deltaS,
+                    Outcome = pair.outcome,
+                    RunsDryBeforeKill = outSim.RunsDryBeforeKill,
+                });
+            }
+
+            rep.WinRatePct = rep.Rows.Count > 0
+                ? (int)Math.Round(((rep.WinCount + rep.DrawCount * 0.5) / rep.Rows.Count) * 100.0, MidpointRounding.AwayFromZero)
+                : 0;
+            rep.AvgAttackerTtkS = killCount > 0
+                ? (double?)Math.Round(ttkSum / killCount, 1, MidpointRounding.AwayFromZero)
+                : null;
+            rep.MetaVerdict = killCount == 0
+                ? "unarmed"
+                : rep.WinRatePct >= 85
+                    ? "overtuned"
+                    : rep.WinRatePct >= 50
+                        ? "competitive"
+                        : rep.WinRatePct >= 25
+                            ? "specialist"
+                            : "underpowered";
+            return rep;
+        }
+
+        public static StudioFleetRoundRobinReport RunFleetRoundRobinTournament(
+            IReadOnlyList<UnitShipModel> combatants,
+            double rangeM = 1000.0,
+            string targetFacet = "front",
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null)
+        {
+            double clampedRange = Math.Max(50.0, Math.Min(4000.0, rangeM));
+            string normFacet = targetFacet == "side" || targetFacet == "rear" ? targetFacet : "front";
+            int n = combatants != null ? combatants.Count : 0;
+            var rep = new StudioFleetRoundRobinReport
+            {
+                RangeM = clampedRange,
+                TargetFacet = normFacet,
+                CombatantCount = n,
+                MatchCount = n >= 2 ? (n * (n - 1)) / 2 : 0,
+            };
+            if (n < 2)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var c = combatants[i];
+                    rep.Standings.Add(new StudioFleetTournamentStanding
+                    {
+                        UnitId = c.UnitId,
+                        Label = string.IsNullOrEmpty(c.Label) ? c.UnitId : c.Label,
+                        Status = "balanced",
+                    });
+                }
+                return rep;
+            }
+
+            var wins = new int[n];
+            var draws = new int[n];
+            var losses = new int[n];
+            var ttkSum = new double[n];
+            var ttkCnt = new int[n];
+            var deltaSum = new double[n];
+            var deltaCnt = new int[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = i + 1; j < n; j++)
+                {
+                    var a = combatants[i];
+                    var b = combatants[j];
+                    var simAB = SimulateUnitDuel(a, b.UnitId, clampedRange, normFacet, weaponOverrides, b);
+                    var simBA = SimulateUnitDuel(b, a.UnitId, clampedRange, normFacet, weaponOverrides, a);
+                    if (simAB.TimeToKillS.HasValue) { ttkSum[i] += simAB.TimeToKillS.Value; ttkCnt[i]++; }
+                    if (simBA.TimeToKillS.HasValue) { ttkSum[j] += simBA.TimeToKillS.Value; ttkCnt[j]++; }
+
+                    var pair = ResolveHeadToHeadPair(simAB.TimeToKillS, simBA.TimeToKillS);
+                    if (pair.outcome == "win") { wins[i]++; losses[j]++; }
+                    else if (pair.outcome == "loss") { losses[i]++; wins[j]++; }
+                    else { draws[i]++; draws[j]++; }
+
+                    if (pair.deltaS.HasValue)
+                    {
+                        deltaSum[i] += pair.deltaS.Value; deltaCnt[i]++;
+                        deltaSum[j] -= pair.deltaS.Value; deltaCnt[j]++;
+                    }
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                var c = combatants[i];
+                int wr = (int)Math.Round(((wins[i] + draws[i] * 0.5) / (n - 1)) * 100.0, MidpointRounding.AwayFromZero);
+                double? avgTtk = ttkCnt[i] > 0 ? (double?)Math.Round(ttkSum[i] / ttkCnt[i], 1, MidpointRounding.AwayFromZero) : null;
+                double? avgDelta = deltaCnt[i] > 0 ? (double?)Math.Round(deltaSum[i] / deltaCnt[i], 1, MidpointRounding.AwayFromZero) : null;
+                string status = wr > 75 ? "overtuned" : wr < 25 ? "underpowered" : "balanced";
+                rep.Standings.Add(new StudioFleetTournamentStanding
+                {
+                    UnitId = c.UnitId,
+                    Label = string.IsNullOrEmpty(c.Label) ? c.UnitId : c.Label,
+                    Wins = wins[i],
+                    Draws = draws[i],
+                    Losses = losses[i],
+                    WinRatePct = wr,
+                    AvgOutgoingTtkS = avgTtk,
+                    AvgTtkDeltaS = avgDelta,
+                    Status = status,
+                });
+            }
+
+            rep.Standings.Sort((a, b) =>
+            {
+                int cmp = b.WinRatePct.CompareTo(a.WinRatePct);
+                if (cmp != 0) return cmp;
+                double da = a.AvgTtkDeltaS ?? -999999.0;
+                double db = b.AvgTtkDeltaS ?? -999999.0;
+                cmp = db.CompareTo(da);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.UnitId, b.UnitId);
+            });
+
+            for (int i = 0; i < rep.Standings.Count; i++)
+            {
+                var st = rep.Standings[i];
+                if (st.Status == "overtuned") rep.OvertunedIds.Add(st.UnitId);
+                else if (st.Status == "underpowered") rep.UnderpoweredIds.Add(st.UnitId);
+            }
+
+            rep.WinRateSpreadPct = rep.Standings.Count >= 2
+                ? rep.Standings[0].WinRatePct - rep.Standings[rep.Standings.Count - 1].WinRatePct
+                : 0;
+            int spreadPenalty = Math.Max(0, (int)Math.Round((rep.WinRateSpreadPct - 40.0) * 0.5, MidpointRounding.AwayFromZero));
+            rep.MetaBalanceScore = Math.Max(0, 100 - rep.OvertunedIds.Count * 18 - rep.UnderpoweredIds.Count * 15 - spreadPenalty);
+            rep.MetaGrade = rep.MetaBalanceScore >= 90
+                ? "A"
+                : rep.MetaBalanceScore >= 75
+                    ? "B"
+                    : rep.MetaBalanceScore >= 55
+                        ? "C"
+                        : "D";
+            return rep;
+        }
     }
 }

@@ -745,3 +745,445 @@ export function sweepDuelAcrossRanges(
     envelopeVerdict,
   };
 }
+
+export type MatchupOutcome = "win" | "draw" | "loss";
+
+export type BenchmarkMetaVerdict =
+  | "unarmed"
+  | "overtuned"
+  | "competitive"
+  | "specialist"
+  | "underpowered";
+
+export interface UnitBenchmarkMatchupRow {
+  opponentId: string;
+  opponentLabel: string;
+  attackerTtkS: number | null;
+  opponentTtkS: number | null;
+  ttkDeltaS: number | null;
+  outcome: MatchupOutcome;
+  runsDryBeforeKill: boolean;
+}
+
+export interface UnitBenchmarkMatrixReport {
+  rangeM: number;
+  targetFacet: DuelFacet;
+  rows: UnitBenchmarkMatchupRow[];
+  winCount: number;
+  drawCount: number;
+  lossCount: number;
+  winRatePct: number;
+  avgAttackerTtkS: number | null;
+  fastestKillTargetId: string;
+  toughestMatchupTargetId: string;
+  metaVerdict: BenchmarkMetaVerdict;
+}
+
+export interface FleetTournamentStanding {
+  unitId: string;
+  label: string;
+  wins: number;
+  draws: number;
+  losses: number;
+  winRatePct: number;
+  avgOutgoingTtkS: number | null;
+  avgTtkDeltaS: number | null;
+  status: "overtuned" | "balanced" | "underpowered";
+}
+
+export interface FleetRoundRobinReport {
+  rangeM: number;
+  targetFacet: DuelFacet;
+  combatantCount: number;
+  matchCount: number;
+  standings: FleetTournamentStanding[];
+  overtunedIds: string[];
+  underpoweredIds: string[];
+  winRateSpreadPct: number;
+  metaBalanceScore: number;
+  metaGrade: "A" | "B" | "C" | "D";
+}
+
+const BENCHMARK_ARMAMENTS: Record<string, readonly string[]> = {
+  line_tank: ["tacsim.weapon.cannon_105", "tacsim.weapon.mg_coax"],
+  heavy_mk1: ["tacsim.weapon.cannon_105", "tacsim.weapon.autocannon_30"],
+  scout_mk1: ["tacsim.weapon.autocannon_30"],
+  biped_mk1: ["tacsim.weapon.laser_mk1", "tacsim.weapon.mg_coax"],
+  dray: [],
+  corvette: ["tacsim.weapon.laser_mk1", "tacsim.weapon.missile_lr"],
+};
+
+/** Build a canonical armed `UnitShipModel` for any shipped `DUEL_TARGET_PRESETS` benchmark hull. */
+export function buildBenchmarkOpponentModel(presetId: string): UnitShipModel {
+  const preset =
+    DUEL_TARGET_PRESETS.find((p) => p.id === presetId) ?? DUEL_TARGET_PRESETS[0]!;
+  const isShip = preset.id === "dray" || preset.id === "corvette";
+  const weapons = BENCHMARK_ARMAMENTS[preset.id] ?? [];
+  const frontW = roundAwayFromZeroDuel((preset.frontWidthM ?? preset.targetRadiusM * 2) * 100);
+  const sideW = roundAwayFromZeroDuel((preset.sideWidthM ?? preset.targetRadiusM * 2) * 100);
+  const rearW = roundAwayFromZeroDuel((preset.rearWidthM ?? preset.targetRadiusM * 2) * 100);
+  const totalArmor = preset.armorFront + preset.armorSide * 2 + preset.armorRear;
+
+  return {
+    packId: `tacsim.benchmark.${preset.id}`,
+    unitId: preset.id,
+    label: preset.label,
+    unitClass: isShip ? "ship" : preset.id === "biped_mk1" ? "walker" : "armour",
+    isShip,
+    sensorHeightCm: isShip ? 1200 : 220,
+    heatMax: 150,
+    heatDissipationPerS: 18,
+    note: "",
+    sections: [
+      {
+        id: "hull",
+        internals: preset.internals,
+        facets: [
+          { id: "front", armor: preset.armorFront },
+          { id: "left", armor: preset.armorSide },
+          { id: "right", armor: preset.armorSide },
+          { id: "rear", armor: preset.armorRear },
+        ],
+        consequences: [],
+        struckThrough: null,
+        totalArmor,
+      },
+    ],
+    components: weapons.map((refId, index) => ({
+      index,
+      id: `w_${index}`,
+      section: "hull",
+      roleKind: "weapon",
+      refId,
+      coaxial: refId === "tacsim.weapon.mg_coax",
+    })),
+    facetBands: [],
+    silhouettes: [
+      { band: "front", widthCm: frontW, heightCm: isShip ? 1200 : 240 },
+      { band: "left", widthCm: sideW, heightCm: isShip ? 1200 : 240 },
+      { band: "rear", widthCm: rearW, heightCm: isShip ? 1200 : 240 },
+    ],
+    mobilityKind: isShip ? "orbital" : "tracked",
+    maxSpeedCms: 0,
+    accelCms2: 0,
+    brakeCms2: 0,
+    turnRateMdegS: 0,
+    reverseFactorPct: 50,
+    hasLogistics: isShip,
+    dryMassT: 0,
+    berths: 1,
+    occupantAllowanceKg: 100,
+    payloadCeilingKg: 220,
+    hasDrive: isShip,
+    driveClass: "",
+    accelMg: 0,
+    exhaustKms: 0,
+    landingAccelMg: 0,
+    stowage: [],
+    hasInterior: false,
+    interiorSpace: "",
+    interiorRooms: [],
+    interiorExits: [],
+    totalArmor,
+    totalInternals: preset.internals,
+    maxSectionArmor: preset.armorFront,
+  };
+}
+
+function resolveHeadToHeadPair(
+  attackerTtkS: number | null,
+  opponentTtkS: number | null,
+): { outcome: MatchupOutcome; ttkDeltaS: number | null } {
+  if (attackerTtkS !== null && opponentTtkS !== null) {
+    const diffTenths = roundAwayFromZeroDuel((opponentTtkS - attackerTtkS) * 10);
+    const ttkDeltaS = diffTenths / 10;
+    const outcome: MatchupOutcome =
+      diffTenths > 10 ? "win" : diffTenths < -10 ? "loss" : "draw";
+    return { outcome, ttkDeltaS };
+  }
+  if (attackerTtkS !== null && opponentTtkS === null) {
+    return { outcome: "win", ttkDeltaS: null };
+  }
+  if (attackerTtkS === null && opponentTtkS !== null) {
+    return { outcome: "loss", ttkDeltaS: null };
+  }
+  return { outcome: "draw", ttkDeltaS: null };
+}
+
+function matchupDominanceMetric(
+  attackerTtkS: number | null,
+  opponentTtkS: number | null,
+  ttkDeltaS: number | null,
+): number {
+  if (ttkDeltaS !== null) return ttkDeltaS;
+  if (attackerTtkS === null && opponentTtkS !== null) return -10000 - (10000 - opponentTtkS);
+  if (attackerTtkS !== null && opponentTtkS === null) return 10000 - attackerTtkS;
+  return 0;
+}
+
+/**
+ * Evaluate the edited unit in symmetric two-sided TTK duels against all 6 shipped
+ * TacSim benchmark hulls (`line_tank`, `heavy_mk1`, `scout_mk1`, `biped_mk1`, `dray`, `corvette`).
+ */
+export function evaluateUnitAgainstBenchmarks(
+  attacker: UnitShipModel,
+  opts: {
+    rangeM?: number;
+    targetFacet?: DuelFacet;
+    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+  } = {},
+): UnitBenchmarkMatrixReport {
+  const rangeM = Math.max(50, Math.min(4000, opts.rangeM ?? 1000));
+  const targetFacet: DuelFacet =
+    opts.targetFacet === "side" || opts.targetFacet === "rear" ? opts.targetFacet : "front";
+
+  const rows: UnitBenchmarkMatchupRow[] = [];
+  let winCount = 0;
+  let drawCount = 0;
+  let lossCount = 0;
+  let ttkSum = 0;
+  let killCount = 0;
+  let fastestKillTargetId = "";
+  let fastestKillTtk = Number.POSITIVE_INFINITY;
+  let toughestMatchupTargetId = "";
+  let lowestDominance = Number.POSITIVE_INFINITY;
+
+  for (const preset of DUEL_TARGET_PRESETS) {
+    const opp = buildBenchmarkOpponentModel(preset.id);
+    const outSim = simulateUnitDuel(attacker, {
+      targetPresetId: preset.id,
+      rangeM,
+      targetFacet,
+      targetUnit: opp,
+      weaponOverrides: opts.weaponOverrides,
+    });
+    const inSim = simulateUnitDuel(opp, {
+      targetPresetId: attacker.unitId,
+      rangeM,
+      targetFacet,
+      targetUnit: attacker,
+      weaponOverrides: opts.weaponOverrides,
+    });
+
+    const { outcome, ttkDeltaS } = resolveHeadToHeadPair(outSim.timeToKillS, inSim.timeToKillS);
+    if (outcome === "win") winCount++;
+    else if (outcome === "draw") drawCount++;
+    else lossCount++;
+
+    if (outSim.timeToKillS !== null) {
+      ttkSum += outSim.timeToKillS;
+      killCount++;
+      if (outSim.timeToKillS < fastestKillTtk) {
+        fastestKillTtk = outSim.timeToKillS;
+        fastestKillTargetId = preset.id;
+      }
+    }
+
+    const dom = matchupDominanceMetric(outSim.timeToKillS, inSim.timeToKillS, ttkDeltaS);
+    if (dom < lowestDominance) {
+      lowestDominance = dom;
+      toughestMatchupTargetId = preset.id;
+    }
+
+    rows.push({
+      opponentId: preset.id,
+      opponentLabel: preset.label,
+      attackerTtkS: outSim.timeToKillS,
+      opponentTtkS: inSim.timeToKillS,
+      ttkDeltaS,
+      outcome,
+      runsDryBeforeKill: outSim.runsDryBeforeKill,
+    });
+  }
+
+  const winRatePct =
+    rows.length > 0
+      ? roundAwayFromZeroDuel(((winCount + drawCount * 0.5) / rows.length) * 100)
+      : 0;
+  const avgAttackerTtkS =
+    killCount > 0 ? roundAwayFromZeroDuel((ttkSum / killCount) * 10) / 10 : null;
+  const metaVerdict: BenchmarkMetaVerdict =
+    killCount === 0
+      ? "unarmed"
+      : winRatePct >= 85
+        ? "overtuned"
+        : winRatePct >= 50
+          ? "competitive"
+          : winRatePct >= 25
+            ? "specialist"
+            : "underpowered";
+
+  return {
+    rangeM,
+    targetFacet,
+    rows,
+    winCount,
+    drawCount,
+    lossCount,
+    winRatePct,
+    avgAttackerTtkS,
+    fastestKillTargetId,
+    toughestMatchupTargetId,
+    metaVerdict,
+  };
+}
+
+/**
+ * Run a full N×N round-robin combat duel tournament across any roster of unit designs,
+ * flagging overtuned (>75% win rate) and underpowered (<25%) hulls plus a 0–100 meta balance score.
+ */
+export function runFleetRoundRobinTournament(
+  combatants: readonly UnitShipModel[],
+  opts: {
+    rangeM?: number;
+    targetFacet?: DuelFacet;
+    weaponOverrides?: Readonly<Record<string, Partial<WeaponBallisticsPreset>>>;
+  } = {},
+): FleetRoundRobinReport {
+  const rangeM = Math.max(50, Math.min(4000, opts.rangeM ?? 1000));
+  const targetFacet: DuelFacet =
+    opts.targetFacet === "side" || opts.targetFacet === "rear" ? opts.targetFacet : "front";
+  const n = combatants.length;
+  if (n < 2) {
+    return {
+      rangeM,
+      targetFacet,
+      combatantCount: n,
+      matchCount: 0,
+      standings: combatants.map((c) => ({
+        unitId: c.unitId,
+        label: c.label || c.unitId,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        winRatePct: 0,
+        avgOutgoingTtkS: null,
+        avgTtkDeltaS: null,
+        status: "balanced",
+      })),
+      overtunedIds: [],
+      underpoweredIds: [],
+      winRateSpreadPct: 0,
+      metaBalanceScore: 100,
+      metaGrade: "A",
+    };
+  }
+
+  const wins = new Array<number>(n).fill(0);
+  const draws = new Array<number>(n).fill(0);
+  const losses = new Array<number>(n).fill(0);
+  const ttkSum = new Array<number>(n).fill(0);
+  const ttkCnt = new Array<number>(n).fill(0);
+  const deltaSum = new Array<number>(n).fill(0);
+  const deltaCnt = new Array<number>(n).fill(0);
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = combatants[i]!;
+      const b = combatants[j]!;
+      const simAB = simulateUnitDuel(a, {
+        targetPresetId: b.unitId,
+        targetUnit: b,
+        rangeM,
+        targetFacet,
+        weaponOverrides: opts.weaponOverrides,
+      });
+      const simBA = simulateUnitDuel(b, {
+        targetPresetId: a.unitId,
+        targetUnit: a,
+        rangeM,
+        targetFacet,
+        weaponOverrides: opts.weaponOverrides,
+      });
+
+      if (simAB.timeToKillS !== null) {
+        ttkSum[i]! += simAB.timeToKillS;
+        ttkCnt[i]! += 1;
+      }
+      if (simBA.timeToKillS !== null) {
+        ttkSum[j]! += simBA.timeToKillS;
+        ttkCnt[j]! += 1;
+      }
+
+      const pair = resolveHeadToHeadPair(simAB.timeToKillS, simBA.timeToKillS);
+      if (pair.outcome === "win") {
+        wins[i]! += 1;
+        losses[j]! += 1;
+      } else if (pair.outcome === "loss") {
+        losses[i]! += 1;
+        wins[j]! += 1;
+      } else {
+        draws[i]! += 1;
+        draws[j]! += 1;
+      }
+      if (pair.ttkDeltaS !== null) {
+        deltaSum[i]! += pair.ttkDeltaS;
+        deltaCnt[i]! += 1;
+        deltaSum[j]! -= pair.ttkDeltaS;
+        deltaCnt[j]! += 1;
+      }
+    }
+  }
+
+  const standings: FleetTournamentStanding[] = combatants.map((c, idx) => {
+    const winRatePct = roundAwayFromZeroDuel(((wins[idx]! + draws[idx]! * 0.5) / (n - 1)) * 100);
+    const avgOutgoingTtkS =
+      ttkCnt[idx]! > 0 ? roundAwayFromZeroDuel((ttkSum[idx]! / ttkCnt[idx]!) * 10) / 10 : null;
+    const avgTtkDeltaS =
+      deltaCnt[idx]! > 0 ? roundAwayFromZeroDuel((deltaSum[idx]! / deltaCnt[idx]!) * 10) / 10 : null;
+    const status: "overtuned" | "balanced" | "underpowered" =
+      winRatePct > 75 ? "overtuned" : winRatePct < 25 ? "underpowered" : "balanced";
+    return {
+      unitId: c.unitId,
+      label: c.label || c.unitId,
+      wins: wins[idx]!,
+      draws: draws[idx]!,
+      losses: losses[idx]!,
+      winRatePct,
+      avgOutgoingTtkS,
+      avgTtkDeltaS,
+      status,
+    };
+  });
+
+  standings.sort((a, b) => {
+    if (b.winRatePct !== a.winRatePct) return b.winRatePct - a.winRatePct;
+    const da = a.avgTtkDeltaS ?? -999999;
+    const db = b.avgTtkDeltaS ?? -999999;
+    if (db !== da) return db - da;
+    return a.unitId < b.unitId ? -1 : a.unitId > b.unitId ? 1 : 0;
+  });
+
+  const overtunedIds = standings.filter((s) => s.status === "overtuned").map((s) => s.unitId);
+  const underpoweredIds = standings.filter((s) => s.status === "underpowered").map((s) => s.unitId);
+  const winRateSpreadPct =
+    standings.length >= 2
+      ? standings[0]!.winRatePct - standings[standings.length - 1]!.winRatePct
+      : 0;
+  const spreadPenalty = Math.max(0, roundAwayFromZeroDuel((winRateSpreadPct - 40) * 0.5));
+  const metaBalanceScore = Math.max(
+    0,
+    100 - overtunedIds.length * 18 - underpoweredIds.length * 15 - spreadPenalty,
+  );
+  const metaGrade: "A" | "B" | "C" | "D" =
+    metaBalanceScore >= 90
+      ? "A"
+      : metaBalanceScore >= 75
+        ? "B"
+        : metaBalanceScore >= 55
+          ? "C"
+          : "D";
+
+  return {
+    rangeM,
+    targetFacet,
+    combatantCount: n,
+    matchCount: (n * (n - 1)) / 2,
+    standings,
+    overtunedIds,
+    underpoweredIds,
+    winRateSpreadPct,
+    metaBalanceScore,
+    metaGrade,
+  };
+}

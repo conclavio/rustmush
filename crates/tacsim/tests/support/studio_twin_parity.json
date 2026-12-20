@@ -1884,5 +1884,55 @@
       "charterReadinessScore": 100,
       "readinessGrade": "A"
     }
+  },
+  "unitMatchupMatrixAndFleetTournament": {
+    "lineTankBenchmark": {
+      "winCount": 3,
+      "drawCount": 1,
+      "lossCount": 2,
+      "winRatePct": 58,
+      "avgAttackerTtkS": 181.8,
+      "fastestKillTargetId": "dray",
+      "toughestMatchupTargetId": "heavy_mk1",
+      "metaVerdict": "competitive",
+      "bipedOutcome": "win",
+      "bipedDeltaS": 26.4,
+      "heavyOutcome": "loss",
+      "heavyDeltaS": -170.3,
+      "corvetteOutcome": "loss",
+      "corvetteDeltaS": -4.4
+    },
+    "heavyBenchmark": {
+      "winCount": 5,
+      "drawCount": 1,
+      "lossCount": 0,
+      "winRatePct": 92,
+      "avgAttackerTtkS": 129.7,
+      "fastestKillTargetId": "dray",
+      "toughestMatchupTargetId": "heavy_mk1",
+      "metaVerdict": "overtuned"
+    },
+    "drayBenchmark": {
+      "winCount": 0,
+      "drawCount": 1,
+      "lossCount": 5,
+      "winRatePct": 8,
+      "fastestKillTargetId": "",
+      "toughestMatchupTargetId": "corvette",
+      "metaVerdict": "unarmed"
+    },
+    "groundTournament": {
+      "combatantCount": 4,
+      "matchCount": 6,
+      "orderedUnitIds": ["heavy_mk1", "line_tank", "biped_mk1", "scout_mk1"],
+      "winRates": [100, 67, 33, 0],
+      "avgOutgoingTtks": [140.3, 233.7, 230.1, 464.4],
+      "avgTtkDeltas": [288.1, 34.2, -16.9, -305.4],
+      "overtunedIds": ["heavy_mk1"],
+      "underpoweredIds": ["scout_mk1"],
+      "winRateSpreadPct": 100,
+      "metaBalanceScore": 37,
+      "metaGrade": "D"
+    }
   }
 }

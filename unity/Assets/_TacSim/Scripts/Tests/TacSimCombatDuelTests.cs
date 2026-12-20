@@ -1,5 +1,7 @@
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -98,6 +100,53 @@ namespace TacSim.Tests
             Assert.IsFalse(outOfRange.Weapons[0].InRange);
             Assert.IsFalse(outOfRange.OverheatTimeS.HasValue);
             Assert.IsTrue(outOfRange.ThermalStatus.Contains("Cold"));
+        }
+
+        [Test]
+        public void UnitDesignerView_BenchmarkMatchupMatrix_MatchesWebParity()
+        {
+            var host = new GameObject("UnitBenchMatrixHost");
+            try
+            {
+                var view = new TacSimUnitDesignerView(host.transform, null, (_, __) => { });
+                var tankDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.unit.line_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Line Tank"", ""class"": ""armour"",
+                                ""sections"": [{
+                                    ""id"": ""hull"", ""internals"": 200,
+                                    ""facets"": [
+                                        { ""id"": ""front"", ""armor"": 400 },
+                                        { ""id"": ""left"", ""armor"": 250 },
+                                        { ""id"": ""right"", ""armor"": 250 },
+                                        { ""id"": ""rear"", ""armor"": 150 }
+                                    ]
+                                }],
+                                ""components"": [
+                                    { ""id"": ""cannon"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.cannon_105"" } },
+                                    { ""id"": ""coax"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.mg_coax"" } }
+                                ],
+                                ""silhouettes"": [{ ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240 }]
+                            }
+                        }
+                    }
+                }");
+
+                view.Refresh(tankDoc, null);
+                Assert.IsNotNull(view.LastBenchmarkMatrix);
+                Assert.AreEqual(6, view.LastBenchmarkMatrix.Rows.Count);
+                Assert.AreEqual(58, view.LastBenchmarkMatrix.WinRatePct);
+                Assert.AreEqual("competitive", view.LastBenchmarkMatrix.MetaVerdict);
+                Assert.AreEqual("heavy_mk1", view.LastBenchmarkMatrix.ToughestMatchupTargetId);
+                StringAssert.Contains("Benchmark Matrix (6 hulls): 58%", view.TelemetryText);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

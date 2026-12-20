@@ -3114,6 +3114,82 @@ namespace TacSim.Tests
                 Assert.AreEqual(expA.Str("readinessGrade", ""), ccAfter.ReadinessGrade);
                 Assert.AreEqual(0, TacSimCharterContractAuditModel.Audit(ccSeededDoc).Findings.Count);
             }
+
+            // Unit Matchup Matrix & Fleet Round-Robin Tournament Simulator (Milestone Engine #60)
+            {
+                var umSec = fx["unitMatchupMatrixAndFleetTournament"];
+                var umLt = TacSimCombatDuelModel.BuildBenchmarkOpponentModel("line_tank");
+                var umHv = TacSimCombatDuelModel.BuildBenchmarkOpponentModel("heavy_mk1");
+                var umSc = TacSimCombatDuelModel.BuildBenchmarkOpponentModel("scout_mk1");
+                var umBp = TacSimCombatDuelModel.BuildBenchmarkOpponentModel("biped_mk1");
+                var umDray = TacSimCombatDuelModel.BuildBenchmarkOpponentModel("dray");
+
+                var expLt = umSec["lineTankBenchmark"];
+                var ltBench = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(umLt, 1000.0, "front");
+                Assert.AreEqual(expLt.Int("winCount", -1), ltBench.WinCount);
+                Assert.AreEqual(expLt.Int("drawCount", -1), ltBench.DrawCount);
+                Assert.AreEqual(expLt.Int("lossCount", -1), ltBench.LossCount);
+                Assert.AreEqual(expLt.Int("winRatePct", -1), ltBench.WinRatePct);
+                Assert.AreEqual(expLt.Double("avgAttackerTtkS", -1), ltBench.AvgAttackerTtkS.Value, 1e-6);
+                Assert.AreEqual(expLt.Str("fastestKillTargetId", ""), ltBench.FastestKillTargetId);
+                Assert.AreEqual(expLt.Str("toughestMatchupTargetId", ""), ltBench.ToughestMatchupTargetId);
+                Assert.AreEqual(expLt.Str("metaVerdict", ""), ltBench.MetaVerdict);
+                var bpRow = ltBench.Rows.Find(r => r.OpponentId == "biped_mk1");
+                Assert.AreEqual(expLt.Str("bipedOutcome", ""), bpRow.Outcome);
+                Assert.AreEqual(expLt.Double("bipedDeltaS", -999), bpRow.TtkDeltaS.Value, 1e-6);
+                var hvRow = ltBench.Rows.Find(r => r.OpponentId == "heavy_mk1");
+                Assert.AreEqual(expLt.Str("heavyOutcome", ""), hvRow.Outcome);
+                Assert.AreEqual(expLt.Double("heavyDeltaS", -999), hvRow.TtkDeltaS.Value, 1e-6);
+                var cvRow = ltBench.Rows.Find(r => r.OpponentId == "corvette");
+                Assert.AreEqual(expLt.Str("corvetteOutcome", ""), cvRow.Outcome);
+                Assert.AreEqual(expLt.Double("corvetteDeltaS", -999), cvRow.TtkDeltaS.Value, 1e-6);
+
+                var expHv = umSec["heavyBenchmark"];
+                var hvBench = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(umHv, 1000.0, "front");
+                Assert.AreEqual(expHv.Int("winCount", -1), hvBench.WinCount);
+                Assert.AreEqual(expHv.Int("drawCount", -1), hvBench.DrawCount);
+                Assert.AreEqual(expHv.Int("lossCount", -1), hvBench.LossCount);
+                Assert.AreEqual(expHv.Int("winRatePct", -1), hvBench.WinRatePct);
+                Assert.AreEqual(expHv.Double("avgAttackerTtkS", -1), hvBench.AvgAttackerTtkS.Value, 1e-6);
+                Assert.AreEqual(expHv.Str("fastestKillTargetId", ""), hvBench.FastestKillTargetId);
+                Assert.AreEqual(expHv.Str("toughestMatchupTargetId", ""), hvBench.ToughestMatchupTargetId);
+                Assert.AreEqual(expHv.Str("metaVerdict", ""), hvBench.MetaVerdict);
+
+                var expDr = umSec["drayBenchmark"];
+                var drayBench = TacSimCombatDuelModel.EvaluateUnitAgainstBenchmarks(umDray, 1000.0, "front");
+                Assert.AreEqual(expDr.Int("winCount", -1), drayBench.WinCount);
+                Assert.AreEqual(expDr.Int("drawCount", -1), drayBench.DrawCount);
+                Assert.AreEqual(expDr.Int("lossCount", -1), drayBench.LossCount);
+                Assert.AreEqual(expDr.Int("winRatePct", -1), drayBench.WinRatePct);
+                Assert.IsFalse(drayBench.AvgAttackerTtkS.HasValue);
+                Assert.AreEqual(expDr.Str("fastestKillTargetId", ""), drayBench.FastestKillTargetId);
+                Assert.AreEqual(expDr.Str("toughestMatchupTargetId", ""), drayBench.ToughestMatchupTargetId);
+                Assert.AreEqual(expDr.Str("metaVerdict", ""), drayBench.MetaVerdict);
+
+                var expRr = umSec["groundTournament"];
+                var rr = TacSimCombatDuelModel.RunFleetRoundRobinTournament(
+                    new[] { umLt, umHv, umSc, umBp }, 1000.0, "front");
+                Assert.AreEqual(expRr.Int("combatantCount", -1), rr.CombatantCount);
+                Assert.AreEqual(expRr.Int("matchCount", -1), rr.MatchCount);
+                var expIds = expRr["orderedUnitIds"].AsArray();
+                var expWrs = expRr["winRates"].AsArray();
+                var expTtks = expRr["avgOutgoingTtks"].AsArray();
+                var expDeltas = expRr["avgTtkDeltas"].AsArray();
+                for (int i = 0; i < expIds.Count; i++)
+                {
+                    Assert.AreEqual(expIds[i].AsString(""), rr.Standings[i].UnitId);
+                    Assert.AreEqual(expWrs[i].AsInt(), rr.Standings[i].WinRatePct);
+                    Assert.AreEqual(expTtks[i].AsDouble(), rr.Standings[i].AvgOutgoingTtkS.Value, 1e-6);
+                    Assert.AreEqual(expDeltas[i].AsDouble(), rr.Standings[i].AvgTtkDeltaS.Value, 1e-6);
+                }
+                Assert.AreEqual(1, rr.OvertunedIds.Count);
+                Assert.AreEqual(expRr["overtunedIds"].AsArray()[0].AsString(""), rr.OvertunedIds[0]);
+                Assert.AreEqual(1, rr.UnderpoweredIds.Count);
+                Assert.AreEqual(expRr["underpoweredIds"].AsArray()[0].AsString(""), rr.UnderpoweredIds[0]);
+                Assert.AreEqual(expRr.Int("winRateSpreadPct", -1), rr.WinRateSpreadPct);
+                Assert.AreEqual(expRr.Int("metaBalanceScore", -1), rr.MetaBalanceScore);
+                Assert.AreEqual(expRr.Str("metaGrade", ""), rr.MetaGrade);
+            }
         }
     }
 }
