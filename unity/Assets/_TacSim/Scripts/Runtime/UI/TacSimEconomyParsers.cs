@@ -25873,6 +25873,60 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaPhysicsRuleRow { Id = "milli_heat_dissipation", Label = "Tempo-Independent Cooling & Pre-Overheat Shot Guard", ValueText = "1,000 milli-heat carry · 250 ms substeps · damaged plant scales cap", Detail = "Cooling carries thousandths across 250 ms substeps so heat shed is identical across tempos; firing refuses any shot that would push heat over ceiling, and a damaged plant lowers both ceiling and cooling." });
             return plan;
         }
+
+        // ── Wave RJ: Space Combat Bubble & 4-Mount Arsenal + Port Law, Whistleblower & Polity Quarantine ──
+
+        public static SpaceBubbleAndWeaponsRulesPlan BuildSpaceBubbleAndWeaponsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceBubbleAndWeaponsRulesPlan
+            {
+                BubbleHalfExtentKm = 100000,
+                MaxSubstepMs = 250,
+                DerelictLifeSupportHours = 48,
+                SectionCount = 3,
+                FacetBandCount = 5,
+                MountFamilyCount = 4,
+                ShipsPermadeathOnDisable = false,
+                PdcStopsSpinalSlugs = false,
+                LaserSupportsDefenseMode = true,
+                Status = "space_bubble_rules_ready",
+                StatusLabel = "+/-100,000 km 1:1 Wall Time · 48 hr Derelict Window · 4 Mount Counterplay",
+                AdvisoryNote = "Space bubbles span +/-100,000 km on 1:1 wall time (250 ms max substep, 3 sections, 5 armor facets) and never permadeath ships—disabling drive or hull triggers a 48 hr DisabledDerelict life-support window. Four mount families govern counterplay: torpedoes (stopped by point-defense, defense lasers, decoys, or burns), instant heat-building lasers (Offense/Defense), unstoppable spinal railgun slugs (dodged only by thrust), and automatic point-defense rotaries.",
+                CheckShipCommand = "+ship",
+                CheckBayCommand = "+bay ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SpaceBubbleRuleRow { Id = "bubble_scale_derelict", Label = "Local Bubble Bounds & 48-Hour Derelict Window", ValueText = "+/-100,000 km · 1:1 wall time (250 ms) · 48 hr life support", Detail = "Space engagements run on 1:1 wall time across +/-100,000 km with 3 sections (hull, hold, drive) and 5 facet bands. Disabling drive or hull enters DisabledDerelict with 48 hr life support—never permadeath." });
+            plan.Rules.Add(new SpaceBubbleRuleRow { Id = "torpedoes_vs_pdc", Label = "Guided Torpedoes vs Point-Defense & Decoys", ValueText = "Velocity-inherited salvos · stopped by rotary screen, defense lasers & decoys", Detail = "Torpedo salvos inherit ship velocity and track until delta-v expires; counter them with automatic point-defense rotaries, defense-mode lasers, decoys, or evasive burns." });
+            plan.Rules.Add(new SpaceBubbleRuleRow { Id = "lasers_and_spinals", Label = "Instant Lasers & Unstoppable Spinal Railguns", ValueText = "Lasers instant + heat · spinal slugs bypass point-defense", Detail = "Laser turrets strike instantaneously (damage falls with range, adds hull heat, switches Offense/Defense), whereas spinal railgun rounds cannot be intercepted and are dodged only by burning during flight." });
+            return plan;
+        }
+
+        public static PortLawAndSecurityJurisdictionPlan BuildPortLawAndSecurityJurisdictionAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PortLawAndSecurityJurisdictionPlan
+            {
+                MaxReceiptsPerParty = 16,
+                ReportWindowIcHours = 24,
+                ReporterFineSharePermille = 200,
+                MaxOffenseRowsPerPolity = 64,
+                MaxMirroredClaims = 256,
+                PrivateOffersBypassPublicBoardGate = true,
+                OffenseBindsOnlyAtProvingPolity = true,
+                ReporterIdentityProtected = true,
+                ReportingBuyerHandsOverGoods = true,
+                Status = "port_law_jurisdiction_ready",
+                StatusLabel = "24 IC hr Report Window · 20% Anonymous Bounty · Polity-Scoped Quarantine",
+                AdvisoryNote = "Public trading of restricted goods requires both a prospecting license and a live strategic-rock claim, while private deals write receipts (16 max) reportable anonymously within 24 IC hours at the sale port for 20% (1/5) of the collected fine plus buyer refund (reporting buyer surrenders the goods). Proven offenses (64/polity) bind strictly at ports held de facto by the proving polity, quarantining overdue hulls only there.",
+                CheckMarketCommand = "+market",
+                CheckSalvageCommand = "+salvage",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new PortLawRuleRow { Id = "restricted_board_papers", Label = "Restricted Public Trades vs Private Receipts", ValueText = "License + strategic claim on board · private sales write receipts", Detail = "Public trades of restricted goods (such as strategic_ore at Ceres) require both a Freeport prospecting license and a live strategic-rock claim; private offers complete and issue up to 16 retained receipts per party." });
+            plan.Rules.Add(new PortLawRuleRow { Id = "whistleblower_payout", Label = "24-Hour Anonymous Whistleblower Report & 20% Share", ValueText = "1 IC day (24 hr) window · 20% (1/5) fine + buyer refund · anonymous", Detail = "Either party may report an unlicensed counterparty within 1 IC day at the sale's port (a reporting buyer surrenders the goods to authority custody), earning 20% of the collected fine plus purchase price without ever being named." });
+            plan.Rules.Add(new PortLawRuleRow { Id = "polity_quarantine", Label = "Polity-Scoped Offenses & Departure Quarantine", ValueText = "64 rows/polity · binds only where proving polity holds de facto", Detail = "Proven offenses follow geography: wanted at Freeport Ceres is clean at Republic Stickney. Overdue polity fines quarantine the hull at that polity's ports only (never passengers or crew) until the debt is paid." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -31586,5 +31640,61 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SpaceBubbleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceBubbleAndWeaponsRulesPlan
+    {
+        public int BubbleHalfExtentKm = 100000;
+        public int MaxSubstepMs = 250;
+        public int DerelictLifeSupportHours = 48;
+        public int SectionCount = 3;
+        public int FacetBandCount = 5;
+        public int MountFamilyCount = 4;
+        public bool ShipsPermadeathOnDisable;
+        public bool PdcStopsSpinalSlugs;
+        public bool LaserSupportsDefenseMode = true;
+        public List<SpaceBubbleRuleRow> Rules { get; } = new List<SpaceBubbleRuleRow>();
+        public string Status = "space_bubble_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class PortLawRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PortLawAndSecurityJurisdictionPlan
+    {
+        public int MaxReceiptsPerParty = 16;
+        public int ReportWindowIcHours = 24;
+        public int ReporterFineSharePermille = 200;
+        public int MaxOffenseRowsPerPolity = 64;
+        public int MaxMirroredClaims = 256;
+        public bool PrivateOffersBypassPublicBoardGate = true;
+        public bool OffenseBindsOnlyAtProvingPolity = true;
+        public bool ReporterIdentityProtected = true;
+        public bool ReportingBuyerHandsOverGoods = true;
+        public List<PortLawRuleRow> Rules { get; } = new List<PortLawRuleRow>();
+        public string Status = "port_law_jurisdiction_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckSurveyCommand = "+survey";
     }
 }

@@ -34038,3 +34038,145 @@ export function buildArenaWreckCoverSlopeHeatAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+// ── Wave RJ: Space Combat Bubble & 4-Mount Arsenal + Port Law, Whistleblower & Polity Quarantine ──
+
+export interface SpaceBubbleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceBubbleAndWeaponsRulesPlan {
+  bubbleHalfExtentKm: number;
+  maxSubstepMs: number;
+  derelictLifeSupportHours: number;
+  sectionCount: number;
+  facetBandCount: number;
+  mountFamilyCount: number;
+  shipsPermadeathOnDisable: boolean;
+  pdcStopsSpinalSlugs: boolean;
+  laserSupportsDefenseMode: boolean;
+  rules: SpaceBubbleRuleRow[];
+  status: "space_bubble_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSpaceBubbleAndWeaponsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceBubbleAndWeaponsRulesPlan {
+  const rules: SpaceBubbleRuleRow[] = [
+    {
+      id: "bubble_scale_derelict",
+      label: "Local Bubble Bounds & 48-Hour Derelict Window",
+      valueText: "+/-100,000 km · 1:1 wall time (250 ms) · 48 hr life support",
+      detail: "Space engagements run on 1:1 wall time across +/-100,000 km with 3 sections (hull, hold, drive) and 5 facet bands. Disabling drive or hull enters DisabledDerelict with 48 hr life support—never permadeath.",
+    },
+    {
+      id: "torpedoes_vs_pdc",
+      label: "Guided Torpedoes vs Point-Defense & Decoys",
+      valueText: "Velocity-inherited salvos · stopped by rotary screen, defense lasers & decoys",
+      detail: "Torpedo salvos inherit ship velocity and track until delta-v expires; counter them with automatic point-defense rotaries, defense-mode lasers, decoys, or evasive burns.",
+    },
+    {
+      id: "lasers_and_spinals",
+      label: "Instant Lasers & Unstoppable Spinal Railguns",
+      valueText: "Lasers instant + heat · spinal slugs bypass point-defense",
+      detail: "Laser turrets strike instantaneously (damage falls with range, adds hull heat, switches Offense/Defense), whereas spinal railgun rounds cannot be intercepted and are dodged only by burning during flight.",
+    },
+  ];
+  return {
+    bubbleHalfExtentKm: 100000,
+    maxSubstepMs: 250,
+    derelictLifeSupportHours: 48,
+    sectionCount: 3,
+    facetBandCount: 5,
+    mountFamilyCount: 4,
+    shipsPermadeathOnDisable: false,
+    pdcStopsSpinalSlugs: false,
+    laserSupportsDefenseMode: true,
+    rules,
+    status: "space_bubble_rules_ready",
+    statusLabel: "+/-100,000 km 1:1 Wall Time · 48 hr Derelict Window · 4 Mount Counterplay",
+    advisoryNote:
+      "Space bubbles span +/-100,000 km on 1:1 wall time (250 ms max substep, 3 sections, 5 armor facets) and never permadeath ships—disabling drive or hull triggers a 48 hr DisabledDerelict life-support window. Four mount families govern counterplay: torpedoes (stopped by point-defense, defense lasers, decoys, or burns), instant heat-building lasers (Offense/Defense), unstoppable spinal railgun slugs (dodged only by thrust), and automatic point-defense rotaries.",
+    checkShipCommand: "+ship",
+    checkBayCommand: "+bay ship",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface PortLawRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortLawAndSecurityJurisdictionPlan {
+  maxReceiptsPerParty: number;
+  reportWindowIcHours: number;
+  reporterFineSharePermille: number;
+  maxOffenseRowsPerPolity: number;
+  maxMirroredClaims: number;
+  privateOffersBypassPublicBoardGate: boolean;
+  offenseBindsOnlyAtProvingPolity: boolean;
+  reporterIdentityProtected: boolean;
+  reportingBuyerHandsOverGoods: boolean;
+  rules: PortLawRuleRow[];
+  status: "port_law_jurisdiction_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkSalvageCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildPortLawAndSecurityJurisdictionAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortLawAndSecurityJurisdictionPlan {
+  const rules: PortLawRuleRow[] = [
+    {
+      id: "restricted_board_papers",
+      label: "Restricted Public Trades vs Private Receipts",
+      valueText: "License + strategic claim on board · private sales write receipts",
+      detail: "Public trades of restricted goods (such as strategic_ore at Ceres) require both a Freeport prospecting license and a live strategic-rock claim; private offers complete and issue up to 16 retained receipts per party.",
+    },
+    {
+      id: "whistleblower_payout",
+      label: "24-Hour Anonymous Whistleblower Report & 20% Share",
+      valueText: "1 IC day (24 hr) window · 20% (1/5) fine + buyer refund · anonymous",
+      detail: "Either party may report an unlicensed counterparty within 1 IC day at the sale's port (a reporting buyer surrenders the goods to authority custody), earning 20% of the collected fine plus purchase price without ever being named.",
+    },
+    {
+      id: "polity_quarantine",
+      label: "Polity-Scoped Offenses & Departure Quarantine",
+      valueText: "64 rows/polity · binds only where proving polity holds de facto",
+      detail: "Proven offenses follow geography: wanted at Freeport Ceres is clean at Republic Stickney. Overdue polity fines quarantine the hull at that polity's ports only (never passengers or crew) until the debt is paid.",
+    },
+  ];
+  return {
+    maxReceiptsPerParty: 16,
+    reportWindowIcHours: 24,
+    reporterFineSharePermille: 200,
+    maxOffenseRowsPerPolity: 64,
+    maxMirroredClaims: 256,
+    privateOffersBypassPublicBoardGate: true,
+    offenseBindsOnlyAtProvingPolity: true,
+    reporterIdentityProtected: true,
+    reportingBuyerHandsOverGoods: true,
+    rules,
+    status: "port_law_jurisdiction_ready",
+    statusLabel: "24 IC hr Report Window · 20% Anonymous Bounty · Polity-Scoped Quarantine",
+    advisoryNote:
+      "Public trading of restricted goods requires both a prospecting license and a live strategic-rock claim, while private deals write receipts (16 max) reportable anonymously within 24 IC hours at the sale port for 20% (1/5) of the collected fine plus buyer refund (reporting buyer surrenders the goods). Proven offenses (64/polity) bind strictly at ports held de facto by the proving polity, quarantining overdue hulls only there.",
+    checkMarketCommand: "+market",
+    checkSalvageCommand: "+salvage",
+    checkSurveyCommand: "+survey",
+  };
+}

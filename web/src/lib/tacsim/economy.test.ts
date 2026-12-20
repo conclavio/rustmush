@@ -240,9 +240,11 @@ import {
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
+  buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
@@ -7005,5 +7007,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(arena.checkGroundChartCommand).toBe("+chart/ground");
     expect(arena.checkCrewCommand).toBe("+sortie/crew");
     expect(arena.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave RJ: computes space combat bubble/derelict/4-mount rules and port law/whistleblower/quarantine rules", () => {
+    // 1. Space Combat Bubble, Derelict Window & 4-Mount Arsenal
+    const space = buildSpaceBubbleAndWeaponsRulesAdvisor({});
+    expect(space.status).toBe("space_bubble_rules_ready");
+    expect(space.bubbleHalfExtentKm).toBe(100000);
+    expect(space.maxSubstepMs).toBe(250);
+    expect(space.derelictLifeSupportHours).toBe(48);
+    expect(space.sectionCount).toBe(3);
+    expect(space.facetBandCount).toBe(5);
+    expect(space.mountFamilyCount).toBe(4);
+    expect(space.shipsPermadeathOnDisable).toBe(false);
+    expect(space.pdcStopsSpinalSlugs).toBe(false);
+    expect(space.laserSupportsDefenseMode).toBe(true);
+    expect(space.rules).toHaveLength(3);
+    expect(space.checkShipCommand).toBe("+ship");
+    expect(space.checkBayCommand).toBe("+bay ship");
+    expect(space.checkChartCommand).toBe("+chart");
+
+    // 2. Port Law, Private-Sale Whistleblower & Polity Quarantine
+    const law = buildPortLawAndSecurityJurisdictionAdvisor({});
+    expect(law.status).toBe("port_law_jurisdiction_ready");
+    expect(law.maxReceiptsPerParty).toBe(16);
+    expect(law.reportWindowIcHours).toBe(24);
+    expect(law.reporterFineSharePermille).toBe(200);
+    expect(law.maxOffenseRowsPerPolity).toBe(64);
+    expect(law.maxMirroredClaims).toBe(256);
+    expect(law.privateOffersBypassPublicBoardGate).toBe(true);
+    expect(law.offenseBindsOnlyAtProvingPolity).toBe(true);
+    expect(law.reporterIdentityProtected).toBe(true);
+    expect(law.reportingBuyerHandsOverGoods).toBe(true);
+    expect(law.rules).toHaveLength(3);
+    expect(law.checkMarketCommand).toBe("+market");
+    expect(law.checkSalvageCommand).toBe("+salvage");
+    expect(law.checkSurveyCommand).toBe("+survey");
   });
 });

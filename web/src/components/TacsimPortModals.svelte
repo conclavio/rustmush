@@ -315,9 +315,11 @@
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
+    buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
@@ -3040,6 +3042,12 @@
   );
   const liveArenaWreckCoverSlope = $derived(
     buildArenaWreckCoverSlopeHeatAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceBubbleWeapons = $derived(
+    buildSpaceBubbleAndWeaponsRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortLawSecurity = $derived(
+    buildPortLawAndSecurityJurisdictionAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15015,6 +15023,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaWreckCoverSlope.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Combat Bubble, Derelict Window &amp; 4-Mount Arsenal</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceBubbleWeapons.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceBubbleWeapons.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceBubbleWeapons.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space combat bubble derelict window and 4-mount arsenal">
+                  <div class="order-card-head">
+                    <strong>Space Bubble &amp; Mount Counterplay</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceBubbleWeapons.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceBubbleWeapons.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Law, Private-Sale Whistleblower &amp; Polity Quarantine</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortLawSecurity.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortLawSecurity.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortLawSecurity.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port law private-sale whistleblower and polity quarantine">
+                  <div class="order-card-head">
+                    <strong>Jurisdiction &amp; Whistleblower Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortLawSecurity.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortLawSecurity.advisoryNote}</p>
                 </div>
               </section>
             {/if}
