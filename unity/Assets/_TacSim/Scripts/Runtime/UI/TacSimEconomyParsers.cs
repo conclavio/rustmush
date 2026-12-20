@@ -14549,6 +14549,296 @@ namespace TacSim.UI
             plan.CombinedVoyageGrossMinor = plan.GuaranteedJobPayMinor + plan.SpeculativeCargoProfitMinor;
             return plan;
         }
+
+        // ── Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor ──
+
+        public static FacilityWorkOrderRouterPlan BuildFacilityWorkOrderRouter(ParsedFacilityWorkOrderDesk desk)
+        {
+            var plan = new FacilityWorkOrderRouterPlan();
+            var facilities = desk != null ? desk.Facilities : null;
+            var workOrders = desk != null ? desk.WorkOrders : null;
+
+            int totalSlots = 0;
+            int availSlots = 0;
+            if (facilities != null)
+            {
+                for (int i = 0; i < facilities.Count; i++)
+                {
+                    var f = facilities[i];
+                    if (f == null) continue;
+                    int maxS = Math.Max(0, f.MaxSlots);
+                    int availS = Math.Max(0, Math.Min(maxS, f.AvailableSlots));
+                    totalSlots += maxS;
+                    availSlots += availS;
+                    int usedS = Math.Max(0, maxS - availS);
+                    var row = new RankedFacilitySlotRow
+                    {
+                        Id = f.Id,
+                        MaxSlots = maxS,
+                        AvailableSlots = availS,
+                        UtilizationPct = maxS > 0 ? Math.Min(100, (int)Math.Round(usedS * 100.0 / maxS)) : 0,
+                        MarginPermille = f.MarginPermille,
+                        CustomersText = f.CustomersText,
+                        Owner = f.Owner,
+                        HasOpenSlot = availS > 0,
+                        ShowCommand = f.ShowCommand
+                    };
+                    if (f.Capabilities != null) row.Capabilities.AddRange(f.Capabilities);
+                    plan.RankedFacilities.Add(row);
+                }
+            }
+
+            plan.RankedFacilities.Sort((a, b) =>
+            {
+                if (a.HasOpenSlot != b.HasOpenSlot) return a.HasOpenSlot ? -1 : 1;
+                int aM = a.MarginPermille ?? int.MaxValue;
+                int bM = b.MarginPermille ?? int.MaxValue;
+                if (aM != bM) return aM.CompareTo(bM);
+                return b.AvailableSlots.CompareTo(a.AvailableSlots);
+            });
+
+            ParsedWorkOrderRow readyWo = null;
+            ParsedWorkOrderRow draftWo = null;
+            if (workOrders != null)
+            {
+                for (int i = 0; i < workOrders.Count; i++)
+                {
+                    var wo = workOrders[i];
+                    if (wo == null || wo.IsTerminal) continue;
+                    plan.ActiveWorkOrderCount++;
+                    if (wo.IsReadyOrCompleted)
+                    {
+                        plan.ReadyWorkOrderCount++;
+                        if (readyWo == null) readyWo = wo;
+                    }
+                    if (wo.IsDraft)
+                    {
+                        plan.DraftWorkOrderCount++;
+                        if (draftWo == null) draftWo = wo;
+                    }
+                    if (wo.IsInterrupted) plan.InterruptedWorkOrderCount++;
+                }
+            }
+
+            if (readyWo != null && !string.IsNullOrEmpty(readyWo.DeliverCommand))
+            {
+                plan.PriorityActionLabel = $"Deliver {readyWo.Id}";
+                plan.PriorityActionCommand = readyWo.DeliverCommand;
+                plan.PriorityRequiresConfirm = false;
+            }
+            else if (draftWo != null && !string.IsNullOrEmpty(draftWo.SubmitCommand) && !string.IsNullOrEmpty(draftWo.QuoteSummary))
+            {
+                plan.PriorityActionLabel = $"Submit {draftWo.Id}";
+                plan.PriorityActionCommand = draftWo.SubmitCommand;
+                plan.PriorityRequiresConfirm = true;
+            }
+            else if (draftWo != null && !string.IsNullOrEmpty(draftWo.QuoteCommand))
+            {
+                plan.PriorityActionLabel = $"Quote {draftWo.Id}";
+                plan.PriorityActionCommand = draftWo.QuoteCommand;
+                plan.PriorityRequiresConfirm = false;
+            }
+
+            RankedFacilitySlotRow bestOpen = null;
+            for (int i = 0; i < plan.RankedFacilities.Count; i++)
+            {
+                if (plan.RankedFacilities[i].HasOpenSlot)
+                {
+                    bestOpen = plan.RankedFacilities[i];
+                    break;
+                }
+            }
+            if (bestOpen == null && plan.RankedFacilities.Count > 0) bestOpen = plan.RankedFacilities[0];
+
+            int usedTotal = Math.Max(0, totalSlots - availSlots);
+            plan.FacilityCount = plan.RankedFacilities.Count;
+            plan.TotalSlots = totalSlots;
+            plan.AvailableSlots = availSlots;
+            plan.SaturationPct = totalSlots > 0 ? Math.Min(100, (int)Math.Round(usedTotal * 100.0 / totalSlots)) : 0;
+            plan.BestFacilityId = bestOpen != null ? bestOpen.Id : string.Empty;
+            plan.BestFacilityMarginPermille = bestOpen != null ? bestOpen.MarginPermille : null;
+            return plan;
+        }
+
+        private static readonly (string[] Keywords, string RecipeId)[] HullNameToYardRecipe =
+        {
+            (new[] { "dray-p", "dray_p", "prospector dray" }, "dray_p"),
+            (new[] { "dray" }, "dray"),
+            (new[] { "prospector" }, "tv_prospector"),
+            (new[] { "escort" }, "tv_escort"),
+            (new[] { "tender" }, "tv_tender"),
+            (new[] { "wrecker" }, "tv_wrecker"),
+            (new[] { "scout" }, "scout_mk1"),
+            (new[] { "laser" }, "line_tank_laser"),
+            (new[] { "thermal" }, "line_tank_thermal"),
+            (new[] { "eccm" }, "line_tank_eccm"),
+            (new[] { "ecm" }, "line_tank_ecm"),
+            (new[] { "line tank", "line_tank" }, "line_tank"),
+            (new[] { "heavy" }, "heavy_mk1"),
+            (new[] { "biped mk2", "biped_mk2", "mk2 biped" }, "biped_mk2"),
+            (new[] { "biped" }, "biped_mk1"),
+            (new[] { "crawler" }, "tycho_crawler"),
+            (new[] { "lifter" }, "tycho_lifter")
+        };
+
+        private static IndustryCatalogEntry MatchYardRecipeForHullName(string hullName)
+        {
+            string s = (hullName ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(s)) return null;
+            for (int i = 0; i < HullNameToYardRecipe.Length; i++)
+            {
+                var entry = HullNameToYardRecipe[i];
+                for (int k = 0; k < entry.Keywords.Length; k++)
+                {
+                    if (s.Contains(entry.Keywords[k]))
+                    {
+                        for (int y = 0; y < YardCatalog.Length; y++)
+                        {
+                            if (string.Equals(YardCatalog[y].Id, entry.RecipeId, StringComparison.OrdinalIgnoreCase))
+                                return YardCatalog[y];
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        public static SalvagePortfolioAdvisorPlan BuildSalvagePortfolioAdvisor(
+            ParsedSalvageDesk salvageDesk,
+            TacSimTradeAndShipState trade)
+        {
+            var plan = new SalvagePortfolioAdvisorPlan();
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+
+            if (salvageDesk != null && salvageDesk.Claims != null)
+            {
+                for (int i = 0; i < salvageDesk.Claims.Count; i++)
+                {
+                    var cl = salvageDesk.Claims[i];
+                    if (cl == null) continue;
+                    if (!cl.IsFiled) plan.UnfiledClaimCount++;
+                    else if (cl.ContestCount > 0) plan.ContestedClaimCount++;
+                    else plan.UncontestedFiledCount++;
+
+                    string urgency = !cl.IsFiled
+                        ? "Unfiled Wreck"
+                        : (cl.ContestCount > 0 ? $"Contested ({cl.ContestCount})" : "Uncontested Filed");
+
+                    plan.Claims.Add(new SalvageClaimActionRow
+                    {
+                        HullId = cl.HullId,
+                        HullRef = cl.HullRef,
+                        HullName = cl.HullName,
+                        Site = cl.Site,
+                        IsFiled = cl.IsFiled,
+                        ContestCount = cl.ContestCount,
+                        UrgencyLabel = urgency,
+                        InspectCommand = $"+salvage/inspect {cl.HullRef}",
+                        ClaimCommand = !cl.IsFiled ? $"+salvage/claim {cl.HullRef}" : string.Empty,
+                        BlackBoxCommand = $"+hull/box {cl.HullRef}"
+                    });
+                }
+            }
+
+            plan.Claims.Sort((a, b) =>
+            {
+                if (a.IsFiled != b.IsFiled) return a.IsFiled ? 1 : -1;
+                return b.ContestCount.CompareTo(a.ContestCount);
+            });
+
+            long alloyRefMinor = LowestLocalAskForGood(trade, "structural_alloys") ?? 40000L;
+            long partsRefMinor = LowestLocalAskForGood(trade, "industrial_parts") ?? 40000L;
+
+            if (salvageDesk != null && salvageDesk.ForSaleHulls != null)
+            {
+                for (int i = 0; i < salvageDesk.ForSaleHulls.Count; i++)
+                {
+                    var h = salvageDesk.ForSaleHulls[i];
+                    if (h == null) continue;
+                    long priceMinor = ParseBayQuoteCreditsMinor(h.PriceText);
+                    bool affordable = priceMinor > 0L && creditsMinor >= priceMinor;
+                    if (affordable) plan.AffordableDealCount++;
+
+                    var matchedYard = MatchYardRecipeForHullName(h.HullName);
+                    long? estNewBuild = null;
+                    if (matchedYard != null)
+                    {
+                        var inputs = ParseRecipeInputsSummary(matchedYard.InputsSummary);
+                        long matCost = 0L;
+                        for (int ii = 0; ii < inputs.Count; ii++)
+                        {
+                            var ing = inputs[ii];
+                            long unit = ing.GoodId == "structural_alloys"
+                                ? alloyRefMinor
+                                : (ing.GoodId == "industrial_parts"
+                                    ? partsRefMinor
+                                    : (LowestLocalAskForGood(trade, ing.GoodId) ?? 40000L));
+                            matCost += unit * ing.QtyPerBatch;
+                        }
+                        estNewBuild = matCost;
+                    }
+
+                    long? savings = (estNewBuild.HasValue && priceMinor > 0L)
+                        ? (long?)(estNewBuild.Value - priceMinor)
+                        : null;
+
+                    string verdict = "unmatched";
+                    string verdictLabel = "Market Listing";
+                    if (savings.HasValue && estNewBuild.HasValue && estNewBuild.Value > 0L)
+                    {
+                        int ratioPct = (int)Math.Round(priceMinor * 100.0 / estNewBuild.Value);
+                        if (ratioPct <= 90)
+                        {
+                            verdict = "bargain";
+                            verdictLabel = "Bargain Hull";
+                        }
+                        else if (ratioPct <= 115)
+                        {
+                            verdict = "fair";
+                            verdictLabel = "Fair Value";
+                        }
+                        else
+                        {
+                            verdict = "premium";
+                            verdictLabel = "Premium Price";
+                        }
+                    }
+
+                    plan.ForSaleDeals.Add(new RestoredHullDealRow
+                    {
+                        HullId = h.HullId,
+                        HullRef = h.HullRef,
+                        HullName = h.HullName,
+                        House = h.House,
+                        Port = h.Port,
+                        PriceText = h.PriceText,
+                        PriceMinor = priceMinor,
+                        MatchedYardRecipeId = matchedYard != null ? matchedYard.Id : string.Empty,
+                        MatchedYardWorkUnits = matchedYard != null ? matchedYard.WorkUnits : 0,
+                        EstNewBuildMaterialMinor = estNewBuild,
+                        SavingsVsNewBuildMinor = savings,
+                        AffordableNow = affordable,
+                        DealVerdict = verdict,
+                        DealLabel = verdictLabel,
+                        PreviewCommand = h.PreviewCommand,
+                        BuyCommand = h.BuyCommand
+                    });
+                }
+            }
+
+            plan.ForSaleDeals.Sort((a, b) =>
+            {
+                long aSav = a.SavingsVsNewBuildMinor ?? long.MinValue;
+                long bSav = b.SavingsVsNewBuildMinor ?? long.MinValue;
+                if (aSav != bSav) return bSav.CompareTo(aSav);
+                return a.PriceMinor.CompareTo(b.PriceMinor);
+            });
+
+            plan.ClaimCount = plan.Claims.Count;
+            plan.ForSaleCount = plan.ForSaleDeals.Count;
+            plan.BestDealHullRef = plan.ForSaleDeals.Count > 0 ? plan.ForSaleDeals[0].HullRef : string.Empty;
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -15833,6 +16123,89 @@ namespace TacSim.UI
         public string RefreshJobsCommand = "+market/jobs";
         public OptimalCargoMixPlan RemainingCargoMix = new OptimalCargoMixPlan();
         public List<StackedDestinationJob> StackedJobs { get; } = new List<StackedDestinationJob>();
+    }
+
+    public sealed class RankedFacilitySlotRow
+    {
+        public string Id = string.Empty;
+        public int MaxSlots;
+        public int AvailableSlots;
+        public int UtilizationPct;
+        public int? MarginPermille;
+        public string CustomersText = string.Empty;
+        public string Owner = string.Empty;
+        public bool HasOpenSlot;
+        public string ShowCommand = string.Empty;
+        public List<string> Capabilities { get; } = new List<string>();
+    }
+
+    public sealed class FacilityWorkOrderRouterPlan
+    {
+        public int FacilityCount;
+        public int TotalSlots;
+        public int AvailableSlots;
+        public int SaturationPct;
+        public string BestFacilityId = string.Empty;
+        public int? BestFacilityMarginPermille;
+        public int ActiveWorkOrderCount;
+        public int DraftWorkOrderCount;
+        public int InterruptedWorkOrderCount;
+        public int ReadyWorkOrderCount;
+        public string PriorityActionLabel = string.Empty;
+        public string PriorityActionCommand = string.Empty;
+        public bool PriorityRequiresConfirm;
+        public string RefreshFacilitiesCommand = "@facility/list";
+        public string RefreshWorkOrdersCommand = "@wo/list";
+        public List<RankedFacilitySlotRow> RankedFacilities { get; } = new List<RankedFacilitySlotRow>();
+    }
+
+    public sealed class RestoredHullDealRow
+    {
+        public string HullId = string.Empty;
+        public string HullRef = string.Empty;
+        public string HullName = string.Empty;
+        public string House = string.Empty;
+        public string Port = string.Empty;
+        public string PriceText = string.Empty;
+        public long PriceMinor;
+        public string MatchedYardRecipeId = string.Empty;
+        public int MatchedYardWorkUnits;
+        public long? EstNewBuildMaterialMinor;
+        public long? SavingsVsNewBuildMinor;
+        public bool AffordableNow;
+        public string DealVerdict = "unmatched";
+        public string DealLabel = "Market Listing";
+        public string PreviewCommand = string.Empty;
+        public string BuyCommand = string.Empty;
+    }
+
+    public sealed class SalvageClaimActionRow
+    {
+        public string HullId = string.Empty;
+        public string HullRef = string.Empty;
+        public string HullName = string.Empty;
+        public string Site = string.Empty;
+        public bool IsFiled;
+        public int ContestCount;
+        public string UrgencyLabel = string.Empty;
+        public string InspectCommand = string.Empty;
+        public string ClaimCommand = string.Empty;
+        public string BlackBoxCommand = string.Empty;
+    }
+
+    public sealed class SalvagePortfolioAdvisorPlan
+    {
+        public int ClaimCount;
+        public int ContestedClaimCount;
+        public int UnfiledClaimCount;
+        public int UncontestedFiledCount;
+        public int ForSaleCount;
+        public int AffordableDealCount;
+        public string BestDealHullRef = string.Empty;
+        public string RefreshClaimsCommand = "+salvage";
+        public string RefreshForSaleCommand = "+salvage/forsale";
+        public List<SalvageClaimActionRow> Claims { get; } = new List<SalvageClaimActionRow>();
+        public List<RestoredHullDealRow> ForSaleDeals { get; } = new List<RestoredHullDealRow>();
     }
 
     public sealed class ParsedOreDepositRow

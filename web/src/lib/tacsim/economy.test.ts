@@ -312,6 +312,7 @@ import {
   buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
   buildDebtSolvencyPlan,
+  buildFacilityWorkOrderRouter,
   buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildLockerEconomicsAdvisor,
@@ -322,6 +323,7 @@ import {
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
+  buildSalvagePortfolioAdvisor,
   buildVoyagePreflightChecklist,
   SHIPPED_MINING_ORES,
   SHIPPED_MUNITIONS,
@@ -3663,5 +3665,67 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stacked.reservedJobMassKg).toBe(20_000);
     expect(stacked.speculativeCargoProfitMinor).toBeGreaterThan(1_000_000);
     expect(stacked.combinedVoyageGrossMinor).toBe(stacked.guaranteedJobPayMinor + stacked.speculativeCargoProfitMinor);
+  });
+
+  it("Wave OZ: routes facility slots by lowest margin and compares restored salvage hulls against new-build BOM", () => {
+    const facDesk = parseFacilityWorkOrderLines([
+      "Facility #41: 4 slots (0 available)",
+      "Facility #41: customers public, margin 20 per mille; policy revision 1.",
+      "Facility #42: 6 slots (3 available)",
+      "Facility #42: customers public, margin 80 per mille; policy revision 2.",
+      "Facility #43: 4 slots (2 available)",
+      "Facility #43: customers public, margin 35 per mille; policy revision 1.",
+      "wo#1111222233334444: Ready at facility #43, quantity 2.",
+      "wo#5555666677778888: Draft at facility #42, quantity 1.",
+    ]);
+    const router = buildFacilityWorkOrderRouter(facDesk);
+    expect(router.facilityCount).toBe(3);
+    expect(router.totalSlots).toBe(14);
+    expect(router.availableSlots).toBe(5);
+    // Facility #43 has open slots (2) and lower margin (35‰) than #42 (80‰); #41 is full (0 avail)
+    expect(router.bestFacilityId).toBe("43");
+    expect(router.bestFacilityMarginPermille).toBe(35);
+    expect(router.readyWorkOrderCount).toBe(1);
+    expect(router.draftWorkOrderCount).toBe(1);
+    expect(router.priorityActionCommand).toBe("@wo/deliver wo#1111222233334444");
+    expect(router.priorityRequiresConfirm).toBe(false);
+
+    const salvageDesk = parseSalvageDeskLines([
+      "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.",
+      "#902 the Line Tank Bravo — recovered at Stickney, in the Phoenix's bay; filed as contract #88, open 12h, 1 contest(s); salvor.",
+      "Hulls for sale by the recovery houses:",
+      "#950 Dray Freighter, restored by Ceres Recovery at Ceres: 50,000.00cr.",
+      "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr.",
+    ]);
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 6_000_000, // 60,000cr
+      asks: [
+        { goodId: "structural_alloys", quantity: 200, unitPriceMinor: 40_000, funded: true },
+        { goodId: "industrial_parts", quantity: 100, unitPriceMinor: 45_000, funded: true },
+      ],
+    };
+
+    const salvage = buildSalvagePortfolioAdvisor(salvageDesk, trade);
+    expect(salvage.claimCount).toBe(2);
+    expect(salvage.unfiledClaimCount).toBe(1);
+    expect(salvage.contestedClaimCount).toBe(1);
+    // Unfiled wreck sorts first with +salvage/claim #901
+    expect(salvage.claims[0]?.hullRef).toBe("#901");
+    expect(salvage.claims[0]?.claimCommand).toBe("+salvage/claim #901");
+    expect(salvage.claims[0]?.blackBoxCommand).toBe("+hull/box #901");
+
+    // Dray BOM: 163*400cr + 55*450cr = 65,200 + 24,750 = 89,950cr vs restored 50,000cr -> Bargain (+39,950cr savings!)
+    expect(salvage.forSaleCount).toBe(2);
+    expect(salvage.affordableDealCount).toBe(2);
+    const drayDeal = salvage.forSaleDeals.find((d) => d.hullRef === "#950");
+    expect(drayDeal?.matchedYardRecipeId).toBe("dray");
+    expect(drayDeal?.estNewBuildMaterialMinor).toBe(8_995_000);
+    expect(drayDeal?.savingsVsNewBuildMinor).toBe(3_995_000);
+    expect(drayDeal?.dealVerdict).toBe("bargain");
+    expect(drayDeal?.affordableNow).toBe(true);
+    expect(salvage.refreshClaimsCommand).toBe("+salvage");
+    expect(salvage.refreshForSaleCommand).toBe("+salvage/forsale");
   });
 });
