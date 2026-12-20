@@ -1473,6 +1473,15 @@ namespace TacSim.UI
         private Button _yardFacilityShipBtn;
         public WorksOrderContractRulesPlan LatestWorksOrderContractRules { get; private set; }
         public PortFacilityCapabilitiesPlan LatestPortFacilityCapabilities { get; private set; }
+        // Wave SA (PR 110): Collector Drone Sortie Bubble & Endurance + Space Linkdead Backup Mind Seat Rules
+        private Button _collectorSortieShipBtn;
+        private Button _collectorSortieChartBtn;
+        private Button _collectorSortieMindsBtn;
+        private Button _spaceBackupShipBtn;
+        private Button _spaceBackupMindsBtn;
+        private Button _spaceBackupCoreBtn;
+        public CollectorDroneSortieRulesPlan LatestCollectorDroneSortieRules { get; private set; }
+        public SpaceBackupMindSeatRulesPlan LatestSpaceBackupMindSeatRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3199,6 +3208,12 @@ namespace TacSim.UI
                 "yard_facility_yard" => _yardFacilityYardBtn,
                 "yard_facility_works" => _yardFacilityWorksBtn,
                 "yard_facility_ship" => _yardFacilityShipBtn,
+                "collector_sortie_ship" => _collectorSortieShipBtn,
+                "collector_sortie_chart" => _collectorSortieChartBtn,
+                "collector_sortie_minds" => _collectorSortieMindsBtn,
+                "space_backup_ship" => _spaceBackupShipBtn,
+                "space_backup_minds" => _spaceBackupMindsBtn,
+                "space_backup_core" => _spaceBackupCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5246,6 +5261,14 @@ namespace TacSim.UI
             _yardFacilityYardBtn = null;
             _yardFacilityWorksBtn = null;
             _yardFacilityShipBtn = null;
+            LatestCollectorDroneSortieRules = null;
+            LatestSpaceBackupMindSeatRules = null;
+            _collectorSortieShipBtn = null;
+            _collectorSortieChartBtn = null;
+            _collectorSortieMindsBtn = null;
+            _spaceBackupShipBtn = null;
+            _spaceBackupMindsBtn = null;
+            _spaceBackupCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10820,6 +10843,14 @@ namespace TacSim.UI
             _yardFacilityYardBtn = null;
             _yardFacilityWorksBtn = null;
             _yardFacilityShipBtn = null;
+            LatestCollectorDroneSortieRules = null;
+            LatestSpaceBackupMindSeatRules = null;
+            _collectorSortieShipBtn = null;
+            _collectorSortieChartBtn = null;
+            _collectorSortieMindsBtn = null;
+            _spaceBackupShipBtn = null;
+            _spaceBackupMindsBtn = null;
+            _spaceBackupCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15859,6 +15890,37 @@ namespace TacSim.UI
                 SetRect(_yardFacilityWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _yardFacilityShipBtn = CreateButton(pfccRz.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pfcShipCmdRz));
                 SetRect(_yardFacilityShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SA (PR 110): Collector Drone Sortie Bubble & Endurance + Space Linkdead Backup Mind Seat Rules
+                LatestCollectorDroneSortieRules = TacSimEconomyParsers.BuildCollectorDroneSortieRulesAdvisor(tradeForIndustry);
+                var cdsSa = LatestCollectorDroneSortieRules;
+                var cdscSa = CreateCardRow(_industryOrderCardsRoot, "CollectorDroneSortieCard", new Color(0.14f, 0.28f, 0.24f, 0.96f), 40f);
+                var cdslSa = CreateText(cdscSa.transform, $"[COLLECTOR DRONES: {cdsSa.StatusLabel}] {cdsSa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdslSa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdsShipCmdSa = cdsSa.CheckShipCommand;
+                string cdsChartCmdSa = cdsSa.CheckChartCommand;
+                string cdsMindsCmdSa = cdsSa.CheckMindsCommand;
+                _collectorSortieShipBtn = CreateButton(cdscSa.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdsShipCmdSa));
+                SetRect(_collectorSortieShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _collectorSortieChartBtn = CreateButton(cdscSa.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdsChartCmdSa));
+                SetRect(_collectorSortieChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _collectorSortieMindsBtn = CreateButton(cdscSa.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdsMindsCmdSa));
+                SetRect(_collectorSortieMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSpaceBackupMindSeatRules = TacSimEconomyParsers.BuildSpaceBackupMindSeatRulesAdvisor(tradeForIndustry);
+                var sbmSa = LatestSpaceBackupMindSeatRules;
+                var sbmcSa = CreateCardRow(_industryOrderCardsRoot, "SpaceBackupMindSeatCard", new Color(0.20f, 0.16f, 0.28f, 0.96f), 40f);
+                var sbmlSa = CreateText(sbmcSa.transform, $"[SPACE BACKUP MIND: {sbmSa.StatusLabel}] {sbmSa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sbmlSa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sbmShipCmdSa = sbmSa.CheckShipCommand;
+                string sbmMindsCmdSa = sbmSa.CheckMindsCommand;
+                string sbmCoreCmdSa = sbmSa.CheckCoreCommand;
+                _spaceBackupShipBtn = CreateButton(sbmcSa.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sbmShipCmdSa));
+                SetRect(_spaceBackupShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceBackupMindsBtn = CreateButton(sbmcSa.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sbmMindsCmdSa));
+                SetRect(_spaceBackupMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceBackupCoreBtn = CreateButton(sbmcSa.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sbmCoreCmdSa));
+                SetRect(_spaceBackupCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

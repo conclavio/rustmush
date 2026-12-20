@@ -332,9 +332,11 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceAsteroidMiningRulesAdvisor,
+    buildSpaceBackupMindSeatRulesAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildArenaCatchupReportRulesAdvisor,
     buildBulletinCostBasisAndJobsAdvisor,
+    buildCollectorDroneSortieRulesAdvisor,
     buildCoopProceedsShareRulesAdvisor,
     buildDetachmentPreflightRulesAdvisor,
     buildHaulerHouseDispatchRulesAdvisor,
@@ -3176,6 +3178,12 @@
   );
   const livePortFacilityCapabilities = $derived(
     buildPortFacilityCapabilitiesAdvisor(app.tacsim.trade),
+  );
+  const liveCollectorDroneSortieRules = $derived(
+    buildCollectorDroneSortieRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceBackupMindSeatRules = $derived(
+    buildSpaceBackupMindSeatRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15967,6 +15975,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortFacilityCapabilities.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Collector Drone Sortie Bubble, Standoff &amp; Endurance</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCollectorDroneSortieRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCollectorDroneSortieRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCollectorDroneSortieRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="collector drone sortie bubble standoff and endurance">
+                  <div class="order-card-head">
+                    <strong>Drone Launch Standoff &amp; Deposit Lock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCollectorDroneSortieRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCollectorDroneSortieRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Linkdead Backup Mind Seat &amp; Absent Postures</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceBackupMindSeatRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceBackupMindSeatRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceBackupMindSeatRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space linkdead backup mind seat and absent postures">
+                  <div class="order-card-head">
+                    <strong>Link-Loss Fallback &amp; Customs Rule</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceBackupMindSeatRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceBackupMindSeatRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

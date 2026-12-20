@@ -36348,3 +36348,135 @@ export function buildPortFacilityCapabilitiesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave SA (PR 110): Collector Drone Sortie Bubble & Endurance + Space Linkdead Backup Mind Seat Rules ──
+
+export interface CollectorSortieRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CollectorDroneSortieRulesPlan {
+  droneHoldTonnes: number;
+  collectorReachMeters: number;
+  droneBayRangeMeters: number;
+  droneLaunchStandoffMeters: number;
+  droneStepWallMs: number;
+  droneEnduranceSteps: number;
+  unlandedOreNeverDebitsDeposit: boolean;
+  rules: CollectorSortieRuleRow[];
+  status: "collector_sortie_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildCollectorDroneSortieRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CollectorDroneSortieRulesPlan {
+  const rules: CollectorSortieRuleRow[] = [
+    {
+      id: "standoff_and_reach_geometry",
+      label: "250 m Minimum Launch Standoff, 150 m Collector Reach & 60 m Bay",
+      valueText: "Launch standoff >=250 m (approach 600 m) · 150 m reach · 60 m bay range",
+      detail: "A drone must leave its 60 m bay reach to harvest within 150 m of the rock and fly back to land; launching closer than 250 m (150 + 60 + 40 m) is refused so drones cannot harvest without undocking.",
+    },
+    {
+      id: "hold_endurance_and_step_cadence",
+      label: "4 t Hold Capacity & 240-Step (4-Minute) Empty-Reel Endurance",
+      valueText: "4 t hold (1 t/lift) · 1,000 ms fixed step · 240 steps max -> reeled empty",
+      detail: "Each collector drone holds 4 t (1,000 kg per lift) and flies deterministic 1-second bubble steps under its mind; any drone still outside bay reach after 240 steps is reeled in with an empty hold.",
+    },
+    {
+      id: "conserved_deposit_reservation",
+      label: "Deposit Reservation in Flight — Debited Strictly on Landing",
+      valueText: "Reserved while carried · debited on landing · lost lift stays in rock",
+      detail: "Ore lifted by a drone is reserved against the rock's deposit during flight so no second actor double-draws it, yet the deposit is debited only when the drone lands—unreturned tonnes never leave the rock.",
+    },
+  ];
+  return {
+    droneHoldTonnes: 4,
+    collectorReachMeters: 150,
+    droneBayRangeMeters: 60,
+    droneLaunchStandoffMeters: 250,
+    droneStepWallMs: 1000,
+    droneEnduranceSteps: 240,
+    unlandedOreNeverDebitsDeposit: true,
+    rules,
+    status: "collector_sortie_ready",
+    statusLabel: "4 t Hold · >=250 m Launch Standoff · 240-Step Endurance · Conserved Deposit",
+    advisoryNote:
+      "Collector drones fly real 3-ship mind bubbles (bay, rock, drone) in fixed 1,000 ms steps: launch requires >=250 m rock standoff (150 m collector reach + 60 m bay + 40 m; cluster approach parks at 600 m), each holds 4 t (1 t/lift) with a 240-step endurance before reeling in empty, and deposit ore is debited strictly on landing.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface SpaceBackupRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceBackupMindSeatRulesPlan {
+  mindFallbackTiersCount: number;
+  returnRetryWallSecs: number;
+  absentPostureCount: number;
+  sealedMindHasNoFireChannel: boolean;
+  alwaysCompliesWithCustomsStops: boolean;
+  guardDowngradesWhenUnarmedOrDisabled: boolean;
+  rules: SpaceBackupRuleRow[];
+  status: "space_backup_mind_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildSpaceBackupMindSeatRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceBackupMindSeatRulesPlan {
+  const rules: SpaceBackupRuleRow[] = [
+    {
+      id: "three_tier_backup_fallback",
+      label: "3-Tier Link-Loss Mind Fallback & Dual Sealed + House Answer",
+      valueText: "1. Sealed aboard -> 2. Store house default -> 3. Built-in doctrine",
+      detail: "After linkdead grace expires, the seat flies your sealed ship mind (helm + sensors only; no fire channel) while the house default runs beside it strictly to answer incoming fire without moving your sealed mind's lock.",
+    },
+    {
+      id: "return_hold_guard_postures",
+      label: "Return, Hold & Guard Absent Postures with 60 s Route Retry",
+      valueText: "3 postures (Return/Hold/Guard) · 60 s no-route retry · auto downgrade",
+      detail: "Return seeks the filed port then nearest open port (retrying every 60 s after no_route before holding for retrieval); Hold stays put (keeping corridor passages); Guard also defends sibling hulls in-bubble and automatically flies as Hold/Return if unarmed or drive-disabled.",
+    },
+    {
+      id: "customs_compliance_and_no_first_fire",
+      label: "Strict Customs Compliance, Defensive-Only Fire & Zero Commerce",
+      valueText: "Heaves to for customs on all postures · never fires first · no trade/mine",
+      detail: "Under every absent posture, the backup seat complies with picket/interdictor customs stops (never firing on the stopping ship), answers fire only after hostile shots land, and holds zero verbs that mine or trade.",
+    },
+  ];
+  return {
+    mindFallbackTiersCount: 3,
+    returnRetryWallSecs: 60,
+    absentPostureCount: 3,
+    sealedMindHasNoFireChannel: true,
+    alwaysCompliesWithCustomsStops: true,
+    guardDowngradesWhenUnarmedOrDisabled: true,
+    rules,
+    status: "space_backup_mind_ready",
+    statusLabel: "3-Tier Mind Fallback · Return/Hold/Guard · 60 s Retry · Customs Compliant",
+    advisoryNote:
+      "Space link-loss backup uses a 3-tier mind fallback (sealed mind -> store default -> compiled linkdead_return) where a sealed mind holds helm/sensors while the house default answers incoming fire without shifting its lock. Honors Return, Hold, and Guard postures (60 s no-route retry; unarmed/disabled Guard auto-downgrades), always heaves to for customs, and never fires first, mines, or trades.",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
