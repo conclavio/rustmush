@@ -226,6 +226,7 @@ import {
   buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
+  buildPicketAndProvingScenariosAdvisor,
   buildPortMillThroughputAtlas,
   buildPortOrgLiquidityAtlas,
   buildRelayServiceTariffAndSlaAdvisor,
@@ -236,6 +237,7 @@ import {
   buildSlackLineCrewDirectory,
   buildSpaceCombatMountAndScreenPlanner,
   buildSpacecraftHullComparisonMatrix,
+  buildStockAiDoctrineMatrix,
   buildSystemExportSinksAtlas,
   buildTychoRecoveryAndRelayRiskAdvisor,
   buildWorksRefiningAndAmmoMatrix,
@@ -6357,5 +6359,50 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(castTitan.checkVendorsCommand).toBe("+market/vendors");
     expect(castTitan.checkQuestCommand).toBe("+quest");
     expect(castTitan.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave QT: audits 6 stock Class I doctrines plus Field Pilot Class II reference and maps 4 space pickets with Safe Conduct proving specs", () => {
+    // 1. Stock AI Doctrine & Field Pilot Mind Spec Matrix
+    const doctrines = buildStockAiDoctrineMatrix({});
+    expect(doctrines.status).toBe("stock_doctrines_ready");
+    expect(doctrines.stockDoctrineCount).toBe(6);
+    expect(doctrines.stockApiVersion).toBe(10);
+    expect(doctrines.stockBuildNumber).toBe(3);
+    expect(doctrines.stockOpsCeiling).toBe(1500);
+    expect(doctrines.hasLinkLossBackup).toBe(true);
+    expect(doctrines.doctrines.some((d) => d.id === "linkdead_return" && d.role === "backup")).toBe(true);
+    expect(doctrines.referenceMindName).toBe("Field Pilot");
+    expect(doctrines.referenceMindClass).toBe("II");
+    expect(doctrines.referenceMindBytes).toBe(19_313);
+    expect(doctrines.referenceOpsLimit).toBe(3000);
+    expect(doctrines.referenceThinkMs).toBe(500);
+    expect(doctrines.referenceDefaultBandM).toBe(450);
+    expect(doctrines.referenceTerrainLabelCount).toBe(18);
+    expect(doctrines.checkMindsCommand).toBe("+minds");
+    expect(doctrines.checkCoreCommand).toBe("+core");
+    expect(doctrines.checkBayCommand).toBe("+bay ship");
+
+    // 2. Space Picket Encounter Cast & Proving Ground Safe-Conduct Scenarios
+    const pickets = buildPicketAndProvingScenariosAdvisor({});
+    expect(pickets.status).toBe("picket_and_proving_ready");
+    expect(pickets.picketActorCount).toBe(4);
+    expect(pickets.pickets.find((p) => p.id === "corvette")?.spawnRangeKm).toBe(6.0);
+    expect(pickets.pickets.find((p) => p.id === "interdictor")?.spawnRangeKm).toBe(18.0);
+    expect(pickets.pickets.find((p) => p.id === "raider")?.commander).toBe("Kaelen Vane");
+    expect(pickets.pickets.find((p) => p.id === "raider")?.spawnRangeKm).toBe(120.0);
+    expect(pickets.provingScenarioCount).toBe(3);
+    expect(pickets.safeConductName).toBe("safe_conduct.ground.v1");
+    expect(pickets.safeConductSeedCount).toBe(5);
+    expect(pickets.safeConductMaxSeconds).toBe(120);
+    expect(pickets.safeConductTotalCases).toBe(8);
+    expect(pickets.safeConductEscortCases).toBe(6);
+    expect(pickets.safeConductTransitCases).toBe(6);
+    expect(pickets.safeConductCarrierMassKg).toBe(2000);
+    expect(pickets.safeConductCarrierVolumeL).toBe(4000);
+    expect(pickets.classOneTwoChassis).toBe("line_tank");
+    expect(pickets.classThreeChassis).toBe("heavy_mk1");
+    expect(pickets.checkChartCommand).toBe("+chart");
+    expect(pickets.checkShipCommand).toBe("+ship");
+    expect(pickets.checkMindsCommand).toBe("+minds");
   });
 });

@@ -322,6 +322,7 @@
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
     buildOuterSystemArbitragePlanner,
+    buildPicketAndProvingScenariosAdvisor,
     buildPortMillThroughputAtlas,
     buildPortOrgLiquidityAtlas,
     buildRelayServiceTariffAndSlaAdvisor,
@@ -332,6 +333,7 @@
     buildSlackLineCrewDirectory,
     buildSpaceCombatMountAndScreenPlanner,
     buildSpacecraftHullComparisonMatrix,
+    buildStockAiDoctrineMatrix,
     buildSystemExportSinksAtlas,
     buildTychoRecoveryAndRelayRiskAdvisor,
     buildWorksRefiningAndAmmoMatrix,
@@ -2912,6 +2914,12 @@
   );
   const liveSixPortCast = $derived(
     buildSixPortCastDirectory(app.tacsim.trade),
+  );
+  const liveStockAiDoctrines = $derived(
+    buildStockAiDoctrineMatrix(app.tacsim.trade),
+  );
+  const livePicketAndProvingScenarios = $derived(
+    buildPicketAndProvingScenariosAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14119,6 +14127,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSixPortCast.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Stock AI Doctrines, Link-Loss Backup &amp; Field Pilot Mind Spec</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStockAiDoctrines.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStockAiDoctrines.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStockAiDoctrines.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="stock ai doctrines link-loss backup and field pilot mind spec">
+                  <div class="order-card-head">
+                    <strong>AI Doctrine Matrix</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStockAiDoctrines.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStockAiDoctrines.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Picket Encounter Cast &amp; Proving Safe-Conduct Scenarios</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePicketAndProvingScenarios.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePicketAndProvingScenarios.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePicketAndProvingScenarios.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space picket encounter cast and proving safe-conduct scenarios">
+                  <div class="order-card-head">
+                    <strong>Pickets &amp; Proving Suite</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePicketAndProvingScenarios.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePicketAndProvingScenarios.advisoryNote}</p>
                 </div>
               </section>
             {/if}

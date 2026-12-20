@@ -1176,6 +1176,15 @@ namespace TacSim.UI
         private Button _portCastPassageBtn;
         public PortOrgLiquidityPlan LatestPortOrgLiquidity { get; private set; }
         public SixPortCastDirectoryPlan LatestSixPortCast { get; private set; }
+        // Wave QT: Stock AI Doctrine & Field Pilot Mind Spec Matrix + Space Picket Cast & Proving Safe-Conduct Advisor
+        private Button _aiDoctrineMindsBtn;
+        private Button _aiDoctrineCoreBtn;
+        private Button _aiDoctrineBayBtn;
+        private Button _picketCastChartBtn;
+        private Button _picketCastShipBtn;
+        private Button _picketCastMindsBtn;
+        public StockAiDoctrineMatrixPlan LatestStockAiDoctrines { get; private set; }
+        public PicketAndProvingScenariosPlan LatestPicketAndProvingScenarios { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2704,6 +2713,12 @@ namespace TacSim.UI
                 "port_cast_vendors" => _portCastVendorsBtn,
                 "port_cast_quest" => _portCastQuestBtn,
                 "port_cast_passage" => _portCastPassageBtn,
+                "ai_doctrine_minds" => _aiDoctrineMindsBtn,
+                "ai_doctrine_core" => _aiDoctrineCoreBtn,
+                "ai_doctrine_bay" => _aiDoctrineBayBtn,
+                "picket_cast_chart" => _picketCastChartBtn,
+                "picket_cast_ship" => _picketCastShipBtn,
+                "picket_cast_minds" => _picketCastMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4487,6 +4502,14 @@ namespace TacSim.UI
             _portCastVendorsBtn = null;
             _portCastQuestBtn = null;
             _portCastPassageBtn = null;
+            LatestStockAiDoctrines = null;
+            LatestPicketAndProvingScenarios = null;
+            _aiDoctrineMindsBtn = null;
+            _aiDoctrineCoreBtn = null;
+            _aiDoctrineBayBtn = null;
+            _picketCastChartBtn = null;
+            _picketCastShipBtn = null;
+            _picketCastMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9797,6 +9820,14 @@ namespace TacSim.UI
             _portCastVendorsBtn = null;
             _portCastQuestBtn = null;
             _portCastPassageBtn = null;
+            LatestStockAiDoctrines = null;
+            LatestPicketAndProvingScenarios = null;
+            _aiDoctrineMindsBtn = null;
+            _aiDoctrineCoreBtn = null;
+            _aiDoctrineBayBtn = null;
+            _picketCastChartBtn = null;
+            _picketCastShipBtn = null;
+            _picketCastMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13813,6 +13844,37 @@ namespace TacSim.UI
                 SetRect(_portCastQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _portCastPassageBtn = CreateButton(spccQs.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(spcPassageCmdQs));
                 SetRect(_portCastPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QT: Stock AI Doctrine & Field Pilot Mind Spec Matrix + Space Picket Cast & Proving Safe-Conduct Advisor
+                LatestStockAiDoctrines = TacSimEconomyParsers.BuildStockAiDoctrineMatrix(tradeForIndustry);
+                var aidQt = LatestStockAiDoctrines;
+                var aidcQt = CreateCardRow(_industryOrderCardsRoot, "StockAiDoctrineCard", new Color(0.10f, 0.24f, 0.30f, 0.96f), 40f);
+                var aidlQt = CreateText(aidcQt.transform, $"[AI DOCTRINES: {aidQt.StatusLabel}] {aidQt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(aidlQt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string aidMindsCmdQt = aidQt.CheckMindsCommand;
+                string aidCoreCmdQt = aidQt.CheckCoreCommand;
+                string aidBayCmdQt = aidQt.CheckBayCommand;
+                _aiDoctrineMindsBtn = CreateButton(aidcQt.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(aidMindsCmdQt));
+                SetRect(_aiDoctrineMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _aiDoctrineCoreBtn = CreateButton(aidcQt.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aidCoreCmdQt));
+                SetRect(_aiDoctrineCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _aiDoctrineBayBtn = CreateButton(aidcQt.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(aidBayCmdQt));
+                SetRect(_aiDoctrineBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPicketAndProvingScenarios = TacSimEconomyParsers.BuildPicketAndProvingScenariosAdvisor(tradeForIndustry);
+                var pckQt = LatestPicketAndProvingScenarios;
+                var pckcQt = CreateCardRow(_industryOrderCardsRoot, "PicketProvingCard", new Color(0.24f, 0.16f, 0.28f, 0.96f), 40f);
+                var pcklQt = CreateText(pckcQt.transform, $"[PICKETS & PROVING: {pckQt.StatusLabel}] {pckQt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pcklQt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pckChartCmdQt = pckQt.CheckChartCommand;
+                string pckShipCmdQt = pckQt.CheckShipCommand;
+                string pckMindsCmdQt = pckQt.CheckMindsCommand;
+                _picketCastChartBtn = CreateButton(pckcQt.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pckChartCmdQt));
+                SetRect(_picketCastChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _picketCastShipBtn = CreateButton(pckcQt.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pckShipCmdQt));
+                SetRect(_picketCastShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _picketCastMindsBtn = CreateButton(pckcQt.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pckMindsCmdQt));
+                SetRect(_picketCastMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
