@@ -4371,5 +4371,74 @@
       "readyForReleaseAfter": true,
       "secondRunHealed": false
     }
+  },
+  "workspaceReleasePipelineAndQualityDelta": {
+    "deltaBefore": {
+      "totalFiles": 5,
+      "comparedFiles": 4,
+      "newFiles": 1,
+      "improvedCount": 0,
+      "regressedCount": 2,
+      "unchangedCount": 2,
+      "netScoreDelta": -58,
+      "netErrorDelta": 3,
+      "hasRegressions": true,
+      "regressedFileIds": [
+        "tacsim.cast.ceres_latched",
+        "tacsim.tool.regressed_drill"
+      ]
+    },
+    "pipeline": {
+      "changed": true,
+      "qualityActionsCount": 12,
+      "prepActionsCount": 4,
+      "totalActions": 16,
+      "finalFileCount": 4,
+      "healedFileIds": [
+        "tacsim.cast.ceres_latched",
+        "tacsim.mind.new_manifest",
+        "tacsim.tool.regressed_drill"
+      ],
+      "updatedDocIds": [
+        "tacsim.cast.ceres_latched",
+        "tacsim.mind.new_manifest",
+        "tacsim.quests.dependent",
+        "tacsim.tool.regressed_drill"
+      ],
+      "prunedIds": [
+        "tacsim.noise.unchanged"
+      ],
+      "snapshotsEnabledIds": [
+        "tacsim.cast.ceres_latched"
+      ],
+      "bumpedVersionCount": 1,
+      "pinsSyncedCount": 1,
+      "qualityScoreBefore": 68,
+      "qualityScoreAfter": 100,
+      "qualityGradeBefore": "C",
+      "qualityGradeAfter": "A",
+      "prepScoreBefore": 56,
+      "prepScoreAfter": 100,
+      "regressionsBefore": 2,
+      "regressionsAfter": 0,
+      "readyForPr": true,
+      "suggestedTitle": "feat(content): update drill_regressed and 3 other files",
+      "suggestedBranchSlug": "drill-regressed-component-cast",
+      "hasQualitySectionInBody": true,
+      "hasDeltaLineInBody": true,
+      "secondRunChanged": false,
+      "secondRunTotalActions": 0
+    },
+    "deltaAfter": {
+      "totalFiles": 4,
+      "comparedFiles": 3,
+      "newFiles": 1,
+      "improvedCount": 1,
+      "regressedCount": 0,
+      "unchangedCount": 2,
+      "netScoreDelta": 4,
+      "netErrorDelta": 0,
+      "hasRegressions": false
+    }
   }
 }

@@ -40,8 +40,11 @@
   } from "$lib/content/pr-readiness";
   import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
   import {
+    analyzeWorkspaceQualityDelta,
     analyzeWorkspaceQualityRollup,
+    buildPrQualitySectionMarkdown,
     healWorkspaceStagedPacks,
+    runWorkspaceReleasePipeline,
   } from "$lib/content/workspace-quality-rollup";
   import {
     BATCH_BUNDLE_PRESETS,
@@ -107,6 +110,9 @@
   let showDependencyDag = $state<boolean>(false);
   let showQualityRollup = $state<boolean>(false);
   const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
+  const qualityDelta = $derived(analyzeWorkspaceQualityDelta(stagedFiles, catalog));
+  const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
+  const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
 
   function applyWorkspaceQualityHeal(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
@@ -119,6 +125,34 @@
       res.healedFiles.map((f) => ({ id: f.id, nextDoc: f.nextDoc })),
       res.summary,
     );
+    localNotice = res.summary;
+    onStatus?.(res.summary);
+  }
+
+  function applyFullReleasePipeline(): void {
+    if (!onApplyBatchEdits || stagedFiles.length === 0) return;
+    const res = runWorkspaceReleasePipeline(
+      stagedFiles,
+      catalog,
+      catalogPacks,
+      codeBoundIds,
+      preflightResult,
+    );
+    for (const id of res.prunedIds) {
+      onRevertFile(id);
+    }
+    if (res.updatedDocs.length > 0) {
+      onApplyBatchEdits(
+        res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+        res.summary,
+      );
+    }
+    for (const id of res.snapshotsEnabledIds) {
+      onToggleHistorical(id, true);
+    }
+    branchSlug = res.suggestedBranchSlug;
+    prTitle = res.suggestedTitle;
+    prBody = res.composedPrBody;
     localNotice = res.summary;
     onStatus?.(res.summary);
   }
@@ -279,8 +313,13 @@
   }
 
   function composeReadinessBody(): void {
-    prBody = composeStructuredPrBody(stagedFiles, readinessReport, releaseImpact);
-    localNotice = "Composed structured PR release notes with domain impact, verification plan, and readiness checklist.";
+    prBody = composeStructuredPrBody(
+      stagedFiles,
+      readinessReport,
+      releaseImpact,
+      prQualityMarkdown,
+    );
+    localNotice = "Composed structured PR release notes with domain impact, verification plan, 30-domain quality gate, and readiness checklist.";
   }
 
   function applySuggestedMetadata(): void {
@@ -288,7 +327,12 @@
     branchSlug = suggested.branchSlug;
     prTitle = suggested.title;
     if (prBody === "Authored and digest-signed via RustMUSH Content Studio.") {
-      prBody = composeStructuredPrBody(stagedFiles, readinessReport, releaseImpact);
+      prBody = composeStructuredPrBody(
+        stagedFiles,
+        readinessReport,
+        releaseImpact,
+        prQualityMarkdown,
+      );
     }
     localNotice = `Suggested branch content-studio/${suggested.branchSlug} and title.`;
   }
@@ -650,7 +694,7 @@
           data-testid="workspace-quality-pill"
           onclick={() => (showQualityRollup = !showQualityRollup)}
         >
-          Quality {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.passingFiles}/{qualityRollup.auditedFiles} ready)
+          Quality {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.passingFiles}/{qualityRollup.auditedFiles} ready{#if qualityDelta.hasRegressions} · {qualityDelta.regressedCount} regr{:else if qualityDelta.comparedFiles > 0} · {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta}Δ{/if})
         </button>
         {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
           <button
@@ -660,6 +704,16 @@
             onclick={applyWorkspaceQualityHeal}
           >
             Heal All Packs ({qualityRollup.healableFiles})
+          </button>
+        {/if}
+        {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+          <button
+            type="button"
+            class="primary-btn"
+            data-testid="workspace-release-pipeline-btn"
+            onclick={applyFullReleasePipeline}
+          >
+            Heal &amp; Prepare PR
           </button>
         {/if}
       {/if}
@@ -698,9 +752,19 @@
     <div class="batch-box" data-testid="workspace-quality-drawer" aria-label="Cross-workspace multi-pack content quality rollup">
       <div class="ws-toolbar">
         <strong>
-          Content Quality Rollup: Grade {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.readyForRelease ? "Ready for PR" : `${qualityRollup.blockedFiles} Blocked`}) · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn
+          Content Quality Rollup: Grade {qualityRollup.overallGrade} ({qualityRollup.overallScore}% · {qualityRollup.readyForRelease ? "Ready for PR" : `${qualityRollup.blockedFiles} Blocked`}) · {qualityRollup.auditedFiles} audited · {qualityRollup.totalErrors} err · {qualityRollup.totalWarnings} warn{#if qualityDelta.comparedFiles > 0} · Delta {qualityDelta.netScoreDelta >= 0 ? `+${qualityDelta.netScoreDelta}` : qualityDelta.netScoreDelta} ({qualityDelta.improvedCount} improved, {qualityDelta.regressedCount} regressed){/if}
         </strong>
         <div class="ws-actions">
+          {#if (qualityRollup.healableFiles > 0 || releasePrep.needsAutoPrep) && onApplyBatchEdits}
+            <button
+              type="button"
+              class="primary-btn"
+              data-testid="workspace-drawer-release-pipeline-btn"
+              onclick={applyFullReleasePipeline}
+            >
+              Heal &amp; Prepare PR
+            </button>
+          {/if}
           {#if qualityRollup.healableFiles > 0 && onApplyBatchEdits}
             <button
               type="button"
@@ -715,8 +779,8 @@
             type="button"
             onclick={() =>
               void copyTextToClipboard(
-                qualityRollup.markdownSummary,
-                "Copied Workspace Content Quality Rollup markdown to clipboard.",
+                prQualityMarkdown,
+                "Copied Workspace Content Quality Rollup & Delta markdown to clipboard.",
               )}
           >
             Copy Quality Summary
@@ -725,12 +789,20 @@
       </div>
       <div class="batch-preview-list">
         {#each qualityRollup.rows as row (row.id)}
+          {@const deltaRow = qualityDeltaById.get(row.id)}
           <div class="batch-preview-row" data-testid={`workspace-quality-row-${row.id}`}>
             <button type="button" onclick={() => onSelectFile(row.id)}>
               {row.id}
             </button>
             <span>[{row.domain}]</span>
             <strong>Grade {row.grade} ({row.readinessScore}%)</strong>
+            {#if deltaRow && deltaRow.supported && deltaRow.hasBaseline}
+              <span data-testid={`workspace-delta-${row.id}`}>
+                {deltaRow.baselineScore}% -&gt; {deltaRow.currentScore}% ({deltaRow.scoreDelta >= 0 ? `+${deltaRow.scoreDelta}` : deltaRow.scoreDelta} {deltaRow.trend})
+              </span>
+            {:else if deltaRow && deltaRow.supported && !deltaRow.hasBaseline}
+              <span data-testid={`workspace-delta-${row.id}`}>New ({deltaRow.currentScore}%)</span>
+            {/if}
             <span>{row.supported ? (row.readyForRelease ? "Ready" : "Blocked") : "Generic"}</span>
             <span>{row.errorCount}e / {row.warningCount}w</span>
             <span>{row.nextAction}</span>

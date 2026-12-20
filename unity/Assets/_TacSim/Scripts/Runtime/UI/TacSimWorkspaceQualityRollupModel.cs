@@ -1041,5 +1041,396 @@ namespace TacSim.UI
                 : $"All {reportBefore.AuditedFiles} audited workspace pack(s) already pass automated checks (Grade {reportBefore.OverallGrade} {reportBefore.OverallScore}%).";
             return result;
         }
+
+        // -------------------------------------------------------------------
+        // Baseline-vs-Staged Quality Delta Diff & Unified 1-Click PR Pipeline
+        // (Content Studio PR 222 — Engine #104)
+        // -------------------------------------------------------------------
+
+        public sealed class StudioWorkspaceFileQualityDeltaRow
+        {
+            public string Id = string.Empty;
+            public string RepoPath = string.Empty;
+            public string Domain = "unsupported";
+            public bool Supported;
+            public bool HasBaseline;
+            public int BaselineScore = 100;
+            public int CurrentScore = 100;
+            public int ScoreDelta;
+            public string BaselineGrade = "A";
+            public string CurrentGrade = "A";
+            public int BaselineErrors;
+            public int CurrentErrors;
+            public int ErrorDelta;
+            public int BaselineWarnings;
+            public int CurrentWarnings;
+            public int WarningDelta;
+            public bool BaselineReady = true;
+            public bool CurrentReady = true;
+            public string Trend = "generic";
+        }
+
+        public sealed class StudioWorkspaceQualityDeltaReport
+        {
+            public int TotalFiles;
+            public int ComparedFiles;
+            public int NewFiles;
+            public int ImprovedCount;
+            public int RegressedCount;
+            public int UnchangedCount;
+            public int NetScoreDelta;
+            public int NetErrorDelta;
+            public int NetWarningDelta;
+            public bool HasRegressions;
+            public readonly List<string> RegressedFileIds = new List<string>();
+            public readonly List<StudioWorkspaceFileQualityDeltaRow> Rows = new List<StudioWorkspaceFileQualityDeltaRow>();
+            public string MarkdownTable = string.Empty;
+        }
+
+        public sealed class StudioWorkspaceReleasePipelineResult
+        {
+            public bool Changed;
+            public int QualityActionsCount;
+            public int PrepActionsCount;
+            public int TotalActions;
+            public readonly List<StagedContentFile> Files = new List<StagedContentFile>();
+            public readonly List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate> UpdatedDocs = new List<TacSimPrReadinessModel.StudioWorkspaceDocUpdate>();
+            public readonly List<string> HealedFileIds = new List<string>();
+            public readonly List<string> PrunedIds = new List<string>();
+            public readonly List<string> SnapshotsEnabledIds = new List<string>();
+            public int BumpedVersionCount;
+            public int PinsSyncedCount;
+            public int QualityScoreBefore;
+            public int QualityScoreAfter;
+            public string QualityGradeBefore = "A";
+            public string QualityGradeAfter = "A";
+            public int PrepScoreBefore;
+            public int PrepScoreAfter;
+            public int RegressionsBefore;
+            public int RegressionsAfter;
+            public bool ReadyForPr;
+            public string SuggestedTitle = string.Empty;
+            public string SuggestedBranchSlug = string.Empty;
+            public string QualityMarkdown = string.Empty;
+            public string ComposedPrBody = string.Empty;
+            public StudioWorkspaceQualityRollupReport RollupBefore;
+            public StudioWorkspaceQualityRollupReport RollupAfter;
+            public StudioWorkspaceQualityDeltaReport DeltaBefore;
+            public StudioWorkspaceQualityDeltaReport DeltaAfter;
+            public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport PrepBefore;
+            public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport PrepAfter;
+            public StudioPrReleaseImpactReport ImpactAfter;
+            public string Summary = string.Empty;
+        }
+
+        private static int TrendSortRank(string trend)
+        {
+            switch (trend)
+            {
+                case "regressed": return 0;
+                case "new": return 1;
+                case "improved": return 2;
+                case "unchanged": return 3;
+                default: return 4;
+            }
+        }
+
+        private static string FormatSignedInt(int n) => n > 0 ? $"+{n}" : n.ToString();
+
+        private static string TrendLabel(string trend)
+        {
+            switch (trend)
+            {
+                case "regressed": return "Regressed";
+                case "new": return "New";
+                case "improved": return "Improved";
+                case "unchanged": return "Unchanged";
+                default: return "Generic";
+            }
+        }
+
+        private static JsonNode TryParseBaselineDoc(string baselinePrettyJson)
+        {
+            if (string.IsNullOrWhiteSpace(baselinePrettyJson)) return null;
+            try { return JsonNode.Parse(baselinePrettyJson); }
+            catch { return null; }
+        }
+
+        private static string BuildQualityDeltaMarkdownTable(List<StudioWorkspaceFileQualityDeltaRow> rows)
+        {
+            if (rows == null || rows.Count == 0) return string.Empty;
+            var sb = new StringBuilder();
+            sb.AppendLine("| Pack | Domain | Baseline -> Staged | Delta | Issues | Trend |");
+            sb.AppendLine("| --- | --- | --- | --- | --- | --- |");
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                if (!r.Supported)
+                    sb.Append($"| `{r.Id}` | {r.Domain} | Generic | 0 | 0e/0w | Generic |");
+                else if (!r.HasBaseline)
+                    sb.Append($"| `{r.Id}` | {r.Domain} | New -> {r.CurrentGrade} ({r.CurrentScore}%) | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | New |");
+                else
+                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.BaselineGrade} ({r.BaselineScore}%) -> {r.CurrentGrade} ({r.CurrentScore}%) | {FormatSignedInt(r.ScoreDelta)} | {r.CurrentErrors}e/{r.CurrentWarnings}w | {TrendLabel(r.Trend)} |");
+                if (i + 1 < rows.Count) sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        public static StudioWorkspaceQualityDeltaReport AnalyzeQualityDelta(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog = null)
+        {
+            var rep = new StudioWorkspaceQualityDeltaReport();
+            if (stagedFiles == null || stagedFiles.Count == 0) return rep;
+
+            rep.TotalFiles = stagedFiles.Count;
+            var sorted = new List<StagedContentFile>(stagedFiles);
+            sorted.Sort((a, b) => string.CompareOrdinal(a.Id ?? string.Empty, b.Id ?? string.Empty));
+
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var f = sorted[i];
+                string id = f.Id ?? string.Empty;
+                string repoPath = f.RepoPath ?? string.Empty;
+                var cur = EvaluateSingleFile(id, repoPath, f.CurrentDoc, catalog);
+                var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
+
+                if (!cur.Supported)
+                {
+                    rep.Rows.Add(new StudioWorkspaceFileQualityDeltaRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = cur.Domain,
+                        Supported = false, HasBaseline = baseDoc != null,
+                        BaselineScore = 100, CurrentScore = 100, ScoreDelta = 0,
+                        BaselineGrade = "A", CurrentGrade = "A",
+                        BaselineReady = true, CurrentReady = true, Trend = "generic",
+                    });
+                    continue;
+                }
+
+                if (baseDoc == null)
+                {
+                    rep.NewFiles++;
+                    rep.Rows.Add(new StudioWorkspaceFileQualityDeltaRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = cur.Domain,
+                        Supported = true, HasBaseline = false,
+                        BaselineScore = 0, CurrentScore = cur.ReadinessScore, ScoreDelta = cur.ReadinessScore,
+                        BaselineGrade = "F", CurrentGrade = cur.Grade,
+                        BaselineErrors = 0, CurrentErrors = cur.ErrorCount, ErrorDelta = cur.ErrorCount,
+                        BaselineWarnings = 0, CurrentWarnings = cur.WarningCount, WarningDelta = cur.WarningCount,
+                        BaselineReady = false, CurrentReady = cur.ReadyForRelease, Trend = "new",
+                    });
+                    continue;
+                }
+
+                rep.ComparedFiles++;
+                var baseRow = EvaluateSingleFile(id, repoPath, baseDoc, catalog);
+                int scoreDelta = cur.ReadinessScore - baseRow.ReadinessScore;
+                int errorDelta = cur.ErrorCount - baseRow.ErrorCount;
+                int warningDelta = cur.WarningCount - baseRow.WarningCount;
+                bool regressed = scoreDelta < 0 || errorDelta > 0 || (baseRow.ReadyForRelease && !cur.ReadyForRelease);
+                bool improved = !regressed && (scoreDelta > 0 || errorDelta < 0 || warningDelta < 0 || (!baseRow.ReadyForRelease && cur.ReadyForRelease));
+                string trend = regressed ? "regressed" : (improved ? "improved" : "unchanged");
+
+                if (trend == "regressed")
+                {
+                    rep.RegressedCount++;
+                    rep.RegressedFileIds.Add(id);
+                }
+                else if (trend == "improved") rep.ImprovedCount++;
+                else rep.UnchangedCount++;
+
+                rep.NetScoreDelta += scoreDelta;
+                rep.NetErrorDelta += errorDelta;
+                rep.NetWarningDelta += warningDelta;
+
+                rep.Rows.Add(new StudioWorkspaceFileQualityDeltaRow
+                {
+                    Id = id, RepoPath = repoPath, Domain = cur.Domain,
+                    Supported = true, HasBaseline = true,
+                    BaselineScore = baseRow.ReadinessScore, CurrentScore = cur.ReadinessScore, ScoreDelta = scoreDelta,
+                    BaselineGrade = baseRow.Grade, CurrentGrade = cur.Grade,
+                    BaselineErrors = baseRow.ErrorCount, CurrentErrors = cur.ErrorCount, ErrorDelta = errorDelta,
+                    BaselineWarnings = baseRow.WarningCount, CurrentWarnings = cur.WarningCount, WarningDelta = warningDelta,
+                    BaselineReady = baseRow.ReadyForRelease, CurrentReady = cur.ReadyForRelease, Trend = trend,
+                });
+            }
+
+            rep.HasRegressions = rep.RegressedCount > 0;
+            rep.RegressedFileIds.Sort(StringComparer.Ordinal);
+            rep.Rows.Sort((a, b) =>
+            {
+                int tr = TrendSortRank(a.Trend).CompareTo(TrendSortRank(b.Trend));
+                if (tr != 0) return tr;
+                int sd = a.ScoreDelta.CompareTo(b.ScoreDelta);
+                if (sd != 0) return sd;
+                return string.CompareOrdinal(a.Id, b.Id);
+            });
+            rep.MarkdownTable = BuildQualityDeltaMarkdownTable(rep.Rows);
+            return rep;
+        }
+
+        public static string BuildPrQualitySectionMarkdown(
+            StudioWorkspaceQualityRollupReport rollup,
+            StudioWorkspaceQualityDeltaReport delta = null)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("### Content Studio Quality Gate (30 Domains)");
+            sb.AppendLine();
+            sb.AppendLine($"- **Overall Grade:** {rollup.OverallGrade} ({rollup.OverallScore}% — {(rollup.ReadyForRelease ? "Ready for PR" : "Blocked")})");
+            sb.Append($"- **Audited Packs:** {rollup.AuditedFiles} ({rollup.PassingFiles} passing, {rollup.BlockedFiles} blocked · {rollup.TotalErrors} err, {rollup.TotalWarnings} warn)");
+            if (delta != null && (delta.ComparedFiles > 0 || delta.NewFiles > 0))
+            {
+                sb.AppendLine();
+                sb.Append($"- **Quality Delta vs. Baseline:** {delta.ImprovedCount} improved, {delta.RegressedCount} regressed, {delta.NewFiles} new (net score {FormatSignedInt(delta.NetScoreDelta)}, net errors {FormatSignedInt(delta.NetErrorDelta)})");
+            }
+            if (delta != null && !string.IsNullOrEmpty(delta.MarkdownTable))
+            {
+                sb.AppendLine();
+                sb.AppendLine();
+                sb.Append(delta.MarkdownTable);
+            }
+            else if (rollup.Rows.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine();
+                sb.AppendLine("| Pack | Domain | Grade | Score | Status | Issues |");
+                sb.AppendLine("| --- | --- | --- | --- | --- | --- |");
+                for (int i = 0; i < rollup.Rows.Count; i++)
+                {
+                    var r = rollup.Rows[i];
+                    string status = !r.Supported ? "Generic" : (r.ReadyForRelease ? "Ready" : "Blocked");
+                    sb.Append($"| `{r.Id}` | {r.Domain} | {r.Grade} | {r.ReadinessScore}% | {status} | {r.ErrorCount}e/{r.WarningCount}w |");
+                    if (i + 1 < rollup.Rows.Count) sb.AppendLine();
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static StudioWorkspaceReleasePipelineResult RunWorkspaceReleasePipeline(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StudioPackSummary> catalogPacks = null,
+            IReadOnlyList<string> codeBoundIds = null,
+            ContentPrPreflightResponse preflight = null)
+        {
+            var inputFiles = stagedFiles ?? Array.Empty<StagedContentFile>();
+            var rollupBefore = AnalyzeRollup(inputFiles, catalog);
+            var deltaBefore = AnalyzeQualityDelta(inputFiles, catalog);
+            var prepBefore = TacSimPrReadinessModel.AnalyzeReleasePrep(inputFiles, catalogPacks);
+
+            // Stage 1: 30-domain content quality heal
+            var healResult = HealStagedPacks(inputFiles, catalog);
+            var healedDocById = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            var healedIds = new List<string>(healResult.HealedFiles.Count);
+            for (int i = 0; i < healResult.HealedFiles.Count; i++)
+            {
+                healedDocById[healResult.HealedFiles[i].Id] = healResult.HealedFiles[i].NextDoc;
+                healedIds.Add(healResult.HealedFiles[i].Id);
+            }
+            healedIds.Sort(StringComparer.Ordinal);
+
+            var afterHealFiles = new List<StagedContentFile>(inputFiles.Count);
+            for (int i = 0; i < inputFiles.Count; i++)
+            {
+                var f = inputFiles[i];
+                bool wasHealed = healedDocById.TryGetValue(f.Id ?? string.Empty, out var healedDoc);
+                var copy = new StagedContentFile
+                {
+                    Id = f.Id,
+                    RepoPath = f.RepoPath,
+                    BaselinePrettyJson = f.BaselinePrettyJson,
+                    CurrentDoc = wasHealed ? healedDoc : f.CurrentDoc,
+                    SignedDoc = wasHealed ? null : f.SignedDoc,
+                    Digest = wasHealed ? string.Empty : f.Digest,
+                    IsChecked = !wasHealed && f.IsChecked,
+                    IsPublished = !wasHealed && f.IsPublished,
+                    IsCascade = f.IsCascade,
+                    LatchedVersion = f.LatchedVersion,
+                    PreserveHistorical = f.PreserveHistorical,
+                };
+                if (!wasHealed && f.Refusals != null) copy.Refusals.AddRange(f.Refusals);
+                afterHealFiles.Add(copy);
+            }
+
+            // Stage 2: Source-tree PR release prep
+            var prepResult = TacSimPrReadinessModel.PrepareWorkspaceForPr(afterHealFiles, catalogPacks);
+            var finalFiles = prepResult.Files;
+
+            var mutatedIds = new HashSet<string>(healedIds, StringComparer.Ordinal);
+            for (int i = 0; i < prepResult.UpdatedDocs.Count; i++)
+                mutatedIds.Add(prepResult.UpdatedDocs[i].Id);
+            var finalById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            for (int i = 0; i < finalFiles.Count; i++)
+                finalById[finalFiles[i].Id ?? string.Empty] = finalFiles[i];
+
+            var mutatedList = new List<string>(mutatedIds);
+            mutatedList.Sort(StringComparer.Ordinal);
+
+            // Stage 3: Final verification & structured PR composition
+            var rollupAfter = AnalyzeRollup(finalFiles, catalog);
+            var deltaAfter = AnalyzeQualityDelta(finalFiles, catalog);
+            var prepAfter = TacSimPrReadinessModel.AnalyzeReleasePrep(finalFiles, catalogPacks);
+            var impactAfter = TacSimPrReadinessModel.AnalyzeReleaseImpact(finalFiles, catalogPacks, codeBoundIds, preflight);
+            var suggested = TacSimPrReadinessModel.SuggestPrMetadata(finalFiles);
+            string qualityMd = BuildPrQualitySectionMarkdown(rollupAfter, deltaAfter);
+            string composedBody = TacSimPrReadinessModel.ComposeStructuredPrBody(finalFiles, impactAfter.Readiness, impactAfter, qualityMd);
+
+            int qualityActions = healResult.TotalActions;
+            int prepActions = prepResult.TotalActions;
+            int totalActions = qualityActions + prepActions;
+            bool changed = totalActions > 0;
+            bool readyForPr = finalFiles.Count > 0 && rollupAfter.ReadyForRelease && !prepAfter.NeedsAutoPrep && !deltaAfter.HasRegressions;
+
+            var res = new StudioWorkspaceReleasePipelineResult
+            {
+                Changed = changed,
+                QualityActionsCount = qualityActions,
+                PrepActionsCount = prepActions,
+                TotalActions = totalActions,
+                BumpedVersionCount = prepResult.BumpedVersions.Count,
+                PinsSyncedCount = prepResult.PinsSyncedCount,
+                QualityScoreBefore = rollupBefore.OverallScore,
+                QualityScoreAfter = rollupAfter.OverallScore,
+                QualityGradeBefore = rollupBefore.OverallGrade,
+                QualityGradeAfter = rollupAfter.OverallGrade,
+                PrepScoreBefore = prepBefore.PrepScore,
+                PrepScoreAfter = prepAfter.PrepScore,
+                RegressionsBefore = deltaBefore.RegressedCount,
+                RegressionsAfter = deltaAfter.RegressedCount,
+                ReadyForPr = readyForPr,
+                SuggestedTitle = suggested.Title,
+                SuggestedBranchSlug = suggested.BranchSlug,
+                QualityMarkdown = qualityMd,
+                ComposedPrBody = composedBody,
+                RollupBefore = rollupBefore,
+                RollupAfter = rollupAfter,
+                DeltaBefore = deltaBefore,
+                DeltaAfter = deltaAfter,
+                PrepBefore = prepBefore,
+                PrepAfter = prepAfter,
+                ImpactAfter = impactAfter,
+                Summary = changed
+                    ? $"Release pipeline completed ({totalActions} action(s): {qualityActions} quality, {prepActions} PR prep) — Quality {rollupBefore.OverallGrade} ({rollupBefore.OverallScore}%) -> {rollupAfter.OverallGrade} ({rollupAfter.OverallScore}%), Prep {prepBefore.PrepScore}% -> {prepAfter.PrepScore}%."
+                    : $"Workspace is already healed and PR-prepared (Quality {rollupAfter.OverallGrade} {rollupAfter.OverallScore}%, Prep {prepAfter.PrepScore}%).",
+            };
+            res.Files.AddRange(finalFiles);
+            res.HealedFileIds.AddRange(healedIds);
+            res.PrunedIds.AddRange(prepResult.PrunedIds);
+            res.SnapshotsEnabledIds.AddRange(prepResult.SnapshotsEnabledIds);
+            for (int i = 0; i < mutatedList.Count; i++)
+            {
+                if (finalById.TryGetValue(mutatedList[i], out var surv))
+                {
+                    res.UpdatedDocs.Add(new TacSimPrReadinessModel.StudioWorkspaceDocUpdate
+                    {
+                        Id = mutatedList[i],
+                        NextDoc = surv.CurrentDoc,
+                    });
+                }
+            }
+            return res;
+        }
     }
 }

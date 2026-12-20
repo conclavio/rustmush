@@ -1019,11 +1019,61 @@ namespace TacSim.UI
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport LastWorkspaceReleasePrep { get; private set; }
         public StudioWorkspaceQualityRollupReport LastWorkspaceQualityRollup { get; private set; }
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
 
         public StudioWorkspaceQualityRollupReport AnalyzeWorkspaceQualityRollup()
         {
             LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
             return LastWorkspaceQualityRollup;
+        }
+
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport AnalyzeWorkspaceQualityDelta()
+        {
+            LastWorkspaceQualityDelta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(Workspace.GetAllFiles(), Catalog);
+            return LastWorkspaceQualityDelta;
+        }
+
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult TriggerRunWorkspaceReleasePipeline()
+        {
+            var cb = CollectCodeBoundNpcIds();
+            var res = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(
+                Workspace.GetAllFiles(),
+                Catalog,
+                Catalog?.Packs,
+                cb,
+                LastPreflightResult);
+            LastWorkspaceReleasePipeline = res;
+            if (res.Changed)
+            {
+                for (int i = 0; i < res.PrunedIds.Count; i++)
+                    Workspace.Remove(res.PrunedIds[i]);
+                for (int i = 0; i < res.UpdatedDocs.Count; i++)
+                {
+                    var u = res.UpdatedDocs[i];
+                    var existing = Workspace.Get(u.Id);
+                    if (existing != null)
+                    {
+                        JsonNode baseDoc = null;
+                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                        {
+                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                        }
+                        Workspace.StageEdit(u.Id, existing.RepoPath, baseDoc, u.NextDoc, existing.LatchedVersion);
+                    }
+                }
+                for (int i = 0; i < res.SnapshotsEnabledIds.Count; i++)
+                    Workspace.SetPreserveHistorical(res.SnapshotsEnabledIds[i], true);
+
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                LastWorkspaceQualityRollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(Workspace.GetAllFiles(), Catalog);
+                LastWorkspaceQualityDelta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(Workspace.GetAllFiles(), Catalog);
+                LastWorkspaceReleasePrep = TacSimPrReadinessModel.AnalyzeReleasePrep(Workspace.GetAllFiles(), Catalog?.Packs);
+                StatusMessage = res.Summary;
+                RefreshAllViews();
+            }
+            return res;
         }
 
         public StudioWorkspaceBatchHealResult TriggerHealAllStagedPacks()
@@ -1108,8 +1158,12 @@ namespace TacSim.UI
 
         public string ComposeWorkspacePrReleaseNotes()
         {
+            var files = Workspace.GetAllFiles();
             var impact = AnalyzeWorkspacePrImpact();
-            return TacSimPrReadinessModel.ComposeStructuredPrBody(Workspace.GetAllFiles(), impact.Readiness, impact);
+            var rollup = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(files, Catalog);
+            var delta = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(files, Catalog);
+            string qualityMd = TacSimWorkspaceQualityRollupModel.BuildPrQualitySectionMarkdown(rollup, delta);
+            return TacSimPrReadinessModel.ComposeStructuredPrBody(files, impact.Readiness, impact, qualityMd);
         }
 
         public string ComposeWorkspaceVerificationCommands()

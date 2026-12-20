@@ -8129,6 +8129,177 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(crgRaExp.Bool("secondRunHealed", true), TacSimWorkspaceQualityRollupModel.HealStagedPacks(crgNextFiles, crgCat).Healed);
             }
+
+            // Unified Workspace PR Release Pipeline & Baseline-vs-Staged Quality Delta (engine #104)
+            {
+                var wrpSec = fx["workspaceReleasePipelineAndQualityDelta"];
+                string wrpGoodDrillJson = @"{
+                    ""version"": 1,
+                    ""id"": ""tacsim.tool.drill_core_mk1"",
+                    ""label"": ""Mk1 core drill"",
+                    ""role"": { ""drill"": { ""cycle_s"": 1800, ""rock_factor"": 2, ""energy_cu"": 2000, ""yield_t"": { ""lean"": 1, ""fair"": 2, ""rich"": 3 } } },
+                    ""note"": ""Standard Mk1 drill rig.""
+                }";
+                var wrpBrokenDrill = JsonNode.Parse(@"{
+                    ""version"": 1,
+                    ""id"": ""tacsim.tool.drill_core_mk1"",
+                    ""label"": """",
+                    ""role"": { ""drill"": { ""cycle_s"": 0, ""rock_factor"": 0, ""energy_cu"": 0, ""yield_t"": { ""lean"": 0, ""fair"": 0, ""rich"": 0 } } }
+                }");
+                string wrpCastBaseJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ceres_latched"", ""version"": 2, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""npc.clerk"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Clerk"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.c04_concourse"",
+                                ""tier"": ""minor"",
+                                ""tags"": [],
+                                ""profile"": { ""persona"": ""Short"", ""speech_style"": ""Crisp."", ""interfaces"": [], ""command_refs"": [], ""fallback"": [] }
+                            }
+                        }
+                    }
+                }";
+                var wrpCastEdited = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ceres_latched"", ""version"": 2, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""npc.clerk"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Clerk"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.c04_concourse"",
+                                ""tier"": ""minor"",
+                                ""tags"": [],
+                                ""profile"": { ""persona"": ""Short"", ""speech_style"": """", ""interfaces"": [""quest""], ""command_refs"": [], ""fallback"": [] }
+                            }
+                        }
+                    }
+                }");
+                string wrpQuestBaseJson = @"{
+                    ""manifest"": { ""id"": ""tacsim.quests.dependent"", ""version"": 1, ""kind"": ""campaign_seed"", ""requires"": [{ ""id"": ""tacsim.cast.ceres_latched"", ""version"": 2 }] },
+                    ""entries"": {
+                        ""quest.intro"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.clerk"",
+                                ""npc_pack"": ""tacsim.cast.ceres_latched"",
+                                ""prerequisite"": ""open"",
+                                ""title"": ""Dockside Orientation"",
+                                ""introduction"": ""Check in at the concourse desk when you are ready."",
+                                ""destination"": ""ceres"",
+                                ""checkpoints"": [{ ""id"": ""cp1"", ""title"": ""Meet Clerk"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c04_concourse"", ""instructions"": ""Speak with the clerk on duty."", ""objective"": { ""kind"": ""coop_enrolment"" } }],
+                                ""completion"": ""Orientation logged in the port register.""
+                            }
+                        }
+                    }
+                }";
+                var wrpQuestEdited = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.dependent"", ""version"": 1, ""kind"": ""campaign_seed"", ""requires"": [{ ""id"": ""tacsim.cast.ceres_latched"", ""version"": 2 }] },
+                    ""entries"": {
+                        ""quest.intro"": {
+                            ""kind"": ""quest"",
+                            ""def"": {
+                                ""npc"": ""npc.clerk"",
+                                ""npc_pack"": ""tacsim.cast.ceres_latched"",
+                                ""prerequisite"": ""open"",
+                                ""title"": ""Dockside Orientation (Revised)"",
+                                ""introduction"": ""Check in at the concourse desk when you are ready."",
+                                ""destination"": ""ceres"",
+                                ""checkpoints"": [{ ""id"": ""cp1"", ""title"": ""Meet Clerk"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room_entry"": ""room.c04_concourse"", ""instructions"": ""Speak with the clerk on duty."", ""objective"": { ""kind"": ""coop_enrolment"" } }],
+                                ""completion"": ""Orientation logged in the port register.""
+                            }
+                        }
+                    }
+                }");
+                var wrpNewMindBroken = JsonNode.Parse(@"{ ""name"": """", ""rated_class"": ""invalid_class"", ""ops_ceiling"": 0, ""api"": [], ""stock"": {} }");
+
+                var wrpFiles = new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "tacsim.tool.regressed_drill", RepoPath = "tools/drill_regressed.json", BaselinePrettyJson = wrpGoodDrillJson, CurrentDoc = wrpBrokenDrill },
+                    new StagedContentFile { Id = "tacsim.cast.ceres_latched", RepoPath = "cast/ceres_latched.json", BaselinePrettyJson = wrpCastBaseJson, CurrentDoc = wrpCastEdited, LatchedVersion = 2, PreserveHistorical = false },
+                    new StagedContentFile { Id = "tacsim.quests.dependent", RepoPath = "quests/dependent.json", BaselinePrettyJson = wrpQuestBaseJson, CurrentDoc = wrpQuestEdited },
+                    new StagedContentFile { Id = "tacsim.noise.unchanged", RepoPath = "tools/unchanged.json", BaselinePrettyJson = wrpGoodDrillJson, CurrentDoc = JsonNode.Parse(wrpGoodDrillJson), IsChecked = true, Digest = "abc" },
+                    new StagedContentFile { Id = "tacsim.mind.new_manifest", RepoPath = "minds/new_doctrine.json", BaselinePrettyJson = string.Empty, CurrentDoc = wrpNewMindBroken },
+                };
+                var wrpPacks = new List<StudioPackSummary>
+                {
+                    new StudioPackSummary { Id = "tacsim.cast.ceres_latched", RepoPath = "cast/ceres_latched.json", Version = 2 },
+                    new StudioPackSummary { Id = "tacsim.quests.dependent", RepoPath = "quests/dependent.json", Version = 1 },
+                };
+
+                var wrpDbExp = wrpSec["deltaBefore"];
+                var wrpDb = TacSimWorkspaceQualityRollupModel.AnalyzeQualityDelta(wrpFiles, null);
+                Assert.AreEqual(wrpDbExp.Int("totalFiles", -1), wrpDb.TotalFiles);
+                Assert.AreEqual(wrpDbExp.Int("comparedFiles", -1), wrpDb.ComparedFiles);
+                Assert.AreEqual(wrpDbExp.Int("newFiles", -1), wrpDb.NewFiles);
+                Assert.AreEqual(wrpDbExp.Int("improvedCount", -1), wrpDb.ImprovedCount);
+                Assert.AreEqual(wrpDbExp.Int("regressedCount", -1), wrpDb.RegressedCount);
+                Assert.AreEqual(wrpDbExp.Int("unchangedCount", -1), wrpDb.UnchangedCount);
+                Assert.AreEqual(wrpDbExp.Int("netScoreDelta", -999), wrpDb.NetScoreDelta);
+                Assert.AreEqual(wrpDbExp.Int("netErrorDelta", -999), wrpDb.NetErrorDelta);
+                Assert.AreEqual(wrpDbExp.Bool("hasRegressions", false), wrpDb.HasRegressions);
+                var wrpExpRegr = wrpDbExp["regressedFileIds"].AsArray();
+                Assert.AreEqual(wrpExpRegr.Count, wrpDb.RegressedFileIds.Count);
+                for (int wrpRi = 0; wrpRi < wrpExpRegr.Count; wrpRi++)
+                    Assert.AreEqual(wrpExpRegr[wrpRi].AsString(""), wrpDb.RegressedFileIds[wrpRi]);
+
+                var wrpPExp = wrpSec["pipeline"];
+                var wrpRes = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(wrpFiles, null, wrpPacks);
+                Assert.AreEqual(wrpPExp.Bool("changed", false), wrpRes.Changed);
+                Assert.AreEqual(wrpPExp.Int("qualityActionsCount", -1), wrpRes.QualityActionsCount);
+                Assert.AreEqual(wrpPExp.Int("prepActionsCount", -1), wrpRes.PrepActionsCount);
+                Assert.AreEqual(wrpPExp.Int("totalActions", -1), wrpRes.TotalActions);
+                Assert.AreEqual(wrpPExp.Int("finalFileCount", -1), wrpRes.Files.Count);
+                var wrpExpHealed = wrpPExp["healedFileIds"].AsArray();
+                Assert.AreEqual(wrpExpHealed.Count, wrpRes.HealedFileIds.Count);
+                for (int wrpHi = 0; wrpHi < wrpExpHealed.Count; wrpHi++)
+                    Assert.AreEqual(wrpExpHealed[wrpHi].AsString(""), wrpRes.HealedFileIds[wrpHi]);
+                var wrpExpUpd = wrpPExp["updatedDocIds"].AsArray();
+                Assert.AreEqual(wrpExpUpd.Count, wrpRes.UpdatedDocs.Count);
+                for (int wrpUi = 0; wrpUi < wrpExpUpd.Count; wrpUi++)
+                    Assert.AreEqual(wrpExpUpd[wrpUi].AsString(""), wrpRes.UpdatedDocs[wrpUi].Id);
+                var wrpExpPruned = wrpPExp["prunedIds"].AsArray();
+                Assert.AreEqual(wrpExpPruned.Count, wrpRes.PrunedIds.Count);
+                for (int wrpPri = 0; wrpPri < wrpExpPruned.Count; wrpPri++)
+                    Assert.AreEqual(wrpExpPruned[wrpPri].AsString(""), wrpRes.PrunedIds[wrpPri]);
+                var wrpExpSnaps = wrpPExp["snapshotsEnabledIds"].AsArray();
+                Assert.AreEqual(wrpExpSnaps.Count, wrpRes.SnapshotsEnabledIds.Count);
+                for (int wrpSi = 0; wrpSi < wrpExpSnaps.Count; wrpSi++)
+                    Assert.AreEqual(wrpExpSnaps[wrpSi].AsString(""), wrpRes.SnapshotsEnabledIds[wrpSi]);
+                Assert.AreEqual(wrpPExp.Int("bumpedVersionCount", -1), wrpRes.BumpedVersionCount);
+                Assert.AreEqual(wrpPExp.Int("pinsSyncedCount", -1), wrpRes.PinsSyncedCount);
+                Assert.AreEqual(wrpPExp.Int("qualityScoreBefore", -1), wrpRes.QualityScoreBefore);
+                Assert.AreEqual(wrpPExp.Int("qualityScoreAfter", -1), wrpRes.QualityScoreAfter);
+                Assert.AreEqual(wrpPExp.Str("qualityGradeBefore", ""), wrpRes.QualityGradeBefore);
+                Assert.AreEqual(wrpPExp.Str("qualityGradeAfter", ""), wrpRes.QualityGradeAfter);
+                Assert.AreEqual(wrpPExp.Int("prepScoreBefore", -1), wrpRes.PrepScoreBefore);
+                Assert.AreEqual(wrpPExp.Int("prepScoreAfter", -1), wrpRes.PrepScoreAfter);
+                Assert.AreEqual(wrpPExp.Int("regressionsBefore", -1), wrpRes.RegressionsBefore);
+                Assert.AreEqual(wrpPExp.Int("regressionsAfter", -1), wrpRes.RegressionsAfter);
+                Assert.AreEqual(wrpPExp.Bool("readyForPr", false), wrpRes.ReadyForPr);
+                Assert.AreEqual(wrpPExp.Str("suggestedTitle", ""), wrpRes.SuggestedTitle);
+                Assert.AreEqual(wrpPExp.Str("suggestedBranchSlug", ""), wrpRes.SuggestedBranchSlug);
+                Assert.AreEqual(wrpPExp.Bool("hasQualitySectionInBody", false), wrpRes.ComposedPrBody.Contains("### Content Studio Quality Gate (30 Domains)"));
+                Assert.AreEqual(wrpPExp.Bool("hasDeltaLineInBody", false), wrpRes.ComposedPrBody.Contains("Quality Delta vs. Baseline:"));
+
+                var wrpDaExp = wrpSec["deltaAfter"];
+                Assert.AreEqual(wrpDaExp.Int("totalFiles", -1), wrpRes.DeltaAfter.TotalFiles);
+                Assert.AreEqual(wrpDaExp.Int("comparedFiles", -1), wrpRes.DeltaAfter.ComparedFiles);
+                Assert.AreEqual(wrpDaExp.Int("newFiles", -1), wrpRes.DeltaAfter.NewFiles);
+                Assert.AreEqual(wrpDaExp.Int("improvedCount", -1), wrpRes.DeltaAfter.ImprovedCount);
+                Assert.AreEqual(wrpDaExp.Int("regressedCount", -1), wrpRes.DeltaAfter.RegressedCount);
+                Assert.AreEqual(wrpDaExp.Int("unchangedCount", -1), wrpRes.DeltaAfter.UnchangedCount);
+                Assert.AreEqual(wrpDaExp.Int("netScoreDelta", -999), wrpRes.DeltaAfter.NetScoreDelta);
+                Assert.AreEqual(wrpDaExp.Int("netErrorDelta", -999), wrpRes.DeltaAfter.NetErrorDelta);
+                Assert.AreEqual(wrpDaExp.Bool("hasRegressions", true), wrpRes.DeltaAfter.HasRegressions);
+
+                var wrpRes2 = TacSimWorkspaceQualityRollupModel.RunWorkspaceReleasePipeline(wrpRes.Files, null, wrpPacks);
+                Assert.AreEqual(wrpPExp.Bool("secondRunChanged", true), wrpRes2.Changed);
+                Assert.AreEqual(wrpPExp.Int("secondRunTotalActions", -1), wrpRes2.TotalActions);
+            }
         }
     }
 }

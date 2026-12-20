@@ -3,11 +3,15 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
+  buildPrQualitySectionMarkdown,
   detectWorkspacePackDomain,
   healWorkspaceStagedPacks,
+  runWorkspaceReleasePipeline,
   type WorkspaceQualityFileInput,
 } from "./workspace-quality-rollup";
+import type { StagedWorkspaceFile } from "./workspace-pr";
 
 function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
   return [
@@ -294,5 +298,70 @@ describe("workspace-quality-rollup (Engine #100)", () => {
       currentDoc: updatedById.get(f.id) ?? f.currentDoc,
     }));
     expect(healWorkspaceStagedPacks(nextInputs, null).healed).toBe(false);
+  });
+
+  it("detects baseline-vs-staged quality regressions and resolves them via 1-click unified release pipeline", () => {
+    const cleanDrill: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.drill_core_mk1",
+      label: "Mk1 core drill",
+      role: {
+        drill: {
+          cycle_s: 1800,
+          rock_factor: 2,
+          energy_cu: 2000,
+          yield_t: { lean: 1, fair: 2, rich: 3 },
+        },
+      },
+      note: "Standard Mk1 drill.",
+    };
+    const regressedDrill: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.drill_core_mk1",
+      label: "",
+      role: { drill: { cycle_s: 0, rock_factor: 0, energy_cu: 0, yield_t: { lean: 0, fair: 0, rich: 0 } } },
+    };
+    const staged: StagedWorkspaceFile[] = [
+      {
+        id: "tacsim.tool.drill_core_mk1",
+        repoPath: "tools/drill_core_mk1.json",
+        baselineDoc: cleanDrill,
+        currentDoc: regressedDrill,
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.tool.unchanged",
+        repoPath: "tools/unchanged.json",
+        baselineDoc: cleanDrill,
+        currentDoc: cleanDrill,
+        checked: true,
+        digest: "sig",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const deltaBefore = analyzeWorkspaceQualityDelta(staged, null);
+    expect(deltaBefore.hasRegressions).toBe(true);
+    expect(deltaBefore.regressedFileIds).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(deltaBefore.netScoreDelta).toBeLessThan(0);
+
+    const pipe = runWorkspaceReleasePipeline(staged, null, []);
+    expect(pipe.changed).toBe(true);
+    expect(pipe.prunedIds).toEqual(["tacsim.tool.unchanged"]);
+    expect(pipe.healedFileIds).toEqual(["tacsim.tool.drill_core_mk1"]);
+    expect(pipe.regressionsBefore).toBe(1);
+    expect(pipe.regressionsAfter).toBe(0);
+    expect(pipe.readyForPr).toBe(true);
+    expect(pipe.composedPrBody).toContain("### Content Studio Quality Gate (30 Domains)");
+    expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Quality Delta vs. Baseline:");
+    expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
   });
 });

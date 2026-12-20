@@ -595,6 +595,7 @@ export function composeStructuredPrBody(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
   report: PrReadinessReport,
   impact: PrReleaseImpactReport | null = null,
+  qualitySectionMarkdown = "",
 ): string {
   const verdictLabel =
     report.verdict === "ready"
@@ -643,6 +644,11 @@ export function composeStructuredPrBody(
     if (verifyMd) {
       lines.push("", verifyMd);
     }
+  }
+
+  const trimmedQuality = qualitySectionMarkdown.trim();
+  if (trimmedQuality) {
+    lines.push("", trimmedQuality);
   }
 
   return lines.join("\n");
