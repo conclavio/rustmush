@@ -1113,6 +1113,15 @@ namespace TacSim.UI
         private Button _slackCrewTvBtn;
         public MiningSiteTenureAtlasPlan LatestMiningSiteTenure { get; private set; }
         public SlackLineCrewDirectoryPlan LatestSlackLineCrew { get; private set; }
+        // Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix
+        private Button _spaceHullShipBtn;
+        private Button _spaceHullYardBtn;
+        private Button _spaceHullChartBtn;
+        private Button _ammoKillBayBtn;
+        private Button _ammoKill105Btn;
+        private Button _ammoKillMissileBtn;
+        public SpacecraftHullComparisonPlan LatestSpacecraftHullComparison { get; private set; }
+        public GroundAmmoKillMatrixPlan LatestGroundAmmoKill { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2599,6 +2608,12 @@ namespace TacSim.UI
                 "slack_crew_offers" => _slackCrewOffersBtn,
                 "slack_crew_plans" => _slackCrewPlansBtn,
                 "slack_crew_tv" => _slackCrewTvBtn,
+                "space_hull_ship" => _spaceHullShipBtn,
+                "space_hull_yard" => _spaceHullYardBtn,
+                "space_hull_chart" => _spaceHullChartBtn,
+                "ammo_kill_bay" => _ammoKillBayBtn,
+                "ammo_kill_105" => _ammoKill105Btn,
+                "ammo_kill_missile" => _ammoKillMissileBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4326,6 +4341,14 @@ namespace TacSim.UI
             _slackCrewOffersBtn = null;
             _slackCrewPlansBtn = null;
             _slackCrewTvBtn = null;
+            LatestSpacecraftHullComparison = null;
+            LatestGroundAmmoKill = null;
+            _spaceHullShipBtn = null;
+            _spaceHullYardBtn = null;
+            _spaceHullChartBtn = null;
+            _ammoKillBayBtn = null;
+            _ammoKill105Btn = null;
+            _ammoKillMissileBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9580,6 +9603,14 @@ namespace TacSim.UI
             _slackCrewOffersBtn = null;
             _slackCrewPlansBtn = null;
             _slackCrewTvBtn = null;
+            LatestSpacecraftHullComparison = null;
+            LatestGroundAmmoKill = null;
+            _spaceHullShipBtn = null;
+            _spaceHullYardBtn = null;
+            _spaceHullChartBtn = null;
+            _ammoKillBayBtn = null;
+            _ammoKill105Btn = null;
+            _ammoKillMissileBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13379,6 +13410,37 @@ namespace TacSim.UI
                 SetRect(_slackCrewPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _slackCrewTvBtn = CreateButton(slcc.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slcTvCmd));
                 SetRect(_slackCrewTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix
+                LatestSpacecraftHullComparison = TacSimEconomyParsers.BuildSpacecraftHullComparisonMatrix(tradeForIndustry);
+                var shc2 = LatestSpacecraftHullComparison;
+                var shc2c = CreateCardRow(_industryOrderCardsRoot, "SpacecraftHullComparisonCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var shc2l = CreateText(shc2c.transform, $"[SPACE HULLS: {shc2.StatusLabel}] {shc2.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(shc2l.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string shc2ShipCmd = shc2.CheckShipCommand;
+                string shc2YardCmd = shc2.QuoteCorvetteCommand;
+                string shc2ChartCmd = shc2.CheckChartCommand;
+                _spaceHullShipBtn = CreateButton(shc2c.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(shc2ShipCmd));
+                SetRect(_spaceHullShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceHullYardBtn = CreateButton(shc2c.transform, "CORVETTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shc2YardCmd));
+                SetRect(_spaceHullYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceHullChartBtn = CreateButton(shc2c.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shc2ChartCmd));
+                SetRect(_spaceHullChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestGroundAmmoKill = TacSimEconomyParsers.BuildGroundAmmoKillMatrix(tradeForIndustry);
+                var gak = LatestGroundAmmoKill;
+                var gakc = CreateCardRow(_industryOrderCardsRoot, "GroundAmmoKillCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var gakl = CreateText(gakc.transform, $"[AMMO STK: {gak.StatusLabel}] {gak.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(gakl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string gakBayCmd = gak.CheckBayCommand;
+                string gak105Cmd = gak.QuoteHe105Command;
+                string gakMisCmd = gak.QuoteMissileCommand;
+                _ammoKillBayBtn = CreateButton(gakc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(gakBayCmd));
+                SetRect(_ammoKillBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ammoKill105Btn = CreateButton(gakc.transform, "105 HE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gak105Cmd));
+                SetRect(_ammoKill105Btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ammoKillMissileBtn = CreateButton(gakc.transform, "MISSILE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gakMisCmd));
+                SetRect(_ammoKillMissileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
