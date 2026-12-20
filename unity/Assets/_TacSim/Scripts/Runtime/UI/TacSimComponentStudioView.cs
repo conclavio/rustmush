@@ -52,6 +52,7 @@ namespace TacSim.UI
         public string TelemetryText => _telemetryText != null ? _telemetryText.text : string.Empty;
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
+        public StudioSupplyChainBomReport LastSupplyChainBom { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
@@ -593,6 +594,10 @@ namespace TacSim.UI
                 }
                 var supply = TacSimSupplyChainModel.Build(_doc, _catalog.Goods);
                 LastSupplyChainGraph = supply;
+                string primaryOut = econ.Outputs.Count > 0 ? econ.Outputs[0].Commodity : string.Empty;
+                LastSupplyChainBom = !string.IsNullOrEmpty(primaryOut)
+                    ? TacSimSupplyChainModel.ExpandBom(supply, primaryOut, 1.0)
+                    : null;
                 var indAudit = TacSimIndustryAuditModel.Audit(_doc, _catalog.Goods);
                 LastIndustryAudit = indAudit;
                 var bottlenecks = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(_doc);
@@ -1615,6 +1620,15 @@ namespace TacSim.UI
             if (rep.AdjustedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Balanced work_units on {rep.AdjustedCount} industry recipe(s) to {targetCrPerHour:0} cr/hr band (median {rep.PreviousMedianCrPerHour:0.#} -> {rep.NextMedianCrPerHour:0.#} cr/hr).");
             return rep;
+        }
+
+        public int TriggerRebalanceUnderwaterRecipes(double targetMarginPct = 25.0)
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return 0;
+            var next = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(_doc, _catalog?.Goods, out var fixedIds, targetMarginPct);
+            if (fixedIds.Count > 0)
+                _onCommitDoc?.Invoke(next, $"Rebalanced {fixedIds.Count} underwater recipe(s) to >= +{targetMarginPct:0}% margin.");
+            return fixedIds.Count;
         }
 
         public int TriggerRepairGovernedHardware()

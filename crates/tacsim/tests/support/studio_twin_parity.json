@@ -1778,5 +1778,30 @@
       "feasibilityVerdict": "infeasible",
       "expeditionScore": 60
     }
+  },
+  "supplyChainBomAndUnderwaterRebalancer": {
+    "beforeFix": {
+      "underwaterIds": ["rec.alloy"],
+      "chainDepth": 3,
+      "hasCycle": false,
+      "rawOreUnits": 5.0,
+      "totalRawCostCr": 500.0,
+      "targetValueCr": 800.0,
+      "endToEndMarginCr": 300.0,
+      "endToEndMarginPct": 60.0,
+      "totalChainWorkUnits": 11.0,
+      "endToEndCrPerHour": 27.3
+    },
+    "afterFix": {
+      "fixedRecipeIds": ["rec.alloy"],
+      "underwaterCount": 0,
+      "alloyOutUnitsAfter": 2,
+      "rawOreUnits": 3.0,
+      "totalRawCostCr": 300.0,
+      "endToEndMarginCr": 500.0,
+      "endToEndMarginPct": 166.7,
+      "totalChainWorkUnits": 7.5,
+      "endToEndCrPerHour": 66.7
+    }
   }
 }

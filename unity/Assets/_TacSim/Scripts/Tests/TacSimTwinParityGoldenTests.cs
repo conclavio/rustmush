@@ -2891,6 +2891,55 @@ namespace TacSim.Tests
                 Assert.AreEqual(expK.Str("feasibilityVerdict", ""), oxKuiper.FeasibilityVerdict);
                 Assert.AreEqual(expK.Int("expeditionScore", -1), oxKuiper.ExpeditionScore);
             }
+
+            // Multi-Stage Supply-Chain BOM Rollup & Underwater Recipe Rebalancer (engine #57)
+            {
+                var sbSec = fx["supplyChainBomAndUnderwaterRebalancer"];
+                var sbGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "metal_ore", Label = "Metal Ore", GoodClass = "raw", ReferenceMajor = 100.0 },
+                    new StudioGoodEntry { Id = "metals", Label = "Metals", GoodClass = "trade", ReferenceMajor = 250.0 },
+                    new StudioGoodEntry { Id = "alloys", Label = "Alloys", GoodClass = "trade", ReferenceMajor = 450.0 },
+                    new StudioGoodEntry { Id = "fittings", Label = "Fittings", GoodClass = "finished", ReferenceMajor = 800.0 },
+                };
+                var sbDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.bom_test"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""rec.smelt"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Smelt Metals"", ""requires"": [""tacsim.smelter""], ""work_units"": 2, ""inputs"": [{ ""commodity"": ""metal_ore"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""metals"", ""units"": 1 }] } },
+                        ""rec.alloy"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Forge Alloys"", ""requires"": [""tacsim.foundry""], ""work_units"": 3, ""inputs"": [{ ""commodity"": ""metals"", ""units"": 2 }], ""outputs"": [{ ""commodity"": ""alloys"", ""units"": 1 }] } },
+                        ""rec.fittings"": { ""kind"": ""recipe"", ""def"": { ""label"": ""Machine Fittings"", ""requires"": [""tacsim.works""], ""work_units"": 4, ""inputs"": [{ ""commodity"": ""alloys"", ""units"": 1 }, { ""commodity"": ""metal_ore"", ""units"": 1 }], ""outputs"": [{ ""commodity"": ""fittings"", ""units"": 1 }] } }
+                    }
+                }");
+                var sbBefore = TacSimSupplyChainModel.Build(sbDoc, sbGoods);
+                var expSB = sbSec["beforeFix"];
+                Assert.AreEqual(1, sbBefore.UnderwaterRecipeIds.Count);
+                Assert.AreEqual(expSB["underwaterIds"].AsArray()[0].AsString(""), sbBefore.UnderwaterRecipeIds[0]);
+                var bomB = TacSimSupplyChainModel.ExpandBom(sbBefore, "fittings", 1.0);
+                Assert.AreEqual(expSB.Int("chainDepth", -1), bomB.ChainDepth);
+                Assert.AreEqual(expSB.Bool("hasCycle", true), bomB.HasCycle);
+                Assert.AreEqual(expSB.Double("rawOreUnits", -1), bomB.RawFeedstock[0].Units, 1e-6);
+                Assert.AreEqual(expSB.Double("totalRawCostCr", -1), bomB.TotalRawCostCr, 1e-6);
+                Assert.AreEqual(expSB.Double("targetValueCr", -1), bomB.TargetValueCr, 1e-6);
+                Assert.AreEqual(expSB.Double("endToEndMarginCr", -1), bomB.EndToEndMarginCr, 1e-6);
+                Assert.AreEqual(expSB.Double("endToEndMarginPct", -1), bomB.EndToEndMarginPct, 1e-6);
+                Assert.AreEqual(expSB.Double("totalChainWorkUnits", -1), bomB.TotalChainWorkUnits, 1e-6);
+                Assert.AreEqual(expSB.Double("endToEndCrPerHour", -1), bomB.EndToEndCrPerHour, 1e-6);
+
+                var sbFixedDoc = TacSimSupplyChainModel.RebalanceUnderwaterRecipes(sbDoc, sbGoods, out var sbFixedIds, 25.0);
+                var expSA = sbSec["afterFix"];
+                Assert.AreEqual(1, sbFixedIds.Count);
+                Assert.AreEqual(expSA["fixedRecipeIds"].AsArray()[0].AsString(""), sbFixedIds[0]);
+                var sbAfter = TacSimSupplyChainModel.Build(sbFixedDoc, sbGoods);
+                Assert.AreEqual(expSA.Int("underwaterCount", -1), sbAfter.UnderwaterRecipeIds.Count);
+                Assert.AreEqual(expSA.Long("alloyOutUnitsAfter", -1), sbFixedDoc["entries"]["rec.alloy"]["def"]["outputs"].AsArray()[0].Long("units", -1));
+                var bomA = TacSimSupplyChainModel.ExpandBom(sbAfter, "fittings", 1.0);
+                Assert.AreEqual(expSA.Double("rawOreUnits", -1), bomA.RawFeedstock[0].Units, 1e-6);
+                Assert.AreEqual(expSA.Double("totalRawCostCr", -1), bomA.TotalRawCostCr, 1e-6);
+                Assert.AreEqual(expSA.Double("endToEndMarginCr", -1), bomA.EndToEndMarginCr, 1e-6);
+                Assert.AreEqual(expSA.Double("endToEndMarginPct", -1), bomA.EndToEndMarginPct, 1e-6);
+                Assert.AreEqual(expSA.Double("totalChainWorkUnits", -1), bomA.TotalChainWorkUnits, 1e-6);
+                Assert.AreEqual(expSA.Double("endToEndCrPerHour", -1), bomA.EndToEndCrPerHour, 1e-6);
+            }
         }
     }
 }

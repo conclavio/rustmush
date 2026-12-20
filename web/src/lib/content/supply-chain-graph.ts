@@ -266,3 +266,223 @@ export function buildSupplyChainGraph(
     averageMarginPct: pricedCount > 0 ? Math.round((marginSum / pricedCount) * 10) / 10 : 0,
   };
 }
+
+export interface BomFeedstockLine {
+  commodity: string;
+  units: number;
+  unitPriceCr: number;
+  totalCostCr: number;
+}
+
+export interface BomRecipeStep {
+  recipeId: string;
+  batches: number;
+  workUnits: number;
+}
+
+export interface SupplyChainBomReport {
+  targetCommodity: string;
+  targetUnits: number;
+  chainDepth: number;
+  hasCycle: boolean;
+  rawFeedstock: BomFeedstockLine[];
+  recipeSteps: BomRecipeStep[];
+  totalRawCostCr: number;
+  targetValueCr: number;
+  endToEndMarginCr: number;
+  endToEndMarginPct: number;
+  totalChainWorkUnits: number;
+  endToEndCrPerHour: number;
+}
+
+function round1AwayBom(v: number): number {
+  return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
+}
+
+function round2AwayBom(v: number): number {
+  return v >= 0 ? Math.floor(v * 100 + 0.5) / 100 : -Math.floor(-v * 100 + 0.5) / 100;
+}
+
+/**
+ * Recursively expand a finished or intermediate commodity through the supply-chain
+ * recipe graph down to leaf raw feedstocks, computing cumulative labor work_units
+ * and end-to-end value-added profit.
+ */
+export function expandSupplyChainBom(
+  graph: SupplyChainGraph,
+  targetCommodity: string,
+  targetUnits = 1,
+): SupplyChainBomReport {
+  const safeUnits = Math.max(0.01, targetUnits);
+  const priceByComm = new Map<string, number>();
+  for (const c of graph.commodities) {
+    if (c.referenceCr !== null && Number.isFinite(c.referenceCr)) {
+      priceByComm.set(c.id, c.referenceCr);
+    }
+  }
+
+  // Pick best producer recipe per commodity (highest marginPct, tie-break recipe id ASC)
+  const bestProducer = new Map<string, { recipe: SupplyRecipeNode; outUnits: number }>();
+  const sortedRecipes = [...graph.recipes].sort(
+    (a, b) => b.marginPct - a.marginPct || compareOrdinal(a.id, b.id),
+  );
+  for (const rec of sortedRecipes) {
+    for (const out of rec.outputs) {
+      if (out.units <= 0) continue;
+      if (!bestProducer.has(out.commodity)) {
+        bestProducer.set(out.commodity, { recipe: rec, outUnits: out.units });
+      }
+    }
+  }
+
+  const rawUnits = new Map<string, number>();
+  const stepAccum = new Map<string, { batches: number; workUnits: number }>();
+  let maxDepth = 0;
+  let hasCycle = false;
+
+  const expand = (comm: string, qty: number, depth: number, stack: Set<string>): void => {
+    const prod = bestProducer.get(comm);
+    if (!prod || stack.has(comm)) {
+      if (prod && stack.has(comm)) hasCycle = true;
+      rawUnits.set(comm, (rawUnits.get(comm) ?? 0) + qty);
+      return;
+    }
+    const nextDepth = depth + 1;
+    if (nextDepth > maxDepth) maxDepth = nextDepth;
+    const batches = qty / prod.outUnits;
+    const work = batches * Math.max(0, prod.recipe.workUnits);
+    const prev = stepAccum.get(prod.recipe.id) ?? { batches: 0, workUnits: 0 };
+    stepAccum.set(prod.recipe.id, {
+      batches: prev.batches + batches,
+      workUnits: prev.workUnits + work,
+    });
+
+    const nextStack = new Set(stack);
+    nextStack.add(comm);
+    for (const inp of prod.recipe.inputs) {
+      if (inp.units <= 0) continue;
+      expand(inp.commodity, batches * inp.units, nextDepth, nextStack);
+    }
+  };
+
+  expand(targetCommodity, safeUnits, 0, new Set<string>());
+
+  const rawFeedstock: BomFeedstockLine[] = [];
+  let totalRawCost = 0;
+  for (const [comm, qty] of [...rawUnits.entries()].sort(([a], [b]) => compareOrdinal(a, b))) {
+    const unitPrice = priceByComm.get(comm) ?? 0;
+    const lineCost = qty * unitPrice;
+    totalRawCost += lineCost;
+    rawFeedstock.push({
+      commodity: comm,
+      units: round2AwayBom(qty),
+      unitPriceCr: unitPrice,
+      totalCostCr: round1AwayBom(lineCost),
+    });
+  }
+
+  const recipeSteps: BomRecipeStep[] = [];
+  let totalWork = 0;
+  for (const [rid, acc] of [...stepAccum.entries()].sort(([a], [b]) => compareOrdinal(a, b))) {
+    totalWork += acc.workUnits;
+    recipeSteps.push({
+      recipeId: rid,
+      batches: round2AwayBom(acc.batches),
+      workUnits: round1AwayBom(acc.workUnits),
+    });
+  }
+
+  const targetPrice = priceByComm.get(targetCommodity) ?? 0;
+  const targetValue = safeUnits * targetPrice;
+  const marginCr = targetValue - totalRawCost;
+  const marginPct = totalRawCost > 0 ? (marginCr / totalRawCost) * 100 : 0;
+  const crPerHr = totalWork > 0 ? marginCr / totalWork : 0;
+
+  return {
+    targetCommodity,
+    targetUnits: safeUnits,
+    chainDepth: maxDepth,
+    hasCycle,
+    rawFeedstock,
+    recipeSteps,
+    totalRawCostCr: round1AwayBom(totalRawCost),
+    targetValueCr: round1AwayBom(targetValue),
+    endToEndMarginCr: round1AwayBom(marginCr),
+    endToEndMarginPct: round1AwayBom(marginPct),
+    totalChainWorkUnits: round1AwayBom(totalWork),
+    endToEndCrPerHour: round1AwayBom(crPerHr),
+  };
+}
+
+export interface UnderwaterRebalanceResult {
+  doc: JsonValue;
+  fixedRecipeCount: number;
+  fixedRecipeIds: string[];
+}
+
+/**
+ * 1-click repair for underwater (negative-margin) priced non-kit recipes: raises
+ * primary output units to the minimum integer achieving `targetMarginPct` (default +25%).
+ */
+export function rebalanceUnderwaterRecipes(
+  doc: JsonValue,
+  goodsCatalog: ReadonlyArray<GoodCatalogEntry>,
+  targetMarginPct = 25,
+): UnderwaterRebalanceResult {
+  if (!isRecord(doc) || !isRecord(doc.entries)) {
+    return { doc, fixedRecipeCount: 0, fixedRecipeIds: [] };
+  }
+  const goodById = new Map<string, GoodCatalogEntry>();
+  for (const g of goodsCatalog) goodById.set(g.id, g);
+  const safeMargin = Math.max(1, targetMarginPct);
+  const clone = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = clone.entries as Record<string, unknown>;
+  const fixedRecipeIds: string[] = [];
+
+  for (const id of Object.keys(entries).sort(compareOrdinal)) {
+    const raw = entries[id];
+    if (!isRecord(raw) || raw.kind !== "recipe" || !isRecord(raw.def)) continue;
+    const def = raw.def;
+    const econ = computeRecipeEconomics(def as JsonValue, [...goodsCatalog]);
+    const outputsKit = econ.outputs.some((o) => isKitCommodity(o.commodity, goodById));
+    if (outputsKit || econ.inputCostCr <= 0 || econ.outputValueCr <= 0 || econ.grossMarginCr >= 0) {
+      continue;
+    }
+    const rawOutputs = Array.isArray(def.outputs) ? def.outputs : [];
+    if (rawOutputs.length === 0) continue;
+
+    // Find first output line with a positive catalog reference price
+    let primaryIdx = -1;
+    let primaryPrice = 0;
+    let otherOutValue = 0;
+    for (let i = 0; i < rawOutputs.length; i++) {
+      const line = rawOutputs[i];
+      if (!isRecord(line)) continue;
+      const comm = String(line.commodity ?? "");
+      const price = goodById.get(comm)?.reference_major ?? 0;
+      const units = typeof line.units === "number" && Number.isFinite(line.units) ? line.units : 0;
+      if (primaryIdx < 0 && price > 0) {
+        primaryIdx = i;
+        primaryPrice = price;
+      } else if (price > 0) {
+        otherOutValue += units * price;
+      }
+    }
+    if (primaryIdx < 0 || primaryPrice <= 0) continue;
+
+    const targetOutCr = econ.inputCostCr * (1 + safeMargin / 100);
+    const neededPrimaryCr = Math.max(0, targetOutCr - otherOutValue);
+    const nextUnits = Math.max(1, Math.ceil(neededPrimaryCr / primaryPrice));
+    const primaryLine = rawOutputs[primaryIdx] as Record<string, unknown>;
+    if (primaryLine.units !== nextUnits) {
+      primaryLine.units = nextUnits;
+      fixedRecipeIds.push(id);
+    }
+  }
+
+  return {
+    doc: fixedRecipeIds.length > 0 ? (clone as JsonValue) : doc,
+    fixedRecipeCount: fixedRecipeIds.length,
+    fixedRecipeIds,
+  };
+}

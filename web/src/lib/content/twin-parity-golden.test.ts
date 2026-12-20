@@ -181,7 +181,11 @@ import {
   type StorefrontVendorPresetId,
 } from "./storefront-economics";
 import { buildStudioTriageQueue } from "./studio-health-dashboard";
-import { buildSupplyChainGraph } from "./supply-chain-graph";
+import {
+  buildSupplyChainGraph,
+  expandSupplyChainBom,
+  rebalanceUnderwaterRecipes,
+} from "./supply-chain-graph";
 import { stampStationWingTemplate } from "./station-autolayout";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { applyOccupancyRebalanceToCastDoc, planOccupancyRebalance } from "./station-occupancy";
@@ -3466,5 +3470,50 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(oxKuiper.exceedsTankLegCount).toBe(oxSec.kuiperExceedsTank.exceedsTankLegCount);
     expect(oxKuiper.feasibilityVerdict).toBe(oxSec.kuiperExceedsTank.feasibilityVerdict);
     expect(oxKuiper.expeditionScore).toBe(oxSec.kuiperExceedsTank.expeditionScore);
+
+    // Multi-Stage Supply-Chain BOM Rollup & Underwater Recipe Rebalancer (engine #57)
+    const sbSec = FIXTURE.supplyChainBomAndUnderwaterRebalancer;
+    const sbGoods: GoodCatalogEntry[] = [
+      { id: "metal_ore", label: "Metal Ore", family: "ore", class: "raw", ledger_unit: "t", quote_unit: "t", stowage: "stow.ore", measures: { "si.mass_kg": 1000 }, reference_major: 100 },
+      { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 250 },
+      { id: "alloys", label: "Alloys", family: "alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 450 },
+      { id: "fittings", label: "Fittings", family: "parts", class: "finished", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: { "si.mass_kg": 1000 }, reference_major: 800 },
+    ];
+    const sbDoc: JsonValue = {
+      manifest: { id: "tacsim.industry.bom_test", version: 1, kind: "rules_definition" },
+      entries: {
+        "rec.smelt": { kind: "recipe", def: { label: "Smelt Metals", requires: ["tacsim.smelter"], work_units: 2, inputs: [{ commodity: "metal_ore", units: 2 }], outputs: [{ commodity: "metals", units: 1 }] } },
+        "rec.alloy": { kind: "recipe", def: { label: "Forge Alloys", requires: ["tacsim.foundry"], work_units: 3, inputs: [{ commodity: "metals", units: 2 }], outputs: [{ commodity: "alloys", units: 1 }] } },
+        "rec.fittings": { kind: "recipe", def: { label: "Machine Fittings", requires: ["tacsim.works"], work_units: 4, inputs: [{ commodity: "alloys", units: 1 }, { commodity: "metal_ore", units: 1 }], outputs: [{ commodity: "fittings", units: 1 }] } },
+      },
+    };
+    const sbGraphBefore = buildSupplyChainGraph(sbDoc, sbGoods);
+    expect(sbGraphBefore.underwaterRecipeIds).toEqual(sbSec.beforeFix.underwaterIds);
+    const sbBomBefore = expandSupplyChainBom(sbGraphBefore, "fittings", 1);
+    expect(sbBomBefore.chainDepth).toBe(sbSec.beforeFix.chainDepth);
+    expect(sbBomBefore.hasCycle).toBe(sbSec.beforeFix.hasCycle);
+    expect(sbBomBefore.rawFeedstock[0]?.units).toBe(sbSec.beforeFix.rawOreUnits);
+    expect(sbBomBefore.totalRawCostCr).toBe(sbSec.beforeFix.totalRawCostCr);
+    expect(sbBomBefore.targetValueCr).toBe(sbSec.beforeFix.targetValueCr);
+    expect(sbBomBefore.endToEndMarginCr).toBe(sbSec.beforeFix.endToEndMarginCr);
+    expect(sbBomBefore.endToEndMarginPct).toBe(sbSec.beforeFix.endToEndMarginPct);
+    expect(sbBomBefore.totalChainWorkUnits).toBe(sbSec.beforeFix.totalChainWorkUnits);
+    expect(sbBomBefore.endToEndCrPerHour).toBe(sbSec.beforeFix.endToEndCrPerHour);
+
+    const sbFix = rebalanceUnderwaterRecipes(sbDoc, sbGoods, 25);
+    expect(sbFix.fixedRecipeIds).toEqual(sbSec.afterFix.fixedRecipeIds);
+    const sbGraphAfter = buildSupplyChainGraph(sbFix.doc, sbGoods);
+    expect(sbGraphAfter.underwaterRecipeIds).toHaveLength(sbSec.afterFix.underwaterCount);
+    const fixedAlloyOut = (
+      sbFix.doc as { entries: { "rec.alloy": { def: { outputs: Array<{ units: number }> } } } }
+    ).entries["rec.alloy"].def.outputs[0]!.units;
+    expect(fixedAlloyOut).toBe(sbSec.afterFix.alloyOutUnitsAfter);
+    const sbBomAfter = expandSupplyChainBom(sbGraphAfter, "fittings", 1);
+    expect(sbBomAfter.rawFeedstock[0]?.units).toBe(sbSec.afterFix.rawOreUnits);
+    expect(sbBomAfter.totalRawCostCr).toBe(sbSec.afterFix.totalRawCostCr);
+    expect(sbBomAfter.endToEndMarginCr).toBe(sbSec.afterFix.endToEndMarginCr);
+    expect(sbBomAfter.endToEndMarginPct).toBe(sbSec.afterFix.endToEndMarginPct);
+    expect(sbBomAfter.totalChainWorkUnits).toBe(sbSec.afterFix.totalChainWorkUnits);
+    expect(sbBomAfter.endToEndCrPerHour).toBe(sbSec.afterFix.endToEndCrPerHour);
   });
 });
