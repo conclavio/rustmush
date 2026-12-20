@@ -396,6 +396,8 @@
     buildMindTraceLifecycleRulesAdvisor,
     buildArenaMotionCarryRulesAdvisor,
     buildArenaImpactDamageRulesAdvisor,
+    buildWeaponFireRefusalRulesAdvisor,
+    buildMicroradianResolutionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3496,6 +3498,12 @@
   );
   const liveArenaImpactDamageRules = $derived(
     buildArenaImpactDamageRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWeaponFireRefusalRules = $derived(
+    buildWeaponFireRefusalRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMicroradianResolutionRules = $derived(
+    buildMicroradianResolutionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18207,6 +18215,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaImpactDamageRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Weapon Fire Refusal Order, Anti-Probe &amp; Launch-Eye Trace</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWeaponFireRefusalRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWeaponFireRefusalRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWeaponFireRefusalRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="weapon fire refusal order anti probe blocked shot and launch eye trace rules">
+                  <div class="order-card-head">
+                    <strong>Fire Refusal Order &amp; Launch-Eye Trace</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWeaponFireRefusalRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWeaponFireRefusalRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Microradian Shot Resolution, 5 Error Terms &amp; Facet Re-Resolve</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMicroradianResolutionRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMicroradianResolutionRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMicroradianResolutionRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="microradian shot resolution five additive error terms and facet reresolve rules">
+                  <div class="order-card-head">
+                    <strong>Microradian Resolution &amp; 5 Error Terms</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMicroradianResolutionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMicroradianResolutionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

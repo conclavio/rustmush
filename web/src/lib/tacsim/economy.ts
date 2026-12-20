@@ -41500,3 +41500,129 @@ export function buildArenaImpactDamageRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave TO (PR 150 MILESTONE): Weapon Fire Refusal Order & Launch-Eye Trace + Microradian Shot Resolution ──
+
+export interface WeaponFireRefusalRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WeaponFireRefusalRulesPlan {
+  refusalChecksCount: number;
+  firedBySourcesCount: number;
+  blockedShotStillAcceptedNoFreeLosProbe: boolean;
+  impactTracesFromRecordedLaunchPoint: boolean;
+  bareFireDefaultsToCannonOrFirstWeapon: boolean;
+  rules: WeaponFireRefusalRuleRow[];
+  status: "weapon_fire_refusal_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildWeaponFireRefusalRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WeaponFireRefusalRulesPlan {
+  const rules: WeaponFireRefusalRuleRow[] = [
+    {
+      id: "strict_four_step_fire_refusal_order",
+      label: "4-Step Fire Refusal Order — No Lock, Cycling, Empty, Then Power Offline",
+      valueText: "no lock -> cycling -> empty -> power not online · bare fire defaults to cannon (or first mount)",
+      detail: "Weapon fire checks refuse strictly in order—no lock, cycling, empty, then power not online—telling pilots the longest actionable fix first, while a bare fire defaults to cannon (falling back to the first weapon in component order).",
+    },
+    {
+      id: "blocked_shot_accepted_no_free_los_probe",
+      label: "Blocked Line & Full Cover Shots Are Accepted — Zero Free LOS Probing",
+      valueText: "Consumes round & cycle · resolves as blocked/cover miss at impact · mind fire must cite slot",
+      detail: "Shots whose line is blocked or whose target stands behind full cover are deliberately accepted, spending ammunition and cycle so pilots cannot map terrain for free; pilot seat fire is never law-gated while mind fire requires citing a lawful condition slot or refuses as Unwarranted.",
+    },
+    {
+      id: "recorded_launch_eye_and_fixed_flight_geometry",
+      label: "Impact Traces From Recorded Launch Eye — Moving Shooter Never Shifts Flight",
+      valueText: "Launch point saved at acceptance · projectile facet/LOS tested from origin · beams land same substep",
+      detail: "Every accepted shot saves the launch eye (from_x_cm and siblings) plus its resolution math; backing behind a ridge while a missile is in flight never alters its line or target facet, while beams resolve in the same substep.",
+    },
+  ];
+  return {
+    refusalChecksCount: 4,
+    firedBySourcesCount: 4,
+    blockedShotStillAcceptedNoFreeLosProbe: true,
+    impactTracesFromRecordedLaunchPoint: true,
+    bareFireDefaultsToCannonOrFirstWeapon: true,
+    rules,
+    status: "weapon_fire_refusal_rules_ready",
+    statusLabel: "4-Step Refusal (Power Last) · Blocked Shots Spend Ammo · Launch-Eye Flight Trace",
+    advisoryNote:
+      "Ground weapon fire enforces a strict 4-step refusal order (no lock, cycling, empty, power offline) with bare fire defaulting to cannon. Blocked or full-cover shots are still accepted and spend ammo so pilots never probe LOS for free, mind fire must cite a lawful slot across 4 fire sources, and impacts trace LOS and target facet from the recorded launch eye.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}
+
+export interface MicroradianResolutionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MicroradianResolutionRulesPlan {
+  additiveErrorTermsCount: number;
+  referenceSpeedCms: number;
+  termUnitMicroradians: number;
+  minErrorConeMicroradians: number;
+  facetChangeReresolvesWithSameConeAndDraw: boolean;
+  rules: MicroradianResolutionRuleRow[];
+  status: "microradian_resolution_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkBayCommand: string;
+  checkGroundChartCommand: string;
+}
+
+export function buildMicroradianResolutionRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MicroradianResolutionRulesPlan {
+  const rules: MicroradianResolutionRuleRow[] = [
+    {
+      id: "microradian_ratio_exact_integer_angular_size",
+      label: "Microradian Precision Ratio — Exact Integer Angular Size vs Scatter Cone",
+      valueText: "1,000 urad/mrad · 1 urad min guard · stock 350 cm tank at 1 km = 3,500 urad / 3,000 urad",
+      detail: "Hit resolution compares target presented angular size against weapon error cone in integer microradians (1,000 urad per mrad, clamped at a 1 urad division guard) so fine range-band dispersions never lose precision to whole-mrad rounding.",
+    },
+    {
+      id: "five_monotone_additive_error_terms",
+      label: "5 Monotone Additive Error Terms — Cone Never Narrows Below Weapon Dispersion",
+      valueText: "shooter_speed (10 m/s ref) · lateral_speed · gunnery (1/rating) · sensor_condition · beam_attenuation",
+      detail: "Five calibrated terms—shooter speed (1,000 cm/s ref), target lateral speed, gunnery (1/rating from floor 1), sight condition loss, and beam ground attenuation (capped at 100%)—each add 1,000 urad per weighted reference unit so cones never shrink below authored weapon dispersion.",
+    },
+    {
+      id: "acceptance_frozen_facet_band_reresolve",
+      label: "Frozen Acceptance Cone — Turning Target Re-Resolves Facet Against Same Draw",
+      valueText: "5 bands (front/left/right/rear/top) · facet shift recomputes angular width on same cone & draw",
+      detail: "Shooter speed, gunnery, sight health, and error cone lock at fire acceptance; if the target turns to present a different silhouette band before impact, re-resolution updates only the presented width against the identical error cone and hit draw.",
+    },
+  ];
+  return {
+    additiveErrorTermsCount: 5,
+    referenceSpeedCms: 1000,
+    termUnitMicroradians: 1000,
+    minErrorConeMicroradians: 1,
+    facetChangeReresolvesWithSameConeAndDraw: true,
+    rules,
+    status: "microradian_resolution_rules_ready",
+    statusLabel: "Microradian Ratio · 5 Additive Error Terms (10 m/s Ref) · Same-Draw Facet Re-Resolve",
+    advisoryNote:
+      "Shot resolution runs in exact integer microradians (1,000 urad/mrad, 1 urad guard) across 5 strictly additive error terms (shooter speed at 10 m/s ref, target lateral speed, 1/rating gunnery, sight wear, and beam attenuation). Error cones lock at acceptance, and a turning target re-resolves its new facet width against the same cone and draw.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkBayCommand: "+bay ship",
+    checkGroundChartCommand: "+chart/ground",
+  };
+}

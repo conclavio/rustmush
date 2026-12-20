@@ -1833,6 +1833,15 @@ namespace TacSim.UI
         private Button _dmgImpBayBtn;
         public ArenaMotionCarryRulesPlan LatestArenaMotionCarryRules { get; private set; }
         public ArenaImpactDamageRulesPlan LatestArenaImpactDamageRules { get; private set; }
+        // Wave TO (PR 150 MILESTONE): Weapon Fire Refusal Order & Launch-Eye Trace + Microradian Shot Resolution
+        private Button _wpnRefPlansBtn;
+        private Button _wpnRefMindsBtn;
+        private Button _wpnRefCoreBtn;
+        private Button _resUrdPlansBtn;
+        private Button _resUrdBayBtn;
+        private Button _resUrdChartBtn;
+        public WeaponFireRefusalRulesPlan LatestWeaponFireRefusalRules { get; private set; }
+        public MicroradianResolutionRulesPlan LatestMicroradianResolutionRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3799,6 +3808,12 @@ namespace TacSim.UI
                 "dmg_imp_plans" => _dmgImpPlansBtn,
                 "dmg_imp_core" => _dmgImpCoreBtn,
                 "dmg_imp_bay" => _dmgImpBayBtn,
+                "wpn_ref_plans" => _wpnRefPlansBtn,
+                "wpn_ref_minds" => _wpnRefMindsBtn,
+                "wpn_ref_core" => _wpnRefCoreBtn,
+                "res_urd_plans" => _resUrdPlansBtn,
+                "res_urd_bay" => _resUrdBayBtn,
+                "res_urd_chart" => _resUrdChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6166,6 +6181,14 @@ namespace TacSim.UI
             _dmgImpPlansBtn = null;
             _dmgImpCoreBtn = null;
             _dmgImpBayBtn = null;
+            LatestWeaponFireRefusalRules = null;
+            LatestMicroradianResolutionRules = null;
+            _wpnRefPlansBtn = null;
+            _wpnRefMindsBtn = null;
+            _wpnRefCoreBtn = null;
+            _resUrdPlansBtn = null;
+            _resUrdBayBtn = null;
+            _resUrdChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12060,6 +12083,14 @@ namespace TacSim.UI
             _dmgImpPlansBtn = null;
             _dmgImpCoreBtn = null;
             _dmgImpBayBtn = null;
+            LatestWeaponFireRefusalRules = null;
+            LatestMicroradianResolutionRules = null;
+            _wpnRefPlansBtn = null;
+            _wpnRefMindsBtn = null;
+            _wpnRefCoreBtn = null;
+            _resUrdPlansBtn = null;
+            _resUrdBayBtn = null;
+            _resUrdChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18339,6 +18370,37 @@ namespace TacSim.UI
                 SetRect(_dmgImpCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _dmgImpBayBtn = CreateButton(dmgcTn.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dmgBayCmdTn));
                 SetRect(_dmgImpBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TO (PR 150 MILESTONE): Weapon Fire Refusal Order & Launch-Eye Trace + Microradian Shot Resolution
+                LatestWeaponFireRefusalRules = TacSimEconomyParsers.BuildWeaponFireRefusalRulesAdvisor(tradeForIndustry);
+                var wpnTo = LatestWeaponFireRefusalRules;
+                var wpncTo = CreateCardRow(_industryOrderCardsRoot, "WeaponFireRefusalCard", new Color(0.24f, 0.18f, 0.22f, 0.96f), 40f);
+                var wpnlTo = CreateText(wpncTo.transform, $"[FIRE REFUSAL: {wpnTo.StatusLabel}] {wpnTo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wpnlTo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wpnPlansCmdTo = wpnTo.CheckSortiePlansCommand;
+                string wpnMindsCmdTo = wpnTo.CheckMindsCommand;
+                string wpnCoreCmdTo = wpnTo.CheckCoreCommand;
+                _wpnRefPlansBtn = CreateButton(wpncTo.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wpnPlansCmdTo));
+                SetRect(_wpnRefPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _wpnRefMindsBtn = CreateButton(wpncTo.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnMindsCmdTo));
+                SetRect(_wpnRefMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _wpnRefCoreBtn = CreateButton(wpncTo.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wpnCoreCmdTo));
+                SetRect(_wpnRefCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMicroradianResolutionRules = TacSimEconomyParsers.BuildMicroradianResolutionRulesAdvisor(tradeForIndustry);
+                var resTo = LatestMicroradianResolutionRules;
+                var rescTo = CreateCardRow(_industryOrderCardsRoot, "MicroradianResolutionCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var reslTo = CreateText(rescTo.transform, $"[SHOT RESOLUTION: {resTo.StatusLabel}] {resTo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(reslTo.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string resPlansCmdTo = resTo.CheckSortiePlansCommand;
+                string resBayCmdTo = resTo.CheckBayCommand;
+                string resChartCmdTo = resTo.CheckGroundChartCommand;
+                _resUrdPlansBtn = CreateButton(rescTo.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(resPlansCmdTo));
+                SetRect(_resUrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _resUrdBayBtn = CreateButton(rescTo.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(resBayCmdTo));
+                SetRect(_resUrdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _resUrdChartBtn = CreateButton(rescTo.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(resChartCmdTo));
+                SetRect(_resUrdChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
