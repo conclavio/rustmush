@@ -408,6 +408,8 @@
     buildCoupledFieldTowRulesAdvisor,
     buildWorkshopScrapBuybackRulesAdvisor,
     buildWorkshopStripHotPartRulesAdvisor,
+    buildUngovernedMindSealRulesAdvisor,
+    buildMindParameterSchemaRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3544,6 +3546,12 @@
   );
   const liveWorkshopStripHotPartRules = $derived(
     buildWorkshopStripHotPartRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUngovernedMindSealRules = $derived(
+    buildUngovernedMindSealRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindParameterSchemaRules = $derived(
+    buildMindParameterSchemaRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18543,6 +18551,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopStripHotPartRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ungoverned Mind Seal &amp; 4 Black-Box Admissions</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUngovernedMindSealRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUngovernedMindSealRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUngovernedMindSealRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ungoverned mind seal four black box admissions compact floor lift and rom fallback rules">
+                  <div class="order-card-head">
+                    <strong>Ungoverned Mind Seal &amp; Admissions</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUngovernedMindSealRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUngovernedMindSealRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Parameter Schema Bounds &amp; 6 Integer Widgets</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindParameterSchemaRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindParameterSchemaRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindParameterSchemaRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind parameter schema sixty four kib bounds six integer widget kinds and three hundred second hit cap rules">
+                  <div class="order-card-head">
+                    <strong>Mind Parameter Schema &amp; Widgets</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindParameterSchemaRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindParameterSchemaRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

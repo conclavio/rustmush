@@ -333,6 +333,8 @@ import {
   buildCoupledFieldTowRulesAdvisor,
   buildWorkshopScrapBuybackRulesAdvisor,
   buildWorkshopStripHotPartRulesAdvisor,
+  buildUngovernedMindSealRulesAdvisor,
+  buildMindParameterSchemaRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9051,5 +9053,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(str.checkBayCommand).toBe("+bay ship");
     expect(str.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(str.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave TU: computes ungoverned mind seal admissions and parameter schema widget bounds", () => {
+    // 1. Ungoverned Mind Seal & 4 Black-Box Admissions
+    const msl = buildUngovernedMindSealRulesAdvisor({});
+    expect(msl.status).toBe("ungoverned_mind_seal_rules_ready");
+    expect(msl.admissionKindsCount).toBe(4);
+    expect(msl.onlyUngovernedCoreLiftsCompactFloor).toBe(true);
+    expect(msl.podCoresAndNoCoreRomAlwaysGoverned).toBe(true);
+    expect(msl.admissionsAreBlackBoxEvidenceOnly).toBe(true);
+    expect(msl.romFallbackSkipsDraftAndLicenseAdmissions).toBe(true);
+    expect(msl.rules).toHaveLength(3);
+    expect(msl.checkMindsCommand).toBe("+minds");
+    expect(msl.checkCoreCommand).toBe("+core");
+    expect(msl.checkSortiePlansCommand).toBe("+sortie/plans");
+
+    // 2. Mind Parameter Schema Bounds & 6 Integer Widget Kinds
+    const sch = buildMindParameterSchemaRulesAdvisor({});
+    expect(sch.status).toBe("mind_parameter_schema_rules_ready");
+    expect(sch.maxSchemaBytes).toBe(65536);
+    expect(sch.maxSections).toBe(16);
+    expect(sch.maxFields).toBe(64);
+    expect(sch.maxChoices).toBe(32);
+    expect(sch.maxHitWithinMs).toBe(300000);
+    expect(sch.widgetKindsCount).toBe(6);
+    expect(sch.rules).toHaveLength(3);
+    expect(sch.checkMindsCommand).toBe("+minds");
+    expect(sch.checkCoreCommand).toBe("+core");
+    expect(sch.checkSortiePlansCommand).toBe("+sortie/plans");
   });
 });
