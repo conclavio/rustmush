@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditQuestGiverWorkload,
   buildCheckpointFlow,
   buildNpcNetworkGraph,
   buildQuestDagLayout,
   computeNpcByteBudgets,
+  rebalanceQuestGiverWorkload,
 } from "./quest-npc-graph";
 import { emptyCatalog } from "./store";
 import type { QuestEditorModel } from "./quest-editor";
@@ -202,5 +204,60 @@ describe("quest-npc-graph", () => {
     const budgets = computeNpcByteBudgets(npc);
     expect(budgets).toHaveLength(3);
     expect(budgets[0]?.over).toBe(false);
+  });
+
+  it("audits overloaded quest givers and rebalances excess quests idempotently across quest-capable cast (PR 244)", () => {
+    const catalog = emptyCatalog();
+    catalog.npcs = [
+      {
+        pack_id: "tacsim.cast.ceres",
+        entry_id: "npc.oduya",
+        name: "Oduya",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.c05_registry",
+        tier: "major",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 4,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+      {
+        pack_id: "tacsim.cast.ceres",
+        entry_id: "npc.akintola",
+        name: "Akintola",
+        room_pack: "neighborhood.ceres_freeport",
+        room: "room.c08_chandlery",
+        tier: "major",
+        role: "station",
+        interfaces: ["quest"],
+        command_refs: ["+quest"],
+        tags: [],
+        quest_count: 0,
+        code_bound: false,
+        code_bindings: [],
+        latched: false,
+      },
+    ];
+    const doc = {
+      manifest: { id: "tacsim.quests.load", version: 1 },
+      entries: {
+        "quest.a": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "A", checkpoints: [] } },
+        "quest.b": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "B", checkpoints: [] } },
+        "quest.c": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "C", checkpoints: [] } },
+        "quest.d": { kind: "quest", def: { npc: "npc.oduya", npc_pack: "neighborhood.ceres_freeport", title: "D", checkpoints: [] } },
+      },
+    };
+    const reb1 = rebalanceQuestGiverWorkload(doc, catalog, 3);
+    expect(reb1.changed).toBe(true);
+    expect(reb1.reassignedCount).toBe(1);
+    expect(reb1.moves[0]?.toNpcId).toBe("npc.akintola");
+    expect(reb1.afterReport.balanced).toBe(true);
+    expect(reb1.afterReport.grade).toBe("A");
+    expect(auditQuestGiverWorkload([sampleQuest("quest.a")], catalog).balanced).toBe(true);
+    expect(rebalanceQuestGiverWorkload(reb1.doc, catalog, 3).changed).toBe(false);
   });
 });

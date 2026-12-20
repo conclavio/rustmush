@@ -29,8 +29,10 @@
   } from "$lib/content/quest-editor";
   import { nextUniqueEntryId } from "$lib/content/npc-editor";
   import {
+    auditQuestGiverWorkload,
     buildCheckpointFlow,
     buildQuestDagLayout,
+    rebalanceQuestGiverWorkload,
   } from "$lib/content/quest-npc-graph";
   import {
     analyzeQuestPacing,
@@ -84,6 +86,7 @@
     analyzeQuestPackCampaignReadiness(quests, catalog, packId),
   );
   const integrityAudit = $derived(campaignReadiness.audit);
+  const giverWorkload = $derived(auditQuestGiverWorkload(quests, catalog));
 
   const giverMeta = $derived(
     activeQuest
@@ -449,6 +452,26 @@
           <span class="integrity-meta" data-testid="quest-campaign-readiness">
             Campaign {campaignReadiness.campaignReadinessGrade} ({campaignReadiness.campaignReadinessScore}%) · {campaignReadiness.rootQuestCount} root / {campaignReadiness.chainedQuestCount} chained · {campaignReadiness.objectiveKindCount} obj kind(s)
           </span>
+          <span class="integrity-meta" data-testid="quest-giver-workload-bar">
+            {giverWorkload.summary}
+          </span>
+          {#if documentJson && giverWorkload.rebalanceableCount > 0}
+            <button
+              type="button"
+              class="integrity-fix-btn"
+              data-testid="quest-rebalance-givers-btn"
+              onclick={() => {
+                if (!documentJson) return;
+                const res = rebalanceQuestGiverWorkload(documentJson, catalog);
+                if (res.changed) {
+                  onChange(res.doc);
+                  onStatus(`Rebalanced ${res.reassignedCount} quest(s) across cast givers (${res.afterReport.summary}).`);
+                }
+              }}
+            >
+              Rebalance Givers ({giverWorkload.rebalanceableCount})
+            </button>
+          {/if}
           {#if documentJson && campaignReadiness.needsHealing}
             <button
               type="button"

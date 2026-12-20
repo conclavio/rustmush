@@ -12515,5 +12515,397 @@
         }
       }
     ]
+  },
+  "questGiverWorkloadRebalancer": {
+    "catalog": {
+      "ports": [],
+      "stations": [],
+      "npcs": [
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.alpha",
+          "name": "Alpha",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c07_exchange",
+          "tier": "major",
+          "role": "station",
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 4,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.beta",
+          "name": "Beta",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c08_chandlery",
+          "tier": "major",
+          "role": "station",
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        },
+        {
+          "pack_id": "tacsim.cast.ceres",
+          "entry_id": "npc.gamma",
+          "name": "Gamma",
+          "room_pack": "neighborhood.ceres_freeport",
+          "room": "room.c10_slack_line",
+          "tier": "minor",
+          "role": "station",
+          "interfaces": [
+            "quest"
+          ],
+          "command_refs": [
+            "+quest"
+          ],
+          "tags": [],
+          "quest_count": 0,
+          "code_bound": false,
+          "code_bindings": [],
+          "latched": false
+        }
+      ],
+      "lore_pools": [],
+      "goods": [],
+      "units": [],
+      "looks": [],
+      "models": [],
+      "interfaces": [
+        "hire",
+        "passenger",
+        "quest",
+        "help"
+      ],
+      "command_refs": [
+        "+crew",
+        "+passage",
+        "+ship",
+        "+quest",
+        "+market",
+        "+coop"
+      ],
+      "space_clusters": [],
+      "outer_bodies": [],
+      "packs": []
+    },
+    "overloadedDoc": {
+      "manifest": {
+        "id": "tacsim.quests.overloaded",
+        "version": 1,
+        "kind": "campaign_seed"
+      },
+      "entries": {
+        "quest.q1": {
+          "kind": "quest",
+          "def": {
+            "npc": "npc.alpha",
+            "npc_pack": "neighborhood.ceres_freeport",
+            "prerequisite": "open",
+            "title": "Supply Check",
+            "destination": "ceres",
+            "introduction": "Intro 1",
+            "completion": "Done 1",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              }
+            ]
+          }
+        },
+        "quest.q2": {
+          "kind": "quest",
+          "def": {
+            "npc": "npc.alpha",
+            "npc_pack": "neighborhood.ceres_freeport",
+            "prerequisite": "open",
+            "title": "Supply Check",
+            "destination": "ceres",
+            "introduction": "Intro 2",
+            "completion": "Done 2",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              },
+              {
+                "id": "s2",
+                "title": "Step s2",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              },
+              {
+                "id": "s3",
+                "title": "Step s3",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              },
+              {
+                "id": "s4",
+                "title": "Step s4",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              },
+              {
+                "id": "s5",
+                "title": "Step s5",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              }
+            ]
+          }
+        },
+        "quest.q3": {
+          "kind": "quest",
+          "def": {
+            "npc": "npc.alpha",
+            "npc_pack": "neighborhood.ceres_freeport",
+            "prerequisite": "open",
+            "title": "Berth Audit",
+            "destination": "ceres",
+            "introduction": "Intro 3",
+            "completion": "Done 3",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              }
+            ]
+          }
+        },
+        "quest.q4": {
+          "kind": "quest",
+          "def": {
+            "npc": "npc.alpha",
+            "npc_pack": "neighborhood.ceres_freeport",
+            "prerequisite": "open",
+            "title": "Dock Inspection",
+            "destination": "ceres",
+            "introduction": "Intro 4",
+            "completion": "Done 4",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              }
+            ]
+          }
+        },
+        "quest.q5_missing": {
+          "kind": "quest",
+          "def": {
+            "npc": "",
+            "npc_pack": "",
+            "prerequisite": "open",
+            "title": "Unassigned Errand",
+            "destination": "ceres",
+            "introduction": "Intro 5",
+            "completion": "Done 5",
+            "checkpoints": [
+              {
+                "id": "s1",
+                "title": "Step s1",
+                "room_pack": "neighborhood.ceres_freeport",
+                "room_entry": "room.c07_exchange",
+                "detail": "notice_board",
+                "instructions": "Inspect board."
+              }
+            ]
+          }
+        }
+      }
+    },
+    "maxQuestsPerGiver": 3,
+    "expectedBefore": {
+      "questCount": 5,
+      "distinctGiverCount": 1,
+      "maxGiverLoad": 4,
+      "avgQuestsPerGiver": 5,
+      "overloadedGiverCount": 1,
+      "heavyQuestCount": 1,
+      "duplicateTitleCount": 1,
+      "errorCount": 1,
+      "warnCount": 4,
+      "workloadBalanceScore": 48,
+      "grade": "F",
+      "balanced": false,
+      "rebalanceableCount": 2,
+      "giverRows": [
+        {
+          "npcId": "npc.alpha",
+          "questCount": 4,
+          "checkpointCount": 8,
+          "questIds": [
+            "quest.q1",
+            "quest.q2",
+            "quest.q3",
+            "quest.q4"
+          ],
+          "inCatalog": true,
+          "hasQuestInterface": true,
+          "overloaded": true
+        }
+      ],
+      "findings": [
+        {
+          "code": "MISSING_GIVER_ID",
+          "severity": "error",
+          "targetId": "quest.q5_missing",
+          "message": "Quest 'quest.q5_missing' has no assigned giver NPC."
+        },
+        {
+          "code": "DUPLICATE_QUEST_TITLE",
+          "severity": "warn",
+          "targetId": "quest.q1",
+          "message": "Quests quest.q1, quest.q2 share an identical display title."
+        },
+        {
+          "code": "GIVER_WORKLOAD_OVERLOADED",
+          "severity": "warn",
+          "targetId": "npc.alpha",
+          "message": "Giver 'npc.alpha' carries 4 quests (target <= 3 per giver)."
+        },
+        {
+          "code": "HEAVY_CHECKPOINT_QUEST",
+          "severity": "warn",
+          "targetId": "quest.q2",
+          "message": "Quest 'quest.q2' carries 5 checkpoints (recommended <= 4 for crisp session pacing)."
+        },
+        {
+          "code": "SINGLE_GIVER_MONOPOLY",
+          "severity": "warn",
+          "targetId": "npc.alpha",
+          "message": "All 5 quests concentrate on 'npc.alpha' despite 3 quest-capable cast members."
+        }
+      ],
+      "summary": "Giver Workload F (48%) · 5 quests / 1 givers · max 4 (cap 3) · 1e/4w"
+    },
+    "expectedRebalance1": {
+      "changed": true,
+      "reassignedCount": 2,
+      "moves": [
+        {
+          "questEntryId": "quest.q5_missing",
+          "fromNpcId": "",
+          "toNpcId": "npc.beta",
+          "toNpcPack": "neighborhood.ceres_freeport"
+        },
+        {
+          "questEntryId": "quest.q4",
+          "fromNpcId": "npc.alpha",
+          "toNpcId": "npc.gamma",
+          "toNpcPack": "neighborhood.ceres_freeport"
+        }
+      ],
+      "afterReport": {
+        "questCount": 5,
+        "distinctGiverCount": 3,
+        "maxGiverLoad": 3,
+        "avgQuestsPerGiver": 1.7,
+        "overloadedGiverCount": 0,
+        "heavyQuestCount": 1,
+        "duplicateTitleCount": 1,
+        "errorCount": 0,
+        "warnCount": 2,
+        "workloadBalanceScore": 84,
+        "grade": "B",
+        "balanced": true,
+        "rebalanceableCount": 0,
+        "giverRows": [
+          {
+            "npcId": "npc.alpha",
+            "questCount": 3,
+            "checkpointCount": 7,
+            "questIds": [
+              "quest.q1",
+              "quest.q2",
+              "quest.q3"
+            ],
+            "inCatalog": true,
+            "hasQuestInterface": true,
+            "overloaded": false
+          },
+          {
+            "npcId": "npc.beta",
+            "questCount": 1,
+            "checkpointCount": 1,
+            "questIds": [
+              "quest.q5_missing"
+            ],
+            "inCatalog": true,
+            "hasQuestInterface": true,
+            "overloaded": false
+          },
+          {
+            "npcId": "npc.gamma",
+            "questCount": 1,
+            "checkpointCount": 1,
+            "questIds": [
+              "quest.q4"
+            ],
+            "inCatalog": true,
+            "hasQuestInterface": true,
+            "overloaded": false
+          }
+        ],
+        "findings": [
+          {
+            "code": "DUPLICATE_QUEST_TITLE",
+            "severity": "warn",
+            "targetId": "quest.q1",
+            "message": "Quests quest.q1, quest.q2 share an identical display title."
+          },
+          {
+            "code": "HEAVY_CHECKPOINT_QUEST",
+            "severity": "warn",
+            "targetId": "quest.q2",
+            "message": "Quest 'quest.q2' carries 5 checkpoints (recommended <= 4 for crisp session pacing)."
+          }
+        ],
+        "summary": "Giver Workload B (84%) · 5 quests / 3 givers · max 3 (cap 3) · 0e/2w"
+      }
+    },
+    "expectedRebalance2Changed": false
   }
 }

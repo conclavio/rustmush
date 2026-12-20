@@ -51,6 +51,7 @@ namespace TacSim.UI
         public StudioQuestCampaignReport LastQuestCampaignReport { get; private set; }
         public StudioQuestIntegrityReport LastQuestIntegrityReport { get; private set; }
         public TacSimQuestIntegrityModel.StudioQuestCampaignReadinessReport LastQuestCampaignReadiness { get; private set; }
+        public StudioQuestGiverWorkloadReport LastGiverWorkloadReport { get; private set; }
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
@@ -86,6 +87,16 @@ namespace TacSim.UI
             var repaired = TacSimCharterContractAuditModel.Repair(_doc, out int fixedCount);
             if (fixedCount > 0)
                 _onCommitDoc?.Invoke(repaired, $"Repaired {fixedCount} crew/passenger contract issue(s).");
+        }
+
+        public StudioQuestGiverRebalanceResult TriggerRebalanceQuestGivers(int maxQuestsPerGiver = 3)
+        {
+            if (_doc == null) return null;
+            var res = TacSimQuestNpcGraphModel.RebalanceGiverWorkload(_doc, _catalog, maxQuestsPerGiver);
+            LastGiverWorkloadReport = res.AfterReport;
+            if (res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Rebalanced {res.ReassignedCount} quest(s) across cast givers ({res.AfterReport.Summary}).");
+            return res;
         }
 
         public int TriggerSeedMissingCharterCoverage()
@@ -501,6 +512,7 @@ namespace TacSim.UI
             LastQuestCampaignReadiness = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, _catalog, _packId);
             LastQuestIntegrityReport = LastQuestCampaignReadiness.Audit;
             LastQuestCampaignReport = TacSimNpcDialogueSimModel.SimulateQuestCampaign(_packId, quests);
+            LastGiverWorkloadReport = TacSimQuestNpcGraphModel.AuditGiverWorkload(quests, _catalog);
             var active = FindQuest(quests, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 

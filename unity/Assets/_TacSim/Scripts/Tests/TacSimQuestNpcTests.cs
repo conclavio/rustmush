@@ -281,5 +281,51 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void QuestNpcView_AuditsGiverWorkloadAndRebalancesExcessQuestsIdempotently()
+        {
+            var go = new GameObject("TestGiverWorkloadView");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimQuestNpcView(go.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var cat = ContentStudioCatalog.Empty();
+                var n1 = new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.oduya", Name = "Oduya", RoomPack = "neighborhood.ceres_freeport" };
+                n1.Interfaces.Add("quest");
+                var n2 = new StudioNpcCatalogEntry { PackId = "tacsim.cast.ceres", EntryId = "npc.akintola", Name = "Akintola", RoomPack = "neighborhood.ceres_freeport" };
+                n2.Interfaces.Add("quest");
+                cat.Npcs.Add(n1);
+                cat.Npcs.Add(n2);
+
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.quests.heavy"", ""version"": 1 },
+                    ""entries"": {
+                        ""quest.a"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""title"": ""A"", ""checkpoints"": [] } },
+                        ""quest.b"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""title"": ""B"", ""checkpoints"": [] } },
+                        ""quest.c"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""title"": ""C"", ""checkpoints"": [] } },
+                        ""quest.d"": { ""kind"": ""quest"", ""def"": { ""npc"": ""npc.oduya"", ""npc_pack"": ""neighborhood.ceres_freeport"", ""title"": ""D"", ""checkpoints"": [] } }
+                    }
+                }");
+
+                view.Refresh(ContentStudioTab.Quests, "tacsim.quests.heavy", doc, "quest.a", cat);
+                Assert.IsNotNull(view.LastGiverWorkloadReport);
+                Assert.IsFalse(view.LastGiverWorkloadReport.Balanced);
+                Assert.AreEqual(1, view.LastGiverWorkloadReport.RebalanceableCount);
+
+                var reb = view.TriggerRebalanceQuestGivers(3);
+                Assert.IsNotNull(reb);
+                Assert.IsTrue(reb.Changed);
+                Assert.AreEqual(1, reb.ReassignedCount);
+                Assert.AreEqual("npc.akintola", reb.Moves[0].ToNpcId);
+                Assert.IsNotNull(committed);
+                Assert.IsTrue(reb.AfterReport.Balanced);
+                Assert.IsFalse(TacSimQuestNpcGraphModel.RebalanceGiverWorkload(committed, cat, 3).Changed);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
