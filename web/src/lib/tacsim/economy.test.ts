@@ -253,6 +253,8 @@ import {
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildCoopProceedsShareRulesAdvisor,
+  buildNpcConsumptionAndExportFaucetAdvisor,
+  buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
   buildSpaceMagazineRearmAdvisor,
   buildSurfaceMiningCyclesAdvisor,
@@ -7299,5 +7301,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(share.checkCoopCommand).toBe("+coop");
     expect(share.checkMarketCommand).toBe("+market");
     expect(share.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave RR: computes house storefront consumption faucet and passenger purse escrow rules", () => {
+    // 1. House Storefront Consumption & Export Faucet Inflow
+    const consume = buildNpcConsumptionAndExportFaucetAdvisor({});
+    expect(consume.status).toBe("npc_consumption_faucet_ready");
+    expect(consume.maxRecentActsRetained).toBe(16);
+    expect(consume.maxActsPerRowPerIcDay).toBe(1);
+    expect(consume.consumeIdMaxBytes).toBe(1024);
+    expect(consume.shrinksStandingAskFirstForAskBackedGoods).toBe(true);
+    expect(consume.exportFaucetPaysOnlyAsGoodsConsumed).toBe(true);
+    expect(consume.auditTalliedInMatterCensus).toBe(true);
+    expect(consume.rules).toHaveLength(3);
+    expect(consume.checkMarketCommand).toBe("+market");
+    expect(consume.checkVendorsCommand).toBe("+market/vendors");
+    expect(consume.checkProvisionsDepthCommand).toBe("+market/depth tacsim:provisions");
+
+    // 2. Passenger Purse Funding & Bilateral Fare Escrow
+    const purse = buildPassengerPurseAndEscrowAdvisor({});
+    expect(purse.status).toBe("passenger_escrow_rules_ready");
+    expect(purse.lifetimeFundingObligationsPerKey).toBe(1);
+    expect(purse.maxFundingCatchUpPeriods).toBe(1);
+    expect(purse.creditOverdraftForbidden).toBe(true);
+    expect(purse.exactBilateralEscrowOnArrival).toBe(true);
+    expect(purse.noModelActionMovesCreditsDirectly).toBe(true);
+    expect(purse.rules).toHaveLength(3);
+    expect(purse.checkPassageCommand).toBe("+passage");
+    expect(purse.checkShipCommand).toBe("+ship");
+    expect(purse.checkChartCommand).toBe("+chart");
   });
 });

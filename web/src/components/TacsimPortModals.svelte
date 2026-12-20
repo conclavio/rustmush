@@ -328,6 +328,8 @@
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildCoopProceedsShareRulesAdvisor,
+    buildNpcConsumptionAndExportFaucetAdvisor,
+    buildPassengerPurseAndEscrowAdvisor,
     buildPortIntakeDripAndHoldReleaseAdvisor,
     buildSpaceMagazineRearmAdvisor,
     buildSurfaceMiningCyclesAdvisor,
@@ -3104,6 +3106,12 @@
   );
   const liveCoopProceedsShareRules = $derived(
     buildCoopProceedsShareRulesAdvisor(app.tacsim.trade),
+  );
+  const liveNpcConsumptionAndExportFaucet = $derived(
+    buildNpcConsumptionAndExportFaucetAdvisor(app.tacsim.trade),
+  );
+  const livePassengerPurseAndEscrow = $derived(
+    buildPassengerPurseAndEscrowAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15463,6 +15471,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopProceedsShareRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Storefront Consumption &amp; Export Faucet Inflow</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveNpcConsumptionAndExportFaucet.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcConsumptionAndExportFaucet.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcConsumptionAndExportFaucet.checkProvisionsDepthCommand)}>
+                      Provisions
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house storefront consumption and export faucet inflow">
+                  <div class="order-card-head">
+                    <strong>Daily Burn &amp; Export Faucet</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveNpcConsumptionAndExportFaucet.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcConsumptionAndExportFaucet.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Passenger Purse Funding &amp; Bilateral Fare Escrow</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePassengerPurseAndEscrow.checkPassageCommand)}>
+                      Passage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerPurseAndEscrow.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerPurseAndEscrow.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="passenger purse funding and bilateral fare escrow">
+                  <div class="order-card-head">
+                    <strong>Finite Purse &amp; Arrival Escrow</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePassengerPurseAndEscrow.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerPurseAndEscrow.advisoryNote}</p>
                 </div>
               </section>
             {/if}
