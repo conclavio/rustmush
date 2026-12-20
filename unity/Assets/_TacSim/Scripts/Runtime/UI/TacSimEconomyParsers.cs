@@ -28898,6 +28898,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindParameterSchemaRuleRow { Id = "three_hundred_second_recent_hit_window_and_explicit_presets", Label = "300 s Arena-Time Recent-Hit Ceiling & Zero Hidden Preset Behavior", ValueText = "MAX_HIT_WITHIN_MS = 300,000 ms (300 s) · presets copy visible values only", Detail = "Recent-hit rule predicates cap at 300,000 arena milliseconds (300 s), and presets simply copy explicit values into a profile without hidden behavior, decoded by the single schema validator shared across save, check, UI, and sealing." });
             return plan;
         }
+
+        public static TargetConditionScanRulesPlan BuildTargetConditionScanRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TargetConditionScanRulesPlan
+            {
+                MaxScannedSections = 16,
+                ConditionBandsCount = 4,
+                ConditionTiersCount = 4,
+                ReadingBytesSize = 13,
+                RequiresClassifiedContactAndGoesStale = true,
+                Status = "target_condition_scan_rules_ready",
+                StatusLabel = "16 Sections · 4 Bands (g/y/r/d) · 4 Hull Tiers · 13 B Zero-Leak · Classified Scan Only",
+                AdvisoryNote = "Target condition scans pack up to 16 sections at 2 bits each into a 13-byte zero-leak reading across 4 section bands (green, yellow, red, destroyed) and 4 hull tiers (intact, damaged, crippled, wreck), taken only on classified contacts and aging stale until rescanned.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new TargetConditionScanRuleRow { Id = "sixteen_section_two_bit_packing_and_thirteen_byte_zero_leak_reading", Label = "16-Section 2-Bit Band Packing & 13-Byte Zero-Leak Contact Reading", ValueText = "MAX_SCANNED_SECTIONS = 16 · 2 bits/section in u32 · 13 B/contact · zero exact armor numbers stored", Detail = "Scanning another unit packs at most 16 sections at 2 bits each into a 13-byte Reading storing only coarse optical bands—never exact armor or internal hit-point figures—so no downstream surface can leak enemy gauges." });
+            plan.Rules.Add(new TargetConditionScanRuleRow { Id = "four_section_bands_and_four_whole_hull_tiers", Label = "4 Section Bands (green/yellow/red/destroyed) & 4 Hull Tiers (intact/damaged/crippled/wreck)", ValueText = "Bands: g/y/r/d · Tiers: intact (all green) · damaged (yellow) · crippled (red/non-fatal gone) · wreck (fatal gone)", Detail = "Sections map onto 4 bands (green, yellow, red, destroyed) from configurable permille floors, summarized into 4 whole-hull tiers where wreck triggers specifically when a chassis-fatal section reads destroyed." });
+            plan.Rules.Add(new TargetConditionScanRuleRow { Id = "classified_contact_gate_and_scan_staleness_clock", Label = "Classified-Only Optical Scan & Timestamped Staleness Until Rescan", ValueText = "Unclassified return yields no tier · stamped at arena scan time · goes stale until next scan", Detail = "A condition reading is taken only while the target contact is classified (never on an unclassified return) and retains its arena timestamp, going stale as combat continues until the crew runs another scan." });
+            return plan;
+        }
+
+        public static CoreClassHierarchyRulesPlan BuildCoreClassHierarchyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CoreClassHierarchyRulesPlan
+            {
+                CoreClassesCount = 4,
+                MaxConditionSlots = 6,
+                ReadLiveOffUnitNeverCopiedAtCheckout = true,
+                EffectiveMindClassIsMinOfRatedAndCore = true,
+                NoCoreOfAnyClassIssuesDetachmentOrders = true,
+                Status = "core_class_hierarchy_rules_ready",
+                StatusLabel = "4 Core Classes (0/I/II/III) · Max 6 Slots · Live Cell Read · min(rated, core) · Zero Order Power",
+                AdvisoryNote = "Compact compute cores span 4 classes (0 ROM, I doctrine, II line, III command; up to 6 shared condition slots) read live from the unit's core_class cell so battle hits degrade class immediately, running minds at min(rated, core) with zero detachment-order authority on any core.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new CoreClassHierarchyRuleRow { Id = "four_compact_core_classes_and_six_condition_slot_ceiling", Label = "4 Compact Core Classes (0 / I / II / III) & 6-Slot Condition Ceiling", ValueText = "0 (ROM) · I (Doctrine) · II (Line) · III (Command) · MAX_CONDITION_SLOTS = 6 for pilot & mind", Detail = "Every hull hardware profile falls into 4 Compact core classes (0 = drive ROM only, I = doctrine, II = line, III = command), governing think cadence, op ceiling, contact/odds rows, memory keys, trace budget, and up to 6 hull condition slots shared by pilot and mind." });
+            plan.Rules.Add(new CoreClassHierarchyRuleRow { Id = "live_core_cell_read_and_immediate_mid_match_degradation", Label = "Live Hardware Cell Read (Never Copied) & Mid-Match Class Step-Down", ValueText = "Reads tacsim.core + core_class cell live every call · hits step III -> II -> I -> 0 immediately", Detail = "Core capability and class are read live from the unit's current core_class cell rather than copied at checkout, so a battle hit that degrades the core immediately steps its class down (III -> II -> I -> 0) and a missing or revoked core reads class 0 ROM." });
+            plan.Rules.Add(new CoreClassHierarchyRuleRow { Id = "min_rated_core_mind_class_and_no_core_detachment_orders", Label = "Effective Mind Class = min(rated, core) & Zero Command Authority on Any Core", ValueText = "mind_class = min(rated, core) · Standard Doctrine rated I · even Class III never issues orders", Detail = "A running mind thinks at the lesser of its rated class and the fitted core's live class (Standard Doctrine runs at class I on any I+ core), and no compute core of any class—including a Class III command core—can issue detachment orders." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37838,5 +37882,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class TargetConditionScanRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TargetConditionScanRulesPlan
+    {
+        public int MaxScannedSections = 16;
+        public int ConditionBandsCount = 4;
+        public int ConditionTiersCount = 4;
+        public int ReadingBytesSize = 13;
+        public bool RequiresClassifiedContactAndGoesStale = true;
+        public List<TargetConditionScanRuleRow> Rules { get; } = new List<TargetConditionScanRuleRow>();
+        public string Status = "target_condition_scan_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class CoreClassHierarchyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CoreClassHierarchyRulesPlan
+    {
+        public int CoreClassesCount = 4;
+        public int MaxConditionSlots = 6;
+        public bool ReadLiveOffUnitNeverCopiedAtCheckout = true;
+        public bool EffectiveMindClassIsMinOfRatedAndCore = true;
+        public bool NoCoreOfAnyClassIssuesDetachmentOrders = true;
+        public List<CoreClassHierarchyRuleRow> Rules { get; } = new List<CoreClassHierarchyRuleRow>();
+        public string Status = "core_class_hierarchy_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckBayCommand = "+bay ship";
     }
 }

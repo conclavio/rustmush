@@ -410,6 +410,8 @@
     buildWorkshopStripHotPartRulesAdvisor,
     buildUngovernedMindSealRulesAdvisor,
     buildMindParameterSchemaRulesAdvisor,
+    buildTargetConditionScanRulesAdvisor,
+    buildCoreClassHierarchyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3552,6 +3554,12 @@
   );
   const liveMindParameterSchemaRules = $derived(
     buildMindParameterSchemaRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTargetConditionScanRules = $derived(
+    buildTargetConditionScanRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCoreClassHierarchyRules = $derived(
+    buildCoreClassHierarchyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18599,6 +18607,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindParameterSchemaRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Target Condition Scan Bands &amp; 13-Byte Zero-Leak Reading</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTargetConditionScanRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTargetConditionScanRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTargetConditionScanRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="target condition scan sixteen sections four bands four hull tiers and thirteen byte zero leak reading rules">
+                  <div class="order-card-head">
+                    <strong>Target Condition Scan &amp; Hull Tiers</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTargetConditionScanRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTargetConditionScanRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Core Class Hierarchy &amp; Live Hardware Read Authority</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoreClassHierarchyRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreClassHierarchyRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreClassHierarchyRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="core class hierarchy four classes six condition slots live cell read and min rated core rules">
+                  <div class="order-card-head">
+                    <strong>Core Class Hierarchy &amp; Live Read</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoreClassHierarchyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreClassHierarchyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

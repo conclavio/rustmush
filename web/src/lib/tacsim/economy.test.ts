@@ -335,6 +335,8 @@ import {
   buildWorkshopStripHotPartRulesAdvisor,
   buildUngovernedMindSealRulesAdvisor,
   buildMindParameterSchemaRulesAdvisor,
+  buildTargetConditionScanRulesAdvisor,
+  buildCoreClassHierarchyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9082,5 +9084,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sch.checkMindsCommand).toBe("+minds");
     expect(sch.checkCoreCommand).toBe("+core");
     expect(sch.checkSortiePlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave TV: computes target condition scan zero-leak rules and core class live hardware hierarchy", () => {
+    // 1. Target Condition Scan Bands & 13-Byte Zero-Leak Reading
+    const scn = buildTargetConditionScanRulesAdvisor({});
+    expect(scn.status).toBe("target_condition_scan_rules_ready");
+    expect(scn.maxScannedSections).toBe(16);
+    expect(scn.conditionBandsCount).toBe(4);
+    expect(scn.conditionTiersCount).toBe(4);
+    expect(scn.readingBytesSize).toBe(13);
+    expect(scn.requiresClassifiedContactAndGoesStale).toBe(true);
+    expect(scn.rules).toHaveLength(3);
+    expect(scn.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(scn.checkTvCommand).toBe("+tv");
+    expect(scn.checkMindsCommand).toBe("+minds");
+
+    // 2. Core Class Hierarchy & Live Hardware Read Authority
+    const cor = buildCoreClassHierarchyRulesAdvisor({});
+    expect(cor.status).toBe("core_class_hierarchy_rules_ready");
+    expect(cor.coreClassesCount).toBe(4);
+    expect(cor.maxConditionSlots).toBe(6);
+    expect(cor.readLiveOffUnitNeverCopiedAtCheckout).toBe(true);
+    expect(cor.effectiveMindClassIsMinOfRatedAndCore).toBe(true);
+    expect(cor.noCoreOfAnyClassIssuesDetachmentOrders).toBe(true);
+    expect(cor.rules).toHaveLength(3);
+    expect(cor.checkCoreCommand).toBe("+core");
+    expect(cor.checkMindsCommand).toBe("+minds");
+    expect(cor.checkBayCommand).toBe("+bay ship");
   });
 });
