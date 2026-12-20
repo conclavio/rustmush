@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -902,6 +903,160 @@ namespace TacSim.UI
                 Summary = summary,
             };
         }
+
+        public static List<StudioVariantCloneSpec> ParseVariantFamilySpecs(string rawCsv)
+        {
+            var list = new List<StudioVariantCloneSpec>();
+            if (string.IsNullOrWhiteSpace(rawCsv)) return list;
+            var parts = rawCsv.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string trimmed = parts[i].Trim();
+                if (string.IsNullOrEmpty(trimmed)) continue;
+                int colon = trimmed.IndexOf(':');
+                if (colon >= 0)
+                {
+                    string slug = trimmed.Substring(0, colon).Trim();
+                    string label = trimmed.Substring(colon + 1).Trim();
+                    if (!string.IsNullOrEmpty(slug))
+                        list.Add(new StudioVariantCloneSpec { Slug = slug, Label = label });
+                }
+                else
+                {
+                    list.Add(new StudioVariantCloneSpec { Slug = trimmed, Label = string.Empty });
+                }
+            }
+            return list;
+        }
+
+        public static StudioVariantFamilyBatchResult CloneVariantFamilyBatch(
+            JsonNode sourceDoc,
+            string originalId,
+            string originalRepoPath,
+            IReadOnlyList<StudioVariantCloneSpec> specs,
+            ContentStudioCatalog catalog = null,
+            IReadOnlyList<StagedContentFile> stagedFiles = null)
+        {
+            var cumulativeStaged = new List<StagedContentFile>();
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f != null) cumulativeStaged.Add(new StagedContentFile { Id = f.Id, RepoPath = f.RepoPath });
+                }
+            }
+
+            var seenBatchTargetIds = new HashSet<string>(StringComparer.Ordinal);
+            var readyFiles = new List<WizardGeneratedFile>();
+            var batch = new StudioVariantFamilyBatchResult
+            {
+                SourceId = originalId ?? string.Empty,
+                SourceRepoPath = NormalizeContentRepoPath(originalRepoPath ?? string.Empty),
+                LowestIntegrityScore = specs != null && specs.Count > 0 ? 100 : 0,
+            };
+
+            int scoreSum = 0;
+            if (specs != null)
+            {
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    var spec = specs[i];
+                    string label = (spec.Label ?? string.Empty).Trim();
+                    var preview = PreviewCloneTarget(originalId, originalRepoPath, spec.Slug);
+                    bool dupInBatch = seenBatchTargetIds.Contains(preview.NewId);
+                    var verified = CloneAndHealDocumentWithNewSlug(
+                        sourceDoc,
+                        originalId,
+                        originalRepoPath,
+                        spec.Slug,
+                        label,
+                        catalog,
+                        cumulativeStaged);
+                    var after = verified.AfterVerification;
+                    if (dupInBatch) batch.DuplicateTargetCount++;
+
+                    bool itemReady = after.ReadyToStage && !dupInBatch;
+                    if (itemReady)
+                    {
+                        batch.ReadyCount++;
+                        readyFiles.Add(verified.Result.Primary);
+                    }
+                    else
+                    {
+                        batch.BlockedCount++;
+                    }
+
+                    seenBatchTargetIds.Add(after.TargetId);
+                    cumulativeStaged.Add(new StagedContentFile { Id = after.TargetId, RepoPath = after.TargetRepoPath });
+
+                    batch.TotalFixesApplied += verified.TotalFixes;
+                    scoreSum += after.IntegrityScore;
+                    if (after.IntegrityScore < batch.LowestIntegrityScore)
+                        batch.LowestIntegrityScore = after.IntegrityScore;
+
+                    batch.Variants.Add(new StudioVariantFamilyCloneItem
+                    {
+                        Slug = after.NewSlug,
+                        Label = label,
+                        TargetId = after.TargetId,
+                        TargetRepoPath = after.TargetRepoPath,
+                        DuplicateInBatch = dupInBatch,
+                        PackIdCollision = after.PackIdCollision,
+                        ReadyToStage = itemReady,
+                        IntegrityScore = after.IntegrityScore,
+                        Grade = after.Grade,
+                        TotalFixes = verified.TotalFixes,
+                        ErrorCount = after.ErrorCount,
+                        WarningCount = after.WarningCount,
+                        WizardFile = verified.Result.Primary,
+                        Summary = dupInBatch
+                            ? $"Duplicate variant target '{after.TargetId}' inside batch."
+                            : after.Summary,
+                    });
+                }
+            }
+
+            batch.RequestedCount = batch.Variants.Count;
+            batch.AverageIntegrityScore = batch.RequestedCount > 0
+                ? (int)Math.Round(scoreSum / (double)batch.RequestedCount, MidpointRounding.AwayFromZero)
+                : 0;
+            batch.BatchGrade = batch.RequestedCount == 0 ? "F" : GradeForCloneScore(batch.LowestIntegrityScore);
+            batch.AllReadyToStage = batch.RequestedCount > 0 && batch.BlockedCount == 0;
+            batch.Summary = batch.RequestedCount == 0
+                ? "Variant Family Batch: 0 variants requested."
+                : $"Variant Family Grade {batch.BatchGrade} ({batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg) · {batch.ReadyCount}/{batch.RequestedCount} ready · {batch.DuplicateTargetCount} dup · {batch.TotalFixesApplied} fix(es)";
+
+            if (readyFiles.Count > 0)
+            {
+                var combined = new WizardResult
+                {
+                    Primary = readyFiles[0],
+                    Summary = batch.Summary,
+                };
+                for (int i = 1; i < readyFiles.Count; i++)
+                    combined.Companions.Add(readyFiles[i]);
+                batch.CombinedWizardResult = combined;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append($"### Variant Family Clone Batch (Grade {batch.BatchGrade} · {batch.ReadyCount}/{batch.RequestedCount} ready)\n");
+            sb.Append($"- **Source**: `{batch.SourceId}` (`{batch.SourceRepoPath}`)\n");
+            sb.Append($"- **Integrity**: {batch.LowestIntegrityScore}% min / {batch.AverageIntegrityScore}% avg · **Total Fixes**: {batch.TotalFixesApplied} · **Duplicates**: {batch.DuplicateTargetCount}");
+            if (batch.Variants.Count > 0)
+            {
+                sb.Append("\n\n| Slug | Target Pack | Path | Grade | Score | Fixes | Status |\n");
+                sb.Append("| :--- | :--- | :--- | :---: | :---: | :---: | :---: |");
+                for (int i = 0; i < batch.Variants.Count; i++)
+                {
+                    var v = batch.Variants[i];
+                    string st = v.ReadyToStage ? "ready" : (v.DuplicateInBatch ? "duplicate" : "blocked");
+                    sb.Append($"\n| `{v.Slug}` | `{v.TargetId}` | `{v.TargetRepoPath}` | {v.Grade} | {v.IntegrityScore}% | {v.TotalFixes} | {st} |");
+                }
+            }
+            batch.MarkdownSummary = sb.ToString();
+            return batch;
+        }
     }
 
     public sealed class StudioCloneVerificationFinding
@@ -950,5 +1105,48 @@ namespace TacSim.UI
         public int DomainHealActions;
         public int TotalFixes;
         public string Summary = string.Empty;
+    }
+
+    public sealed class StudioVariantCloneSpec
+    {
+        public string Slug = string.Empty;
+        public string Label = string.Empty;
+    }
+
+    public sealed class StudioVariantFamilyCloneItem
+    {
+        public string Slug = string.Empty;
+        public string Label = string.Empty;
+        public string TargetId = string.Empty;
+        public string TargetRepoPath = string.Empty;
+        public bool DuplicateInBatch;
+        public bool PackIdCollision;
+        public bool ReadyToStage;
+        public int IntegrityScore;
+        public string Grade = "F";
+        public int TotalFixes;
+        public int ErrorCount;
+        public int WarningCount;
+        public WizardGeneratedFile WizardFile;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class StudioVariantFamilyBatchResult
+    {
+        public string SourceId = string.Empty;
+        public string SourceRepoPath = string.Empty;
+        public int RequestedCount;
+        public int ReadyCount;
+        public int BlockedCount;
+        public int DuplicateTargetCount;
+        public int TotalFixesApplied;
+        public int LowestIntegrityScore;
+        public int AverageIntegrityScore;
+        public string BatchGrade = "F";
+        public bool AllReadyToStage;
+        public readonly List<StudioVariantFamilyCloneItem> Variants = new List<StudioVariantFamilyCloneItem>();
+        public WizardResult CombinedWizardResult;
+        public string Summary = string.Empty;
+        public string MarkdownSummary = string.Empty;
     }
 }

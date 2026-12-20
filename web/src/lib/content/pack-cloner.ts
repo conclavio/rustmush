@@ -4,7 +4,7 @@
 // deep internal reference rewriting, and reset version/digest (Content Studio PR 15 & PR 67).
 import type { JsonValue } from "../proto";
 import { newPackRegistrationSnippet, type CatalogData, type StudioSubTab } from "./store";
-import { sanitizeSlug, type WizardResult } from "./studio-wizards";
+import { sanitizeSlug, type WizardGeneratedFile, type WizardResult } from "./studio-wizards";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzeWorkspaceQualityRollup,
@@ -873,5 +873,210 @@ export function cloneAndHealDocumentWithNewSlug(
     domainHealActions,
     totalFixes,
     summary,
+  };
+}
+
+export interface VariantCloneSpec {
+  slug: string;
+  label?: string;
+}
+
+export interface VariantFamilyCloneItem {
+  slug: string;
+  label: string;
+  targetId: string;
+  targetRepoPath: string;
+  duplicateInBatch: boolean;
+  packIdCollision: boolean;
+  readyToStage: boolean;
+  integrityScore: number;
+  grade: WorkspaceQualityGrade;
+  totalFixes: number;
+  errorCount: number;
+  warningCount: number;
+  wizardFile: WizardGeneratedFile;
+  summary: string;
+}
+
+export interface VariantFamilyBatchResult {
+  sourceId: string;
+  sourceRepoPath: string;
+  requestedCount: number;
+  readyCount: number;
+  blockedCount: number;
+  duplicateTargetCount: number;
+  totalFixesApplied: number;
+  lowestIntegrityScore: number;
+  averageIntegrityScore: number;
+  batchGrade: WorkspaceQualityGrade;
+  allReadyToStage: boolean;
+  variants: VariantFamilyCloneItem[];
+  combinedWizardResult: WizardResult | null;
+  summary: string;
+  markdownSummary: string;
+}
+
+function roundAwayClone(v: number): number {
+  return v >= 0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5);
+}
+
+/**
+ * Parse a comma-separated list of variant specs such as
+ * `"line_tank_mk2:Line Tank Mk II, line_tank_mk3:Line Tank Mk III"`
+ * or `"line_tank_mk2, line_tank_mk3"` into normalized `VariantCloneSpec[]`.
+ */
+export function parseVariantFamilySpecs(rawCsv: string): VariantCloneSpec[] {
+  const out: VariantCloneSpec[] = [];
+  for (const part of rawCsv.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx >= 0) {
+      const slug = trimmed.slice(0, colonIdx).trim();
+      const label = trimmed.slice(colonIdx + 1).trim();
+      if (slug) out.push({ slug, label });
+    } else {
+      out.push({ slug: trimmed, label: "" });
+    }
+  }
+  return out;
+}
+
+/**
+ * Batch-clone a source Content Studio pack into an entire verified & healed
+ * variant family in 1 click, tracking intra-batch ID/path collisions alongside
+ * catalog and workspace collisions, and bundling all ready variants into a single
+ * `WizardResult` ready to stage (PR 250 / Engine #132).
+ */
+export function cloneVariantFamilyBatch(
+  sourceDoc: JsonValue,
+  originalId: string,
+  originalRepoPath: string,
+  specs: ReadonlyArray<VariantCloneSpec>,
+  catalog: CatalogData | null = null,
+  stagedFiles: ReadonlyArray<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [],
+): VariantFamilyBatchResult {
+  const cumulativeStaged: Array<Pick<StagedWorkspaceFile, "id" | "repoPath">> = [
+    ...stagedFiles.map((f) => ({ id: f.id, repoPath: f.repoPath })),
+  ];
+  const seenBatchTargetIds = new Set<string>();
+  const variants: VariantFamilyCloneItem[] = [];
+  const readyFiles: WizardGeneratedFile[] = [];
+
+  let readyCount = 0;
+  let blockedCount = 0;
+  let duplicateTargetCount = 0;
+  let totalFixesApplied = 0;
+  let scoreSum = 0;
+  let lowestIntegrityScore = specs.length > 0 ? 100 : 0;
+
+  for (const spec of specs) {
+    const label = (spec.label ?? "").trim();
+    const preview = previewCloneTarget(originalId, originalRepoPath, spec.slug);
+    const duplicateInBatch = seenBatchTargetIds.has(preview.newId);
+    const verified = cloneAndHealDocumentWithNewSlug(
+      sourceDoc,
+      originalId,
+      originalRepoPath,
+      spec.slug,
+      label,
+      catalog,
+      cumulativeStaged,
+    );
+    const after = verified.afterVerification;
+    if (duplicateInBatch) duplicateTargetCount += 1;
+
+    const itemReady = after.readyToStage && !duplicateInBatch;
+    if (itemReady) {
+      readyCount += 1;
+      readyFiles.push(verified.result.primary);
+    } else {
+      blockedCount += 1;
+    }
+
+    seenBatchTargetIds.add(after.targetId);
+    cumulativeStaged.push({ id: after.targetId, repoPath: after.targetRepoPath });
+
+    totalFixesApplied += verified.totalFixes;
+    scoreSum += after.integrityScore;
+    if (after.integrityScore < lowestIntegrityScore) {
+      lowestIntegrityScore = after.integrityScore;
+    }
+
+    variants.push({
+      slug: after.newSlug,
+      label,
+      targetId: after.targetId,
+      targetRepoPath: after.targetRepoPath,
+      duplicateInBatch,
+      packIdCollision: after.packIdCollision,
+      readyToStage: itemReady,
+      integrityScore: after.integrityScore,
+      grade: after.grade,
+      totalFixes: verified.totalFixes,
+      errorCount: after.errorCount,
+      warningCount: after.warningCount,
+      wizardFile: verified.result.primary,
+      summary: duplicateInBatch
+        ? `Duplicate variant target '${after.targetId}' inside batch.`
+        : after.summary,
+    });
+  }
+
+  const requestedCount = variants.length;
+  const averageIntegrityScore =
+    requestedCount > 0 ? roundAwayClone(scoreSum / requestedCount) : 0;
+  const batchGrade: WorkspaceQualityGrade =
+    requestedCount === 0 ? "F" : gradeForCloneScore(lowestIntegrityScore);
+  const allReadyToStage = requestedCount > 0 && blockedCount === 0;
+
+  const summary =
+    requestedCount === 0
+      ? "Variant Family Batch: 0 variants requested."
+      : `Variant Family Grade ${batchGrade} (${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg) · ${readyCount}/${requestedCount} ready · ${duplicateTargetCount} dup · ${totalFixesApplied} fix(es)`;
+
+  const combinedWizardResult: WizardResult | null =
+    readyFiles.length > 0
+      ? {
+          primary: readyFiles[0]!,
+          companions: readyFiles.slice(1),
+          summary,
+        }
+      : null;
+
+  const mdLines: string[] = [
+    `### Variant Family Clone Batch (Grade ${batchGrade} · ${readyCount}/${requestedCount} ready)`,
+    `- **Source**: \`${originalId}\` (\`${normalizeContentRepoPath(originalRepoPath)}\`)`,
+    `- **Integrity**: ${lowestIntegrityScore}% min / ${averageIntegrityScore}% avg · **Total Fixes**: ${totalFixesApplied} · **Duplicates**: ${duplicateTargetCount}`,
+  ];
+  if (variants.length > 0) {
+    mdLines.push(
+      "",
+      "| Slug | Target Pack | Path | Grade | Score | Fixes | Status |",
+      "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |",
+    );
+    for (const v of variants) {
+      mdLines.push(
+        `| \`${v.slug}\` | \`${v.targetId}\` | \`${v.targetRepoPath}\` | ${v.grade} | ${v.integrityScore}% | ${v.totalFixes} | ${v.readyToStage ? "ready" : v.duplicateInBatch ? "duplicate" : "blocked"} |`,
+      );
+    }
+  }
+
+  return {
+    sourceId: originalId,
+    sourceRepoPath: normalizeContentRepoPath(originalRepoPath),
+    requestedCount,
+    readyCount,
+    blockedCount,
+    duplicateTargetCount,
+    totalFixesApplied,
+    lowestIntegrityScore,
+    averageIntegrityScore,
+    batchGrade,
+    allReadyToStage,
+    variants,
+    combinedWizardResult,
+    summary,
+    markdownSummary: mdLines.join("\n"),
   };
 }

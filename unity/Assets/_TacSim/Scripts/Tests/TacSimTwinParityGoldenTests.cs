@@ -10293,6 +10293,75 @@ namespace TacSim.Tests
                     fcmSec["expectedNarrow"],
                     TacSimCorridorVoyageModel.BuildFleetTradeAssignmentMatrix(fcmSec["narrowDoc"], fcmGoods, 80, 1.25));
             }
+
+            // Variant Family Batch Cloner & Multi-Tier Spec Generator (engine #132)
+            {
+                var vfbSec = fx["variantFamilyBatchCloner"];
+                void AssertVfbBatch(JsonNode expVfb, StudioVariantFamilyBatchResult actVfb)
+                {
+                    Assert.AreEqual(expVfb.Str("sourceId", ""), actVfb.SourceId);
+                    Assert.AreEqual(expVfb.Str("sourceRepoPath", ""), actVfb.SourceRepoPath);
+                    Assert.AreEqual(expVfb.Int("requestedCount", -1), actVfb.RequestedCount);
+                    Assert.AreEqual(expVfb.Int("readyCount", -1), actVfb.ReadyCount);
+                    Assert.AreEqual(expVfb.Int("blockedCount", -1), actVfb.BlockedCount);
+                    Assert.AreEqual(expVfb.Int("duplicateTargetCount", -1), actVfb.DuplicateTargetCount);
+                    Assert.AreEqual(expVfb.Int("totalFixesApplied", -1), actVfb.TotalFixesApplied);
+                    Assert.AreEqual(expVfb.Int("lowestIntegrityScore", -1), actVfb.LowestIntegrityScore);
+                    Assert.AreEqual(expVfb.Int("averageIntegrityScore", -1), actVfb.AverageIntegrityScore);
+                    Assert.AreEqual(expVfb.Str("batchGrade", ""), actVfb.BatchGrade);
+                    Assert.AreEqual(expVfb.Bool("allReadyToStage", false), actVfb.AllReadyToStage);
+                    Assert.AreEqual(expVfb.Str("combinedPrimaryId", ""), actVfb.CombinedWizardResult != null ? actVfb.CombinedWizardResult.Primary.Id : "");
+                    var expComp = expVfb["combinedCompanionIds"].AsArray();
+                    int actCompCnt = actVfb.CombinedWizardResult != null ? actVfb.CombinedWizardResult.Companions.Count : 0;
+                    Assert.AreEqual(expComp.Count, actCompCnt);
+                    for (int ci = 0; ci < expComp.Count; ci++)
+                        Assert.AreEqual(expComp[ci].AsString(""), actVfb.CombinedWizardResult.Companions[ci].Id);
+                    Assert.AreEqual(expVfb.Str("summary", ""), actVfb.Summary);
+                    Assert.AreEqual(expVfb.Str("markdownSummary", ""), actVfb.MarkdownSummary);
+
+                    var expVars = expVfb["variants"].AsArray();
+                    Assert.AreEqual(expVars.Count, actVfb.Variants.Count);
+                    for (int vi = 0; vi < expVars.Count; vi++)
+                    {
+                        var ev = expVars[vi];
+                        var av = actVfb.Variants[vi];
+                        Assert.AreEqual(ev.Str("slug", ""), av.Slug);
+                        Assert.AreEqual(ev.Str("label", ""), av.Label);
+                        Assert.AreEqual(ev.Str("targetId", ""), av.TargetId);
+                        Assert.AreEqual(ev.Str("targetRepoPath", ""), av.TargetRepoPath);
+                        Assert.AreEqual(ev.Bool("duplicateInBatch", false), av.DuplicateInBatch);
+                        Assert.AreEqual(ev.Bool("packIdCollision", false), av.PackIdCollision);
+                        Assert.AreEqual(ev.Bool("readyToStage", false), av.ReadyToStage);
+                        Assert.AreEqual(ev.Int("integrityScore", -1), av.IntegrityScore);
+                        Assert.AreEqual(ev.Str("grade", ""), av.Grade);
+                        Assert.AreEqual(ev.Int("totalFixes", -1), av.TotalFixes);
+                        Assert.AreEqual(ev.Int("errorCount", -1), av.ErrorCount);
+                        Assert.AreEqual(ev.Int("warningCount", -1), av.WarningCount);
+                        Assert.AreEqual(ev.Str("summary", ""), av.Summary);
+                    }
+                }
+
+                var vfbClean = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                    vfbSec["sourceRegionDoc"],
+                    "region.old_crater",
+                    "atlas/region.old_crater.json",
+                    TacSimPackClonerModel.ParseVariantFamilySpecs(vfbSec.Str("cleanCsv", "")),
+                    null,
+                    null);
+                AssertVfbBatch(vfbSec["expectedClean"], vfbClean);
+
+                var vfbDup = TacSimPackClonerModel.CloneVariantFamilyBatch(
+                    vfbSec["sourceRegionDoc"],
+                    "region.old_crater",
+                    "atlas/region.old_crater.json",
+                    TacSimPackClonerModel.ParseVariantFamilySpecs(vfbSec.Str("dupCsv", "")),
+                    null,
+                    new List<StagedContentFile>
+                    {
+                        new StagedContentFile { Id = "region.vesta_ridge", RepoPath = "atlas/region.vesta_ridge.json" },
+                    });
+                AssertVfbBatch(vfbSec["expectedDupAndCollision"], vfbDup);
+            }
         }
     }
 }

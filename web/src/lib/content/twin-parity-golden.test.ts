@@ -230,6 +230,8 @@ import {
 import {
   cloneAndHealDocumentWithNewSlug,
   cloneDocumentWithNewSlug,
+  cloneVariantFamilyBatch,
+  parseVariantFamilySpecs,
   verifyClonedPack,
 } from "./pack-cloner";
 import {
@@ -10791,6 +10793,62 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           fuelCostMultiplier: 1.25,
         }),
       ).toEqual(fcmSec.expectedNarrow);
+    }
+
+    // Variant Family Batch Cloner & Multi-Tier Spec Generator (engine #132)
+    {
+      const vfbSec = FIXTURE.variantFamilyBatchCloner;
+      const projectVfb = (b: ReturnType<typeof cloneVariantFamilyBatch>) => ({
+        sourceId: b.sourceId,
+        sourceRepoPath: b.sourceRepoPath,
+        requestedCount: b.requestedCount,
+        readyCount: b.readyCount,
+        blockedCount: b.blockedCount,
+        duplicateTargetCount: b.duplicateTargetCount,
+        totalFixesApplied: b.totalFixesApplied,
+        lowestIntegrityScore: b.lowestIntegrityScore,
+        averageIntegrityScore: b.averageIntegrityScore,
+        batchGrade: b.batchGrade,
+        allReadyToStage: b.allReadyToStage,
+        combinedPrimaryId: b.combinedWizardResult?.primary.id ?? "",
+        combinedCompanionIds: (b.combinedWizardResult?.companions ?? []).map((c) => c.id),
+        summary: b.summary,
+        markdownSummary: b.markdownSummary,
+        variants: b.variants.map((v) => ({
+          slug: v.slug,
+          label: v.label,
+          targetId: v.targetId,
+          targetRepoPath: v.targetRepoPath,
+          duplicateInBatch: v.duplicateInBatch,
+          packIdCollision: v.packIdCollision,
+          readyToStage: v.readyToStage,
+          integrityScore: v.integrityScore,
+          grade: v.grade,
+          totalFixes: v.totalFixes,
+          errorCount: v.errorCount,
+          warningCount: v.warningCount,
+          summary: v.summary,
+        })),
+      });
+      const vfbClean = cloneVariantFamilyBatch(
+        vfbSec.sourceRegionDoc,
+        "region.old_crater",
+        "atlas/region.old_crater.json",
+        parseVariantFamilySpecs(vfbSec.cleanCsv),
+        null,
+        [],
+      );
+      expect(projectVfb(vfbClean)).toEqual(vfbSec.expectedClean);
+
+      const vfbDup = cloneVariantFamilyBatch(
+        vfbSec.sourceRegionDoc,
+        "region.old_crater",
+        "atlas/region.old_crater.json",
+        parseVariantFamilySpecs(vfbSec.dupCsv),
+        null,
+        [{ id: "region.vesta_ridge", repoPath: "atlas/region.vesta_ridge.json" }],
+      );
+      expect(projectVfb(vfbDup)).toEqual(vfbSec.expectedDupAndCollision);
     }
   });
 });
