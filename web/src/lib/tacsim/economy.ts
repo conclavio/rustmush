@@ -13356,6 +13356,8 @@ export interface TradeAnalyzerCargoLike {
 export interface TradeAnalyzerSnapshotLike {
   venueId?: string | null;
   portName?: string | null;
+  hullId?: string | null;
+  hullClass?: string | null;
   creditsMinor?: number;
   asks?: readonly TradeAnalyzerListingLike[];
   bids?: readonly TradeAnalyzerListingLike[];
@@ -22505,5 +22507,541 @@ export function buildEmergencyReachPremiumAdvisor(
     advisoryNote,
     checkChartCommand: "+chart",
     refreshBulletinCommand: "+market",
+  };
+}
+
+// ── Wave PQ: Vendor Mill Ore Intake Saturation Tracker + Space Hull Ordnance & Defensive Screen Readiness Planner ──
+
+interface VendorOreIntakeSpec {
+  oreSlug: string;
+  label: string;
+  vendorName: string;
+  capTonnes: number;
+  refreshPerIcDay: number;
+  baseBidMinor: number;
+  millIntoGood: string;
+  millBatchTonnes: number;
+  millMaxPerIcDay: number;
+  worksRecipeId: string;
+  worksOutputGood: string;
+  worksOrePerBatch: number;
+  worksOutPerBatch: number;
+  worksWu: number;
+}
+
+/** Shipped Ceres vendor ore intake caps, daily refreshes & mill ratios verbatim from `ceres_phobos.json:2857-2882` and `recipes-v2.json`. */
+const WAVE_PQ_VENDOR_ORE_SPECS: readonly VendorOreIntakeSpec[] = [
+  {
+    oreSlug: "metal_ore",
+    label: "Metal Ore",
+    vendorName: "Freeport Exchange",
+    capTonnes: 240,
+    refreshPerIcDay: 40,
+    baseBidMinor: 7_000,
+    millIntoGood: "metals",
+    millBatchTonnes: 20,
+    millMaxPerIcDay: 40,
+    worksRecipeId: "metals",
+    worksOutputGood: "metals",
+    worksOrePerBatch: 10,
+    worksOutPerBatch: 4,
+    worksWu: 2,
+  },
+  {
+    oreSlug: "ice_ore",
+    label: "Ice Ore",
+    vendorName: "Occator",
+    capTonnes: 240,
+    refreshPerIcDay: 40,
+    baseBidMinor: 3_500,
+    millIntoGood: "volatiles",
+    millBatchTonnes: 20,
+    millMaxPerIcDay: 40,
+    worksRecipeId: "volatiles",
+    worksOutputGood: "volatiles",
+    worksOrePerBatch: 20,
+    worksOutPerBatch: 8,
+    worksWu: 2,
+  },
+  {
+    oreSlug: "carbon_ore",
+    label: "Carbon Ore",
+    vendorName: "Freeport Exchange",
+    capTonnes: 120,
+    refreshPerIcDay: 20,
+    baseBidMinor: 5_000,
+    millIntoGood: "",
+    millBatchTonnes: 0,
+    millMaxPerIcDay: 0,
+    worksRecipeId: "carbon_feedstock",
+    worksOutputGood: "carbon_feedstock",
+    worksOrePerBatch: 5,
+    worksOutPerBatch: 4,
+    worksWu: 4,
+  },
+  {
+    oreSlug: "strategic_ore",
+    label: "Strategic Ore",
+    vendorName: "Freeport Exchange",
+    capTonnes: 12,
+    refreshPerIcDay: 2,
+    baseBidMinor: 60_000,
+    millIntoGood: "",
+    millBatchTonnes: 0,
+    millMaxPerIcDay: 0,
+    worksRecipeId: "",
+    worksOutputGood: "",
+    worksOrePerBatch: 0,
+    worksOutPerBatch: 0,
+    worksWu: 0,
+  },
+];
+
+export type OreIntakeRowVerdict = "overflow_blocked" | "intake_saturated" | "refine_beats_bid" | "intake_open";
+
+export interface VendorOreIntakeRow {
+  oreSlug: string;
+  label: string;
+  vendorName: string;
+  capTonnes: number;
+  refreshPerIcDay: number;
+  hasLiveBid: boolean;
+  liveBidQty: number;
+  liveBidUnitMinor: number;
+  intakeRemainingPct: number;
+  daysToRefillFull: number;
+  playerHeldQty: number;
+  dumpableNowQty: number;
+  overflowQty: number;
+  daysWaitForOverflow: number;
+  millIntoGood: string;
+  worksRecipeId: string;
+  worksRefinedValuePerOreMinor: number;
+  refinePremiumPerOreMinor: number;
+  verdict: OreIntakeRowVerdict;
+  verdictLabel: string;
+  depthCommand: string;
+  worksQuoteCommand: string;
+}
+
+export interface VendorOreIntakeSaturationPlan {
+  rows: VendorOreIntakeRow[];
+  overflowCount: number;
+  saturatedCount: number;
+  totalPlayerOreTonnes: number;
+  totalOverflowTonnes: number;
+  topAttentionRow: VendorOreIntakeRow | null;
+  status: "overflow_blocked" | "intake_tight" | "intake_open";
+  statusLabel: string;
+  advisoryNote: string;
+  checkVendorsCommand: string;
+}
+
+export function buildVendorOreIntakeSaturationAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): VendorOreIntakeSaturationPlan {
+  const heldOre = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) heldOre.set(s, (heldOre.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) heldOre.set(s, (heldOre.get(s) ?? 0) + q);
+  }
+
+  const liveBidQtyMap = new Map<string, number>();
+  const liveBidPriceMap = new Map<string, number>();
+  for (const b of trade?.bids ?? []) {
+    if (b.funded === false || b.unitPriceMinor <= 0 || b.quantity <= 0) continue;
+    const s = (b.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (!s) continue;
+    liveBidQtyMap.set(s, (liveBidQtyMap.get(s) ?? 0) + Math.trunc(b.quantity));
+    if (!liveBidPriceMap.has(s) || b.unitPriceMinor > liveBidPriceMap.get(s)!) {
+      liveBidPriceMap.set(s, b.unitPriceMinor);
+    }
+  }
+
+  const rows: VendorOreIntakeRow[] = [];
+  let overflowCount = 0;
+  let saturatedCount = 0;
+  let totalPlayerOreTonnes = 0;
+  let totalOverflowTonnes = 0;
+
+  for (const spec of WAVE_PQ_VENDOR_ORE_SPECS) {
+    const liveQty = liveBidQtyMap.get(spec.oreSlug) ?? 0;
+    const hasLiveBid = liveQty > 0;
+    const liveUnit = liveBidPriceMap.get(spec.oreSlug) ?? spec.baseBidMinor;
+    const held = heldOre.get(spec.oreSlug) ?? 0;
+    totalPlayerOreTonnes += held;
+
+    const remainingPct = hasLiveBid ? Math.min(100, Math.round((liveQty * 100) / spec.capTonnes)) : 0;
+    const daysToRefillFull =
+      liveQty < spec.capTonnes ? Math.ceil((spec.capTonnes - liveQty) / spec.refreshPerIcDay) : 0;
+    const dumpableNowQty = hasLiveBid ? Math.min(held, liveQty) : 0;
+    const overflowQty = hasLiveBid ? Math.max(0, held - liveQty) : held;
+    const daysWaitForOverflow = overflowQty > 0 ? Math.ceil(overflowQty / spec.refreshPerIcDay) : 0;
+    totalOverflowTonnes += overflowQty;
+
+    let worksRefinedPerOre = 0;
+    let refinePremPerOre = 0;
+    if (spec.worksRecipeId && spec.worksOrePerBatch > 0) {
+      const outBid = resolveGoodBestBidMinorWithRef(trade, spec.worksOutputGood).bidMinor;
+      worksRefinedPerOre = Math.floor((outBid * spec.worksOutPerBatch) / spec.worksOrePerBatch);
+      refinePremPerOre = worksRefinedPerOre - liveUnit;
+    }
+
+    let verdict: OreIntakeRowVerdict = "intake_open";
+    let verdictLabel = `Open (${liveQty}/${spec.capTonnes}t)`;
+    if (held > 0 && overflowQty > 0) {
+      verdict = "overflow_blocked";
+      verdictLabel = `Overflow +${overflowQty}t (${daysWaitForOverflow}d wait)`;
+      overflowCount += 1;
+    } else if (!hasLiveBid || remainingPct < 25) {
+      verdict = "intake_saturated";
+      verdictLabel = hasLiveBid ? `Tight (${liveQty}/${spec.capTonnes}t)` : `Saturated (0/${spec.capTonnes}t)`;
+      saturatedCount += 1;
+    } else if (spec.worksRecipeId && refinePremPerOre > 0) {
+      verdict = "refine_beats_bid";
+      verdictLabel = `Works +${formatMinorCreditsCompact(refinePremPerOre)}/t`;
+    }
+
+    rows.push({
+      oreSlug: spec.oreSlug,
+      label: spec.label,
+      vendorName: spec.vendorName,
+      capTonnes: spec.capTonnes,
+      refreshPerIcDay: spec.refreshPerIcDay,
+      hasLiveBid,
+      liveBidQty: liveQty,
+      liveBidUnitMinor: liveUnit,
+      intakeRemainingPct: remainingPct,
+      daysToRefillFull,
+      playerHeldQty: held,
+      dumpableNowQty,
+      overflowQty,
+      daysWaitForOverflow,
+      millIntoGood: spec.millIntoGood,
+      worksRecipeId: spec.worksRecipeId,
+      worksRefinedValuePerOreMinor: worksRefinedPerOre,
+      refinePremiumPerOreMinor: refinePremPerOre,
+      verdict,
+      verdictLabel,
+      depthCommand: `+market/depth tacsim:${spec.oreSlug}`,
+      worksQuoteCommand: spec.worksRecipeId ? `+works/quote ${spec.worksRecipeId}` : "",
+    });
+  }
+
+  const priorityRank = (v: OreIntakeRowVerdict): number =>
+    v === "overflow_blocked" ? 0 : v === "intake_saturated" ? 1 : v === "refine_beats_bid" ? 2 : 3;
+
+  const sortedByAttention = [...rows].sort((a, b) => {
+    const pDiff = priorityRank(a.verdict) - priorityRank(b.verdict);
+    if (pDiff !== 0) return pDiff;
+    if (b.overflowQty !== a.overflowQty) return b.overflowQty - a.overflowQty;
+    if (b.refinePremiumPerOreMinor !== a.refinePremiumPerOreMinor) {
+      return b.refinePremiumPerOreMinor - a.refinePremiumPerOreMinor;
+    }
+    return a.oreSlug.localeCompare(b.oreSlug);
+  });
+
+  const topAttention = sortedByAttention[0] ?? null;
+  let status: VendorOreIntakeSaturationPlan["status"] = "intake_open";
+  let statusLabel = "Intake Open";
+  let advisoryNote =
+    "Ceres Exchange & Occator ore bid quotas are open (metal/ice 40t/d cap 240t, carbon 20t/d cap 120t, strategic 2t/d cap 12t).";
+
+  if (overflowCount > 0 && topAttention) {
+    status = "overflow_blocked";
+    statusLabel = `Overflow ${totalOverflowTonnes}t (${overflowCount} ore)`;
+    const refineHint = topAttention.worksRecipeId
+      ? ` — refine excess via ${topAttention.worksQuoteCommand} instead of waiting ${topAttention.daysWaitForOverflow} IC day(s).`
+      : ` — wait ${topAttention.daysWaitForOverflow} IC day(s) for +${topAttention.refreshPerIcDay}t/d refresh or post a personal ask.`;
+    advisoryNote = `Holding ${topAttention.playerHeldQty}t ${topAttention.oreSlug} vs ${topAttention.liveBidQty}/${topAttention.capTonnes}t live bid intake (+${topAttention.overflowQty}t excess)${refineHint}`;
+  } else if (saturatedCount > 0 && topAttention) {
+    status = "intake_tight";
+    statusLabel = `${saturatedCount} Ore Quota Tight`;
+    const refineHint = topAttention.worksRecipeId
+      ? ` or self-refine (${topAttention.worksQuoteCommand})`
+      : "";
+    advisoryNote = `${topAttention.label} bid intake is down to ${topAttention.liveBidQty}/${topAttention.capTonnes}t (${topAttention.intakeRemainingPct}%, +${topAttention.refreshPerIcDay}t/IC day) — check depth${refineHint}.`;
+  } else if (topAttention && topAttention.verdict === "refine_beats_bid") {
+    statusLabel = `Works +${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t`;
+    advisoryNote = `All ore bids are open, and Works refining ${topAttention.oreSlug} -> ${topAttention.worksRecipeId} yields +${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t over raw Exchange bids.`;
+  }
+
+  return {
+    rows,
+    overflowCount,
+    saturatedCount,
+    totalPlayerOreTonnes,
+    totalOverflowTonnes,
+    topAttentionRow: topAttention,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkVendorsCommand: "+market/vendors",
+  };
+}
+
+interface SpaceFitOrdnanceSpec {
+  fitId: string;
+  label: string;
+  rotaryCount: number;
+  pdcRoundsCap: number;
+  fullPdBoxes: number;
+  fullSpinalRounds: number;
+  fullTorpedoes: number;
+  decoysCap: number;
+  laserCount: number;
+  defaultDefenseLasers: number;
+  screenStopsLoneSalvoDefault: boolean;
+}
+
+/** Shipped space combat fits verbatim from `crates/tacsim/content/space/fits.json` and `mounts.json`. */
+const WAVE_PQ_SPACE_FIT_SPECS: Readonly<Record<string, SpaceFitOrdnanceSpec>> = {
+  dray: {
+    fitId: "dray",
+    label: "Dray Bulk Hauler",
+    rotaryCount: 2,
+    pdcRoundsCap: 4_000,
+    fullPdBoxes: 8,
+    fullSpinalRounds: 0,
+    fullTorpedoes: 0,
+    decoysCap: 4,
+    laserCount: 2,
+    defaultDefenseLasers: 0,
+    screenStopsLoneSalvoDefault: false,
+  },
+  dray_p: {
+    fitId: "dray_p",
+    label: "Dray-P Prospector",
+    rotaryCount: 2,
+    pdcRoundsCap: 4_000,
+    fullPdBoxes: 8,
+    fullSpinalRounds: 0,
+    fullTorpedoes: 0,
+    decoysCap: 4,
+    laserCount: 2,
+    defaultDefenseLasers: 0,
+    screenStopsLoneSalvoDefault: false,
+  },
+  corvette: {
+    fitId: "corvette",
+    label: "Republic Customs Corvette",
+    rotaryCount: 2,
+    pdcRoundsCap: 6_000,
+    fullPdBoxes: 12,
+    fullSpinalRounds: 24,
+    fullTorpedoes: 8,
+    decoysCap: 6,
+    laserCount: 2,
+    defaultDefenseLasers: 1,
+    screenStopsLoneSalvoDefault: true,
+  },
+  raider_heavy: {
+    fitId: "raider_heavy",
+    label: "Belt Raider",
+    rotaryCount: 2,
+    pdcRoundsCap: 6_000,
+    fullPdBoxes: 12,
+    fullSpinalRounds: 24,
+    fullTorpedoes: 8,
+    decoysCap: 6,
+    laserCount: 2,
+    defaultDefenseLasers: 1,
+    screenStopsLoneSalvoDefault: true,
+  },
+  halcyon: {
+    fitId: "halcyon",
+    label: "Halcyon Cruiser",
+    rotaryCount: 4,
+    pdcRoundsCap: 16_000,
+    fullPdBoxes: 32,
+    fullSpinalRounds: 32,
+    fullTorpedoes: 16,
+    decoysCap: 8,
+    laserCount: 2,
+    defaultDefenseLasers: 0,
+    screenStopsLoneSalvoDefault: true,
+  },
+};
+
+const SPACE_ORDNANCE_REF_MINOR: Readonly<Record<string, { refMinor: number; batchUnits: number; wu: number; label: string }>> = {
+  pd_box: { refMinor: 25_000, batchUnits: 24, wu: 122, label: "PD Rotary Boxes (500 rds)" },
+  spinal_round: { refMinor: 60_000, batchUnits: 10, wu: 122, label: "Spinal Gun Rounds" },
+  torpedo: { refMinor: 400_000, batchUnits: 2, wu: 168, label: "Strike Torpedoes" },
+};
+
+export interface SpaceOrdnanceLineRow {
+  goodSlug: string;
+  label: string;
+  fullLoadUnits: number;
+  stowedUnits: number;
+  missingUnits: number;
+  unitAskMinor: number;
+  missingBuyCostMinor: number;
+  worksBatchUnits: number;
+  worksBatchWu: number;
+  worksBatchInputMinor: number;
+  worksBatchMarketValueMinor: number;
+  worksBatchSavingsMinor: number;
+  buyPreviewCommand: string;
+  worksQuoteCommand: string;
+}
+
+export interface SpaceOrdnanceReadinessPlan {
+  fitId: string;
+  fitLabel: string;
+  rotaryCount: number;
+  pdcRoundsCap: number;
+  decoysCap: number;
+  screenStopsLoneSalvoDefault: boolean;
+  screenAdvisory: string;
+  lines: SpaceOrdnanceLineRow[];
+  fullReloadBuyCostMinor: number;
+  missingReloadBuyCostMinor: number;
+  reloadCoveragePct: number;
+  status: "reload_ready" | "restock_needed" | "hauler_screen_warn";
+  statusLabel: string;
+  advisoryNote: string;
+  inspectBayCommand: string;
+  topBuyPreviewCommand: string;
+  topCraftQuoteCommand: string;
+}
+
+function resolveSpaceFitSpec(hullClass?: string | null): SpaceFitOrdnanceSpec {
+  const c = (hullClass ?? "").trim().toLowerCase();
+  if (c.includes("halcyon") || c.includes("cruiser")) return WAVE_PQ_SPACE_FIT_SPECS.halcyon!;
+  if (c.includes("raider")) return WAVE_PQ_SPACE_FIT_SPECS.raider_heavy!;
+  if (c.includes("corvette") || c.includes("interdictor")) return WAVE_PQ_SPACE_FIT_SPECS.corvette!;
+  if (c.includes("dray_p") || c.includes("dray-p") || c.includes("prospector")) return WAVE_PQ_SPACE_FIT_SPECS.dray_p!;
+  return WAVE_PQ_SPACE_FIT_SPECS.dray!;
+}
+
+export function buildSpaceOrdnanceReadinessAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  hullClassOverride?: string | null,
+): SpaceOrdnanceReadinessPlan {
+  const fit = resolveSpaceFitSpec(hullClassOverride ?? trade?.hullClass);
+
+  const stowed = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    const q = Math.max(0, Math.trunc(c.qty || 0));
+    if (s && q > 0) stowed.set(s, (stowed.get(s) ?? 0) + q);
+  }
+
+  // Exact input cost for all 3 space ordnance Works recipes: 1 structural_alloys + 1 carbon_ore + 1 volatiles
+  const sharedBatchInputMinor =
+    resolveGoodAskMinorWithRef(trade, "structural_alloys") +
+    resolveGoodAskMinorWithRef(trade, "carbon_ore") +
+    resolveGoodAskMinorWithRef(trade, "volatiles");
+
+  const resolveOrdnanceAsk = (slug: string): number => {
+    let best: number | null = null;
+    for (const a of trade?.asks ?? []) {
+      if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+      const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+      if (s === slug && (best === null || a.unitPriceMinor < best)) best = a.unitPriceMinor;
+    }
+    return best ?? SPACE_ORDNANCE_REF_MINOR[slug]!.refMinor;
+  };
+
+  const reqEntries: { slug: string; fullUnits: number }[] = [
+    { slug: "pd_box", fullUnits: fit.fullPdBoxes },
+    { slug: "spinal_round", fullUnits: fit.fullSpinalRounds },
+    { slug: "torpedo", fullUnits: fit.fullTorpedoes },
+  ];
+
+  const lines: SpaceOrdnanceLineRow[] = [];
+  let fullReloadBuyCostMinor = 0;
+  let missingReloadBuyCostMinor = 0;
+  let totalReqUnits = 0;
+  let totalCoveredUnits = 0;
+
+  for (const req of reqEntries) {
+    if (req.fullUnits <= 0) continue;
+    const meta = SPACE_ORDNANCE_REF_MINOR[req.slug]!;
+    const have = stowed.get(req.slug) ?? 0;
+    const missing = Math.max(0, req.fullUnits - have);
+    const unitAsk = resolveOrdnanceAsk(req.slug);
+    const fullCost = req.fullUnits * unitAsk;
+    const missCost = missing * unitAsk;
+    const batchMarketVal = meta.batchUnits * unitAsk;
+    const batchSavings = Math.max(0, batchMarketVal - sharedBatchInputMinor);
+
+    fullReloadBuyCostMinor += fullCost;
+    missingReloadBuyCostMinor += missCost;
+    totalReqUnits += req.fullUnits;
+    totalCoveredUnits += Math.min(have, req.fullUnits);
+
+    lines.push({
+      goodSlug: req.slug,
+      label: meta.label,
+      fullLoadUnits: req.fullUnits,
+      stowedUnits: have,
+      missingUnits: missing,
+      unitAskMinor: unitAsk,
+      missingBuyCostMinor: missCost,
+      worksBatchUnits: meta.batchUnits,
+      worksBatchWu: meta.wu,
+      worksBatchInputMinor: sharedBatchInputMinor,
+      worksBatchMarketValueMinor: batchMarketVal,
+      worksBatchSavingsMinor: batchSavings,
+      buyPreviewCommand: missing > 0 ? `+market/buy ${req.slug} ${missing}` : "",
+      worksQuoteCommand: `+works/quote ${req.slug}`,
+    });
+  }
+
+  const reloadCoveragePct = totalReqUnits > 0 ? Math.round((totalCoveredUnits * 100) / totalReqUnits) : 100;
+  const topMissing = [...lines].sort((a, b) => b.missingBuyCostMinor - a.missingBuyCostMinor).find((l) => l.missingUnits > 0) ?? null;
+  const topCraftLine = topMissing ?? lines[0] ?? null;
+
+  const screenAdvisory = fit.screenStopsLoneSalvoDefault
+    ? fit.fitId === "halcyon"
+      ? "4x rotary PDCs (16,000 rds) stop a lone 2-torpedo salvo with both lasers in offense."
+      : "Warship screen (1 defense laser + 2x 3,000-rd rotaries) stops a lone 2-torpedo salvo."
+    : "Hauler screen warning: 2x 2,000-rd rotaries alone leak 1 of 2 torpedoes in a salvo — switch 1 laser to defense (45 km) in hostile corridors.";
+
+  let status: SpaceOrdnanceReadinessPlan["status"] = "reload_ready";
+  let statusLabel = "Reload Stowed (100%)";
+  let advisoryNote = `${fit.label} full reload (${formatMinorCreditsCompact(fullReloadBuyCostMinor)}) stowed. ${screenAdvisory}`;
+
+  if (missingReloadBuyCostMinor > 0 && topMissing) {
+    status = "restock_needed";
+    statusLabel = `Restock ${formatMinorCreditsCompact(missingReloadBuyCostMinor)} (${reloadCoveragePct}%)`;
+    advisoryNote = `${fit.label} missing ${topMissing.missingUnits} ${topMissing.goodSlug} (${formatMinorCreditsCompact(missingReloadBuyCostMinor)} to buy full reload; Works batch of ${topMissing.worksBatchUnits} inputs ${formatMinorCreditsCompact(topMissing.worksBatchInputMinor)} saving ${formatMinorCreditsCompact(topMissing.worksBatchSavingsMinor)}). ${screenAdvisory}`;
+  } else if (!fit.screenStopsLoneSalvoDefault) {
+    status = "hauler_screen_warn";
+    statusLabel = `Screen Alert (${reloadCoveragePct}% Reload)`;
+    advisoryNote = `${fit.label} PD reload stowed (${fit.fullPdBoxes} boxes / ${fit.pdcRoundsCap} rds). ${screenAdvisory}`;
+  }
+
+  return {
+    fitId: fit.fitId,
+    fitLabel: fit.label,
+    rotaryCount: fit.rotaryCount,
+    pdcRoundsCap: fit.pdcRoundsCap,
+    decoysCap: fit.decoysCap,
+    screenStopsLoneSalvoDefault: fit.screenStopsLoneSalvoDefault,
+    screenAdvisory,
+    lines,
+    fullReloadBuyCostMinor,
+    missingReloadBuyCostMinor,
+    reloadCoveragePct,
+    status,
+    statusLabel,
+    advisoryNote,
+    inspectBayCommand: "+bay ship",
+    topBuyPreviewCommand: topMissing ? topMissing.buyPreviewCommand : "",
+    topCraftQuoteCommand: topCraftLine ? topCraftLine.worksQuoteCommand : "+works/quote pd_box",
   };
 }

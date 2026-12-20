@@ -19359,6 +19359,432 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PQ: Vendor Mill Ore Intake Saturation Tracker + Space Hull Ordnance & Defensive Screen Readiness Planner ──
+
+        private readonly struct VendorOreIntakeSpec
+        {
+            public readonly string OreSlug;
+            public readonly string Label;
+            public readonly string VendorName;
+            public readonly int CapTonnes;
+            public readonly int RefreshPerIcDay;
+            public readonly long BaseBidMinor;
+            public readonly string MillIntoGood;
+            public readonly string WorksRecipeId;
+            public readonly string WorksOutputGood;
+            public readonly int WorksOrePerBatch;
+            public readonly int WorksOutPerBatch;
+
+            public VendorOreIntakeSpec(
+                string oreSlug, string label, string vendorName, int capTonnes, int refreshPerIcDay,
+                long baseBidMinor, string millIntoGood, string worksRecipeId, string worksOutputGood,
+                int worksOrePerBatch, int worksOutPerBatch)
+            {
+                OreSlug = oreSlug;
+                Label = label;
+                VendorName = vendorName;
+                CapTonnes = capTonnes;
+                RefreshPerIcDay = refreshPerIcDay;
+                BaseBidMinor = baseBidMinor;
+                MillIntoGood = millIntoGood;
+                WorksRecipeId = worksRecipeId;
+                WorksOutputGood = worksOutputGood;
+                WorksOrePerBatch = worksOrePerBatch;
+                WorksOutPerBatch = worksOutPerBatch;
+            }
+        }
+
+        private static readonly VendorOreIntakeSpec[] WavePQVendorOreSpecs =
+        {
+            new VendorOreIntakeSpec("metal_ore", "Metal Ore", "Freeport Exchange", 240, 40, 7000L, "metals", "metals", "metals", 10, 4),
+            new VendorOreIntakeSpec("ice_ore", "Ice Ore", "Occator", 240, 40, 3500L, "volatiles", "volatiles", "volatiles", 20, 8),
+            new VendorOreIntakeSpec("carbon_ore", "Carbon Ore", "Freeport Exchange", 120, 20, 5000L, string.Empty, "carbon_feedstock", "carbon_feedstock", 5, 4),
+            new VendorOreIntakeSpec("strategic_ore", "Strategic Ore", "Freeport Exchange", 12, 2, 60000L, string.Empty, string.Empty, string.Empty, 0, 0)
+        };
+
+        public static VendorOreIntakeSaturationPlan BuildVendorOreIntakeSaturationAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new VendorOreIntakeSaturationPlan();
+            var heldOre = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        heldOre[s] = heldOre.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        heldOre[s] = heldOre.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+
+            var liveBidQtyMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var liveBidPriceMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (!l.IsWantedBid || !l.IsFunded || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (string.IsNullOrEmpty(s)) continue;
+                    liveBidQtyMap[s] = liveBidQtyMap.TryGetValue(s, out int pq) ? pq + l.Quantity : l.Quantity;
+                    if (!liveBidPriceMap.TryGetValue(s, out long pb) || l.UnitPriceMinor > pb)
+                        liveBidPriceMap[s] = l.UnitPriceMinor;
+                }
+            }
+
+            int overflowCount = 0;
+            int saturatedCount = 0;
+            int totalHeld = 0;
+            int totalOverflow = 0;
+
+            for (int i = 0; i < WavePQVendorOreSpecs.Length; i++)
+            {
+                var spec = WavePQVendorOreSpecs[i];
+                int liveQty = liveBidQtyMap.TryGetValue(spec.OreSlug, out int lq) ? lq : 0;
+                bool hasLiveBid = liveQty > 0;
+                long liveUnit = liveBidPriceMap.TryGetValue(spec.OreSlug, out long lu) ? lu : spec.BaseBidMinor;
+                int held = heldOre.TryGetValue(spec.OreSlug, out int hq) ? hq : 0;
+                totalHeld += held;
+
+                int remainingPct = hasLiveBid
+                    ? Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((liveQty * 100.0) / spec.CapTonnes))
+                    : 0;
+                int daysRefill = liveQty < spec.CapTonnes
+                    ? (int)Math.Ceiling((spec.CapTonnes - liveQty) / (double)spec.RefreshPerIcDay)
+                    : 0;
+                int dumpableNow = hasLiveBid ? Math.Min(held, liveQty) : 0;
+                int overflow = hasLiveBid ? Math.Max(0, held - liveQty) : held;
+                int daysOverflow = overflow > 0
+                    ? (int)Math.Ceiling(overflow / (double)spec.RefreshPerIcDay)
+                    : 0;
+                totalOverflow += overflow;
+
+                long worksRefinedPerOre = 0L;
+                long refinePremPerOre = 0L;
+                if (!string.IsNullOrEmpty(spec.WorksRecipeId) && spec.WorksOrePerBatch > 0)
+                {
+                    long outBid = ResolveGoodBestBidMinorWithRef(trade, spec.WorksOutputGood).BidMinor;
+                    worksRefinedPerOre = (outBid * spec.WorksOutPerBatch) / spec.WorksOrePerBatch;
+                    refinePremPerOre = worksRefinedPerOre - liveUnit;
+                }
+
+                string verdict = "intake_open";
+                string verdictLabel = $"Open ({liveQty}/{spec.CapTonnes}t)";
+                if (held > 0 && overflow > 0)
+                {
+                    verdict = "overflow_blocked";
+                    verdictLabel = $"Overflow +{overflow}t ({daysOverflow}d wait)";
+                    overflowCount++;
+                }
+                else if (!hasLiveBid || remainingPct < 25)
+                {
+                    verdict = "intake_saturated";
+                    verdictLabel = hasLiveBid ? $"Tight ({liveQty}/{spec.CapTonnes}t)" : $"Saturated (0/{spec.CapTonnes}t)";
+                    saturatedCount++;
+                }
+                else if (!string.IsNullOrEmpty(spec.WorksRecipeId) && refinePremPerOre > 0L)
+                {
+                    verdict = "refine_beats_bid";
+                    verdictLabel = $"Works +{FormatMinorCreditsCompact(refinePremPerOre)}/t";
+                }
+
+                plan.Rows.Add(new VendorOreIntakeRow
+                {
+                    OreSlug = spec.OreSlug,
+                    Label = spec.Label,
+                    VendorName = spec.VendorName,
+                    CapTonnes = spec.CapTonnes,
+                    RefreshPerIcDay = spec.RefreshPerIcDay,
+                    HasLiveBid = hasLiveBid,
+                    LiveBidQty = liveQty,
+                    LiveBidUnitMinor = liveUnit,
+                    IntakeRemainingPct = remainingPct,
+                    DaysToRefillFull = daysRefill,
+                    PlayerHeldQty = held,
+                    DumpableNowQty = dumpableNow,
+                    OverflowQty = overflow,
+                    DaysWaitForOverflow = daysOverflow,
+                    MillIntoGood = spec.MillIntoGood,
+                    WorksRecipeId = spec.WorksRecipeId,
+                    WorksRefinedValuePerOreMinor = worksRefinedPerOre,
+                    RefinePremiumPerOreMinor = refinePremPerOre,
+                    Verdict = verdict,
+                    VerdictLabel = verdictLabel,
+                    DepthCommand = $"+market/depth tacsim:{spec.OreSlug}",
+                    WorksQuoteCommand = !string.IsNullOrEmpty(spec.WorksRecipeId) ? $"+works/quote {spec.WorksRecipeId}" : string.Empty
+                });
+            }
+
+            int RankVerdict(string v) => v == "overflow_blocked" ? 0 : (v == "intake_saturated" ? 1 : (v == "refine_beats_bid" ? 2 : 3));
+
+            var sorted = new List<VendorOreIntakeRow>(plan.Rows);
+            sorted.Sort((a, b) =>
+            {
+                int cmp = RankVerdict(a.Verdict).CompareTo(RankVerdict(b.Verdict));
+                if (cmp != 0) return cmp;
+                cmp = b.OverflowQty.CompareTo(a.OverflowQty);
+                if (cmp != 0) return cmp;
+                cmp = b.RefinePremiumPerOreMinor.CompareTo(a.RefinePremiumPerOreMinor);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.OreSlug, b.OreSlug);
+            });
+
+            var top = sorted.Count > 0 ? sorted[0] : null;
+            plan.OverflowCount = overflowCount;
+            plan.SaturatedCount = saturatedCount;
+            plan.TotalPlayerOreTonnes = totalHeld;
+            plan.TotalOverflowTonnes = totalOverflow;
+            plan.TopAttentionRow = top;
+
+            if (overflowCount > 0 && top != null)
+            {
+                plan.Status = "overflow_blocked";
+                plan.StatusLabel = $"Overflow {totalOverflow}t ({overflowCount} ore)";
+                string refineHint = !string.IsNullOrEmpty(top.WorksRecipeId)
+                    ? $" — refine excess via {top.WorksQuoteCommand} instead of waiting {top.DaysWaitForOverflow} IC day(s)."
+                    : $" — wait {top.DaysWaitForOverflow} IC day(s) for +{top.RefreshPerIcDay}t/d refresh or post a personal ask.";
+                plan.AdvisoryNote = $"Holding {top.PlayerHeldQty}t {top.OreSlug} vs {top.LiveBidQty}/{top.CapTonnes}t live bid intake (+{top.OverflowQty}t excess){refineHint}";
+            }
+            else if (saturatedCount > 0 && top != null)
+            {
+                plan.Status = "intake_tight";
+                plan.StatusLabel = $"{saturatedCount} Ore Quota Tight";
+                string refineHint = !string.IsNullOrEmpty(top.WorksRecipeId) ? $" or self-refine ({top.WorksQuoteCommand})" : string.Empty;
+                plan.AdvisoryNote = $"{top.Label} bid intake is down to {top.LiveBidQty}/{top.CapTonnes}t ({top.IntakeRemainingPct}%, +{top.RefreshPerIcDay}t/IC day) — check depth{refineHint}.";
+            }
+            else if (top != null && top.Verdict == "refine_beats_bid")
+            {
+                plan.Status = "intake_open";
+                plan.StatusLabel = $"Works +{FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t";
+                plan.AdvisoryNote = $"All ore bids are open, and Works refining {top.OreSlug} -> {top.WorksRecipeId} yields +{FormatMinorCreditsCompact(top.RefinePremiumPerOreMinor)}/t over raw Exchange bids.";
+            }
+            else
+            {
+                plan.Status = "intake_open";
+                plan.StatusLabel = "Intake Open";
+                plan.AdvisoryNote = "Ceres Exchange & Occator ore bid quotas are open (metal/ice 40t/d cap 240t, carbon 20t/d cap 120t, strategic 2t/d cap 12t).";
+            }
+
+            return plan;
+        }
+
+        private readonly struct SpaceFitOrdnanceSpec
+        {
+            public readonly string FitId;
+            public readonly string Label;
+            public readonly int RotaryCount;
+            public readonly int PdcRoundsCap;
+            public readonly int FullPdBoxes;
+            public readonly int FullSpinalRounds;
+            public readonly int FullTorpedoes;
+            public readonly int DecoysCap;
+            public readonly bool ScreenStopsLoneSalvoDefault;
+
+            public SpaceFitOrdnanceSpec(
+                string fitId, string label, int rotaryCount, int pdcRoundsCap,
+                int fullPdBoxes, int fullSpinalRounds, int fullTorpedoes,
+                int decoysCap, bool screenStopsLoneSalvoDefault)
+            {
+                FitId = fitId;
+                Label = label;
+                RotaryCount = rotaryCount;
+                PdcRoundsCap = pdcRoundsCap;
+                FullPdBoxes = fullPdBoxes;
+                FullSpinalRounds = fullSpinalRounds;
+                FullTorpedoes = fullTorpedoes;
+                DecoysCap = decoysCap;
+                ScreenStopsLoneSalvoDefault = screenStopsLoneSalvoDefault;
+            }
+        }
+
+        private static readonly SpaceFitOrdnanceSpec SpaceFitDray = new SpaceFitOrdnanceSpec("dray", "Dray Bulk Hauler", 2, 4000, 8, 0, 0, 4, false);
+        private static readonly SpaceFitOrdnanceSpec SpaceFitDrayP = new SpaceFitOrdnanceSpec("dray_p", "Dray-P Prospector", 2, 4000, 8, 0, 0, 4, false);
+        private static readonly SpaceFitOrdnanceSpec SpaceFitCorvette = new SpaceFitOrdnanceSpec("corvette", "Republic Customs Corvette", 2, 6000, 12, 24, 8, 6, true);
+        private static readonly SpaceFitOrdnanceSpec SpaceFitRaider = new SpaceFitOrdnanceSpec("raider_heavy", "Belt Raider", 2, 6000, 12, 24, 8, 6, true);
+        private static readonly SpaceFitOrdnanceSpec SpaceFitHalcyon = new SpaceFitOrdnanceSpec("halcyon", "Halcyon Cruiser", 4, 16000, 32, 32, 16, 8, true);
+
+        private static SpaceFitOrdnanceSpec ResolveSpaceFitSpec(string hullClass)
+        {
+            string c = (hullClass ?? string.Empty).Trim().ToLowerInvariant();
+            if (c.Contains("halcyon") || c.Contains("cruiser")) return SpaceFitHalcyon;
+            if (c.Contains("raider")) return SpaceFitRaider;
+            if (c.Contains("corvette") || c.Contains("interdictor")) return SpaceFitCorvette;
+            if (c.Contains("dray_p") || c.Contains("dray-p") || c.Contains("prospector")) return SpaceFitDrayP;
+            return SpaceFitDray;
+        }
+
+        public static SpaceOrdnanceReadinessPlan BuildSpaceOrdnanceReadinessAdvisor(
+            TacSimTradeAndShipState trade,
+            string hullClassOverride = null)
+        {
+            var fit = ResolveSpaceFitSpec(!string.IsNullOrWhiteSpace(hullClassOverride) ? hullClassOverride : trade?.ShipHullClass);
+            var plan = new SpaceOrdnanceReadinessPlan
+            {
+                FitId = fit.FitId,
+                FitLabel = fit.Label,
+                RotaryCount = fit.RotaryCount,
+                PdcRoundsCap = fit.PdcRoundsCap,
+                DecoysCap = fit.DecoysCap,
+                ScreenStopsLoneSalvoDefault = fit.ScreenStopsLoneSalvoDefault
+            };
+
+            var stowed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    int q = Math.Max(0, c.Quantity);
+                    if (!string.IsNullOrEmpty(s) && q > 0)
+                        stowed[s] = stowed.TryGetValue(s, out int p) ? p + q : q;
+                }
+            }
+
+            long sharedBatchInputMinor =
+                ResolveGoodAskMinorWithRef(trade, "structural_alloys") +
+                ResolveGoodAskMinorWithRef(trade, "carbon_ore") +
+                ResolveGoodAskMinorWithRef(trade, "volatiles");
+
+            long ResolveOrdnanceAsk(string slug, long refMinor)
+            {
+                long? best = null;
+                if (trade?.Listings != null)
+                {
+                    for (int i = 0; i < trade.Listings.Count; i++)
+                    {
+                        var l = trade.Listings[i];
+                        if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                        string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                        if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                        if (s == slug && (!best.HasValue || l.UnitPriceMinor < best.Value)) best = l.UnitPriceMinor;
+                    }
+                }
+                return best ?? refMinor;
+            }
+
+            var reqs = new (string Slug, string Label, int FullUnits, long RefMinor, int BatchUnits, int Wu)[]
+            {
+                ("pd_box", "PD Rotary Boxes (500 rds)", fit.FullPdBoxes, 25000L, 24, 122),
+                ("spinal_round", "Spinal Gun Rounds", fit.FullSpinalRounds, 60000L, 10, 122),
+                ("torpedo", "Strike Torpedoes", fit.FullTorpedoes, 400000L, 2, 168)
+            };
+
+            long fullCost = 0L;
+            long missCost = 0L;
+            int totReq = 0;
+            int totCov = 0;
+
+            for (int i = 0; i < reqs.Length; i++)
+            {
+                var r = reqs[i];
+                if (r.FullUnits <= 0) continue;
+                int have = stowed.TryGetValue(r.Slug, out int hv) ? hv : 0;
+                int miss = Math.Max(0, r.FullUnits - have);
+                long unitAsk = ResolveOrdnanceAsk(r.Slug, r.RefMinor);
+                long fc = r.FullUnits * unitAsk;
+                long mc = miss * unitAsk;
+                long batchMkt = r.BatchUnits * unitAsk;
+                long batchSav = Math.Max(0L, batchMkt - sharedBatchInputMinor);
+
+                fullCost += fc;
+                missCost += mc;
+                totReq += r.FullUnits;
+                totCov += Math.Min(have, r.FullUnits);
+
+                plan.Lines.Add(new SpaceOrdnanceLineRow
+                {
+                    GoodSlug = r.Slug,
+                    Label = r.Label,
+                    FullLoadUnits = r.FullUnits,
+                    StowedUnits = have,
+                    MissingUnits = miss,
+                    UnitAskMinor = unitAsk,
+                    MissingBuyCostMinor = mc,
+                    WorksBatchUnits = r.BatchUnits,
+                    WorksBatchWu = r.Wu,
+                    WorksBatchInputMinor = sharedBatchInputMinor,
+                    WorksBatchMarketValueMinor = batchMkt,
+                    WorksBatchSavingsMinor = batchSav,
+                    BuyPreviewCommand = miss > 0 ? $"+market/buy {r.Slug} {miss}" : string.Empty,
+                    WorksQuoteCommand = $"+works/quote {r.Slug}"
+                });
+            }
+
+            int covPct = totReq > 0 ? TacSimTradeAndShipState.RoundHalfUpInt((totCov * 100.0) / totReq) : 100;
+            SpaceOrdnanceLineRow topMissing = null;
+            for (int i = 0; i < plan.Lines.Count; i++)
+            {
+                var l = plan.Lines[i];
+                if (l.MissingUnits > 0 && (topMissing == null || l.MissingBuyCostMinor > topMissing.MissingBuyCostMinor))
+                    topMissing = l;
+            }
+            var topCraft = topMissing ?? (plan.Lines.Count > 0 ? plan.Lines[0] : null);
+
+            string screenAdv = fit.ScreenStopsLoneSalvoDefault
+                ? (fit.FitId == "halcyon"
+                    ? "4x rotary PDCs (16,000 rds) stop a lone 2-torpedo salvo with both lasers in offense."
+                    : "Warship screen (1 defense laser + 2x 3,000-rd rotaries) stops a lone 2-torpedo salvo.")
+                : "Hauler screen warning: 2x 2,000-rd rotaries alone leak 1 of 2 torpedoes in a salvo — switch 1 laser to defense (45 km) in hostile corridors.";
+
+            plan.ScreenAdvisory = screenAdv;
+            plan.FullReloadBuyCostMinor = fullCost;
+            plan.MissingReloadBuyCostMinor = missCost;
+            plan.ReloadCoveragePct = covPct;
+            plan.TopBuyPreviewCommand = topMissing != null ? topMissing.BuyPreviewCommand : string.Empty;
+            plan.TopCraftQuoteCommand = topCraft != null ? topCraft.WorksQuoteCommand : "+works/quote pd_box";
+
+            if (missCost > 0L && topMissing != null)
+            {
+                plan.Status = "restock_needed";
+                plan.StatusLabel = $"Restock {FormatMinorCreditsCompact(missCost)} ({covPct}%)";
+                plan.AdvisoryNote = $"{fit.Label} missing {topMissing.MissingUnits} {topMissing.GoodSlug} ({FormatMinorCreditsCompact(missCost)} to buy full reload; Works batch of {topMissing.WorksBatchUnits} inputs {FormatMinorCreditsCompact(topMissing.WorksBatchInputMinor)} saving {FormatMinorCreditsCompact(topMissing.WorksBatchSavingsMinor)}). {screenAdv}";
+            }
+            else if (!fit.ScreenStopsLoneSalvoDefault)
+            {
+                plan.Status = "hauler_screen_warn";
+                plan.StatusLabel = $"Screen Alert ({covPct}% Reload)";
+                plan.AdvisoryNote = $"{fit.Label} PD reload stowed ({fit.FullPdBoxes} boxes / {fit.PdcRoundsCap} rds). {screenAdv}";
+            }
+            else
+            {
+                plan.Status = "reload_ready";
+                plan.StatusLabel = "Reload Stowed (100%)";
+                plan.AdvisoryNote = $"{fit.Label} full reload ({FormatMinorCreditsCompact(fullCost)}) stowed. {screenAdv}";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -21960,5 +22386,86 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckChartCommand = "+chart";
         public string RefreshBulletinCommand = "+market";
+    }
+
+    // Wave PQ: Vendor Mill Ore Intake Saturation Tracker + Space Hull Ordnance & Defensive Screen Readiness Planner DTOs
+
+    public sealed class VendorOreIntakeRow
+    {
+        public string OreSlug = string.Empty;
+        public string Label = string.Empty;
+        public string VendorName = string.Empty;
+        public int CapTonnes;
+        public int RefreshPerIcDay;
+        public bool HasLiveBid;
+        public int LiveBidQty;
+        public long LiveBidUnitMinor;
+        public int IntakeRemainingPct;
+        public int DaysToRefillFull;
+        public int PlayerHeldQty;
+        public int DumpableNowQty;
+        public int OverflowQty;
+        public int DaysWaitForOverflow;
+        public string MillIntoGood = string.Empty;
+        public string WorksRecipeId = string.Empty;
+        public long WorksRefinedValuePerOreMinor;
+        public long RefinePremiumPerOreMinor;
+        public string Verdict = "intake_open";
+        public string VerdictLabel = string.Empty;
+        public string DepthCommand = string.Empty;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class VendorOreIntakeSaturationPlan
+    {
+        public List<VendorOreIntakeRow> Rows { get; } = new List<VendorOreIntakeRow>();
+        public int OverflowCount;
+        public int SaturatedCount;
+        public int TotalPlayerOreTonnes;
+        public int TotalOverflowTonnes;
+        public VendorOreIntakeRow TopAttentionRow;
+        public string Status = "intake_open";
+        public string StatusLabel = "Intake Open";
+        public string AdvisoryNote = string.Empty;
+        public string CheckVendorsCommand = "+market/vendors";
+    }
+
+    public sealed class SpaceOrdnanceLineRow
+    {
+        public string GoodSlug = string.Empty;
+        public string Label = string.Empty;
+        public int FullLoadUnits;
+        public int StowedUnits;
+        public int MissingUnits;
+        public long UnitAskMinor;
+        public long MissingBuyCostMinor;
+        public int WorksBatchUnits;
+        public int WorksBatchWu;
+        public long WorksBatchInputMinor;
+        public long WorksBatchMarketValueMinor;
+        public long WorksBatchSavingsMinor;
+        public string BuyPreviewCommand = string.Empty;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class SpaceOrdnanceReadinessPlan
+    {
+        public string FitId = "dray";
+        public string FitLabel = "Dray Bulk Hauler";
+        public int RotaryCount = 2;
+        public int PdcRoundsCap = 4000;
+        public int DecoysCap = 4;
+        public bool ScreenStopsLoneSalvoDefault;
+        public string ScreenAdvisory = string.Empty;
+        public List<SpaceOrdnanceLineRow> Lines { get; } = new List<SpaceOrdnanceLineRow>();
+        public long FullReloadBuyCostMinor;
+        public long MissingReloadBuyCostMinor;
+        public int ReloadCoveragePct = 100;
+        public string Status = "reload_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string InspectBayCommand = "+bay ship";
+        public string TopBuyPreviewCommand = string.Empty;
+        public string TopCraftQuoteCommand = "+works/quote pd_box";
     }
 }

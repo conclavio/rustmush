@@ -311,9 +311,11 @@
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
     buildTreasuryLiquidityAdvisor,
     buildTriangleTradeLoopPlan,
+    buildVendorOreIntakeSaturationAdvisor,
     buildVoyagePreflightChecklist,
     buildWorkshopTariffAuditor,
     buildWorkshopThroughputOptimizer,
@@ -2677,6 +2679,12 @@
   );
   const liveEmergencyReachPremium = $derived(
     buildEmergencyReachPremiumAdvisor(app.tacsim.trade),
+  );
+  const liveVendorOreIntake = $derived(
+    buildVendorOreIntakeSaturationAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceOrdnanceReadiness = $derived(
+    buildSpaceOrdnanceReadinessAdvisor(app.tacsim.trade, app.tacsim.trade.hullClass),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12396,6 +12404,66 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEmergencyReachPremium.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Vendor Mill Ore Intake &amp; Daily Quota Tracker</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveVendorOreIntake.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    {#if liveVendorOreIntake.topAttentionRow}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.depthCommand)}>
+                        Depth ({liveVendorOreIntake.topAttentionRow.oreSlug})
+                      </button>
+                      {#if liveVendorOreIntake.topAttentionRow.worksQuoteCommand}
+                        <button type="button" class="buybtn sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.worksQuoteCommand)}>
+                          Refine ({liveVendorOreIntake.topAttentionRow.worksRecipeId})
+                        </button>
+                      {/if}
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="vendor mill ore intake and daily quota tracker">
+                  <div class="order-card-head">
+                    <strong>Ore Intake Quotas</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveVendorOreIntake.status === "overflow_blocked" ? "danger" : liveVendorOreIntake.status === "intake_tight" ? "warn" : "ok"}
+                    >
+                      {liveVendorOreIntake.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveVendorOreIntake.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Hull Ordnance &amp; Defensive Screen Readiness</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceReadiness.inspectBayCommand)}>
+                      Bay Ship
+                    </button>
+                    {#if liveSpaceOrdnanceReadiness.topBuyPreviewCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceReadiness.topBuyPreviewCommand)}>
+                        Preview Buy
+                      </button>
+                    {/if}
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceOrdnanceReadiness.topCraftQuoteCommand)}>
+                      Quote Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space hull ordnance and defensive screen readiness planner">
+                  <div class="order-card-head">
+                    <strong>{liveSpaceOrdnanceReadiness.fitLabel}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSpaceOrdnanceReadiness.status === "reload_ready" ? "ok" : "warn"}
+                    >
+                      {liveSpaceOrdnanceReadiness.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceOrdnanceReadiness.advisoryNote}</p>
                 </div>
               </section>
             {/if}
