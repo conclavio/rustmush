@@ -219,7 +219,9 @@ import {
 } from "./sensor-ew-matrix";
 import {
   analyzeSpaceMountBallistics,
+  analyzeSpaceMountPackReadiness,
   applySpaceMountPreset,
+  healSpaceMountPack,
   type SpaceMountPresetId,
 } from "./space-mount-ballistics";
 import {
@@ -6633,6 +6635,133 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfAfter.readyForRelease).toBe(sfSec.afterHeal.readyForReleaseAfter);
       expect(sfAfter.autoFixableCount).toBe(sfSec.afterHeal.autoFixableCountAfter);
       expect(healSpaceFitPack(sfHeal.doc, sfUnits).changed).toBe(sfSec.afterHeal.secondRunChanged);
+    }
+
+    // Space Mount Ordnance Pack Readiness Scorecard & 1-Click 4-Stage Pack Healer (engine #84)
+    {
+      const smpSec = FIXTURE.spaceMountOrdnanceReadinessAndHealer;
+      const smpDoc: JsonValue = {
+        manifest: {
+          id: "tacsim.pack.space_mounts",
+          version: 1,
+          kind: "rules_definition",
+          requires: [],
+        },
+        entries: {
+          "tacsim.space_mount.overheated_laser": {
+            kind: "space_mount",
+            def: {
+              label: "Overheated Turret Laser",
+              family: {
+                laser: {
+                  base_damage: 35,
+                  falloff_half_m: 25000,
+                  max_range_m: 100000,
+                  defence_range_m: 120000,
+                  heat_per_shot_permille: 250,
+                  modes: {
+                    offence: { cycle_ms: 2000 },
+                    defence: { cycle_ms: 4000 },
+                  },
+                },
+              },
+            },
+          },
+          "tacsim.space_mount.weak_tubes": {
+            kind: "space_mount",
+            def: {
+              label: "Weak Torpedo Tubes",
+              family: {
+                tubes: {
+                  salvo: 2,
+                  reload_ms: 3000,
+                  accel_mps2: 250,
+                  dv_mps: 2500,
+                  warhead_damage: 180,
+                },
+              },
+            },
+          },
+          "tacsim.space_mount.broken_spinal": {
+            kind: "space_mount",
+            def: {
+              label: "Broken Spinal Gun",
+              family: {},
+            },
+          },
+        },
+      };
+
+      const smpBefore = analyzeSpaceMountPackReadiness(smpDoc);
+      expect(smpBefore.isSpaceMountPack).toBe(smpSec.beforeHeal.isSpaceMountPack);
+      expect(smpBefore.mountCount).toBe(smpSec.beforeHeal.mountCount);
+      expect(smpBefore.tubesCount).toBe(smpSec.beforeHeal.tubesCount);
+      expect(smpBefore.laserCount).toBe(smpSec.beforeHeal.laserCount);
+      expect(smpBefore.spinalCount).toBe(smpSec.beforeHeal.spinalCount);
+      expect(smpBefore.pointDefenceCount).toBe(smpSec.beforeHeal.pointDefenceCount);
+      expect(smpBefore.unknownFamilyMountIds).toEqual(smpSec.beforeHeal.unknownFamilyMountIds);
+      expect(smpBefore.missingFamilies).toEqual(smpSec.beforeHeal.missingFamilies);
+      expect(smpBefore.familyCoveragePct).toBe(smpSec.beforeHeal.familyCoveragePct);
+      expect(smpBefore.maxReachKm).toBe(smpSec.beforeHeal.maxReachKm);
+      expect(smpBefore.peakSustainedDpm).toBe(smpSec.beforeHeal.peakSustainedDpm);
+      expect(smpBefore.overheatingLaserIds).toEqual(smpSec.beforeHeal.overheatingLaserIds);
+      expect(smpBefore.totalErrors).toBe(smpSec.beforeHeal.totalErrors);
+      expect(smpBefore.totalWarnings).toBe(smpSec.beforeHeal.totalWarnings);
+      expect(smpBefore.autoFixableCount).toBe(smpSec.beforeHeal.autoFixableCount);
+      expect(smpBefore.readinessScore).toBe(smpSec.beforeHeal.readinessScore);
+      expect(smpBefore.grade).toBe(smpSec.beforeHeal.grade);
+      expect(smpBefore.readyForRelease).toBe(smpSec.beforeHeal.readyForRelease);
+
+      const smpHeal = healSpaceMountPack(smpDoc);
+      expect(smpHeal.changed).toBe(smpSec.afterHeal.changed);
+      expect(smpHeal.repairedUnknownFamilies).toBe(smpSec.afterHeal.repairedUnknownFamilies);
+      expect(smpHeal.normalizedBoundFields).toBe(smpSec.afterHeal.normalizedBoundFields);
+      expect(smpHeal.clampedThermalLasers).toBe(smpSec.afterHeal.clampedThermalLasers);
+      expect(smpHeal.synthesizedFamilyMounts).toBe(smpSec.afterHeal.synthesizedFamilyMounts);
+      expect(smpHeal.synthesizedMountIds).toEqual(smpSec.afterHeal.synthesizedMountIds);
+      expect(smpHeal.totalActions).toBe(smpSec.afterHeal.totalActions);
+
+      const smpEntries = (smpHeal.doc as {
+        entries: {
+          "tacsim.space_mount.overheated_laser": { def: JsonValue };
+          "tacsim.space_mount.weak_tubes": { def: { family: { tubes: { reload_ms: number; dv_mps: number } } } };
+          "tacsim.space_mount.broken_spinal": { def: JsonValue };
+        };
+      }).entries;
+      const laserDef = smpEntries["tacsim.space_mount.overheated_laser"].def as {
+        family: { laser: { heat_per_shot_permille: number } };
+      };
+      expect(laserDef.family.laser.heat_per_shot_permille).toBe(
+        smpSec.afterHeal.overheatedLaserHeatAfter,
+      );
+      expect(
+        analyzeSpaceMountBallistics(smpEntries["tacsim.space_mount.overheated_laser"].def)
+          .heatPerMinPermille,
+      ).toBe(smpSec.afterHeal.overheatedLaserHeatPerMinAfter);
+      expect(smpEntries["tacsim.space_mount.weak_tubes"].def.family.tubes.reload_ms).toBe(
+        smpSec.afterHeal.weakTubesReloadAfter,
+      );
+      expect(smpEntries["tacsim.space_mount.weak_tubes"].def.family.tubes.dv_mps).toBe(
+        smpSec.afterHeal.weakTubesDvAfter,
+      );
+      expect(
+        analyzeSpaceMountBallistics(smpEntries["tacsim.space_mount.broken_spinal"].def).familyKind,
+      ).toBe(smpSec.afterHeal.brokenSpinalFamilyAfter);
+
+      const smpAfter = analyzeSpaceMountPackReadiness(smpHeal.doc);
+      expect(smpAfter.mountCount).toBe(smpSec.afterHeal.mountCountAfter);
+      expect(smpAfter.tubesCount).toBe(smpSec.afterHeal.tubesCountAfter);
+      expect(smpAfter.laserCount).toBe(smpSec.afterHeal.laserCountAfter);
+      expect(smpAfter.spinalCount).toBe(smpSec.afterHeal.spinalCountAfter);
+      expect(smpAfter.pointDefenceCount).toBe(smpSec.afterHeal.pointDefenceCountAfter);
+      expect(smpAfter.familyCoveragePct).toBe(smpSec.afterHeal.familyCoveragePctAfter);
+      expect(smpAfter.totalErrors).toBe(smpSec.afterHeal.totalErrorsAfter);
+      expect(smpAfter.totalWarnings).toBe(smpSec.afterHeal.totalWarningsAfter);
+      expect(smpAfter.readinessScore).toBe(smpSec.afterHeal.readinessScoreAfter);
+      expect(smpAfter.grade).toBe(smpSec.afterHeal.gradeAfter);
+      expect(smpAfter.readyForRelease).toBe(smpSec.afterHeal.readyForReleaseAfter);
+      expect(smpAfter.autoFixableCount).toBe(smpSec.afterHeal.autoFixableCountAfter);
+      expect(healSpaceMountPack(smpHeal.doc).changed).toBe(smpSec.afterHeal.secondRunChanged);
     }
   });
 });

@@ -336,7 +336,7 @@ namespace TacSim.UI
                 }
                 if ((l.ContainsKey("heat_per_shot_permille") && !IsNumeric(l["heat_per_shot_permille"])) || l.Double("heat_per_shot_permille", 140.0) < 0.0) { l["heat_per_shot_permille"] = JsonNode.FromLong(0L); fixedCount++; }
                 else if (l.Double("heat_per_shot_permille", 140.0) > MaxHeatPermille) { l["heat_per_shot_permille"] = JsonNode.FromLong(MaxHeatPermille); fixedCount++; }
-                if (l["modes"].IsObject)
+                if (!l["modes"].IsObject) l["modes"] = JsonNode.NewObject();
                 {
                     var modes = l["modes"];
                     if (modes["offence"].IsObject)
@@ -489,6 +489,330 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
             next["entries"][entryId]["def"] = def;
             return next;
+        }
+
+        // =========================================================================
+        // Space Mount Ordnance Pack Readiness Scorecard & 4-Stage Pack Healer (PR 202)
+        // =========================================================================
+
+        public const int LaserExtremeHeatRateLimit = 2400;
+
+        public static readonly string[] CanonicalSpaceMountFamilies =
+        {
+            "tubes",
+            "laser",
+            "spinal",
+            "point_defence",
+        };
+
+        public sealed class StudioSpaceMountPackReadinessReport
+        {
+            public bool IsSpaceMountPack;
+            public int MountCount;
+            public int TubesCount;
+            public int LaserCount;
+            public int SpinalCount;
+            public int PointDefenceCount;
+            public readonly List<string> UnknownFamilyMountIds = new List<string>();
+            public readonly List<string> MissingFamilies = new List<string>();
+            public int FamilyCoveragePct;
+            public double MaxReachKm;
+            public int PeakSustainedDpm;
+            public readonly List<string> OverheatingLaserIds = new List<string>();
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioSpaceMountPackHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedUnknownFamilies;
+            public int NormalizedBoundFields;
+            public int ClampedThermalLasers;
+            public int SynthesizedFamilyMounts;
+            public readonly List<string> SynthesizedMountIds = new List<string>();
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static string InferPresetForUnknownMount(string entryId, string label)
+        {
+            string hay = $"{entryId} {label}".ToLowerInvariant();
+            if (hay.IndexOf("laser", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("beam", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("turret", StringComparison.Ordinal) >= 0)
+                return "turret_laser";
+            if (hay.IndexOf("tube", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("torp", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("missile", StringComparison.Ordinal) >= 0)
+                return "twin_tubes";
+            if (hay.IndexOf("spinal", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("rail", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("coil", StringComparison.Ordinal) >= 0)
+                return "spinal_gun";
+            return "rotary_pd";
+        }
+
+        private static void CanonicalEntryAndPresetForFamily(string fam, out string baseId, out string presetId)
+        {
+            if (fam == "tubes") { baseId = "tacsim.space_mount.twin_tubes"; presetId = "twin_tubes"; return; }
+            if (fam == "laser") { baseId = "tacsim.space_mount.turret_laser"; presetId = "turret_laser"; return; }
+            if (fam == "spinal") { baseId = "tacsim.space_mount.spinal_gun"; presetId = "spinal_gun"; return; }
+            baseId = "tacsim.space_mount.rotary_pd";
+            presetId = "rotary_pd";
+        }
+
+        private static JsonNode BuildPresetDef(string presetId)
+        {
+            var dummy = JsonNode.NewObject();
+            var entries = JsonNode.NewObject();
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("space_mount");
+            entry["def"] = JsonNode.NewObject();
+            entries["_tmp"] = entry;
+            dummy["entries"] = entries;
+            var applied = ApplySpaceMountPreset(dummy, "_tmp", presetId);
+            return applied["entries"]["_tmp"]["def"].Clone();
+        }
+
+        public static StudioSpaceMountPackReadinessReport AnalyzePackReadiness(JsonNode doc)
+        {
+            var rep = new StudioSpaceMountPackReadinessReport();
+            string manifestId = doc != null && doc.IsObject && doc["manifest"].IsObject
+                ? doc["manifest"].Str("id", string.Empty)
+                : string.Empty;
+
+            var mountIds = new List<string>();
+            var entriesObj = doc != null && doc.IsObject && doc["entries"].IsObject ? doc["entries"].AsObject() : null;
+            if (entriesObj != null)
+            {
+                foreach (var kv in entriesObj)
+                {
+                    if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_mount")
+                        mountIds.Add(kv.Key);
+                }
+            }
+            mountIds.Sort(StringComparer.Ordinal);
+
+            double maxReach = 0.0;
+            for (int i = 0; i < mountIds.Count; i++)
+            {
+                string id = mountIds[i];
+                var mRep = Analyze(entriesObj[id]["def"]);
+                if (mRep.FamilyKind == "tubes") rep.TubesCount++;
+                else if (mRep.FamilyKind == "laser") rep.LaserCount++;
+                else if (mRep.FamilyKind == "spinal") rep.SpinalCount++;
+                else if (mRep.FamilyKind == "point_defence") rep.PointDefenceCount++;
+                else
+                {
+                    rep.UnknownFamilyMountIds.Add(id);
+                    rep.TotalErrors++;
+                }
+
+                if (mRep.MaxRangeKm > maxReach) maxReach = mRep.MaxRangeKm;
+                if (mRep.SustainedDpm > rep.PeakSustainedDpm) rep.PeakSustainedDpm = mRep.SustainedDpm;
+                rep.TotalErrors += mRep.ErrorCount;
+                rep.TotalWarnings += mRep.WarningCount;
+                if (mRep.Findings.Exists(f => f.Code == "EXTREME_HEAT_RATE"))
+                    rep.OverheatingLaserIds.Add(id);
+            }
+
+            if (rep.TubesCount == 0) rep.MissingFamilies.Add("tubes");
+            if (rep.LaserCount == 0) rep.MissingFamilies.Add("laser");
+            if (rep.SpinalCount == 0) rep.MissingFamilies.Add("spinal");
+            if (rep.PointDefenceCount == 0) rep.MissingFamilies.Add("point_defence");
+            rep.TotalWarnings += rep.MissingFamilies.Count;
+
+            rep.MountCount = mountIds.Count;
+            rep.IsSpaceMountPack = rep.MountCount > 0 || manifestId.IndexOf("space_mount", StringComparison.Ordinal) >= 0;
+            int covered = 4 - rep.MissingFamilies.Count;
+            rep.FamilyCoveragePct = rep.MountCount == 0
+                ? 0
+                : (int)Math.Round((covered / 4.0) * 100.0, MidpointRounding.AwayFromZero);
+            rep.MaxReachKm = Math.Round(maxReach, 1, MidpointRounding.AwayFromZero);
+            rep.ReadinessScore = rep.MountCount == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = rep.MountCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
+            rep.AutoFixableCount = rep.IsSpaceMountPack ? (rep.TotalErrors + rep.TotalWarnings) : 0;
+
+            if (rep.MountCount == 0)
+                rep.NextPriorityAction = "Synthesize the 4 canonical Doc 49 space mount families (tubes, laser, spinal, point_defence).";
+            else if (rep.UnknownFamilyMountIds.Count > 0)
+                rep.NextPriorityAction = $"Repair {rep.UnknownFamilyMountIds.Count} space mount(s) with unrecognized family blocks.";
+            else if (rep.TotalErrors > 0)
+                rep.NextPriorityAction = $"Normalize {rep.TotalErrors} Doc 49 space mount loader-bound violation(s).";
+            else if (rep.OverheatingLaserIds.Count > 0)
+                rep.NextPriorityAction = $"Clamp thermal load on {rep.OverheatingLaserIds.Count} overheating laser mount(s) to <= 2,400 permille/min.";
+            else if (rep.MissingFamilies.Count > 0)
+                rep.NextPriorityAction = $"Synthesize {rep.MissingFamilies.Count} missing ordnance family(s): {string.Join(", ", rep.MissingFamilies)}.";
+            else if (rep.TotalWarnings > 0)
+                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} remaining space mount warning(s) (torpedo delta-v or spinal velocity).";
+            else
+                rep.NextPriorityAction = $"All {rep.MountCount} space mount(s) across 4 families pass Doc 49 ballistics, thermal, and loader checks.";
+
+            return rep;
+        }
+
+        public static StudioSpaceMountPackHealResult HealPack(JsonNode doc)
+        {
+            var before = AnalyzePackReadiness(doc);
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioSpaceMountPackHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No space-mount document available to heal.",
+                };
+            }
+
+            var workingDoc = doc.Clone();
+            if (!workingDoc["entries"].IsObject) workingDoc["entries"] = JsonNode.NewObject();
+            var entriesObj = workingDoc["entries"].AsObject();
+
+            var existingMountIds = new List<string>();
+            foreach (var kv in entriesObj)
+            {
+                if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_mount")
+                    existingMountIds.Add(kv.Key);
+            }
+            existingMountIds.Sort(StringComparer.Ordinal);
+
+            int repairedUnknownFamilies = 0;
+            int normalizedBoundFields = 0;
+            int clampedThermalLasers = 0;
+            int synthesizedFamilyMounts = 0;
+            var synthesizedMountIds = new List<string>();
+
+            // Stage 1: Repair unrecognized/missing family blocks
+            for (int i = 0; i < existingMountIds.Count; i++)
+            {
+                string id = existingMountIds[i];
+                var entry = workingDoc["entries"][id];
+                var def = entry["def"];
+                if (Analyze(def).FamilyKind != "unknown") continue;
+
+                string label = def != null && def.IsObject ? def.Str("label", string.Empty).Trim() : string.Empty;
+                string note = def != null && def.IsObject ? def.Str("note", string.Empty) : string.Empty;
+                string presetId = InferPresetForUnknownMount(id, label);
+                var rebuilt = BuildPresetDef(presetId);
+                if (!string.IsNullOrEmpty(label)) rebuilt["label"] = JsonNode.FromString(label);
+                if (!string.IsNullOrEmpty(note)) rebuilt["note"] = JsonNode.FromString(note);
+                entry["def"] = rebuilt;
+                repairedUnknownFamilies++;
+            }
+
+            // Stage 2: Normalize Doc 49 loader bounds on every existing space_mount
+            for (int i = 0; i < existingMountIds.Count; i++)
+            {
+                string id = existingMountIds[i];
+                workingDoc = NormalizeBounds(workingDoc, id, out int fixedCount);
+                normalizedBoundFields += fixedCount;
+            }
+
+            // Stage 3: Clamp laser heat_per_shot_permille when EXTREME_HEAT_RATE (> 2,400/min)
+            for (int i = 0; i < existingMountIds.Count; i++)
+            {
+                string id = existingMountIds[i];
+                var def = workingDoc["entries"][id]["def"];
+                var rep = Analyze(def);
+                if (rep.FamilyKind != "laser" || rep.HeatPerMinPermille <= LaserExtremeHeatRateLimit) continue;
+                var l = def["family"]["laser"];
+                var modes = l["modes"];
+                bool hasOff = modes.IsObject && modes["offence"].IsObject;
+                bool hasDef = modes.IsObject && modes["defence"].IsObject;
+                double offCycle = Math.Max(100.0, hasOff ? modes["offence"].Double("cycle_ms", 5000.0) : 5000.0);
+                double defCycle = Math.Max(100.0, hasDef ? modes["defence"].Double("cycle_ms", 4000.0) : 4000.0);
+                double fastest = hasOff && hasDef ? Math.Min(offCycle, defCycle) : (hasDef ? defCycle : offCycle);
+                long maxSafeHeat = Math.Max(0L, Math.Min((long)MaxHeatPermille, (long)Math.Floor((LaserExtremeHeatRateLimit * fastest) / 60000.0)));
+                l["heat_per_shot_permille"] = JsonNode.FromLong(maxSafeHeat);
+                clampedThermalLasers++;
+            }
+
+            // Stage 4: Synthesize missing canonical ordnance families
+            var entriesAfterBounds = workingDoc["entries"].AsObject();
+            var presentFamilies = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var kv in entriesAfterBounds)
+            {
+                if (kv.Value == null || !kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "space_mount") continue;
+                string fam = Analyze(kv.Value["def"]).FamilyKind;
+                if (fam != "unknown") presentFamilies.Add(fam);
+            }
+            if (before.IsSpaceMountPack)
+            {
+                for (int i = 0; i < CanonicalSpaceMountFamilies.Length; i++)
+                {
+                    string fam = CanonicalSpaceMountFamilies[i];
+                    if (presentFamilies.Contains(fam)) continue;
+                    CanonicalEntryAndPresetForFamily(fam, out string baseId, out string presetId);
+                    string newId = baseId;
+                    int suffix = 2;
+                    while (entriesAfterBounds.ContainsKey(newId))
+                    {
+                        newId = $"{baseId}_{suffix}";
+                        suffix++;
+                    }
+                    var newEntry = JsonNode.NewObject();
+                    newEntry["kind"] = JsonNode.FromString("space_mount");
+                    newEntry["def"] = BuildPresetDef(presetId);
+                    workingDoc["entries"][newId] = newEntry;
+                    presentFamilies.Add(fam);
+                    synthesizedMountIds.Add(newId);
+                    synthesizedFamilyMounts++;
+                }
+            }
+            synthesizedMountIds.Sort(StringComparer.Ordinal);
+
+            int totalActions = repairedUnknownFamilies + normalizedBoundFields + clampedThermalLasers + synthesizedFamilyMounts;
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzePackReadiness(outDoc);
+            string summary = changed
+                ? $"Healed space mount ordnance pack ({totalActions} action(s): {repairedUnknownFamilies} family repair(s), {normalizedBoundFields} bound fix(es), {clampedThermalLasers} laser thermal clamp(s), {synthesizedFamilyMounts} synthesized family mount(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Space mount ordnance pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            var res = new StudioSpaceMountPackHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                RepairedUnknownFamilies = repairedUnknownFamilies,
+                NormalizedBoundFields = normalizedBoundFields,
+                ClampedThermalLasers = clampedThermalLasers,
+                SynthesizedFamilyMounts = synthesizedFamilyMounts,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+            res.SynthesizedMountIds.AddRange(synthesizedMountIds);
+            return res;
         }
     }
 }

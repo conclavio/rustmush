@@ -66,6 +66,7 @@ namespace TacSim.UI
         public int SalvoSimIncomingCount { get; private set; } = 2;
         public bool SalvoSimUseDecoy { get; private set; }
         public StudioSpaceMountBallisticsReport LastSpaceMountBallistics { get; private set; }
+        public TacSimSpaceMountBallisticsModel.StudioSpaceMountPackReadinessReport LastSpaceMountPackReadiness { get; private set; }
         public StudioGroundWeaponAuditReport LastGroundWeaponAudit { get; private set; }
         public TacSimGroundWeaponAuditModel.StudioGroundWeaponPackReadinessReport LastGroundWeaponPackReadiness { get; private set; }
         public StudioSensorEwReport LastSensorEwReport { get; private set; }
@@ -575,7 +576,11 @@ namespace TacSim.UI
                 var ms = TacSimComponentStudioModel.ParseSpaceMountSummary(def);
                 var mb = TacSimSpaceMountBallisticsModel.Analyze(def);
                 LastSpaceMountBallistics = mb;
-                _telemetryText.text = $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km\n{ms.Secondary}";
+                var mp = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(_doc);
+                LastSpaceMountPackReadiness = mp;
+                _telemetryText.text =
+                    $"{ms.Headline}  |  Sustained: {mb.SustainedDpm} dmg/min  |  Max: {mb.MaxRangeKm:0.#} km  |  Ordnance Readiness: Grade {mp.Grade} ({mp.ReadinessScore}%) ({mp.FamilyCoveragePct}% fam)\n" +
+                    $"{ms.Secondary}";
                 _chartTitleText.text = $"SPACE MOUNT ENVELOPE: {ms.FamilyKind}";
                 for (int i = 0; i < mb.Envelope.Count && bars.Count < MaxBars; i++)
                 {
@@ -584,7 +589,11 @@ namespace TacSim.UI
                 }
                 if (bars.Count == 0)
                     bars.Add((ms.FamilyKind, 0.85f, ms.Headline, new Color(0.56f, 0.44f, 0.92f)));
-                _detailText.text = mb.Findings.Count > 0 ? $"{mb.Findings[0].Code}: {mb.Findings[0].Message}" : def.Str("note", string.Empty);
+                _detailText.text = mb.Findings.Count > 0
+                    ? $"{mb.Findings[0].Code}: {mb.Findings[0].Message} | {mp.NextPriorityAction}"
+                    : !string.IsNullOrEmpty(mp.NextPriorityAction)
+                        ? $"{mp.NextPriorityAction} | {def.Str("note", string.Empty)}"
+                        : def.Str("note", string.Empty);
                 SetActionLabels("Twin Tubes", "Turret Laser", "Spinal Gun", "Rotary PD");
             }
             else if (kind == "space_fit")
@@ -1758,6 +1767,14 @@ namespace TacSim.UI
         {
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
             var res = TacSimSpaceFitAuditModel.HealPack(_doc, _catalog?.Units);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
+        }
+
+        public TacSimSpaceMountBallisticsModel.StudioSpaceMountPackHealResult TriggerHealSpaceMountPack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimSpaceMountBallisticsModel.HealPack(_doc);
             if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
             return res;
         }

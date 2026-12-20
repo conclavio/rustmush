@@ -3130,5 +3130,63 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "spaceMountOrdnanceReadinessAndHealer": {
+    "beforeHeal": {
+      "isSpaceMountPack": true,
+      "mountCount": 3,
+      "tubesCount": 1,
+      "laserCount": 1,
+      "spinalCount": 0,
+      "pointDefenceCount": 0,
+      "unknownFamilyMountIds": [
+        "tacsim.space_mount.broken_spinal"
+      ],
+      "missingFamilies": [
+        "spinal",
+        "point_defence"
+      ],
+      "familyCoveragePct": 50,
+      "maxReachKm": 250,
+      "peakSustainedDpm": 7200,
+      "overheatingLaserIds": [
+        "tacsim.space_mount.overheated_laser"
+      ],
+      "totalErrors": 4,
+      "totalWarnings": 4,
+      "autoFixableCount": 8,
+      "readinessScore": 16,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "repairedUnknownFamilies": 1,
+      "normalizedBoundFields": 4,
+      "clampedThermalLasers": 1,
+      "synthesizedFamilyMounts": 1,
+      "synthesizedMountIds": [
+        "tacsim.space_mount.rotary_pd"
+      ],
+      "totalActions": 7,
+      "mountCountAfter": 4,
+      "tubesCountAfter": 1,
+      "laserCountAfter": 1,
+      "spinalCountAfter": 1,
+      "pointDefenceCountAfter": 1,
+      "familyCoveragePctAfter": 100,
+      "overheatedLaserHeatAfter": 160,
+      "overheatedLaserHeatPerMinAfter": 2400,
+      "weakTubesReloadAfter": 5000,
+      "weakTubesDvAfter": 4000,
+      "brokenSpinalFamilyAfter": "spinal",
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

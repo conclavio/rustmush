@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -105,6 +106,71 @@ namespace TacSim.Tests
             var noop = TacSimSpaceMountBallisticsModel.NormalizeBounds(repaired, "bad_pd", out int noopFixes);
             Assert.AreEqual(0, noopFixes);
             Assert.AreSame(repaired, noop);
+        }
+
+        [Test]
+        public void SpaceMountPackReadinessAndFourStageHealerWireThroughComponentStudioView()
+        {
+            var emptyPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {}
+            }");
+            var emptyBefore = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(emptyPack);
+            Assert.AreEqual(0, emptyBefore.MountCount);
+            Assert.AreEqual(0, emptyBefore.ReadinessScore);
+            Assert.AreEqual("F", emptyBefore.Grade);
+            Assert.AreEqual(4, emptyBefore.MissingFamilies.Count);
+
+            var synthHeal = TacSimSpaceMountBallisticsModel.HealPack(emptyPack);
+            Assert.IsTrue(synthHeal.Changed);
+            Assert.AreEqual(4, synthHeal.SynthesizedFamilyMounts);
+            Assert.AreEqual(100, synthHeal.ScoreAfter);
+            Assert.AreEqual("A", synthHeal.GradeAfter);
+            Assert.IsFalse(TacSimSpaceMountBallisticsModel.HealPack(synthHeal.Doc).Changed);
+
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_mounts"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {
+                    ""tacsim.space_mount.hot_laser"": {
+                        ""kind"": ""space_mount"",
+                        ""def"": {
+                            ""label"": ""Hot Laser"",
+                            ""family"": {
+                                ""laser"": {
+                                    ""base_damage"": 30,
+                                    ""falloff_half_m"": 25000,
+                                    ""max_range_m"": 100000,
+                                    ""defence_range_m"": 45000,
+                                    ""heat_per_shot_permille"": 300,
+                                    ""modes"": { ""offence"": { ""cycle_ms"": 5000 }, ""defence"": { ""cycle_ms"": 4000 } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var parent = new GameObject("SpaceMountViewTest");
+            JsonNode committed = null;
+            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            view.Refresh(doc, "tacsim.space_mount.hot_laser", new ContentStudioCatalog());
+
+            Assert.IsNotNull(view.LastSpaceMountPackReadiness);
+            Assert.AreEqual(76, view.LastSpaceMountPackReadiness.ReadinessScore);
+            Assert.AreEqual("C", view.LastSpaceMountPackReadiness.Grade);
+            StringAssert.Contains("Ordnance Readiness: Grade C", view.TelemetryText);
+
+            var heal = view.TriggerHealSpaceMountPack();
+            Assert.IsNotNull(heal);
+            Assert.IsTrue(heal.Changed);
+            Assert.AreEqual(1, heal.ClampedThermalLasers);
+            Assert.AreEqual(3, heal.SynthesizedFamilyMounts);
+            Assert.IsNotNull(committed);
+
+            view.Refresh(committed, "tacsim.space_mount.hot_laser", new ContentStudioCatalog());
+            Assert.AreEqual(100, view.LastSpaceMountPackReadiness.ReadinessScore);
+            Assert.IsTrue(view.LastSpaceMountPackReadiness.ReadyForRelease);
+            Assert.AreEqual(100, view.LastSpaceMountPackReadiness.FamilyCoveragePct);
         }
     }
 }
