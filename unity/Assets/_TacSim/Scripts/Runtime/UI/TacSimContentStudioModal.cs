@@ -1021,6 +1021,41 @@ namespace TacSim.UI
         public StudioWorkspaceQualityRollupReport LastWorkspaceQualityRollup { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
+        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport LastCrossPackAudit { get; private set; }
+
+        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport AnalyzeWorkspaceCrossPackRefs()
+        {
+            LastCrossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(Workspace.GetAllFiles(), Catalog);
+            return LastCrossPackAudit;
+        }
+
+        public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackSyncResult TriggerSyncWorkspaceCrossPackRefs()
+        {
+            var res = TacSimStagedCatalogOverlayModel.SyncCrossPackRefs(Workspace.GetAllFiles(), Catalog);
+            if (res.Synced)
+            {
+                for (int i = 0; i < res.UpdatedDocs.Count; i++)
+                {
+                    var u = res.UpdatedDocs[i];
+                    var existing = Workspace.Get(u.Id);
+                    if (existing != null)
+                    {
+                        JsonNode baseDoc = null;
+                        if (!string.IsNullOrEmpty(existing.BaselinePrettyJson))
+                        {
+                            try { baseDoc = JsonNode.Parse(existing.BaselinePrettyJson); } catch { baseDoc = null; }
+                        }
+                        Workspace.StageEdit(u.Id, existing.RepoPath, baseDoc, u.NextDoc, existing.LatchedVersion);
+                    }
+                }
+                LastPreflightResult = null;
+                _prConfirmArmed = false;
+                LastCrossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(Workspace.GetAllFiles(), Catalog);
+                StatusMessage = res.Summary;
+                RefreshAllViews();
+            }
+            return res;
+        }
 
         public StudioWorkspaceQualityRollupReport AnalyzeWorkspaceQualityRollup()
         {

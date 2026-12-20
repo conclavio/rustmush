@@ -649,4 +649,75 @@ describe("WorkspacePrDrawer component", () => {
     const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
     expect(updates.map((u) => u.id)).toEqual(["tacsim.tool.drill_core_mk1"]);
   });
+
+  it("surfaces staged room-rename cross-pack breakage and rewires NPCs via 1-click Sync Cross-Pack Refs", async () => {
+    const onApplyBatchEdits = vi.fn();
+    const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
+      {
+        id: "neighborhood.ceres_freeport",
+        repoPath: "atlas/neighborhood.ceres_freeport.json",
+        baselineDoc: {
+          manifest: { id: "neighborhood.ceres_freeport", version: 4, kind: "neighborhood" },
+          entries: {
+            "room.c10_slack_line": { kind: "room", def: { name: "The Slack Line", zone: "public" } },
+          },
+        },
+        currentDoc: {
+          manifest: { id: "neighborhood.ceres_freeport", version: 5, kind: "neighborhood" },
+          entries: {
+            "room.c10_crew_lounge": { kind: "room", def: { name: "The Slack Line", zone: "public" } },
+          },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: 4,
+        preserveHistorical: true,
+      },
+      {
+        id: "tacsim.cast.ceres_freeport",
+        repoPath: "cast/ceres_freeport.json",
+        baselineDoc: null,
+        currentDoc: {
+          manifest: { id: "tacsim.cast.ceres_freeport", version: 1, kind: "campaign_seed" },
+          entries: {
+            "npc.nadia": {
+              kind: "npc",
+              def: { name: "Nadia", room_pack: "neighborhood.ceres_freeport", room: "room.c10_slack_line", tier: "minor", profile: {} },
+            },
+          },
+        },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+        onApplyBatchEdits,
+      },
+    });
+
+    const refsPill = getByTestId("workspace-cross-pack-pill");
+    expect(refsPill.textContent).toContain("1 broken");
+    await fireEvent.click(refsPill);
+    expect(getByTestId("workspace-cross-pack-drawer").textContent).toContain("1 from staged edits");
+
+    await fireEvent.click(getByTestId("workspace-cross-pack-sync-btn"));
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string; nextDoc: { entries: { "npc.nadia": { def: { room: string } } } } }>;
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.id).toBe("tacsim.cast.ceres_freeport");
+    expect(updates[0]!.nextDoc.entries["npc.nadia"].def.room).toBe("room.c10_crew_lounge");
+  });
 });

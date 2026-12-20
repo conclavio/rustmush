@@ -4440,5 +4440,69 @@
       "netErrorDelta": 0,
       "hasRegressions": false
     }
+  },
+  "stagedCatalogOverlayAndCrossPackSync": {
+    "overlay": {
+      "overlaidStationCount": 1,
+      "overlaidRoomCount": 4,
+      "overlaidNpcCount": 2,
+      "overlaidGoodCount": 2,
+      "removedRoomRefs": [
+        "neighborhood.ceres_freeport::room.c10_slack_line",
+        "neighborhood.ceres_freeport::room.c15_maintenance"
+      ],
+      "removedGoodIds": [
+        "metal_ore"
+      ]
+    },
+    "before": {
+      "totalLinksChecked": 10,
+      "brokenLinksCount": 7,
+      "causedByStagedEditCount": 6,
+      "autoSyncableCount": 7,
+      "consistencyScore": 0,
+      "grade": "F",
+      "clean": false,
+      "findingCodes": [
+        "CAST_NPC_BROKEN_ROOM:npc.nadia",
+        "INDUSTRY_UNKNOWN_GOOD:smelt_metal",
+        "QUEST_CHECKPOINT_BROKEN_ROOM:quest.meet_nadia/cp1",
+        "RELAY_COVERAGE_BROKEN_ROOM:ceres.coverage",
+        "RELAY_COVERAGE_BROKEN_ROOM:ceres.coverage",
+        "RELAY_PLACE_BROKEN_ROOM:ceres.place",
+        "QUEST_GIVER_MISSING_NPC:quest.meet_nadia"
+      ]
+    },
+    "after": {
+      "synced": true,
+      "syncedFilesCount": 4,
+      "linksRepaired": 7,
+      "npcRoomsSynced": 1,
+      "questRefsSynced": 2,
+      "relayRefsSynced": 3,
+      "goodRefsSynced": 1,
+      "updatedDocIds": [
+        "tacsim.cast.ceres_freeport",
+        "tacsim.industry.recipes",
+        "tacsim.quests.ceres_errand",
+        "tacsim.relay.luna_ceres"
+      ],
+      "brokenLinksAfter": 0,
+      "consistencyScoreAfter": 100,
+      "gradeAfter": "A",
+      "cleanAfter": true,
+      "nadiaRoomAfter": "room.c10_crew_lounge",
+      "questGiverAfter": "npc.nadia",
+      "questCheckpointRoomAfter": "room.c10_crew_lounge",
+      "relayPlaceAfter": "room.c15_relay_bay",
+      "relayCoverageAfter": [
+        "room.c04_concourse",
+        "room.c10_crew_lounge",
+        "room.c15_relay_bay"
+      ],
+      "recipeInputCommodityAfter": "belt_metal_ore",
+      "secondRunSynced": false,
+      "secondRunLinksRepaired": 0
+    }
   }
 }

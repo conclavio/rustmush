@@ -47,6 +47,10 @@
     runWorkspaceReleasePipeline,
   } from "$lib/content/workspace-quality-rollup";
   import {
+    auditWorkspaceCrossPackRefs,
+    syncWorkspaceCrossPackRefs,
+  } from "$lib/content/staged-catalog-overlay";
+  import {
     BATCH_BUNDLE_PRESETS,
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
@@ -109,10 +113,27 @@
   let showBatchTools = $state<boolean>(false);
   let showDependencyDag = $state<boolean>(false);
   let showQualityRollup = $state<boolean>(false);
+  let showCrossPackRefs = $state<boolean>(false);
   const qualityRollup = $derived(analyzeWorkspaceQualityRollup(stagedFiles, catalog));
   const qualityDelta = $derived(analyzeWorkspaceQualityDelta(stagedFiles, catalog));
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
+  const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+
+  function applyCrossPackRefSync(): void {
+    if (!onApplyBatchEdits || stagedFiles.length === 0) return;
+    const res = syncWorkspaceCrossPackRefs(stagedFiles, catalog);
+    if (!res.synced) {
+      localNotice = res.summary;
+      return;
+    }
+    onApplyBatchEdits(
+      res.updatedDocs.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+      res.summary,
+    );
+    localNotice = res.summary;
+    onStatus?.(res.summary);
+  }
 
   function applyWorkspaceQualityHeal(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
@@ -716,6 +737,25 @@
             Heal &amp; Prepare PR
           </button>
         {/if}
+        {#if crossPackAudit.totalLinksChecked > 0}
+          <button
+            type="button"
+            data-testid="workspace-cross-pack-pill"
+            onclick={() => (showCrossPackRefs = !showCrossPackRefs)}
+          >
+            Refs {crossPackAudit.grade} ({crossPackAudit.clean ? `${crossPackAudit.totalLinksChecked} ok` : `${crossPackAudit.brokenLinksCount} broken`})
+          </button>
+          {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+            <button
+              type="button"
+              class="primary-btn"
+              data-testid="workspace-cross-pack-sync-btn"
+              onclick={applyCrossPackRefSync}
+            >
+              Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+            </button>
+          {/if}
+        {/if}
       {/if}
       {#if onExportSnapshot}
         <button type="button" disabled={stagedFiles.length === 0} onclick={onExportSnapshot}>
@@ -746,6 +786,47 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if showCrossPackRefs && stagedFiles.length > 0}
+    <div class="batch-box" data-testid="workspace-cross-pack-drawer" aria-label="Cross-pack staged reference consistency">
+      <div class="ws-toolbar">
+        <strong>
+          Cross-Pack Reference Consistency: Grade {crossPackAudit.grade} ({crossPackAudit.consistencyScore}% · {crossPackAudit.totalLinksChecked} link(s) checked · {crossPackAudit.brokenLinksCount} broken{#if crossPackAudit.causedByStagedEditCount > 0} · {crossPackAudit.causedByStagedEditCount} from staged edits{/if})
+        </strong>
+        {#if crossPackAudit.autoSyncableCount > 0 && onApplyBatchEdits}
+          <button
+            type="button"
+            class="primary-btn"
+            data-testid="workspace-drawer-cross-pack-sync-btn"
+            onclick={applyCrossPackRefSync}
+          >
+            Sync Cross-Pack Refs ({crossPackAudit.autoSyncableCount})
+          </button>
+        {/if}
+      </div>
+      {#if crossPackAudit.findings.length === 0}
+        <p class="ws-muted">{crossPackAudit.summary}</p>
+      {:else}
+        <div class="batch-preview-list">
+          {#each crossPackAudit.findings as f, idx (idx)}
+            <div class="batch-preview-row" data-testid={`workspace-cross-pack-finding-${idx}`}>
+              <button type="button" onclick={() => onSelectFile(f.sourceFileId)}>
+                {f.sourceFileId}
+              </button>
+              <span>[{f.code}]</span>
+              {#if f.causedByStagedEdit}
+                <span class="badge warn">staged rename/delete</span>
+              {/if}
+              <span>{f.message}</span>
+              {#if f.suggestedTarget}
+                <span>-&gt; {f.suggestedTarget}</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#if showQualityRollup && stagedFiles.length > 0}
