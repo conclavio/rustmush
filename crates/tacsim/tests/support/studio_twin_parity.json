@@ -3345,5 +3345,75 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "outerBodiesAndClusterReadinessHealer": {
+    "beforeHeal": {
+      "bodyCount": 3,
+      "planetCount": 0,
+      "moonCount": 2,
+      "clusterCount": 1,
+      "coreClusterCount": 0,
+      "frontierClusterCount": 0,
+      "coveredOreFamilies": [],
+      "missingOreFamilies": [
+        "ice_ore",
+        "carbon_ore",
+        "metal_ore",
+        "strategic_ore"
+      ],
+      "coveredSpectralClasses": [],
+      "missingSpectralClasses": [
+        "c_type",
+        "s_type",
+        "m_type"
+      ],
+      "schemaErrorCount": 8,
+      "schemaWarningCount": 5,
+      "coverageGapCount": 10,
+      "totalErrorCount": 8,
+      "totalWarningCount": 15,
+      "autoFixableCount": 23,
+      "readinessScore": 0,
+      "readinessGrade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "repairedParents": 2,
+      "repairedOrbitsAndPeriods": 3,
+      "repairedElements": 1,
+      "repairedMetadata": 7,
+      "synthesizedPresets": 2,
+      "filledCoverageGaps": 1,
+      "totalChanges": 16,
+      "bodyCountAfter": 5,
+      "planetCountAfter": 1,
+      "moonCountAfter": 2,
+      "clusterCountAfter": 2,
+      "coreClusterCountAfter": 1,
+      "frontierClusterCountAfter": 1,
+      "coveredOreFamiliesAfter": [
+        "ice_ore",
+        "carbon_ore",
+        "metal_ore",
+        "strategic_ore"
+      ],
+      "coveredSpectralClassesAfter": [
+        "c_type",
+        "s_type",
+        "m_type"
+      ],
+      "totalErrorCountAfter": 0,
+      "totalWarningCountAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "readinessGradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "brokenClusterOrbitAfter": 3.2,
+      "brokenClusterPeriodAfter": 2090.847,
+      "rogueMoonParentAfter": "jupiter",
+      "rogueMoonPeriodAfter": 7.2,
+      "subMoonParentAfter": "jupiter",
+      "secondRunTotalChanges": 0
+    }
   }
 }

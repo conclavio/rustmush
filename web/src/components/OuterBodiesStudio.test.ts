@@ -142,4 +142,33 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
     expect(circuitEl.textContent).toContain("ceres_halo -> trojan_ice_cluster -> ceres_halo");
     expect(circuitEl.textContent).toContain("ice_ore");
   });
+
+  it("displays Outer Bodies Pack Readiness scorecard and heals schema + coverage gaps in 1 click", async () => {
+    let currentDoc = makeOuterBodiesPack();
+    const onChange = vi.fn((next: JsonValue) => {
+      currentDoc = next;
+    });
+    const { getByTestId, queryByTestId, rerender } = render(CorridorStudio, {
+      props: {
+        documentJson: currentDoc,
+        catalog: emptyCatalog(),
+        onChange,
+      },
+    });
+
+    const barBefore = getByTestId("outer-bodies-readiness-bar");
+    expect(barBefore.textContent).toContain("Pack Readiness:");
+    expect(barBefore.textContent).toContain("2/4 ores");
+    expect(barBefore.textContent).toContain("1/3 spectrals");
+
+    await fireEvent.click(getByTestId("outer-bodies-heal-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await rerender({ documentJson: currentDoc, catalog: emptyCatalog(), onChange });
+    const barAfter = getByTestId("outer-bodies-readiness-bar");
+    expect(barAfter.textContent).toContain("Grade A (100%)");
+    expect(barAfter.textContent).toContain("4/4 ores");
+    expect(barAfter.textContent).toContain("3/3 spectrals");
+    expect(queryByTestId("outer-bodies-heal-btn")).toBeNull();
+  });
 });

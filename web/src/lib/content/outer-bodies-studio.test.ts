@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeOuterBodiesPack,
+  analyzeOuterBodiesReadiness,
   auditOuterBodiesPack,
   bodyPositionAuAtDay,
   computeFlipBurnTransit,
   findOptimalTransitWindow,
+  healOuterBodiesPack,
   indexBodiesById,
   repairOuterBodiesMetadata,
   updateOuterBodyMetadata,
@@ -310,5 +314,48 @@ describe("outer-bodies-studio", () => {
     const ring = rep.bodies.find((b) => b.id === "nine_ring")!;
     expect(ring.zone).toBe("frontier");
     expect(auditOuterBodiesPack(repaired.doc).healthScore).toBe(100);
+  });
+
+  it("scores shipped outer_bodies.json 100% Grade A and heals empty or broken packs in 1 click", () => {
+    const shippedPath = path.resolve(
+      process.cwd(),
+      "..",
+      "crates",
+      "tacsim",
+      "content",
+      "sky",
+      "outer_bodies.json",
+    );
+    const shippedDoc = JSON.parse(readFileSync(shippedPath, "utf8")) as JsonValue;
+    const shippedReady = analyzeOuterBodiesReadiness(shippedDoc);
+    expect(shippedReady.readinessScore).toBe(100);
+    expect(shippedReady.readinessGrade).toBe("A");
+    expect(shippedReady.readyForRelease).toBe(true);
+    expect(shippedReady.autoFixableCount).toBe(0);
+    expect(shippedReady.coveredOreFamilies).toEqual([
+      "ice_ore",
+      "carbon_ore",
+      "metal_ore",
+      "strategic_ore",
+    ]);
+    expect(shippedReady.coveredSpectralClasses).toEqual(["c_type", "s_type", "m_type"]);
+    expect(healOuterBodiesPack(shippedDoc).totalChanges).toBe(0);
+
+    // Empty pack synthesizes all 4 canonical archetypes and reaches 100% Grade A
+    const emptyDoc: JsonValue = {
+      manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    const emptyBefore = analyzeOuterBodiesReadiness(emptyDoc);
+    expect(emptyBefore.totalErrorCount).toBe(1);
+    expect(emptyBefore.findings.some((f) => f.code === "EMPTY_OUTER_BODIES_PACK")).toBe(true);
+
+    const emptyHeal = healOuterBodiesPack(emptyDoc);
+    expect(emptyHeal.synthesizedPresets).toBe(4);
+    expect(emptyHeal.afterReadiness.readinessScore).toBe(100);
+    expect(emptyHeal.afterReadiness.readinessGrade).toBe("A");
+    expect(emptyHeal.afterReadiness.readyForRelease).toBe(true);
+    expect(emptyHeal.afterReadiness.autoFixableCount).toBe(0);
+    expect(healOuterBodiesPack(emptyHeal.doc).totalChanges).toBe(0);
   });
 });

@@ -58,6 +58,7 @@ namespace TacSim.UI
         public string SelectedFailoverNodeId { get; private set; } = string.Empty;
         public StudioOuterBodiesReport LastOuterBodiesReport { get; private set; }
         public StudioOuterBodiesAuditReport LastOuterBodiesAudit { get; private set; }
+        public StudioOuterBodiesReadinessReport LastOuterBodiesReadiness { get; private set; }
         public StudioOptimalTransitWindow LastOuterBodiesWindow { get; private set; }
         public StudioOuterTransferMatrixReport LastOuterTransferMatrix { get; private set; }
         public StudioPortStorefrontEconomicsReport LastStorefrontEconomics { get; private set; }
@@ -657,6 +658,7 @@ namespace TacSim.UI
         {
             LastOuterBodiesReport = report;
             LastOuterBodiesAudit = TacSimOuterBodiesModel.AuditOuterBodies(_doc);
+            LastOuterBodiesReadiness = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(_doc);
             LastOuterBodiesWindow = null;
             LastOuterTransferMatrix = report.Bodies.Count >= 2
                 ? TacSimOuterBodiesModel.ComputeOuterTransferMatrix(
@@ -675,7 +677,7 @@ namespace TacSim.UI
                 : null;
             _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
             var tel = new StringBuilder();
-            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%");
+            tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%  |  Readiness: Grade {LastOuterBodiesReadiness.ReadinessGrade} ({LastOuterBodiesReadiness.ReadinessScore}%, {LastOuterBodiesReadiness.CoveredOreFamilies.Count}/4 ores, {LastOuterBodiesReadiness.CoveredSpectralClasses.Count}/3 spectrals)");
             if (LastOuterTransferMatrix != null)
             {
                 tel.Append($"  |  Reachable: {LastOuterTransferMatrix.WithinDrayTankCount}/{LastOuterTransferMatrix.TotalDestinations} on 80t tank");
@@ -730,6 +732,15 @@ namespace TacSim.UI
             if (report.FixedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Normalized {report.FixedCount} outer body ephemeris / cluster field(s).");
             return report;
+        }
+
+        public StudioOuterBodiesHealResult TriggerHealOuterBodiesPack()
+        {
+            if (_doc == null) return new StudioOuterBodiesHealResult();
+            var next = TacSimOuterBodiesModel.HealOuterBodiesPack(_doc, out var result);
+            if (result.TotalChanges > 0)
+                _onCommitDoc?.Invoke(next, $"Healed outer bodies pack ({result.TotalChanges} repair(s): Grade {result.BeforeReadiness.ReadinessGrade} -> {result.AfterReadiness.ReadinessGrade}).");
+            return result;
         }
 
         public StudioOuterExpeditionPlan PlanCustomOuterExpedition(

@@ -221,5 +221,45 @@ namespace TacSim.Tests
             Assert.IsTrue(string.IsNullOrEmpty(removeErr));
             Assert.IsFalse(prunedDoc["entries"].ContainsKey(dupId));
         }
+
+        [Test]
+        public void AnalyzeReadinessAndHealPack_SynthesizesMissingArchetypesAndReachesGradeA()
+        {
+            var emptyDoc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                ""entries"": {}
+            }");
+            var beforeEmpty = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(emptyDoc);
+            Assert.AreEqual(1, beforeEmpty.TotalErrorCount);
+            Assert.IsFalse(beforeEmpty.ReadyForRelease);
+
+            var healedEmpty = TacSimOuterBodiesModel.HealOuterBodiesPack(emptyDoc, out var healEmpty);
+            Assert.AreEqual(4, healEmpty.SynthesizedPresets);
+            Assert.AreEqual(100, healEmpty.AfterReadiness.ReadinessScore);
+            Assert.AreEqual("A", healEmpty.AfterReadiness.ReadinessGrade);
+            Assert.IsTrue(healEmpty.AfterReadiness.ReadyForRelease);
+            Assert.AreEqual(0, healEmpty.AfterReadiness.AutoFixableCount);
+            Assert.AreEqual(4, healEmpty.AfterReadiness.CoveredOreFamilies.Count);
+            Assert.AreEqual(3, healEmpty.AfterReadiness.CoveredSpectralClasses.Count);
+
+            TacSimOuterBodiesModel.HealOuterBodiesPack(healedEmpty, out var secondEmpty);
+            Assert.AreEqual(0, secondEmpty.TotalChanges);
+
+            // Also verify partial doc (missing frontier cluster, carbon_ore, strategic_ore, m_type, epoch_ic) heals cleanly
+            var partialDoc = JsonNode.Parse(OuterBodiesJson);
+            var partialBefore = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(partialDoc);
+            Assert.Less(partialBefore.ReadinessScore, 100);
+            Assert.Greater(partialBefore.AutoFixableCount, 0);
+
+            var healedPartial = TacSimOuterBodiesModel.HealOuterBodiesPack(partialDoc, out var healPartial);
+            Assert.Greater(healPartial.TotalChanges, 0);
+            Assert.AreEqual(100, healPartial.AfterReadiness.ReadinessScore);
+            Assert.AreEqual("A", healPartial.AfterReadiness.ReadinessGrade);
+            Assert.IsTrue(healPartial.AfterReadiness.ReadyForRelease);
+            Assert.AreEqual(4, healPartial.AfterReadiness.CoveredOreFamilies.Count);
+            Assert.AreEqual(3, healPartial.AfterReadiness.CoveredSpectralClasses.Count);
+            TacSimOuterBodiesModel.HealOuterBodiesPack(healedPartial, out var secondPartial);
+            Assert.AreEqual(0, secondPartial.TotalChanges);
+        }
     }
 }

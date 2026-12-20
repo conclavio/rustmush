@@ -154,8 +154,10 @@ import {
   healQuestPackIntegrity,
 } from "./quest-integrity-audit";
 import {
+  analyzeOuterBodiesReadiness,
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
+  healOuterBodiesPack,
   planFrontierMiningCircuit,
   planOuterExpedition,
   stampOuterBodyPreset,
@@ -7087,6 +7089,117 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rtmToolAfter.readyForRelease).toBe(rtmSec.toolAfter.readyForReleaseAfter);
       expect(rtmToolAfter.autoFixableCount).toBe(rtmSec.toolAfter.autoFixableCountAfter);
       expect(healMiningTool(rtmToolHeal.doc, 8).changed).toBe(rtmSec.toolAfter.secondRunChanged);
+    }
+
+    // Outer Bodies & Asteroid Cluster Pack Readiness Scorecard & 6-Stage Healer (engine #88)
+    {
+      const obhSec = FIXTURE.outerBodiesAndClusterReadinessHealer;
+      const obhDoc: JsonValue = {
+        manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
+        entries: {
+          broken_cluster: {
+            kind: "body",
+            def: {
+              outer_kind: "asteroid_cluster",
+              orbit_au: 0,
+              period_days: 0,
+              phase_deg_at_epoch: 15,
+              radius_km: 0,
+              surface_mg: 0,
+              zone: "deep_void",
+              ore_families: ["unobtainium"],
+              spectral_classes: ["z_type"],
+              elements: [],
+            },
+          },
+          rogue_moon: {
+            kind: "body",
+            def: {
+              outer_kind: "moon",
+              parent: "planet_x",
+              orbit_au: 0.01,
+              period_days: 0,
+              phase_deg_at_epoch: 90,
+              epoch_ic: 74152540800,
+              radius_km: 1200,
+              surface_mg: 90,
+              elements: [[74152540800, 0.01, 0.01, 1.0, 0, 0, 90, 50.0]],
+            },
+          },
+          sub_moon: {
+            kind: "body",
+            def: {
+              outer_kind: "moon",
+              parent: "rogue_moon",
+              orbit_au: 0.002,
+              period_days: 2.0,
+              phase_deg_at_epoch: 45,
+              epoch_ic: 74152540800,
+              radius_km: 300,
+              surface_mg: 15,
+              elements: [[74152540800, 0.002, 0.01, 1.0, 0, 0, 45, 180.0]],
+            },
+          },
+        },
+      };
+
+      const obhBefore = analyzeOuterBodiesReadiness(obhDoc);
+      expect(obhBefore.bodyCount).toBe(obhSec.beforeHeal.bodyCount);
+      expect(obhBefore.planetCount).toBe(obhSec.beforeHeal.planetCount);
+      expect(obhBefore.moonCount).toBe(obhSec.beforeHeal.moonCount);
+      expect(obhBefore.clusterCount).toBe(obhSec.beforeHeal.clusterCount);
+      expect(obhBefore.coreClusterCount).toBe(obhSec.beforeHeal.coreClusterCount);
+      expect(obhBefore.frontierClusterCount).toBe(obhSec.beforeHeal.frontierClusterCount);
+      expect(obhBefore.coveredOreFamilies).toEqual(obhSec.beforeHeal.coveredOreFamilies);
+      expect(obhBefore.missingOreFamilies).toEqual(obhSec.beforeHeal.missingOreFamilies);
+      expect(obhBefore.coveredSpectralClasses).toEqual(obhSec.beforeHeal.coveredSpectralClasses);
+      expect(obhBefore.missingSpectralClasses).toEqual(obhSec.beforeHeal.missingSpectralClasses);
+      expect(obhBefore.schemaErrorCount).toBe(obhSec.beforeHeal.schemaErrorCount);
+      expect(obhBefore.schemaWarningCount).toBe(obhSec.beforeHeal.schemaWarningCount);
+      expect(obhBefore.coverageGapCount).toBe(obhSec.beforeHeal.coverageGapCount);
+      expect(obhBefore.totalErrorCount).toBe(obhSec.beforeHeal.totalErrorCount);
+      expect(obhBefore.totalWarningCount).toBe(obhSec.beforeHeal.totalWarningCount);
+      expect(obhBefore.autoFixableCount).toBe(obhSec.beforeHeal.autoFixableCount);
+      expect(obhBefore.readinessScore).toBe(obhSec.beforeHeal.readinessScore);
+      expect(obhBefore.readinessGrade).toBe(obhSec.beforeHeal.readinessGrade);
+      expect(obhBefore.readyForRelease).toBe(obhSec.beforeHeal.readyForRelease);
+
+      const obhHeal = healOuterBodiesPack(obhDoc);
+      expect(obhHeal.repairedParents).toBe(obhSec.afterHeal.repairedParents);
+      expect(obhHeal.repairedOrbitsAndPeriods).toBe(obhSec.afterHeal.repairedOrbitsAndPeriods);
+      expect(obhHeal.repairedElements).toBe(obhSec.afterHeal.repairedElements);
+      expect(obhHeal.repairedMetadata).toBe(obhSec.afterHeal.repairedMetadata);
+      expect(obhHeal.synthesizedPresets).toBe(obhSec.afterHeal.synthesizedPresets);
+      expect(obhHeal.filledCoverageGaps).toBe(obhSec.afterHeal.filledCoverageGaps);
+      expect(obhHeal.totalChanges).toBe(obhSec.afterHeal.totalChanges);
+
+      const obhAfter = obhHeal.afterReadiness;
+      expect(obhAfter.bodyCount).toBe(obhSec.afterHeal.bodyCountAfter);
+      expect(obhAfter.planetCount).toBe(obhSec.afterHeal.planetCountAfter);
+      expect(obhAfter.moonCount).toBe(obhSec.afterHeal.moonCountAfter);
+      expect(obhAfter.clusterCount).toBe(obhSec.afterHeal.clusterCountAfter);
+      expect(obhAfter.coreClusterCount).toBe(obhSec.afterHeal.coreClusterCountAfter);
+      expect(obhAfter.frontierClusterCount).toBe(obhSec.afterHeal.frontierClusterCountAfter);
+      expect(obhAfter.coveredOreFamilies).toEqual(obhSec.afterHeal.coveredOreFamiliesAfter);
+      expect(obhAfter.coveredSpectralClasses).toEqual(obhSec.afterHeal.coveredSpectralClassesAfter);
+      expect(obhAfter.totalErrorCount).toBe(obhSec.afterHeal.totalErrorCountAfter);
+      expect(obhAfter.totalWarningCount).toBe(obhSec.afterHeal.totalWarningCountAfter);
+      expect(obhAfter.autoFixableCount).toBe(obhSec.afterHeal.autoFixableCountAfter);
+      expect(obhAfter.readinessScore).toBe(obhSec.afterHeal.readinessScoreAfter);
+      expect(obhAfter.readinessGrade).toBe(obhSec.afterHeal.readinessGradeAfter);
+      expect(obhAfter.readyForRelease).toBe(obhSec.afterHeal.readyForReleaseAfter);
+
+      const obhEntries = (
+        obhHeal.doc as {
+          entries: Record<string, { def: { orbit_au: number; period_days: number; parent?: string } }>;
+        }
+      ).entries;
+      expect(obhEntries.broken_cluster!.def.orbit_au).toBe(obhSec.afterHeal.brokenClusterOrbitAfter);
+      expect(obhEntries.broken_cluster!.def.period_days).toBe(obhSec.afterHeal.brokenClusterPeriodAfter);
+      expect(obhEntries.rogue_moon!.def.parent).toBe(obhSec.afterHeal.rogueMoonParentAfter);
+      expect(obhEntries.rogue_moon!.def.period_days).toBe(obhSec.afterHeal.rogueMoonPeriodAfter);
+      expect(obhEntries.sub_moon!.def.parent).toBe(obhSec.afterHeal.subMoonParentAfter);
+      expect(healOuterBodiesPack(obhHeal.doc).totalChanges).toBe(obhSec.afterHeal.secondRunTotalChanges);
     }
   });
 });
