@@ -11,6 +11,41 @@ import {
   healStationReleaseGateFull,
 } from "./station-release-gate";
 import {
+  analyzeUnitReleaseGate,
+  healUnitReleaseGateFull,
+} from "./unit-release-gate";
+import { extractQuestModels } from "./quest-editor";
+import {
+  analyzeQuestPackCampaignReadiness,
+  healQuestPackIntegrity,
+} from "./quest-integrity-audit";
+import {
+  analyzeLookVisualReadiness,
+  healLookVisualQuality,
+} from "./look-silhouette-audit";
+import {
+  analyzeSpaceFitPackReadiness,
+  healSpaceFitPack,
+} from "./space-fit-audit";
+import {
+  analyzeGovernedHardwarePackReadiness,
+  healGovernedHardwarePack,
+} from "./hardware-relay-studio";
+import {
+  analyzeMiningToolReadiness,
+  analyzeResourceTableReadiness,
+  healMiningTool,
+  healResourceTable,
+} from "./resource-tool-audit";
+import {
+  analyzeEncounterSuiteReadiness,
+  healEncounterSuite,
+} from "./encounter-studio";
+import {
+  analyzeMindSuiteReadiness,
+  healMindSuite,
+} from "./mind-envelope-studio";
+import {
   analyzeCorridorServiceReadiness,
   healCorridorNetworkServices,
 } from "./corridor-network-audit";
@@ -69,6 +104,11 @@ export type WorkspaceQualityGrade = "A" | "B" | "C" | "D" | "F";
 
 export type WorkspaceQualityDomain =
   | "station"
+  | "unit"
+  | "quest"
+  | "look"
+  | "space_fit"
+  | "governed_hardware"
   | "corridor"
   | "goods"
   | "industry"
@@ -84,6 +124,13 @@ export type WorkspaceQualityDomain =
   | "ballistics_power"
   | "workshop_tariff"
   | "cab_templates"
+  | "resource_table"
+  | "mining_tool"
+  | "raiders_table"
+  | "proving_scenarios"
+  | "picket_cast"
+  | "mind_envelope"
+  | "mind_manifest"
   | "unsupported";
 
 export interface WorkspaceQualityFileInput {
@@ -206,6 +253,22 @@ export function detectWorkspacePackDomain(
   if (kinds.has("room") || kinds.has("neighborhood") || pathLower.includes("neighborhood.")) {
     return "station";
   }
+  if (kinds.has("unit") || pathLower.includes("units/")) {
+    return "unit";
+  }
+  if (kinds.has("quest") || pathLower.includes("quests/")) {
+    return "quest";
+  }
+  if (kinds.has("space_fit") || pathLower.includes("space/fits")) {
+    return "space_fit";
+  }
+  if (
+    kinds.has("hardware_catalogue") ||
+    kinds.has("hardware_recipe") ||
+    pathLower.includes("governed_hardware")
+  ) {
+    return "governed_hardware";
+  }
   if (kinds.has("arena") || pathLower.includes("arenas/")) {
     return "arena";
   }
@@ -222,7 +285,9 @@ export function detectWorkspacePackDomain(
   if (
     kinds.has("crew_contract") ||
     kinds.has("passenger_contract") ||
-    pathLower.includes("charters/")
+    pathLower.includes("charters/") ||
+    pathLower.includes("crew/") ||
+    pathLower.includes("passengers/")
   ) {
     return "charter";
   }
@@ -246,13 +311,31 @@ export function detectWorkspacePackDomain(
   ) {
     return "ballistics_power";
   }
+  if (kinds.has("body") || Array.isArray(doc.bodies) || pathLower.includes("outer_bodies")) {
+    return "outer_bodies";
+  }
+  if (kinds.has("look") || isObj(doc.doll) || isObj(doc.sprites) || pathLower.includes("looks/")) {
+    return "look";
+  }
 
   // Top-level table / singleton packs
   if (Array.isArray(doc.goods) || pathLower.includes("goods/") || pathLower.includes("market/goods")) {
     return "goods";
   }
-  if (Array.isArray(doc.bodies) || pathLower.includes("outer_bodies")) {
-    return "outer_bodies";
+  if (Array.isArray(doc.resources) || pathLower.endsWith("resources.json")) {
+    return "resource_table";
+  }
+  if ((isObj(doc.role) && typeof doc.id === "string") || pathLower.includes("tools/")) {
+    return "mining_tool";
+  }
+  if (Array.isArray(doc.raiders) || pathLower.includes("raiders.json")) {
+    return "raiders_table";
+  }
+  if (Array.isArray(doc.scenarios) || pathLower.includes("proving/scenarios")) {
+    return "proving_scenarios";
+  }
+  if ((isObj(doc.corvette) && isObj(doc.raider)) || pathLower.includes("picket_cast")) {
+    return "picket_cast";
   }
   if ((isObj(doc.policy) && isObj(doc.billing)) || pathLower.includes("relays/service")) {
     return "relay_service";
@@ -265,6 +348,19 @@ export function detectWorkspacePackDomain(
     pathLower.includes("proving/conduct")
   ) {
     return "proving_conduct";
+  }
+  if (
+    (isObj(doc.schema) && Array.isArray(doc.schema.sections)) ||
+    pathLower.endsWith(".envelope.json")
+  ) {
+    return "mind_envelope";
+  }
+  if (
+    (typeof doc.rated_class === "string" && typeof doc.ops_ceiling === "number") ||
+    typeof doc.mind_abi === "string" ||
+    (pathLower.includes("minds/") && pathLower.endsWith(".json"))
+  ) {
+    return "mind_manifest";
   }
   if (
     isObj(doc.templates) ||
@@ -304,6 +400,166 @@ function evaluateSingleWorkspaceFile(
         warningCount: r.warningCount,
         autoFixableCount: r.autoFixableCount,
         nextAction: r.nextPriorityAction,
+      };
+    }
+    case "unit": {
+      const r = analyzeUnitReleaseGate(file.currentDoc);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.errorCount,
+        warningCount: r.warningCount,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "quest": {
+      const quests = extractQuestModels(file.currentDoc);
+      const r = analyzeQuestPackCampaignReadiness(quests, catalog, file.id);
+      const autoFix = r.needsHealing ? Math.max(1, r.audit.errorCount) : 0;
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.campaignReadinessScore,
+        grade: normalizeGrade(r.campaignReadinessGrade, r.campaignReadinessScore),
+        readyForRelease: r.audit.errorCount === 0 && r.campaignReadinessScore >= 75,
+        errorCount: r.audit.errorCount,
+        warningCount: r.audit.warningCount,
+        autoFixableCount: autoFix,
+        nextAction: r.needsHealing
+          ? "Repair quest prerequisite graph, broken refs, and prose bounds"
+          : "Quest campaign integrity passed",
+      };
+    }
+    case "look": {
+      const r = analyzeLookVisualReadiness(file.currentDoc, catalog?.models ?? []);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.audit.errorCount,
+        warningCount: r.audit.warnCount,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "space_fit": {
+      const r = analyzeSpaceFitPackReadiness(file.currentDoc, units);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "governed_hardware": {
+      const r = analyzeGovernedHardwarePackReadiness(file.currentDoc, goods);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction:
+          r.findings.length > 0
+            ? r.findings[0]!.message
+            : "Governed hardware pack readiness passed",
+      };
+    }
+    case "resource_table": {
+      const r = analyzeResourceTableReadiness(file.currentDoc, goods);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "mining_tool": {
+      const r = analyzeMiningToolReadiness(file.currentDoc);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction: r.nextPriorityAction,
+      };
+    }
+    case "raiders_table":
+    case "proving_scenarios":
+    case "picket_cast": {
+      const r = analyzeEncounterSuiteReadiness(file.currentDoc, domain, catalog);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction:
+          r.findings.length > 0
+            ? r.findings[0]!.message
+            : "Encounter suite readiness passed",
+      };
+    }
+    case "mind_envelope":
+    case "mind_manifest": {
+      const r = analyzeMindSuiteReadiness(file.currentDoc, domain);
+      return {
+        id: file.id,
+        repoPath: file.repoPath,
+        domain,
+        supported: true,
+        readinessScore: r.readinessScore,
+        grade: normalizeGrade(r.grade, r.readinessScore),
+        readyForRelease: r.readyForRelease,
+        errorCount: r.totalErrors,
+        warningCount: r.totalWarnings,
+        autoFixableCount: r.autoFixableCount,
+        nextAction:
+          r.findings.length > 0
+            ? r.findings[0]!.message
+            : "Mind suite readiness passed",
       };
     }
     case "corridor": {
@@ -612,6 +868,45 @@ function healSingleWorkspaceFile(
     case "station": {
       const r = healStationReleaseGateFull(file.currentDoc, catalog);
       return { doc: r.doc, healed: r.healed, actionsCount: r.totalActions };
+    }
+    case "unit": {
+      const r = healUnitReleaseGateFull(file.currentDoc);
+      return { doc: r.doc, healed: r.healed, actionsCount: r.totalActions };
+    }
+    case "quest": {
+      const r = healQuestPackIntegrity(file.currentDoc, catalog, file.id);
+      return { doc: r.doc, healed: r.healed && r.totalFixes > 0, actionsCount: r.totalFixes };
+    }
+    case "look": {
+      const r = healLookVisualQuality(file.currentDoc, catalog?.models ?? []);
+      return { doc: r.doc, healed: r.changed && r.totalFixes > 0, actionsCount: r.totalFixes };
+    }
+    case "space_fit": {
+      const r = healSpaceFitPack(file.currentDoc, units);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "governed_hardware": {
+      const r = healGovernedHardwarePack(file.currentDoc, goods);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "resource_table": {
+      const r = healResourceTable(file.currentDoc, goods);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "mining_tool": {
+      const r = healMiningTool(file.currentDoc);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "raiders_table":
+    case "proving_scenarios":
+    case "picket_cast": {
+      const r = healEncounterSuite(file.currentDoc, domain, catalog);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
+    }
+    case "mind_envelope":
+    case "mind_manifest": {
+      const r = healMindSuite(file.currentDoc, domain);
+      return { doc: r.doc, healed: r.changed && r.totalActions > 0, actionsCount: r.totalActions };
     }
     case "corridor": {
       const r = healCorridorNetworkServices(file.currentDoc);

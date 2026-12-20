@@ -106,21 +106,33 @@ namespace TacSim.Tests
         public void DetectsAllSupportedPackDomainsAndUnsupportedScripts()
         {
             Assert.AreEqual("station", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""room.a"":{""kind"":""room"",""def"":{}}}}"), "atlas/neighborhood.x.json"));
+            Assert.AreEqual("unit", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""u1"":{""kind"":""unit"",""def"":{}}}}"), "units/tank.json"));
+            Assert.AreEqual("quest", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""q1"":{""kind"":""quest"",""def"":{}}}}"), "quests/arc.json"));
+            Assert.AreEqual("look", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""doll"":{},""sprites"":{}}"), "looks/tank.json"));
+            Assert.AreEqual("space_fit", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""f1"":{""kind"":""space_fit"",""def"":{}}}}"), "space/fits.json"));
+            Assert.AreEqual("governed_hardware", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""h1"":{""kind"":""hardware_catalogue"",""def"":{}}}}"), "hardware/governed_hardware.json"));
             Assert.AreEqual("corridor", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""p1"":{""kind"":""port"",""def"":{}}}}"), "lane/ceres.json"));
-            Assert.AreEqual("goods", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""version"":10,""goods"":[]}"), "goods/table.json"));
+            Assert.AreEqual("goods", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""version"":10,""goods"":[]}"), "market/goods.json"));
             Assert.AreEqual("industry", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""r1"":{""kind"":""recipe"",""def"":{}}}}"), "industry/recipes.json"));
             Assert.AreEqual("hull_layup", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""h1"":{""kind"":""hull_layup"",""def"":{}}}}"), "industry/hulls.json"));
             Assert.AreEqual("charter", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""c1"":{""kind"":""crew_contract"",""def"":{}}}}"), "charters/crew.json"));
             Assert.AreEqual("relay_service", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""policy"":{},""billing"":{}}"), "relays/service-v1.json"));
             Assert.AreEqual("proving_conduct", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""cases"":[],""escort_cases"":[]}"), "proving/conduct.json"));
             Assert.AreEqual("arena", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""a1"":{""kind"":""arena"",""def"":{}}}}"), "arenas/basin.json"));
-            Assert.AreEqual("outer_bodies", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""bodies"":[]}"), "space/outer_bodies.json"));
+            Assert.AreEqual("outer_bodies", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""b1"":{""kind"":""body"",""def"":{}}}}"), "sky/outer_bodies.json"));
             Assert.AreEqual("ground_weapon", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""w1"":{""kind"":""weapon"",""def"":{}}}}"), "weapons/guns.json"));
             Assert.AreEqual("space_mount", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""m1"":{""kind"":""space_mount"",""def"":{}}}}"), "space/mounts.json"));
             Assert.AreEqual("sensor_ew", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""s1"":{""kind"":""sensor"",""def"":{}}}}"), "sensors/ew.json"));
             Assert.AreEqual("ballistics_power", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""entries"":{""c1"":{""kind"":""core"",""def"":{}}}}"), "cores/pack.json"));
             Assert.AreEqual("workshop_tariff", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""tariff"":{}}"), "market/workshop_tariff.json"));
-            Assert.AreEqual("cab_templates", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""templates"":{}}"), "workshop/cab_templates.json"));
+            Assert.AreEqual("cab_templates", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""templates"":{}}"), "industry/cab_templates.json"));
+            Assert.AreEqual("resource_table", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""version"":1,""resources"":[]}"), "resources.json"));
+            Assert.AreEqual("mining_tool", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""version"":1,""id"":""drill"",""role"":{}}"), "tools/drill_core_mk1.json"));
+            Assert.AreEqual("raiders_table", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""raiders"":[]}"), "field/raiders.json"));
+            Assert.AreEqual("proving_scenarios", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""scenarios"":[]}"), "proving/scenarios.json"));
+            Assert.AreEqual("picket_cast", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""corvette"":{},""raider"":{}}"), "space/picket_cast.json"));
+            Assert.AreEqual("mind_envelope", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""schema"":{""sections"":[]}}"), "minds/acceptance/field_pilot.envelope.json"));
+            Assert.AreEqual("mind_manifest", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""rated_class"":""I"",""ops_ceiling"":1500}"), "minds/kirkwood_picket.json"));
             Assert.AreEqual("unsupported", TacSimWorkspaceQualityRollupModel.DetectPackDomain(JsonNode.Parse(@"{""kind"":""mind_script"",""source"":""""}"), "minds/patrol.rhai"));
         }
 

@@ -4264,5 +4264,52 @@
       "readyForReleaseAfter": true,
       "secondRunHealed": false
     }
+  },
+  "workspaceFull28DomainBatchHealer": {
+    "before": {
+      "totalFiles": 5,
+      "auditedFiles": 5,
+      "blockedFiles": 5,
+      "passingFiles": 0,
+      "healableFiles": 5,
+      "totalErrors": 11,
+      "totalWarnings": 6,
+      "totalAutoFixable": 17,
+      "overallScore": 27,
+      "overallGrade": "F",
+      "readyForRelease": false,
+      "domains": [
+        "tacsim.tool.broken_drill:mining_tool:0",
+        "tacsim.hardware.broken:governed_hardware:22",
+        "tacsim.unit.broken_tank:unit:43",
+        "tacsim.mind.broken_manifest:mind_manifest:51",
+        "tacsim.resources.broken:resource_table:79"
+      ]
+    },
+    "after": {
+      "healed": true,
+      "healedFilesCount": 5,
+      "totalActions": 29,
+      "scoreBefore": 27,
+      "scoreAfter": 100,
+      "gradeBefore": "F",
+      "gradeAfter": "A",
+      "healedIds": [
+        "tacsim.hardware.broken",
+        "tacsim.mind.broken_manifest",
+        "tacsim.resources.broken",
+        "tacsim.tool.broken_drill",
+        "tacsim.unit.broken_tank"
+      ],
+      "perFileActions": [7, 3, 2, 3, 14],
+      "blockedFilesAfter": 0,
+      "passingFilesAfter": 5,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "overallScoreAfter": 100,
+      "overallGradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunHealed": false
+    }
   }
 }

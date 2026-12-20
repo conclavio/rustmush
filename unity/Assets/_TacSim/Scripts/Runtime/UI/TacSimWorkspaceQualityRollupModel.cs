@@ -115,13 +115,21 @@ namespace TacSim.UI
 
             if (kinds.Contains("room") || kinds.Contains("neighborhood") || pathLower.Contains("neighborhood."))
                 return "station";
+            if (kinds.Contains("unit") || pathLower.Contains("units/"))
+                return "unit";
+            if (kinds.Contains("quest") || pathLower.Contains("quests/"))
+                return "quest";
+            if (kinds.Contains("space_fit") || pathLower.Contains("space/fits"))
+                return "space_fit";
+            if (kinds.Contains("hardware_catalogue") || kinds.Contains("hardware_recipe") || pathLower.Contains("governed_hardware"))
+                return "governed_hardware";
             if (kinds.Contains("arena") || pathLower.Contains("arenas/"))
                 return "arena";
             if (kinds.Contains("hull_layup") || pathLower.Contains("industry/hulls"))
                 return "hull_layup";
             if (kinds.Contains("recipe") || pathLower.Contains("industry/recipes") || pathLower.Contains("relays/manufacture"))
                 return "industry";
-            if (kinds.Contains("crew_contract") || kinds.Contains("passenger_contract") || pathLower.Contains("charters/"))
+            if (kinds.Contains("crew_contract") || kinds.Contains("passenger_contract") || pathLower.Contains("charters/") || pathLower.Contains("crew/") || pathLower.Contains("passengers/"))
                 return "charter";
             if (kinds.Contains("port") || kinds.Contains("route") || pathLower.Contains("lane/"))
                 return "corridor";
@@ -133,11 +141,23 @@ namespace TacSim.UI
                 return "sensor_ew";
             if (kinds.Contains("ammunition") || kinds.Contains("core") || kinds.Contains("plant") || kinds.Contains("resolution"))
                 return "ballistics_power";
+            if (kinds.Contains("body") || (doc["bodies"] != null && doc["bodies"].IsArray) || pathLower.Contains("outer_bodies"))
+                return "outer_bodies";
+            if (kinds.Contains("look") || (doc["doll"] != null && doc["doll"].IsObject) || (doc["sprites"] != null && doc["sprites"].IsObject) || pathLower.Contains("looks/"))
+                return "look";
 
             if ((doc["goods"] != null && doc["goods"].IsArray) || pathLower.Contains("goods/") || pathLower.Contains("market/goods"))
                 return "goods";
-            if ((doc["bodies"] != null && doc["bodies"].IsArray) || pathLower.Contains("outer_bodies"))
-                return "outer_bodies";
+            if ((doc["resources"] != null && doc["resources"].IsArray) || pathLower.EndsWith("resources.json", StringComparison.Ordinal))
+                return "resource_table";
+            if ((doc["role"] != null && doc["role"].IsObject && !string.IsNullOrEmpty(doc.Str("id", string.Empty))) || pathLower.Contains("tools/"))
+                return "mining_tool";
+            if ((doc["raiders"] != null && doc["raiders"].IsArray) || pathLower.Contains("raiders.json"))
+                return "raiders_table";
+            if ((doc["scenarios"] != null && doc["scenarios"].IsArray) || pathLower.Contains("proving/scenarios"))
+                return "proving_scenarios";
+            if ((doc["corvette"] != null && doc["corvette"].IsObject && doc["raider"] != null && doc["raider"].IsObject) || pathLower.Contains("picket_cast"))
+                return "picket_cast";
             if ((doc["policy"] != null && doc["policy"].IsObject && doc["billing"] != null && doc["billing"].IsObject) ||
                 pathLower.Contains("relays/service"))
                 return "relay_service";
@@ -147,6 +167,13 @@ namespace TacSim.UI
                   !string.IsNullOrEmpty(doc.Str("ground", string.Empty)))) ||
                 pathLower.Contains("proving/conduct"))
                 return "proving_conduct";
+            if ((doc["schema"] != null && doc["schema"].IsObject && doc["schema"]["sections"] != null && doc["schema"]["sections"].IsArray) ||
+                pathLower.EndsWith(".envelope.json", StringComparison.Ordinal))
+                return "mind_envelope";
+            if ((!string.IsNullOrEmpty(doc.Str("rated_class", string.Empty)) && doc["ops_ceiling"] != null && doc["ops_ceiling"].IsNumber) ||
+                !string.IsNullOrEmpty(doc.Str("mind_abi", string.Empty)) ||
+                (pathLower.Contains("minds/") && pathLower.EndsWith(".json", StringComparison.Ordinal)))
+                return "mind_manifest";
             if ((doc["templates"] != null && (doc["templates"].IsObject || doc["templates"].IsArray)) ||
                 pathLower.Contains("cab_templates"))
                 return "cab_templates";
@@ -182,6 +209,149 @@ namespace TacSim.UI
                         WarningCount = r.WarningCount,
                         AutoFixableCount = r.AutoFixableCount,
                         NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "unit":
+                {
+                    var r = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.ErrorCount,
+                        WarningCount = r.WarningCount,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "quest":
+                {
+                    var quests = TacSimContentStudioModel.ExtractQuestModels(doc);
+                    var r = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(quests, catalog, id);
+                    int autoFix = r.NeedsHealing ? Math.Max(1, r.Audit.ErrorCount) : 0;
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.CampaignReadinessScore,
+                        Grade = NormalizeGrade(r.CampaignReadinessGrade, r.CampaignReadinessScore),
+                        ReadyForRelease = r.Audit.ErrorCount == 0 && r.CampaignReadinessScore >= 75,
+                        ErrorCount = r.Audit.ErrorCount,
+                        WarningCount = r.Audit.WarningCount,
+                        AutoFixableCount = autoFix,
+                        NextAction = r.NeedsHealing
+                            ? "Repair quest prerequisite graph, broken refs, and prose bounds"
+                            : "Quest campaign integrity passed",
+                    };
+                }
+                case "look":
+                {
+                    var models = catalog != null ? catalog.Models : null;
+                    var r = TacSimLookSilhouetteAuditModel.AnalyzeVisualReadiness(doc, models);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.Audit != null ? r.Audit.ErrorCount : 0,
+                        WarningCount = r.Audit != null ? r.Audit.WarningCount : 0,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "space_fit":
+                {
+                    var r = TacSimSpaceFitAuditModel.AnalyzePackReadiness(doc, units);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "governed_hardware":
+                {
+                    var r = TacSimHardwareRelayModel.AnalyzePackReadiness(doc, goods);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.Findings.Count > 0 ? r.Findings[0].Message : "Governed hardware pack readiness passed",
+                    };
+                }
+                case "resource_table":
+                {
+                    var r = TacSimResourceToolAuditModel.AnalyzeResourceTableReadiness(doc, goods);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "mining_tool":
+                {
+                    var r = TacSimResourceToolAuditModel.AnalyzeMiningToolReadiness(doc);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.NextPriorityAction,
+                    };
+                }
+                case "raiders_table":
+                case "proving_scenarios":
+                case "picket_cast":
+                {
+                    var r = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(doc, domain, catalog);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.Findings.Count > 0 ? r.Findings[0].Message : "Encounter suite readiness passed",
+                    };
+                }
+                case "mind_envelope":
+                case "mind_manifest":
+                {
+                    var r = TacSimMindEnvelopeModel.AnalyzeMindSuiteReadiness(doc, domain);
+                    return new StudioWorkspaceFileQualityRow
+                    {
+                        Id = id, RepoPath = repoPath, Domain = domain, Supported = true,
+                        ReadinessScore = r.ReadinessScore,
+                        Grade = NormalizeGrade(r.Grade, r.ReadinessScore),
+                        ReadyForRelease = r.ReadyForRelease,
+                        ErrorCount = r.TotalErrors,
+                        WarningCount = r.TotalWarnings,
+                        AutoFixableCount = r.AutoFixableCount,
+                        NextAction = r.Findings.Count > 0 ? r.Findings[0].Message : "Mind suite readiness passed",
                     };
                 }
                 case "corridor":
@@ -436,6 +606,7 @@ namespace TacSim.UI
         }
 
         private static JsonNode HealSingleFile(
+            string id,
             JsonNode doc,
             string domain,
             ContentStudioCatalog catalog,
@@ -455,6 +626,73 @@ namespace TacSim.UI
                     var r = TacSimStationReleaseGateModel.HealStationFull(doc, catalog);
                     healed = r.Healed;
                     actionsCount = r.TotalActions;
+                    return r.Doc;
+                }
+                case "unit":
+                {
+                    var r = TacSimUnitReleaseGateModel.HealUnitFull(doc);
+                    healed = r.Healed;
+                    actionsCount = r.TotalActions;
+                    return r.Doc;
+                }
+                case "quest":
+                {
+                    var next = TacSimQuestIntegrityModel.HealPackIntegrity(doc, catalog, id, out var r);
+                    actionsCount = r.TotalFixes;
+                    healed = r.Healed && actionsCount > 0;
+                    return next;
+                }
+                case "look":
+                {
+                    var models = catalog != null ? catalog.Models : null;
+                    var r = TacSimLookSilhouetteAuditModel.HealVisualQuality(doc, models);
+                    actionsCount = r.TotalFixes;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "space_fit":
+                {
+                    var r = TacSimSpaceFitAuditModel.HealPack(doc, units);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "governed_hardware":
+                {
+                    var r = TacSimHardwareRelayModel.HealPack(doc, goods);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "resource_table":
+                {
+                    var r = TacSimResourceToolAuditModel.HealResourceTable(doc, goods);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "mining_tool":
+                {
+                    var r = TacSimResourceToolAuditModel.HealMiningTool(doc);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "raiders_table":
+                case "proving_scenarios":
+                case "picket_cast":
+                {
+                    var r = TacSimEncounterStudioModel.HealEncounterSuite(doc, domain, catalog);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
+                    return r.Doc;
+                }
+                case "mind_envelope":
+                case "mind_manifest":
+                {
+                    var r = TacSimMindEnvelopeModel.HealMindSuite(doc, domain);
+                    actionsCount = r.TotalActions;
+                    healed = r.Changed && actionsCount > 0;
                     return r.Doc;
                 }
                 case "corridor":
@@ -694,7 +932,7 @@ namespace TacSim.UI
                     continue;
                 }
 
-                var nextDoc = HealSingleFile(f.CurrentDoc, beforeRow.Domain, catalog, out bool healed, out int actionsCount);
+                var nextDoc = HealSingleFile(id, f.CurrentDoc, beforeRow.Domain, catalog, out bool healed, out int actionsCount);
                 if (healed && actionsCount > 0)
                 {
                     var afterRow = EvaluateSingleFile(id, f.RepoPath ?? string.Empty, nextDoc, catalog);
