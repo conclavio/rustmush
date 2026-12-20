@@ -1851,6 +1851,15 @@ namespace TacSim.UI
         private Button _pktCurSurveyBtn;
         public StationRuleGrammarRulesPlan LatestStationRuleGrammarRules { get; private set; }
         public PocketCursorRerollRulesPlan LatestPocketCursorRerollRules { get; private set; }
+        // Wave TQ (PR 152): Per-Site Mined Fact Ring & Barren Privacy + 22-Binding Port Readiness Report
+        private Button _mndRngChartBtn;
+        private Button _mndRngTvBtn;
+        private Button _mndRngSalvageBtn;
+        private Button _prtRdyCoopBtn;
+        private Button _prtRdyChartBtn;
+        private Button _prtRdyShipBtn;
+        public SiteMinedRingRulesPlan LatestSiteMinedRingRules { get; private set; }
+        public PortReadinessBindingsRulesPlan LatestPortReadinessBindingsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3829,6 +3838,12 @@ namespace TacSim.UI
                 "pkt_cur_chart" => _pktCurChartBtn,
                 "pkt_cur_tv" => _pktCurTvBtn,
                 "pkt_cur_survey" => _pktCurSurveyBtn,
+                "mnd_rng_chart" => _mndRngChartBtn,
+                "mnd_rng_tv" => _mndRngTvBtn,
+                "mnd_rng_salvage" => _mndRngSalvageBtn,
+                "prt_rdy_coop" => _prtRdyCoopBtn,
+                "prt_rdy_chart" => _prtRdyChartBtn,
+                "prt_rdy_ship" => _prtRdyShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6212,6 +6227,14 @@ namespace TacSim.UI
             _pktCurChartBtn = null;
             _pktCurTvBtn = null;
             _pktCurSurveyBtn = null;
+            LatestSiteMinedRingRules = null;
+            LatestPortReadinessBindingsRules = null;
+            _mndRngChartBtn = null;
+            _mndRngTvBtn = null;
+            _mndRngSalvageBtn = null;
+            _prtRdyCoopBtn = null;
+            _prtRdyChartBtn = null;
+            _prtRdyShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12122,6 +12145,14 @@ namespace TacSim.UI
             _pktCurChartBtn = null;
             _pktCurTvBtn = null;
             _pktCurSurveyBtn = null;
+            LatestSiteMinedRingRules = null;
+            LatestPortReadinessBindingsRules = null;
+            _mndRngChartBtn = null;
+            _mndRngTvBtn = null;
+            _mndRngSalvageBtn = null;
+            _prtRdyCoopBtn = null;
+            _prtRdyChartBtn = null;
+            _prtRdyShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18463,6 +18494,37 @@ namespace TacSim.UI
                 SetRect(_pktCurTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _pktCurSurveyBtn = CreateButton(curcTp.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(curSurveyCmdTp));
                 SetRect(_pktCurSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TQ (PR 152): Per-Site Mined Fact Ring & Barren Privacy + 22-Binding Port Readiness Report
+                LatestSiteMinedRingRules = TacSimEconomyParsers.BuildSiteMinedRingRulesAdvisor(tradeForIndustry);
+                var rngTq = LatestSiteMinedRingRules;
+                var rngcTq = CreateCardRow(_industryOrderCardsRoot, "SiteMinedRingCard", new Color(0.18f, 0.24f, 0.18f, 0.96f), 40f);
+                var rnglTq = CreateText(rngcTq.transform, $"[MINED RING: {rngTq.StatusLabel}] {rngTq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rnglTq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rngChartCmdTq = rngTq.CheckGroundChartCommand;
+                string rngTvCmdTq = rngTq.CheckTvCommand;
+                string rngSalvCmdTq = rngTq.CheckSalvageCommand;
+                _mndRngChartBtn = CreateButton(rngcTq.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rngChartCmdTq));
+                SetRect(_mndRngChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndRngTvBtn = CreateButton(rngcTq.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rngTvCmdTq));
+                SetRect(_mndRngTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndRngSalvageBtn = CreateButton(rngcTq.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rngSalvCmdTq));
+                SetRect(_mndRngSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortReadinessBindingsRules = TacSimEconomyParsers.BuildPortReadinessBindingsRulesAdvisor(tradeForIndustry);
+                var rdyTq = LatestPortReadinessBindingsRules;
+                var rdycTq = CreateCardRow(_industryOrderCardsRoot, "PortReadinessBindingsCard", new Color(0.18f, 0.20f, 0.26f, 0.96f), 40f);
+                var rdylTq = CreateText(rdycTq.transform, $"[PORT READINESS: {rdyTq.StatusLabel}] {rdyTq.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rdylTq.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rdyCoopCmdTq = rdyTq.CheckCoopCommand;
+                string rdyChartCmdTq = rdyTq.CheckChartCommand;
+                string rdyShipCmdTq = rdyTq.CheckShipCommand;
+                _prtRdyCoopBtn = CreateButton(rdycTq.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rdyCoopCmdTq));
+                SetRect(_prtRdyCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtRdyChartBtn = CreateButton(rdycTq.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rdyChartCmdTq));
+                SetRect(_prtRdyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtRdyShipBtn = CreateButton(rdycTq.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rdyShipCmdTq));
+                SetRect(_prtRdyShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
