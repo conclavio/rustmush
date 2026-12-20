@@ -1329,6 +1329,15 @@ namespace TacSim.UI
         private Button _lawSecuritySurveyBtn;
         public SpaceBubbleAndWeaponsRulesPlan LatestSpaceBubbleWeapons { get; private set; }
         public PortLawAndSecurityJurisdictionPlan LatestPortLawSecurity { get; private set; }
+        // Wave RK: Co-op Dray <-> Dray-P Refit Gate + Port Mill Batch Cadence & Own-Stock Propellant Floor
+        private Button _coopRefitCoopBtn;
+        private Button _coopRefitShipBtn;
+        private Button _coopRefitBayBtn;
+        private Button _ownStockMillMarketBtn;
+        private Button _ownStockMillVendorsBtn;
+        private Button _ownStockMillPropBtn;
+        public CoopDrayRefitGatePlan LatestCoopDrayRefit { get; private set; }
+        public OwnStockMillCadencePlan LatestOwnStockMill { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2959,6 +2968,12 @@ namespace TacSim.UI
                 "law_security_market" => _lawSecurityMarketBtn,
                 "law_security_salvage" => _lawSecuritySalvageBtn,
                 "law_security_survey" => _lawSecuritySurveyBtn,
+                "coop_refit_coop" => _coopRefitCoopBtn,
+                "coop_refit_ship" => _coopRefitShipBtn,
+                "coop_refit_bay" => _coopRefitBayBtn,
+                "own_stock_mill_market" => _ownStockMillMarketBtn,
+                "own_stock_mill_vendors" => _ownStockMillVendorsBtn,
+                "own_stock_mill_prop" => _ownStockMillPropBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4878,6 +4893,14 @@ namespace TacSim.UI
             _lawSecurityMarketBtn = null;
             _lawSecuritySalvageBtn = null;
             _lawSecuritySurveyBtn = null;
+            LatestCoopDrayRefit = null;
+            LatestOwnStockMill = null;
+            _coopRefitCoopBtn = null;
+            _coopRefitShipBtn = null;
+            _coopRefitBayBtn = null;
+            _ownStockMillMarketBtn = null;
+            _ownStockMillVendorsBtn = null;
+            _ownStockMillPropBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10324,6 +10347,14 @@ namespace TacSim.UI
             _lawSecurityMarketBtn = null;
             _lawSecuritySalvageBtn = null;
             _lawSecuritySurveyBtn = null;
+            LatestCoopDrayRefit = null;
+            LatestOwnStockMill = null;
+            _coopRefitCoopBtn = null;
+            _coopRefitShipBtn = null;
+            _coopRefitBayBtn = null;
+            _ownStockMillMarketBtn = null;
+            _ownStockMillVendorsBtn = null;
+            _ownStockMillPropBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14867,6 +14898,37 @@ namespace TacSim.UI
                 SetRect(_lawSecuritySalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _lawSecuritySurveyBtn = CreateButton(lsjcRj.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lsjSurveyCmdRj));
                 SetRect(_lawSecuritySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RK: Co-op Dray <-> Dray-P Refit Gate + Port Mill Batch Cadence & Own-Stock Propellant Floor
+                LatestCoopDrayRefit = TacSimEconomyParsers.BuildCoopDrayRefitGateAdvisor(tradeForIndustry);
+                var cdrRk = LatestCoopDrayRefit;
+                var cdrcRk = CreateCardRow(_industryOrderCardsRoot, "CoopDrayRefitCard", new Color(0.20f, 0.24f, 0.16f, 0.96f), 40f);
+                var cdrlRk = CreateText(cdrcRk.transform, $"[DRAY REFIT: {cdrRk.StatusLabel}] {cdrRk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cdrlRk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cdrCoopCmdRk = cdrRk.CheckCoopCommand;
+                string cdrShipCmdRk = cdrRk.CheckShipCommand;
+                string cdrBayCmdRk = cdrRk.CheckBayCommand;
+                _coopRefitCoopBtn = CreateButton(cdrcRk.transform, "CO-OP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cdrCoopCmdRk));
+                SetRect(_coopRefitCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _coopRefitShipBtn = CreateButton(cdrcRk.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdrShipCmdRk));
+                SetRect(_coopRefitShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _coopRefitBayBtn = CreateButton(cdrcRk.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdrBayCmdRk));
+                SetRect(_coopRefitBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOwnStockMill = TacSimEconomyParsers.BuildOwnStockMillCadenceAdvisor(tradeForIndustry);
+                var osmRk = LatestOwnStockMill;
+                var osmcRk = CreateCardRow(_industryOrderCardsRoot, "OwnStockMillCard", new Color(0.12f, 0.24f, 0.26f, 0.96f), 40f);
+                var osmlRk = CreateText(osmcRk.transform, $"[OWN-STOCK MILL: {osmRk.StatusLabel}] {osmRk.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(osmlRk.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string osmMarketCmdRk = osmRk.CheckMarketCommand;
+                string osmVendorsCmdRk = osmRk.CheckVendorsCommand;
+                string osmPropCmdRk = osmRk.CheckDepthPropellantCommand;
+                _ownStockMillMarketBtn = CreateButton(osmcRk.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(osmMarketCmdRk));
+                SetRect(_ownStockMillMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ownStockMillVendorsBtn = CreateButton(osmcRk.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osmVendorsCmdRk));
+                SetRect(_ownStockMillVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ownStockMillPropBtn = CreateButton(osmcRk.transform, "PROPELLANT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osmPropCmdRk));
+                SetRect(_ownStockMillPropBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -306,6 +306,7 @@
     buildBerthLockerAndImportDutyAdvisor,
     buildBuyoutAndHullResaleGateAdvisor,
     buildCoopDormancyRecallAdvisor,
+    buildCoopDrayRefitGateAdvisor,
     buildCrewWagesAndSynodicReachAdvisor,
     buildCustomsTransitAndSeizedAuctionAdvisor,
     buildEscortContractPresenceAndGraceAdvisor,
@@ -315,6 +316,7 @@
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildOwnStockMillCadenceAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
@@ -3048,6 +3050,12 @@
   );
   const livePortLawSecurity = $derived(
     buildPortLawAndSecurityJurisdictionAdvisor(app.tacsim.trade),
+  );
+  const liveCoopDrayRefit = $derived(
+    buildCoopDrayRefitGateAdvisor(app.tacsim.trade),
+  );
+  const liveOwnStockMill = $derived(
+    buildOwnStockMillCadenceAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15071,6 +15079,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortLawSecurity.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Co-op Dray &lt;-&gt; Dray-P Refit Gate &amp; Magazine Carryover</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoopDrayRefit.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDrayRefit.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopDrayRefit.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="co-op dray refit gate and magazine carryover">
+                  <div class="order-card-head">
+                    <strong>In-Place Dray Refit Checklist</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoopDrayRefit.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoopDrayRefit.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Mill Batch Cadence &amp; Own-Stock Propellant Floor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOwnStockMill.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOwnStockMill.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOwnStockMill.checkDepthPropellantCommand)}>
+                      Propellant
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port mill batch cadence and own-stock propellant floor">
+                  <div class="order-card-head">
+                    <strong>Mill Cadence &amp; Propellant Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOwnStockMill.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOwnStockMill.advisoryNote}</p>
                 </div>
               </section>
             {/if}

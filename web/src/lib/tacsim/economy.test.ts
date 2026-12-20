@@ -231,6 +231,7 @@ import {
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
   buildCoopDormancyRecallAdvisor,
+  buildCoopDrayRefitGateAdvisor,
   buildCrewWagesAndSynodicReachAdvisor,
   buildCustomsTransitAndSeizedAuctionAdvisor,
   buildEscortContractPresenceAndGraceAdvisor,
@@ -240,6 +241,7 @@ import {
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildOwnStockMillCadenceAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
@@ -7043,5 +7045,44 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(law.checkMarketCommand).toBe("+market");
     expect(law.checkSalvageCommand).toBe("+salvage");
     expect(law.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave RK: computes Co-op Dray refit prerequisites/carryover and port mill/own-stock propellant floor rules", () => {
+    // 1. Co-op Dray <-> Dray-P Refit Gate & Magazine Carryover
+    const refit = buildCoopDrayRefitGateAdvisor({});
+    expect(refit.status).toBe("coop_refit_gates_ready");
+    expect(refit.standardHoldTonnes).toBe(100);
+    expect(refit.prospectorHoldTonnes).toBe(86);
+    expect(refit.prospectorBayRigs).toBe(2);
+    expect(refit.refitPrerequisiteCount).toBe(8);
+    expect(refit.preservesIdentityAndVault).toBe(true);
+    expect(refit.carriesExistingMagazines).toBe(true);
+    expect(refit.refusesDamagedHull).toBe(true);
+    expect(refit.refusesCoredHull).toBe(true);
+    expect(refit.provisionsBlockRefit).toBe(true);
+    expect(refit.gates).toHaveLength(3);
+    expect(refit.checkCoopCommand).toBe("+coop");
+    expect(refit.checkShipCommand).toBe("+ship");
+    expect(refit.checkBayCommand).toBe("+bay ship");
+
+    // 2. Port Mill Batch Cadence & Own-Stock Propellant Floor
+    const mill = buildOwnStockMillCadenceAdvisor({});
+    expect(mill.status).toBe("own_stock_mill_ready");
+    expect(mill.oreMillBatchTonnes).toBe(20);
+    expect(mill.oreMillDailyCapTonnes).toBe(40);
+    expect(mill.oreMillInputRatio).toBe(5);
+    expect(mill.oreMillOutputRatio).toBe(2);
+    expect(mill.ownStockPropellantInputRatio).toBe(5);
+    expect(mill.ownStockPropellantOutputRatio).toBe(4);
+    expect(mill.ownStockPropellantFloorTonnes).toBe(5000);
+    expect(mill.exchangeMetalSeedTonnes).toBe(4000);
+    expect(mill.occatorWaterSeedTonnes).toBe(9600);
+    expect(mill.maxBatchesPerMillPerIcDay).toBe(2);
+    expect(mill.unsettledDrawDefersRestock).toBe(true);
+    expect(mill.milledOutputHasLineageRoot).toBe(false);
+    expect(mill.rules).toHaveLength(3);
+    expect(mill.checkMarketCommand).toBe("+market");
+    expect(mill.checkVendorsCommand).toBe("+market/vendors");
+    expect(mill.checkDepthPropellantCommand).toBe("+market/depth tacsim:propellant");
   });
 });
