@@ -1289,11 +1289,23 @@ namespace TacSim.UI
         }
 
         public TacSimPackDependencyDagModel.StudioPackReleaseWavePlan LastPackReleaseWavePlan { get; private set; }
+        public TacSimPackDependencyDagModel.StudioWorkspaceBlastRadiusReport LastBlastRadiusReport { get; private set; }
 
         public TacSimPackDependencyDagModel.StudioPackReleaseWavePlan PlanWorkspaceReleaseWaves()
         {
             LastPackReleaseWavePlan = TacSimPackDependencyDagModel.PlanReleaseWaves(Workspace.GetAllFiles(), Catalog?.Packs);
             return LastPackReleaseWavePlan;
+        }
+
+        public TacSimPackDependencyDagModel.StudioWorkspaceBlastRadiusReport AnalyzeWorkspaceBlastRadius()
+        {
+            LastBlastRadiusReport = TacSimPackDependencyDagModel.AnalyzeWorkspaceBlastRadius(Workspace.GetAllFiles(), Catalog?.Packs);
+            return LastBlastRadiusReport;
+        }
+
+        public string ExportWorkspaceBlastRadiusMarkdown()
+        {
+            return AnalyzeWorkspaceBlastRadius().MarkdownMatrix;
         }
 
         public string ExportWorkspaceReleaseChecklist()

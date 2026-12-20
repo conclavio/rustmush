@@ -4,6 +4,7 @@
   import type { JsonValue } from "../lib/proto";
   import type { PackSummary } from "../lib/content/store";
   import {
+    analyzeWorkspaceBlastRadius,
     formatPackDagSummary,
     formatReleaseWaveChecklist,
     healPackReleaseGraph,
@@ -23,8 +24,11 @@
       id: string;
       repoPath: string;
       currentDoc: JsonValue;
+      latchedVersion?: number | null;
     }>;
-    catalogPacks?: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">>;
+    catalogPacks?: ReadonlyArray<
+      Pick<PackSummary, "id" | "repo_path" | "version"> & { latched_version?: number | null }
+    >;
     onSelectFile?: (packId: string) => void;
     onApplyUpdates?: (
       updates: Array<{ id: string; nextDoc: JsonValue }>,
@@ -33,6 +37,7 @@
   } = $props();
 
   const releasePlan = $derived(planPackReleaseWaves(stagedFiles, catalogPacks));
+  const blastReport = $derived(analyzeWorkspaceBlastRadius(stagedFiles, catalogPacks));
   const dag = $derived(releasePlan.dag);
   const nodeById = $derived(new Map(dag.nodes.map((n) => [n.id, n])));
 
@@ -84,7 +89,7 @@
   }
 
   async function handleCopySummary() {
-    const md = `${formatPackDagSummary(dag)}\n${formatReleaseWaveChecklist(releasePlan)}`;
+    const md = `${formatPackDagSummary(dag)}\n${formatReleaseWaveChecklist(releasePlan)}\n${blastReport.markdownMatrix}`;
     try {
       await navigator.clipboard?.writeText(md);
       copyFeedback = "Copied graph summary to clipboard.";
@@ -164,6 +169,29 @@
           onclick={handleHealReleaseGraph}
         >
           Heal Release Graph
+        </button>
+      {/if}
+    </div>
+    <div class="wave-bar" data-testid="pack-blast-radius-bar">
+      <span
+        class="chip"
+        class:ok={blastReport.overallRiskTier === "isolated" || blastReport.overallRiskTier === "local"}
+        class:warn={blastReport.overallRiskTier === "regional"}
+        class:err={blastReport.overallRiskTier === "systemic"}
+      >
+        Blast Risk: {blastReport.overallRiskTier} ({blastReport.overallRiskScore}/100)
+      </span>
+      <span class="chip">
+        Max Depth: {blastReport.maxCascadeDepth} · Latched Impact: {blastReport.latchedImpactedCount}
+      </span>
+      {#if blastReport.highestRiskPackId}
+        <button
+          type="button"
+          class="order-chip"
+          data-testid="blast-focus-top-btn"
+          onclick={() => toggleInspectNode(blastReport.highestRiskPackId)}
+        >
+          Focus Top Risk: {blastReport.highestRiskPackId.replace(/^tacsim\.pack\./, "")}
         </button>
       {/if}
     </div>

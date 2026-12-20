@@ -13538,5 +13538,234 @@
       "summary": "Backlog clear (Grade A 100%) — all catalog pillars & workspace gates covered.",
       "markdownPlan": "## Studio Authoring Backlog Plan\n\n- **Coverage:** Grade A (100%)\n- **Actions:** 0 total (0 critical, 0 high, 0 medium, 0 low)\n- **Routes:** 0 auto-heal · 0 inspect · 0 wizard (~0 min)"
     }
+  },
+  "packBlastRadiusRiskScorer": {
+    "cascadeFiles": [
+      {
+        "id": "pack.core_ammo",
+        "repoPath": "weapons/core_ammo.json",
+        "latchedVersion": 2,
+        "currentDoc": {
+          "manifest": {
+            "id": "pack.core_ammo",
+            "version": 3,
+            "kind": "rules_definition",
+            "requires": []
+          },
+          "entries": {}
+        }
+      },
+      {
+        "id": "pack.cannon_105",
+        "repoPath": "weapons/cannon_105.json",
+        "latchedVersion": 1,
+        "currentDoc": {
+          "manifest": {
+            "id": "pack.cannon_105",
+            "version": 2,
+            "kind": "rules_definition",
+            "requires": [
+              {
+                "id": "pack.core_ammo",
+                "version": 2
+              }
+            ]
+          },
+          "entries": {}
+        }
+      },
+      {
+        "id": "pack.line_tank",
+        "repoPath": "units/line_tank.json",
+        "latchedVersion": 1,
+        "currentDoc": {
+          "manifest": {
+            "id": "pack.line_tank",
+            "version": 2,
+            "kind": "rules_definition",
+            "requires": [
+              {
+                "id": "pack.cannon_105",
+                "version": 2
+              }
+            ]
+          },
+          "entries": {}
+        }
+      },
+      {
+        "id": "pack.raider_table",
+        "repoPath": "field/raider_table.json",
+        "latchedVersion": null,
+        "currentDoc": {
+          "manifest": {
+            "id": "pack.raider_table",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": [
+              {
+                "id": "pack.line_tank",
+                "version": 2
+              }
+            ]
+          },
+          "entries": {}
+        }
+      }
+    ],
+    "cascadeCatalog": [
+      {
+        "id": "pack.core_ammo",
+        "repo_path": "weapons/core_ammo.json",
+        "version": 2,
+        "latched_version": 2
+      },
+      {
+        "id": "pack.cannon_105",
+        "repo_path": "weapons/cannon_105.json",
+        "version": 1,
+        "latched_version": 1
+      },
+      {
+        "id": "pack.line_tank",
+        "repo_path": "units/line_tank.json",
+        "version": 1,
+        "latched_version": 1
+      }
+    ],
+    "isolatedFiles": [
+      {
+        "id": "pack.solo_look",
+        "repoPath": "looks/solo_look.json",
+        "latchedVersion": null,
+        "currentDoc": {
+          "manifest": {
+            "id": "pack.solo_look",
+            "version": 1,
+            "kind": "rules_definition",
+            "requires": []
+          },
+          "entries": {}
+        }
+      }
+    ],
+    "expectedCascade": {
+      "stagedPackCount": 4,
+      "systemicCount": 1,
+      "regionalCount": 1,
+      "localCount": 1,
+      "isolatedCount": 1,
+      "maxCascadeDepth": 3,
+      "maxBlastRadiusCount": 3,
+      "latchedImpactedCount": 3,
+      "highestRiskPackId": "pack.core_ammo",
+      "overallRiskScore": 100,
+      "overallRiskTier": "systemic",
+      "rows": [
+        {
+          "packId": "pack.core_ammo",
+          "repoPath": "weapons/core_ammo.json",
+          "version": 3,
+          "latched": true,
+          "inCycle": false,
+          "directDependentCount": 1,
+          "transitiveDependentCount": 3,
+          "latchedDependentCount": 2,
+          "cascadeDepth": 3,
+          "driftedIncomingCount": 1,
+          "riskScore": 100,
+          "riskTier": "systemic",
+          "downstreamPackIds": [
+            "pack.cannon_105",
+            "pack.line_tank",
+            "pack.raider_table"
+          ]
+        },
+        {
+          "packId": "pack.cannon_105",
+          "repoPath": "weapons/cannon_105.json",
+          "version": 2,
+          "latched": true,
+          "inCycle": false,
+          "directDependentCount": 1,
+          "transitiveDependentCount": 2,
+          "latchedDependentCount": 1,
+          "cascadeDepth": 2,
+          "driftedIncomingCount": 0,
+          "riskScore": 68,
+          "riskTier": "regional",
+          "downstreamPackIds": [
+            "pack.line_tank",
+            "pack.raider_table"
+          ]
+        },
+        {
+          "packId": "pack.line_tank",
+          "repoPath": "units/line_tank.json",
+          "version": 2,
+          "latched": true,
+          "inCycle": false,
+          "directDependentCount": 1,
+          "transitiveDependentCount": 1,
+          "latchedDependentCount": 0,
+          "cascadeDepth": 1,
+          "driftedIncomingCount": 0,
+          "riskScore": 34,
+          "riskTier": "local",
+          "downstreamPackIds": [
+            "pack.raider_table"
+          ]
+        },
+        {
+          "packId": "pack.raider_table",
+          "repoPath": "field/raider_table.json",
+          "version": 1,
+          "latched": false,
+          "inCycle": false,
+          "directDependentCount": 0,
+          "transitiveDependentCount": 0,
+          "latchedDependentCount": 0,
+          "cascadeDepth": 0,
+          "driftedIncomingCount": 0,
+          "riskScore": 0,
+          "riskTier": "isolated",
+          "downstreamPackIds": []
+        }
+      ],
+      "summary": "Blast Risk: systemic (100/100) · 4 staged · Max Depth 3 · Latched Impact 3 · Top: pack.core_ammo",
+      "markdownMatrix": "### Pack Blast-Radius Impact Matrix (SYSTEMIC · 100/100)\n- **Staged Packs**: 4 (1 systemic · 1 regional · 1 local · 1 isolated)\n- **Max Cascade Depth**: 3 · **Max Downstream Radius**: 3 · **Latched Packs Impacted**: 3\n\n| Pack | Tier | Risk | Direct / Transitive | Depth | Latched Deps | Drift In |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `pack.core_ammo` | systemic | 100/100 | 1 / 3 | 3 | 2 | 1 |\n| `pack.cannon_105` | regional | 68/100 | 1 / 2 | 2 | 1 | 0 |\n| `pack.line_tank` | local | 34/100 | 1 / 1 | 1 | 0 | 0 |\n| `pack.raider_table` | isolated | 0/100 | 0 / 0 | 0 | 0 | 0 |"
+    },
+    "expectedIsolated": {
+      "stagedPackCount": 1,
+      "systemicCount": 0,
+      "regionalCount": 0,
+      "localCount": 0,
+      "isolatedCount": 1,
+      "maxCascadeDepth": 0,
+      "maxBlastRadiusCount": 0,
+      "latchedImpactedCount": 0,
+      "highestRiskPackId": "pack.solo_look",
+      "overallRiskScore": 0,
+      "overallRiskTier": "isolated",
+      "rows": [
+        {
+          "packId": "pack.solo_look",
+          "repoPath": "looks/solo_look.json",
+          "version": 1,
+          "latched": false,
+          "inCycle": false,
+          "directDependentCount": 0,
+          "transitiveDependentCount": 0,
+          "latchedDependentCount": 0,
+          "cascadeDepth": 0,
+          "driftedIncomingCount": 0,
+          "riskScore": 0,
+          "riskTier": "isolated",
+          "downstreamPackIds": []
+        }
+      ],
+      "summary": "Blast Risk: isolated (0/100) · 1 staged · Max Depth 0 · Latched Impact 0 · Top: pack.solo_look",
+      "markdownMatrix": "### Pack Blast-Radius Impact Matrix (ISOLATED · 0/100)\n- **Staged Packs**: 1 (0 systemic · 0 regional · 0 local · 1 isolated)\n- **Max Cascade Depth**: 0 · **Max Downstream Radius**: 0 · **Latched Packs Impacted**: 0\n\n| Pack | Tier | Risk | Direct / Transitive | Depth | Latched Deps | Drift In |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `pack.solo_look` | isolated | 0/100 | 0 / 0 | 0 | 0 | 0 |"
+    }
   }
 }

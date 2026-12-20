@@ -1032,3 +1032,256 @@ export function formatReleaseWaveChecklist(plan: PackReleaseWavePlan): string {
   }
   return `${lines.join("\n")}\n`;
 }
+
+export type BlastRadiusTier = "isolated" | "local" | "regional" | "systemic";
+
+export interface PackBlastRadiusRow {
+  packId: string;
+  repoPath: string;
+  version: number | null;
+  latched: boolean;
+  inCycle: boolean;
+  directDependentCount: number;
+  transitiveDependentCount: number;
+  latchedDependentCount: number;
+  cascadeDepth: number;
+  driftedIncomingCount: number;
+  riskScore: number;
+  riskTier: BlastRadiusTier;
+  downstreamPackIds: string[];
+}
+
+export interface WorkspaceBlastRadiusReport {
+  stagedPackCount: number;
+  systemicCount: number;
+  regionalCount: number;
+  localCount: number;
+  isolatedCount: number;
+  maxCascadeDepth: number;
+  maxBlastRadiusCount: number;
+  latchedImpactedCount: number;
+  highestRiskPackId: string;
+  overallRiskScore: number;
+  overallRiskTier: BlastRadiusTier;
+  rows: PackBlastRadiusRow[];
+  summary: string;
+  markdownMatrix: string;
+}
+
+function classifyBlastTier(
+  score: number,
+  inCycle: boolean,
+  transitiveDependentCount: number,
+): BlastRadiusTier {
+  if (score >= 70 || inCycle) return "systemic";
+  if (score >= 40) return "regional";
+  if (score >= 15 || transitiveDependentCount > 0) return "local";
+  return "isolated";
+}
+
+/**
+ * Score transitive downstream blast radius, latched-pack cascade risk, longest
+ * cascade propagation depth, and incoming version-drift exposure across all
+ * staged Content Studio packs, producing a PR-ready Markdown Impact Matrix
+ * (PR 247 / Engine #129).
+ */
+export function analyzeWorkspaceBlastRadius(
+  stagedFiles: ReadonlyArray<{
+    id: string;
+    repoPath: string;
+    currentDoc: JsonValue;
+    latchedVersion?: number | null;
+  }>,
+  catalogPacks: ReadonlyArray<
+    Pick<PackSummary, "id" | "repo_path" | "version"> & { latched_version?: number | null }
+  > = [],
+): WorkspaceBlastRadiusReport {
+  const dag = buildPackDependencyDag(stagedFiles, catalogPacks);
+
+  const latchedPackIds = new Set<string>();
+  for (const cp of catalogPacks) {
+    if (cp.latched_version !== null && cp.latched_version !== undefined) {
+      latchedPackIds.add(cp.id);
+    }
+  }
+  for (const f of stagedFiles) {
+    const meta = extractManifestMeta(f);
+    if (f.latchedVersion !== null && f.latchedVersion !== undefined) {
+      latchedPackIds.add(meta.packId);
+    }
+  }
+
+  // Build reverse adjacency (upstream -> downstream dependents) excluding self-edges
+  const revAdj = new Map<string, string[]>();
+  const driftedIncoming = new Map<string, number>();
+  for (const e of dag.edges) {
+    if (e.fromPackId !== e.toPackId) {
+      const list = revAdj.get(e.toPackId) ?? [];
+      if (!list.includes(e.fromPackId)) list.push(e.fromPackId);
+      revAdj.set(e.toPackId, list);
+    }
+    if (e.status === "version_drift") {
+      driftedIncoming.set(e.toPackId, (driftedIncoming.get(e.toPackId) ?? 0) + 1);
+    }
+  }
+  for (const list of revAdj.values()) {
+    list.sort(compareOrdinalDag);
+  }
+
+  const acyclic = dag.cyclePackIds.length === 0;
+  const depthMemo = new Map<string, number>();
+  const computeCascadeDepth = (id: string, visiting: Set<string>): number => {
+    if (acyclic && depthMemo.has(id)) return depthMemo.get(id)!;
+    const nexts = revAdj.get(id);
+    if (!nexts || nexts.length === 0) {
+      if (acyclic) depthMemo.set(id, 0);
+      return 0;
+    }
+    visiting.add(id);
+    let best = 0;
+    for (const nxt of nexts) {
+      if (visiting.has(nxt)) continue;
+      const d = 1 + computeCascadeDepth(nxt, visiting);
+      if (d > best) best = d;
+    }
+    visiting.delete(id);
+    if (acyclic) depthMemo.set(id, best);
+    return best;
+  };
+
+  const rows: PackBlastRadiusRow[] = [];
+  const latchedImpacted = new Set<string>();
+
+  for (const node of dag.nodes) {
+    if (!node.staged) continue;
+    const latched = latchedPackIds.has(node.id);
+    if (latched) latchedImpacted.add(node.id);
+    const downstream = [...node.transitiveBlastRadius].sort(compareOrdinalDag);
+    let latchedDepCount = 0;
+    for (const depId of downstream) {
+      if (latchedPackIds.has(depId)) {
+        latchedDepCount += 1;
+        latchedImpacted.add(depId);
+      }
+    }
+    const cascadeDepth = computeCascadeDepth(node.id, new Set<string>());
+    const driftedIn = driftedIncoming.get(node.id) ?? 0;
+    const rawRisk =
+      downstream.length * 14 +
+      latchedDepCount * 12 +
+      cascadeDepth * 8 +
+      driftedIn * 10 +
+      (latched ? 12 : 0) +
+      (node.inCycle ? 30 : 0);
+    const riskScore = Math.max(0, Math.min(100, rawRisk));
+    const riskTier = classifyBlastTier(riskScore, node.inCycle, downstream.length);
+
+    rows.push({
+      packId: node.id,
+      repoPath: node.repoPath,
+      version: node.version,
+      latched,
+      inCycle: node.inCycle,
+      directDependentCount: node.directDependents.length,
+      transitiveDependentCount: downstream.length,
+      latchedDependentCount: latchedDepCount,
+      cascadeDepth,
+      driftedIncomingCount: driftedIn,
+      riskScore,
+      riskTier,
+      downstreamPackIds: downstream,
+    });
+  }
+
+  rows.sort(
+    (a, b) =>
+      b.riskScore - a.riskScore ||
+      b.transitiveDependentCount - a.transitiveDependentCount ||
+      b.cascadeDepth - a.cascadeDepth ||
+      compareOrdinalDag(a.packId, b.packId),
+  );
+
+  let systemicCount = 0;
+  let regionalCount = 0;
+  let localCount = 0;
+  let isolatedCount = 0;
+  let maxCascadeDepth = 0;
+  let maxBlastRadiusCount = 0;
+  let maxRowRisk = 0;
+
+  for (const r of rows) {
+    if (r.riskTier === "systemic") systemicCount += 1;
+    else if (r.riskTier === "regional") regionalCount += 1;
+    else if (r.riskTier === "local") localCount += 1;
+    else isolatedCount += 1;
+    if (r.cascadeDepth > maxCascadeDepth) maxCascadeDepth = r.cascadeDepth;
+    if (r.transitiveDependentCount > maxBlastRadiusCount) {
+      maxBlastRadiusCount = r.transitiveDependentCount;
+    }
+    if (r.riskScore > maxRowRisk) maxRowRisk = r.riskScore;
+  }
+
+  const overallRiskScore =
+    rows.length === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            maxRowRisk +
+              Math.max(0, systemicCount - 1) * 8 +
+              Math.max(0, regionalCount - 1) * 4 +
+              (dag.cyclePackIds.length > 0 ? 15 : 0),
+          ),
+        );
+  const overallRiskTier: BlastRadiusTier =
+    rows.length === 0
+      ? "isolated"
+      : overallRiskScore >= 70 || systemicCount > 0
+        ? "systemic"
+        : overallRiskScore >= 40 || regionalCount > 0
+          ? "regional"
+          : overallRiskScore >= 15 || localCount > 0
+            ? "local"
+            : "isolated";
+  const highestRiskPackId = rows[0]?.packId ?? "";
+  const summary =
+    rows.length === 0
+      ? "Blast Risk: isolated (0/100) · No staged packs."
+      : `Blast Risk: ${overallRiskTier} (${overallRiskScore}/100) · ${rows.length} staged · Max Depth ${maxCascadeDepth} · Latched Impact ${latchedImpacted.size} · Top: ${highestRiskPackId}`;
+
+  const mdLines: string[] = [
+    `### Pack Blast-Radius Impact Matrix (${overallRiskTier.toUpperCase()} · ${overallRiskScore}/100)`,
+    `- **Staged Packs**: ${rows.length} (${systemicCount} systemic · ${regionalCount} regional · ${localCount} local · ${isolatedCount} isolated)`,
+    `- **Max Cascade Depth**: ${maxCascadeDepth} · **Max Downstream Radius**: ${maxBlastRadiusCount} · **Latched Packs Impacted**: ${latchedImpacted.size}`,
+  ];
+  if (rows.length > 0) {
+    mdLines.push(
+      "",
+      "| Pack | Tier | Risk | Direct / Transitive | Depth | Latched Deps | Drift In |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const r of rows) {
+      mdLines.push(
+        `| \`${r.packId}\` | ${r.riskTier} | ${r.riskScore}/100 | ${r.directDependentCount} / ${r.transitiveDependentCount} | ${r.cascadeDepth} | ${r.latchedDependentCount} | ${r.driftedIncomingCount} |`,
+      );
+    }
+  }
+
+  return {
+    stagedPackCount: rows.length,
+    systemicCount,
+    regionalCount,
+    localCount,
+    isolatedCount,
+    maxCascadeDepth,
+    maxBlastRadiusCount,
+    latchedImpactedCount: latchedImpacted.size,
+    highestRiskPackId,
+    overallRiskScore,
+    overallRiskTier,
+    rows,
+    summary,
+    markdownMatrix: mdLines.join("\n"),
+  };
+}
