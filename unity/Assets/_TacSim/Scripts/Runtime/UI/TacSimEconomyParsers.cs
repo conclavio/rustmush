@@ -26790,6 +26790,54 @@ namespace TacSim.UI
             plan.Rules.Add(new SpaceBackupRuleRow { Id = "customs_compliance_and_no_first_fire", Label = "Strict Customs Compliance, Defensive-Only Fire & Zero Commerce", ValueText = "Heaves to for customs on all postures · never fires first · no trade/mine", Detail = "Under every absent posture, the backup seat complies with picket/interdictor customs stops (never firing on the stopping ship), answers fire only after hostile shots land, and holds zero verbs that mine or trade." });
             return plan;
         }
+
+        // ── Wave SB (PR 111): Synodic Reach Demand-Side Bid Premium + Voyage Clearance & Launch Arm Rules ──
+
+        public static SynodicReachBidPremiumPlan BuildSynodicReachBidPremiumAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SynodicReachBidPremiumPlan
+            {
+                DefaultSlopePermille = 300,
+                DefaultCapPermille = 500,
+                MaxScanIcDays = 2000,
+                MaxScanSamples = 400,
+                FloorRoundedMajorUnits = true,
+                RepricesOnBidExpiryNotLive = true,
+                Status = "synodic_reach_premium_ready",
+                StatusLabel = "Default k=300‰ / Cap +500‰ · 2,000-Day / 400-Sample Median · Finite Capital",
+                AdvisoryNote = "Port demand bids rise when orbital passage exceeds the synodic median (2,000 IC-day / 400-sample scan) by min(cap, k * (now/median - 1)) floored to whole credits (default k=300‰, cap=500‰). Bids re-price only when re-posted on expiry, existing quotes stay frozen, and zero credits are ever minted.",
+                CheckMarketCommand = "+market",
+                CheckChartCommand = "+chart",
+                CheckShipPlanCommand = "+ship/plan ceres"
+            };
+            plan.Rules.Add(new SynodicReachRuleRow { Id = "reach_premium_formula", Label = "Synodic Reach Premium Formula & Default 300‰ / 500‰ Bounds", ValueText = "min(cap, k * (now / median - 1)) · default k=300‰, cap=500‰ · floor cr", Detail = "When least supplier passage exceeds a port's synodic median reach, bids pay authored * (1000 + premium) / 1000 floored to whole major credits (default slope 300 permille, cap 500 permille = +50%; zero below median)." });
+            plan.Rules.Add(new SynodicReachRuleRow { Id = "synodic_scan_budget", Label = "2,000-Day / 400-Sample Synodic Median Scan Window", ValueText = "Up to 2,000 IC days · max 400 samples · cached per IC day bucket", Detail = "Each destination computes its supplier reach median across the synodic season capped at 2,000 IC days and 400 sample points (e.g., Ceres-Mars's 1,162-day season sampled every 3 days)." });
+            plan.Rules.Add(new SynodicReachRuleRow { Id = "repost_cadence_and_finite_capital", Label = "Re-Priced on Bid Expiry Only & Bounded by House Capital", ValueText = "Signed re-post on expiry · quotes stay frozen · zero minted credits", Detail = "Reach premiums apply when bids are posted or re-posted upon expiry (never rewritten live mid-quote); dearer bids draw strictly on the house's finite capital, so unfunded tonnes simply are not posted." });
+            return plan;
+        }
+
+        public static VoyageClearanceAndLaunchRulesPlan BuildVoyageClearanceAndLaunchRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new VoyageClearanceAndLaunchRulesPlan
+            {
+                LaunchGraceFires = 24,
+                LaunchWatchFires = 24,
+                PlanIsWriteNothingDryRun = true,
+                UndockChecksAllRefusalsBeforeWrite = true,
+                PendingOrLeavingGoodsBlockUndock = true,
+                BurnSequenceNeverReused = true,
+                Status = "voyage_clearance_ready",
+                StatusLabel = "Pure Dry-Run Plan · Pending Goods Hold Lock · 24-Fire Grace (~2 m) · Frozen Legs",
+                AdvisoryNote = "+ship/plan is a write-nothing dry run; +ship/undock validates every departure refusal (including unsettled inbound or leaving sale cargo) before filing tacsim:voyage and one monotonic tacsim_port_burn. The port tick launches with leg times frozen at depart_ic under a 24-fire (~2 m) grace and verification watch.",
+                CheckShipCommand = "+ship",
+                CheckShipPlanCommand = "+ship/plan ceres",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new VoyageClearanceRuleRow { Id = "dry_run_plan_and_atomic_undock", Label = "Write-Nothing +ship/plan & Pre-Validated +ship/undock Burn", ValueText = "+ship/plan writes nothing · +ship/undock checks every refusal first", Detail = "+ship/plan is a pure dry run showing hold slacks, binding measure, burn, stores, and IC/real ETA; +ship/undock checks depart_ineligible before writing tacsim:voyage and submitting one tacsim_port_burn." });
+            plan.Rules.Add(new VoyageClearanceRuleRow { Id = "pending_and_leaving_goods_lock", Label = "Unsettled Inbound & Outbound Cargo Holds Ship at Berth", ValueText = "Promised inbound or leaving sale cargo blocks departure clearance", Detail = "If market goods are still pending delivery into the hold or a settled sale's cargo is still leaving the hold, departure clearance is refused until transfers complete." });
+            plan.Rules.Add(new VoyageClearanceRuleRow { Id = "launch_arm_grace_and_seq", Label = "24-Fire Launch Grace, Monotonic Burn Sequence & Seal Epoch", ValueText = "24-fire grace & watch (~2 m) · frozen leg times · monotonic burn seq", Detail = "The port tick launches directly from the burned ticket using leg times frozen at depart_ic (recording the ship's seal epoch separately), lapsing an unlanded burn or retrying a held launch after 24 fires (~2 min)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33455,5 +33503,55 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class SynodicReachRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SynodicReachBidPremiumPlan
+    {
+        public int DefaultSlopePermille = 300;
+        public int DefaultCapPermille = 500;
+        public int MaxScanIcDays = 2000;
+        public int MaxScanSamples = 400;
+        public bool FloorRoundedMajorUnits = true;
+        public bool RepricesOnBidExpiryNotLive = true;
+        public List<SynodicReachRuleRow> Rules { get; } = new List<SynodicReachRuleRow>();
+        public string Status = "synodic_reach_premium_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckChartCommand = "+chart";
+        public string CheckShipPlanCommand = "+ship/plan ceres";
+    }
+
+    public sealed class VoyageClearanceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class VoyageClearanceAndLaunchRulesPlan
+    {
+        public int LaunchGraceFires = 24;
+        public int LaunchWatchFires = 24;
+        public bool PlanIsWriteNothingDryRun = true;
+        public bool UndockChecksAllRefusalsBeforeWrite = true;
+        public bool PendingOrLeavingGoodsBlockUndock = true;
+        public bool BurnSequenceNeverReused = true;
+        public List<VoyageClearanceRuleRow> Rules { get; } = new List<VoyageClearanceRuleRow>();
+        public string Status = "voyage_clearance_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckShipPlanCommand = "+ship/plan ceres";
+        public string CheckChartCommand = "+chart";
     }
 }

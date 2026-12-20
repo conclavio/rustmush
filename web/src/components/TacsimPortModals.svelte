@@ -352,7 +352,9 @@
     buildSurfaceMiningCyclesAdvisor,
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
+    buildSynodicReachBidPremiumAdvisor,
     buildTychoUnderwritingTermsAdvisor,
+    buildVoyageClearanceAndLaunchRulesAdvisor,
     buildWorksOrderContractRulesAdvisor,
     buildYardCommissionPipelineAdvisor,
     buildHistoryPriceSignalAdvisor,
@@ -3184,6 +3186,12 @@
   );
   const liveSpaceBackupMindSeatRules = $derived(
     buildSpaceBackupMindSeatRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSynodicReachBidPremium = $derived(
+    buildSynodicReachBidPremiumAdvisor(app.tacsim.trade),
+  );
+  const liveVoyageClearanceAndLaunchRules = $derived(
+    buildVoyageClearanceAndLaunchRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16023,6 +16031,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceBackupMindSeatRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Synodic Reach Demand-Side Bid Premium Formula</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSynodicReachBidPremium.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSynodicReachBidPremium.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSynodicReachBidPremium.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="synodic reach demand-side bid premium formula">
+                  <div class="order-card-head">
+                    <strong>Orbital Distance Bid Premium</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSynodicReachBidPremium.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSynodicReachBidPremium.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sailing Clearance, Launch Grace &amp; Pending-Goods Hold Lock</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveVoyageClearanceAndLaunchRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyageClearanceAndLaunchRules.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyageClearanceAndLaunchRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sailing clearance launch grace and pending-goods hold lock">
+                  <div class="order-card-head">
+                    <strong>Undock Validation &amp; Burn Arm</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveVoyageClearanceAndLaunchRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveVoyageClearanceAndLaunchRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
