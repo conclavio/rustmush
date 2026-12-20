@@ -1635,6 +1635,15 @@ namespace TacSim.UI
         private Button _spaceThinksShipBtn;
         public IsidisOpSidesRulesPlan LatestIsidisOpSidesRules { get; private set; }
         public SpaceThinkPoolRulesPlan LatestSpaceThinkPoolRules { get; private set; }
+        // Wave SS (PR 128): Surface Field Tow & Yielded Escort + Hull Retrieval Contracts & Tycho Floor
+        private Button _fieldTowTvBtn;
+        private Button _fieldTowSalvageBtn;
+        private Button _fieldTowChartBtn;
+        private Button _retrievalJobSalvageBtn;
+        private Button _retrievalJobMarketBtn;
+        private Button _retrievalJobTvBtn;
+        public SurfaceFieldTowRulesPlan LatestSurfaceFieldTowRules { get; private set; }
+        public RetrievalContractRulesPlan LatestRetrievalContractRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3469,6 +3478,12 @@ namespace TacSim.UI
                 "space_thinks_minds" => _spaceThinksMindsBtn,
                 "space_thinks_core" => _spaceThinksCoreBtn,
                 "space_thinks_ship" => _spaceThinksShipBtn,
+                "field_tow_tv" => _fieldTowTvBtn,
+                "field_tow_salvage" => _fieldTowSalvageBtn,
+                "field_tow_chart" => _fieldTowChartBtn,
+                "retrieval_job_salvage" => _retrievalJobSalvageBtn,
+                "retrieval_job_market" => _retrievalJobMarketBtn,
+                "retrieval_job_tv" => _retrievalJobTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5660,6 +5675,14 @@ namespace TacSim.UI
             _spaceThinksMindsBtn = null;
             _spaceThinksCoreBtn = null;
             _spaceThinksShipBtn = null;
+            LatestSurfaceFieldTowRules = null;
+            LatestRetrievalContractRules = null;
+            _fieldTowTvBtn = null;
+            _fieldTowSalvageBtn = null;
+            _fieldTowChartBtn = null;
+            _retrievalJobSalvageBtn = null;
+            _retrievalJobMarketBtn = null;
+            _retrievalJobTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11378,6 +11401,14 @@ namespace TacSim.UI
             _spaceThinksMindsBtn = null;
             _spaceThinksCoreBtn = null;
             _spaceThinksShipBtn = null;
+            LatestSurfaceFieldTowRules = null;
+            LatestRetrievalContractRules = null;
+            _fieldTowTvBtn = null;
+            _fieldTowSalvageBtn = null;
+            _fieldTowChartBtn = null;
+            _retrievalJobSalvageBtn = null;
+            _retrievalJobMarketBtn = null;
+            _retrievalJobTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16975,6 +17006,37 @@ namespace TacSim.UI
                 SetRect(_spaceThinksCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _spaceThinksShipBtn = CreateButton(stpcSr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stpShipCmdSr));
                 SetRect(_spaceThinksShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SS (PR 128): Surface Field Tow & Yielded Escort + Hull Retrieval Contracts & Tycho Floor
+                LatestSurfaceFieldTowRules = TacSimEconomyParsers.BuildSurfaceFieldTowRulesAdvisor(tradeForIndustry);
+                var sftSs = LatestSurfaceFieldTowRules;
+                var sftcSs = CreateCardRow(_industryOrderCardsRoot, "SurfaceFieldTowCard", new Color(0.20f, 0.24f, 0.16f, 0.96f), 40f);
+                var sftlSs = CreateText(sftcSs.transform, $"[FIELD TOW: {sftSs.StatusLabel}] {sftSs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sftlSs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sftTvCmdSs = sftSs.CheckTvCommand;
+                string sftSalvageCmdSs = sftSs.CheckSalvageCommand;
+                string sftChartCmdSs = sftSs.CheckGroundChartCommand;
+                _fieldTowTvBtn = CreateButton(sftcSs.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sftTvCmdSs));
+                SetRect(_fieldTowTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fieldTowSalvageBtn = CreateButton(sftcSs.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sftSalvageCmdSs));
+                SetRect(_fieldTowSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fieldTowChartBtn = CreateButton(sftcSs.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sftChartCmdSs));
+                SetRect(_fieldTowChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRetrievalContractRules = TacSimEconomyParsers.BuildRetrievalContractRulesAdvisor(tradeForIndustry);
+                var rcrSs = LatestRetrievalContractRules;
+                var rcrcSs = CreateCardRow(_industryOrderCardsRoot, "RetrievalContractCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var rcrlSs = CreateText(rcrcSs.transform, $"[RETRIEVALS: {rcrSs.StatusLabel}] {rcrSs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rcrlSs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rcrSalvageCmdSs = rcrSs.CheckSalvageCommand;
+                string rcrMarketCmdSs = rcrSs.CheckMarketCommand;
+                string rcrTvCmdSs = rcrSs.CheckTvCommand;
+                _retrievalJobSalvageBtn = CreateButton(rcrcSs.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rcrSalvageCmdSs));
+                SetRect(_retrievalJobSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _retrievalJobMarketBtn = CreateButton(rcrcSs.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcrMarketCmdSs));
+                SetRect(_retrievalJobMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _retrievalJobTvBtn = CreateButton(rcrcSs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcrTvCmdSs));
+                SetRect(_retrievalJobTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

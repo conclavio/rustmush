@@ -27582,6 +27582,53 @@ namespace TacSim.UI
             plan.Rules.Add(new SpaceThinkPoolRuleRow { Id = "step_hold_isolation_and_caches", Label = "Held-Step Determinism, Per-Actor Panic Isolation & LRU Caches", ValueText = "Late steps hold due dt · 1 batch/actor · 5/60 tick warn · 256 runners / 512 sealed", Detail = "Late worker responses hold the owner's step at its original due timestamp (warning at 5 and every 60 held ticks), separate actor batches prevent a panicking script from taking down other minds in the bubble, and lazy compilation memoizes up to 256 runners and 512 sealed minds." });
             return plan;
         }
+
+        public static SurfaceFieldTowRulesPlan BuildSurfaceFieldTowRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceFieldTowRulesPlan
+            {
+                TowReachCm = 1500,
+                MaxTowActsPerSite = 64,
+                TowVerbsCount = 5,
+                TowTonnageCapMultiplier = 2,
+                YieldedHullEscortsSelfDrives = true,
+                InTowRestrictsToDriveLoadRelease = true,
+                Status = "field_tow_rules_ready",
+                StatusLabel = "1,500 cm Reach · 2x Tonnage Cap · 64 Acts/Site · Yielded Self-Drive · Field Load/Release",
+                AdvisoryNote = "Field tows reach 1,500 cm (1 cell including diagonals) up to 2x tug tonnage across 5 rig verbs (tow, release, load, pickup, scrap; 64 timed acts/site) and survive restarts via durable tow records. Yielded hulls self-drive under escort ignoring tow ratings, in-tow rigs only drive/load/release, and both release and coupled load operate inside promoted fields.",
+                CheckTvCommand = "+tv",
+                CheckSalvageCommand = "+salvage",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new SurfaceFieldTowRuleRow { Id = "reach_tonnage_and_coupled_drive", Label = "1,500 cm Adjacent Reach, 2x Tonnage Cap & Coupled Tow Rate", ValueText = "1,500 cm (14.1 m diag) · 2x tonnage cap · 1 tug/casualty · only drive/load/release", Detail = "Any mobile rig attaches to a casualty or wreck within 1,500 cm (first attachment wins, up to 2x tonnage), drives at the coupled tow rate while blocking scan/sound/mine/recover, and keeps durable tow state across server restarts." });
+            plan.Rules.Add(new SurfaceFieldTowRuleRow { Id = "yielded_escort_and_oversize_rule", Label = "Yielded Hull Self-Drive Escort & Oversize Captive Boarding", ValueText = "Yielded hulls drive themselves ignoring tow cap · oversize -> crew captive, hull titled", Detail = "A yielded hull drives under escort alongside the rig regardless of tow rating; if an unowned raider hull cannot fit the carrier bay, its crew walk up the ramp into custody while the hull stays on site titled as unowned salvage." });
+            plan.Rules.Add(new SurfaceFieldTowRuleRow { Id = "promoted_field_and_custody_load", Label = "Promoted-Field Release/Load & Party vs Foreign Custody Outcomes", ValueText = "Release & coupled load work live · own/Friend recovers · foreign holds custody/captives", Detail = "While other surface acts wait on a promoted field, release and coupled ramp load work live; loading into own or Friend bays recovers crew, foreign bays open salvage custody and capture crew, and Occator write-offs hand back with no claim." });
+            return plan;
+        }
+
+        public static RetrievalContractRulesPlan BuildRetrievalContractRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RetrievalContractRulesPlan
+            {
+                AcceptWindowIcDays = 28,
+                PerformWindowIcDays = 28,
+                MaxConfigWindowIcDays = 365,
+                DebtGraceIcDays = 28,
+                HandoverModesCount = 4,
+                TychoQuoteIsPostingFloor = true,
+                RetrievalCustodyNotSalvageClaim = true,
+                Status = "retrieval_job_rules_ready",
+                StatusLabel = "28d Accept / 28d Perform · Tycho Floor & Fallback · 4 Handovers · 28d Debt Grace",
+                AdvisoryNote = "Retrieval contracts escrow at or above Tycho Mutual's quote floor with 28 IC days for player/org acceptance and 28 IC days to deliver across 4 handover modes (workshop berth, poster carrier stow, lease shed hand-back, or docking) under retrieval custody—not salvage. Unaccepted or lapsed jobs fall over cleanly to Tycho, and all layer debts carry 28 IC days grace.",
+                CheckSalvageCommand = "+salvage",
+                CheckMarketCommand = "+market",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new RetrievalContractRuleRow { Id = "twin_28d_windows_and_tycho_floor", Label = "28d Acceptance & Performance Windows + Tycho Mutual Floor/Fallback", ValueText = "28d accept + 28d perform (max 365d cfg) · never under Tycho floor · auto-fallback", Detail = "No retrieval may post below Tycho Mutual's slot-day quote floor; if unaccepted after 28 IC days Tycho takes the contract on the port tick, and if a player lapses Tycho takes a fresh contract with no charge to the lapsed acceptor." });
+            plan.Rules.Add(new RetrievalContractRuleRow { Id = "four_handovers_retrieval_custody", Label = "Retrieval Custody (No Salvage Claim) & 4 Destination Handover Modes", ValueText = "Berth workshop · stow in poster carrier · lease shed hand-back · space dock", Detail = "Towing and loading under a held retrieval puts the hull in retrieval custody (no salvage claim) until any of the 4 destination handovers writes tacsim.retrieval.delivered and pays out the escrowed fee and any bond." });
+            plan.Rules.Add(new RetrievalContractRuleRow { Id = "twenty_eight_day_debt_grace", Label = "28-IC-Day One-Term Debt Grace & Organization Acceptance", ValueText = "28 IC days before tacsim.debt delinquency · supports +salvage/accept as=<org>", Detail = "Every one-term debt opened by this layer grants 28 IC days of grace before delinquency or port quarantine, while retrieval jobs accept personal or organization principals (requiring a credit account to receive payout)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35097,5 +35144,56 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SurfaceFieldTowRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceFieldTowRulesPlan
+    {
+        public int TowReachCm = 1500;
+        public int MaxTowActsPerSite = 64;
+        public int TowVerbsCount = 5;
+        public int TowTonnageCapMultiplier = 2;
+        public bool YieldedHullEscortsSelfDrives = true;
+        public bool InTowRestrictsToDriveLoadRelease = true;
+        public List<SurfaceFieldTowRuleRow> Rules { get; } = new List<SurfaceFieldTowRuleRow>();
+        public string Status = "field_tow_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class RetrievalContractRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RetrievalContractRulesPlan
+    {
+        public int AcceptWindowIcDays = 28;
+        public int PerformWindowIcDays = 28;
+        public int MaxConfigWindowIcDays = 365;
+        public int DebtGraceIcDays = 28;
+        public int HandoverModesCount = 4;
+        public bool TychoQuoteIsPostingFloor = true;
+        public bool RetrievalCustodyNotSalvageClaim = true;
+        public List<RetrievalContractRuleRow> Rules { get; } = new List<RetrievalContractRuleRow>();
+        public string Status = "retrieval_job_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckMarketCommand = "+market";
+        public string CheckTvCommand = "+tv";
     }
 }
