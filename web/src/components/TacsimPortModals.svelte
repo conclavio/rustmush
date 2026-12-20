@@ -388,6 +388,8 @@
     buildLabelKeyedRngRulesAdvisor,
     buildRecoveryHouseArmRulesAdvisor,
     buildStaffObserverFeedRulesAdvisor,
+    buildDetachmentCommandFenceRulesAdvisor,
+    buildMatchLedgerStreamRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3464,6 +3466,12 @@
   );
   const liveStaffObserverFeedRules = $derived(
     buildStaffObserverFeedRulesAdvisor(app.tacsim.trade),
+  );
+  const liveDetachmentCommandFenceRules = $derived(
+    buildDetachmentCommandFenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchLedgerStreamRules = $derived(
+    buildMatchLedgerStreamRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17983,6 +17991,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveStaffObserverFeedRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Fenced Detachment Command Authority &amp; Standing Objective Persistence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDetachmentCommandFenceRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentCommandFenceRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDetachmentCommandFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="fenced detachment command authority and standing objective persistence">
+                  <div class="order-card-head">
+                    <strong>Detachment Command Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDetachmentCommandFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentCommandFenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Streamed 16 KiB Match Ledger &amp; 90% / 100% / Overflow Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchLedgerStreamRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchLedgerStreamRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchLedgerStreamRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="streamed match ledger chunks and size overflow bounds">
+                  <div class="order-card-head">
+                    <strong>Match Ledger Stream &amp; Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchLedgerStreamRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchLedgerStreamRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -40996,3 +40996,129 @@ export function buildStaffObserverFeedRulesAdvisor(
     checkGroundChartCommand: "+chart/ground",
   };
 }
+
+// ── Wave TK (PR 146): Fenced Detachment Command Authority + Streamed 16 KiB Match Ledger Bounds ──
+
+export interface DetachmentCommandFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface DetachmentCommandFenceRulesPlan {
+  maxOrderIdentityBytes: number;
+  standingOrdersNeedNoPeriodicRenewal: boolean;
+  leaderlessSuccessionRetainsObjective: boolean;
+  epochsIndependentOfHelmSurviveAsTombstones: boolean;
+  squadIdsMetadataOnlyNoAuthority: boolean;
+  rules: DetachmentCommandFenceRuleRow[];
+  status: "detachment_command_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildDetachmentCommandFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): DetachmentCommandFenceRulesPlan {
+  const rules: DetachmentCommandFenceRuleRow[] = [
+    {
+      id: "monotonic_epoch_tombstones_and_squad_metadata",
+      label: "Monotonic Command Epochs (Independent of Helm) & Squad IDs Carry Zero Authority",
+      valueText: "Command epochs survive removal as tombstones · squad IDs are metadata only · no rollback",
+      detail: "Per-hull detachment authority increases monotonically on an epoch line independent of helm control and survives removal as tombstones so stale or conflicting messages never roll ownership back; squad IDs are pure execution metadata and never grant command authority.",
+    },
+    {
+      id: "no_ttl_standing_orders_and_leaderless_continuity",
+      label: "No-TTL Standing Orders & Continuity Across Leaderless Same-Revision Succession",
+      valueText: "No periodic renewal required · same-revision succession keeps standing objective · new rev clears",
+      detail: "Delivered detachment directives run without mandatory legacy TTLs (unbounded orders store i64::MAX) and survive leaderless terms or commander succession within the same roster revision, while a new assignment revision starts clean with no prior objective.",
+    },
+    {
+      id: "thirty_two_byte_order_id_and_own_observations",
+      label: "32-Byte Bounded Order Identity & Recipient-Scoped Observation Resolution",
+      valueText: "<=32 ASCII bytes (dt:.. or SHA-256 dth:..) · every target hint resolved in own contacts",
+      detail: "Detachment order identities stay within 32 printable ASCII bytes (compacting long triples deterministically via SHA-256 to dth:{28 hex}) so minds fit memory limits, and every target hint resolves strictly inside the recipient's own classified observations.",
+    },
+  ];
+  return {
+    maxOrderIdentityBytes: 32,
+    standingOrdersNeedNoPeriodicRenewal: true,
+    leaderlessSuccessionRetainsObjective: true,
+    epochsIndependentOfHelmSurviveAsTombstones: true,
+    squadIdsMetadataOnlyNoAuthority: true,
+    rules,
+    status: "detachment_command_fence_rules_ready",
+    statusLabel: "Monotonic Epoch Tombstones · No-TTL Standing Orders · <=32 B IDs · Squad = Metadata Only",
+    advisoryNote:
+      "Detachment commands fence at the machine boundary with monotonic epochs independent of helm control (surviving as tombstones so stale messages never roll back). Standing orders need no periodic renewal, persist through leaderless same-revision terms, compact IDs within 32 ASCII bytes, treat squad IDs as metadata only, and resolve target hints in each recipient's own observations.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface MatchLedgerStreamRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatchLedgerStreamRulesPlan {
+  chunkBytes: number;
+  summaryCutoffPercent: number;
+  timeoutCapPercent: number;
+  eventKindsCount: number;
+  onlyUnflushedOverflowVoidsMatch: boolean;
+  rules: MatchLedgerStreamRuleRow[];
+  status: "match_ledger_stream_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+}
+
+export function buildMatchLedgerStreamRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatchLedgerStreamRulesPlan {
+  const rules: MatchLedgerStreamRuleRow[] = [
+    {
+      id: "sixteen_kib_streamed_chunks_flat_memory",
+      label: "16 KiB Streamed JSON-Lines Chunks — Flat Arena RAM Over Hour-Long Battles",
+      valueText: "16,384 B (16 KiB) chunks streamed to log:match.<id> · arena never holds store handle",
+      detail: "Each match's black box streams 16 KiB JSON-lines chunks out to the world's writer lane (log:match.<id>) and frees them on flush acknowledgment, keeping arena memory flat across hour-long battles.",
+    },
+    {
+      id: "ninety_percent_summary_cutoff_and_hundred_timeout",
+      label: "Record-Size Bounds — 90% Drops Position Summaries, 100% Ends Cleanly as Timeout",
+      valueText: "90% max_bytes stops position_summary (events flow) · 100% max_bytes stops match as Timeout",
+      detail: "At 90% of ledger.max_bytes, periodic position_summary lines stop so critical combat events keep flowing; reaching 100% closes the match cleanly with Timeout rather than voiding it.",
+    },
+    {
+      id: "unflushed_overflow_void_and_thirty_five_stable_kinds",
+      label: "Unflushed-Chunk Overflow = Only Void Bound & 35 Stable EventKind Words",
+      valueText: "Past 50% unflushed logs lagged · past 100% voids match · 35 stable EventKind words",
+      detail: "Only exceeding ledger.max_unflushed_chunks (logging lagged past halfway) stops a match as Void to protect server memory when egress stalls; all 35 EventKind words stay wire-stable across additions.",
+    },
+  ];
+  return {
+    chunkBytes: 16384,
+    summaryCutoffPercent: 90,
+    timeoutCapPercent: 100,
+    eventKindsCount: 35,
+    onlyUnflushedOverflowVoidsMatch: true,
+    rules,
+    status: "match_ledger_stream_rules_ready",
+    statusLabel: "16 KiB Streamed Chunks · 90% Summary Cutoff · 100% Timeout · Unflushed Overflow = Void · 35 Kinds",
+    advisoryNote:
+      "Combat black-box ledgers stream 16 KiB JSON-lines chunks across 35 stable EventKind words to keep arena memory flat: hitting 90% of max_bytes drops periodic position summaries while events continue, 100% stops cleanly as Timeout, and only unflushed egress overflow stops a match as Void to protect server RAM.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+  };
+}

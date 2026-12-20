@@ -313,6 +313,8 @@ import {
   buildLabelKeyedRngRulesAdvisor,
   buildRecoveryHouseArmRulesAdvisor,
   buildStaffObserverFeedRulesAdvisor,
+  buildDetachmentCommandFenceRulesAdvisor,
+  buildMatchLedgerStreamRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8752,5 +8754,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(obs.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(obs.checkMindsCommand).toBe("+minds");
     expect(obs.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave TK: computes detachment command authority fences and 16 KiB match ledger stream bounds", () => {
+    // 1. Fenced Detachment Command Authority & Standing Objective Persistence
+    const det = buildDetachmentCommandFenceRulesAdvisor({});
+    expect(det.status).toBe("detachment_command_fence_rules_ready");
+    expect(det.maxOrderIdentityBytes).toBe(32);
+    expect(det.standingOrdersNeedNoPeriodicRenewal).toBe(true);
+    expect(det.leaderlessSuccessionRetainsObjective).toBe(true);
+    expect(det.epochsIndependentOfHelmSurviveAsTombstones).toBe(true);
+    expect(det.squadIdsMetadataOnlyNoAuthority).toBe(true);
+    expect(det.rules).toHaveLength(3);
+    expect(det.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(det.checkSortieCrewCommand).toBe("+sortie/crew");
+    expect(det.checkMindsCommand).toBe("+minds");
+
+    // 2. Streamed 16 KiB Match Ledger & 90% / 100% / Overflow Bounds
+    const ldg = buildMatchLedgerStreamRulesAdvisor({});
+    expect(ldg.status).toBe("match_ledger_stream_rules_ready");
+    expect(ldg.chunkBytes).toBe(16384);
+    expect(ldg.summaryCutoffPercent).toBe(90);
+    expect(ldg.timeoutCapPercent).toBe(100);
+    expect(ldg.eventKindsCount).toBe(35);
+    expect(ldg.onlyUnflushedOverflowVoidsMatch).toBe(true);
+    expect(ldg.rules).toHaveLength(3);
+    expect(ldg.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(ldg.checkMindsCommand).toBe("+minds");
+    expect(ldg.checkCoreCommand).toBe("+core");
   });
 });
