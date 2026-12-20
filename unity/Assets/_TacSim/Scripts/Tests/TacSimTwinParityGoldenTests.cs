@@ -2816,6 +2816,81 @@ namespace TacSim.Tests
                 Assert.AreEqual(psSec.Str("r2DescAfter", ""), psSanDoc["entries"]["room.r2"]["def"].Str("desc", ""));
                 Assert.AreEqual(psSec.Int("r3ShortDescLengthAfter", -1), psSanDoc["entries"]["room.r3"]["def"].Str("short_desc", "").Length);
             }
+
+            // Multi-Stop Outer-System Expedition & Frontier Mining Circuit Planner (engine #56)
+            {
+                var oxSec = fx["outerExpeditionAndMiningCircuit"];
+                var oxDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {}
+                }");
+                foreach (var pid in new[] { "main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "kuiper_dwarf_world" })
+                    oxDoc = TacSimOuterBodiesModel.StampOuterBodyPreset(oxDoc, pid, out _);
+
+                var oxCircuit = TacSimOuterBodiesModel.PlanFrontierMiningCircuit(oxDoc, "main_belt_metallic", 0.0, 500.0, 3, 1.0, 80.0);
+                var expC = oxSec["circuit500Mg"];
+                var expWp = expC["waypoints"].AsArray();
+                Assert.AreEqual(expWp.Count, oxCircuit.Waypoints.Count);
+                for (int wi = 0; wi < expWp.Count; wi++)
+                    Assert.AreEqual(expWp[wi].AsString(""), oxCircuit.Waypoints[wi]);
+                Assert.AreEqual(expC.Int("legCount", -1), oxCircuit.Legs.Count);
+                Assert.AreEqual(expC.Double("totalDistanceAu", -1), oxCircuit.TotalDistanceAu, 1e-6);
+                Assert.AreEqual(expC.Double("totalFlightDays", -1), oxCircuit.TotalFlightDays, 1e-6);
+                Assert.AreEqual(expC.Double("totalDwellDays", -1), oxCircuit.TotalDwellDays, 1e-6);
+                Assert.AreEqual(expC.Double("totalMissionDays", -1), oxCircuit.TotalMissionDays, 1e-6);
+                Assert.AreEqual(expC.Double("totalDeltaVKms", -1), oxCircuit.TotalDeltaVKms, 1e-6);
+                Assert.AreEqual(expC.Double("totalPropellantT", -1), oxCircuit.TotalPropellantT, 1e-6);
+                Assert.AreEqual(expC.Int("refuelStopCount", -1), oxCircuit.RefuelStopCount);
+                Assert.AreEqual(expC["refuelStopIds"].AsArray()[0].AsString(""), oxCircuit.RefuelStopIds[0]);
+                Assert.AreEqual(expC.Int("strandedLegCount", -1), oxCircuit.StrandedLegCount);
+                Assert.AreEqual(expC.Int("exceedsTankLegCount", -1), oxCircuit.ExceedsTankLegCount);
+                var expOres = expC["oresSampled"].AsArray();
+                Assert.AreEqual(expOres.Count, oxCircuit.OresSampled.Count);
+                for (int oi = 0; oi < expOres.Count; oi++)
+                    Assert.AreEqual(expOres[oi].AsString(""), oxCircuit.OresSampled[oi]);
+                Assert.AreEqual(expC.Str("feasibilityVerdict", ""), oxCircuit.FeasibilityVerdict);
+                Assert.AreEqual(expC.Int("expeditionScore", -1), oxCircuit.ExpeditionScore);
+
+                var oxEco = TacSimOuterBodiesModel.PlanFrontierMiningCircuit(oxDoc, "main_belt_metallic", 0.0, 100.0, 3, 1.0, 80.0);
+                var expE = oxSec["circuit100MgEconomy"];
+                Assert.AreEqual(expE.Double("totalDistanceAu", -1), oxEco.TotalDistanceAu, 1e-6);
+                Assert.AreEqual(expE.Double("totalFlightDays", -1), oxEco.TotalFlightDays, 1e-6);
+                Assert.AreEqual(expE.Double("totalMissionDays", -1), oxEco.TotalMissionDays, 1e-6);
+                Assert.AreEqual(expE.Double("totalPropellantT", -1), oxEco.TotalPropellantT, 1e-6);
+                Assert.AreEqual(expE.Int("refuelStopCount", -1), oxEco.RefuelStopCount);
+                Assert.AreEqual(expE.Str("feasibilityVerdict", ""), oxEco.FeasibilityVerdict);
+                Assert.AreEqual(expE.Int("expeditionScore", -1), oxEco.ExpeditionScore);
+
+                var oxDeep = TacSimOuterBodiesModel.PlanOuterExpedition(
+                    oxDoc,
+                    new[] { "main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "trojan_ice_cluster", "main_belt_metallic" },
+                    0.0, 500.0, 1.0, 80.0);
+                var expD = oxSec["deepStrandedRoute"];
+                Assert.AreEqual(expD.Int("legCount", -1), oxDeep.Legs.Count);
+                Assert.AreEqual(expD.Double("totalDistanceAu", -1), oxDeep.TotalDistanceAu, 1e-6);
+                Assert.AreEqual(expD.Double("totalMissionDays", -1), oxDeep.TotalMissionDays, 1e-6);
+                Assert.AreEqual(expD.Double("totalPropellantT", -1), oxDeep.TotalPropellantT, 1e-6);
+                Assert.AreEqual(expD.Int("refuelStopCount", -1), oxDeep.RefuelStopCount);
+                Assert.AreEqual(expD.Int("strandedLegCount", -1), oxDeep.StrandedLegCount);
+                Assert.AreEqual(expD.Int("exceedsTankLegCount", -1), oxDeep.ExceedsTankLegCount);
+                Assert.AreEqual(expD.Str("feasibilityVerdict", ""), oxDeep.FeasibilityVerdict);
+                Assert.AreEqual(expD.Int("expeditionScore", -1), oxDeep.ExpeditionScore);
+
+                var oxKuiper = TacSimOuterBodiesModel.PlanOuterExpedition(
+                    oxDoc,
+                    new[] { "main_belt_metallic", "kuiper_dwarf_world" },
+                    0.0, 1000.0, 1.0, 80.0);
+                var expK = oxSec["kuiperExceedsTank"];
+                Assert.AreEqual(expK.Int("legCount", -1), oxKuiper.Legs.Count);
+                Assert.AreEqual(expK.Double("totalDistanceAu", -1), oxKuiper.TotalDistanceAu, 1e-6);
+                Assert.AreEqual(expK.Double("totalMissionDays", -1), oxKuiper.TotalMissionDays, 1e-6);
+                Assert.AreEqual(expK.Double("totalPropellantT", -1), oxKuiper.TotalPropellantT, 1e-6);
+                Assert.AreEqual(expK.Int("refuelStopCount", -1), oxKuiper.RefuelStopCount);
+                Assert.AreEqual(expK.Int("strandedLegCount", -1), oxKuiper.StrandedLegCount);
+                Assert.AreEqual(expK.Int("exceedsTankLegCount", -1), oxKuiper.ExceedsTankLegCount);
+                Assert.AreEqual(expK.Str("feasibilityVerdict", ""), oxKuiper.FeasibilityVerdict);
+                Assert.AreEqual(expK.Int("expeditionScore", -1), oxKuiper.ExpeditionScore);
+            }
         }
     }
 }

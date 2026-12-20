@@ -18,6 +18,7 @@
     duplicateOuterBody,
     findOptimalTransitWindow,
     indexBodiesById,
+    planFrontierMiningCircuit,
     removeOuterBody,
     repairOuterBodiesMetadata,
     resolveParentOrbitSpec,
@@ -102,6 +103,12 @@
   const transferMatrix = $derived.by(() => {
     if (!activeBody || report.bodies.length < 2) return null;
     return computeOuterTransferMatrix(doc, activeBody.id, dayOffset, driveAccelMg);
+  });
+
+  const miningCircuit = $derived.by(() => {
+    if (!activeBody || report.bodies.length < 2) return null;
+    const plan = planFrontierMiningCircuit(doc, activeBody.id, dayOffset, driveAccelMg, 3);
+    return plan.legs.length > 0 ? plan : null;
   });
 
   // Logarithmic radial mapping so Main Belt (2.5 AU) and Neptune (30 AU) both read clearly.
@@ -479,6 +486,21 @@
                   </button>
                 {/each}
               </div>
+            </div>
+          {/if}
+          {#if miningCircuit}
+            <div class="window-row" data-testid="outer-mining-circuit">
+              <span>
+                Mining Circuit ({miningCircuit.feasibilityVerdict} · Score {miningCircuit.expeditionScore}%):
+                <strong>{miningCircuit.waypoints.join(" -> ")}</strong>
+                · {miningCircuit.totalMissionDays}d · {miningCircuit.totalPropellantT}t Dray
+                {#if miningCircuit.refuelStopCount > 0}
+                  · {miningCircuit.refuelStopCount} refuel stop(s)
+                {/if}
+              </span>
+              {#if miningCircuit.oresSampled.length > 0}
+                <span class="muted">Ores: {miningCircuit.oresSampled.join(", ")}</span>
+              {/if}
             </div>
           {/if}
         </div>

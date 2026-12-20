@@ -2195,5 +2195,37 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void CorridorView_OuterExpeditionAndMiningCircuit_PlansIsruRefuelAndSingleTankModes()
+        {
+            var host = new GameObject("OuterExpeditionHost");
+            try
+            {
+                var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {}
+                }");
+                doc = TacSimOuterBodiesModel.StampOuterBodyPreset(doc, "main_belt_metallic", out _);
+                doc = TacSimOuterBodiesModel.StampOuterBodyPreset(doc, "trojan_ice_cluster", out _);
+                doc = TacSimOuterBodiesModel.StampOuterBodyPreset(doc, "kuiper_dwarf_world", out _);
+
+                view.Refresh(doc, "main_belt_metallic", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastOuterMiningCircuit);
+                Assert.AreEqual("refuel_viable", view.LastOuterMiningCircuit.FeasibilityVerdict);
+                Assert.AreEqual(1, view.LastOuterMiningCircuit.RefuelStopCount);
+                Assert.AreEqual(92, view.LastOuterMiningCircuit.ExpeditionScore);
+
+                var kuiperPlan = view.PlanCustomOuterExpedition(new[] { "main_belt_metallic", "kuiper_dwarf_world" }, 0.0, 1000.0);
+                Assert.AreEqual("infeasible", kuiperPlan.FeasibilityVerdict);
+                Assert.AreEqual(1, kuiperPlan.ExceedsTankLegCount);
+                Assert.AreEqual(60, kuiperPlan.ExpeditionScore);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

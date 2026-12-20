@@ -64,6 +64,7 @@ namespace TacSim.UI
         public StudioCorridorTradeLoopReport LastTradeLoopReport { get; private set; }
         public StudioCorridorNetworkAuditReport LastNetworkAudit { get; private set; }
         public StudioRegionBiomeAuditReport LastRegionBiomeAudit { get; private set; }
+        public StudioOuterExpeditionPlan LastOuterMiningCircuit { get; private set; }
 
         public TacSimCorridorView(
             Transform parent,
@@ -604,6 +605,14 @@ namespace TacSim.UI
                     0.0,
                     500.0)
                 : null;
+            LastOuterMiningCircuit = report.Bodies.Count >= 2
+                ? TacSimOuterBodiesModel.PlanFrontierMiningCircuit(
+                    _doc,
+                    string.IsNullOrEmpty(_selectedEntryId) ? report.Bodies[0].Id : _selectedEntryId,
+                    0.0,
+                    500.0,
+                    3)
+                : null;
             _headerText.text = $"Outer Bodies Orbital Ephemeris  ({report.PlanetCount} planets, {report.MoonCount} moons, {report.ClusterCount} clusters)";
             var tel = new StringBuilder();
             tel.Append($"Bodies: {report.Bodies.Count}  |  Frontier Clusters: {report.FrontierClusterCount}  |  Health: {LastOuterBodiesAudit.HealthScore}%");
@@ -661,6 +670,16 @@ namespace TacSim.UI
             if (report.FixedCount > 0)
                 _onCommitDoc?.Invoke(next, $"Normalized {report.FixedCount} outer body ephemeris / cluster field(s).");
             return report;
+        }
+
+        public StudioOuterExpeditionPlan PlanCustomOuterExpedition(
+            IReadOnlyList<string> waypoints,
+            double startDayOffset = 0.0,
+            double accelMg = 500.0)
+        {
+            if (_doc == null) return new StudioOuterExpeditionPlan();
+            LastOuterMiningCircuit = TacSimOuterBodiesModel.PlanOuterExpedition(_doc, waypoints, startDayOffset, accelMg);
+            return LastOuterMiningCircuit;
         }
 
         public string TriggerAddOuterBody(

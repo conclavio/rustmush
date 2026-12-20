@@ -1384,3 +1384,281 @@ export function computeOuterTransferMatrix(
     rows,
   };
 }
+
+export type ExpeditionFeasibilityVerdict = "single_tank" | "refuel_viable" | "infeasible";
+
+export interface OuterExpeditionLeg {
+  legIndex: number;
+  fromId: string;
+  toId: string;
+  departDay: number;
+  arrivalDay: number;
+  distanceAu: number;
+  durationDays: number;
+  totalDeltaVKms: number;
+  propellantNeedT: number;
+  refueledAtDeparture: boolean;
+  refueledMassT: number;
+  fuelRemainingAfterT: number;
+  exceedsSingleTank: boolean;
+  strandedBeforeRefuel: boolean;
+}
+
+export interface OuterExpeditionPlan {
+  waypoints: string[];
+  startDayOffset: number;
+  accelMg: number;
+  dwellDaysPerStop: number;
+  tankageT: number;
+  legs: OuterExpeditionLeg[];
+  totalDistanceAu: number;
+  totalFlightDays: number;
+  totalDwellDays: number;
+  totalMissionDays: number;
+  totalDeltaVKms: number;
+  totalPropellantT: number;
+  refuelStopCount: number;
+  refuelStopIds: string[];
+  strandedLegCount: number;
+  exceedsTankLegCount: number;
+  oresSampled: string[];
+  feasibilityVerdict: ExpeditionFeasibilityVerdict;
+  expeditionScore: number;
+}
+
+function round1AwayOuter(v: number): number {
+  return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
+}
+
+function round2AwayOuter(v: number): number {
+  return v >= 0 ? Math.floor(v * 100 + 0.5) / 100 : -Math.floor(-v * 100 + 0.5) / 100;
+}
+
+function canBodyRefuelExpedition(body: EphemerisBodySummary, isOriginDepot: boolean): boolean {
+  return (
+    isOriginDepot ||
+    body.outerKind === "planet" ||
+    body.oreFamilies.includes("ice_ore")
+  );
+}
+
+/**
+ * Simulate a multi-stop outer-system expedition across moving-epoch ephemeris positions,
+ * tracking Dray propellant burn, ISRU/depot refueling stops, dwell days, and feasibility.
+ */
+export function planOuterExpedition(
+  doc: JsonValue,
+  waypoints: readonly string[],
+  startDayOffset = 0,
+  accelMg = 500,
+  dwellDaysPerStop = 1.0,
+  tankageT = DRAY_TANKAGE_T,
+): OuterExpeditionPlan {
+  const report = analyzeOuterBodiesPack(doc);
+  const byId = indexBodiesById(report.bodies);
+  const safeTank = Math.max(1, tankageT);
+  const safeDwell = Math.max(0, dwellDaysPerStop);
+
+  const validIds: string[] = [];
+  for (const rawId of waypoints) {
+    const id = rawId.trim();
+    if (!id || !byId[id]) continue;
+    if (validIds.length > 0 && validIds[validIds.length - 1] === id) continue;
+    validIds.push(id);
+  }
+
+  const oreSet = new Set<string>();
+  for (const id of validIds) {
+    for (const ore of byId[id]!.oreFamilies) oreSet.add(ore);
+  }
+  const oresSampled = [...oreSet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  if (validIds.length < 2) {
+    return {
+      waypoints: validIds,
+      startDayOffset,
+      accelMg,
+      dwellDaysPerStop: safeDwell,
+      tankageT: safeTank,
+      legs: [],
+      totalDistanceAu: 0,
+      totalFlightDays: 0,
+      totalDwellDays: 0,
+      totalMissionDays: 0,
+      totalDeltaVKms: 0,
+      totalPropellantT: 0,
+      refuelStopCount: 0,
+      refuelStopIds: [],
+      strandedLegCount: 0,
+      exceedsTankLegCount: 0,
+      oresSampled,
+      feasibilityVerdict: "single_tank",
+      expeditionScore: 100,
+    };
+  }
+
+  const legs: OuterExpeditionLeg[] = [];
+  const refuelStopIds: string[] = [];
+  let currentDay = startDayOffset;
+  let fuelRemainingT = safeTank;
+  let totalDistanceAu = 0;
+  let totalFlightDays = 0;
+  let totalDeltaVKms = 0;
+  let totalPropellantT = 0;
+  let refuelStopCount = 0;
+  let strandedLegCount = 0;
+  let exceedsTankLegCount = 0;
+
+  for (let i = 0; i < validIds.length - 1; i++) {
+    const fromBody = byId[validIds[i]!]!;
+    const toBody = byId[validIds[i + 1]!]!;
+    const est = computeFlipBurnTransit(fromBody, toBody, currentDay, accelMg, byId);
+    const needT = est.drayPropellantNeedT;
+    const exceedsSingleTank = needT > safeTank;
+    let refueledAtDeparture = false;
+    let refueledMassT = 0;
+    let strandedBeforeRefuel = false;
+
+    if (exceedsSingleTank) {
+      exceedsTankLegCount++;
+      fuelRemainingT = 0;
+    } else if (fuelRemainingT + 1e-9 < needT) {
+      if (canBodyRefuelExpedition(fromBody, i === 0)) {
+        refueledAtDeparture = true;
+        refueledMassT = round1AwayOuter(safeTank - fuelRemainingT);
+        fuelRemainingT = round1AwayOuter(Math.max(0, safeTank - needT));
+        refuelStopCount++;
+        refuelStopIds.push(fromBody.id);
+      } else {
+        strandedBeforeRefuel = true;
+        strandedLegCount++;
+        fuelRemainingT = 0;
+      }
+    } else {
+      fuelRemainingT = round1AwayOuter(Math.max(0, fuelRemainingT - needT));
+    }
+
+    const departDay = round1AwayOuter(currentDay);
+    const arrivalDay = round1AwayOuter(currentDay + est.durationDays);
+    legs.push({
+      legIndex: i,
+      fromId: fromBody.id,
+      toId: toBody.id,
+      departDay,
+      arrivalDay,
+      distanceAu: est.distanceAu,
+      durationDays: est.durationDays,
+      totalDeltaVKms: est.totalDeltaVKms,
+      propellantNeedT: needT,
+      refueledAtDeparture,
+      refueledMassT,
+      fuelRemainingAfterT: fuelRemainingT,
+      exceedsSingleTank,
+      strandedBeforeRefuel,
+    });
+
+    totalDistanceAu += est.distanceAu;
+    totalFlightDays += est.durationDays;
+    totalDeltaVKms += est.totalDeltaVKms;
+    totalPropellantT += needT;
+    currentDay += est.durationDays + (i < validIds.length - 2 ? safeDwell : 0);
+  }
+
+  const totalDwellDays = round1AwayOuter(Math.max(0, validIds.length - 2) * safeDwell);
+  const roundedFlight = round1AwayOuter(totalFlightDays);
+  const totalMissionDays = round1AwayOuter(roundedFlight + totalDwellDays);
+  const feasibilityVerdict: ExpeditionFeasibilityVerdict =
+    exceedsTankLegCount > 0 || strandedLegCount > 0
+      ? "infeasible"
+      : refuelStopCount > 0
+        ? "refuel_viable"
+        : "single_tank";
+
+  const expeditionScore = Math.max(
+    0,
+    Math.min(
+      100,
+      100 -
+        exceedsTankLegCount * 40 -
+        strandedLegCount * 35 -
+        refuelStopCount * 8 -
+        (totalMissionDays > 120 ? 10 : 0),
+    ),
+  );
+
+  return {
+    waypoints: validIds,
+    startDayOffset,
+    accelMg,
+    dwellDaysPerStop: safeDwell,
+    tankageT: safeTank,
+    legs,
+    totalDistanceAu: round2AwayOuter(totalDistanceAu),
+    totalFlightDays: roundedFlight,
+    totalDwellDays,
+    totalMissionDays,
+    totalDeltaVKms: round1AwayOuter(totalDeltaVKms),
+    totalPropellantT: round1AwayOuter(totalPropellantT),
+    refuelStopCount,
+    refuelStopIds,
+    strandedLegCount,
+    exceedsTankLegCount,
+    oresSampled,
+    feasibilityVerdict,
+    expeditionScore,
+  };
+}
+
+/**
+ * Automatically plan a greedy nearest-neighbor round-trip mining survey circuit
+ * visiting up to `maxStops` ore-bearing outer bodies starting and returning to `originId`.
+ */
+export function planFrontierMiningCircuit(
+  doc: JsonValue,
+  originId: string,
+  startDayOffset = 0,
+  accelMg = 500,
+  maxStops = 3,
+  dwellDaysPerStop = 1.0,
+  tankageT = DRAY_TANKAGE_T,
+): OuterExpeditionPlan {
+  const report = analyzeOuterBodiesPack(doc);
+  const byId = indexBodiesById(report.bodies);
+  const origin = byId[originId] ?? report.bodies[0] ?? null;
+  if (!origin) {
+    return planOuterExpedition(doc, [], startDayOffset, accelMg, dwellDaysPerStop, tankageT);
+  }
+
+  const candidates = report.bodies.filter((b) => b.id !== origin.id && b.oreFamilies.length > 0);
+  const visited = new Set<string>([origin.id]);
+  const route: string[] = [origin.id];
+  const stopLimit = Math.max(1, Math.floor(maxStops));
+  let cur = origin;
+  let curDay = startDayOffset;
+
+  while (route.length - 1 < stopLimit) {
+    let bestCand: EphemerisBodySummary | null = null;
+    let bestDur = Infinity;
+    for (const cand of candidates) {
+      if (visited.has(cand.id)) continue;
+      const est = computeFlipBurnTransit(cur, cand, curDay, accelMg, byId);
+      if (
+        est.durationDays < bestDur - 1e-9 ||
+        (Math.abs(est.durationDays - bestDur) <= 1e-9 && bestCand && cand.id < bestCand.id)
+      ) {
+        bestDur = est.durationDays;
+        bestCand = cand;
+      }
+    }
+    if (!bestCand) break;
+    route.push(bestCand.id);
+    visited.add(bestCand.id);
+    curDay += bestDur + Math.max(0, dwellDaysPerStop);
+    cur = bestCand;
+  }
+
+  if (route.length > 1) {
+    route.push(origin.id);
+  }
+  return planOuterExpedition(doc, route, startDayOffset, accelMg, dwellDaysPerStop, tankageT);
+}

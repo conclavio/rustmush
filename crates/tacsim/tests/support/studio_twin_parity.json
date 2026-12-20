@@ -1728,5 +1728,55 @@
     "r1ConsoleAfter": "The shuttle transfer pad opens deep-corridor transit lanes.",
     "r2DescAfter": "Empty Hold occupies a pressurized bay along the station deck, fitted with deck plates and service conduits.",
     "r3ShortDescLengthAfter": 256
+  },
+  "outerExpeditionAndMiningCircuit": {
+    "circuit500Mg": {
+      "waypoints": ["main_belt_metallic", "trojan_ice_cluster", "main_belt_metallic"],
+      "legCount": 2,
+      "totalDistanceAu": 11.11,
+      "totalFlightDays": 19.1,
+      "totalDwellDays": 1.0,
+      "totalMissionDays": 20.1,
+      "totalDeltaVKms": 8073.1,
+      "totalPropellantT": 110.4,
+      "refuelStopCount": 1,
+      "refuelStopIds": ["trojan_ice_cluster"],
+      "strandedLegCount": 0,
+      "exceedsTankLegCount": 0,
+      "oresSampled": ["carbon_ore", "ice_ore", "metal_ore", "strategic_ore"],
+      "feasibilityVerdict": "refuel_viable",
+      "expeditionScore": 92
+    },
+    "circuit100MgEconomy": {
+      "totalDistanceAu": 11.18,
+      "totalFlightDays": 42.8,
+      "totalMissionDays": 43.8,
+      "totalPropellantT": 47.5,
+      "refuelStopCount": 0,
+      "feasibilityVerdict": "single_tank",
+      "expeditionScore": 100
+    },
+    "deepStrandedRoute": {
+      "legCount": 4,
+      "totalDistanceAu": 21.64,
+      "totalMissionDays": 40.6,
+      "totalPropellantT": 217.6,
+      "refuelStopCount": 2,
+      "strandedLegCount": 1,
+      "exceedsTankLegCount": 0,
+      "feasibilityVerdict": "infeasible",
+      "expeditionScore": 49
+    },
+    "kuiperExceedsTank": {
+      "legCount": 1,
+      "totalDistanceAu": 41.9,
+      "totalMissionDays": 18.5,
+      "totalPropellantT": 269.9,
+      "refuelStopCount": 0,
+      "strandedLegCount": 0,
+      "exceedsTankLegCount": 1,
+      "feasibilityVerdict": "infeasible",
+      "expeditionScore": 60
+    }
   }
 }
