@@ -1842,6 +1842,15 @@ namespace TacSim.UI
         private Button _resUrdChartBtn;
         public WeaponFireRefusalRulesPlan LatestWeaponFireRefusalRules { get; private set; }
         public MicroradianResolutionRulesPlan LatestMicroradianResolutionRules { get; private set; }
+        // Wave TP (PR 151): Native Station-Rule Grammar & Compact Floor + Ore Pocket Cursor & Deposit Re-Roll Ledger
+        private Button _rulGrmMindsBtn;
+        private Button _rulGrmCoreBtn;
+        private Button _rulGrmPlansBtn;
+        private Button _pktCurChartBtn;
+        private Button _pktCurTvBtn;
+        private Button _pktCurSurveyBtn;
+        public StationRuleGrammarRulesPlan LatestStationRuleGrammarRules { get; private set; }
+        public PocketCursorRerollRulesPlan LatestPocketCursorRerollRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3814,6 +3823,12 @@ namespace TacSim.UI
                 "res_urd_plans" => _resUrdPlansBtn,
                 "res_urd_bay" => _resUrdBayBtn,
                 "res_urd_chart" => _resUrdChartBtn,
+                "rul_grm_minds" => _rulGrmMindsBtn,
+                "rul_grm_core" => _rulGrmCoreBtn,
+                "rul_grm_plans" => _rulGrmPlansBtn,
+                "pkt_cur_chart" => _pktCurChartBtn,
+                "pkt_cur_tv" => _pktCurTvBtn,
+                "pkt_cur_survey" => _pktCurSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6189,6 +6204,14 @@ namespace TacSim.UI
             _resUrdPlansBtn = null;
             _resUrdBayBtn = null;
             _resUrdChartBtn = null;
+            LatestStationRuleGrammarRules = null;
+            LatestPocketCursorRerollRules = null;
+            _rulGrmMindsBtn = null;
+            _rulGrmCoreBtn = null;
+            _rulGrmPlansBtn = null;
+            _pktCurChartBtn = null;
+            _pktCurTvBtn = null;
+            _pktCurSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12091,6 +12114,14 @@ namespace TacSim.UI
             _resUrdPlansBtn = null;
             _resUrdBayBtn = null;
             _resUrdChartBtn = null;
+            LatestStationRuleGrammarRules = null;
+            LatestPocketCursorRerollRules = null;
+            _rulGrmMindsBtn = null;
+            _rulGrmCoreBtn = null;
+            _rulGrmPlansBtn = null;
+            _pktCurChartBtn = null;
+            _pktCurTvBtn = null;
+            _pktCurSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18401,6 +18432,37 @@ namespace TacSim.UI
                 SetRect(_resUrdBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _resUrdChartBtn = CreateButton(rescTo.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(resChartCmdTo));
                 SetRect(_resUrdChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TP (PR 151): Native Station-Rule Grammar & Compact Floor + Ore Pocket Cursor & Deposit Re-Roll Ledger
+                LatestStationRuleGrammarRules = TacSimEconomyParsers.BuildStationRuleGrammarRulesAdvisor(tradeForIndustry);
+                var rulTp = LatestStationRuleGrammarRules;
+                var rulcTp = CreateCardRow(_industryOrderCardsRoot, "StationRuleGrammarCard", new Color(0.20f, 0.20f, 0.26f, 0.96f), 40f);
+                var rullTp = CreateText(rulcTp.transform, $"[RULE GRAMMAR: {rulTp.StatusLabel}] {rulTp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rullTp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rulMindsCmdTp = rulTp.CheckMindsCommand;
+                string rulCoreCmdTp = rulTp.CheckCoreCommand;
+                string rulPlansCmdTp = rulTp.CheckSortiePlansCommand;
+                _rulGrmMindsBtn = CreateButton(rulcTp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rulMindsCmdTp));
+                SetRect(_rulGrmMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rulGrmCoreBtn = CreateButton(rulcTp.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rulCoreCmdTp));
+                SetRect(_rulGrmCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rulGrmPlansBtn = CreateButton(rulcTp.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rulPlansCmdTp));
+                SetRect(_rulGrmPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPocketCursorRerollRules = TacSimEconomyParsers.BuildPocketCursorRerollRulesAdvisor(tradeForIndustry);
+                var curTp = LatestPocketCursorRerollRules;
+                var curcTp = CreateCardRow(_industryOrderCardsRoot, "PocketCursorRerollCard", new Color(0.16f, 0.24f, 0.20f, 0.96f), 40f);
+                var curlTp = CreateText(curcTp.transform, $"[POCKET CURSOR: {curTp.StatusLabel}] {curTp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(curlTp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string curChartCmdTp = curTp.CheckGroundChartCommand;
+                string curTvCmdTp = curTp.CheckTvCommand;
+                string curSurveyCmdTp = curTp.CheckSurveyCommand;
+                _pktCurChartBtn = CreateButton(curcTp.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(curChartCmdTp));
+                SetRect(_pktCurChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _pktCurTvBtn = CreateButton(curcTp.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(curTvCmdTp));
+                SetRect(_pktCurTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _pktCurSurveyBtn = CreateButton(curcTp.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(curSurveyCmdTp));
+                SetRect(_pktCurSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

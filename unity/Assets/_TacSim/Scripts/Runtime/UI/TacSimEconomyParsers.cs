@@ -28631,6 +28631,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MicroradianResolutionRuleRow { Id = "acceptance_frozen_facet_band_reresolve", Label = "Frozen Acceptance Cone — Turning Target Re-Resolves Facet Against Same Draw", ValueText = "5 bands (front/left/right/rear/top) · facet shift recomputes angular width on same cone & draw", Detail = "Shooter speed, gunnery, sight health, and error cone lock at fire acceptance; if the target turns to present a different silhouette band before impact, re-resolution updates only the presented width against the identical error cone and hit draw." });
             return plan;
         }
+
+        // Wave TP (PR 151): Native Station-Rule Grammar & Compact Floor + Ore Pocket Cursor & Deposit Re-Roll Ledger
+        public static StationRuleGrammarRulesPlan BuildStationRuleGrammarRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StationRuleGrammarRulesPlan
+            {
+                MaxRulePredicates = 4,
+                MaxRuleCommandBytes = 1024,
+                MaxRuleRangeMeters = 10000,
+                MaxRuleSlots = 6,
+                CompactFloorRefusedNeverSilentlyClamped = true,
+                Status = "station_rule_grammar_rules_ready",
+                StatusLabel = "4 Predicates · 1,024 B · 10 km Max · 6 Slots · Compact Floor Refused Never Clamped",
+                AdvisoryNote = "Native station rules cap at 4 predicates, 1,024 UTF-8 bytes, 10,000 meters range, and physical slots 1 through 6 (with ALL arming atomically). Odds under the Compact floor are refused as typed never silently clamped, rules may name only classified contacts on the caller's own plot, and think-only conditions refuse on a dormant mind.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new StationRuleGrammarRuleRow { Id = "bounded_native_station_rule_limits", Label = "Bounded Native Station-Rule Limits — 4 Predicates, 1,024 B, 10 km Range & 6 Slots", ValueText = "<=4 predicates · <=1,024 UTF-8 bytes · <=10,000 m range · slots 1..=6 (core may grant fewer)", Detail = "Native station-rule commands (FIRE/HOLD/LOCK WHEN) cap at 4 predicates (including any target selector), 1,024 UTF-8 bytes, 10,000 meters range, and physical slots 1 through 6, with ALL expanding as one atomic arming." });
+            plan.Rules.Add(new StationRuleGrammarRuleRow { Id = "compact_floor_refused_and_identified_contacts_only", Label = "Compact Odds Floor Refused Never Clamped — Only Identified Contacts Named", ValueText = "Unlawful odds refused as typed · unclassified contacts rejected · unknown readings evaluate false", Detail = "Rules asking for odds below the captured Compact floor are rejected verbatim rather than silently raised, native rules may only cite contacts already classified on the caller's own plot, and unearned sensor readings evaluate false." });
+            plan.Rules.Add(new StationRuleGrammarRuleRow { Id = "projection_only_parser_and_dormant_think_guard", Label = "Permitted Projection Parsing & Dormant-Mind Think-Only Refusal", ValueText = "Zero world-truth lookup during parse · think-only terms refused on pilot's dormant mind", Detail = "Rule parsing reads only the caller's permitted frame projection—never world truth—and rejects think-only predicates when a pilot's mind is dormant, deferring slot capacity and channel authority checks to arena admission." });
+            return plan;
+        }
+
+        public static PocketCursorRerollRulesPlan BuildPocketCursorRerollRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PocketCursorRerollRulesPlan
+            {
+                MaxCursorRows = 64,
+                MaxPocketTonnes = 24,
+                MaxPocketNumberWideSite = 1024,
+                IndustrySweepAuditSeconds = 60,
+                RerollPreservesWorkedTonnesAndLockedPockets = true,
+                Status = "pocket_cursor_reroll_rules_ready",
+                StatusLabel = "64 Rows · 24 t Pocket Cap · 60 s Conservation Sweep · Re-Roll Preserves Renewal Tonnes",
+                AdvisoryNote = "Surface deposit cursors (tacsim.pockets) track up to 64 drawn or locked pockets (max 24 t per rich pocket, indices 1..=1,024 on 512 sites) under a 60-second conservation sweep (initial_reserve - pool == audit_drawn) and stay strictly server-side. Worked-out deposit re-rolls preserve active locks and shift cleared draws into carried_t so claim renewal worked totals never fall.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new PocketCursorRerollRuleRow { Id = "cursor_row_tonnage_and_address_bounds", Label = "64-Row Deposit Cursor, 24 t Pocket Ceiling & 1..=1,024 Wide-Site Pocket Index", ValueText = "<=64 drawn/locked rows · <=24 t max pocket yield · pocket #1..=1,024 (256 on standard site)", Detail = "Each surface deposit's tacsim.pockets sidecar tracks up to 64 drawn or locked ore pockets in strictly increasing pocket-number order (1..=256 on 256 sites, 1..=1,024 on 512 sites), with no rich pocket ever exceeding 24 tonnes." });
+            plan.Rules.Add(new PocketCursorRerollRuleRow { Id = "sixty_second_industry_audit_and_single_lock_home", Label = "60 s Conservation Audit Invariant & Single Home for Active Rig Pocket Locks", ValueText = "initial_reserve - pool == audit_drawn every 60 s · mismatch closes block · never projected to players", Detail = "Industry's 60-second sweep verifies initial_reserve minus pool equals audit_drawn on every deposit (closing the block on mismatch) while tacsim.pockets acts as the sole lock home and stays strictly server-side, never projected into player text or offers." });
+            plan.Rules.Add(new PocketCursorRerollRuleRow { Id = "worked_out_deposit_reroll_ledger_preserves_totals", Label = "Worked-Out Deposit Re-Roll Ledger — Preserves Renewal Tonnes & Active Locks", ValueText = "After ore_reroll_ic_days · credits reserve · moves drawn_t -> carried_t · rerolled_t <= carried_t", Detail = "Once worked out and past ore_reroll_ic_days, a deposit re-rolls in one bundle: crediting its reserve, shifting cleared drawn_t into carried_t so claim renewal worked tonnes never drop, keeping locked rows intact, and holding rerolled_t at or below carried_t." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -37283,5 +37328,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckBayCommand = "+bay ship";
         public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class StationRuleGrammarRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StationRuleGrammarRulesPlan
+    {
+        public int MaxRulePredicates = 4;
+        public int MaxRuleCommandBytes = 1024;
+        public int MaxRuleRangeMeters = 10000;
+        public int MaxRuleSlots = 6;
+        public bool CompactFloorRefusedNeverSilentlyClamped = true;
+        public List<StationRuleGrammarRuleRow> Rules { get; } = new List<StationRuleGrammarRuleRow>();
+        public string Status = "station_rule_grammar_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class PocketCursorRerollRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PocketCursorRerollRulesPlan
+    {
+        public int MaxCursorRows = 64;
+        public int MaxPocketTonnes = 24;
+        public int MaxPocketNumberWideSite = 1024;
+        public int IndustrySweepAuditSeconds = 60;
+        public bool RerollPreservesWorkedTonnesAndLockedPockets = true;
+        public List<PocketCursorRerollRuleRow> Rules { get; } = new List<PocketCursorRerollRuleRow>();
+        public string Status = "pocket_cursor_reroll_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
     }
 }
