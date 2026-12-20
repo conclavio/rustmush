@@ -317,6 +317,8 @@ import {
   buildMatchLedgerStreamRulesAdvisor,
   buildRigMindClaimArmRulesAdvisor,
   buildStaffSurfaceRecoveryRulesAdvisor,
+  buildArenaPostureSyncRulesAdvisor,
+  buildMindTraceLifecycleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8812,5 +8814,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rec.checkTvCommand).toBe("+tv");
     expect(rec.checkBayCommand).toBe("+bay ship");
     expect(rec.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave TM: computes arena posture sync rules and diagnostic mind trace lifecycle bounds", () => {
+    // 1. Arena Unit Posture Sync & Absent-Mind Standing Orders
+    const pst = buildArenaPostureSyncRulesAdvisor({});
+    expect(pst.status).toBe("arena_posture_sync_rules_ready");
+    expect(pst.postureKindsCount).toBe(3);
+    expect(pst.defaultPostureOmitsSnapshotKey).toBe(true);
+    expect(pst.absentMindChangeLaysStandingOrderImmediately).toBe(true);
+    expect(pst.postureChangeAloneTriggersImmediateFrame).toBe(true);
+    expect(pst.playerFlownPostureIsFrameWordOnly).toBe(true);
+    expect(pst.rules).toHaveLength(3);
+    expect(pst.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(pst.checkMindsCommand).toBe("+minds");
+    expect(pst.checkTvCommand).toBe("+tv");
+
+    // 2. Diagnostic Mind Trace Lifecycle & Late-Cancellation Bounds
+    const trc = buildMindTraceLifecycleRulesAdvisor({});
+    expect(trc.status).toBe("mind_trace_lifecycle_rules_ready");
+    expect(trc.cancellationReasonsCount).toBe(5);
+    expect(trc.updatesPerSimSecond).toBe(1);
+    expect(trc.maxRulePredicatesPerTraceReadback).toBe(4);
+    expect(trc.lateCancelRetainsCoarseFaultWithoutInventingDetail).toBe(true);
+    expect(trc.diagnosticJoinsNeverAlterExecutionOrState).toBe(true);
+    expect(trc.rules).toHaveLength(3);
+    expect(trc.checkMindsCommand).toBe("+minds");
+    expect(trc.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(trc.checkCoreCommand).toBe("+core");
   });
 });

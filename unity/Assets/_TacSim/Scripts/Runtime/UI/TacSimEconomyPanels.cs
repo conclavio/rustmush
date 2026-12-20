@@ -1815,6 +1815,15 @@ namespace TacSim.UI
         private Button _stfRecSalvageBtn;
         public RigMindClaimArmRulesPlan LatestRigMindClaimArmRules { get; private set; }
         public StaffSurfaceRecoveryRulesPlan LatestStaffSurfaceRecoveryRules { get; private set; }
+        // Wave TM (PR 148): Arena Unit Posture Sync & Absent-Mind Orders + Diagnostic Mind Trace Lifecycle
+        private Button _pstSncPlansBtn;
+        private Button _pstSncMindsBtn;
+        private Button _pstSncTvBtn;
+        private Button _trcRunMindsBtn;
+        private Button _trcRunPlansBtn;
+        private Button _trcRunCoreBtn;
+        public ArenaPostureSyncRulesPlan LatestArenaPostureSyncRules { get; private set; }
+        public MindTraceLifecycleRulesPlan LatestMindTraceLifecycleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3769,6 +3778,12 @@ namespace TacSim.UI
                 "stf_rec_tv" => _stfRecTvBtn,
                 "stf_rec_bay" => _stfRecBayBtn,
                 "stf_rec_salvage" => _stfRecSalvageBtn,
+                "pst_snc_plans" => _pstSncPlansBtn,
+                "pst_snc_minds" => _pstSncMindsBtn,
+                "pst_snc_tv" => _pstSncTvBtn,
+                "trc_run_minds" => _trcRunMindsBtn,
+                "trc_run_plans" => _trcRunPlansBtn,
+                "trc_run_core" => _trcRunCoreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6120,6 +6135,14 @@ namespace TacSim.UI
             _stfRecTvBtn = null;
             _stfRecBayBtn = null;
             _stfRecSalvageBtn = null;
+            LatestArenaPostureSyncRules = null;
+            LatestMindTraceLifecycleRules = null;
+            _pstSncPlansBtn = null;
+            _pstSncMindsBtn = null;
+            _pstSncTvBtn = null;
+            _trcRunMindsBtn = null;
+            _trcRunPlansBtn = null;
+            _trcRunCoreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11998,6 +12021,14 @@ namespace TacSim.UI
             _stfRecTvBtn = null;
             _stfRecBayBtn = null;
             _stfRecSalvageBtn = null;
+            LatestArenaPostureSyncRules = null;
+            LatestMindTraceLifecycleRules = null;
+            _pstSncPlansBtn = null;
+            _pstSncMindsBtn = null;
+            _pstSncTvBtn = null;
+            _trcRunMindsBtn = null;
+            _trcRunPlansBtn = null;
+            _trcRunCoreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -18215,6 +18246,37 @@ namespace TacSim.UI
                 SetRect(_stfRecBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _stfRecSalvageBtn = CreateButton(reccTl.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recSalvCmdTl));
                 SetRect(_stfRecSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TM (PR 148): Arena Unit Posture Sync & Absent-Mind Orders + Diagnostic Mind Trace Lifecycle
+                LatestArenaPostureSyncRules = TacSimEconomyParsers.BuildArenaPostureSyncRulesAdvisor(tradeForIndustry);
+                var pstTm = LatestArenaPostureSyncRules;
+                var pstcTm = CreateCardRow(_industryOrderCardsRoot, "ArenaPostureSyncCard", new Color(0.18f, 0.22f, 0.24f, 0.96f), 40f);
+                var pstlTm = CreateText(pstcTm.transform, $"[POSTURE SYNC: {pstTm.StatusLabel}] {pstTm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pstlTm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pstPlansCmdTm = pstTm.CheckSortiePlansCommand;
+                string pstMindsCmdTm = pstTm.CheckMindsCommand;
+                string pstTvCmdTm = pstTm.CheckTvCommand;
+                _pstSncPlansBtn = CreateButton(pstcTm.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pstPlansCmdTm));
+                SetRect(_pstSncPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _pstSncMindsBtn = CreateButton(pstcTm.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pstMindsCmdTm));
+                SetRect(_pstSncMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _pstSncTvBtn = CreateButton(pstcTm.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pstTvCmdTm));
+                SetRect(_pstSncTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindTraceLifecycleRules = TacSimEconomyParsers.BuildMindTraceLifecycleRulesAdvisor(tradeForIndustry);
+                var trcTm = LatestMindTraceLifecycleRules;
+                var trccTm = CreateCardRow(_industryOrderCardsRoot, "MindTraceLifecycleCard", new Color(0.20f, 0.18f, 0.26f, 0.96f), 40f);
+                var trclTm = CreateText(trccTm.transform, $"[TRACE LIFECYCLE: {trcTm.StatusLabel}] {trcTm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(trclTm.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string trcMindsCmdTm = trcTm.CheckMindsCommand;
+                string trcPlansCmdTm = trcTm.CheckSortiePlansCommand;
+                string trcCoreCmdTm = trcTm.CheckCoreCommand;
+                _trcRunMindsBtn = CreateButton(trccTm.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(trcMindsCmdTm));
+                SetRect(_trcRunMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _trcRunPlansBtn = CreateButton(trccTm.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcPlansCmdTm));
+                SetRect(_trcRunPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _trcRunCoreBtn = CreateButton(trccTm.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(trcCoreCmdTm));
+                SetRect(_trcRunCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
