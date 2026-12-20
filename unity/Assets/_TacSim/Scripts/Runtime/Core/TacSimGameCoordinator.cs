@@ -1200,6 +1200,13 @@ namespace TacSim.Core
                    trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Slots:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Account ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Approval ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Request ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Hold ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("Obligation ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("(store [ECONOMY FROZEN])", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("... and ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }
 
@@ -1268,7 +1275,7 @@ namespace TacSim.Core
                 Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/"))
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/"))
                 Arm("tradeMarket");
             else if (head == "+ship" || head.StartsWith("+ship/"))
                 Arm("sailingOrders");

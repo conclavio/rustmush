@@ -7415,3 +7415,441 @@ export function formatClaimContestCommand(block: string, confirm: boolean): stri
   if (!clean || clean.length !== 1) return "";
   return confirm ? `+claim/contest ${clean} go` : `+claim/contest ${clean}`;
 }
+
+// ---- Wave OE: Org Treasury, Escrow Holds, Obligations & Bilateral Contracts Governance ----
+
+/**
+ * Converts a player-entered whole/decimal credit amount into integer minor units (centicredits)
+ * expected by `mush-economy::commands::parse_amount` (`@econ/pay`, `@hold/place`, `@hold/capture`).
+ */
+export function creditsToMinorInt(credits: number): number {
+  if (!Number.isFinite(credits) || credits <= 0) return 0;
+  return Math.round(credits * 100);
+}
+
+function normalizeNumericIdToken(raw: string | number | null | undefined): string {
+  const digits = String(raw ?? "").trim().replace(/^#/, "");
+  return /^\d+$/.test(digits) && Number(digits) > 0 ? digits : "";
+}
+
+export function formatAccountListCommand(): string {
+  return "@account/list";
+}
+
+export function formatAccountShowCommand(accountId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(accountId);
+  return id ? `@account/show #${id}` : null;
+}
+
+export function formatEconPayCommand(
+  fromAccountId: string | number | null | undefined,
+  toAccountId: string | number | null | undefined,
+  credits: number,
+  assetObjId?: string | number | null,
+): string | null {
+  const from = normalizeNumericIdToken(fromAccountId);
+  const to = normalizeNumericIdToken(toAccountId);
+  const minor = creditsToMinorInt(credits);
+  if (!from || !to || minor <= 0) return null;
+  let cmd = `@econ/pay #${from}=#${to} ${minor}`;
+  const asset = normalizeNumericIdToken(assetObjId);
+  if (asset) cmd += ` asset=#${asset}`;
+  return cmd;
+}
+
+export function formatEconHistoryCommand(
+  accountId: string | number | null | undefined,
+  count?: number | null,
+): string | null {
+  const id = normalizeNumericIdToken(accountId);
+  if (!id) return null;
+  const n =
+    typeof count === "number" && Number.isFinite(count) && Math.trunc(count) > 0
+      ? Math.max(1, Math.min(20, Math.trunc(count)))
+      : 0;
+  return n > 0 ? `@econ/history #${id} ${n}` : `@econ/history #${id}`;
+}
+
+export function formatEconApprovalsCommand(): string {
+  return "@econ/approvals";
+}
+
+export function formatEconApprovalDecisionCommand(
+  requestId: string | number | null | undefined,
+  approve: boolean,
+): string | null {
+  const id = normalizeNumericIdToken(requestId);
+  if (!id) return null;
+  return approve ? `@econ/approve #${id}` : `@econ/deny #${id}`;
+}
+
+export function formatHoldListCommand(accountId?: string | number | null): string {
+  const id = normalizeNumericIdToken(accountId);
+  return id ? `@hold/list account=#${id}` : "@hold/list";
+}
+
+export function formatHoldShowCommand(holdId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(holdId);
+  return id ? `@hold/show #${id}` : null;
+}
+
+export function formatHoldPlaceCommand(
+  accountId: string | number | null | undefined,
+  credits: number,
+  forPrincipal?: string | null,
+  expiresToken?: string | null,
+  reason?: string | null,
+): string | null {
+  const id = normalizeNumericIdToken(accountId);
+  const minor = creditsToMinorInt(credits);
+  if (!id || minor <= 0) return null;
+  let cmd = `@hold/place #${id}=${minor}`;
+  const fp = (forPrincipal ?? "").trim();
+  if (fp && /^(?:#\d+|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+)$/.test(fp)) {
+    cmd += ` for=${fp}`;
+  }
+  const exp = (expiresToken ?? "").trim();
+  if (exp && /^(?:ic:)?[1-9]\d*$/.test(exp)) {
+    cmd += ` expires=${exp}`;
+  }
+  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+  if (cleanReason) cmd += ` ${cleanReason}`;
+  return cmd;
+}
+
+export function formatHoldReleaseCommand(holdId: string | number | null | undefined): string | null {
+  const id = normalizeNumericIdToken(holdId);
+  return id ? `@hold/release #${id}` : null;
+}
+
+export function formatHoldCaptureCommand(
+  holdId: string | number | null | undefined,
+  toAccountId: string | number | null | undefined,
+  credits: number,
+): string | null {
+  const id = normalizeNumericIdToken(holdId);
+  const to = normalizeNumericIdToken(toAccountId);
+  const minor = creditsToMinorInt(credits);
+  if (!id || !to || minor <= 0) return null;
+  return `@hold/capture #${id}=#${to} ${minor}`;
+}
+
+export function formatObligationListCommand(): string {
+  return "@obligation/list";
+}
+
+export type ObligationDeskAction = "show" | "cancel" | "advance" | "reinstate";
+
+export function formatObligationActionCommand(
+  obligationId: string | number | null | undefined,
+  action: ObligationDeskAction,
+): string | null {
+  const id = normalizeNumericIdToken(obligationId);
+  if (!id) return null;
+  return `@obligation/${action} #${id}`;
+}
+
+export function formatContractListCommand(): string {
+  return "@contract/list";
+}
+
+export type ContractDeskAction =
+  | "show"
+  | "accept"
+  | "dispute"
+  | "cancel"
+  | "agree_settle"
+  | "agree_refund"
+  | "attest";
+
+export function formatContractActionCommand(
+  contractId: string | number | null | undefined,
+  action: ContractDeskAction,
+  conditionIndex?: number | null,
+): string | null {
+  const id = normalizeNumericIdToken(contractId);
+  if (!id) return null;
+  if (action === "agree_settle") return `@contract/agree #${id}=settle`;
+  if (action === "agree_refund") return `@contract/agree #${id}=refund`;
+  if (action === "attest") {
+    const idx =
+      typeof conditionIndex === "number" && Number.isFinite(conditionIndex)
+        ? Math.trunc(conditionIndex)
+        : 0;
+    if (idx <= 0) return null;
+    return `@contract/attest #${id}=${idx}`;
+  }
+  return `@contract/${action} #${id}`;
+}
+
+export interface ParsedTreasuryAccountRow {
+  id: string;
+  name: string;
+  instrument: string;
+  balanceText: string;
+  status: string;
+  hasApprovalRule: boolean;
+  showCommand: string;
+  historyCommand: string;
+  holdsCommand: string;
+}
+
+export interface ParsedTreasuryApprovalRow {
+  id: string;
+  requester: string;
+  approvalCount: number;
+  accountsText: string;
+  isYours: boolean;
+  alreadyApproved: boolean;
+  /** Four-eyes rule: actor cannot approve their own request or approve twice. */
+  canDecide: boolean;
+  approveCommand: string;
+  denyCommand: string;
+}
+
+export interface ParsedTreasuryHoldRow {
+  id: string;
+  accountText: string;
+  amountText: string;
+  status: string;
+  isActive: boolean;
+  showCommand: string;
+  releaseCommand: string;
+}
+
+export interface ParsedTreasuryObligationRow {
+  id: string;
+  debitAccount: string;
+  creditAccount: string;
+  amountText: string;
+  status: string;
+  isDelinquent: boolean;
+  showCommand: string;
+  advanceCommand: string;
+  reinstateCommand: string;
+  cancelCommand: string;
+}
+
+export interface ParsedTreasuryContractRow {
+  id: string;
+  name: string;
+  state: string;
+  partyCount: number | null;
+  isNotice: boolean;
+  showCommand: string;
+  acceptCommand: string;
+  disputeCommand: string;
+  agreeSettleCommand: string;
+  agreeRefundCommand: string;
+  cancelCommand: string;
+}
+
+export interface ParsedTreasuryGovernanceDesk {
+  accounts: ParsedTreasuryAccountRow[];
+  approvals: ParsedTreasuryApprovalRow[];
+  holds: ParsedTreasuryHoldRow[];
+  obligations: ParsedTreasuryObligationRow[];
+  contracts: ParsedTreasuryContractRow[];
+  statusNotices: string[];
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+const TREASURY_ACCOUNT_ROW_RE =
+  /^#(\d+)\s+(.+?)\s+([A-Za-z0-9_.:-]+)\s+=\s+(.+?)\s+\[([^\]]+)\](\s+\(approval rule\))?$/i;
+const TREASURY_APPROVAL_ROW_RE =
+  /^#(\d+)\s+[—-]\s+requested\s+by\s+(.+?),\s+(\d+)\s+approval\(s\)\s+so\s+far,\s+account\(s\)\s+(.+?)(?:\s+\(yours\))?(?:\s+\[approved\])?$/i;
+const TREASURY_HOLD_ROW_RE =
+  /^#(\d+)\s+(#\d+|an\s+account)\s+(.+?)\s+\[(held|captured|released|expired)\]$/i;
+const TREASURY_OBLIGATION_ROW_RE =
+  /^#(\d+)\s+(#\d+|an\s+account)\s+(?:→|->)\s+(#\d+|an\s+account)\s+(.+?)\s+\[([^\]]+)\]$/i;
+const TREASURY_CONTRACT_ROW_RE =
+  /^#(\d+)\s+"([^"]+)"\s+[—-]\s+(.+?)(?:\s+\((\d+)\s+part(?:y|ies)\))?$/i;
+const TREASURY_EMPTY_OR_NOTICE_RE =
+  /^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\)|\.\.\.\s+and\s+\d+\s+more\.)/i;
+
+export function isTreasuryGovernanceLine(rawLine: string): boolean {
+  const s = (rawLine ?? "").trim();
+  if (!s) return false;
+  return (
+    TREASURY_ACCOUNT_ROW_RE.test(s) ||
+    TREASURY_APPROVAL_ROW_RE.test(s) ||
+    TREASURY_HOLD_ROW_RE.test(s) ||
+    TREASURY_OBLIGATION_ROW_RE.test(s) ||
+    TREASURY_CONTRACT_ROW_RE.test(s) ||
+    TREASURY_EMPTY_OR_NOTICE_RE.test(s)
+  );
+}
+
+export function foldTreasuryGovernanceLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!isTreasuryGovernanceLine(s)) return null;
+  const next = prev.slice(-79);
+  next.push(s);
+  return next;
+}
+
+export function parseTreasuryGovernanceLines(
+  lines: readonly string[],
+): ParsedTreasuryGovernanceDesk {
+  const accountsById = new Map<string, ParsedTreasuryAccountRow>();
+  const approvalsById = new Map<string, ParsedTreasuryApprovalRow>();
+  const holdsById = new Map<string, ParsedTreasuryHoldRow>();
+  const obligationsById = new Map<string, ParsedTreasuryObligationRow>();
+  const contractsById = new Map<string, ParsedTreasuryContractRow>();
+  const statusNotices: string[] = [];
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    if (/^No accounts\.$/i.test(s)) {
+      accountsById.clear();
+      statusNotices.push(s);
+      continue;
+    }
+    if (/^No approval requests await you\.$/i.test(s)) {
+      approvalsById.clear();
+      statusNotices.push(s);
+      continue;
+    }
+    if (/^No holds\.$/i.test(s)) {
+      holdsById.clear();
+      statusNotices.push(s);
+      continue;
+    }
+    if (/^No obligations\.$/i.test(s)) {
+      obligationsById.clear();
+      statusNotices.push(s);
+      continue;
+    }
+    if (/^No contracts\.$/i.test(s)) {
+      contractsById.clear();
+      statusNotices.push(s);
+      continue;
+    }
+
+    const mAcct = s.match(TREASURY_ACCOUNT_ROW_RE);
+    if (mAcct) {
+      const id = mAcct[1]!;
+      accountsById.set(id, {
+        id,
+        name: mAcct[2]!.trim(),
+        instrument: mAcct[3]!.trim(),
+        balanceText: mAcct[4]!.trim(),
+        status: mAcct[5]!.trim(),
+        hasApprovalRule: Boolean(mAcct[6]),
+        showCommand: `@account/show #${id}`,
+        historyCommand: `@econ/history #${id}`,
+        holdsCommand: `@hold/list account=#${id}`,
+      });
+      continue;
+    }
+
+    const mAppr = s.match(TREASURY_APPROVAL_ROW_RE);
+    if (mAppr) {
+      const id = mAppr[1]!;
+      const isYours = /\(yours\)/i.test(s);
+      const alreadyApproved = /\[approved\]/i.test(s);
+      approvalsById.set(id, {
+        id,
+        requester: mAppr[2]!.trim(),
+        approvalCount: Number.parseInt(mAppr[3]!, 10) || 0,
+        accountsText: mAppr[4]!.replace(/\s*\(yours\)|\s*\[approved\]/gi, "").trim(),
+        isYours,
+        alreadyApproved,
+        canDecide: !isYours && !alreadyApproved,
+        approveCommand: `@econ/approve #${id}`,
+        denyCommand: `@econ/deny #${id}`,
+      });
+      continue;
+    }
+
+    const mHold = s.match(TREASURY_HOLD_ROW_RE);
+    if (mHold) {
+      const id = mHold[1]!;
+      const status = mHold[4]!.trim().toLowerCase();
+      holdsById.set(id, {
+        id,
+        accountText: mHold[2]!.trim(),
+        amountText: mHold[3]!.trim(),
+        status,
+        isActive: status === "held",
+        showCommand: `@hold/show #${id}`,
+        releaseCommand: `@hold/release #${id}`,
+      });
+      continue;
+    }
+
+    const mObl = s.match(TREASURY_OBLIGATION_ROW_RE);
+    if (mObl) {
+      const id = mObl[1]!;
+      const status = mObl[5]!.trim();
+      obligationsById.set(id, {
+        id,
+        debitAccount: mObl[2]!.trim(),
+        creditAccount: mObl[3]!.trim(),
+        amountText: mObl[4]!.trim(),
+        status,
+        isDelinquent: /delinquent/i.test(status),
+        showCommand: `@obligation/show #${id}`,
+        advanceCommand: `@obligation/advance #${id}`,
+        reinstateCommand: `@obligation/reinstate #${id}`,
+        cancelCommand: `@obligation/cancel #${id}`,
+      });
+      continue;
+    }
+
+    const mCon = s.match(TREASURY_CONTRACT_ROW_RE);
+    if (mCon) {
+      const id = mCon[1]!;
+      const partyCount = mCon[4] ? Number.parseInt(mCon[4], 10) : null;
+      contractsById.set(id, {
+        id,
+        name: mCon[2]!.trim(),
+        state: mCon[3]!.trim(),
+        partyCount,
+        isNotice: partyCount === null,
+        showCommand: `@contract/show #${id}`,
+        acceptCommand: `@contract/accept #${id}`,
+        disputeCommand: `@contract/dispute #${id}`,
+        agreeSettleCommand: `@contract/agree #${id}=settle`,
+        agreeRefundCommand: `@contract/agree #${id}=refund`,
+        cancelCommand: `@contract/cancel #${id}`,
+      });
+      continue;
+    }
+
+    if (TREASURY_EMPTY_OR_NOTICE_RE.test(s)) {
+      statusNotices.push(s);
+    }
+  }
+
+  const accounts = [...accountsById.values()];
+  const approvals = [...approvalsById.values()];
+  const holds = [...holdsById.values()];
+  const obligations = [...obligationsById.values()];
+  const contracts = [...contractsById.values()];
+  const latestNotice = statusNotices.length > 0 ? statusNotices[statusNotices.length - 1]! : null;
+  const hasData =
+    accounts.length > 0 ||
+    approvals.length > 0 ||
+    holds.length > 0 ||
+    obligations.length > 0 ||
+    contracts.length > 0 ||
+    latestNotice !== null;
+
+  return {
+    accounts,
+    approvals,
+    holds,
+    obligations,
+    contracts,
+    statusNotices: statusNotices.slice(-6),
+    latestNotice,
+    hasData,
+  };
+}

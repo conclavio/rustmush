@@ -49,17 +49,28 @@
     buildYardOrderCommand,
     CORE_CATALOGUE_TIERS,
     computeDeclaredHaulBondMinor,
+    creditsToMinorInt,
     DEPART_AT_PRESETS,
     DEPART_THROTTLE_PRESETS,
     DEPART_UNTIL_PRESETS,
     ESCORT_FIELD_SITES,
     evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
+    formatAccountListCommand,
+    formatContractActionCommand,
+    formatContractListCommand,
     formatCoreOfferCommand,
     formatCoreOfferWithdrawCommand,
     formatCoreSellCommand,
+    formatEconApprovalDecisionCommand,
+    formatEconApprovalsCommand,
+    formatEconPayCommand,
     formatEscortPostByModeCommand,
     formatHaulPostCommand,
+    formatHoldCaptureCommand,
+    formatHoldListCommand,
+    formatHoldPlaceCommand,
+    formatObligationListCommand,
     formatInvCrystallizeCommand,
     formatInvDissolveCommand,
     formatInvLotInspectCommand,
@@ -97,6 +108,7 @@
     MAX_BAY_RIG_SLOTS,
     MAX_SAILING_PLAN_ORDERS,
     parseAccountStandingLines,
+    parseTreasuryGovernanceLines,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -238,6 +250,13 @@
   let escortFieldSiteDraft = $state<string>(ESCORT_FIELD_SITES[0]!.id);
   let escortHaulJobDraft = $state<string>("");
   let escortAsOrgDraft = $state<string>("");
+  // Wave OE: Org Treasury, Escrow Holds, Obligations & Contracts Governance state
+  let treasuryFromAcctDraft = $state<string>("");
+  let treasuryToAcctDraft = $state<string>("");
+  let treasuryAmountCrDraft = $state<number>(100);
+  let treasuryAssetOrReasonDraft = $state<string>("");
+  let treasuryContractCondDraft = $state<number>(1);
+  let armedTreasuryActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -698,6 +717,33 @@
     return total;
   }
   const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
+  const parsedTreasuryDesk = $derived(parseTreasuryGovernanceLines(app.tacsim.treasuryDeskLines ?? []));
+  const treasuryPayPreviewCmd = $derived(
+    formatEconPayCommand(
+      treasuryFromAcctDraft,
+      treasuryToAcctDraft,
+      treasuryAmountCrDraft,
+      /^\s*#?\d+\s*$/.test(treasuryAssetOrReasonDraft) ? treasuryAssetOrReasonDraft : null,
+    ),
+  );
+  const treasuryHoldPreviewCmd = $derived(
+    formatHoldPlaceCommand(
+      treasuryFromAcctDraft,
+      treasuryAmountCrDraft,
+      null,
+      null,
+      /^\s*#?\d+\s*$/.test(treasuryAssetOrReasonDraft) ? null : treasuryAssetOrReasonDraft,
+    ),
+  );
+  function triggerArmedTreasuryAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedTreasuryActionKey !== key) {
+      armedTreasuryActionKey = key;
+      return;
+    }
+    armedTreasuryActionKey = null;
+    onCmd(cmd);
+  }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -8700,6 +8746,280 @@
               </div>
             </div>
           </div>
+        </section>
+
+        <section class="standing-card treasury-desk" aria-label="org treasury, escrow holds, obligations, and contracts governance">
+          <div class="standing-head">
+            <strong>Treasury, Escrow &amp; Contracts Governance</strong>
+            <div class="act-row">
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatAccountListCommand())}>
+                Accounts
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatEconApprovalsCommand())}>
+                Approvals
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatHoldListCommand())}>
+                Holds
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatObligationListCommand())}>
+                Obligations
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatContractListCommand())}>
+                Contracts
+              </button>
+            </div>
+          </div>
+          <div class="act-row" role="group" aria-label="treasury transfer and escrow hold composer">
+            <input
+              type="text"
+              class="mini-input"
+              aria-label="treasury source account id"
+              bind:value={treasuryFromAcctDraft}
+              placeholder="From acct #id"
+            />
+            <input
+              type="text"
+              class="mini-input"
+              aria-label="treasury destination account id"
+              bind:value={treasuryToAcctDraft}
+              placeholder="To acct #id"
+            />
+            <input
+              type="number"
+              class="mini-input num"
+              aria-label="treasury amount credits"
+              bind:value={treasuryAmountCrDraft}
+              min="0.01"
+              step="1"
+            />
+            <input
+              type="text"
+              class="mini-input"
+              aria-label="treasury asset dbref or hold reason"
+              bind:value={treasuryAssetOrReasonDraft}
+              placeholder="Asset #id or hold note"
+            />
+            <button
+              type="button"
+              class="buybtn sm"
+              class:armed={armedTreasuryActionKey === "pay"}
+              disabled={treasuryPayPreviewCmd === null}
+              title={treasuryPayPreviewCmd ?? "Enter source acct #, destination acct #, and positive credit amount"}
+              onclick={() => triggerArmedTreasuryAction("pay", treasuryPayPreviewCmd)}
+            >
+              {armedTreasuryActionKey === "pay"
+                ? `Confirm Pay (${creditsToMinorInt(treasuryAmountCrDraft)} minor)`
+                : "Pay (@econ/pay)"}
+            </button>
+            <button
+              type="button"
+              class="sellbtn sm"
+              class:armed={armedTreasuryActionKey === "place_hold"}
+              disabled={treasuryHoldPreviewCmd === null}
+              title={treasuryHoldPreviewCmd ?? "Enter source acct # and positive credit amount"}
+              onclick={() => triggerArmedTreasuryAction("place_hold", treasuryHoldPreviewCmd)}
+            >
+              {armedTreasuryActionKey === "place_hold" ? "Confirm Hold" : "Place Hold"}
+            </button>
+          </div>
+          {#if parsedTreasuryDesk.latestNotice}
+            <div class="muted" role="status">{parsedTreasuryDesk.latestNotice}</div>
+          {/if}
+          {#if parsedTreasuryDesk.accounts.length > 0}
+            <div class="treasury-sublist" aria-label="visible treasury accounts">
+              {#each parsedTreasuryDesk.accounts as acct (acct.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>#{acct.id} {acct.name}</strong> ({acct.instrument}) · <span class="cr">{acct.balanceText}</span> · [{acct.status}]{#if acct.hasApprovalRule}{" "}· Approval Rule{/if}
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => (treasuryFromAcctDraft = `#${acct.id}`)}>From</button>
+                  <button type="button" class="ghost sm" onclick={() => (treasuryToAcctDraft = `#${acct.id}`)}>To</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.showCommand)}>Inspect</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.historyCommand)}>History</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.holdsCommand)}>Holds</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if parsedTreasuryDesk.approvals.length > 0}
+            <div class="treasury-sublist" aria-label="pending treasury approvals">
+              {#each parsedTreasuryDesk.approvals as req (req.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>Approval #{req.id}</strong> · by {req.requester} · {req.approvalCount} signed · {req.accountsText}{#if req.isYours}{" "}· (Yours — 4-eyes){/if}{#if req.alreadyApproved}{" "}· [Approved]{/if}
+                  </span>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedTreasuryActionKey === `appr:${req.id}`}
+                    disabled={!req.canDecide}
+                    title={req.canDecide ? req.approveCommand : "Four-eyes rule: cannot approve own or already-signed request"}
+                    onclick={() => triggerArmedTreasuryAction(`appr:${req.id}`, formatEconApprovalDecisionCommand(req.id, true))}
+                  >
+                    {armedTreasuryActionKey === `appr:${req.id}` ? "Confirm Approve" : "Approve"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    class:armed={armedTreasuryActionKey === `deny:${req.id}`}
+                    disabled={!req.canDecide}
+                    title={req.canDecide ? req.denyCommand : "Cannot deny own or already-signed request"}
+                    onclick={() => triggerArmedTreasuryAction(`deny:${req.id}`, formatEconApprovalDecisionCommand(req.id, false))}
+                  >
+                    {armedTreasuryActionKey === `deny:${req.id}` ? "Confirm Deny" : "Deny"}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if parsedTreasuryDesk.holds.length > 0}
+            <div class="treasury-sublist" aria-label="escrow holds">
+              {#each parsedTreasuryDesk.holds as h (h.id)}
+                {@const captureCmd = formatHoldCaptureCommand(h.id, treasuryToAcctDraft, treasuryAmountCrDraft)}
+                <div class="act-row">
+                  <span>
+                    <strong>Hold #{h.id}</strong> · {h.accountText} · {h.amountText} · [{h.status}]
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(h.showCommand)}>Inspect</button>
+                  {#if h.isActive}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedTreasuryActionKey === `hrel:${h.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`hrel:${h.id}`, h.releaseCommand)}
+                    >
+                      {armedTreasuryActionKey === `hrel:${h.id}` ? "Confirm Release" : "Release"}
+                    </button>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={armedTreasuryActionKey === `hcap:${h.id}`}
+                      disabled={captureCmd === null}
+                      title={captureCmd ?? "Set To acct # and credit amount above to capture"}
+                      onclick={() => triggerArmedTreasuryAction(`hcap:${h.id}`, captureCmd)}
+                    >
+                      {armedTreasuryActionKey === `hcap:${h.id}` ? "Confirm Capture" : "Capture"}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if parsedTreasuryDesk.obligations.length > 0}
+            <div class="treasury-sublist" aria-label="recurring obligations">
+              {#each parsedTreasuryDesk.obligations as ob (ob.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>Obligation #{ob.id}</strong> · {ob.debitAccount} → {ob.creditAccount} · {ob.amountText} · [{ob.status}]
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(ob.showCommand)}>Inspect</button>
+                  {#if ob.isDelinquent}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={armedTreasuryActionKey === `obrein:${ob.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`obrein:${ob.id}`, ob.reinstateCommand)}
+                    >
+                      {armedTreasuryActionKey === `obrein:${ob.id}` ? "Confirm Reinstate" : "Reinstate"}
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    class:armed={armedTreasuryActionKey === `obadv:${ob.id}`}
+                    onclick={() => triggerArmedTreasuryAction(`obadv:${ob.id}`, ob.advanceCommand)}
+                  >
+                    {armedTreasuryActionKey === `obadv:${ob.id}` ? "Confirm Advance" : "Advance"}
+                  </button>
+                  <button
+                    type="button"
+                    class="sellbtn sm"
+                    class:armed={armedTreasuryActionKey === `obcan:${ob.id}`}
+                    onclick={() => triggerArmedTreasuryAction(`obcan:${ob.id}`, ob.cancelCommand)}
+                  >
+                    {armedTreasuryActionKey === `obcan:${ob.id}` ? "Confirm Cancel" : "Cancel"}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+          {#if parsedTreasuryDesk.contracts.length > 0}
+            <div class="treasury-sublist" aria-label="bilateral contracts">
+              {#each parsedTreasuryDesk.contracts as c (c.id)}
+                {@const lowState = c.state.toLowerCase()}
+                <div class="act-row">
+                  <span>
+                    <strong>Contract #{c.id}</strong> "{c.name}" · {c.state}{#if c.partyCount !== null}{" "}({c.partyCount} {c.partyCount === 1 ? "party" : "parties"}){/if}
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(c.showCommand)}>Inspect</button>
+                  {#if lowState.includes("offered")}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={armedTreasuryActionKey === `cacc:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`cacc:${c.id}`, c.acceptCommand)}
+                    >
+                      {armedTreasuryActionKey === `cacc:${c.id}` ? "Confirm Accept" : "Accept"}
+                    </button>
+                  {/if}
+                  {#if lowState.includes("active")}
+                    <input
+                      type="number"
+                      class="mini-input num"
+                      aria-label="contract attest condition index"
+                      bind:value={treasuryContractCondDraft}
+                      min="1"
+                      step="1"
+                    />
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={armedTreasuryActionKey === `catt:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`catt:${c.id}`, formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
+                    >
+                      {armedTreasuryActionKey === `catt:${c.id}` ? `Confirm Attest #${treasuryContractCondDraft}` : "Attest"}
+                    </button>
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedTreasuryActionKey === `cdisp:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`cdisp:${c.id}`, c.disputeCommand)}
+                    >
+                      {armedTreasuryActionKey === `cdisp:${c.id}` ? "Confirm Dispute" : "Dispute"}
+                    </button>
+                  {/if}
+                  {#if lowState.includes("disput")}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      class:armed={armedTreasuryActionKey === `cset:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`cset:${c.id}`, c.agreeSettleCommand)}
+                    >
+                      {armedTreasuryActionKey === `cset:${c.id}` ? "Confirm Settle" : "Agree Settle"}
+                    </button>
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedTreasuryActionKey === `cref:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`cref:${c.id}`, c.agreeRefundCommand)}
+                    >
+                      {armedTreasuryActionKey === `cref:${c.id}` ? "Confirm Refund" : "Agree Refund"}
+                    </button>
+                  {/if}
+                  {#if lowState.includes("draft") || lowState.includes("offered")}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedTreasuryActionKey === `ccan:${c.id}`}
+                      onclick={() => triggerArmedTreasuryAction(`ccan:${c.id}`, c.cancelCommand)}
+                    >
+                      {armedTreasuryActionKey === `ccan:${c.id}` ? "Confirm Cancel" : "Cancel"}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
         </section>
         <section class="standing-card medical-strip" aria-label="pilot medical and condition status">
           <div class="standing-head">
