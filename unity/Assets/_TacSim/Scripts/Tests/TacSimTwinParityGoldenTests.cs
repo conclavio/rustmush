@@ -7015,6 +7015,125 @@ namespace TacSim.Tests
                 Assert.AreEqual(iscCycExp.Int("autoFixableCount", -1), iscCycRep.AutoFixableCount);
                 Assert.AreEqual(iscCycExp.Bool("readyForRelease", true), iscCycRep.ReadyForRelease);
             }
+
+            // Unified Charter Contract & Passenger Economy Readiness Scorecard & 4-Stage Healer (engine #96)
+            {
+                var ccrSec = fx["charterContractReadinessAndHealer"];
+                var ccrPorts = new List<StudioPortEntry>
+                {
+                    new StudioPortEntry { Id = "ceres", Venue = "ceres", Location = "ceres" },
+                    new StudioPortEntry { Id = "stickney", Venue = "stickney", Location = "stickney" },
+                };
+                var ccrBrokenDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.charters.broken_golden"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""crew.orphan"": {
+                            ""kind"": ""crew_offer"",
+                            ""def"": {
+                                ""npc"": ""npc.missing_driller"",
+                                ""terms"": { ""schema"": 1, ""port"": ""ghost_station"", ""duties"": [""mining"", ""mining"", ""piracy""] }
+                            }
+                        },
+                        ""npc.nadia"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Nadia"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.c10_slack_line"",
+                                ""tier"": ""minor"",
+                                ""profile"": { ""command_refs"": [] }
+                            }
+                        },
+                        ""passenger.nadia"": {
+                            ""kind"": ""passenger"",
+                            ""def"": {
+                                ""npc"": ""npc.nadia"",
+                                ""origin"": ""ceres"",
+                                ""destination"": ""ghost_port"",
+                                ""opening_fare_minor"": 40000,
+                                ""max_fare_minor"": 40000,
+                                ""funding_minor"": 20000
+                            }
+                        }
+                    }
+                }");
+
+                var ccrB = ccrSec["brokenBefore"];
+                var ccrBefore = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrBrokenDoc, ccrPorts);
+                Assert.AreEqual(ccrB.Int("crewCount", -1), ccrBefore.CrewCount);
+                Assert.AreEqual(ccrB.Int("passengerCount", -1), ccrBefore.PassengerCount);
+                Assert.AreEqual(ccrB.Int("orphanNpcCount", -1), ccrBefore.OrphanNpcCount);
+                Assert.AreEqual(ccrB.Int("unknownPortCount", -1), ccrBefore.UnknownPortCount);
+                Assert.AreEqual(ccrB.Int("flatFareCount", -1), ccrBefore.FlatFareCount);
+                Assert.AreEqual(ccrB.Int("totalErrors", -1), ccrBefore.TotalErrors);
+                Assert.AreEqual(ccrB.Int("totalWarnings", -1), ccrBefore.TotalWarnings);
+                Assert.AreEqual(ccrB.Int("autoFixableCount", -1), ccrBefore.AutoFixableCount);
+                Assert.AreEqual(ccrB.Int("readinessScore", -1), ccrBefore.ReadinessScore);
+                Assert.AreEqual(ccrB.Str("grade", ""), ccrBefore.Grade);
+                Assert.AreEqual(ccrB.Bool("readyForRelease", true), ccrBefore.ReadyForRelease);
+
+                var ccrA = ccrSec["brokenAfter"];
+                var ccrHeal = TacSimCharterContractAuditModel.HealPackFull(ccrBrokenDoc, ccrPorts);
+                Assert.AreEqual(ccrA.Bool("changed", false), ccrHeal.Changed);
+                Assert.AreEqual(ccrA.Int("bootstrappedContractsCount", -1), ccrHeal.BootstrappedContractsCount);
+                Assert.AreEqual(ccrA.Int("synthesizedNpcCount", -1), ccrHeal.SynthesizedNpcCount);
+                Assert.AreEqual(ccrA.Int("reboundPortCount", -1), ccrHeal.ReboundPortCount);
+                Assert.AreEqual(ccrA.Int("repairedContractCount", -1), ccrHeal.RepairedContractCount);
+                Assert.AreEqual(ccrA.Int("expandedFlatFareCount", -1), ccrHeal.ExpandedFlatFareCount);
+                Assert.AreEqual(ccrA.Int("seededCoverageCount", -1), ccrHeal.SeededCoverageCount);
+                Assert.AreEqual(ccrA.Int("totalActions", -1), ccrHeal.TotalActions);
+
+                var ccrAfter = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrHeal.Doc, ccrPorts);
+                Assert.AreEqual(ccrA.Int("crewCountAfter", -1), ccrAfter.CrewCount);
+                Assert.AreEqual(ccrA.Int("passengerCountAfter", -1), ccrAfter.PassengerCount);
+                Assert.AreEqual(ccrA.Int("coveredDutyCountAfter", -1), ccrAfter.CoveredDutyCount);
+                Assert.AreEqual(ccrA.Int("dutyCoveragePctAfter", -1), ccrAfter.DutyCoveragePct);
+                Assert.AreEqual(ccrA.Int("returnCoveragePctAfter", -1), ccrAfter.ReturnCoveragePct);
+                Assert.AreEqual(ccrA.Double("avgHeadroomPctAfter", -1.0), ccrAfter.AvgHeadroomPct, 0.05);
+                Assert.AreEqual(ccrA.Int("flatFareCountAfter", -1), ccrAfter.FlatFareCount);
+                Assert.AreEqual(ccrA.Int("orphanNpcCountAfter", -1), ccrAfter.OrphanNpcCount);
+                Assert.AreEqual(ccrA.Int("unknownPortCountAfter", -1), ccrAfter.UnknownPortCount);
+                Assert.AreEqual(ccrA.Int("totalErrorsAfter", -1), ccrAfter.TotalErrors);
+                Assert.AreEqual(ccrA.Int("totalWarningsAfter", -1), ccrAfter.TotalWarnings);
+                Assert.AreEqual(ccrA.Int("autoFixableCountAfter", -1), ccrAfter.AutoFixableCount);
+                Assert.AreEqual(ccrA.Int("readinessScoreAfter", -1), ccrAfter.ReadinessScore);
+                Assert.AreEqual(ccrA.Str("gradeAfter", ""), ccrAfter.Grade);
+                Assert.AreEqual(ccrA.Bool("readyForReleaseAfter", false), ccrAfter.ReadyForRelease);
+                Assert.AreEqual(ccrA.Long("nadiaMaxFareAfter", -1L), ccrHeal.Doc["entries"]["passenger.nadia"]["def"].Long("max_fare_minor", -1L));
+                Assert.AreEqual(ccrA.Long("nadiaFundingAfter", -1L), ccrHeal.Doc["entries"]["passenger.nadia"]["def"].Long("funding_minor", -1L));
+                Assert.AreEqual(ccrA.Bool("secondRunChanged", true), TacSimCharterContractAuditModel.HealPackFull(ccrHeal.Doc, ccrPorts).Changed);
+
+                // Empty pack bootstrap
+                var ccrEmptyDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.charters.empty"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {}
+                }");
+                var ccrEbExp = ccrSec["emptyBefore"];
+                var ccrEB = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrEmptyDoc, ccrPorts);
+                Assert.AreEqual(ccrEbExp.Bool("hasCharters", true), ccrEB.HasCharters);
+                Assert.AreEqual(ccrEbExp.Int("totalErrors", -1), ccrEB.TotalErrors);
+                Assert.AreEqual(ccrEbExp.Int("totalWarnings", -1), ccrEB.TotalWarnings);
+                Assert.AreEqual(ccrEbExp.Int("autoFixableCount", -1), ccrEB.AutoFixableCount);
+                Assert.AreEqual(ccrEbExp.Int("readinessScore", -1), ccrEB.ReadinessScore);
+                Assert.AreEqual(ccrEbExp.Str("grade", ""), ccrEB.Grade);
+                Assert.AreEqual(ccrEbExp.Bool("readyForRelease", true), ccrEB.ReadyForRelease);
+
+                var ccrEaExp = ccrSec["emptyAfter"];
+                var ccrEH = TacSimCharterContractAuditModel.HealPackFull(ccrEmptyDoc, ccrPorts);
+                Assert.AreEqual(ccrEaExp.Bool("changed", false), ccrEH.Changed);
+                Assert.AreEqual(ccrEaExp.Int("bootstrappedContractsCount", -1), ccrEH.BootstrappedContractsCount);
+                Assert.AreEqual(ccrEaExp.Int("seededCoverageCount", -1), ccrEH.SeededCoverageCount);
+                Assert.AreEqual(ccrEaExp.Int("totalActions", -1), ccrEH.TotalActions);
+                var ccrEA = TacSimCharterContractAuditModel.AnalyzePackReadiness(ccrEH.Doc, ccrPorts);
+                Assert.AreEqual(ccrEaExp.Int("crewCountAfter", -1), ccrEA.CrewCount);
+                Assert.AreEqual(ccrEaExp.Int("passengerCountAfter", -1), ccrEA.PassengerCount);
+                Assert.AreEqual(ccrEaExp.Int("dutyCoveragePctAfter", -1), ccrEA.DutyCoveragePct);
+                Assert.AreEqual(ccrEaExp.Int("returnCoveragePctAfter", -1), ccrEA.ReturnCoveragePct);
+                Assert.AreEqual(ccrEaExp.Int("readinessScoreAfter", -1), ccrEA.ReadinessScore);
+                Assert.AreEqual(ccrEaExp.Str("gradeAfter", ""), ccrEA.Grade);
+                Assert.AreEqual(ccrEaExp.Bool("readyForReleaseAfter", false), ccrEA.ReadyForRelease);
+                Assert.AreEqual(ccrEaExp.Bool("secondRunChanged", true), TacSimCharterContractAuditModel.HealPackFull(ccrEH.Doc, ccrPorts).Changed);
+            }
         }
     }
 }

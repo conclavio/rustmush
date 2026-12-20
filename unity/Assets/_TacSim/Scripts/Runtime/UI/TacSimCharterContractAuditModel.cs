@@ -786,5 +786,549 @@ namespace TacSim.UI
 
             return clone;
         }
+
+        // =========================================================================
+        // Unified Charter Contract & Passenger Economy Readiness Scorecard &
+        // 1-Click 4-Stage Full Charter Healer (PR 214, Engine #96)
+        // =========================================================================
+
+        public sealed class StudioCharterReadinessFinding
+        {
+            public string Severity = "warn";
+            public string Code = string.Empty;
+            public string EntryId = string.Empty;
+            public string Message = string.Empty;
+            public bool AutoFixable;
+        }
+
+        public sealed class StudioCharterPackReadinessReport
+        {
+            public StudioCharterContractAuditReport Audit = new StudioCharterContractAuditReport();
+            public StudioCharterCoverageYieldReport Coverage = new StudioCharterCoverageYieldReport();
+            public bool HasCharters;
+            public int CrewCount;
+            public int PassengerCount;
+            public int CoveredDutyCount;
+            public int DutyCoveragePct;
+            public int ReturnCoveragePct = 100;
+            public long TotalPassengerFundingCr;
+            public double AvgHeadroomPct;
+            public int FlatFareCount;
+            public int OrphanNpcCount;
+            public int UnknownPortCount;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public readonly List<StudioCharterReadinessFinding> Findings = new List<StudioCharterReadinessFinding>();
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioCharterPackFullHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int BootstrappedContractsCount;
+            public int SynthesizedNpcCount;
+            public int ReboundPortCount;
+            public int RepairedContractCount;
+            public int ExpandedFlatFareCount;
+            public int SeededCoverageCount;
+            public int TotalActions;
+            public int BeforeScore;
+            public int AfterScore;
+            public string BeforeGrade = "A";
+            public string AfterGrade = "A";
+        }
+
+        private static string GradeFromCharterScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        private static void CollectCanonicalPorts(
+            IReadOnlyList<StudioPortEntry> ports,
+            out List<string> canonicalPorts,
+            out HashSet<string> knownPortTokens)
+        {
+            canonicalPorts = new List<string>();
+            knownPortTokens = new HashSet<string>(StringComparer.Ordinal);
+            var seenCanonical = new HashSet<string>(StringComparer.Ordinal);
+            if (ports == null) return;
+            for (int i = 0; i < ports.Count; i++)
+            {
+                string id = (ports[i].Id ?? string.Empty).Trim();
+                string venue = (ports[i].Venue ?? string.Empty).Trim();
+                string loc = (ports[i].Location ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(id)) knownPortTokens.Add(id);
+                if (!string.IsNullOrEmpty(venue)) knownPortTokens.Add(venue);
+                if (!string.IsNullOrEmpty(loc)) knownPortTokens.Add(loc);
+                string primary = !string.IsNullOrEmpty(id) ? id : (!string.IsNullOrEmpty(venue) ? venue : loc);
+                if (!string.IsNullOrEmpty(primary) && seenCanonical.Add(primary))
+                    canonicalPorts.Add(primary);
+            }
+        }
+
+        public static StudioCharterPackReadinessReport AnalyzePackReadiness(
+            JsonNode doc,
+            IReadOnlyList<StudioPortEntry> ports = null)
+        {
+            var audit = Audit(doc, ports);
+            var coverage = AnalyzeCoverageAndYield(doc, ports);
+            CollectCanonicalPorts(ports, out var canonicalPorts, out _);
+
+            var crewIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < audit.CrewContracts.Count; i++)
+                crewIds.Add(audit.CrewContracts[i].EntryId);
+
+            var rep = new StudioCharterPackReadinessReport
+            {
+                Audit = audit,
+                Coverage = coverage,
+                HasCharters = audit.CrewCount > 0 || audit.PassengerCount > 0,
+                CrewCount = audit.CrewCount,
+                PassengerCount = audit.PassengerCount,
+                CoveredDutyCount = coverage.CoveredDutyCount,
+                DutyCoveragePct = coverage.DutyCoveragePct,
+                ReturnCoveragePct = coverage.ReturnCoveragePct,
+                TotalPassengerFundingCr = audit.TotalPassengerFundingCr,
+                AvgHeadroomPct = coverage.AvgHeadroomPct,
+            };
+
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                var f = audit.Findings[i];
+                if (f.Code == "ORPHAN_CONTRACT_NPC") rep.OrphanNpcCount++;
+                if (f.Code == "UNKNOWN_CONTRACT_PORT") rep.UnknownPortCount++;
+
+                bool fixable = true;
+                if (f.Code == "UNKNOWN_CONTRACT_PORT")
+                {
+                    fixable = crewIds.Contains(f.EntryId)
+                        ? canonicalPorts.Count >= 1
+                        : canonicalPorts.Count >= 2;
+                }
+
+                rep.Findings.Add(new StudioCharterReadinessFinding
+                {
+                    Severity = f.Severity,
+                    Code = f.Code,
+                    EntryId = f.EntryId,
+                    Message = f.Message,
+                    AutoFixable = fixable,
+                });
+            }
+
+            if (!rep.HasCharters)
+            {
+                rep.Findings.Add(new StudioCharterReadinessFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_CHARTER_PACK",
+                    EntryId = string.Empty,
+                    Message = "Pack declares zero crew or passenger contracts; bootstrap starter charters.",
+                    AutoFixable = true,
+                });
+            }
+
+            for (int i = 0; i < audit.PassengerContracts.Count; i++)
+            {
+                var p = audit.PassengerContracts[i];
+                if (p.OpeningFareCr > 0L && p.MaxFareCr == p.OpeningFareCr)
+                {
+                    rep.FlatFareCount++;
+                    rep.Findings.Add(new StudioCharterReadinessFinding
+                    {
+                        Severity = "warn",
+                        Code = "FLAT_FARE_BAND",
+                        EntryId = p.EntryId,
+                        Message = $"Passenger \"{p.EntryId}\" has flat fare ({p.OpeningFareCr} cr) with 0% negotiation headroom.",
+                        AutoFixable = true,
+                    });
+                }
+            }
+
+            if (audit.CrewCount > 0)
+            {
+                for (int i = 0; i < coverage.MissingDuties.Count; i++)
+                {
+                    string duty = coverage.MissingDuties[i];
+                    rep.Findings.Add(new StudioCharterReadinessFinding
+                    {
+                        Severity = "warn",
+                        Code = "MISSING_CREW_DUTY_COVERAGE",
+                        EntryId = string.Empty,
+                        Message = $"No crew contract covers canonical \"{duty}\" duty.",
+                        AutoFixable = true,
+                    });
+                }
+            }
+
+            for (int i = 0; i < coverage.OutboundOnlyRoutes.Count; i++)
+            {
+                string routeKey = coverage.OutboundOnlyRoutes[i];
+                rep.Findings.Add(new StudioCharterReadinessFinding
+                {
+                    Severity = "warn",
+                    Code = "ONE_WAY_PASSENGER_CORRIDOR",
+                    EntryId = string.Empty,
+                    Message = $"Outbound passenger route \"{routeKey}\" lacks a return charter.",
+                    AutoFixable = true,
+                });
+            }
+
+            int errs = 0;
+            int warns = 0;
+            int fixables = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                var f = rep.Findings[i];
+                if (f.Severity == "error") errs++;
+                else warns++;
+                if (f.AutoFixable) fixables++;
+            }
+
+            rep.TotalErrors = errs;
+            rep.TotalWarnings = warns;
+            rep.AutoFixableCount = fixables;
+            rep.ReadinessScore = Math.Max(0, 100 - errs * 15 - warns * 6);
+            rep.Grade = GradeFromCharterScore(rep.ReadinessScore);
+            rep.ReadyForRelease = errs == 0 && rep.ReadinessScore >= 80;
+
+            if (errs == 0 && warns == 0)
+            {
+                rep.NextPriorityAction = "Charter pack is release-ready with complete duty coverage, funded fares, and symmetric return routes.";
+            }
+            else if (!rep.HasCharters)
+            {
+                rep.NextPriorityAction = "Run Heal Charter Pack to bootstrap starter crew and bidirectional passenger charters.";
+            }
+            else if (fixables > 0)
+            {
+                rep.NextPriorityAction = $"Run Heal Charter Pack to auto-repair {fixables} contract, NPC, port, fare, and coverage issue(s).";
+            }
+            else
+            {
+                rep.NextPriorityAction = $"Review remaining {rep.Findings.Count} charter audit finding(s) before release.";
+            }
+
+            return rep;
+        }
+
+        private static string PickOtherPort(List<string> canonicalPorts, string exclude, string fallback)
+        {
+            for (int i = 0; i < canonicalPorts.Count; i++)
+            {
+                if (canonicalPorts[i] != exclude) return canonicalPorts[i];
+            }
+            return fallback;
+        }
+
+        public static StudioCharterPackFullHealResult HealPackFull(
+            JsonNode doc,
+            IReadOnlyList<StudioPortEntry> ports = null)
+        {
+            var before = AnalyzePackReadiness(doc, ports);
+            var res = new StudioCharterPackFullHealResult
+            {
+                Doc = doc,
+                BeforeScore = before.ReadinessScore,
+                AfterScore = before.ReadinessScore,
+                BeforeGrade = before.Grade,
+                AfterGrade = before.Grade,
+            };
+            if (doc == null || !doc.IsObject) return res;
+
+            CollectCanonicalPorts(ports, out var canonicalPorts, out var knownPortTokens);
+            string defaultOrigin = canonicalPorts.Count > 0 ? canonicalPorts[0] : "ceres";
+            string defaultDest = canonicalPorts.Count > 1
+                ? canonicalPorts[1]
+                : (defaultOrigin == "ceres" ? "stickney" : "ceres");
+
+            var workDoc = doc.Clone();
+            if (!workDoc["entries"].IsObject) workDoc["entries"] = JsonNode.NewObject();
+            var entries = workDoc["entries"];
+            var entriesObj = entries.AsObject();
+            string manifestId = workDoc["manifest"].IsObject ? workDoc["manifest"].Str("id", string.Empty).Trim() : string.Empty;
+
+            string roomPack = "neighborhood.ceres_freeport";
+            string roomEntry = "room.c10_slack_line";
+            var initKeys = new List<string>(entriesObj.Keys);
+            initKeys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < initKeys.Count; i++)
+            {
+                var e = entriesObj[initKeys[i]];
+                if (e == null || !e.IsObject || e.Str("kind", string.Empty) != "npc") continue;
+                var d = e["def"];
+                if (d.IsObject)
+                {
+                    string rp = d.Str("room_pack", string.Empty).Trim();
+                    string rm = d.Str("room", string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(rp)) roomPack = rp;
+                    if (!string.IsNullOrEmpty(rm)) roomEntry = rm;
+                }
+                break;
+            }
+
+            // Stage 1a: Bootstrap empty charter pack
+            if (!before.HasCharters)
+            {
+                string crewNpcId = NextUniqueCharterKey(entries, "npc.crew_recovery");
+                string crewId = NextUniqueCharterKey(entries, "crew.recovery");
+                var cNpc = JsonNode.NewObject();
+                cNpc["kind"] = JsonNode.FromString("npc");
+                var cDef = JsonNode.NewObject();
+                cDef["name"] = JsonNode.FromString("Salvage Recovery Lead");
+                cDef["room_pack"] = JsonNode.FromString(roomPack);
+                cDef["room"] = JsonNode.FromString(roomEntry);
+                cDef["tier"] = JsonNode.FromString("minor");
+                var cProf = JsonNode.NewObject();
+                cProf["persona"] = JsonNode.FromString("A calm winch and recovery specialist who inspects tow rigging before undocking.");
+                cProf["background"] = JsonNode.FromString("Available at port for contracted vessel and hull recovery sorties.");
+                cProf["speech_style"] = JsonNode.FromString("Plain and practical.");
+                var cIf = JsonNode.NewArray(); cIf.Add(JsonNode.FromString("help"));
+                cProf["interfaces"] = cIf;
+                var cCmd = JsonNode.NewArray(); cCmd.Add(JsonNode.FromString("+sortie"));
+                cProf["command_refs"] = cCmd;
+                var cFb = JsonNode.NewArray(); cFb.Add(JsonNode.FromString("Check +sortie/crew for my standing contract terms."));
+                cProf["fallback"] = cFb;
+                cDef["profile"] = cProf;
+                var cTags = JsonNode.NewArray(); cTags.Add(JsonNode.FromString("corridor_trade"));
+                cDef["tags"] = cTags;
+                cNpc["def"] = cDef;
+                entries[crewNpcId] = cNpc;
+
+                var cEntry = JsonNode.NewObject();
+                cEntry["kind"] = JsonNode.FromString("crew_offer");
+                var cOfferDef = JsonNode.NewObject();
+                cOfferDef["npc"] = JsonNode.FromString(crewNpcId);
+                var cTerms = JsonNode.NewObject();
+                cTerms["schema"] = JsonNode.FromLong(1L);
+                cTerms["port"] = JsonNode.FromString(defaultOrigin);
+                cTerms["mission_scope"] = JsonNode.FromString("subordinate_operator");
+                var cDuties = JsonNode.NewArray(); cDuties.Add(JsonNode.FromString("recovery"));
+                cTerms["duties"] = cDuties;
+                cOfferDef["terms"] = cTerms;
+                cEntry["def"] = cOfferDef;
+                entries[crewId] = cEntry;
+
+                string passNpcId = NextUniqueCharterKey(entries, "npc.passenger_starter");
+                string passId = NextUniqueCharterKey(entries, "passenger.starter");
+                var pNpc = JsonNode.NewObject();
+                pNpc["kind"] = JsonNode.FromString("npc");
+                var pDef = JsonNode.NewObject();
+                pDef["name"] = JsonNode.FromString($"Corridor Traveler ({defaultOrigin} to {defaultDest})");
+                pDef["room_pack"] = JsonNode.FromString(roomPack);
+                pDef["room"] = JsonNode.FromString(roomEntry);
+                pDef["tier"] = JsonNode.FromString("minor");
+                var pProf = JsonNode.NewObject();
+                pProf["persona"] = JsonNode.FromString($"A steady traveler seeking passage from {defaultOrigin} to {defaultDest}.");
+                pProf["background"] = JsonNode.FromString($"Wrapping up work at {defaultOrigin} and booking a berth to {defaultDest}.");
+                pProf["speech_style"] = JsonNode.FromString("Direct and courteous.");
+                var pIf = JsonNode.NewArray(); pIf.Add(JsonNode.FromString("passenger")); pIf.Add(JsonNode.FromString("help"));
+                pProf["interfaces"] = pIf;
+                var pCmd = JsonNode.NewArray(); pCmd.Add(JsonNode.FromString("+passage")); pCmd.Add(JsonNode.FromString("+ship"));
+                pProf["command_refs"] = pCmd;
+                var pFb = JsonNode.NewArray(); pFb.Add(JsonNode.FromString($"Check +passage for my current fare terms to {defaultDest}."));
+                pProf["fallback"] = pFb;
+                pDef["profile"] = pProf;
+                var pTags = JsonNode.NewArray(); pTags.Add(JsonNode.FromString("corridor_trade"));
+                pDef["tags"] = pTags;
+                pNpc["def"] = pDef;
+                entries[passNpcId] = pNpc;
+
+                var pEntry = JsonNode.NewObject();
+                pEntry["kind"] = JsonNode.FromString("passenger");
+                var pOfferDef = JsonNode.NewObject();
+                pOfferDef["npc"] = JsonNode.FromString(passNpcId);
+                pOfferDef["origin"] = JsonNode.FromString(defaultOrigin);
+                pOfferDef["destination"] = JsonNode.FromString(defaultDest);
+                pOfferDef["opening_fare_minor"] = JsonNode.FromLong(30000L);
+                pOfferDef["max_fare_minor"] = JsonNode.FromLong(50000L);
+                pOfferDef["funding_minor"] = JsonNode.FromLong(50000L);
+                pEntry["def"] = pOfferDef;
+                entries[passId] = pEntry;
+
+                res.BootstrappedContractsCount = 2;
+            }
+
+            // Stage 1b: Synthesize missing companion NPCs (`ORPHAN_CONTRACT_NPC`)
+            var s1Keys = new List<string>(entriesObj.Keys);
+            s1Keys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < s1Keys.Count; i++)
+            {
+                string entryId = s1Keys[i];
+                var e = entriesObj[entryId];
+                if (e == null || !e.IsObject) continue;
+                string kind = e.Str("kind", string.Empty);
+                if (kind != "crew_offer" && kind != "crew_for_hire" && kind != "passenger") continue;
+                if (!e["def"].IsObject) e["def"] = JsonNode.NewObject();
+                var def = e["def"];
+                string rawNpc = def.Str("npc", string.Empty).Trim();
+                string localNpcId = NormalizeLocalNpcRef(rawNpc, manifestId);
+                var existingNpc = !string.IsNullOrEmpty(localNpcId) && entriesObj.ContainsKey(localNpcId)
+                    ? entriesObj[localNpcId]
+                    : null;
+                if (string.IsNullOrEmpty(localNpcId) || existingNpc == null || !existingNpc.IsObject || existingNpc.Str("kind", string.Empty) != "npc")
+                {
+                    bool canUseLocal = !string.IsNullOrEmpty(localNpcId) && !entriesObj.ContainsKey(localNpcId);
+                    string targetNpcId = canUseLocal
+                        ? localNpcId
+                        : NextUniqueCharterKey(entries, $"npc.{SlugToken(entryId)}");
+                    bool isPass = kind == "passenger";
+
+                    var npcEntry = JsonNode.NewObject();
+                    npcEntry["kind"] = JsonNode.FromString("npc");
+                    var npcDef = JsonNode.NewObject();
+                    npcDef["name"] = JsonNode.FromString(isPass ? $"Charter Passenger ({entryId})" : $"Contract Crew ({entryId})");
+                    npcDef["room_pack"] = JsonNode.FromString(roomPack);
+                    npcDef["room"] = JsonNode.FromString(roomEntry);
+                    npcDef["tier"] = JsonNode.FromString("minor");
+                    var prof = JsonNode.NewObject();
+                    prof["persona"] = JsonNode.FromString(isPass
+                        ? "A punctual corridor traveler reviewing berth availability."
+                        : "A practical contracted operator waiting for sortie orders.");
+                    prof["background"] = JsonNode.FromString(isPass
+                        ? "Booked for independent corridor passage."
+                        : "Available at port for contracted sortie duties.");
+                    prof["speech_style"] = JsonNode.FromString("Plain and direct.");
+                    var ifaces = JsonNode.NewArray();
+                    if (isPass) { ifaces.Add(JsonNode.FromString("passenger")); ifaces.Add(JsonNode.FromString("help")); }
+                    else { ifaces.Add(JsonNode.FromString("help")); }
+                    prof["interfaces"] = ifaces;
+                    var cmdRefs = JsonNode.NewArray();
+                    if (isPass) { cmdRefs.Add(JsonNode.FromString("+passage")); cmdRefs.Add(JsonNode.FromString("+ship")); }
+                    else { cmdRefs.Add(JsonNode.FromString("+sortie")); }
+                    prof["command_refs"] = cmdRefs;
+                    var fb = JsonNode.NewArray();
+                    fb.Add(JsonNode.FromString(isPass
+                        ? "Check +passage for my current travel terms."
+                        : "Check +sortie/crew for my standing contract terms."));
+                    prof["fallback"] = fb;
+                    npcDef["profile"] = prof;
+                    var tags = JsonNode.NewArray(); tags.Add(JsonNode.FromString("corridor_trade"));
+                    npcDef["tags"] = tags;
+                    npcEntry["def"] = npcDef;
+                    entries[targetNpcId] = npcEntry;
+
+                    def["npc"] = JsonNode.FromString(targetNpcId);
+                    res.SynthesizedNpcCount++;
+                }
+            }
+
+            // Stage 2a: Rebind unknown/empty corridor ports against `ports`
+            if (knownPortTokens.Count > 0)
+            {
+                var s2Keys = new List<string>(entriesObj.Keys);
+                s2Keys.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < s2Keys.Count; i++)
+                {
+                    var e = entriesObj[s2Keys[i]];
+                    if (e == null || !e.IsObject || !e["def"].IsObject) continue;
+                    string kind = e.Str("kind", string.Empty);
+                    var def = e["def"];
+                    if ((kind == "crew_offer" || kind == "crew_for_hire") && canonicalPorts.Count >= 1)
+                    {
+                        var terms = (kind == "crew_offer" && def["terms"].IsObject) ? def["terms"] : def;
+                        string port = terms.Str("port", string.Empty).Trim();
+                        if (string.IsNullOrEmpty(port) || !knownPortTokens.Contains(port))
+                        {
+                            terms["port"] = JsonNode.FromString(canonicalPorts[0]);
+                            res.ReboundPortCount++;
+                        }
+                    }
+                    else if (kind == "passenger" && canonicalPorts.Count >= 2)
+                    {
+                        string origin = def.Str("origin", string.Empty).Trim();
+                        string dest = def.Str("destination", string.Empty).Trim();
+                        if (string.IsNullOrEmpty(origin) || !knownPortTokens.Contains(origin))
+                        {
+                            origin = PickOtherPort(canonicalPorts, dest, canonicalPorts[0]);
+                            def["origin"] = JsonNode.FromString(origin);
+                            res.ReboundPortCount++;
+                        }
+                        if (string.IsNullOrEmpty(dest) || !knownPortTokens.Contains(dest) || dest == origin)
+                        {
+                            dest = PickOtherPort(canonicalPorts, origin, canonicalPorts[1]);
+                            def["destination"] = JsonNode.FromString(dest);
+                            res.ReboundPortCount++;
+                        }
+                    }
+                }
+            }
+
+            // Stage 2b: Canonical contract schema, duties, fares & command refs repair
+            workDoc = Repair(workDoc, out int repairedContracts);
+            res.RepairedContractCount = repairedContracts;
+
+            // Stage 3: Expand flat fare bands (`max === opening`) to +50% negotiation headroom
+            var s3Clone = workDoc.Clone();
+            var s3Entries = s3Clone["entries"].AsObject();
+            if (s3Entries != null)
+            {
+                var s3Keys = new List<string>(s3Entries.Keys);
+                s3Keys.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < s3Keys.Count; i++)
+                {
+                    var e = s3Entries[s3Keys[i]];
+                    if (e == null || !e.IsObject || e.Str("kind", string.Empty) != "passenger" || !e["def"].IsObject) continue;
+                    var def = e["def"];
+                    long openMinor = HasNum(def, "opening_fare_minor")
+                        ? (long)Math.Round(def.Double("opening_fare_minor", 0.0), MidpointRounding.AwayFromZero)
+                        : (HasNum(def, "fare_minor")
+                            ? (long)Math.Round(def.Double("fare_minor", 0.0), MidpointRounding.AwayFromZero)
+                            : 0L);
+                    long maxMinor = HasNum(def, "max_fare_minor")
+                        ? (long)Math.Round(def.Double("max_fare_minor", 0.0), MidpointRounding.AwayFromZero)
+                        : openMinor;
+                    long openCr = (long)Math.Round(openMinor / 100.0, MidpointRounding.AwayFromZero);
+                    long maxCr = (long)Math.Round(maxMinor / 100.0, MidpointRounding.AwayFromZero);
+                    if (openCr > 0L && maxCr == openCr)
+                    {
+                        long nextMaxMinor = Math.Max(
+                            openMinor + 10000L,
+                            (long)Math.Round(openMinor * 1.5, MidpointRounding.AwayFromZero));
+                        def["max_fare_minor"] = JsonNode.FromLong(nextMaxMinor);
+                        long curFund = HasNum(def, "funding_minor")
+                            ? (long)Math.Round(def.Double("funding_minor", 0.0), MidpointRounding.AwayFromZero)
+                            : -1L;
+                        if (!HasNum(def, "funding_minor") || curFund < nextMaxMinor)
+                            def["funding_minor"] = JsonNode.FromLong(nextMaxMinor);
+                        res.ExpandedFlatFareCount++;
+                    }
+                }
+            }
+            if (res.ExpandedFlatFareCount > 0) workDoc = s3Clone;
+
+            // Stage 4: Seed missing crew duties & outbound-only passenger return routes
+            workDoc = SeedMissingCharterCoverage(
+                workDoc,
+                out var seededCrew,
+                out var seededReturns,
+                true,
+                true,
+                defaultOrigin);
+            res.SeededCoverageCount = seededCrew.Count + seededReturns.Count;
+
+            res.TotalActions = res.BootstrappedContractsCount +
+                               res.SynthesizedNpcCount +
+                               res.ReboundPortCount +
+                               res.RepairedContractCount +
+                               res.ExpandedFlatFareCount +
+                               res.SeededCoverageCount;
+            res.Changed = res.TotalActions > 0;
+            res.Doc = res.Changed ? workDoc : doc;
+
+            var after = AnalyzePackReadiness(res.Doc, ports);
+            res.AfterScore = after.ReadinessScore;
+            res.AfterGrade = after.Grade;
+            return res;
+        }
     }
 }

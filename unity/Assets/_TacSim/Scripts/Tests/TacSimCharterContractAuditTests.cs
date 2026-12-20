@@ -127,5 +127,63 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void QuestNpcView_CharterPackReadinessAndFullHealer_SynthesizesOrphansRebindsPortsExpandsFaresAndIsIdempotent()
+        {
+            var host = new GameObject("CharterFullHealHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimQuestNpcView(host.transform, null, (d, _) => committed = d, _ => { }, () => { });
+                var cat = ContentStudioCatalog.Empty();
+                cat.Ports.Add(new StudioPortEntry { Id = "ceres", Venue = "ceres", Location = "ceres" });
+                cat.Ports.Add(new StudioPortEntry { Id = "stickney", Venue = "stickney", Location = "stickney" });
+
+                var doc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.charters.full_heal"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""crew.orphan"": {
+                            ""kind"": ""crew_offer"",
+                            ""def"": { ""npc"": ""npc.missing_driller"", ""terms"": { ""schema"": 1, ""port"": ""ghost_station"", ""duties"": [""mining""] } }
+                        },
+                        ""npc.nadia"": {
+                            ""kind"": ""npc"",
+                            ""def"": { ""name"": ""Nadia"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c10_slack_line"", ""tier"": ""minor"", ""profile"": { ""command_refs"": [""+passage""] } }
+                        },
+                        ""passenger.nadia"": {
+                            ""kind"": ""passenger"",
+                            ""def"": { ""npc"": ""npc.nadia"", ""origin"": ""ceres"", ""destination"": ""ghost_port"", ""opening_fare_minor"": 40000, ""max_fare_minor"": 40000, ""funding_minor"": 20000 }
+                        }
+                    }
+                }");
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.full_heal", doc, "npc.nadia", cat);
+                Assert.IsNotNull(view.LastCharterPackReadiness);
+                Assert.AreEqual(1, view.LastCharterPackReadiness.OrphanNpcCount);
+                Assert.AreEqual(2, view.LastCharterPackReadiness.UnknownPortCount);
+                Assert.AreEqual(1, view.LastCharterPackReadiness.FlatFareCount);
+                Assert.IsFalse(view.LastCharterPackReadiness.ReadyForRelease);
+
+                var res = view.TriggerHealCharterPackFull();
+                Assert.IsNotNull(res);
+                Assert.IsTrue(res.Changed);
+                Assert.AreEqual(1, res.SynthesizedNpcCount);
+                Assert.AreEqual(2, res.ReboundPortCount);
+                Assert.AreEqual(1, res.ExpandedFlatFareCount);
+                Assert.AreEqual(100, res.AfterScore);
+                Assert.AreEqual("A", res.AfterGrade);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(ContentStudioTab.Npcs, "tacsim.charters.full_heal", committed, "npc.nadia", cat);
+                Assert.IsTrue(view.LastCharterPackReadiness.ReadyForRelease);
+                Assert.AreEqual(0, view.LastCharterPackReadiness.AutoFixableCount);
+                Assert.IsFalse(TacSimCharterContractAuditModel.HealPackFull(committed, cat.Ports).Changed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }

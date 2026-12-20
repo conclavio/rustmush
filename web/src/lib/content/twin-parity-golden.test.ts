@@ -37,7 +37,9 @@ import {
 } from "./cast-pack-audit";
 import {
   analyzeCharterCoverageAndYield,
+  analyzeCharterPackReadiness,
   auditCharterContracts,
+  healCharterPackFull,
   seedMissingCharterCoverage,
 } from "./charter-contract-audit";
 import { computeEngineHitProbPct, evaluateEngineHitPermille } from "./catalog-editor";
@@ -8139,6 +8141,125 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(iscCycleRep.totalErrors).toBe(iscSec.cyclePack.totalErrors);
       expect(iscCycleRep.autoFixableCount).toBe(iscSec.cyclePack.autoFixableCount);
       expect(iscCycleRep.readyForRelease).toBe(iscSec.cyclePack.readyForRelease);
+    }
+
+    // Unified Charter Contract & Passenger Economy Readiness Scorecard & 4-Stage Healer (engine #96)
+    {
+      const ccrSec = FIXTURE.charterContractReadinessAndHealer;
+      const ccrPorts = [
+        { id: "ceres", venue: "ceres", location: "ceres", area: "belt", rooms: {}, orgs: [], vendors: [] },
+        { id: "stickney", venue: "stickney", location: "stickney", area: "mars", rooms: {}, orgs: [], vendors: [] },
+      ];
+      const ccrBrokenDoc: JsonValue = {
+        manifest: { id: "tacsim.charters.broken_golden", version: 1, kind: "campaign_seed" },
+        entries: {
+          "crew.orphan": {
+            kind: "crew_offer",
+            def: {
+              npc: "npc.missing_driller",
+              terms: { schema: 1, port: "ghost_station", duties: ["mining", "mining", "piracy"] },
+            },
+          },
+          "npc.nadia": {
+            kind: "npc",
+            def: {
+              name: "Nadia",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c10_slack_line",
+              tier: "minor",
+              profile: { command_refs: [] },
+            },
+          },
+          "passenger.nadia": {
+            kind: "passenger",
+            def: {
+              npc: "npc.nadia",
+              origin: "ceres",
+              destination: "ghost_port",
+              opening_fare_minor: 40000,
+              max_fare_minor: 40000,
+              funding_minor: 20000,
+            },
+          },
+        },
+      };
+
+      const ccrBefore = analyzeCharterPackReadiness(ccrBrokenDoc, ccrPorts);
+      expect(ccrBefore.crewCount).toBe(ccrSec.brokenBefore.crewCount);
+      expect(ccrBefore.passengerCount).toBe(ccrSec.brokenBefore.passengerCount);
+      expect(ccrBefore.orphanNpcCount).toBe(ccrSec.brokenBefore.orphanNpcCount);
+      expect(ccrBefore.unknownPortCount).toBe(ccrSec.brokenBefore.unknownPortCount);
+      expect(ccrBefore.flatFareCount).toBe(ccrSec.brokenBefore.flatFareCount);
+      expect(ccrBefore.totalErrors).toBe(ccrSec.brokenBefore.totalErrors);
+      expect(ccrBefore.totalWarnings).toBe(ccrSec.brokenBefore.totalWarnings);
+      expect(ccrBefore.autoFixableCount).toBe(ccrSec.brokenBefore.autoFixableCount);
+      expect(ccrBefore.readinessScore).toBe(ccrSec.brokenBefore.readinessScore);
+      expect(ccrBefore.grade).toBe(ccrSec.brokenBefore.grade);
+      expect(ccrBefore.readyForRelease).toBe(ccrSec.brokenBefore.readyForRelease);
+
+      const ccrHeal = healCharterPackFull(ccrBrokenDoc, ccrPorts);
+      expect(ccrHeal.changed).toBe(ccrSec.brokenAfter.changed);
+      expect(ccrHeal.bootstrappedContractsCount).toBe(ccrSec.brokenAfter.bootstrappedContractsCount);
+      expect(ccrHeal.synthesizedNpcCount).toBe(ccrSec.brokenAfter.synthesizedNpcCount);
+      expect(ccrHeal.reboundPortCount).toBe(ccrSec.brokenAfter.reboundPortCount);
+      expect(ccrHeal.repairedContractCount).toBe(ccrSec.brokenAfter.repairedContractCount);
+      expect(ccrHeal.expandedFlatFareCount).toBe(ccrSec.brokenAfter.expandedFlatFareCount);
+      expect(ccrHeal.seededCoverageCount).toBe(ccrSec.brokenAfter.seededCoverageCount);
+      expect(ccrHeal.totalActions).toBe(ccrSec.brokenAfter.totalActions);
+
+      const ccrAfter = analyzeCharterPackReadiness(ccrHeal.doc, ccrPorts);
+      expect(ccrAfter.crewCount).toBe(ccrSec.brokenAfter.crewCountAfter);
+      expect(ccrAfter.passengerCount).toBe(ccrSec.brokenAfter.passengerCountAfter);
+      expect(ccrAfter.coveredDutyCount).toBe(ccrSec.brokenAfter.coveredDutyCountAfter);
+      expect(ccrAfter.dutyCoveragePct).toBe(ccrSec.brokenAfter.dutyCoveragePctAfter);
+      expect(ccrAfter.returnCoveragePct).toBe(ccrSec.brokenAfter.returnCoveragePctAfter);
+      expect(ccrAfter.avgHeadroomPct).toBe(ccrSec.brokenAfter.avgHeadroomPctAfter);
+      expect(ccrAfter.flatFareCount).toBe(ccrSec.brokenAfter.flatFareCountAfter);
+      expect(ccrAfter.orphanNpcCount).toBe(ccrSec.brokenAfter.orphanNpcCountAfter);
+      expect(ccrAfter.unknownPortCount).toBe(ccrSec.brokenAfter.unknownPortCountAfter);
+      expect(ccrAfter.totalErrors).toBe(ccrSec.brokenAfter.totalErrorsAfter);
+      expect(ccrAfter.totalWarnings).toBe(ccrSec.brokenAfter.totalWarningsAfter);
+      expect(ccrAfter.autoFixableCount).toBe(ccrSec.brokenAfter.autoFixableCountAfter);
+      expect(ccrAfter.readinessScore).toBe(ccrSec.brokenAfter.readinessScoreAfter);
+      expect(ccrAfter.grade).toBe(ccrSec.brokenAfter.gradeAfter);
+      expect(ccrAfter.readyForRelease).toBe(ccrSec.brokenAfter.readyForReleaseAfter);
+      const ccrNadiaDef = (
+        ccrHeal.doc as {
+          entries: Record<string, { def: { max_fare_minor: number; funding_minor: number } }>;
+        }
+      ).entries["passenger.nadia"]?.def;
+      expect(ccrNadiaDef?.max_fare_minor).toBe(ccrSec.brokenAfter.nadiaMaxFareAfter);
+      expect(ccrNadiaDef?.funding_minor).toBe(ccrSec.brokenAfter.nadiaFundingAfter);
+      expect(healCharterPackFull(ccrHeal.doc, ccrPorts).changed).toBe(ccrSec.brokenAfter.secondRunChanged);
+
+      // Empty pack bootstrap
+      const ccrEmptyDoc: JsonValue = {
+        manifest: { id: "tacsim.charters.empty", version: 1, kind: "campaign_seed" },
+        entries: {},
+      };
+      const ccrEB = analyzeCharterPackReadiness(ccrEmptyDoc, ccrPorts);
+      expect(ccrEB.hasCharters).toBe(ccrSec.emptyBefore.hasCharters);
+      expect(ccrEB.totalErrors).toBe(ccrSec.emptyBefore.totalErrors);
+      expect(ccrEB.totalWarnings).toBe(ccrSec.emptyBefore.totalWarnings);
+      expect(ccrEB.autoFixableCount).toBe(ccrSec.emptyBefore.autoFixableCount);
+      expect(ccrEB.readinessScore).toBe(ccrSec.emptyBefore.readinessScore);
+      expect(ccrEB.grade).toBe(ccrSec.emptyBefore.grade);
+      expect(ccrEB.readyForRelease).toBe(ccrSec.emptyBefore.readyForRelease);
+
+      const ccrEH = healCharterPackFull(ccrEmptyDoc, ccrPorts);
+      expect(ccrEH.changed).toBe(ccrSec.emptyAfter.changed);
+      expect(ccrEH.bootstrappedContractsCount).toBe(ccrSec.emptyAfter.bootstrappedContractsCount);
+      expect(ccrEH.seededCoverageCount).toBe(ccrSec.emptyAfter.seededCoverageCount);
+      expect(ccrEH.totalActions).toBe(ccrSec.emptyAfter.totalActions);
+      const ccrEA = analyzeCharterPackReadiness(ccrEH.doc, ccrPorts);
+      expect(ccrEA.crewCount).toBe(ccrSec.emptyAfter.crewCountAfter);
+      expect(ccrEA.passengerCount).toBe(ccrSec.emptyAfter.passengerCountAfter);
+      expect(ccrEA.dutyCoveragePct).toBe(ccrSec.emptyAfter.dutyCoveragePctAfter);
+      expect(ccrEA.returnCoveragePct).toBe(ccrSec.emptyAfter.returnCoveragePctAfter);
+      expect(ccrEA.readinessScore).toBe(ccrSec.emptyAfter.readinessScoreAfter);
+      expect(ccrEA.grade).toBe(ccrSec.emptyAfter.gradeAfter);
+      expect(ccrEA.readyForRelease).toBe(ccrSec.emptyAfter.readyForReleaseAfter);
+      expect(healCharterPackFull(ccrEH.doc, ccrPorts).changed).toBe(ccrSec.emptyAfter.secondRunChanged);
     }
   });
 });

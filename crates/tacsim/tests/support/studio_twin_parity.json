@@ -3895,5 +3895,71 @@
       "autoFixableCount": 0,
       "readyForRelease": false
     }
+  },
+  "charterContractReadinessAndHealer": {
+    "brokenBefore": {
+      "crewCount": 1,
+      "passengerCount": 1,
+      "orphanNpcCount": 1,
+      "unknownPortCount": 2,
+      "flatFareCount": 1,
+      "totalErrors": 3,
+      "totalWarnings": 9,
+      "autoFixableCount": 12,
+      "readinessScore": 1,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "brokenAfter": {
+      "changed": true,
+      "bootstrappedContractsCount": 0,
+      "synthesizedNpcCount": 1,
+      "reboundPortCount": 2,
+      "repairedContractCount": 3,
+      "expandedFlatFareCount": 1,
+      "seededCoverageCount": 4,
+      "totalActions": 11,
+      "crewCountAfter": 4,
+      "passengerCountAfter": 2,
+      "coveredDutyCountAfter": 4,
+      "dutyCoveragePctAfter": 100,
+      "returnCoveragePctAfter": 100,
+      "avgHeadroomPctAfter": 50,
+      "flatFareCountAfter": 0,
+      "orphanNpcCountAfter": 0,
+      "unknownPortCountAfter": 0,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "nadiaMaxFareAfter": 60000,
+      "nadiaFundingAfter": 60000,
+      "secondRunChanged": false
+    },
+    "emptyBefore": {
+      "hasCharters": false,
+      "totalErrors": 1,
+      "totalWarnings": 0,
+      "autoFixableCount": 1,
+      "readinessScore": 85,
+      "grade": "B",
+      "readyForRelease": false
+    },
+    "emptyAfter": {
+      "changed": true,
+      "bootstrappedContractsCount": 2,
+      "seededCoverageCount": 4,
+      "totalActions": 6,
+      "crewCountAfter": 4,
+      "passengerCountAfter": 2,
+      "dutyCoveragePctAfter": 100,
+      "returnCoveragePctAfter": 100,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }

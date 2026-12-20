@@ -1,10 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { extractNpcModels } from "./npc-editor";
 import {
+  analyzeCharterPackReadiness,
   auditCharterContracts,
+  healCharterPackFull,
   repairCharterContracts,
 } from "./charter-contract-audit";
+import type { PortCatalogEntry } from "./store";
 
 describe("crew_offer parsing & auditCharterContracts", () => {
   it("extracts shipped crew_offer and passenger fare-band entries properly", () => {
@@ -163,5 +168,78 @@ describe("crew_offer parsing & auditCharterContracts", () => {
     const { doc: prefFixed, fixedCount: prefFixes } = repairCharterContracts(prefixedDoc);
     expect(prefFixes).toBe(1);
     expect(auditCharterContracts(prefFixed).findings).toEqual([]);
+  });
+
+  it("synthesizes orphan NPCs, rebinds unknown corridor ports, expands flat fares, bootstraps empty packs, and heals idempotently", () => {
+    const ports: PortCatalogEntry[] = [
+      { id: "ceres", venue: "ceres", location: "ceres", area: "belt", rooms: {}, orgs: [], vendors: [] },
+      { id: "stickney", venue: "stickney", location: "stickney", area: "mars", rooms: {}, orgs: [], vendors: [] },
+    ];
+
+    // 1) Empty charter pack bootstrap
+    const emptyDoc: JsonValue = {
+      manifest: { id: "tacsim.charters.empty", version: 1, kind: "campaign_seed" },
+      entries: {},
+    };
+    const emptyBefore = analyzeCharterPackReadiness(emptyDoc, ports);
+    expect(emptyBefore.hasCharters).toBe(false);
+    expect(emptyBefore.findings.some((f) => f.code === "EMPTY_CHARTER_PACK" && f.autoFixable)).toBe(true);
+    expect(emptyBefore.readyForRelease).toBe(false);
+    const emptyHeal = healCharterPackFull(emptyDoc, ports);
+    expect(emptyHeal.changed).toBe(true);
+    expect(emptyHeal.bootstrappedContractsCount).toBe(2);
+    expect(emptyHeal.seededCoverageCount).toBe(4);
+    expect(emptyHeal.afterScore).toBe(100);
+    expect(emptyHeal.afterGrade).toBe("A");
+    expect(healCharterPackFull(emptyHeal.doc, ports).changed).toBe(false);
+
+    // 2) Single-port catalog makes passenger UNKNOWN_CONTRACT_PORT non-auto-fixable (avoids SAME_ORIGIN_DESTINATION)
+    const onePortDoc: JsonValue = {
+      manifest: { id: "tacsim.charters.oneport", version: 1, kind: "campaign_seed" },
+      entries: {
+        "npc.solo": { kind: "npc", def: { name: "Solo", profile: { command_refs: ["+passage"] } } },
+        "passenger.solo": {
+          kind: "passenger",
+          def: {
+            npc: "npc.solo",
+            origin: "ceres",
+            destination: "ghost_port",
+            opening_fare_minor: 30000,
+            max_fare_minor: 50000,
+            funding_minor: 50000,
+          },
+        },
+      },
+    };
+    const onePortRep = analyzeCharterPackReadiness(onePortDoc, [ports[0]!]);
+    expect(
+      onePortRep.findings.some((f) => f.code === "UNKNOWN_CONTRACT_PORT" && !f.autoFixable),
+    ).toBe(true);
+  });
+
+  it("verifies all shipped crew and passenger packs pass Grade A readiness and heal cleanly to 100%", () => {
+    const repoRoot = path.resolve(__dirname, "../../../..");
+    const shippedPorts: PortCatalogEntry[] = [
+      { id: "ceres", venue: "ceres", location: "ceres", area: "belt", rooms: {}, orgs: [], vendors: [] },
+      { id: "stickney", venue: "stickney", location: "stickney", area: "mars", rooms: {}, orgs: [], vendors: [] },
+    ];
+    const shippedPaths = [
+      "crates/tacsim/content/crew/ceres.json",
+      "crates/tacsim/content/passengers/ceres.json",
+      "crates/tacsim/content/passengers/stickney.json",
+      "crates/tacsim/content/passengers/stickney_v1.json",
+    ];
+    for (const rel of shippedPaths) {
+      const doc = JSON.parse(fs.readFileSync(path.join(repoRoot, rel), "utf8")) as JsonValue;
+      const before = analyzeCharterPackReadiness(doc, shippedPorts);
+      expect(before.totalErrors).toBe(0);
+      expect(before.grade).toBe("A");
+      expect(before.readyForRelease).toBe(true);
+
+      const healed = healCharterPackFull(doc, shippedPorts);
+      expect(healed.afterScore).toBe(100);
+      expect(healed.afterGrade).toBe("A");
+      expect(healCharterPackFull(healed.doc, shippedPorts).changed).toBe(false);
+    }
   });
 });

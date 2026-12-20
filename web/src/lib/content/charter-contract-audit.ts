@@ -850,3 +850,533 @@ export function seedMissingCharterCoverage(
     totalSeeded: seededCrewDuties.length + seededReturnRoutes.length,
   };
 }
+
+// =========================================================================
+// Unified Charter Contract & Passenger Economy Readiness Scorecard &
+// 1-Click 4-Stage Full Charter Healer (PR 214, Engine #96)
+// =========================================================================
+
+export type CharterReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export type CharterReadinessFindingCode =
+  | CharterContractFindingCode
+  | "EMPTY_CHARTER_PACK"
+  | "FLAT_FARE_BAND"
+  | "MISSING_CREW_DUTY_COVERAGE"
+  | "ONE_WAY_PASSENGER_CORRIDOR";
+
+export interface CharterReadinessFinding {
+  severity: "error" | "warn";
+  code: CharterReadinessFindingCode;
+  entryId: string;
+  message: string;
+  autoFixable: boolean;
+}
+
+export interface CharterPackReadinessReport {
+  audit: CharterContractAuditReport;
+  coverage: CharterCoverageYieldReport;
+  hasCharters: boolean;
+  crewCount: number;
+  passengerCount: number;
+  coveredDutyCount: number;
+  dutyCoveragePct: number;
+  returnCoveragePct: number;
+  totalPassengerFundingCr: number;
+  avgHeadroomPct: number;
+  flatFareCount: number;
+  orphanNpcCount: number;
+  unknownPortCount: number;
+  totalErrors: number;
+  totalWarnings: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: CharterReadinessGrade;
+  readyForRelease: boolean;
+  findings: CharterReadinessFinding[];
+  nextPriorityAction: string;
+}
+
+export interface CharterPackFullHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  bootstrappedContractsCount: number;
+  synthesizedNpcCount: number;
+  reboundPortCount: number;
+  repairedContractCount: number;
+  expandedFlatFareCount: number;
+  seededCoverageCount: number;
+  totalActions: number;
+  beforeScore: number;
+  afterScore: number;
+  beforeGrade: CharterReadinessGrade;
+  afterGrade: CharterReadinessGrade;
+}
+
+function compareCharterOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function gradeFromCharterScore(score: number): CharterReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 80) return "B";
+  if (score >= 70) return "C";
+  if (score >= 60) return "D";
+  return "F";
+}
+
+function collectCanonicalPorts(portsCatalog: readonly PortCatalogEntry[]): {
+  canonicalPorts: string[];
+  knownPortTokens: Set<string>;
+} {
+  const canonicalPorts: string[] = [];
+  const seenCanonical = new Set<string>();
+  const knownPortTokens = new Set<string>();
+  for (const p of portsCatalog) {
+    const id = String(p.id ?? "").trim();
+    const venue = String(p.venue ?? "").trim();
+    const location = String(p.location ?? "").trim();
+    if (id) knownPortTokens.add(id);
+    if (venue) knownPortTokens.add(venue);
+    if (location) knownPortTokens.add(location);
+    const primary = id || venue || location;
+    if (primary && !seenCanonical.has(primary)) {
+      seenCanonical.add(primary);
+      canonicalPorts.push(primary);
+    }
+  }
+  return { canonicalPorts, knownPortTokens };
+}
+
+/**
+ * Unified release readiness scorecard combining contract schema/NPC/port audit,
+ * flat-fare headroom checks, crew duty coverage, and passenger corridor return symmetry.
+ */
+export function analyzeCharterPackReadiness(
+  doc: JsonValue | null,
+  portsCatalog: readonly PortCatalogEntry[] = [],
+): CharterPackReadinessReport {
+  const audit = auditCharterContracts(doc, portsCatalog);
+  const coverage = analyzeCharterCoverageAndYield(doc, portsCatalog);
+  const { canonicalPorts } = collectCanonicalPorts(portsCatalog);
+
+  const crewIds = new Set(audit.crewContracts.map((c) => c.entryId));
+  const findings: CharterReadinessFinding[] = [];
+  let orphanNpcCount = 0;
+  let unknownPortCount = 0;
+
+  for (const f of audit.findings) {
+    if (f.code === "ORPHAN_CONTRACT_NPC") orphanNpcCount += 1;
+    if (f.code === "UNKNOWN_CONTRACT_PORT") unknownPortCount += 1;
+
+    let autoFixable = true;
+    if (f.code === "UNKNOWN_CONTRACT_PORT") {
+      autoFixable = crewIds.has(f.entryId)
+        ? canonicalPorts.length >= 1
+        : canonicalPorts.length >= 2;
+    }
+
+    findings.push({
+      severity: f.severity,
+      code: f.code,
+      entryId: f.entryId,
+      message: f.message,
+      autoFixable,
+    });
+  }
+
+  const hasCharters = audit.crewCount > 0 || audit.passengerCount > 0;
+  if (!hasCharters) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_CHARTER_PACK",
+      entryId: "",
+      message: "Pack declares zero crew or passenger contracts; bootstrap starter charters.",
+      autoFixable: true,
+    });
+  }
+
+  let flatFareCount = 0;
+  for (const p of audit.passengerContracts) {
+    if (p.openingFareCr > 0 && p.maxFareCr === p.openingFareCr) {
+      flatFareCount += 1;
+      findings.push({
+        severity: "warn",
+        code: "FLAT_FARE_BAND",
+        entryId: p.entryId,
+        message: `Passenger "${p.entryId}" has flat fare (${p.openingFareCr} cr) with 0% negotiation headroom.`,
+        autoFixable: true,
+      });
+    }
+  }
+
+  if (audit.crewCount > 0) {
+    for (const duty of coverage.missingDuties) {
+      findings.push({
+        severity: "warn",
+        code: "MISSING_CREW_DUTY_COVERAGE",
+        entryId: "",
+        message: `No crew contract covers canonical "${duty}" duty.`,
+        autoFixable: true,
+      });
+    }
+  }
+
+  for (const routeKey of coverage.outboundOnlyRoutes) {
+    findings.push({
+      severity: "warn",
+      code: "ONE_WAY_PASSENGER_CORRIDOR",
+      entryId: "",
+      message: `Outbound passenger route "${routeKey}" lacks a return charter.`,
+      autoFixable: true,
+    });
+  }
+
+  let totalErrors = 0;
+  let totalWarnings = 0;
+  let autoFixableCount = 0;
+  for (const f of findings) {
+    if (f.severity === "error") totalErrors += 1;
+    else totalWarnings += 1;
+    if (f.autoFixable) autoFixableCount += 1;
+  }
+
+  const readinessScore = Math.max(0, 100 - totalErrors * 15 - totalWarnings * 6);
+  const grade = gradeFromCharterScore(readinessScore);
+  const readyForRelease = totalErrors === 0 && readinessScore >= 80;
+
+  let nextPriorityAction: string;
+  if (totalErrors === 0 && totalWarnings === 0) {
+    nextPriorityAction =
+      "Charter pack is release-ready with complete duty coverage, funded fares, and symmetric return routes.";
+  } else if (!hasCharters) {
+    nextPriorityAction =
+      "Run Heal Charter Pack to bootstrap starter crew and bidirectional passenger charters.";
+  } else if (autoFixableCount > 0) {
+    nextPriorityAction = `Run Heal Charter Pack to auto-repair ${autoFixableCount} contract, NPC, port, fare, and coverage issue(s).`;
+  } else {
+    nextPriorityAction = `Review remaining ${findings.length} charter audit finding(s) before release.`;
+  }
+
+  return {
+    audit,
+    coverage,
+    hasCharters,
+    crewCount: audit.crewCount,
+    passengerCount: audit.passengerCount,
+    coveredDutyCount: coverage.coveredDutyCount,
+    dutyCoveragePct: coverage.dutyCoveragePct,
+    returnCoveragePct: coverage.returnCoveragePct,
+    totalPassengerFundingCr: audit.totalPassengerFundingCr,
+    avgHeadroomPct: coverage.avgHeadroomPct,
+    flatFareCount,
+    orphanNpcCount,
+    unknownPortCount,
+    totalErrors,
+    totalWarnings,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    findings,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-click 4-stage full charter healer:
+ * 1) Bootstrap empty charter packs + synthesize missing companion NPC entries (`ORPHAN_CONTRACT_NPC`)
+ * 2) Rebind unknown/empty corridor ports against `portsCatalog` + run `repairCharterContracts`
+ * 3) Expand flat passenger fare bands (`max === opening`) to +50% negotiation headroom & align funding
+ * 4) Seed missing crew duties & outbound-only passenger return routes (`seedMissingCharterCoverage`)
+ */
+export function healCharterPackFull(
+  doc: JsonValue,
+  portsCatalog: readonly PortCatalogEntry[] = [],
+): CharterPackFullHealResult {
+  const before = analyzeCharterPackReadiness(doc, portsCatalog);
+  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+    return {
+      doc,
+      changed: false,
+      bootstrappedContractsCount: 0,
+      synthesizedNpcCount: 0,
+      reboundPortCount: 0,
+      repairedContractCount: 0,
+      expandedFlatFareCount: 0,
+      seededCoverageCount: 0,
+      totalActions: 0,
+      beforeScore: before.readinessScore,
+      afterScore: before.readinessScore,
+      beforeGrade: before.grade,
+      afterGrade: before.grade,
+    };
+  }
+
+  const { canonicalPorts, knownPortTokens } = collectCanonicalPorts(portsCatalog);
+  const defaultOrigin = canonicalPorts[0] ?? "ceres";
+  const defaultDest =
+    canonicalPorts[1] ?? (defaultOrigin === "ceres" ? "stickney" : "ceres");
+
+  let workDoc: JsonValue = JSON.parse(JSON.stringify(doc)) as JsonValue;
+  const workRoot = workDoc as Record<string, unknown>;
+  if (
+    typeof workRoot.entries !== "object" ||
+    workRoot.entries === null ||
+    Array.isArray(workRoot.entries)
+  ) {
+    workRoot.entries = {};
+  }
+  const entries = workRoot.entries as Record<string, unknown>;
+  const manifest = asRecord(workRoot.manifest);
+  const manifestId = String(manifest.id ?? "").trim();
+
+  // Locate canonical room anchor from first NPC in ordinal key order.
+  let roomPack = "neighborhood.ceres_freeport";
+  let roomEntry = "room.c10_slack_line";
+  for (const id of Object.keys(entries).sort(compareCharterOrdinal)) {
+    const e = asRecord(entries[id]);
+    if (e.kind !== "npc") continue;
+    const d = asRecord(e.def);
+    if (typeof d.room_pack === "string" && d.room_pack.trim()) {
+      roomPack = d.room_pack.trim();
+    }
+    if (typeof d.room === "string" && d.room.trim()) {
+      roomEntry = d.room.trim();
+    }
+    break;
+  }
+
+  let bootstrappedContractsCount = 0;
+  let synthesizedNpcCount = 0;
+  let reboundPortCount = 0;
+
+  // Stage 1a: Bootstrap empty charter pack
+  if (!before.hasCharters) {
+    const crewNpcId = nextUniqueCharterKey(entries, "npc.crew_recovery");
+    const crewId = nextUniqueCharterKey(entries, "crew.recovery");
+    const prof = CREW_DUTY_PROFILES.recovery;
+    entries[crewNpcId] = {
+      kind: "npc",
+      def: {
+        name: prof.name,
+        room_pack: roomPack,
+        room: roomEntry,
+        tier: "minor",
+        profile: {
+          persona: prof.persona,
+          background: prof.background,
+          speech_style: "Plain and practical.",
+          interfaces: ["help"],
+          command_refs: ["+sortie"],
+          fallback: ["Check +sortie/crew for my standing contract terms."],
+        },
+        tags: ["corridor_trade"],
+      },
+    };
+    entries[crewId] = {
+      kind: "crew_offer",
+      def: {
+        npc: crewNpcId,
+        terms: {
+          schema: 1,
+          port: defaultOrigin,
+          mission_scope: "subordinate_operator",
+          duties: ["recovery"],
+        },
+      },
+    };
+
+    const passNpcId = nextUniqueCharterKey(entries, "npc.passenger_starter");
+    const passId = nextUniqueCharterKey(entries, "passenger.starter");
+    entries[passNpcId] = {
+      kind: "npc",
+      def: {
+        name: `Corridor Traveler (${defaultOrigin} to ${defaultDest})`,
+        room_pack: roomPack,
+        room: roomEntry,
+        tier: "minor",
+        profile: {
+          persona: `A steady traveler seeking passage from ${defaultOrigin} to ${defaultDest}.`,
+          background: `Wrapping up work at ${defaultOrigin} and booking a berth to ${defaultDest}.`,
+          speech_style: "Direct and courteous.",
+          interfaces: ["passenger", "help"],
+          command_refs: ["+passage", "+ship"],
+          fallback: [`Check +passage for my current fare terms to ${defaultDest}.`],
+        },
+        tags: ["corridor_trade"],
+      },
+    };
+    entries[passId] = {
+      kind: "passenger",
+      def: {
+        npc: passNpcId,
+        origin: defaultOrigin,
+        destination: defaultDest,
+        opening_fare_minor: 30000,
+        max_fare_minor: 50000,
+        funding_minor: 50000,
+      },
+    };
+    bootstrappedContractsCount = 2;
+  }
+
+  // Stage 1b: Synthesize missing companion NPC entries (`ORPHAN_CONTRACT_NPC`)
+  for (const entryId of Object.keys(entries).sort(compareCharterOrdinal)) {
+    const e = asRecord(entries[entryId]);
+    const kind = String(e.kind ?? "");
+    if (kind !== "crew_offer" && kind !== "crew_for_hire" && kind !== "passenger") {
+      continue;
+    }
+    if (typeof e.def !== "object" || e.def === null || Array.isArray(e.def)) {
+      e.def = {};
+    }
+    const def = e.def as Record<string, unknown>;
+    const rawNpc = String(def.npc ?? "").trim();
+    const localNpcId = normalizeLocalNpcRef(rawNpc, manifestId);
+    const existingNpc = localNpcId ? asRecord(entries[localNpcId]) : null;
+    if (!localNpcId || !existingNpc || existingNpc.kind !== "npc") {
+      const canUseLocal = Boolean(localNpcId) && !(localNpcId in entries);
+      const targetNpcId = canUseLocal
+        ? localNpcId
+        : nextUniqueCharterKey(entries, `npc.${slugToken(entryId)}`);
+      const isPass = kind === "passenger";
+      entries[targetNpcId] = {
+        kind: "npc",
+        def: {
+          name: isPass ? `Charter Passenger (${entryId})` : `Contract Crew (${entryId})`,
+          room_pack: roomPack,
+          room: roomEntry,
+          tier: "minor",
+          profile: {
+            persona: isPass
+              ? "A punctual corridor traveler reviewing berth availability."
+              : "A practical contracted operator waiting for sortie orders.",
+            background: isPass
+              ? "Booked for independent corridor passage."
+              : "Available at port for contracted sortie duties.",
+            speech_style: "Plain and direct.",
+            interfaces: isPass ? ["passenger", "help"] : ["help"],
+            command_refs: isPass ? ["+passage", "+ship"] : ["+sortie"],
+            fallback: [
+              isPass
+                ? "Check +passage for my current travel terms."
+                : "Check +sortie/crew for my standing contract terms.",
+            ],
+          },
+          tags: ["corridor_trade"],
+        },
+      };
+      def.npc = targetNpcId;
+      synthesizedNpcCount += 1;
+    }
+  }
+
+  // Stage 2a: Rebind unknown/empty corridor ports against `portsCatalog`
+  if (knownPortTokens.size > 0) {
+    for (const entryId of Object.keys(entries).sort(compareCharterOrdinal)) {
+      const e = asRecord(entries[entryId]);
+      const kind = String(e.kind ?? "");
+      const def = asRecord(e.def);
+      if ((kind === "crew_offer" || kind === "crew_for_hire") && canonicalPorts.length >= 1) {
+        const terms =
+          kind === "crew_offer" && def.terms && typeof def.terms === "object" && !Array.isArray(def.terms)
+            ? (def.terms as Record<string, unknown>)
+            : def;
+        const port = String(terms.port ?? "").trim();
+        if (!port || !knownPortTokens.has(port)) {
+          terms.port = canonicalPorts[0];
+          reboundPortCount += 1;
+        }
+      } else if (kind === "passenger" && canonicalPorts.length >= 2) {
+        let origin = String(def.origin ?? "").trim();
+        let dest = String(def.destination ?? "").trim();
+        if (!origin || !knownPortTokens.has(origin)) {
+          origin = canonicalPorts.find((p) => p !== dest) ?? canonicalPorts[0]!;
+          def.origin = origin;
+          reboundPortCount += 1;
+        }
+        if (!dest || !knownPortTokens.has(dest) || dest === origin) {
+          dest = canonicalPorts.find((p) => p !== origin) ?? canonicalPorts[1]!;
+          def.destination = dest;
+          reboundPortCount += 1;
+        }
+      }
+    }
+  }
+
+  // Stage 2b: Canonical contract schema, duties, fares & command refs repair
+  const s2 = repairCharterContracts(workDoc);
+  workDoc = s2.doc;
+  const repairedContractCount = s2.fixedCount;
+
+  // Stage 3: Expand flat fare bands (`max === opening`) to +50% negotiation headroom
+  let expandedFlatFareCount = 0;
+  const s3Clone = JSON.parse(JSON.stringify(workDoc)) as Record<string, unknown>;
+  const s3Entries = asRecord(s3Clone.entries);
+  for (const entryId of Object.keys(s3Entries).sort(compareCharterOrdinal)) {
+    const e = asRecord(s3Entries[entryId]);
+    if (e.kind !== "passenger") continue;
+    const def = asRecord(e.def);
+    const openMinor =
+      typeof def.opening_fare_minor === "number"
+        ? def.opening_fare_minor
+        : typeof def.fare_minor === "number"
+          ? def.fare_minor
+          : 0;
+    const maxMinor =
+      typeof def.max_fare_minor === "number" ? def.max_fare_minor : openMinor;
+    const openCr = Math.round(openMinor / 100);
+    const maxCr = Math.round(maxMinor / 100);
+    if (openCr > 0 && maxCr === openCr) {
+      const nextMaxMinor = Math.max(
+        openMinor + 10000,
+        roundAwayFromZeroCharter(openMinor * 1.5),
+      );
+      def.max_fare_minor = nextMaxMinor;
+      if (typeof def.funding_minor !== "number" || def.funding_minor < nextMaxMinor) {
+        def.funding_minor = nextMaxMinor;
+      }
+      expandedFlatFareCount += 1;
+    }
+  }
+  if (expandedFlatFareCount > 0) {
+    workDoc = s3Clone as unknown as JsonValue;
+  }
+
+  // Stage 4: Seed missing crew duties & outbound-only passenger return routes
+  const s4 = seedMissingCharterCoverage(workDoc, {
+    seedMissingCrewDuties: true,
+    seedReturnCharters: true,
+    defaultPort: defaultOrigin,
+  });
+  workDoc = s4.doc;
+  const seededCoverageCount = s4.totalSeeded;
+
+  const totalActions =
+    bootstrappedContractsCount +
+    synthesizedNpcCount +
+    reboundPortCount +
+    repairedContractCount +
+    expandedFlatFareCount +
+    seededCoverageCount;
+  const changed = totalActions > 0;
+  const finalDoc = changed ? workDoc : doc;
+  const after = analyzeCharterPackReadiness(finalDoc, portsCatalog);
+
+  return {
+    doc: finalDoc,
+    changed,
+    bootstrappedContractsCount,
+    synthesizedNpcCount,
+    reboundPortCount,
+    repairedContractCount,
+    expandedFlatFareCount,
+    seededCoverageCount,
+    totalActions,
+    beforeScore: before.readinessScore,
+    afterScore: after.readinessScore,
+    beforeGrade: before.grade,
+    afterGrade: after.grade,
+  };
+}
