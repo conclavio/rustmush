@@ -1671,6 +1671,15 @@ namespace TacSim.UI
         private Button _cardCatShipBtn;
         public WorksHouseSupplyRulesPlan LatestWorksHouseSupplyRules { get; private set; }
         public RuntimeCardCatalogRulesPlan LatestRuntimeCardCatalogRules { get; private set; }
+        // Wave SW (PR 132): Ground Doctrine Role Constants & Exposure + Bound Profile Rules & Think Lease
+        private Button _docRoleMindsBtn;
+        private Button _docRolePlansBtn;
+        private Button _docRoleCrewBtn;
+        private Button _profRuleMindsBtn;
+        private Button _profRuleCoreBtn;
+        private Button _profRuleBayBtn;
+        public DoctrineRoleRulesPlan LatestDoctrineRoleRules { get; private set; }
+        public BoundProfileRulesPlan LatestBoundProfileRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3529,6 +3538,12 @@ namespace TacSim.UI
                 "card_cat_minds" => _cardCatMindsBtn,
                 "card_cat_core" => _cardCatCoreBtn,
                 "card_cat_ship" => _cardCatShipBtn,
+                "doc_role_minds" => _docRoleMindsBtn,
+                "doc_role_plans" => _docRolePlansBtn,
+                "doc_role_crew" => _docRoleCrewBtn,
+                "prof_rule_minds" => _profRuleMindsBtn,
+                "prof_rule_core" => _profRuleCoreBtn,
+                "prof_rule_bay" => _profRuleBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5752,6 +5767,14 @@ namespace TacSim.UI
             _cardCatMindsBtn = null;
             _cardCatCoreBtn = null;
             _cardCatShipBtn = null;
+            LatestDoctrineRoleRules = null;
+            LatestBoundProfileRules = null;
+            _docRoleMindsBtn = null;
+            _docRolePlansBtn = null;
+            _docRoleCrewBtn = null;
+            _profRuleMindsBtn = null;
+            _profRuleCoreBtn = null;
+            _profRuleBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11502,6 +11525,14 @@ namespace TacSim.UI
             _cardCatMindsBtn = null;
             _cardCatCoreBtn = null;
             _cardCatShipBtn = null;
+            LatestDoctrineRoleRules = null;
+            LatestBoundProfileRules = null;
+            _docRoleMindsBtn = null;
+            _docRolePlansBtn = null;
+            _docRoleCrewBtn = null;
+            _profRuleMindsBtn = null;
+            _profRuleCoreBtn = null;
+            _profRuleBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17223,6 +17254,37 @@ namespace TacSim.UI
                 SetRect(_cardCatCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _cardCatShipBtn = CreateButton(rcccSv.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rccShipCmdSv));
                 SetRect(_cardCatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SW (PR 132): Ground Doctrine Role Constants & Exposure + Bound Profile Rules & Think Lease
+                LatestDoctrineRoleRules = TacSimEconomyParsers.BuildDoctrineRoleRulesAdvisor(tradeForIndustry);
+                var drrSw = LatestDoctrineRoleRules;
+                var drrcSw = CreateCardRow(_industryOrderCardsRoot, "DoctrineRoleRulesCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var drrlSw = CreateText(drrcSw.transform, $"[DOCTRINE ROLES: {drrSw.StatusLabel}] {drrSw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(drrlSw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string drrMindsCmdSw = drrSw.CheckMindsCommand;
+                string drrPlansCmdSw = drrSw.CheckSortiePlansCommand;
+                string drrCrewCmdSw = drrSw.CheckSortieCrewCommand;
+                _docRoleMindsBtn = CreateButton(drrcSw.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(drrMindsCmdSw));
+                SetRect(_docRoleMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _docRolePlansBtn = CreateButton(drrcSw.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(drrPlansCmdSw));
+                SetRect(_docRolePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _docRoleCrewBtn = CreateButton(drrcSw.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(drrCrewCmdSw));
+                SetRect(_docRoleCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBoundProfileRules = TacSimEconomyParsers.BuildBoundProfileRulesAdvisor(tradeForIndustry);
+                var bprSw = LatestBoundProfileRules;
+                var bprcSw = CreateCardRow(_industryOrderCardsRoot, "BoundProfileRulesCard", new Color(0.16f, 0.22f, 0.24f, 0.96f), 40f);
+                var bprlSw = CreateText(bprcSw.transform, $"[BOUND RULES: {bprSw.StatusLabel}] {bprSw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bprlSw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bprMindsCmdSw = bprSw.CheckMindsCommand;
+                string bprCoreCmdSw = bprSw.CheckCoreCommand;
+                string bprBayCmdSw = bprSw.CheckBayCommand;
+                _profRuleMindsBtn = CreateButton(bprcSw.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bprMindsCmdSw));
+                SetRect(_profRuleMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _profRuleCoreBtn = CreateButton(bprcSw.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bprCoreCmdSw));
+                SetRect(_profRuleCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _profRuleBayBtn = CreateButton(bprcSw.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bprBayCmdSw));
+                SetRect(_profRuleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -27769,6 +27769,55 @@ namespace TacSim.UI
             plan.Rules.Add(new RuntimeCardCatalogRuleRow { Id = "tamper_refusal_no_preset_fallback", Label = "Tampered or Missing Definitions Refuse Admission — Never Fallback", ValueText = "Hard admission error on tamper/missing · think gates stay attached · no preset substitute", Detail = "Immutable runtime card data hydrates only after the full catalog and every unit reference validate; any missing or tampered definition fails admission cleanly and never silently reconstructs a preset or default card." });
             return plan;
         }
+
+        public static DoctrineRoleRulesPlan BuildDoctrineRoleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new DoctrineRoleRulesPlan
+            {
+                MachineStatesCount = 7,
+                CorneredWithdrawStandTicks = 3,
+                ScreenHalfArcDeg = 60,
+                SupportLeashCells = 15,
+                SupportStationCells = 5,
+                ExposureFrontPermille = 1000,
+                ExposureFlankPermille = 600,
+                ExposureRearPermille = 200,
+                NonStandardMindReportsUnknownState = true,
+                Status = "doctrine_role_rules_ready",
+                StatusLabel = "7 States (+Unknown) · 3-Tick Stand · ±60° Screen · 15/5-Cell Support · 1000/600/200 Facets",
+                AdvisoryNote = "Ground combat doctrine runs 6 standard states plus unknown for non-Standard minds, stands and fights 3 decide cycles when cornered during withdrawal, screens a ±60° (120°) arc from patrol, holds support within a 15-cell leash / 5-cell station, and weights front/flank/rear target exposure 1000/600/200‰ (lower wins).",
+                CheckMindsCommand = "+minds",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckSortieCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new DoctrineRoleRuleRow { Id = "seven_states_and_three_tick_cornered_stand", Label = "7 Doctrine States (Unknown = Non-Standard Mind) & 3-Tick Cornered Stand", ValueText = "7 states (startup..disabled + unknown) · cornered withdraw fights 3 decide ticks", Detail = "Standard Doctrine tracks 6 states (startup, patrol, approach, engage, withdraw, disabled) plus code-6 unknown for custom minds whose seal keeps no doctrine state. A cornered withdrawing unit stands and fights for 3 decide cycles before re-checking line of sight so flickering treeline traces never spin tanks around." });
+            plan.Rules.Add(new DoctrineRoleRuleRow { Id = "screen_sector_and_support_leash_station", Label = "120° Frontal Screen Arc & 15-Cell Support Leash / 5-Cell Station", ValueText = "Screen ±60° (120° arc, parked in patrol) · Support 15-cell leash (150 m), 5-cell station (50 m)", Detail = "Objective Screen parks facing its bearing in patrol state and engages classified hostiles strictly inside a ±60° (120°) frontal sector so screens retain real flanks. Support units hold station 5 cells (50 m) off their charge and break off chases past a 15-cell (150 m) leash to fight alongside their charge." });
+            plan.Rules.Add(new DoctrineRoleRuleRow { Id = "facet_exposure_utility_weights", Label = "Target Facet Exposure Weights — Rear & Flank Draw Priority Closing", ValueText = "Front 1,000‰ · Flank 600‰ · Rear 200‰ (lower weight = higher target priority)", Detail = "Utility scoring weights candidate target facets at 1,000‰ front, 600‰ flank, and 200‰ rear (lower is better), so doctrine favors closing on exposed flanks and rears over charging frontal armor." });
+            return plan;
+        }
+
+        public static BoundProfileRulesPlan BuildBoundProfileRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BoundProfileRulesPlan
+            {
+                MaxBoundRuleRows = 6,
+                MaxAndPredicatesPerRule = 4,
+                BoundRulesDigestMaxBytes = 65536,
+                AllWeaponFireStationOnly = true,
+                AbsentStationInertNeverFailsAdmission = true,
+                ThinkPredicatesNeverStrippedNeedLiveLease = true,
+                Status = "bound_profile_rules_ready",
+                StatusLabel = "Max 6 Rows · 4 AND Predicates · Atomic ALL Expansion · Inert Absent Stations · Live Lease",
+                AdvisoryNote = "Profile rule binding expands fire-station ALL across carried weapons atomically (max 6 rows, 4 combined native+think AND predicates, Compact odds floor enforced) under a 64 KiB tacsim.bound-rules.v1 digest. Absent stations stay readable and inert rather than failing admission, and think predicates stay attached and gated by live RuleLease samples.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new BoundProfileRuleRow { Id = "six_rows_four_predicates_atomic_all", Label = "Max 6 Bound Rows, 4 Combined Predicates & Atomic ALL Weapon Expansion", ValueText = "Max 6 rows · max 4 native+think AND predicates · ALL expands fire-station only", Detail = "Binding resolves symbolic weapon names in carried-weapon order into at most 6 concrete rows with at most 4 combined native and think AND predicates; fire-station ALL expansion refuses the whole selection atomically before any ConditionTable write if slots or Compact odds floors fail." });
+            plan.Rules.Add(new BoundProfileRuleRow { Id = "absent_station_inert_not_admission_error", Label = "Absent Stations Stay Readable & Inert — Never an Admission Failure", ValueText = "Missing channel marks row inert · excluded from live ConditionTable · stable indices", Detail = "When a hull lacks a rule's station channel (such as an unarmed hull with a fire rule), binding keeps the row at its stable index marked inert so profiles stay readable without failing admission or entering the live evaluator." });
+            plan.Rules.Add(new BoundProfileRuleRow { Id = "sealed_think_gates_and_digest_verify", Label = "Complete Sealed Think Gates, RuleLease Verification & 64 KiB Digest", ValueText = "tacsim.bound-rules.v1 (64 KiB cap) · think terms never stripped · live lease required", Detail = "Every think predicate stays sealed in the tacsim.bound-rules.v1 digest (65,536-byte limit) and requires a live validated RuleLease sample before firing or holding; tampered, reordered, or omitted rows fail verification." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35487,5 +35536,58 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class DoctrineRoleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class DoctrineRoleRulesPlan
+    {
+        public int MachineStatesCount = 7;
+        public int CorneredWithdrawStandTicks = 3;
+        public int ScreenHalfArcDeg = 60;
+        public int SupportLeashCells = 15;
+        public int SupportStationCells = 5;
+        public int ExposureFrontPermille = 1000;
+        public int ExposureFlankPermille = 600;
+        public int ExposureRearPermille = 200;
+        public bool NonStandardMindReportsUnknownState = true;
+        public List<DoctrineRoleRuleRow> Rules { get; } = new List<DoctrineRoleRuleRow>();
+        public string Status = "doctrine_role_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckSortieCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class BoundProfileRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BoundProfileRulesPlan
+    {
+        public int MaxBoundRuleRows = 6;
+        public int MaxAndPredicatesPerRule = 4;
+        public int BoundRulesDigestMaxBytes = 65536;
+        public bool AllWeaponFireStationOnly = true;
+        public bool AbsentStationInertNeverFailsAdmission = true;
+        public bool ThinkPredicatesNeverStrippedNeedLiveLease = true;
+        public List<BoundProfileRuleRow> Rules { get; } = new List<BoundProfileRuleRow>();
+        public string Status = "bound_profile_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
     }
 }
