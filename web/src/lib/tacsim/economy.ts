@@ -41876,3 +41876,129 @@ export function buildPortReadinessBindingsRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave TR (PR 153): Compiled Deterministic NPC Detachment Commander + Running-Field Ramp Withdrawal Gates ──
+
+export interface NpcDetachmentCommanderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface NpcDetachmentCommanderRulesPlan {
+  defaultWorkPointCells: number;
+  withdrawAtHullLosses: number;
+  postureDwellWallSeconds: number;
+  postureKindsCount: number;
+  orderHistoryIsSoleMemorySurvivesRestart: boolean;
+  rules: NpcDetachmentCommanderRuleRow[];
+  status: "npc_detachment_commander_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkSortieCrewCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildNpcDetachmentCommanderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): NpcDetachmentCommanderRulesPlan {
+  const rules: NpcDetachmentCommanderRuleRow[] = [
+    {
+      id: "first_match_posture_priority_and_six_cell_work_point",
+      label: "First-Match Posture Priority (Withdraw > Hold > Advance) & 6-Cell Default Work Point",
+      valueText: "3 postures · withdraw on 1st hull loss · hold on hostile sight (+Concentrate) · default work = 6 cells",
+      detail: "A compiled NPC commander selects the first matching roster order: Withdraw after losing 1 hull, Hold while a Hostile stands in its own sight (naming one Concentrate target), or Advance to the plan's work point (defaulting 6 cells straight from the carrier ramp).",
+    },
+    {
+      id: "thirty_wall_second_dwell_exempt_on_loss",
+      label: "30 Wall-Second Posture & Concentrate Dwell — Withdraw on Loss Never Delayed",
+      valueText: "30 wall s hysteresis (not 24:1 IC time) · loss withdrawal & destroyed-target re-pick exempt",
+      detail: "A 30 wall-second dwell prevents flickering hostiles from thrashing Hold and Advance every second (measured in wall time so ~30 commander turns elapse), while withdrawing after a hull loss or replacing a destroyed Concentrate target acts immediately.",
+    },
+    {
+      id: "pure_order_history_memory_and_ic_radio_delivery",
+      label: "Zero RAM Memory (Order History Only) & Real Jammable IC Order Delivery",
+      valueText: "Reads own frame + roster strength + order book · deterministic across restarts · real IC delivery",
+      detail: "The commander reads no world, clock, or RNG—its sole memory is the roster's durable order history—so restarts decide identically, and every issued order rides the same jammable IC transport and recipient contacts a player leader uses.",
+    },
+  ];
+  return {
+    defaultWorkPointCells: 6,
+    withdrawAtHullLosses: 1,
+    postureDwellWallSeconds: 30,
+    postureKindsCount: 3,
+    orderHistoryIsSoleMemorySurvivesRestart: true,
+    rules,
+    status: "npc_detachment_commander_rules_ready",
+    statusLabel: "Withdraw on 1 Loss · 30 s Wall Dwell · 6-Cell Work Point · Order-History Memory",
+    advisoryNote:
+      "Compiled NPC detachment commanders decide deterministically from their own sight, roster losses, and durable order history (surviving restarts cleanly): Withdraw immediately on 1 hull loss (exempt from dwell), Hold + Concentrate on one hostile, or Advance to the work point (default 6 cells out) with a 30 wall-second dwell over real jammable IC radio.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkSortieCrewCommand: "+sortie/crew",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface FieldRampWithdrawalRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldRampWithdrawalRulesPlan {
+  refusalKindsCount: number;
+  maxRampDistanceCellsChebyshev: number;
+  carrierLiftOffSkipsRampAndDriveTests: boolean;
+  absentGuardOrHoldBlocksAutoWithdraw: boolean;
+  homewardUnderWayHoldsQuietFieldOpen: boolean;
+  rules: FieldRampWithdrawalRuleRow[];
+  status: "field_ramp_withdrawal_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkSortiePlansCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildFieldRampWithdrawalRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldRampWithdrawalRulesPlan {
+  const rules: FieldRampWithdrawalRuleRow[] = [
+    {
+      id: "one_cell_chebyshev_ramp_and_own_power_gate",
+      label: "1-Cell Chebyshev Ramp Proximity & Live Own-Power Anatomy Gate",
+      valueText: "<=1 cell of carrier ramp · no wreck · power + control + locomotion · carrier lift skips drive test",
+      detail: "Leaving a running field at the carrier ramp requires standing within 1 Chebyshev cell and moving under own power (no wreck, motion enabled, live anatomy power/control/locomotion), whereas a confirmed carrier pad lift-off removes the carrier without ramp or drive checks.",
+    },
+    {
+      id: "six_explicit_withdraw_refusal_reasons",
+      label: "6 Explicit Withdraw Refusals — CarrierLost, Recalled & Absent Guard/Hold Standing",
+      valueText: "NotHere · NotUnderOwnPower · NotAtRamp · CarrierLost · Recalled · Standing (Guard/Hold stays)",
+      detail: "At pulse head, withdrawal checks live arena facts and refuses under 6 explicit causes—including CarrierLost when the carrier is wrecked/gone, Recalled when a returning pilot reclaims controls, and Standing when an absent player's mind holds Guard or Hold (Return brings it in).",
+    },
+    {
+      id: "homeward_under_way_holds_field_and_clean_exit",
+      label: "Homeward Crew Units Keep Quiet Field Open Until Aboard & Clean Sensor Drop",
+      valueText: "Non-absent Withdraw unit holds field open · exit clears seats/mind/jamming & rebuilds index",
+      detail: "While any non-absent unit with a Withdraw order can still drive home under own power, a quiet field stays open so retiring raiders are not stranded; once withdrawn, seats, mind, motor, orders, and jamming clear cleanly as sensors drop the vanished contact.",
+    },
+  ];
+  return {
+    refusalKindsCount: 6,
+    maxRampDistanceCellsChebyshev: 1,
+    carrierLiftOffSkipsRampAndDriveTests: true,
+    absentGuardOrHoldBlocksAutoWithdraw: true,
+    homewardUnderWayHoldsQuietFieldOpen: true,
+    rules,
+    status: "field_ramp_withdrawal_rules_ready",
+    statusLabel: "6 Refusal Gates · <=1 Cell Ramp + Own Power · Guard/Hold Stays · Homeward Holds Field",
+    advisoryNote:
+      "Running-field ramp withdrawals check live arena pose and anatomy at pulse head: units must stand within 1 Chebyshev cell of a live carrier ramp under own power across 6 refusal gates (NotHere, NotUnderOwnPower, NotAtRamp, CarrierLost, Recalled, Standing for absent Guard/Hold), while homeward crewed units keep a quiet field open until aboard.",
+    checkTvCommand: "+tv",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkBayCommand: "+bay ship",
+  };
+}

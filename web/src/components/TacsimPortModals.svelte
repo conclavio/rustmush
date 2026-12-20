@@ -402,6 +402,8 @@
     buildPocketCursorRerollRulesAdvisor,
     buildSiteMinedRingRulesAdvisor,
     buildPortReadinessBindingsRulesAdvisor,
+    buildNpcDetachmentCommanderRulesAdvisor,
+    buildFieldRampWithdrawalRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3520,6 +3522,12 @@
   );
   const livePortReadinessBindingsRules = $derived(
     buildPortReadinessBindingsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveNpcDetachmentCommanderRules = $derived(
+    buildNpcDetachmentCommanderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldRampWithdrawalRules = $derived(
+    buildFieldRampWithdrawalRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18375,6 +18383,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortReadinessBindingsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Compiled Deterministic NPC Detachment Commander</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveNpcDetachmentCommanderRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcDetachmentCommanderRules.checkSortieCrewCommand)}>
+                      Sortie Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNpcDetachmentCommanderRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="compiled deterministic npc detachment commander dwell and posture rules">
+                  <div class="order-card-head">
+                    <strong>NPC Detachment Commander &amp; 30 s Dwell</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveNpcDetachmentCommanderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcDetachmentCommanderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Running-Field Ramp Withdrawal &amp; 6 Refusal Gates</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRampWithdrawalRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRampWithdrawalRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRampWithdrawalRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="running field ramp withdrawal six refusal gates and homeward open field rules">
+                  <div class="order-card-head">
+                    <strong>Field Ramp Withdrawal &amp; 6 Gates</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldRampWithdrawalRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRampWithdrawalRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
