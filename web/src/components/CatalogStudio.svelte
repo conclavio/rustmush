@@ -73,8 +73,10 @@
   } from "$lib/content/space-fit-audit";
   import {
     GOOD_ARCHETYPE_PRESETS,
+    analyzeGoodsCatalogReadiness,
     analyzeGoodsValueChain,
     auditGoodsCatalog,
+    healGoodsCatalogFull,
     normalizeGoodsPriceTiers,
     planMixedHoldCargo,
     repairInvalidGoodMeasures,
@@ -3394,6 +3396,28 @@
             {@const goodsAudit = auditGoodsCatalog(documentJson)}
             {@const holdPlan = planMixedHoldCargo(documentJson, cargoPlannerHull)}
             {@const valueChain = analyzeGoodsValueChain(documentJson)}
+            {@const goodsReadiness = analyzeGoodsCatalogReadiness(documentJson)}
+            <div class="calc-box" data-testid="goods-catalog-readiness-bar">
+              <div class="calc-head">
+                <strong>
+                  Goods Catalog Readiness: Grade {goodsReadiness.grade} ({goodsReadiness.readinessScore}%) · {goodsReadiness.totalGoods} goods · {goodsReadiness.totalErrors} err / {goodsReadiness.totalWarnings} warn
+                </strong>
+                {#if goodsReadiness.autoFixableCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="goods-heal-full-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = healGoodsCatalogFull(documentJson);
+                      if (res.changed) onChange(res.doc);
+                    }}
+                  >
+                    Heal Goods Catalog ({goodsReadiness.autoFixableCount})
+                  </button>
+                {/if}
+              </div>
+            </div>
             <div class="calc-box" data-testid="goods-hold-planner">
               <div class="calc-head">
                 <strong>

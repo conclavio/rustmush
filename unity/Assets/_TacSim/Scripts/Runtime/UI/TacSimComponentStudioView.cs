@@ -77,6 +77,7 @@ namespace TacSim.UI
         public StudioGoodsAuditReport LastGoodsAudit { get; private set; }
         public TacSimGoodsAuditModel.StudioHoldCargoPlanReport LastHoldCargoPlan { get; private set; }
         public TacSimGoodsAuditModel.StudioGoodsValueChainReport LastGoodsValueChain { get; private set; }
+        public TacSimGoodsAuditModel.StudioGoodsCatalogReadinessReport LastGoodsCatalogReadiness { get; private set; }
         public string CargoPlannerHullId { get; private set; } = "dray";
         public StudioWorkshopTariffAuditReport LastWorkshopAudit { get; private set; }
         public TacSimWorkshopCabAuditModel.StudioWorkshopTariffReadinessReport LastWorkshopReadiness { get; private set; }
@@ -1402,8 +1403,14 @@ namespace TacSim.UI
 
         private void RenderGoodsTable(List<(string label, float pct, string value, Color color)> bars)
         {
+            var goodsReadiness = TacSimGoodsAuditModel.AnalyzeCatalogReadiness(_doc);
+            LastGoodsCatalogReadiness = goodsReadiness;
             var goods = _doc["goods"].AsArray();
-            if (goods == null || goods.Count == 0) return;
+            if (goods == null || goods.Count == 0)
+            {
+                _headerText.text = $"Goods Catalog (0 goods)  [Readiness {goodsReadiness.ReadinessScore}% {goodsReadiness.Grade}]";
+                return;
+            }
             JsonNode good = goods[0];
             for (int i = 0; i < goods.Count; i++)
             {
@@ -1434,6 +1441,7 @@ namespace TacSim.UI
             LastHoldCargoPlan = holdPlan;
             var valueChain = TacSimGoodsAuditModel.AnalyzeValueChain(_doc);
             LastGoodsValueChain = valueChain;
+            _headerText.text = $"{good.Str("label", _entryId)} ({_entryId})  [{stow}]  [Readiness {goodsReadiness.ReadinessScore}% {goodsReadiness.Grade}]";
             string coLoadLine = holdPlan.BestCoLoad != null
                 ? $"\nCo-Load ({holdPlan.HullId}): {holdPlan.BestCoLoad.DenseUnits}x {holdPlan.BestCoLoad.DenseGoodId} + {holdPlan.BestCoLoad.BulkyUnits}x {holdPlan.BestCoLoad.BulkyGoodId} = {holdPlan.BestCoLoad.TotalValueCr} cr (+{holdPlan.BestCoLoad.ValueLiftPct:0.#}% lift, {holdPlan.BestCoLoad.MassFillPct:0.#}%m/{holdPlan.BestCoLoad.VolumeFillPct:0.#}%v)"
                 : string.Empty;
@@ -1474,6 +1482,15 @@ namespace TacSim.UI
                     next,
                     $"Normalized {res.AdjustedCount} commodity price tier(s) (score {res.ScoreBefore}% -> {res.ScoreAfter}%).");
             }
+            return res;
+        }
+
+        public TacSimGoodsAuditModel.StudioGoodsCatalogFullHealResult TriggerHealGoodsCatalogFull()
+        {
+            if (_doc == null || _shape != ComponentDocShape.GoodsTable) return null;
+            var res = TacSimGoodsAuditModel.HealCatalogFull(_doc);
+            if (res != null && res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed goods catalog ({res.TotalActions} action(s), readiness {res.BeforeReadiness.ReadinessScore}% -> {res.AfterReadiness.ReadinessScore}%).");
             return res;
         }
 
