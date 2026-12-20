@@ -128,6 +128,7 @@ namespace TacSim.UI
                 case "@salvage/status":
                 case "@inv/show":
                 case "@inv/reservations":
+                case "+ship/captives":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -149,7 +150,18 @@ namespace TacSim.UI
                 case "+tv":
                 case "+build":
                 case "+ship/mind":
+                case "+ship/posture":
+                case "+tv/permissions":
+                case "+tv/1/permissions":
+                case "+tv/2/permissions":
+                case "+tv/3/permissions":
+                case "+tv/4/permissions":
                     return string.IsNullOrEmpty(rest);
+                case "+tv/1":
+                case "+tv/2":
+                case "+tv/3":
+                case "+tv/4":
+                    return string.Equals(rest, "posture", StringComparison.OrdinalIgnoreCase);
                 default:
                     return false;
             }

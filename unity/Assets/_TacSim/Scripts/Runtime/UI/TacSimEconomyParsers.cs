@@ -8416,6 +8416,388 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab Boarding, Permissions & Captives ──
+
+        private static readonly Regex RxSafeTokenWord = new Regex(
+            @"^[A-Za-z0-9._-]+$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSafeStationName = new Regex(
+            @"^[A-Za-z0-9_.-]{1,32}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxSafeCaptiveName = new Regex(
+            @"^[A-Za-z0-9._ -]{1,48}$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigHold = new Regex(
+            @"^Rig\s+(\d+)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigRelayed = new Regex(
+            @"^Your order reaches Rig\s+(\d+)\s+over the relay:\s+it now holds\s+(RETURN|GUARD|HOLD)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigJammed = new Regex(
+            @"^Your order does not reach Rig\s+(\d+):\s+the relay to it is jammed\.\s+It still holds\s+(RETURN|GUARD|HOLD)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyShipHold = new Regex(
+            @"^(.+?)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyShipStatusLine = new Regex(
+            @"^Posture:\s+(RETURN|GUARD|HOLD)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigLoan = new Regex(
+            @"^Rig\s+(\d+)\s+loan\s+(\d+):\s+([A-Za-z0-9_./-]+)\s+(allowed now|inactive);\s+(delegable within this lease|no onward delegation)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigLoanOffer = new Regex(
+            @"^Occator offers rig\s+(\d+)\s+operational loans\b.*?\+tv/(\d+)/permissions\s+go$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyRigCab = new Regex(
+            @"^You are at rig\s+(\d+)'s\s+([A-Za-z0-9_.-]+)\s+console\.\s+Choose\s+\+focus\s+#(\d+)/([A-Za-z0-9_.-]+)\s+then\s+@station/handoff\s+#(\d+)/([A-Za-z0-9_.-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyBayAccess = new Regex(
+            @"^(?:Carrier #\d+ internal bay access:|Control release requested\.|You step into the vehicle bay and give back your rig billet\.)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyCaptiveRow = new Regex(
+            @"^(.+?)\s+\(#(\d+)\):\s+held aboard the\s+(.+?),\s+(fit|injured|incapacitated),\s+for\s+(\d+)\s+IC h\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyNoCaptives = new Regex(
+            @"^You hold nobody aboard\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyReleased = new Regex(
+            @"^You release\s+(.+?)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxAutonomyNotice = new Regex(
+            @"^(?:A posture is an order|A posture is RETURN|A crew sets its rig's posture|Your order does not reach|You hold nobody aboard|You release |.+? has no way off this ground|The recorded equipment agreement is unchanged|The existing equipment loan needs lender review|Current OperateCrew permission is required|Stand in the carrier's actual vehicle bay|Use \+tv/|You are not inside that rig|The unit still has an open flight|Release the existing helm billet|Board your carrier first|Carrier has no vehicle bay|Vehicle bay access unavailable|Control release requested|You step into the vehicle bay|Carrier #\d+ internal bay access:)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string NormalizeAutonomyPostureWord(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
+            return (s == "return" || s == "guard" || s == "hold") ? s : string.Empty;
+        }
+
+        public static string FormatShipPostureCommand(string posture = null)
+        {
+            string w = NormalizeAutonomyPostureWord(posture);
+            return string.IsNullOrEmpty(w) ? "+ship/posture" : $"+ship/posture {w}";
+        }
+
+        public static string FormatTvPostureCommand(int slot, string posture = null)
+        {
+            if (slot < 1 || slot > 4) return string.Empty;
+            string w = NormalizeAutonomyPostureWord(posture);
+            return string.IsNullOrEmpty(w) ? $"+tv/{slot} posture" : $"+tv/{slot} posture {w}";
+        }
+
+        public static string FormatTvLaunchMindCommand(int slot, string mindSpec, string orgName = null, bool commit = false)
+        {
+            if (slot < 1 || slot > 4) return string.Empty;
+            string rawMind = (mindSpec ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(rawMind) || rawMind.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '=' }) >= 0)
+                return string.Empty;
+
+            string mindToken;
+            int colon = rawMind.IndexOf(':');
+            if (colon > 0)
+            {
+                string prefix = rawMind.Substring(0, colon).ToLowerInvariant();
+                string val = rawMind.Substring(colon + 1);
+                if ((prefix != "filed" && prefix != "draft") || string.IsNullOrEmpty(val) || !RxSafeTokenWord.IsMatch(val))
+                    return string.Empty;
+                mindToken = $"{prefix}:{val}";
+            }
+            else if (Regex.IsMatch(rawMind, @"^\d+$"))
+            {
+                mindToken = $"filed:{rawMind}";
+            }
+            else if (RxSafeTokenWord.IsMatch(rawMind))
+            {
+                mindToken = $"draft:{rawMind}";
+            }
+            else
+            {
+                return string.Empty;
+            }
+
+            string org = (orgName ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(org) && (!RxSafeOrgSlug.IsMatch(org) || org.IndexOf('=') >= 0))
+                return string.Empty;
+
+            string cmd = $"+tv/{slot}/launch mind={mindToken}";
+            if (!string.IsNullOrEmpty(org)) cmd += $" org={org}";
+            if (commit) cmd += " go";
+            return cmd;
+        }
+
+        public static string FormatTvPermissionsCommand(int slot, bool commit = false)
+        {
+            if (slot < 1 || slot > 4) return string.Empty;
+            return commit ? $"+tv/{slot}/permissions go" : $"+tv/{slot}/permissions";
+        }
+
+        public static string FormatTvBayAccessCommand(bool enterBay)
+            => enterBay ? "+tv/bay in" : "+tv/bay out";
+
+        public static string FormatTvBoardCommand(int slot)
+            => (slot >= 1 && slot <= 4) ? $"+tv/{slot} board" : string.Empty;
+
+        public static string FormatTvLeaveCommand(int slot)
+            => (slot >= 1 && slot <= 4) ? $"+tv/{slot} leave" : string.Empty;
+
+        public static string FormatShipCaptivesCommand() => "+ship/captives";
+
+        public static string FormatShipReleaseCaptiveCommand(string target)
+        {
+            string clean = (target ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(clean) || clean.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                return string.Empty;
+            string digits = clean.TrimStart('#');
+            if (!string.IsNullOrEmpty(digits) && Regex.IsMatch(digits, @"^\d+$"))
+                return $"+ship/release #{digits}";
+            if (!RxSafeCaptiveName.IsMatch(clean)) return string.Empty;
+            return $"+ship/release {clean}";
+        }
+
+        public static string FormatStationFocusCommand(string unitId, string station)
+        {
+            string id = (unitId ?? string.Empty).Trim().TrimStart('#');
+            string st = (station ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, @"^\d+$") || !RxSafeStationName.IsMatch(st))
+                return string.Empty;
+            return $"+focus #{id}/{st}";
+        }
+
+        public static string FormatStationHandoffCommand(string unitId, string station)
+        {
+            string id = (unitId ?? string.Empty).Trim().TrimStart('#');
+            string st = (station ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, @"^\d+$") || !RxSafeStationName.IsMatch(st))
+                return string.Empty;
+            return $"@station/handoff #{id}/{st}";
+        }
+
+        public static ParsedAutonomyAndCaptivesDesk ParseAutonomyAndCaptivesLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedAutonomyAndCaptivesDesk();
+            if (lines == null) return desk;
+
+            var rigPostureMap = new Dictionary<int, ParsedRigPostureRow>();
+            var rigLoanMap = new Dictionary<string, ParsedRigLoanRow>(StringComparer.Ordinal);
+            var captiveMap = new Dictionary<string, ParsedShipCaptiveRow>(StringComparer.Ordinal);
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    var mRigHold = RxAutonomyRigHold.Match(s);
+                    if (mRigHold.Success && int.TryParse(mRigHold.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rhSlot))
+                    {
+                        string verb = mRigHold.Groups[2].Value.ToLowerInvariant();
+                        rigPostureMap[rhSlot] = new ParsedRigPostureRow
+                        {
+                            Slot = rhSlot,
+                            Posture = mRigHold.Groups[3].Value.ToUpperInvariant(),
+                            Delivery = verb == "already holds" ? "kept" : "direct",
+                            StatusText = s
+                        };
+                        continue;
+                    }
+
+                    var mRigRelayed = RxAutonomyRigRelayed.Match(s);
+                    if (mRigRelayed.Success && int.TryParse(mRigRelayed.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rrSlot))
+                    {
+                        rigPostureMap[rrSlot] = new ParsedRigPostureRow
+                        {
+                            Slot = rrSlot,
+                            Posture = mRigRelayed.Groups[2].Value.ToUpperInvariant(),
+                            Delivery = "relayed",
+                            StatusText = s
+                        };
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mRigJammed = RxAutonomyRigJammed.Match(s);
+                    if (mRigJammed.Success && int.TryParse(mRigJammed.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rjSlot))
+                    {
+                        rigPostureMap[rjSlot] = new ParsedRigPostureRow
+                        {
+                            Slot = rjSlot,
+                            Posture = mRigJammed.Groups[2].Value.ToUpperInvariant(),
+                            Delivery = "jammed",
+                            StatusText = s
+                        };
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mShipStatus = RxAutonomyShipStatusLine.Match(s);
+                    if (mShipStatus.Success)
+                    {
+                        desk.ShipPosture = mShipStatus.Groups[1].Value.ToUpperInvariant();
+                        desk.ShipPostureStatusText = s;
+                        continue;
+                    }
+
+                    var mShipHold = RxAutonomyShipHold.Match(s);
+                    if (mShipHold.Success && !Regex.IsMatch(mShipHold.Groups[1].Value.Trim(), @"^Rig\s+\d+$", RegexOptions.IgnoreCase))
+                    {
+                        desk.ShipUnitName = mShipHold.Groups[1].Value.Trim();
+                        desk.ShipPosture = mShipHold.Groups[3].Value.ToUpperInvariant();
+                        desk.ShipPostureStatusText = s;
+                        continue;
+                    }
+
+                    var mLoan = RxAutonomyRigLoan.Match(s);
+                    if (mLoan.Success && int.TryParse(mLoan.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int loanSlot))
+                    {
+                        string gid = mLoan.Groups[2].Value;
+                        rigLoanMap[$"{loanSlot}:{gid}"] = new ParsedRigLoanRow
+                        {
+                            Slot = loanSlot,
+                            GrantId = gid,
+                            Capability = mLoan.Groups[3].Value,
+                            Allowed = string.Equals(mLoan.Groups[4].Value, "allowed now", StringComparison.OrdinalIgnoreCase),
+                            Delegable = mLoan.Groups[5].Value.StartsWith("delegable", StringComparison.OrdinalIgnoreCase),
+                            RawLine = s
+                        };
+                        if (desk.PendingLoanOffer != null && desk.PendingLoanOffer.Slot == loanSlot)
+                            desk.PendingLoanOffer = null;
+                        continue;
+                    }
+
+                    var mLoanOffer = RxAutonomyRigLoanOffer.Match(s);
+                    if (mLoanOffer.Success && int.TryParse(mLoanOffer.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offerSlot))
+                    {
+                        desk.PendingLoanOffer = new ParsedPendingRigLoanOffer
+                        {
+                            Slot = offerSlot,
+                            AcceptCommand = $"+tv/{offerSlot}/permissions go",
+                            Text = s
+                        };
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mCab = RxAutonomyRigCab.Match(s);
+                    if (mCab.Success && int.TryParse(mCab.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cabSlot))
+                    {
+                        string uid = mCab.Groups[3].Value;
+                        string st = mCab.Groups[4].Value;
+                        desk.ActiveCabConsole = new ParsedRigCabConsole
+                        {
+                            Slot = cabSlot,
+                            Station = st,
+                            UnitId = uid,
+                            FocusCommand = $"+focus #{uid}/{st}",
+                            HandoffCommand = $"@station/handoff #{uid}/{st}"
+                        };
+                        desk.BayAccessNotice = s;
+                        continue;
+                    }
+
+                    if (RxAutonomyBayAccess.IsMatch(s))
+                    {
+                        desk.BayAccessNotice = s;
+                        if (s.StartsWith("You step into the vehicle bay and give back your rig billet.", StringComparison.OrdinalIgnoreCase))
+                            desk.ActiveCabConsole = null;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mCap = RxAutonomyCaptiveRow.Match(s);
+                    if (mCap.Success)
+                    {
+                        string cid = mCap.Groups[2].Value;
+                        int.TryParse(mCap.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hrs);
+                        desk.CaptivesEmpty = false;
+                        captiveMap[cid] = new ParsedShipCaptiveRow
+                        {
+                            Name = mCap.Groups[1].Value.Trim(),
+                            Id = cid,
+                            Carrier = mCap.Groups[3].Value.Trim(),
+                            Condition = mCap.Groups[4].Value.ToLowerInvariant(),
+                            HoursHeld = hrs,
+                            ReleaseCommand = $"+ship/release #{cid}"
+                        };
+                        continue;
+                    }
+
+                    if (RxAutonomyNoCaptives.IsMatch(s))
+                    {
+                        captiveMap.Clear();
+                        desk.CaptivesEmpty = true;
+                        continue;
+                    }
+
+                    var mRel = RxAutonomyReleased.Match(s);
+                    if (mRel.Success)
+                    {
+                        string relName = mRel.Groups[1].Value.Trim();
+                        string removeKey = null;
+                        foreach (var kv in captiveMap)
+                        {
+                            if (string.Equals(kv.Value.Name, relName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                removeKey = kv.Key;
+                                break;
+                            }
+                        }
+                        if (removeKey != null) captiveMap.Remove(removeKey);
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (RxAutonomyNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            var rpList = new List<ParsedRigPostureRow>(rigPostureMap.Values);
+            rpList.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+            desk.RigPostures.AddRange(rpList);
+
+            var rlList = new List<ParsedRigLoanRow>(rigLoanMap.Values);
+            rlList.Sort((a, b) =>
+            {
+                int c = a.Slot.CompareTo(b.Slot);
+                return c != 0 ? c : string.Compare(a.GrantId, b.GrantId, StringComparison.Ordinal);
+            });
+            desk.RigLoans.AddRange(rlList);
+
+            var capList = new List<ParsedShipCaptiveRow>(captiveMap.Values);
+            capList.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            desk.Captives.AddRange(capList);
+
+            desk.HasData = !string.IsNullOrEmpty(desk.ShipPosture) ||
+                           desk.RigPostures.Count > 0 ||
+                           desk.RigLoans.Count > 0 ||
+                           desk.PendingLoanOffer != null ||
+                           desk.ActiveCabConsole != null ||
+                           !string.IsNullOrEmpty(desk.BayAccessNotice) ||
+                           desk.Captives.Count > 0 ||
+                           desk.CaptivesEmpty ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -8468,6 +8850,66 @@ namespace TacSim.UI
         public List<ParsedWreckSalvageSite> WreckSites { get; } = new List<ParsedWreckSalvageSite>();
         public List<ParsedInvPoolCommodityRow> PoolRows { get; } = new List<ParsedInvPoolCommodityRow>();
         public List<ParsedInvReservationRow> Reservations { get; } = new List<ParsedInvReservationRow>();
+    }
+
+    public sealed class ParsedRigPostureRow
+    {
+        public int Slot;
+        public string Posture = string.Empty;
+        public string Delivery = string.Empty;
+        public string StatusText = string.Empty;
+    }
+
+    public sealed class ParsedRigLoanRow
+    {
+        public int Slot;
+        public string GrantId = string.Empty;
+        public string Capability = string.Empty;
+        public bool Allowed;
+        public bool Delegable;
+        public string RawLine = string.Empty;
+    }
+
+    public sealed class ParsedPendingRigLoanOffer
+    {
+        public int Slot;
+        public string AcceptCommand = string.Empty;
+        public string Text = string.Empty;
+    }
+
+    public sealed class ParsedRigCabConsole
+    {
+        public int Slot;
+        public string Station = string.Empty;
+        public string UnitId = string.Empty;
+        public string FocusCommand = string.Empty;
+        public string HandoffCommand = string.Empty;
+    }
+
+    public sealed class ParsedShipCaptiveRow
+    {
+        public string Name = string.Empty;
+        public string Id = string.Empty;
+        public string Carrier = string.Empty;
+        public string Condition = string.Empty;
+        public int HoursHeld;
+        public string ReleaseCommand = string.Empty;
+    }
+
+    public sealed class ParsedAutonomyAndCaptivesDesk
+    {
+        public bool HasData;
+        public string ShipUnitName = string.Empty;
+        public string ShipPosture = string.Empty;
+        public string ShipPostureStatusText = string.Empty;
+        public ParsedPendingRigLoanOffer PendingLoanOffer;
+        public ParsedRigCabConsole ActiveCabConsole;
+        public string BayAccessNotice = string.Empty;
+        public bool CaptivesEmpty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedRigPostureRow> RigPostures { get; } = new List<ParsedRigPostureRow>();
+        public List<ParsedRigLoanRow> RigLoans { get; } = new List<ParsedRigLoanRow>();
+        public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
     }
 
     public sealed class ParsedOreDepositRow
