@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { auditArenaRoutes, healArenaGraphAndSpawns } from "./arena-route-audit";
+import {
+  analyzeArenaReadiness,
+  auditArenaRoutes,
+  healArenaFull,
+  healArenaGraphAndSpawns,
+} from "./arena-route-audit";
 
 describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
   it("computes balanced Dijkstra road arrival timings on a connected symmetrical arena", () => {
@@ -243,5 +250,53 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(def.tanks[0]!.heading_mdeg).toBe(0);
     expect(def.modes[0]!.radius_cells).toBe(1);
     expect(def.modes[0]!.hold_ms).toBe(10000);
+  });
+
+  it("verifies all three shipped TacSim arena packs pass Grade A release readiness with zero auto-fixable defects", () => {
+    const arenasRoot = path.resolve(process.cwd(), "../crates/tacsim/content/arenas");
+    for (const file of ["proving_ground.json", "mars_canyon.json", "winter_valley.json"]) {
+      const doc = JSON.parse(readFileSync(path.join(arenasRoot, file), "utf8")) as JsonValue;
+      const rep = analyzeArenaReadiness(doc);
+      expect(rep.isArenaPack, file).toBe(true);
+      expect(rep.totalErrors, `${file} errors`).toBe(0);
+      expect(rep.autoFixableCount, `${file} autoFixable`).toBe(0);
+      expect(rep.grade, `${file} grade`).toBe("A");
+      expect(rep.readyForRelease, `${file} ready`).toBe(true);
+      expect(healArenaFull(doc).changed, `${file} no-op heal`).toBe(false);
+    }
+  });
+
+  it("bootstraps an empty arena shell from zero anchors to 100% Grade A idempotently", () => {
+    const emptyShell: JsonValue = {
+      manifest: { id: "tacsim.pack.empty_arena", version: 1, kind: "campaign_seed" },
+      entries: {
+        "tacsim.arena.empty_shell": {
+          kind: "arena",
+          def: {
+            label: "Empty Shell",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [],
+            key_spots: [],
+            waypoints: { nodes: [], edges: [] },
+            modes: [],
+            tanks: [],
+          },
+        },
+      },
+    };
+    const before = analyzeArenaReadiness(emptyShell);
+    expect(before.totalErrors).toBe(5);
+    expect(before.readyForRelease).toBe(false);
+
+    const healed = healArenaFull(emptyShell);
+    expect(healed.changed).toBe(true);
+    expect(healed.synthesizedAnchors).toBe(5);
+    expect(healed.balancedFairnessFixes).toBe(1); // seeded default 60s hold mode
+    expect(healed.afterReadiness.readinessScore).toBe(100);
+    expect(healed.afterReadiness.grade).toBe("A");
+    expect(healed.afterReadiness.readyForRelease).toBe(true);
+    expect(healArenaFull(healed.doc).changed).toBe(false);
   });
 });

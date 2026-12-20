@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -249,6 +250,54 @@ namespace TacSim.Tests
             }");
             var rep = TacSimArenaRouteAuditModel.Analyze(doc);
             Assert.AreEqual(0, rep.Objectives.Count);
+        }
+
+        [Test]
+        public void ArenaReadinessAndFullHealer_HealsEmptyShellAndMultiDefectArenaThroughView()
+        {
+            JsonNode committed = null;
+            var host = new GameObject("HostArenaFull");
+            var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+
+            var emptyShell = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.empty_shell"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                ""entries"": {
+                    ""tacsim.arena.empty_shell"": {
+                        ""kind"": ""arena"",
+                        ""def"": {
+                            ""label"": ""Empty Shell"",
+                            ""cols"": 256,
+                            ""rows"": 256,
+                            ""cell_cm"": 1000,
+                            ""entry_zones"": [],
+                            ""key_spots"": [],
+                            ""waypoints"": { ""nodes"": [], ""edges"": [] },
+                            ""modes"": [],
+                            ""tanks"": []
+                        }
+                    }
+                }
+            }");
+
+            view.Refresh(emptyShell, "tacsim.arena.empty_shell", ContentStudioCatalog.Empty());
+            Assert.IsNotNull(view.LastArenaReadiness);
+            Assert.IsTrue(view.LastArenaReadiness.IsArenaPack);
+            Assert.IsFalse(view.LastArenaReadiness.ReadyForRelease);
+            Assert.Greater(view.LastArenaReadiness.AutoFixableCount, 0);
+
+            var heal = view.TriggerHealArenaFull();
+            Assert.IsNotNull(heal);
+            Assert.IsTrue(heal.Changed);
+            Assert.AreEqual(5, heal.SynthesizedAnchors);
+            Assert.IsNotNull(committed);
+
+            view.Refresh(committed, "tacsim.arena.empty_shell", ContentStudioCatalog.Empty());
+            Assert.AreEqual(100, view.LastArenaReadiness.ReadinessScore);
+            Assert.AreEqual("A", view.LastArenaReadiness.Grade);
+            Assert.IsTrue(view.LastArenaReadiness.ReadyForRelease);
+            Assert.IsFalse(view.TriggerHealArenaFull().Changed);
+
+            Object.DestroyImmediate(host);
         }
     }
 }

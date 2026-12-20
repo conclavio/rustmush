@@ -28,8 +28,10 @@
   } from "../lib/content/arena-studio";
   import {
     analyzeArenaMatchFairness,
+    analyzeArenaReadiness,
     auditArenaRoutes,
     autoBalanceArenaFairness,
+    healArenaFull,
     healArenaGraphAndSpawns,
   } from "../lib/content/arena-route-audit";
 
@@ -57,6 +59,7 @@
   const report = $derived.by(() => analyzeArenaPack(doc));
   const routeAudit = $derived.by(() => auditArenaRoutes(doc));
   const fairnessReport = $derived.by(() => analyzeArenaMatchFairness(doc));
+  const arenaReadiness = $derived.by(() => analyzeArenaReadiness(doc));
   const unitOptions = $derived<string[]>(
     catalog?.units && catalog.units.length > 0
       ? catalog.units.map((u) => u.unit_id)
@@ -91,6 +94,31 @@
 {#if report}
   {@const arena = report.arena}
   <div class="arena-studio">
+    <div class="arena-summary" data-testid="arena-readiness-bar">
+      <span
+        class="pill"
+        class:ok={arenaReadiness.readyForRelease}
+        class:warn={!arenaReadiness.readyForRelease}
+      >
+        Arena Readiness: <strong>Grade {arenaReadiness.grade} ({arenaReadiness.readinessScore}%)</strong>
+      </span>
+      <span class="pill">
+        Routes {arenaReadiness.routeHealthScore}% · Fairness {arenaReadiness.matchFairnessScore}% · {arenaReadiness.totalErrors} err / {arenaReadiness.totalWarnings} warn
+      </span>
+      {#if arenaReadiness.autoFixableCount > 0}
+        <button
+          type="button"
+          class="action-btn"
+          data-testid="arena-heal-full-btn"
+          onclick={() => {
+            const res = healArenaFull(doc);
+            if (res.changed) onChange(res.doc);
+          }}
+        >
+          Heal Full Arena ({arenaReadiness.autoFixableCount})
+        </button>
+      {/if}
+    </div>
     <div class="arena-summary">
       <span class="pill">
         Grid: <strong>{arena.cols}×{arena.rows} ({arena.widthM}m × {arena.heightM}m)</strong>

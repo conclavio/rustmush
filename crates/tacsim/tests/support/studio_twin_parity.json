@@ -3743,5 +3743,46 @@
       "readyForReleaseAfter": true,
       "secondRunChanged": false
     }
+  },
+  "arenaReadinessAndFullHealer": {
+    "beforeHeal": {
+      "isArenaPack": true,
+      "redSpawnCount": 3,
+      "blueSpawnCount": 1,
+      "waypointNodeCount": 3,
+      "waypointEdgeCount": 3,
+      "componentCount": 2,
+      "keySpotCount": 2,
+      "holdModeCount": 1,
+      "totalErrors": 8,
+      "totalWarnings": 3,
+      "autoFixableCount": 11,
+      "manualActionCount": 0,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "synthesizedAnchors": 1,
+      "connectedOffRoadSpots": 1,
+      "healedGraphAndSpawns": 8,
+      "balancedFairnessFixes": 2,
+      "totalActions": 12,
+      "redSpawnCountAfter": 3,
+      "blueSpawnCountAfter": 3,
+      "waypointNodeCountAfter": 4,
+      "waypointEdgeCountAfter": 3,
+      "componentCountAfter": 1,
+      "routeHealthScoreAfter": 100,
+      "matchFairnessScoreAfter": 100,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }
