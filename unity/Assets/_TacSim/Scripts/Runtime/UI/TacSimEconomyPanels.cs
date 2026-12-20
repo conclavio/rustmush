@@ -1500,6 +1500,15 @@ namespace TacSim.UI
         private Button _houseSaleMarketBtn;
         public RecoveryHouseSweepRulesPlan LatestRecoveryHouseSweepRules { get; private set; }
         public RecoveryHouseResaleRulesPlan LatestRecoveryHouseResaleRules { get; private set; }
+        // Wave SD (PR 113): Ship-Aboard Filed Mind Sealing & Claim Epoch + Occator Leased Rig Capability Grants
+        private Button _hullMindClaimShipBtn;
+        private Button _hullMindClaimMindsBtn;
+        private Button _hullMindClaimCoreBtn;
+        private Button _rigLoanTvBtn;
+        private Button _rigLoanCrewBtn;
+        private Button _rigLoanCoopBtn;
+        public ShipMindSealRulesPlan LatestShipMindSealRules { get; private set; }
+        public RigLoanCapabilitiesPlan LatestRigLoanCapabilities { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3244,6 +3253,12 @@ namespace TacSim.UI
                 "house_sale_salvage" => _houseSaleSalvageBtn,
                 "house_sale_bay" => _houseSaleBayBtn,
                 "house_sale_market" => _houseSaleMarketBtn,
+                "hull_mind_claim_ship" => _hullMindClaimShipBtn,
+                "hull_mind_claim_minds" => _hullMindClaimMindsBtn,
+                "hull_mind_claim_core" => _hullMindClaimCoreBtn,
+                "rig_loan_tv" => _rigLoanTvBtn,
+                "rig_loan_crew" => _rigLoanCrewBtn,
+                "rig_loan_coop" => _rigLoanCoopBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5315,6 +5330,14 @@ namespace TacSim.UI
             _houseSaleSalvageBtn = null;
             _houseSaleBayBtn = null;
             _houseSaleMarketBtn = null;
+            LatestShipMindSealRules = null;
+            LatestRigLoanCapabilities = null;
+            _hullMindClaimShipBtn = null;
+            _hullMindClaimMindsBtn = null;
+            _hullMindClaimCoreBtn = null;
+            _rigLoanTvBtn = null;
+            _rigLoanCrewBtn = null;
+            _rigLoanCoopBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10913,6 +10936,14 @@ namespace TacSim.UI
             _houseSaleSalvageBtn = null;
             _houseSaleBayBtn = null;
             _houseSaleMarketBtn = null;
+            LatestShipMindSealRules = null;
+            LatestRigLoanCapabilities = null;
+            _hullMindClaimShipBtn = null;
+            _hullMindClaimMindsBtn = null;
+            _hullMindClaimCoreBtn = null;
+            _rigLoanTvBtn = null;
+            _rigLoanCrewBtn = null;
+            _rigLoanCoopBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16045,6 +16076,37 @@ namespace TacSim.UI
                 SetRect(_houseSaleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _houseSaleMarketBtn = CreateButton(rhrcSc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhrMarketCmdSc));
                 SetRect(_houseSaleMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SD (PR 113): Ship-Aboard Filed Mind Sealing & Claim Epoch + Occator Leased Rig Capability Grants
+                LatestShipMindSealRules = TacSimEconomyParsers.BuildShipMindSealRulesAdvisor(tradeForIndustry);
+                var smsSd = LatestShipMindSealRules;
+                var smscSd = CreateCardRow(_industryOrderCardsRoot, "ShipMindSealRulesCard", new Color(0.18f, 0.16f, 0.30f, 0.96f), 40f);
+                var smslSd = CreateText(smscSd.transform, $"[SHIP MIND SEAL: {smsSd.StatusLabel}] {smsSd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smslSd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string smsShipCmdSd = smsSd.CheckShipCommand;
+                string smsMindsCmdSd = smsSd.CheckMindsCommand;
+                string smsCoreCmdSd = smsSd.CheckCoreCommand;
+                _hullMindClaimShipBtn = CreateButton(smscSd.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smsShipCmdSd));
+                SetRect(_hullMindClaimShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hullMindClaimMindsBtn = CreateButton(smscSd.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smsMindsCmdSd));
+                SetRect(_hullMindClaimMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hullMindClaimCoreBtn = CreateButton(smscSd.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smsCoreCmdSd));
+                SetRect(_hullMindClaimCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRigLoanCapabilities = TacSimEconomyParsers.BuildRigLoanCapabilitiesAdvisor(tradeForIndustry);
+                var rlcSd = LatestRigLoanCapabilities;
+                var rlccSd = CreateCardRow(_industryOrderCardsRoot, "RigLoanCapabilitiesCard", new Color(0.14f, 0.26f, 0.20f, 0.96f), 40f);
+                var rlclSd = CreateText(rlccSd.transform, $"[RIG LOAN GRANTS: {rlcSd.StatusLabel}] {rlcSd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rlclSd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rlcTvCmdSd = rlcSd.CheckTvCommand;
+                string rlcCrewCmdSd = rlcSd.CheckCrewCommand;
+                string rlcCoopCmdSd = rlcSd.CheckCoopCommand;
+                _rigLoanTvBtn = CreateButton(rlccSd.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rlcTvCmdSd));
+                SetRect(_rigLoanTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rigLoanCrewBtn = CreateButton(rlccSd.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcCrewCmdSd));
+                SetRect(_rigLoanCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rigLoanCoopBtn = CreateButton(rlccSd.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcCoopCmdSd));
+                SetRect(_rigLoanCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
