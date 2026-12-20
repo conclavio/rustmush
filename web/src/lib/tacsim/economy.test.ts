@@ -214,6 +214,7 @@ import {
   buildDrayPBayPairingPlanner,
   buildFivePortPriceAtlas,
   buildGovernedCoreDieChainAdvisor,
+  buildGroundAmmoKillMatrix,
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
@@ -224,6 +225,7 @@ import {
   buildOuterSystemArbitragePlanner,
   buildSensorEcmConcealmentCalculator,
   buildSlackLineCrewDirectory,
+  buildSpacecraftHullComparisonMatrix,
   buildWorksRefiningAndAmmoMatrix,
   evaluateResolutionHitPermille,
   buildTwoStageRelayChainPlanner,
@@ -6073,5 +6075,61 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(atCeres.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(atCeres.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(atCeres.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave QM: compares spacecraft landing-gravity ceilings across 8 bodies and computes ground ammo shots-to-kill", () => {
+    // 1. Spacecraft Hull & Landing-Gravity Capability Matrix
+    const ships = buildSpacecraftHullComparisonMatrix({ hullClass: "dray_p" });
+    expect(ships.activeHullClass).toBe("dray_p");
+    expect(ships.hulls).toHaveLength(4);
+    expect(ships.bodies).toHaveLength(8);
+    expect(ships.corvetteMarsHeadroomMg).toBe(121);
+    expect(ships.halcyonRelayRangeKm).toBe(300_000);
+
+    const drayP = ships.hulls.find((h) => h.hullId === "dray_p")!;
+    expect(drayP.acceptsOreHold).toBe(true);
+    expect(drayP.landingAccelMg).toBe(50);
+    expect(drayP.landableBodyCount).toBe(5);
+    expect(drayP.canLandMarsIsidis).toBe(false);
+
+    const corvette = ships.hulls.find((h) => h.hullId === "corvette")!;
+    expect(corvette.flipAccelMg).toBe(3000);
+    expect(corvette.landingAccelMg).toBe(500);
+    expect(corvette.landableBodyCount).toBe(8);
+    expect(corvette.canLandMarsIsidis).toBe(true);
+
+    const halcyon = ships.hulls.find((h) => h.hullId === "halcyon")!;
+    expect(halcyon.tankMassTonnes).toBe(1800);
+    expect(halcyon.provisionsDays).toBe(1200);
+    expect(halcyon.bayMassTonnes).toBe(40);
+    expect(halcyon.hasMobileRelaySocket).toBe(true);
+    expect(ships.checkShipCommand).toBe("+ship");
+    expect(ships.quoteCorvetteCommand).toBe("+yard/quote corvette");
+    expect(ships.checkChartCommand).toBe("+chart");
+
+    // 2. Ground Ammunition Shots-to-Kill Matrix
+    const ammo = buildGroundAmmoKillMatrix({});
+    expect(ammo.rows).toHaveLength(5);
+    expect(ammo.laserArmorEfficiencyPct).toBe(20);
+
+    const he105 = ammo.rows.find((r) => r.ammoId === "he_105")!;
+    expect(he105.rawDamage).toBe(120);
+    expect(he105.hitsToBreachLineTankFront400).toBe(4);
+    expect(he105.hitsToKillLineTankFront600).toBe(5);
+    expect(he105.hitsToKillDrone60_60).toBe(1);
+
+    const missile = ammo.rows.find((r) => r.ammoId === "missile_round")!;
+    expect(missile.rawDamage).toBe(350);
+    expect(missile.hitsToKillLineTankFront600).toBe(2);
+    expect(missile.hitsToBreachHeavyFront700).toBe(2);
+
+    const laser = ammo.rows.find((r) => r.ammoId === "laser_charge")!;
+    expect(laser.armorDamagePerHit).toBe(24);
+    expect(laser.internalDamagePerHit).toBe(120);
+    expect(laser.hitsToBreachLineTankFront400).toBe(17);
+    expect(laser.hitsToKillDrone60_60).toBe(3);
+    expect(ammo.checkBayCommand).toBe("+bay ship");
+    expect(ammo.quoteHe105Command).toBe("+works/quote he_105");
+    expect(ammo.quoteMissileCommand).toBe("+works/quote missile");
   });
 });

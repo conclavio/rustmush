@@ -24386,6 +24386,65 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix ──
+
+        public static SpacecraftHullComparisonPlan BuildSpacecraftHullComparisonMatrix(TacSimTradeAndShipState trade)
+        {
+            string activeHull = !string.IsNullOrWhiteSpace(trade?.ShipHullClass)
+                ? trade.ShipHullClass.Trim().ToLowerInvariant()
+                : "dray";
+
+            var plan = new SpacecraftHullComparisonPlan
+            {
+                ActiveHullClass = activeHull,
+                CorvetteMarsHeadroomMg = 121,
+                HalcyonRelayRangeKm = 300000,
+                Status = "hull_comparison_ready",
+                StatusLabel = "4 Space Hulls · Corvette 500mg (Mars/Luna) · Halcyon 40t Bay",
+                AdvisoryNote = "Spacecraft landing & drive matrix: Dray/Dray-P/Halcyon share a 50 mg landing ceiling (cleared for Ceres 28mg, Vesta 25mg, Pallas 21mg, Phobos/Deimos 1mg — orbital docks ONLY at Titan 138mg, Luna 165mg, Mars 379mg). Corvette packs 3.0G flip & 500 mg landing thrust (+121 mg Mars/Isidis headroom). Halcyon brings 1,800t tank, 1,200d stores (10x Dray), 8 berths, 40t/140m3 bay & 300,000 km relay socket.",
+                CheckShipCommand = "+ship",
+                QuoteCorvetteCommand = "+yard/quote corvette",
+                CheckChartCommand = "+chart"
+            };
+
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "phobos", Label = "Phobos", SurfaceMg = 1, RadiusKm = 11, DrayCanLand = true, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "deimos", Label = "Deimos", SurfaceMg = 1, RadiusKm = 6, DrayCanLand = true, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "pallas", Label = "Pallas", SurfaceMg = 21, RadiusKm = 256, DrayCanLand = true, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "vesta", Label = "Vesta", SurfaceMg = 25, RadiusKm = 263, DrayCanLand = true, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "ceres", Label = "Ceres", SurfaceMg = 28, RadiusKm = 470, DrayCanLand = true, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "titan", Label = "Titan", SurfaceMg = 138, RadiusKm = 2575, DrayCanLand = false, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "luna", Label = "Luna", SurfaceMg = 165, RadiusKm = 1737, DrayCanLand = false, CorvetteCanLand = true });
+            plan.Bodies.Add(new SolarBodyGravityRow { BodyId = "mars", Label = "Mars (Isidis)", SurfaceMg = 379, RadiusKm = 3390, DrayCanLand = false, CorvetteCanLand = true });
+
+            plan.Hulls.Add(new SpacecraftHullSpecRow { HullId = "dray", Label = "Dray Bulk Hauler", DriveClass = "coast_hauler", DryMassTonnes = 240, CargoMassTonnes = 100, CargoVolumeLiters = 120000, AcceptsOreHold = false, TankMassTonnes = 80, ProvisionsDays = 120, Berths = 2, BaySlots = 0, BayMassTonnes = 0, BayVolumeM3 = 0, HasMobileRelaySocket = false, FlipAccelMg = 1000, ExhaustKms = 26833, LandingAccelMg = 50, LandableBodyCount = 5, CanLandMarsIsidis = false, CanLandLunaTitan = false });
+            plan.Hulls.Add(new SpacecraftHullSpecRow { HullId = "dray_p", Label = "Dray-P Prospector", DriveClass = "coast_hauler", DryMassTonnes = 240, CargoMassTonnes = 86, CargoVolumeLiters = 103200, AcceptsOreHold = true, TankMassTonnes = 80, ProvisionsDays = 120, Berths = 2, BaySlots = 2, BayMassTonnes = 20, BayVolumeM3 = 70, HasMobileRelaySocket = false, FlipAccelMg = 1000, ExhaustKms = 26833, LandingAccelMg = 50, LandableBodyCount = 5, CanLandMarsIsidis = false, CanLandLunaTitan = false });
+            plan.Hulls.Add(new SpacecraftHullSpecRow { HullId = "corvette", Label = "Corvette Patrol Cutter", DriveClass = "patrol_corvette", DryMassTonnes = 240, CargoMassTonnes = 100, CargoVolumeLiters = 120000, AcceptsOreHold = false, TankMassTonnes = 80, ProvisionsDays = 120, Berths = 2, BaySlots = 0, BayMassTonnes = 0, BayVolumeM3 = 0, HasMobileRelaySocket = false, FlipAccelMg = 3000, ExhaustKms = 29394, LandingAccelMg = 500, LandableBodyCount = 8, CanLandMarsIsidis = true, CanLandLunaTitan = true });
+            plan.Hulls.Add(new SpacecraftHullSpecRow { HullId = "halcyon", Label = "Halcyon Relief Cruiser", DriveClass = "relief_cruiser", DryMassTonnes = 4000, CargoMassTonnes = 100, CargoVolumeLiters = 120000, AcceptsOreHold = false, TankMassTonnes = 1800, ProvisionsDays = 1200, Berths = 8, BaySlots = 2, BayMassTonnes = 40, BayVolumeM3 = 140, HasMobileRelaySocket = true, FlipAccelMg = 2000, ExhaustKms = 37947, LandingAccelMg = 50, LandableBodyCount = 5, CanLandMarsIsidis = false, CanLandLunaTitan = false });
+            return plan;
+        }
+
+        public static GroundAmmoKillMatrixPlan BuildGroundAmmoKillMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new GroundAmmoKillMatrixPlan
+            {
+                AmmoCount = 5,
+                LaserArmorEfficiencyPct = 20,
+                Status = "ammo_kill_matrix_ready",
+                StatusLabel = "5 Ammo Loads · 105mm 5-Hit Tank / Laser 3-Pulse Drone",
+                AdvisoryNote = "Ground ammo shots-to-kill: 105mm HE (120 dmg, 24 rds / 6.0m) breaches tank 400 front in 4 hits & kills in 5 (2 rear); Anti-Armor Missile (350 dmg, 4 rds) kills Line Tank in 2 hits & breaches Heavy 700 in 2; Pulse Laser (24 vs armor / 120 internals, 500 chg) kills drones in 3 pulses but takes 17 to breach tank front; 30mm AP (20 dmg, 40x3 bursts) shreds drones in 2 bursts.",
+                CheckBayCommand = "+bay ship",
+                QuoteHe105Command = "+works/quote he_105",
+                QuoteMissileCommand = "+works/quote missile"
+            };
+
+            plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "he_105", Label = "105 mm HE", PenetrationClass = "he", RawDamage = 120, ArmorDamagePerHit = 120, InternalDamagePerHit = 120, CountPerLoad = 24, SustainedFireMinutesTenths = 60, HitsToBreachLineTankFront400 = 4, HitsToKillLineTankFront600 = 5, HitsToBreachHeavyFront700 = 6, HitsToKillDrone60_60 = 1, RoleSummary = "24 rds (6.0m): 4 hits breach 400 front (+1 kills 200 int), 3 side, 2 rear, 1 kills drone." });
+            plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "missile_round", Label = "Anti-Armor Missile", PenetrationClass = "shaped", RawDamage = 350, ArmorDamagePerHit = 350, InternalDamagePerHit = 350, CountPerLoad = 4, SustainedFireMinutesTenths = 20, HitsToBreachLineTankFront400 = 2, HitsToKillLineTankFront600 = 2, HitsToBreachHeavyFront700 = 2, HitsToKillDrone60_60 = 1, RoleSummary = "4 rds (2.0m): 350 dmg takes 7/8 of tank front or half a Heavy; 2 hits kill Line Tank." });
+            plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "laser_charge", Label = "Laser Charge (Beam)", PenetrationClass = "beam", RawDamage = 120, ArmorDamagePerHit = 24, InternalDamagePerHit = 120, CountPerLoad = 500, SustainedFireMinutesTenths = 417, HitsToBreachLineTankFront400 = 17, HitsToKillLineTankFront600 = 19, HitsToBreachHeavyFront700 = 30, HitsToKillDrone60_60 = 3, RoleSummary = "500 charges (heat cap 60): 24 dmg vs armor / 120 vs internals — kills drones in 3 pulses, keep cannon for armor!" });
+            plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "ap_30", Label = "30 mm AP", PenetrationClass = "ap", RawDamage = 20, ArmorDamagePerHit = 20, InternalDamagePerHit = 20, CountPerLoad = 120, SustainedFireMinutesTenths = 67, HitsToBreachLineTankFront400 = 20, HitsToKillLineTankFront600 = 30, HitsToBreachHeavyFront700 = 35, HitsToKillDrone60_60 = 6, RoleSummary = "120 rds (40 bursts, 6.7m): 20 dmg/rd (60/burst) — 2 bursts kill drones, 7 bursts breach tank front." });
+            plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "ball_762", Label = "7.62 mm Ball", PenetrationClass = "ball", RawDamage = 3, ArmorDamagePerHit = 3, InternalDamagePerHit = 3, CountPerLoad = 600, SustainedFireMinutesTenths = 50, HitsToBreachLineTankFront400 = 134, HitsToKillLineTankFront600 = 200, HitsToBreachHeavyFront700 = 234, HitsToKillDrone60_60 = 40, RoleSummary = "600-rd belt (60 bursts, 5.0m): 3 dmg/rd (30/burst) for drones & wearing down tracks." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28636,5 +28695,85 @@ namespace TacSim.UI
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckTvCommand = "+tv";
+    }
+
+    // Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix DTOs
+    public sealed class SpacecraftHullSpecRow
+    {
+        public string HullId = string.Empty;
+        public string Label = string.Empty;
+        public string DriveClass = string.Empty;
+        public int DryMassTonnes;
+        public int CargoMassTonnes;
+        public int CargoVolumeLiters;
+        public bool AcceptsOreHold;
+        public int TankMassTonnes;
+        public int ProvisionsDays;
+        public int Berths;
+        public int BaySlots;
+        public int BayMassTonnes;
+        public int BayVolumeM3;
+        public bool HasMobileRelaySocket;
+        public int FlipAccelMg;
+        public int ExhaustKms;
+        public int LandingAccelMg;
+        public int LandableBodyCount;
+        public bool CanLandMarsIsidis;
+        public bool CanLandLunaTitan;
+    }
+
+    public sealed class SolarBodyGravityRow
+    {
+        public string BodyId = string.Empty;
+        public string Label = string.Empty;
+        public int SurfaceMg;
+        public int RadiusKm;
+        public bool DrayCanLand;
+        public bool CorvetteCanLand;
+    }
+
+    public sealed class SpacecraftHullComparisonPlan
+    {
+        public string ActiveHullClass = "dray";
+        public List<SpacecraftHullSpecRow> Hulls { get; } = new List<SpacecraftHullSpecRow>();
+        public List<SolarBodyGravityRow> Bodies { get; } = new List<SolarBodyGravityRow>();
+        public int CorvetteMarsHeadroomMg = 121;
+        public int HalcyonRelayRangeKm = 300000;
+        public string Status = "hull_comparison_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string QuoteCorvetteCommand = "+yard/quote corvette";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class GroundAmmoKillRow
+    {
+        public string AmmoId = string.Empty;
+        public string Label = string.Empty;
+        public string PenetrationClass = string.Empty;
+        public int RawDamage;
+        public int ArmorDamagePerHit;
+        public int InternalDamagePerHit;
+        public int CountPerLoad;
+        public int SustainedFireMinutesTenths;
+        public int HitsToBreachLineTankFront400;
+        public int HitsToKillLineTankFront600;
+        public int HitsToBreachHeavyFront700;
+        public int HitsToKillDrone60_60;
+        public string RoleSummary = string.Empty;
+    }
+
+    public sealed class GroundAmmoKillMatrixPlan
+    {
+        public int AmmoCount = 5;
+        public int LaserArmorEfficiencyPct = 20;
+        public List<GroundAmmoKillRow> Rows { get; } = new List<GroundAmmoKillRow>();
+        public string Status = "ammo_kill_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteHe105Command = "+works/quote he_105";
+        public string QuoteMissileCommand = "+works/quote missile";
     }
 }

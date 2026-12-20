@@ -297,6 +297,7 @@
     buildFacilityUpkeepOwnershipAdvisor,
     buildFuelBunkeringAdvisor,
     buildGovernedCoreDieChainAdvisor,
+    buildGroundAmmoKillMatrix,
     buildGroundMunitionsRefitAdvisor,
     buildGroundWeaponMountCraftAdvisor,
     buildHeavyRecoveryFleetAdvisor,
@@ -320,6 +321,7 @@
     buildOuterSystemArbitragePlanner,
     buildSensorEcmConcealmentCalculator,
     buildSlackLineCrewDirectory,
+    buildSpacecraftHullComparisonMatrix,
     buildWorksRefiningAndAmmoMatrix,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
@@ -2856,6 +2858,12 @@
   );
   const liveSlackLineCrew = $derived(
     buildSlackLineCrewDirectory(app.tacsim.trade),
+  );
+  const liveSpacecraftHullComparison = $derived(
+    buildSpacecraftHullComparisonMatrix(app.tacsim.trade),
+  );
+  const liveGroundAmmoKill = $derived(
+    buildGroundAmmoKillMatrix(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13727,6 +13735,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSlackLineCrew.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Spacecraft Hull &amp; Landing-Gravity Capability Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkShipCommand)}>
+                      Ship Specs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.quoteCorvetteCommand)}>
+                      Quote Corvette
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpacecraftHullComparison.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="spacecraft hull and landing-gravity capability matrix">
+                  <div class="order-card-head">
+                    <strong>Spacecraft Capabilities</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpacecraftHullComparison.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpacecraftHullComparison.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ground Ammunition Damage, Load Endurance &amp; Shots-to-Kill Matrix</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGroundAmmoKill.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundAmmoKill.quoteHe105Command)}>
+                      Quote 105 HE
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundAmmoKill.quoteMissileCommand)}>
+                      Quote Missile
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ground ammunition damage load endurance and shots-to-kill matrix">
+                  <div class="order-card-head">
+                    <strong>Ammo Shots-to-Kill</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGroundAmmoKill.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundAmmoKill.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -30195,3 +30195,300 @@ export function buildSlackLineCrewDirectory(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave QM: Spacecraft Hull & Landing-Gravity Capability Matrix + Ground Ammunition Damage & Shots-to-Kill Matrix ──
+
+export interface SpacecraftHullSpecRow {
+  hullId: string;
+  label: string;
+  driveClass: string;
+  dryMassTonnes: number;
+  cargoMassTonnes: number;
+  cargoVolumeLiters: number;
+  acceptsOreHold: boolean;
+  tankMassTonnes: number;
+  provisionsDays: number;
+  berths: number;
+  baySlots: number;
+  bayMassTonnes: number;
+  bayVolumeM3: number;
+  hasMobileRelaySocket: boolean;
+  flipAccelMg: number;
+  exhaustKms: number;
+  landingAccelMg: number;
+  landableBodyCount: number;
+  canLandMarsIsidis: boolean;
+  canLandLunaTitan: boolean;
+}
+
+export interface SolarBodyGravityRow {
+  bodyId: string;
+  label: string;
+  surfaceMg: number;
+  radiusKm: number;
+  drayCanLand: boolean;
+  corvetteCanLand: boolean;
+}
+
+export interface SpacecraftHullComparisonPlan {
+  activeHullClass: string;
+  hulls: SpacecraftHullSpecRow[];
+  bodies: SolarBodyGravityRow[];
+  corvetteMarsHeadroomMg: number;
+  halcyonRelayRangeKm: number;
+  status: "hull_comparison_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  quoteCorvetteCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSpacecraftHullComparisonMatrix(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SpacecraftHullComparisonPlan {
+  const activeHullClass = (trade?.hullClass ?? "dray").trim().toLowerCase() || "dray";
+
+  const bodies: SolarBodyGravityRow[] = [
+    { bodyId: "phobos", label: "Phobos", surfaceMg: 1, radiusKm: 11, drayCanLand: true, corvetteCanLand: true },
+    { bodyId: "deimos", label: "Deimos", surfaceMg: 1, radiusKm: 6, drayCanLand: true, corvetteCanLand: true },
+    { bodyId: "pallas", label: "Pallas", surfaceMg: 21, radiusKm: 256, drayCanLand: true, corvetteCanLand: true },
+    { bodyId: "vesta", label: "Vesta", surfaceMg: 25, radiusKm: 263, drayCanLand: true, corvetteCanLand: true },
+    { bodyId: "ceres", label: "Ceres", surfaceMg: 28, radiusKm: 470, drayCanLand: true, corvetteCanLand: true },
+    { bodyId: "titan", label: "Titan", surfaceMg: 138, radiusKm: 2575, drayCanLand: false, corvetteCanLand: true },
+    { bodyId: "luna", label: "Luna", surfaceMg: 165, radiusKm: 1737, drayCanLand: false, corvetteCanLand: true },
+    { bodyId: "mars", label: "Mars (Isidis)", surfaceMg: 379, radiusKm: 3390, drayCanLand: false, corvetteCanLand: true },
+  ];
+
+  const countLandable = (landingMg: number): number =>
+    bodies.filter((b) => b.surfaceMg <= landingMg).length;
+
+  const hulls: SpacecraftHullSpecRow[] = [
+    {
+      hullId: "dray",
+      label: "Dray Bulk Hauler",
+      driveClass: "coast_hauler",
+      dryMassTonnes: 240,
+      cargoMassTonnes: 100,
+      cargoVolumeLiters: 120_000,
+      acceptsOreHold: false,
+      tankMassTonnes: 80,
+      provisionsDays: 120,
+      berths: 2,
+      baySlots: 0,
+      bayMassTonnes: 0,
+      bayVolumeM3: 0,
+      hasMobileRelaySocket: false,
+      flipAccelMg: 1000,
+      exhaustKms: 26833,
+      landingAccelMg: 50,
+      landableBodyCount: countLandable(50),
+      canLandMarsIsidis: false,
+      canLandLunaTitan: false,
+    },
+    {
+      hullId: "dray_p",
+      label: "Dray-P Prospector",
+      driveClass: "coast_hauler",
+      dryMassTonnes: 240,
+      cargoMassTonnes: 86,
+      cargoVolumeLiters: 103_200,
+      acceptsOreHold: true,
+      tankMassTonnes: 80,
+      provisionsDays: 120,
+      berths: 2,
+      baySlots: 2,
+      bayMassTonnes: 20,
+      bayVolumeM3: 70,
+      hasMobileRelaySocket: false,
+      flipAccelMg: 1000,
+      exhaustKms: 26833,
+      landingAccelMg: 50,
+      landableBodyCount: countLandable(50),
+      canLandMarsIsidis: false,
+      canLandLunaTitan: false,
+    },
+    {
+      hullId: "corvette",
+      label: "Corvette Patrol Cutter",
+      driveClass: "patrol_corvette",
+      dryMassTonnes: 240,
+      cargoMassTonnes: 100,
+      cargoVolumeLiters: 120_000,
+      acceptsOreHold: false,
+      tankMassTonnes: 80,
+      provisionsDays: 120,
+      berths: 2,
+      baySlots: 0,
+      bayMassTonnes: 0,
+      bayVolumeM3: 0,
+      hasMobileRelaySocket: false,
+      flipAccelMg: 3000,
+      exhaustKms: 29394,
+      landingAccelMg: 500,
+      landableBodyCount: countLandable(500),
+      canLandMarsIsidis: true,
+      canLandLunaTitan: true,
+    },
+    {
+      hullId: "halcyon",
+      label: "Halcyon Relief Cruiser",
+      driveClass: "relief_cruiser",
+      dryMassTonnes: 4000,
+      cargoMassTonnes: 100,
+      cargoVolumeLiters: 120_000,
+      acceptsOreHold: false,
+      tankMassTonnes: 1800,
+      provisionsDays: 1200,
+      berths: 8,
+      baySlots: 2,
+      bayMassTonnes: 40,
+      bayVolumeM3: 140,
+      hasMobileRelaySocket: true,
+      flipAccelMg: 2000,
+      exhaustKms: 37947,
+      landingAccelMg: 50,
+      landableBodyCount: countLandable(50),
+      canLandMarsIsidis: false,
+      canLandLunaTitan: false,
+    },
+  ];
+
+  return {
+    activeHullClass,
+    hulls,
+    bodies,
+    corvetteMarsHeadroomMg: 500 - 379, // 121 mg
+    halcyonRelayRangeKm: 300_000,
+    status: "hull_comparison_ready",
+    statusLabel: "4 Space Hulls · Corvette 500mg (Mars/Luna) · Halcyon 40t Bay",
+    advisoryNote:
+      "Spacecraft landing & drive matrix: Dray/Dray-P/Halcyon share a 50 mg landing ceiling (cleared for Ceres 28mg, Vesta 25mg, Pallas 21mg, Phobos/Deimos 1mg — orbital docks ONLY at Titan 138mg, Luna 165mg, Mars 379mg). Corvette packs 3.0G flip & 500 mg landing thrust (+121 mg Mars/Isidis headroom). Halcyon brings 1,800t tank, 1,200d stores (10x Dray), 8 berths, 40t/140m3 bay & 300,000 km relay socket.",
+    checkShipCommand: "+ship",
+    quoteCorvetteCommand: "+yard/quote corvette",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface GroundAmmoKillRow {
+  ammoId: string;
+  label: string;
+  penetrationClass: string;
+  rawDamage: number;
+  armorDamagePerHit: number;
+  internalDamagePerHit: number;
+  countPerLoad: number;
+  sustainedFireMinutesTenths: number;
+  hitsToBreachLineTankFront400: number;
+  hitsToKillLineTankFront600: number;
+  hitsToBreachHeavyFront700: number;
+  hitsToKillDrone60_60: number;
+  roleSummary: string;
+}
+
+export interface GroundAmmoKillMatrixPlan {
+  ammoCount: number;
+  laserArmorEfficiencyPct: number;
+  rows: GroundAmmoKillRow[];
+  status: "ammo_kill_matrix_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  quoteHe105Command: string;
+  quoteMissileCommand: string;
+}
+
+export function buildGroundAmmoKillMatrix(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): GroundAmmoKillMatrixPlan {
+  const rows: GroundAmmoKillRow[] = [
+    {
+      ammoId: "he_105",
+      label: "105 mm HE",
+      penetrationClass: "he",
+      rawDamage: 120,
+      armorDamagePerHit: 120,
+      internalDamagePerHit: 120,
+      countPerLoad: 24,
+      sustainedFireMinutesTenths: 60, // 24 * 15s = 6.0m
+      hitsToBreachLineTankFront400: Math.ceil(400 / 120), // 4
+      hitsToKillLineTankFront600: Math.ceil(600 / 120), // 5
+      hitsToBreachHeavyFront700: Math.ceil(700 / 120), // 6
+      hitsToKillDrone60_60: Math.ceil(120 / 120), // 1
+      roleSummary: "24 rds (6.0m): 4 hits breach 400 front (+1 kills 200 int), 3 side, 2 rear, 1 kills drone.",
+    },
+    {
+      ammoId: "missile_round",
+      label: "Anti-Armor Missile",
+      penetrationClass: "shaped",
+      rawDamage: 350,
+      armorDamagePerHit: 350,
+      internalDamagePerHit: 350,
+      countPerLoad: 4,
+      sustainedFireMinutesTenths: 20, // 4 * 30s = 2.0m
+      hitsToBreachLineTankFront400: Math.ceil(400 / 350), // 2
+      hitsToKillLineTankFront600: Math.ceil(600 / 350), // 2
+      hitsToBreachHeavyFront700: Math.ceil(700 / 350), // 2
+      hitsToKillDrone60_60: 1,
+      roleSummary: "4 rds (2.0m): 350 dmg takes 7/8 of tank front or half a Heavy; 2 hits kill Line Tank.",
+    },
+    {
+      ammoId: "laser_charge",
+      label: "Laser Charge (Beam)",
+      penetrationClass: "beam",
+      rawDamage: 120,
+      armorDamagePerHit: 24, // 20% vs armor
+      internalDamagePerHit: 120, // 100% vs internals
+      countPerLoad: 500,
+      sustainedFireMinutesTenths: 417, // 500 * 5s = 41.7m (heat-limited 20/60)
+      hitsToBreachLineTankFront400: Math.ceil(400 / 24), // 17
+      hitsToKillLineTankFront600: Math.ceil(400 / 24) + Math.ceil(200 / 120), // 19
+      hitsToBreachHeavyFront700: Math.ceil(700 / 24), // 30
+      hitsToKillDrone60_60: 3, // verbatim note: "a drone falls in three"
+      roleSummary: "500 charges (heat cap 60): 24 dmg vs armor / 120 vs internals — kills drones in 3 pulses, keep cannon for armor!",
+    },
+    {
+      ammoId: "ap_30",
+      label: "30 mm AP",
+      penetrationClass: "ap",
+      rawDamage: 20,
+      armorDamagePerHit: 20,
+      internalDamagePerHit: 20,
+      countPerLoad: 120,
+      sustainedFireMinutesTenths: 67, // 40 pulls * 10s = 6.7m
+      hitsToBreachLineTankFront400: Math.ceil(400 / 20), // 20 (7 bursts)
+      hitsToKillLineTankFront600: Math.ceil(600 / 20), // 30 (10 bursts)
+      hitsToBreachHeavyFront700: Math.ceil(700 / 20), // 35 (12 bursts)
+      hitsToKillDrone60_60: Math.ceil(120 / 20), // 6 (2 bursts)
+      roleSummary: "120 rds (40 bursts, 6.7m): 20 dmg/rd (60/burst) — 2 bursts kill drones, 7 bursts breach tank front.",
+    },
+    {
+      ammoId: "ball_762",
+      label: "7.62 mm Ball",
+      penetrationClass: "ball",
+      rawDamage: 3,
+      armorDamagePerHit: 3,
+      internalDamagePerHit: 3,
+      countPerLoad: 600,
+      sustainedFireMinutesTenths: 50, // 60 bursts * 5s = 5.0m
+      hitsToBreachLineTankFront400: Math.ceil(400 / 3), // 134
+      hitsToKillLineTankFront600: Math.ceil(600 / 3), // 200
+      hitsToBreachHeavyFront700: Math.ceil(700 / 3), // 234
+      hitsToKillDrone60_60: Math.ceil(120 / 3), // 40 (4 bursts)
+      roleSummary: "600-rd belt (60 bursts, 5.0m): 3 dmg/rd (30/burst) for drones & wearing down tracks.",
+    },
+  ];
+
+  return {
+    ammoCount: rows.length,
+    laserArmorEfficiencyPct: 20,
+    rows,
+    status: "ammo_kill_matrix_ready",
+    statusLabel: "5 Ammo Loads · 105mm 5-Hit Tank / Laser 3-Pulse Drone",
+    advisoryNote:
+      "Ground ammo shots-to-kill: 105mm HE (120 dmg, 24 rds / 6.0m) breaches tank 400 front in 4 hits & kills in 5 (2 rear); Anti-Armor Missile (350 dmg, 4 rds) kills Line Tank in 2 hits & breaches Heavy 700 in 2; Pulse Laser (24 vs armor / 120 internals, 500 chg) kills drones in 3 pulses but takes 17 to breach tank front; 30mm AP (20 dmg, 40x3 bursts) shreds drones in 2 bursts.",
+    checkBayCommand: "+bay ship",
+    quoteHe105Command: "+works/quote he_105",
+    quoteMissileCommand: "+works/quote missile",
+  };
+}
