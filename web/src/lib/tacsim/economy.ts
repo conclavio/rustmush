@@ -14900,3 +14900,333 @@ export function buildCoopBuyoutForecast(
     buyoutCommand: readyForBuyout ? "+coop/buyout" : null,
   };
 }
+
+// ── Wave OT: Bay Refit Parts Sourcing Matrix & Salvage Strip-vs-Repair Advisor ──
+
+export type RefitPartCategory = "weapon" | "sensor" | "plant" | "core";
+
+export interface ShippedRefitPartDef {
+  partId: string;
+  shortSlug: string;
+  label: string;
+  category: RefitPartCategory;
+  worksRecipeId: string;
+  massKg: number;
+  volumeL: number;
+  referenceMinor: number;
+  matchKeywords: readonly string[];
+}
+
+/** All 16 shipped `tacsim.part.*` refit hardware goods from `crates/tacsim/content/market/goods.json`. */
+export const SHIPPED_REFIT_PARTS: readonly ShippedRefitPartDef[] = [
+  { partId: "tacsim.part.weapon.cannon_105", shortSlug: "cannon_105", label: "105 mm cannon mount", category: "weapon", worksRecipeId: "mount_105", massKg: 2400, volumeL: 2400, referenceMinor: 2_800_000, matchKeywords: ["105", "cannon", "main_gun", "main-gun"] },
+  { partId: "tacsim.part.weapon.autocannon_30", shortSlug: "autocannon_30", label: "30 mm autocannon mount", category: "weapon", worksRecipeId: "mount_30", massKg: 500, volumeL: 500, referenceMinor: 1_200_000, matchKeywords: ["30mm", "autocannon", "30"] },
+  { partId: "tacsim.part.weapon.laser_mk1", shortSlug: "laser_mk1", label: "Laser mount, mark 1", category: "weapon", worksRecipeId: "mount_laser", massKg: 1200, volumeL: 1200, referenceMinor: 3_600_000, matchKeywords: ["laser", "beam"] },
+  { partId: "tacsim.part.weapon.missile_lr", shortSlug: "missile_lr", label: "Long-range missile rack", category: "weapon", worksRecipeId: "rack_lr", massKg: 800, volumeL: 800, referenceMinor: 1_800_000, matchKeywords: ["missile", "rack", "launcher"] },
+  { partId: "tacsim.part.weapon.mg_coax", shortSlug: "mg_coax", label: "Coaxial machine gun", category: "weapon", worksRecipeId: "mount_mg", massKg: 40, volumeL: 40, referenceMinor: 250_000, matchKeywords: ["coax", "mg", "machine"] },
+  { partId: "tacsim.part.sensor.visual_mk1", shortSlug: "visual_mk1", label: "Visual sight, mark 1", category: "sensor", worksRecipeId: "sight_visual", massKg: 90, volumeL: 180, referenceMinor: 900_000, matchKeywords: ["visual", "optics", "sight"] },
+  { partId: "tacsim.part.sensor.thermal_mk1", shortSlug: "thermal_mk1", label: "Thermal sight, mark 1", category: "sensor", worksRecipeId: "sight_thermal", massKg: 130, volumeL: 260, referenceMinor: 1_800_000, matchKeywords: ["thermal", "flir", "ir"] },
+  { partId: "tacsim.part.sensor.ecm_mk1", shortSlug: "ecm_mk1", label: "Jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_ecm", massKg: 160, volumeL: 320, referenceMinor: 2_400_000, matchKeywords: ["ecm", "jammer", "jamming"] },
+  { partId: "tacsim.part.sensor.eccm_mk1", shortSlug: "eccm_mk1", label: "Counter-jamming pod, mark 1", category: "sensor", worksRecipeId: "pod_eccm", massKg: 120, volumeL: 240, referenceMinor: 2_000_000, matchKeywords: ["eccm", "counter"] },
+  { partId: "tacsim.part.plant.light_mk1", shortSlug: "light_mk1", label: "Light power plant", category: "plant", worksRecipeId: "plant_light", massKg: 300, volumeL: 300, referenceMinor: 500_000, matchKeywords: ["light_plant", "light_mk1", "prospector_plant"] },
+  { partId: "tacsim.part.plant.vehicle_mk1", shortSlug: "vehicle_mk1", label: "Vehicle power plant", category: "plant", worksRecipeId: "plant_vehicle", massKg: 1800, volumeL: 1800, referenceMinor: 2_200_000, matchKeywords: ["vehicle_plant", "reactor", "plant", "engine"] },
+  { partId: "tacsim.part.plant.walker_mk1", shortSlug: "walker_mk1", label: "Walker power plant", category: "plant", worksRecipeId: "plant_walker", massKg: 2500, volumeL: 2500, referenceMinor: 2_600_000, matchKeywords: ["walker_plant", "walker", "biped"] },
+  { partId: "tacsim.part.plant.hauler_mk1", shortSlug: "hauler_mk1", label: "Hauler power plant", category: "plant", worksRecipeId: "plant_hauler", massKg: 30000, volumeL: 30000, referenceMinor: 3_000_000, matchKeywords: ["hauler_plant", "hauler", "dray"] },
+  { partId: "tacsim.part.core.doctrine", shortSlug: "core_doctrine", label: "Doctrine core module", category: "core", worksRecipeId: "module_doctrine", massKg: 150, volumeL: 300, referenceMinor: 300_000, matchKeywords: ["doctrine", "class_i"] },
+  { partId: "tacsim.part.core.line", shortSlug: "core_line", label: "Line core module", category: "core", worksRecipeId: "module_line", massKg: 250, volumeL: 500, referenceMinor: 800_000, matchKeywords: ["line_core", "class_ii", "core"] },
+  { partId: "tacsim.part.core.command", shortSlug: "core_command", label: "Command core module", category: "core", worksRecipeId: "module_command", massKg: 500, volumeL: 1000, referenceMinor: 2_500_000, matchKeywords: ["command", "class_iii"] },
+];
+
+export type RefitPartSourcingVerdict =
+  | "stowed"
+  | "craft_cheaper"
+  | "buy_local"
+  | "craft_only"
+  | "unquoted";
+
+export interface BayRefitPartRow {
+  partId: string;
+  label: string;
+  category: RefitPartCategory;
+  massKg: number;
+  volumeL: number;
+  referenceMinor: number;
+  stowedQty: number;
+  neededByCurrentBay: boolean;
+  matchingBaySlot: string | null;
+  localAskListingId: number | null;
+  localAskUnitMinor: number | null;
+  localAskQty: number;
+  worksRecipeId: string;
+  worksWorkUnits: number;
+  worksBomReadinessPct: number;
+  worksEstimatedCostMinor: number | null;
+  buyVsCraftSavingsMinor: number | null;
+  verdict: RefitPartSourcingVerdict;
+  verdictLabel: string;
+  fitCommand: string | null;
+  marketQuoteCommand: string | null;
+  worksQuoteCommand: string;
+}
+
+function matchRefitPartDef(rawName: string | null | undefined): ShippedRefitPartDef | null {
+  const s = (rawName ?? "").trim().toLowerCase();
+  if (!s) return null;
+  const exact = SHIPPED_REFIT_PARTS.find(
+    (p) => p.partId === s || p.shortSlug === s || p.worksRecipeId === s,
+  );
+  if (exact) return exact;
+  // Prefer more specific matches (e.g. thermal before generic sight, eccm before ecm, walker/hauler/light before generic plant).
+  const ordered: ShippedRefitPartDef[] = [
+    ...SHIPPED_REFIT_PARTS.filter((p) => p.shortSlug === "eccm_mk1" || p.shortSlug === "thermal_mk1" || p.shortSlug === "hauler_mk1" || p.shortSlug === "walker_mk1" || p.shortSlug === "light_mk1" || p.shortSlug === "core_command" || p.shortSlug === "core_doctrine"),
+    ...SHIPPED_REFIT_PARTS.filter((p) => !(p.shortSlug === "eccm_mk1" || p.shortSlug === "thermal_mk1" || p.shortSlug === "hauler_mk1" || p.shortSlug === "walker_mk1" || p.shortSlug === "light_mk1" || p.shortSlug === "core_command" || p.shortSlug === "core_doctrine")),
+  ];
+  for (const part of ordered) {
+    if (part.matchKeywords.some((kw) => s.includes(kw))) return part;
+  }
+  return null;
+}
+
+export function buildBayRefitPartsPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  bay?: ParsedBayReport | null,
+  fallbackHullRef?: string | null,
+  maxRows = 16,
+): BayRefitPartRow[] {
+  const stowed = collectStowedQuantities(trade);
+  const hullRef = bay?.hullRef || fallbackHullRef || null;
+
+  // Detect any part needed by the inspected hull (NO_PART store outage or damaged/missing component).
+  const neededPartIds = new Map<string, string>();
+  if (bay?.hasReport) {
+    for (const job of bay.quotedJobs ?? []) {
+      if (!job.storePartUnavailable && job.kind.toLowerCase() !== "replace") continue;
+      const m = matchRefitPartDef(`${job.target} ${job.description} ${job.storePartUnavailable ?? ""}`);
+      if (m && !neededPartIds.has(m.partId)) neededPartIds.set(m.partId, job.target || m.shortSlug);
+    }
+    for (const comp of bay.components ?? []) {
+      const cond = (comp.condition ?? "").toLowerCase();
+      if (cond === "intact" || cond === "operational" || cond === "good") continue;
+      const m = matchRefitPartDef(comp.name);
+      if (m && !neededPartIds.has(m.partId)) neededPartIds.set(m.partId, comp.name);
+    }
+  }
+
+  const rows: BayRefitPartRow[] = [];
+  for (const def of SHIPPED_REFIT_PARTS) {
+    const stowedQty =
+      (stowed.get(normalizeGoodSlug(def.partId)) ?? 0) +
+      (stowed.get(normalizeGoodSlug(def.shortSlug)) ?? 0);
+
+    const matchingAsks = (trade?.asks ?? [])
+      .filter((a) => {
+        const slug = normalizeGoodSlug(a.goodId);
+        return (slug === normalizeGoodSlug(def.partId) || slug === normalizeGoodSlug(def.shortSlug)) &&
+          a.quantity > 0 && a.unitPriceMinor > 0;
+      })
+      .slice()
+      .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
+    const bestAsk = matchingAsks[0] ?? null;
+    const localAskListingId = bestAsk?.listingId && bestAsk.listingId > 0 ? bestAsk.listingId : null;
+    const localAskUnitMinor = bestAsk ? bestAsk.unitPriceMinor : null;
+    const localAskQty = matchingAsks.reduce((acc, a) => acc + Math.max(0, Math.trunc(a.quantity)), 0);
+
+    const bom = buildRecipeProcurementPlan(trade, def.worksRecipeId, 1);
+    const worksWorkUnits = bom?.totalWorkUnits ?? 60;
+    const worksBomReadinessPct = bom?.readinessPct ?? 0;
+    const worksEstimatedCostMinor = bom?.estimatedShortfallCostMinor ?? null;
+
+    const buyVsCraftSavingsMinor =
+      localAskUnitMinor !== null && worksEstimatedCostMinor !== null
+        ? localAskUnitMinor - worksEstimatedCostMinor
+        : null;
+
+    let verdict: RefitPartSourcingVerdict = "unquoted";
+    if (stowedQty > 0) verdict = "stowed";
+    else if (localAskUnitMinor !== null && worksEstimatedCostMinor !== null) {
+      verdict = worksEstimatedCostMinor < localAskUnitMinor ? "craft_cheaper" : "buy_local";
+    } else if (localAskUnitMinor !== null) {
+      verdict = "buy_local";
+    } else if (worksEstimatedCostMinor !== null || worksBomReadinessPct === 100) {
+      verdict = "craft_only";
+    }
+
+    const verdictLabel =
+      verdict === "stowed"
+        ? "Stowed Ready"
+        : verdict === "craft_cheaper"
+          ? "Craft Cheaper"
+          : verdict === "buy_local"
+            ? "Buy Local"
+            : verdict === "craft_only"
+              ? "Craft at Works"
+              : "Check Works";
+
+    const neededByCurrentBay = neededPartIds.has(def.partId);
+    const matchingBaySlot = neededPartIds.get(def.partId) ?? null;
+    const fitCommand =
+      stowedQty > 0 && hullRef && matchingBaySlot
+        ? buildBayFitCommand(hullRef, matchingBaySlot, def.partId)
+        : null;
+    const marketQuoteCommand = localAskListingId !== null ? `+market/quote ${localAskListingId}=1` : null;
+    const worksQuoteCommand = `+works/quote ${def.worksRecipeId}`;
+
+    rows.push({
+      partId: def.partId,
+      label: def.label,
+      category: def.category,
+      massKg: def.massKg,
+      volumeL: def.volumeL,
+      referenceMinor: def.referenceMinor,
+      stowedQty,
+      neededByCurrentBay,
+      matchingBaySlot,
+      localAskListingId,
+      localAskUnitMinor,
+      localAskQty,
+      worksRecipeId: def.worksRecipeId,
+      worksWorkUnits,
+      worksBomReadinessPct,
+      worksEstimatedCostMinor,
+      buyVsCraftSavingsMinor,
+      verdict,
+      verdictLabel,
+      fitCommand,
+      marketQuoteCommand,
+      worksQuoteCommand,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.neededByCurrentBay !== b.neededByCurrentBay) return a.neededByCurrentBay ? -1 : 1;
+    const aStowed = a.stowedQty > 0 ? 1 : 0;
+    const bStowed = b.stowedQty > 0 ? 1 : 0;
+    if (aStowed !== bStowed) return bStowed - aStowed;
+    const aLocal = a.localAskUnitMinor !== null ? 1 : 0;
+    const bLocal = b.localAskUnitMinor !== null ? 1 : 0;
+    if (aLocal !== bLocal) return bLocal - aLocal;
+    return b.worksBomReadinessPct - a.worksBomReadinessPct || a.worksWorkUnits - b.worksWorkUnits;
+  });
+
+  return rows.slice(0, Math.max(1, maxRows));
+}
+
+export interface BayStrippablePartRow {
+  componentName: string;
+  section: string | null;
+  condition: string;
+  matchedPartId: string | null;
+  matchedPartLabel: string;
+  massKg: number;
+  estimatedValueMinor: number;
+  strippable: boolean;
+  stripCommand: string | null;
+}
+
+export type BayStripVsRepairVerdict = "clean" | "repair" | "strip_first";
+
+export interface BayStripVsRepairPlan {
+  hasReport: boolean;
+  hullRef: string | null;
+  hullName: string | null;
+  totalRepairCostMinor: number;
+  totalIntactPartsValueMinor: number;
+  totalBaleMetalsValueMinor: number;
+  strippableCount: number;
+  verdict: BayStripVsRepairVerdict;
+  verdictLabel: string;
+  verdictNote: string;
+  parts: BayStrippablePartRow[];
+}
+
+export function buildBayStripVsRepairPlan(
+  bay: ParsedBayReport,
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  fallbackHullRef?: string | null,
+): BayStripVsRepairPlan {
+  const hullRef = bay.hullRef || fallbackHullRef || null;
+  const triage = buildBayTriagePlan(bay, trade?.creditsMinor ?? 0, [], hullRef);
+  const totalRepairCostMinor = triage.fullOverhaul.estimatedCostMinor;
+
+  const parts: BayStrippablePartRow[] = [];
+  let totalIntactPartsValueMinor = 0;
+  let strippableCount = 0;
+
+  for (const comp of bay.components ?? []) {
+    const condLower = (comp.condition ?? "").trim().toLowerCase();
+    const isDestroyedOrMissing =
+      condLower.includes("destroy") || condLower.includes("missing") || condLower.includes("empty") || condLower.includes("gone");
+    const isDamaged =
+      isDestroyedOrMissing || condLower.includes("damag") || condLower.includes("jam") || condLower.includes("crippl");
+    const matched = matchRefitPartDef(comp.name);
+    let estValueMinor = 0;
+    if (matched) {
+      const liveBid = bestBidQuoteForGood(trade, matched.partId);
+      const baseVal = liveBid ? liveBid.unitMinor : matched.referenceMinor;
+      estValueMinor = isDestroyedOrMissing ? 0 : isDamaged ? Math.round(baseVal * 0.4) : baseVal;
+    }
+    const strippable = !isDestroyedOrMissing && !bay.isScrapped && (bay.inWorkshop || bay.awayFromPort);
+    if (strippable) {
+      strippableCount += 1;
+      totalIntactPartsValueMinor += estValueMinor;
+    }
+    const stripCommand = strippable && hullRef ? buildBayStripCommand(hullRef, comp.name) : null;
+    parts.push({
+      componentName: comp.name,
+      section: comp.section,
+      condition: comp.condition,
+      matchedPartId: matched?.partId ?? null,
+      matchedPartLabel: matched?.label ?? comp.name,
+      massKg: matched?.massKg ?? 0,
+      estimatedValueMinor: estValueMinor,
+      strippable,
+      stripCommand,
+    });
+  }
+
+  parts.sort((a, b) => b.estimatedValueMinor - a.estimatedValueMinor);
+
+  let totalBaleMetalsValueMinor = 0;
+  if ((bay.baleAlloysKg ?? 0) > 0) {
+    const alloyUnit = bestBidQuoteForGood(trade, "structural_alloys")?.unitMinor ?? 40_000;
+    totalBaleMetalsValueMinor += Math.round(((bay.baleAlloysKg ?? 0) / 1000) * alloyUnit);
+  }
+  if ((bay.baleFittingsKg ?? 0) > 0) {
+    const fitUnit = bestBidQuoteForGood(trade, "industrial_parts")?.unitMinor ?? 40_000;
+    totalBaleMetalsValueMinor += Math.round(((bay.baleFittingsKg ?? 0) / 1000) * fitUnit);
+  }
+
+  const condState = (bay.conditionState ?? "").toLowerCase();
+  const isWrecked = condState.includes("wreck") || condState.includes("crippl") || condState.includes("hulk");
+  let verdict: BayStripVsRepairVerdict = "clean";
+  let verdictLabel = "No Damage";
+  let verdictNote = "Hull is intact — no strip or major repair required.";
+
+  if (bay.hasReport && !bay.nothingNeedsDoing && (totalRepairCostMinor > 0 || isWrecked)) {
+    const highRepairRatio =
+      totalIntactPartsValueMinor > 0 && totalRepairCostMinor >= Math.round(totalIntactPartsValueMinor * 0.8);
+    if ((isWrecked || highRepairRatio) && strippableCount > 0) {
+      verdict = "strip_first";
+      verdictLabel = "Strip Parts First";
+      verdictNote = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)}) approaches or exceeds salvageable hardware (${formatMinorCreditsCompact(totalIntactPartsValueMinor)}) — strip intact parts before scrapping.`;
+    } else {
+      verdict = "repair";
+      verdictLabel = "Repair Worthwhile";
+      verdictNote = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)}) is economical relative to installed hardware (${formatMinorCreditsCompact(totalIntactPartsValueMinor)}).`;
+    }
+  }
+
+  return {
+    hasReport: bay.hasReport,
+    hullRef,
+    hullName: bay.hullName,
+    totalRepairCostMinor,
+    totalIntactPartsValueMinor,
+    totalBaleMetalsValueMinor,
+    strippableCount,
+    verdict,
+    verdictLabel,
+    verdictNote,
+    parts,
+  };
+}

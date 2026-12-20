@@ -12781,6 +12781,298 @@ namespace TacSim.UI
                 BuyoutCommand = ready ? "+coop/buyout" : string.Empty
             };
         }
+
+        // ── Wave OT: Bay Refit Parts Sourcing Matrix & Salvage Strip-vs-Repair Advisor ──
+
+        public static readonly ShippedRefitPartDef[] ShippedRefitParts =
+        {
+            new ShippedRefitPartDef("tacsim.part.weapon.cannon_105", "cannon_105", "105 mm cannon mount", "weapon", "mount_105", 2400, 2400, 2800000L, new[] { "105", "cannon", "main_gun", "main-gun" }),
+            new ShippedRefitPartDef("tacsim.part.weapon.autocannon_30", "autocannon_30", "30 mm autocannon mount", "weapon", "mount_30", 500, 500, 1200000L, new[] { "30mm", "autocannon", "30" }),
+            new ShippedRefitPartDef("tacsim.part.weapon.laser_mk1", "laser_mk1", "Laser mount, mark 1", "weapon", "mount_laser", 1200, 1200, 3600000L, new[] { "laser", "beam" }),
+            new ShippedRefitPartDef("tacsim.part.weapon.missile_lr", "missile_lr", "Long-range missile rack", "weapon", "rack_lr", 800, 800, 1800000L, new[] { "missile", "rack", "launcher" }),
+            new ShippedRefitPartDef("tacsim.part.weapon.mg_coax", "mg_coax", "Coaxial machine gun", "weapon", "mount_mg", 40, 40, 250000L, new[] { "coax", "mg", "machine" }),
+            new ShippedRefitPartDef("tacsim.part.sensor.visual_mk1", "visual_mk1", "Visual sight, mark 1", "sensor", "sight_visual", 90, 180, 900000L, new[] { "visual", "optics", "sight" }),
+            new ShippedRefitPartDef("tacsim.part.sensor.thermal_mk1", "thermal_mk1", "Thermal sight, mark 1", "sensor", "sight_thermal", 130, 260, 1800000L, new[] { "thermal", "flir", "ir" }),
+            new ShippedRefitPartDef("tacsim.part.sensor.ecm_mk1", "ecm_mk1", "Jamming pod, mark 1", "sensor", "pod_ecm", 160, 320, 2400000L, new[] { "ecm", "jammer", "jamming" }),
+            new ShippedRefitPartDef("tacsim.part.sensor.eccm_mk1", "eccm_mk1", "Counter-jamming pod, mark 1", "sensor", "pod_eccm", 120, 240, 2000000L, new[] { "eccm", "counter" }),
+            new ShippedRefitPartDef("tacsim.part.plant.light_mk1", "light_mk1", "Light power plant", "plant", "plant_light", 300, 300, 500000L, new[] { "light_plant", "light_mk1", "prospector_plant" }),
+            new ShippedRefitPartDef("tacsim.part.plant.vehicle_mk1", "vehicle_mk1", "Vehicle power plant", "plant", "plant_vehicle", 1800, 1800, 2200000L, new[] { "vehicle_plant", "reactor", "plant", "engine" }),
+            new ShippedRefitPartDef("tacsim.part.plant.walker_mk1", "walker_mk1", "Walker power plant", "plant", "plant_walker", 2500, 2500, 2600000L, new[] { "walker_plant", "walker", "biped" }),
+            new ShippedRefitPartDef("tacsim.part.plant.hauler_mk1", "hauler_mk1", "Hauler power plant", "plant", "plant_hauler", 30000, 30000, 3000000L, new[] { "hauler_plant", "hauler", "dray" }),
+            new ShippedRefitPartDef("tacsim.part.core.doctrine", "core_doctrine", "Doctrine core module", "core", "module_doctrine", 150, 300, 300000L, new[] { "doctrine", "class_i" }),
+            new ShippedRefitPartDef("tacsim.part.core.line", "core_line", "Line core module", "core", "module_line", 250, 500, 800000L, new[] { "line_core", "class_ii", "core" }),
+            new ShippedRefitPartDef("tacsim.part.core.command", "core_command", "Command core module", "core", "module_command", 500, 1000, 2500000L, new[] { "command", "class_iii" })
+        };
+
+        private static bool IsSpecificRefitPart(string shortSlug)
+        {
+            return shortSlug == "eccm_mk1" || shortSlug == "thermal_mk1" || shortSlug == "hauler_mk1" ||
+                   shortSlug == "walker_mk1" || shortSlug == "light_mk1" || shortSlug == "core_command" ||
+                   shortSlug == "core_doctrine";
+        }
+
+        private static ShippedRefitPartDef MatchRefitPartDef(string rawName)
+        {
+            string s = (rawName ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(s)) return null;
+            for (int i = 0; i < ShippedRefitParts.Length; i++)
+            {
+                var p = ShippedRefitParts[i];
+                if (p.PartId == s || p.ShortSlug == s || p.WorksRecipeId == s) return p;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool wantSpecific = pass == 0;
+                for (int i = 0; i < ShippedRefitParts.Length; i++)
+                {
+                    var p = ShippedRefitParts[i];
+                    if (IsSpecificRefitPart(p.ShortSlug) != wantSpecific) continue;
+                    for (int k = 0; k < p.MatchKeywords.Length; k++)
+                        if (s.IndexOf(p.MatchKeywords[k], StringComparison.Ordinal) >= 0) return p;
+                }
+            }
+            return null;
+        }
+
+        public static List<BayRefitPartRow> BuildBayRefitPartsPlan(
+            TacSimTradeAndShipState trade,
+            ParsedBayReport bay = null,
+            string fallbackHullRef = null,
+            int maxRows = 16)
+        {
+            var stowed = CollectStowedQuantities(trade);
+            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
+
+            var neededPartIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (bay != null && bay.HasReport)
+            {
+                for (int i = 0; i < bay.QuotedJobs.Count; i++)
+                {
+                    var job = bay.QuotedJobs[i];
+                    if (string.IsNullOrEmpty(job.StorePartUnavailable) && !string.Equals(job.Kind, "replace", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var m = MatchRefitPartDef($"{job.Target} {job.Description} {job.StorePartUnavailable}");
+                    if (m != null && !neededPartIds.ContainsKey(m.PartId))
+                        neededPartIds[m.PartId] = !string.IsNullOrEmpty(job.Target) ? job.Target : m.ShortSlug;
+                }
+                for (int i = 0; i < bay.Components.Count; i++)
+                {
+                    var comp = bay.Components[i];
+                    string cond = (comp.Condition ?? string.Empty).Trim().ToLowerInvariant();
+                    if (cond == "intact" || cond == "operational" || cond == "good") continue;
+                    var m = MatchRefitPartDef(comp.Name);
+                    if (m != null && !neededPartIds.ContainsKey(m.PartId))
+                        neededPartIds[m.PartId] = comp.Name;
+                }
+            }
+
+            var rows = new List<BayRefitPartRow>(ShippedRefitParts.Length);
+            for (int i = 0; i < ShippedRefitParts.Length; i++)
+            {
+                var def = ShippedRefitParts[i];
+                string normPartId = NormalizeGoodSlug(def.PartId);
+                string normShort = NormalizeGoodSlug(def.ShortSlug);
+                stowed.TryGetValue(normPartId, out int q1);
+                stowed.TryGetValue(normShort, out int q2);
+                int stowedQty = q1 + q2;
+
+                var matchingAsks = new List<MarketListingRow>();
+                if (trade?.Listings != null)
+                {
+                    for (int li = 0; li < trade.Listings.Count; li++)
+                    {
+                        var row = trade.Listings[li];
+                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                        if (slug == normPartId || slug == normShort) matchingAsks.Add(row);
+                    }
+                }
+                matchingAsks.Sort((a, b) => a.UnitPriceMinor.CompareTo(b.UnitPriceMinor));
+                MarketListingRow bestAsk = matchingAsks.Count > 0 ? matchingAsks[0] : null;
+                ulong? askListingId = (bestAsk != null && bestAsk.ListingId > 0UL) ? (ulong?)bestAsk.ListingId : null;
+                long? askUnitMinor = bestAsk != null ? (long?)bestAsk.UnitPriceMinor : null;
+                int askQty = 0;
+                for (int ai = 0; ai < matchingAsks.Count; ai++) askQty += matchingAsks[ai].Quantity;
+
+                var bom = BuildRecipeProcurementPlan(trade, def.WorksRecipeId, 1);
+                int worksWu = bom != null ? bom.TotalWorkUnits : 60;
+                int worksReadyPct = bom != null ? bom.ReadinessPct : 0;
+                long? worksEstCost = bom?.EstimatedShortfallCostMinor;
+
+                long? savings = (askUnitMinor.HasValue && worksEstCost.HasValue)
+                    ? (long?)(askUnitMinor.Value - worksEstCost.Value)
+                    : null;
+
+                string verdict = "unquoted";
+                if (stowedQty > 0) verdict = "stowed";
+                else if (askUnitMinor.HasValue && worksEstCost.HasValue)
+                    verdict = worksEstCost.Value < askUnitMinor.Value ? "craft_cheaper" : "buy_local";
+                else if (askUnitMinor.HasValue) verdict = "buy_local";
+                else if (worksEstCost.HasValue || worksReadyPct == 100) verdict = "craft_only";
+
+                string verdictLabel = verdict == "stowed"
+                    ? "Stowed Ready"
+                    : verdict == "craft_cheaper"
+                        ? "Craft Cheaper"
+                        : verdict == "buy_local"
+                            ? "Buy Local"
+                            : verdict == "craft_only"
+                                ? "Craft at Works"
+                                : "Check Works";
+
+                bool needed = neededPartIds.TryGetValue(def.PartId, out string baySlot);
+                string fitCmd = (stowedQty > 0 && !string.IsNullOrEmpty(hullRef) && !string.IsNullOrEmpty(baySlot))
+                    ? BuildBayFitCommand(hullRef, baySlot, def.PartId)
+                    : string.Empty;
+                string mktQuoteCmd = askListingId.HasValue ? $"+market/quote {askListingId.Value}=1" : string.Empty;
+
+                rows.Add(new BayRefitPartRow
+                {
+                    PartId = def.PartId,
+                    Label = def.Label,
+                    Category = def.Category,
+                    MassKg = def.MassKg,
+                    VolumeL = def.VolumeL,
+                    ReferenceMinor = def.ReferenceMinor,
+                    StowedQty = stowedQty,
+                    NeededByCurrentBay = needed,
+                    MatchingBaySlot = baySlot ?? string.Empty,
+                    LocalAskListingId = askListingId,
+                    LocalAskUnitMinor = askUnitMinor,
+                    LocalAskQty = askQty,
+                    WorksRecipeId = def.WorksRecipeId,
+                    WorksWorkUnits = worksWu,
+                    WorksBomReadinessPct = worksReadyPct,
+                    WorksEstimatedCostMinor = worksEstCost,
+                    BuyVsCraftSavingsMinor = savings,
+                    Verdict = verdict,
+                    VerdictLabel = verdictLabel,
+                    FitCommand = fitCmd,
+                    MarketQuoteCommand = mktQuoteCmd,
+                    WorksQuoteCommand = $"+works/quote {def.WorksRecipeId}"
+                });
+            }
+
+            rows.Sort((a, b) =>
+            {
+                if (a.NeededByCurrentBay != b.NeededByCurrentBay) return a.NeededByCurrentBay ? -1 : 1;
+                int aSt = a.StowedQty > 0 ? 1 : 0;
+                int bSt = b.StowedQty > 0 ? 1 : 0;
+                if (aSt != bSt) return bSt.CompareTo(aSt);
+                int aLoc = a.LocalAskUnitMinor.HasValue ? 1 : 0;
+                int bLoc = b.LocalAskUnitMinor.HasValue ? 1 : 0;
+                if (aLoc != bLoc) return bLoc.CompareTo(aLoc);
+                int rCmp = b.WorksBomReadinessPct.CompareTo(a.WorksBomReadinessPct);
+                return rCmp != 0 ? rCmp : a.WorksWorkUnits.CompareTo(b.WorksWorkUnits);
+            });
+
+            int limit = Math.Max(1, maxRows);
+            if (rows.Count > limit) rows.RemoveRange(limit, rows.Count - limit);
+            return rows;
+        }
+
+        public static BayStripVsRepairPlan BuildBayStripVsRepairPlan(
+            ParsedBayReport bay,
+            TacSimTradeAndShipState trade,
+            string fallbackHullRef = null)
+        {
+            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
+            long creditsMinor = trade != null ? trade.CreditsMinor : 0L;
+            var triage = BuildBayTriagePlan(bay, creditsMinor, null, hullRef);
+            long repairCost = triage.FullOverhaul.EstimatedCostMinor;
+
+            var plan = new BayStripVsRepairPlan
+            {
+                HasReport = bay != null && bay.HasReport,
+                HullRef = hullRef,
+                HullName = bay != null ? bay.HullName : string.Empty,
+                TotalRepairCostMinor = repairCost
+            };
+
+            long intactPartsVal = 0L;
+            int strippableCount = 0;
+
+            if (bay != null)
+            {
+                for (int i = 0; i < bay.Components.Count; i++)
+                {
+                    var comp = bay.Components[i];
+                    string cond = (comp.Condition ?? string.Empty).Trim().ToLowerInvariant();
+                    bool destroyed = cond.Contains("destroy") || cond.Contains("missing") || cond.Contains("empty") || cond.Contains("gone");
+                    bool damaged = destroyed || cond.Contains("damag") || cond.Contains("jam") || cond.Contains("crippl");
+                    var matched = MatchRefitPartDef(comp.Name);
+                    long estVal = 0L;
+                    if (matched != null)
+                    {
+                        long baseVal = TryBestBidQuoteForGood(trade, matched.PartId, out long liveBid, out _) ? liveBid : matched.ReferenceMinor;
+                        estVal = destroyed ? 0L : (damaged ? (long)Math.Round(baseVal * 0.4) : baseVal);
+                    }
+                    bool strippable = !destroyed && !bay.IsScrapped && (bay.InWorkshop || bay.AwayFromPort);
+                    if (strippable)
+                    {
+                        strippableCount++;
+                        intactPartsVal += estVal;
+                    }
+                    string stripCmd = (strippable && !string.IsNullOrEmpty(hullRef)) ? BuildBayStripCommand(hullRef, comp.Name) : string.Empty;
+                    plan.Parts.Add(new BayStrippablePartRow
+                    {
+                        ComponentName = comp.Name,
+                        Section = comp.Section,
+                        Condition = comp.Condition,
+                        MatchedPartId = matched != null ? matched.PartId : string.Empty,
+                        MatchedPartLabel = matched != null ? matched.Label : comp.Name,
+                        MassKg = matched != null ? matched.MassKg : 0,
+                        EstimatedValueMinor = estVal,
+                        Strippable = strippable,
+                        StripCommand = stripCmd
+                    });
+                }
+            }
+
+            plan.Parts.Sort((a, b) => b.EstimatedValueMinor.CompareTo(a.EstimatedValueMinor));
+            plan.TotalIntactPartsValueMinor = intactPartsVal;
+            plan.StrippableCount = strippableCount;
+
+            long baleVal = 0L;
+            if (bay != null && bay.BaleAlloysKg > 0)
+            {
+                long alloyUnit = TryBestBidQuoteForGood(trade, "structural_alloys", out long u, out _) ? u : 40000L;
+                baleVal += (long)Math.Round((bay.BaleAlloysKg / 1000.0) * alloyUnit);
+            }
+            if (bay != null && bay.BaleFittingsKg > 0)
+            {
+                long fitUnit = TryBestBidQuoteForGood(trade, "industrial_parts", out long u, out _) ? u : 40000L;
+                baleVal += (long)Math.Round((bay.BaleFittingsKg / 1000.0) * fitUnit);
+            }
+            plan.TotalBaleMetalsValueMinor = baleVal;
+
+            string condState = (bay?.ConditionState ?? string.Empty).ToLowerInvariant();
+            bool isWrecked = condState.Contains("wreck") || condState.Contains("crippl") || condState.Contains("hulk");
+            if (bay != null && bay.HasReport && !bay.NothingNeedsDoing && (repairCost > 0L || isWrecked))
+            {
+                bool highRatio = intactPartsVal > 0L && repairCost >= (long)Math.Round(intactPartsVal * 0.8);
+                if ((isWrecked || highRatio) && strippableCount > 0)
+                {
+                    plan.Verdict = "strip_first";
+                    plan.VerdictLabel = "Strip Parts First";
+                    plan.VerdictNote = $"Repair est. ({FormatMinorCreditsCompact(repairCost)}) approaches or exceeds salvageable hardware ({FormatMinorCreditsCompact(intactPartsVal)}) — strip intact parts before scrapping.";
+                }
+                else
+                {
+                    plan.Verdict = "repair";
+                    plan.VerdictLabel = "Repair Worthwhile";
+                    plan.VerdictNote = $"Repair est. ({FormatMinorCreditsCompact(repairCost)}) is economical relative to installed hardware ({FormatMinorCreditsCompact(intactPartsVal)}).";
+                }
+            }
+            else
+            {
+                plan.Verdict = "clean";
+                plan.VerdictLabel = "No Damage";
+                plan.VerdictNote = "Hull is intact — no strip or major repair required.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -13556,6 +13848,95 @@ namespace TacSim.UI
         public int? EstIcDaysToBuyout;
         public string StatementCommand = "+coop/statement";
         public string BuyoutCommand = string.Empty;
+    }
+
+    public sealed class ShippedRefitPartDef
+    {
+        public readonly string PartId;
+        public readonly string ShortSlug;
+        public readonly string Label;
+        public readonly string Category;
+        public readonly string WorksRecipeId;
+        public readonly int MassKg;
+        public readonly int VolumeL;
+        public readonly long ReferenceMinor;
+        public readonly string[] MatchKeywords;
+
+        public ShippedRefitPartDef(
+            string partId,
+            string shortSlug,
+            string label,
+            string category,
+            string worksRecipeId,
+            int massKg,
+            int volumeL,
+            long referenceMinor,
+            string[] matchKeywords)
+        {
+            PartId = partId;
+            ShortSlug = shortSlug;
+            Label = label;
+            Category = category;
+            WorksRecipeId = worksRecipeId;
+            MassKg = massKg;
+            VolumeL = volumeL;
+            ReferenceMinor = referenceMinor;
+            MatchKeywords = matchKeywords;
+        }
+    }
+
+    public sealed class BayRefitPartRow
+    {
+        public string PartId = string.Empty;
+        public string Label = string.Empty;
+        public string Category = string.Empty;
+        public int MassKg;
+        public int VolumeL;
+        public long ReferenceMinor;
+        public int StowedQty;
+        public bool NeededByCurrentBay;
+        public string MatchingBaySlot = string.Empty;
+        public ulong? LocalAskListingId;
+        public long? LocalAskUnitMinor;
+        public int LocalAskQty;
+        public string WorksRecipeId = string.Empty;
+        public int WorksWorkUnits;
+        public int WorksBomReadinessPct;
+        public long? WorksEstimatedCostMinor;
+        public long? BuyVsCraftSavingsMinor;
+        public string Verdict = "unquoted";
+        public string VerdictLabel = "Check Works";
+        public string FitCommand = string.Empty;
+        public string MarketQuoteCommand = string.Empty;
+        public string WorksQuoteCommand = string.Empty;
+    }
+
+    public sealed class BayStrippablePartRow
+    {
+        public string ComponentName = string.Empty;
+        public string Section = string.Empty;
+        public string Condition = string.Empty;
+        public string MatchedPartId = string.Empty;
+        public string MatchedPartLabel = string.Empty;
+        public int MassKg;
+        public long EstimatedValueMinor;
+        public bool Strippable;
+        public string StripCommand = string.Empty;
+    }
+
+    public sealed class BayStripVsRepairPlan
+    {
+        public bool HasReport;
+        public string HullRef = string.Empty;
+        public string HullName = string.Empty;
+        public long TotalRepairCostMinor;
+        public long TotalIntactPartsValueMinor;
+        public long TotalBaleMetalsValueMinor;
+        public int StrippableCount;
+        public string Verdict = "clean";
+        public string VerdictLabel = "No Damage";
+        public string VerdictNote = string.Empty;
+        public List<BayStrippablePartRow> Parts { get; } = new List<BayStrippablePartRow>();
     }
 
     public sealed class ParsedOreDepositRow

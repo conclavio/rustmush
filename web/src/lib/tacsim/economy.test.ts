@@ -307,10 +307,13 @@ import {
   buildWorksQuoteCommand,
   buildYardFundCommand,
   buildYardOrderCommand,
+  buildBayRefitPartsPlan,
+  buildBayStripVsRepairPlan,
   buildCoopBuyoutForecast,
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
+  SHIPPED_REFIT_PARTS,
   parseRecipeInputsSummary,
   rankProcurementReadyRecipes,
   foldIndustryOrderLines,
@@ -3107,5 +3110,94 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readyForecast.tripsToBuyout).toBe(0);
     expect(readyForecast.estIcDaysToBuyout).toBe(0);
     expect(readyForecast.buyoutCommand).toBe("+coop/buyout");
+  });
+
+  it("Wave OT: computes refit parts sourcing matrix (stowed vs buy vs craft) and bay strip-vs-repair appraisal", () => {
+    expect(SHIPPED_REFIT_PARTS.length).toBe(16);
+    for (const part of SHIPPED_REFIT_PARTS) {
+      expect(WORKS_RECIPES.some((r) => r.id === part.worksRecipeId), part.partId).toBe(true);
+    }
+
+    const bayReport = parseBayLines([
+      "Vanguard (#88) stands in a workshop.",
+      "Condition: crippled.",
+      "hull  damaged  120/400",
+      "      laser_mount  damaged",
+      "      thermal_sight  intact",
+      "      cannon_105  intact",
+      "      ecm_pod  destroyed",
+      "rebuild hull  45,000.00cr  18h00",
+      "replace thermal_sight  15,000.00cr  4h00",
+      "No thermal_sight in the workshop's stores.",
+      "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left.",
+    ]);
+
+    const trade = {
+      venueId: "stickney",
+      portName: "Stickney Yards",
+      creditsMinor: 5_000_000,
+      asks: [
+        { listingId: 901, goodId: "tacsim.part.weapon.cannon_105", itemName: "105 mm cannon mount", quantity: 2, unitPriceMinor: 2_800_000, funded: true },
+        { listingId: 902, goodId: "tacsim.part.sensor.thermal_mk1", itemName: "thermal sight, mark 1", quantity: 1, unitPriceMinor: 1_800_000, funded: true },
+        { listingId: 903, goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 50, unitPriceMinor: 40_000, funded: true },
+        { listingId: 904, goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 50, unitPriceMinor: 45_000, funded: true },
+        { listingId: 905, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 20, unitPriceMinor: 90_000, funded: true },
+        { listingId: 906, goodId: "strategic_ore", itemName: "Strategic Ore", quantity: 20, unitPriceMinor: 60_000, funded: true },
+      ],
+      bids: [
+        { goodId: "structural_alloys", itemName: "Structural Alloys", quantity: 50, unitPriceMinor: 40_000, funded: true },
+        { goodId: "industrial_parts", itemName: "Industrial Parts", quantity: 50, unitPriceMinor: 45_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 5_000,
+        cargoMaxKg: 100_000,
+        cargoLines: [
+          { good: "tacsim.part.weapon.laser_mk1", qty: 1 },
+        ],
+      },
+    };
+
+    const refitParts = buildBayRefitPartsPlan(trade, bayReport, "#88", 16);
+    // Damaged laser_mount + missing thermal_sight + destroyed ecm_pod should all be flagged neededByCurrentBay
+    const laserRow = refitParts.find((p) => p.partId === "tacsim.part.weapon.laser_mk1");
+    expect(laserRow).toBeDefined();
+    expect(laserRow?.neededByCurrentBay).toBe(true);
+    expect(laserRow?.verdict).toBe("stowed");
+    expect(laserRow?.fitCommand).toBe("+bay/fit #88=laser_mount tacsim.part.weapon.laser_mk1");
+
+    const thermalRow = refitParts.find((p) => p.partId === "tacsim.part.sensor.thermal_mk1");
+    expect(thermalRow?.neededByCurrentBay).toBe(true);
+    expect(thermalRow?.verdict).toBe("craft_cheaper"); // 3*600 + 2*900 + 3*450 = 4,950cr < 18,000cr local ask!
+    expect(thermalRow?.buyVsCraftSavingsMinor).toBe(1_305_000);
+    expect(thermalRow?.marketQuoteCommand).toBe("+market/quote 902=1");
+    expect(thermalRow?.worksQuoteCommand).toBe("+works/quote sight_thermal");
+
+    const cannonRow = refitParts.find((p) => p.partId === "tacsim.part.weapon.cannon_105");
+    expect(cannonRow?.verdict).toBe("craft_cheaper");
+    expect(cannonRow?.marketQuoteCommand).toBe("+market/quote 901=1");
+    expect(cannonRow?.worksQuoteCommand).toBe("+works/quote mount_105");
+
+    // Strip vs Repair appraisal: crippled hull with 60,000cr repair vs 60,400cr intact/damaged parts -> strip_first!
+    const stripPlan = buildBayStripVsRepairPlan(bayReport, trade, "#88");
+    expect(stripPlan.verdict).toBe("strip_first");
+    expect(stripPlan.strippableCount).toBe(3); // laser_mount (damaged), thermal_sight (intact), cannon_105 (intact); ecm_pod is destroyed
+    expect(stripPlan.totalRepairCostMinor).toBe(6_000_000);
+    expect(stripPlan.totalIntactPartsValueMinor).toBe(6_040_000); // 14,400cr (40% laser) + 18,000cr + 28,000cr
+    const cannonStrip = stripPlan.parts.find((p) => p.componentName === "cannon_105");
+    expect(cannonStrip?.stripCommand).toBe("+bay/strip #88=cannon_105");
+    const ecmStrip = stripPlan.parts.find((p) => p.componentName === "ecm_pod");
+    expect(ecmStrip?.strippable).toBe(false);
+    expect(ecmStrip?.stripCommand).toBeNull();
+
+    // Lightly damaged hull -> repair worthwhile!
+    const lightBay = parseBayLines([
+      "Vanguard (#88) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  360/400",
+      "      cannon_105  intact",
+      "armor hull  500.00cr  1h00",
+    ]);
+    const lightPlan = buildBayStripVsRepairPlan(lightBay, trade, "#88");
+    expect(lightPlan.verdict).toBe("repair");
   });
 });
