@@ -27444,6 +27444,54 @@ namespace TacSim.UI
             plan.Rules.Add(new ProfileSealCertificateRuleRow { Id = "shared_prepare_never_clamps", Label = "Shared Preview & Checkout Validation — Refuses Rather Than Clamps", ValueText = "Checks schema, profiles, odds floor, weapons & capacity before publication", Detail = "Selection preview and match checkout share the exact same preparation pipeline over selected profiles, bound programs, and ammo thresholds—refusing invalid rules cleanly instead of silently clamping." });
             return plan;
         }
+
+        public static HouseHullPoolRulesPlan BuildHouseHullPoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HouseHullPoolRulesPlan
+            {
+                TrustFreeDrayFloor = 2,
+                FerryMarginPermille = 1250,
+                FerryAllowanceTonnes = 120,
+                PassageAllowanceIcDays = 4,
+                PlayerPrivateAskTtlSecs = 600,
+                MaxHouseOrdersConcurrent = 8,
+                OrderPipelinePhasesCount = 7,
+                HouseFundHandsOverAtYardNoFerry = true,
+                Status = "house_pool_rules_ready",
+                StatusLabel = "2-Dray Trust Floor · 7 Phases · +25% Ferry Fuel · 600s Private Ask TTL/Cooldown · 8 Max",
+                AdvisoryNote = "The Trust keeps a 2-Dray floor at Ceres via a 7-phase Stickney shipyard pipeline (up to 8 concurrent house orders, +25% ferry propellant margin, 120 t fuel allowance, 4-IC-day ferry ETA), while +yard/fund hands House orders over at Stickney with no ferry. Player private supply asks expire after 600 s with a matching 600 s post-lapse cooldown.",
+                CheckYardCommand = "+yard",
+                CheckCoopCommand = "+coop",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new HouseHullPoolRuleRow { Id = "trust_floor_and_seven_phases", Label = "2-Dray Trust Floor & 7-Phase Stickney Build/Ferry Pipeline", ValueText = "2 free Drays at Ceres · 7 phases (Requested -> Sailing) · max 8 orders/house", Detail = "House pools only order when funded to cover full bill, yard fees, and ferry stores (never on floor count alone), progressing through Requested, Funded, Supplying, Building, Commissioning, Provisioning, and Sailing while queuing works orders for missing parts." });
+            plan.Rules.Add(new HouseHullPoolRuleRow { Id = "ferry_margin_and_yard_agent", Label = "+25% Ferry Propellant Margin & No-Ferry House Yard Agent", ValueText = "1,250‰ ferry fuel (120 t allowance, 4d ETA) · +yard/fund hands over at Stickney", Detail = "Ferry deliveries carry 125% planned burn and refund unspent helm purse on arrival; House officer orders (+yard/fund) commission directly to the House at Stickney with zero ferry and return leftover treasury funds immediately." });
+            plan.Rules.Add(new HouseHullPoolRuleRow { Id = "player_private_ask_ttl_cooldown", Label = "600s Private Supply Ask TTL, 600s Lapse Cooldown & Escrow Carry", ValueText = "600 s private ask TTL · 600 s post-lapse cooldown · carries canceled escrow", Detail = "Clerk-posted private supply asks for +works/buy and +yard/buy expire after 600 real seconds with a matching 600-second cooldown if left untaken (protecting shared vendor pools), while interrupted house yard orders carry their funded escrow into rebooking." });
+            return plan;
+        }
+
+        public static BayPartProvenanceRulesPlan BuildBayPartProvenanceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BayPartProvenanceRulesPlan
+            {
+                MaxActRetryTries = 3,
+                MaxRecentActsAuditTail = 16,
+                MaxRowsPerAct = 32,
+                PartOriginKindsCount = 3,
+                OnlyStrippedPartsCanBeHot = true,
+                ProvenanceFollowsLotForLife = true,
+                Status = "bay_ledger_rules_ready",
+                StatusLabel = "3 Origins (Stripped/Made/Seeded) · Hot = Stripped Only · 3 Tries · 16-Act Ledger",
+                AdvisoryNote = "All bay inventory moves settle via tacsim_bay_work (up to 32 rows/act, 3 retry attempts, 16-act per-hull replay ledger; failed draws cancel and refund fee). Every part lot carries lifetime tacsim.bay_parts provenance across 3 origins (Stripped, Manufactured, Seeded)—only stripped parts can become hot if a claim vacates, and lawful workshops refuse hot lots.",
+                CheckBayCommand = "+bay ship",
+                CheckSalvageCommand = "+salvage",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new BayPartProvenanceRuleRow { Id = "three_origins_only_stripped_hot", Label = "3 Traced Part Origins — Only Stripped Parts Can Become Hot", ValueText = "Stripped, Manufactured, Seeded · vacated claim flags hot · lawful workshops refuse", Detail = "Every part lot records whether it was stripped/scrapped off a parent hull, manufactured by a work order, or seeded by stock issue; manufactured and seeded parts can never be flagged hot, whereas a vacated salvage claim marks stripped lots hot and blocks lawful workshop fitting." });
+            plan.Rules.Add(new BayPartProvenanceRuleRow { Id = "lifetime_lot_provenance_chain", Label = "Lifetime Lot-Keyed Provenance Across Sales & Hardware-Row Fit", ValueText = "Follows lot across transfers · fits any matching hardware slot · consumes on fit", Detail = "Part provenance binds permanently to the lot ID (recording hardware definition, salvageable condition, parent hull, and legality) so ownership transfers preserve history until fitting consumes the lot." });
+            plan.Rules.Add(new BayPartProvenanceRuleRow { Id = "replay_ledger_and_draw_refund", Label = "Ordinal Replay Ledger (16 Tail), 32-Row Cap & 3-Try Draw Refund", ValueText = "Max 32 rows/act · 16 landed acts kept · 3 retries -> failed draw refunds fee", Detail = "Per-hull bay ledgers enforce strict next-ordinal replay safety across restarts; draws debit hold munitions, industrial parts, and fitted lots all-or-nothing, canceling the order and releasing the fee if 3 attempts fail." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -34809,5 +34857,57 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class HouseHullPoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HouseHullPoolRulesPlan
+    {
+        public int TrustFreeDrayFloor = 2;
+        public int FerryMarginPermille = 1250;
+        public int FerryAllowanceTonnes = 120;
+        public int PassageAllowanceIcDays = 4;
+        public int PlayerPrivateAskTtlSecs = 600;
+        public int MaxHouseOrdersConcurrent = 8;
+        public int OrderPipelinePhasesCount = 7;
+        public bool HouseFundHandsOverAtYardNoFerry = true;
+        public List<HouseHullPoolRuleRow> Rules { get; } = new List<HouseHullPoolRuleRow>();
+        public string Status = "house_pool_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckCoopCommand = "+coop";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class BayPartProvenanceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BayPartProvenanceRulesPlan
+    {
+        public int MaxActRetryTries = 3;
+        public int MaxRecentActsAuditTail = 16;
+        public int MaxRowsPerAct = 32;
+        public int PartOriginKindsCount = 3;
+        public bool OnlyStrippedPartsCanBeHot = true;
+        public bool ProvenanceFollowsLotForLife = true;
+        public List<BayPartProvenanceRuleRow> Rules { get; } = new List<BayPartProvenanceRuleRow>();
+        public string Status = "bay_ledger_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckMarketCommand = "+market";
     }
 }

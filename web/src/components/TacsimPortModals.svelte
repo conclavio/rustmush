@@ -346,6 +346,8 @@
     buildArenaMotorPathRulesAdvisor,
     buildConditionSlotsLawRulesAdvisor,
     buildProfileSealCertificateRulesAdvisor,
+    buildHouseHullPoolRulesAdvisor,
+    buildBayPartProvenanceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3296,6 +3298,12 @@
   );
   const liveProfileSealCertificateRules = $derived(
     buildProfileSealCertificateRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHouseHullPoolRules = $derived(
+    buildHouseHullPoolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBayPartProvenanceRules = $derived(
+    buildBayPartProvenanceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16807,6 +16815,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveProfileSealCertificateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>House Hull Pool Restocking, Private Ask TTL &amp; Yard Agent Pipeline</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHouseHullPoolRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseHullPoolRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHouseHullPoolRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="house hull pool restocking private ask ttl and yard agent pipeline">
+                  <div class="order-card-head">
+                    <strong>House Pools &amp; Private Ask Cooldown</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHouseHullPoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHouseHullPoolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Work Inventory Ledger &amp; Traced Part Provenance Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBayPartProvenanceRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayPartProvenanceRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayPartProvenanceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay work inventory ledger and traced part provenance rules">
+                  <div class="order-card-head">
+                    <strong>Part Provenance &amp; Hot-Lot Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBayPartProvenanceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBayPartProvenanceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

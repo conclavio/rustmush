@@ -1608,6 +1608,15 @@ namespace TacSim.UI
         private Button _profileSealShipBtn;
         public ConditionSlotsLawRulesPlan LatestConditionSlotsLawRules { get; private set; }
         public ProfileSealCertificateRulesPlan LatestProfileSealCertificateRules { get; private set; }
+        // Wave SP (PR 125): House Hull Pool Restocking & Private Ask TTL + Bay Work Ledger & Traced Part Provenance
+        private Button _housePoolYardBtn;
+        private Button _housePoolCoopBtn;
+        private Button _housePoolWorksBtn;
+        private Button _bayLedgerBayBtn;
+        private Button _bayLedgerSalvageBtn;
+        private Button _bayLedgerMarketBtn;
+        public HouseHullPoolRulesPlan LatestHouseHullPoolRules { get; private set; }
+        public BayPartProvenanceRulesPlan LatestBayPartProvenanceRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3424,6 +3433,12 @@ namespace TacSim.UI
                 "profile_seal_minds" => _profileSealMindsBtn,
                 "profile_seal_core" => _profileSealCoreBtn,
                 "profile_seal_ship" => _profileSealShipBtn,
+                "house_pool_yard" => _housePoolYardBtn,
+                "house_pool_coop" => _housePoolCoopBtn,
+                "house_pool_works" => _housePoolWorksBtn,
+                "bay_ledger_bay" => _bayLedgerBayBtn,
+                "bay_ledger_salvage" => _bayLedgerSalvageBtn,
+                "bay_ledger_market" => _bayLedgerMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5591,6 +5606,14 @@ namespace TacSim.UI
             _profileSealMindsBtn = null;
             _profileSealCoreBtn = null;
             _profileSealShipBtn = null;
+            LatestHouseHullPoolRules = null;
+            LatestBayPartProvenanceRules = null;
+            _housePoolYardBtn = null;
+            _housePoolCoopBtn = null;
+            _housePoolWorksBtn = null;
+            _bayLedgerBayBtn = null;
+            _bayLedgerSalvageBtn = null;
+            _bayLedgerMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11285,6 +11308,14 @@ namespace TacSim.UI
             _profileSealMindsBtn = null;
             _profileSealCoreBtn = null;
             _profileSealShipBtn = null;
+            LatestHouseHullPoolRules = null;
+            LatestBayPartProvenanceRules = null;
+            _housePoolYardBtn = null;
+            _housePoolCoopBtn = null;
+            _housePoolWorksBtn = null;
+            _bayLedgerBayBtn = null;
+            _bayLedgerSalvageBtn = null;
+            _bayLedgerMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16789,6 +16820,37 @@ namespace TacSim.UI
                 SetRect(_profileSealCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _profileSealShipBtn = CreateButton(psccSo.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pscShipCmdSo));
                 SetRect(_profileSealShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SP (PR 125): House Hull Pool Restocking & Private Ask TTL + Bay Work Ledger & Traced Part Provenance
+                LatestHouseHullPoolRules = TacSimEconomyParsers.BuildHouseHullPoolRulesAdvisor(tradeForIndustry);
+                var hhpSp = LatestHouseHullPoolRules;
+                var hhpcSp = CreateCardRow(_industryOrderCardsRoot, "HouseHullPoolCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var hhplSp = CreateText(hhpcSp.transform, $"[HOUSE POOLS: {hhpSp.StatusLabel}] {hhpSp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hhplSp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hhpYardCmdSp = hhpSp.CheckYardCommand;
+                string hhpCoopCmdSp = hhpSp.CheckCoopCommand;
+                string hhpWorksCmdSp = hhpSp.CheckWorksCommand;
+                _housePoolYardBtn = CreateButton(hhpcSp.transform, "YARD", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hhpYardCmdSp));
+                SetRect(_housePoolYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _housePoolCoopBtn = CreateButton(hhpcSp.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hhpCoopCmdSp));
+                SetRect(_housePoolCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _housePoolWorksBtn = CreateButton(hhpcSp.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hhpWorksCmdSp));
+                SetRect(_housePoolWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBayPartProvenanceRules = TacSimEconomyParsers.BuildBayPartProvenanceRulesAdvisor(tradeForIndustry);
+                var bppSp = LatestBayPartProvenanceRules;
+                var bppcSp = CreateCardRow(_industryOrderCardsRoot, "BayPartProvenanceCard", new Color(0.26f, 0.18f, 0.18f, 0.96f), 40f);
+                var bpplSp = CreateText(bppcSp.transform, $"[PART LEDGER: {bppSp.StatusLabel}] {bppSp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bpplSp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string bppBayCmdSp = bppSp.CheckBayCommand;
+                string bppSalvageCmdSp = bppSp.CheckSalvageCommand;
+                string bppMarketCmdSp = bppSp.CheckMarketCommand;
+                _bayLedgerBayBtn = CreateButton(bppcSp.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(bppBayCmdSp));
+                SetRect(_bayLedgerBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayLedgerSalvageBtn = CreateButton(bppcSp.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bppSalvageCmdSp));
+                SetRect(_bayLedgerSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayLedgerMarketBtn = CreateButton(bppcSp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bppMarketCmdSp));
+                SetRect(_bayLedgerMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

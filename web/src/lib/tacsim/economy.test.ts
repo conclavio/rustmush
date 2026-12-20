@@ -271,6 +271,8 @@ import {
   buildArenaMotorPathRulesAdvisor,
   buildConditionSlotsLawRulesAdvisor,
   buildProfileSealCertificateRulesAdvisor,
+  buildHouseHullPoolRulesAdvisor,
+  buildBayPartProvenanceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8083,5 +8085,37 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seal.checkMindsCommand).toBe("+minds");
     expect(seal.checkCoreCommand).toBe("+core");
     expect(seal.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave SP: computes house hull pool restocking/private ask rules and bay part provenance ledger", () => {
+    // 1. House Hull Pool Restocking, Private Ask TTL/Cooldown & Yard Agent Pipeline
+    const pool = buildHouseHullPoolRulesAdvisor({});
+    expect(pool.status).toBe("house_pool_rules_ready");
+    expect(pool.trustFreeDrayFloor).toBe(2);
+    expect(pool.ferryMarginPermille).toBe(1250);
+    expect(pool.ferryAllowanceTonnes).toBe(120);
+    expect(pool.passageAllowanceIcDays).toBe(4);
+    expect(pool.playerPrivateAskTtlSecs).toBe(600);
+    expect(pool.maxHouseOrdersConcurrent).toBe(8);
+    expect(pool.orderPipelinePhasesCount).toBe(7);
+    expect(pool.houseFundHandsOverAtYardNoFerry).toBe(true);
+    expect(pool.rules).toHaveLength(3);
+    expect(pool.checkYardCommand).toBe("+yard");
+    expect(pool.checkCoopCommand).toBe("+coop");
+    expect(pool.checkWorksCommand).toBe("+works");
+
+    // 2. Bay Work Inventory Ledger & Traced Part Provenance Rules
+    const prov = buildBayPartProvenanceRulesAdvisor({});
+    expect(prov.status).toBe("bay_ledger_rules_ready");
+    expect(prov.maxActRetryTries).toBe(3);
+    expect(prov.maxRecentActsAuditTail).toBe(16);
+    expect(prov.maxRowsPerAct).toBe(32);
+    expect(prov.partOriginKindsCount).toBe(3);
+    expect(prov.onlyStrippedPartsCanBeHot).toBe(true);
+    expect(prov.provenanceFollowsLotForLife).toBe(true);
+    expect(prov.rules).toHaveLength(3);
+    expect(prov.checkBayCommand).toBe("+bay ship");
+    expect(prov.checkSalvageCommand).toBe("+salvage");
+    expect(prov.checkMarketCommand).toBe("+market");
   });
 });
