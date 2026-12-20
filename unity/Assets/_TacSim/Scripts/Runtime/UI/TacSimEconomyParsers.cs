@@ -26640,6 +26640,59 @@ namespace TacSim.UI
             plan.Rules.Add(new OccatorSurveyRuleRow { Id = "one_per_account_and_cancel", Label = "Single Active Commission per Account & Clean Cancellation Refund", ValueText = "1 active per account · active credit account required · cancel returns funds", Detail = "Each registered pilot account may hold at most one unfinished survey commission at a time (requiring an active credit account), and canceling an unfinished commission returns Occator's reserved reward cleanly without disclosing your chart." });
             return plan;
         }
+
+        // ── Wave RY (PR 108): Orbital Asteroid Field Mining & Thermal Bloom + Kirkwood Customs Picket Triad Rules ──
+
+        public static SpaceAsteroidMiningRulesPlan BuildSpaceAsteroidMiningRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceAsteroidMiningRulesPlan
+            {
+                ClusterCount = 4,
+                MaxMatchRangeMeters = 2000,
+                MaxMatchSpeedMmps = 5000,
+                LaserCycleIcSecs = 60,
+                LaserCycleYieldT = 4,
+                LaserBaseHeat = 6,
+                FrontierLaserBloomHeat = 18,
+                MaxCollectorDronesPerDrayP = 4,
+                DrayPHoldCapacityT = 86,
+                Status = "space_asteroid_mining_ready",
+                StatusLabel = "4 Clusters · <=2,000 m & <5 m/s Match · 60 s/4 t Laser (+6/+18 Heat) · 4 Drones",
+                AdvisoryNote = "Orbital asteroid mining spans 4 clusters (1 Core, 3 Frontier) with real deposit vaults and Freeport license/claim gates: velocity-match requires <=2,000 m and <5.0 m/s (no teleport), mining laser cuts 4 t per 60 IC s (+6 base heat, +18 frontier bloom heat on unleased/Syndicate claims), and Dray-P runs up to 4 drones into an 86 t hold (500-1,200 L/t).",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new SpaceMiningRuleRow { Id = "clusters_and_velocity_match", Label = "4 Orbital Clusters & Exact 3D Euclidean Velocity-Match Gate", ValueText = "Range <=2,000 m · |dv| <5.000 m/s (5,000 mm/s) · never teleports", Detail = "Orbital mining spans 4 clusters (ceres_halo Core; kirkwood_gap_3_1, pallas_inclined_belt, and saturn_b_ring_edge Frontier) on real deposit vaults; velocity matching requires <=2,000 m range and <5,000 mm/s relative speed without teleporting." });
+            plan.Rules.Add(new SpaceMiningRuleRow { Id = "laser_cycle_and_frontier_bloom", Label = "60 s Mining Laser Yield & +18 Frontier Thermal Bloom", ValueText = "60 IC s -> 4 t cut · +6 base heat · +18 heat on unleased/Syndicate rocks", Detail = "Each timed mining-laser cycle runs 60 IC seconds to cut 4 t of ore at +6 engineering heat; unleased or Pallas Syndicate-held frontier ground adds +18 thermal bloom heat and flags claim-jump without spawning scripted rivals." });
+            plan.Rules.Add(new SpaceMiningRuleRow { Id = "drones_and_ore_specific_volume", Label = "4 Collector Drones, 86 t Dray-P Hold & Ore Specific Volumes", ValueText = "Up to 4 drones · 86 t Dray-P hold · metal 500 / strat 600 / ice 1,000 / carbon 1,200 L/t", Detail = "Dray-P hulls fly up to 4 collector drones under real ExcursionIds into an 86 t (86,000 kg) bulk hold (vs 100 t Dray), observing exact ore densities of 500 L/t metal, 600 L/t strategic, 1,000 L/t ice, and 1,200 L/t carbon." });
+            return plan;
+        }
+
+        public static KirkwoodPicketTriadRulesPlan BuildKirkwoodPicketTriadRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new KirkwoodPicketTriadRulesPlan
+            {
+                PartyCount = 3,
+                CorvetteStandoffMeters = 6000,
+                HeaveToRelVelMmps = 10000,
+                PicketRunBoundaryMeters = 35000,
+                RaiderAmbushRangeMeters = 120000,
+                ContrabandFineMajorPerT = 500,
+                ContrabandFineMinMajor = 1000,
+                LightLaggedRadioHail = true,
+                Status = "kirkwood_picket_triad_ready",
+                StatusLabel = "3-Party Bubble · 6 km Corvette / 120 km Raider · <10 m/s Heave-To · 500cr/t Fine",
+                AdvisoryNote = "Kirkwood Customs Picket runs a 3-party bubble (Carrier, Neutral Republic Customs Corvette at 6 km with light-lagged radio hail, and Hostile Belt Raider ambushing from 120 km). Heave-to (<10.0 m/s) to submit live stow.ore inspection (500 cr/t, 1,000 cr min fine on unlicensed strategic_ore); crossing 35 km uninspected turns Customs Hostile.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckStrategicOreCommand = "+market/depth tacsim:strategic_ore"
+            };
+            plan.Rules.Add(new KirkwoodPicketRuleRow { Id = "triad_parties_and_standoffs", Label = "3-Party Interdiction Triad: Carrier, Customs Corvette & Raider", ValueText = "3 parties · Corvette at 6 km · Raider ambush at 120 km · light-lagged hail", Detail = "Kirkwood interdiction opens a 3-party bubble: Party A (carrier), Party B (Republic Customs Corvette at 6 km standoff, Neutral inspecting carrier and Hostile to Raider), and Party C (Belt Raider ambushing from 120 km, Hostile to both)." });
+            plan.Rules.Add(new KirkwoodPicketRuleRow { Id = "heave_to_and_run_boundary", Label = "10 m/s Heave-To Gate vs 35 km Run-the-Picket Escalation", ValueText = "Submit at |dv| <10.0 m/s · >35 km uninspected turns Corvette Hostile", Detail = "Submitting to inspection requires heaving to within <10.0 m/s (10,000 mm/s) relative speed; burning past the 35 km boundary or running without clearing escalates the Customs Corvette to Hostile and advances the Customs Assertion front." });
+            plan.Rules.Add(new KirkwoodPicketRuleRow { Id = "contraband_strategic_ore_fine", Label = "Live Hold Inspection & Unlicensed Strategic Ore Fine Schedule", ValueText = "500 cr/t unlicensed strategic_ore · 1,000 cr minimum -> freeport_registry", Detail = "Inspection reads your actual stow.ore hold against live Freeport Registry license and claims; unlicensed strategic_ore incurs a real Public economy contract fine of 500 cr/t (1,000 cr minimum) into freeport_registry." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33149,5 +33202,60 @@ namespace TacSim.UI
         public string CheckSurveyCommand = "+survey";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class SpaceMiningRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceAsteroidMiningRulesPlan
+    {
+        public int ClusterCount = 4;
+        public int MaxMatchRangeMeters = 2000;
+        public int MaxMatchSpeedMmps = 5000;
+        public int LaserCycleIcSecs = 60;
+        public int LaserCycleYieldT = 4;
+        public int LaserBaseHeat = 6;
+        public int FrontierLaserBloomHeat = 18;
+        public int MaxCollectorDronesPerDrayP = 4;
+        public int DrayPHoldCapacityT = 86;
+        public List<SpaceMiningRuleRow> Rules { get; } = new List<SpaceMiningRuleRow>();
+        public string Status = "space_asteroid_mining_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class KirkwoodPicketRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class KirkwoodPicketTriadRulesPlan
+    {
+        public int PartyCount = 3;
+        public int CorvetteStandoffMeters = 6000;
+        public int HeaveToRelVelMmps = 10000;
+        public int PicketRunBoundaryMeters = 35000;
+        public int RaiderAmbushRangeMeters = 120000;
+        public int ContrabandFineMajorPerT = 500;
+        public int ContrabandFineMinMajor = 1000;
+        public bool LightLaggedRadioHail = true;
+        public List<KirkwoodPicketRuleRow> Rules { get; } = new List<KirkwoodPicketRuleRow>();
+        public string Status = "kirkwood_picket_triad_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckStrategicOreCommand = "+market/depth tacsim:strategic_ore";
     }
 }

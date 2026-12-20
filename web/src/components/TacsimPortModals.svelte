@@ -330,12 +330,14 @@
     buildRelayLossAndConcordReliefAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
+    buildSpaceAsteroidMiningRulesAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildArenaCatchupReportRulesAdvisor,
     buildBulletinCostBasisAndJobsAdvisor,
     buildCoopProceedsShareRulesAdvisor,
     buildDetachmentPreflightRulesAdvisor,
     buildHaulerHouseDispatchRulesAdvisor,
+    buildKirkwoodPicketTriadRulesAdvisor,
     buildNpcConsumptionAndExportFaucetAdvisor,
     buildOrderWatchAttributionRulesAdvisor,
     buildPassengerPurseAndEscrowAdvisor,
@@ -3160,6 +3162,12 @@
   );
   const liveOccatorSurveyBoardTerms = $derived(
     buildOccatorSurveyBoardTermsAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceAsteroidMiningRules = $derived(
+    buildSpaceAsteroidMiningRulesAdvisor(app.tacsim.trade),
+  );
+  const liveKirkwoodPicketTriadRules = $derived(
+    buildKirkwoodPicketTriadRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15855,6 +15863,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOccatorSurveyBoardTerms.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Orbital Asteroid Field Mining, Match Gate &amp; Thermal Bloom</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceAsteroidMiningRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceAsteroidMiningRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceAsteroidMiningRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="orbital asteroid field mining match gate and thermal bloom">
+                  <div class="order-card-head">
+                    <strong>Cluster Velocity Match &amp; Laser Cycle</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceAsteroidMiningRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceAsteroidMiningRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Kirkwood Customs Picket Triad, Heave-To &amp; Contraband Fine</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveKirkwoodPicketTriadRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKirkwoodPicketTriadRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKirkwoodPicketTriadRules.checkStrategicOreCommand)}>
+                      Strategic Ore
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="kirkwood customs picket triad heave-to and contraband fine">
+                  <div class="order-card-head">
+                    <strong>Picket Standoff &amp; Inspection Fine</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveKirkwoodPicketTriadRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveKirkwoodPicketTriadRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
