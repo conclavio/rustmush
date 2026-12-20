@@ -36860,3 +36860,131 @@ export function buildRigLoanCapabilitiesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave SE (PR 114): Conservation-of-Matter Census + Organization Haul Storefront Ask Squaring ──
+
+export interface MatterCensusRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MatterCensusConservationPlan {
+  chainBulkGoodsCount: number;
+  extraCountedBulkCount: number;
+  sourceTermsCount: number;
+  holdingAndSinkTermsCount: number;
+  scanPageSize: number;
+  maxScanPages: number;
+  zeroDriftWindowInvariant: boolean;
+  rules: MatterCensusRuleRow[];
+  status: "matter_census_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+}
+
+export function buildMatterCensusConservationAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MatterCensusConservationPlan {
+  const rules: MatterCensusRuleRow[] = [
+    {
+      id: "nineteen_term_conservation",
+      label: "19-Term Kilogram Conservation Balance (5 Sources vs 14 Holdings/Sinks)",
+      valueText: "5 sources (stock/opened/scrapped/rerolled/opening) vs 14 holdings & sinks",
+      detail: "World kilogram conservation checks stock + opened + scrapped + rerolled + opening minus in_ground, pools, lots, bales, worked, milled, built, fitted, repaired, burned, loaded, seized, consumed, and cored across every window.",
+    },
+    {
+      id: "counted_chain_and_consumables",
+      label: "9 Chain Bulk Goods, 2 Ice/Volatile Goods & All Parts/Consumables/Ammo",
+      valueText: "9 chain bulk + ice_ore & volatiles + parts + consumables + munitions",
+      detail: "Matter audits track all 9 chain bulk goods (ores, refined metals/alloys/parts/boards/feedstock, relay_blank), ice_ore and volatiles, every part good, and all consumables and munitions by definition flags.",
+    },
+    {
+      id: "bounded_scan_and_build_identity",
+      label: "Bounded Family Scans (256 x 4,096 Pages) & Hull Build Mass Identity",
+      valueText: "256-row pages (max 4,096) · partial=1 on truncation · inputs = hull + waste",
+      detail: "Scans page at 256 rows up to 4,096 pages (flagging partial=1 if truncated or unreadable), and every yard commission logs inputs = hull dry mass + declared waste with zero phantom mass.",
+    },
+  ];
+  return {
+    chainBulkGoodsCount: 9,
+    extraCountedBulkCount: 2,
+    sourceTermsCount: 5,
+    holdingAndSinkTermsCount: 14,
+    scanPageSize: 256,
+    maxScanPages: 4096,
+    zeroDriftWindowInvariant: true,
+    rules,
+    status: "matter_census_ready",
+    statusLabel: "19 Conservation Terms (5 Sources / 14 Sinks) · 9 Chain + 2 Ice Bulk · Zero-Drift Mass",
+    advisoryNote:
+      "The world matter census enforces exact kilogram conservation across 5 sources (stock, opened, scrapped, rerolled, opening) and 14 holdings/sinks (in_ground, pools, lots, bales, worked, milled, built, fitted, repaired, burned, loaded, seized, consumed, cored) covering 9 chain bulk goods, ice_ore/volatiles, parts, consumables, and munitions (256-row pages, max 4,096).",
+    checkMarketCommand: "+market",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+  };
+}
+
+export interface StorefrontHaulRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface StorefrontHaulSquaringPlan {
+  minStandingListingUnits: number;
+  squaredInSameOutboxAsListing: boolean;
+  waitsForUnsettledDrawQuotes: boolean;
+  adjustsBothLoadAndDeliveryLegs: boolean;
+  rules: StorefrontHaulRuleRow[];
+  status: "haul_square_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildStorefrontHaulSquaringAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): StorefrontHaulSquaringPlan {
+  const rules: StorefrontHaulRuleRow[] = [
+    {
+      id: "load_and_delivery_ask_squaring",
+      label: "Automatic Ask Lowering on Haul Loads & Raising on Deliveries/Returns",
+      valueText: "Loads shrink ask (keeping >=1 unit) · deliveries/returns restock ask",
+      detail: "When an organization haul loads out of or delivers into a house's storefront vault, the stock clerk automatically shrinks or restocks the standing drawn ask by the net deficit/surplus while leaving at least 1 unit standing on lowered asks.",
+    },
+    {
+      id: "atomic_outbox_durable_squaring",
+      label: "Durable Outbox Squaring Without RAM Drift Across Restarts",
+      valueText: "Marked in same outbox as ask update · zero RAM state · squares once",
+      detail: "Unsquared haul legs are derived purely from durable state every tick and marked squared in the exact same outbox bundle as the listing mutation, ensuring restarts square each leg once and never twice.",
+    },
+    {
+      id: "unsettled_draw_quote_wait",
+      label: "Waits for Unsettled Draw Quotes & Lapsed Sweep Deletion",
+      valueText: "Defers while Draw quote unsettled · as_listed formula prevents false alarms",
+      detail: "While a buyer's Draw quote on the pool is unsettled or a lapsed listing awaits sweep deletion, squaring defers safely while drift checks use net + out - back so normal transit never raises false alerts.",
+    },
+  ];
+  return {
+    minStandingListingUnits: 1,
+    squaredInSameOutboxAsListing: true,
+    waitsForUnsettledDrawQuotes: true,
+    adjustsBothLoadAndDeliveryLegs: true,
+    rules,
+    status: "haul_square_ready",
+    statusLabel: "Auto-Squares Load & Delivery Legs · >=1 Unit Ask Floor · Atomic Outbox · Quote-Safe",
+    advisoryNote:
+      "When organization vault-to-vault hauls load out of or deliver into a house storefront pool, the stock clerk squares the standing ask in the exact same outbox (shrinking on loads while leaving >=1 unit standing, restocking on deliveries/returns). Squaring uses zero RAM state and defers cleanly while Draw quotes remain unsettled.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkShipCommand: "+ship",
+  };
+}

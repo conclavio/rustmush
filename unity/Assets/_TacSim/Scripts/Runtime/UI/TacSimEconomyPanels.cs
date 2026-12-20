@@ -1509,6 +1509,15 @@ namespace TacSim.UI
         private Button _rigLoanCoopBtn;
         public ShipMindSealRulesPlan LatestShipMindSealRules { get; private set; }
         public RigLoanCapabilitiesPlan LatestRigLoanCapabilities { get; private set; }
+        // Wave SE (PR 114): Conservation-of-Matter Census + Organization Haul Storefront Ask Squaring
+        private Button _matterCensusMarketBtn;
+        private Button _matterCensusWorksBtn;
+        private Button _matterCensusYardBtn;
+        private Button _haulSquareMarketBtn;
+        private Button _haulSquareVendorsBtn;
+        private Button _haulSquareShipBtn;
+        public MatterCensusConservationPlan LatestMatterCensusConservation { get; private set; }
+        public StorefrontHaulSquaringPlan LatestStorefrontHaulSquaring { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3259,6 +3268,12 @@ namespace TacSim.UI
                 "rig_loan_tv" => _rigLoanTvBtn,
                 "rig_loan_crew" => _rigLoanCrewBtn,
                 "rig_loan_coop" => _rigLoanCoopBtn,
+                "matter_census_market" => _matterCensusMarketBtn,
+                "matter_census_works" => _matterCensusWorksBtn,
+                "matter_census_yard" => _matterCensusYardBtn,
+                "haul_square_market" => _haulSquareMarketBtn,
+                "haul_square_vendors" => _haulSquareVendorsBtn,
+                "haul_square_ship" => _haulSquareShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5338,6 +5353,14 @@ namespace TacSim.UI
             _rigLoanTvBtn = null;
             _rigLoanCrewBtn = null;
             _rigLoanCoopBtn = null;
+            LatestMatterCensusConservation = null;
+            LatestStorefrontHaulSquaring = null;
+            _matterCensusMarketBtn = null;
+            _matterCensusWorksBtn = null;
+            _matterCensusYardBtn = null;
+            _haulSquareMarketBtn = null;
+            _haulSquareVendorsBtn = null;
+            _haulSquareShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10944,6 +10967,14 @@ namespace TacSim.UI
             _rigLoanTvBtn = null;
             _rigLoanCrewBtn = null;
             _rigLoanCoopBtn = null;
+            LatestMatterCensusConservation = null;
+            LatestStorefrontHaulSquaring = null;
+            _matterCensusMarketBtn = null;
+            _matterCensusWorksBtn = null;
+            _matterCensusYardBtn = null;
+            _haulSquareMarketBtn = null;
+            _haulSquareVendorsBtn = null;
+            _haulSquareShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16107,6 +16138,37 @@ namespace TacSim.UI
                 SetRect(_rigLoanCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigLoanCoopBtn = CreateButton(rlccSd.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rlcCoopCmdSd));
                 SetRect(_rigLoanCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SE (PR 114): Conservation-of-Matter Census + Organization Haul Storefront Ask Squaring
+                LatestMatterCensusConservation = TacSimEconomyParsers.BuildMatterCensusConservationAdvisor(tradeForIndustry);
+                var mccSe = LatestMatterCensusConservation;
+                var mcccSe = CreateCardRow(_industryOrderCardsRoot, "MatterCensusConservationCard", new Color(0.14f, 0.24f, 0.28f, 0.96f), 40f);
+                var mcclSe = CreateText(mcccSe.transform, $"[MATTER CENSUS: {mccSe.StatusLabel}] {mccSe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mcclSe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mccMarketCmdSe = mccSe.CheckMarketCommand;
+                string mccWorksCmdSe = mccSe.CheckWorksCommand;
+                string mccYardCmdSe = mccSe.CheckYardCommand;
+                _matterCensusMarketBtn = CreateButton(mcccSe.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mccMarketCmdSe));
+                SetRect(_matterCensusMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _matterCensusWorksBtn = CreateButton(mcccSe.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mccWorksCmdSe));
+                SetRect(_matterCensusWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _matterCensusYardBtn = CreateButton(mcccSe.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mccYardCmdSe));
+                SetRect(_matterCensusYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestStorefrontHaulSquaring = TacSimEconomyParsers.BuildStorefrontHaulSquaringAdvisor(tradeForIndustry);
+                var shsSe = LatestStorefrontHaulSquaring;
+                var shscSe = CreateCardRow(_industryOrderCardsRoot, "StorefrontHaulSquaringCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var shslSe = CreateText(shscSe.transform, $"[HAUL ASK SYNC: {shsSe.StatusLabel}] {shsSe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(shslSe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string shsMarketCmdSe = shsSe.CheckMarketCommand;
+                string shsVendorsCmdSe = shsSe.CheckVendorsCommand;
+                string shsShipCmdSe = shsSe.CheckShipCommand;
+                _haulSquareMarketBtn = CreateButton(shscSe.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(shsMarketCmdSe));
+                SetRect(_haulSquareMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _haulSquareVendorsBtn = CreateButton(shscSe.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shsVendorsCmdSe));
+                SetRect(_haulSquareVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _haulSquareShipBtn = CreateButton(shscSe.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shsShipCmdSe));
+                SetRect(_haulSquareShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

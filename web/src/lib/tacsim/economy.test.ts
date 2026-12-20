@@ -270,12 +270,14 @@ import {
   buildDetachmentPreflightRulesAdvisor,
   buildHaulerHouseDispatchRulesAdvisor,
   buildKirkwoodPicketTriadRulesAdvisor,
+  buildMatterCensusConservationAdvisor,
   buildNpcConsumptionAndExportFaucetAdvisor,
   buildOrderWatchAttributionRulesAdvisor,
   buildPassengerPurseAndEscrowAdvisor,
   buildPortIntakeDripAndHoldReleaseAdvisor,
   buildSortieSeatingAndConsoleRulesAdvisor,
   buildSpaceMagazineRearmAdvisor,
+  buildStorefrontHaulSquaringAdvisor,
   buildSurfaceDrivePlannerRulesAdvisor,
   buildSurfaceFillPlanBoundsAdvisor,
   buildSurfaceMiningCyclesAdvisor,
@@ -7726,5 +7728,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(loan.checkTvCommand).toBe("+tv");
     expect(loan.checkCrewCommand).toBe("+sortie/crew");
     expect(loan.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave SE: computes matter census conservation terms and storefront haul ask squaring rules", () => {
+    // 1. Economy Conservation-of-Matter Census & Kilogram Ledger
+    const census = buildMatterCensusConservationAdvisor({});
+    expect(census.status).toBe("matter_census_ready");
+    expect(census.chainBulkGoodsCount).toBe(9);
+    expect(census.extraCountedBulkCount).toBe(2);
+    expect(census.sourceTermsCount).toBe(5);
+    expect(census.holdingAndSinkTermsCount).toBe(14);
+    expect(census.scanPageSize).toBe(256);
+    expect(census.maxScanPages).toBe(4096);
+    expect(census.zeroDriftWindowInvariant).toBe(true);
+    expect(census.rules).toHaveLength(3);
+    expect(census.checkMarketCommand).toBe("+market");
+    expect(census.checkWorksCommand).toBe("+works");
+    expect(census.checkYardCommand).toBe("+yard");
+
+    // 2. Organization Haul Storefront Ask Squaring & Listing Floor
+    const sq = buildStorefrontHaulSquaringAdvisor({});
+    expect(sq.status).toBe("haul_square_ready");
+    expect(sq.minStandingListingUnits).toBe(1);
+    expect(sq.squaredInSameOutboxAsListing).toBe(true);
+    expect(sq.waitsForUnsettledDrawQuotes).toBe(true);
+    expect(sq.adjustsBothLoadAndDeliveryLegs).toBe(true);
+    expect(sq.rules).toHaveLength(3);
+    expect(sq.checkMarketCommand).toBe("+market");
+    expect(sq.checkVendorsCommand).toBe("+market/vendors");
+    expect(sq.checkShipCommand).toBe("+ship");
   });
 });
