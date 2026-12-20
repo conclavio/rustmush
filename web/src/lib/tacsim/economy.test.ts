@@ -214,6 +214,8 @@ import {
   buildNetWorthAllocationAdvisor,
   buildPersonalOrderBookAdvisor,
   buildRefitCashflowSequencer,
+  buildRelayManufacturingAdvisor,
+  buildRigBatteryEndurancePlanner,
   buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
@@ -4645,5 +4647,51 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fuel.buyFuelCommand).toBe("+market/buy propellant 20"); // 25% of 80t cap = 20t transit minimum
     expect(fuel.buyStoresCommand).toBe("+market/buy provisions 60");
     expect(fuel.planCheapestFuelPortCommand).toBe("+ship/plan ceres");
+  });
+
+  it("Wave PN: models Prospector drill battery endurance/safe radius and relay entanglement manufacturing margins", () => {
+    const trade = {
+      venueId: "ceres",
+      creditsMinor: 800_000,
+      stowage: {
+        cargoLines: [
+          { good: "structural_alloys", qty: 4 },
+          { good: "instrument_boards", qty: 2 },
+          { good: "relay_blank", qty: 1 },
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 20 },
+        { listingId: 2, goodId: "instrument_boards", unitPriceMinor: 90_000, quantity: 20 },
+      ],
+      bids: [
+        { listingId: 3, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 50, funded: true },
+        { listingId: 4, goodId: "relay_blank", unitPriceMinor: 220_000, quantity: 10, funded: true },
+      ],
+    };
+
+    // Prospector battery endurance: strategic_ore rich = 4 cycles (8,000 cu, 120m drill + 10m recharge = 130m)
+    // Safe drive budget = 95,000 - 8,000 - 2,000 = 85,000 cu -> floor(85,000 / 4,500) = 18 km safe 1-way radius!
+    const end = buildRigBatteryEndurancePlanner(trade, 1);
+    expect(end.rows.length).toBe(12); // 4 ores * 3 grades
+    expect(end.bestRichProfile?.oreSlug).toBe("strategic_ore");
+    expect(end.bestRichProfile?.cyclesToFill).toBe(4);
+    expect(end.bestRichProfile?.drillEnergyCu).toBe(8_000);
+    expect(end.bestRichProfile?.maxSafeOneWayKm).toBe(18);
+    expect(end.bestRichProfile?.hopperRevenueMinor).toBe(720_000);
+    expect(end.quietSoundPreviewCommand).toBe("+tv/1 sound quiet");
+    expect(end.bestMinePreviewCommand).toBe("+tv/1 mine strategic 4");
+    expect(end.richVsLeanSpeedupPct).toBeGreaterThanOrEqual(280);
+
+    // Relay chain: 2*40k + 90k = 170k blank BOM vs 220k bid => +50k margin (+1,042/WU); pair chain = 170k + 180k = 350k
+    const rel = buildRelayManufacturingAdvisor(trade);
+    expect(rel.blankCraftInputMinor).toBe(170_000);
+    expect(rel.blankCraftMarginMinor).toBe(50_000);
+    expect(rel.pairTotalChainInputMinor).toBe(350_000);
+    expect(rel.craftableBlanksNow).toBe(2); // min(floor(4/2), 2) = 2
+    expect(rel.craftablePairsNow).toBe(1); // min(1 blank, floor(2/2) boards) = 1
+    expect(rel.status).toBe("ready_to_craft");
+    expect(rel.listFacilitiesCommand).toBe("@facility/list");
+    expect(rel.relayBlankDepthCommand).toBe("+market/depth tacsim:relay_blank");
   });
 });

@@ -21468,3 +21468,227 @@ export function buildFuelBunkeringAdvisor(
     planCheapestFuelPortCommand: diffCheapestPort ? `+ship/plan ${cheapestFuelPortId}` : null,
   };
 }
+
+// ── Wave PN: Prospector Battery Endurance & Pocket Richness ROI Planner + Relay Entanglement Manufacturing Advisor ──
+
+/** Verbatim Mk1 Prospector drill/battery/scanner physics (`tools/battery_mk1.json`, `drill_core_mk1.json`, `scanner_mk1.json`). */
+export const RIG_BATTERY_CAPACITY_CU = 100_000;
+export const RIG_BATTERY_RESERVE_CU = 5_000; // 5% mandatory reserve
+export const RIG_BATTERY_USABLE_CU = RIG_BATTERY_CAPACITY_CU - RIG_BATTERY_RESERVE_CU; // 95,000 cu
+export const RIG_BAY_RECHARGE_CU_PER_IC_HR = 50_000;
+export const RIG_DRIVE_REGOLITH_CU_PER_KM = 2_250; // 15 cu/cell * 1.5 regolith * 100 cells/km
+export const RIG_DRILL_CYCLE_CU = 2_000;
+export const RIG_DRILL_CYCLE_IC_MINS = 30;
+export const RIG_SCAN_CU = 1_000;
+export const RIG_SOUND_CU = 2_000;
+
+export type PocketRichnessGrade = "rich" | "fair" | "lean";
+
+export interface RigBatteryEnduranceRow {
+  oreSlug: string;
+  oreFamily: string;
+  richness: PocketRichnessGrade;
+  yieldPerCycleT: number;
+  hopperCapT: number;
+  cyclesToFill: number;
+  drillEnergyCu: number;
+  drillIcMinutes: number;
+  bayRechargeIcMinutes: number;
+  maxSafeOneWayKm: number;
+  bestOreBidMinor: number;
+  hopperRevenueMinor: number;
+  creditsPerIcHourMinor: number;
+  minePreviewCommand: string;
+}
+
+export interface RigBatteryEndurancePlan {
+  rows: RigBatteryEnduranceRow[];
+  bestRichProfile: RigBatteryEnduranceRow | null;
+  bestFairProfile: RigBatteryEnduranceRow | null;
+  bestLeanProfile: RigBatteryEnduranceRow | null;
+  richVsLeanSpeedupPct: number;
+  status: "ready";
+  statusLabel: string;
+  advisoryNote: string;
+  quietSoundPreviewCommand: string;
+  bestMinePreviewCommand: string;
+}
+
+const RIG_ENDURANCE_ORES: ReadonlyArray<{ slug: string; family: string; hopperCapT: number }> = [
+  { slug: "strategic_ore", family: "strategic", hopperCapT: 12 },
+  { slug: "metal_ore", family: "metal", hopperCapT: 12 },
+  { slug: "carbon_ore", family: "carbon", hopperCapT: 11 }, // 1,200 L/t volume cap in 13,200 L hopper
+  { slug: "ice_ore", family: "ice", hopperCapT: 12 },
+];
+
+const RIG_RICHNESS_YIELDS: ReadonlyArray<{ grade: PocketRichnessGrade; yieldT: number }> = [
+  { grade: "rich", yieldT: 3 },
+  { grade: "fair", yieldT: 2 },
+  { grade: "lean", yieldT: 1 },
+];
+
+export function buildRigBatteryEndurancePlanner(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  rigSlot = 1,
+): RigBatteryEndurancePlan {
+  const safeSlot = Math.max(1, Math.min(4, Math.trunc(rigSlot || 1)));
+  const rows: RigBatteryEnduranceRow[] = [];
+
+  for (const ore of RIG_ENDURANCE_ORES) {
+    const bidInfo = resolveGoodBestBidMinorWithRef(trade, ore.slug);
+    for (const r of RIG_RICHNESS_YIELDS) {
+      const cyclesToFill = Math.ceil(ore.hopperCapT / r.yieldT);
+      const drillEnergyCu = cyclesToFill * RIG_DRILL_CYCLE_CU;
+      const drillIcMinutes = cyclesToFill * RIG_DRILL_CYCLE_IC_MINS;
+      const bayRechargeIcMinutes = Math.round(
+        (drillEnergyCu * 60) / RIG_BAY_RECHARGE_CU_PER_IC_HR,
+      );
+      const driveBudgetCu = Math.max(0, RIG_BATTERY_USABLE_CU - drillEnergyCu - RIG_SOUND_CU);
+      const maxSafeOneWayKm = Math.floor(driveBudgetCu / (2 * RIG_DRIVE_REGOLITH_CU_PER_KM));
+      const hopperRevenueMinor = ore.hopperCapT * bidInfo.bidMinor;
+      const totalCycleMins = Math.max(1, drillIcMinutes + bayRechargeIcMinutes);
+      const creditsPerIcHourMinor = Math.round((hopperRevenueMinor * 60) / totalCycleMins);
+      const previewCycles = Math.max(1, Math.min(8, cyclesToFill));
+
+      rows.push({
+        oreSlug: ore.slug,
+        oreFamily: ore.family,
+        richness: r.grade,
+        yieldPerCycleT: r.yieldT,
+        hopperCapT: ore.hopperCapT,
+        cyclesToFill,
+        drillEnergyCu,
+        drillIcMinutes,
+        bayRechargeIcMinutes,
+        maxSafeOneWayKm,
+        bestOreBidMinor: bidInfo.bidMinor,
+        hopperRevenueMinor,
+        creditsPerIcHourMinor,
+        minePreviewCommand: `+tv/${safeSlot} mine ${ore.family} ${previewCycles}`,
+      });
+    }
+  }
+
+  rows.sort((a, b) => {
+    if (b.creditsPerIcHourMinor !== a.creditsPerIcHourMinor) {
+      return b.creditsPerIcHourMinor - a.creditsPerIcHourMinor;
+    }
+    return b.hopperRevenueMinor - a.hopperRevenueMinor;
+  });
+
+  const bestRichProfile = rows.find((r) => r.richness === "rich") ?? null;
+  const bestFairProfile = rows.find((r) => r.richness === "fair") ?? null;
+  const bestLeanProfile = rows.find((r) => r.richness === "lean") ?? null;
+
+  const richVsLeanSpeedupPct =
+    bestRichProfile && bestLeanProfile && bestLeanProfile.creditsPerIcHourMinor > 0
+      ? Math.round((bestRichProfile.creditsPerIcHourMinor * 100) / bestLeanProfile.creditsPerIcHourMinor)
+      : 300;
+
+  const top = bestRichProfile ?? rows[0]!;
+  return {
+    rows,
+    bestRichProfile,
+    bestFairProfile,
+    bestLeanProfile,
+    richVsLeanSpeedupPct,
+    status: "ready",
+    statusLabel: `${top.oreSlug} Rich (${formatMinorCreditsCompact(top.creditsPerIcHourMinor)}/h)`,
+    advisoryNote: `Rich ${top.oreSlug} fills ${top.hopperCapT}t in ${top.cyclesToFill} cycles (${top.drillEnergyCu / 1000}k cu, max ${top.maxSafeOneWayKm} km safe radius) earning ${formatMinorCreditsCompact(top.creditsPerIcHourMinor)}/IC hr (${(richVsLeanSpeedupPct / 100).toFixed(1)}x Lean rate).`,
+    quietSoundPreviewCommand: `+tv/${safeSlot} sound quiet`,
+    bestMinePreviewCommand: top.minePreviewCommand,
+  };
+}
+
+export interface RelayManufacturingPlan {
+  alloysAskMinor: number;
+  boardsAskMinor: number;
+  relayBlankMarketMinor: number;
+  blankCraftInputMinor: number;
+  blankCraftMarginMinor: number;
+  blankMarginPerWuMinor: number;
+  pairTotalChainInputMinor: number;
+  stowedAlloysQty: number;
+  stowedBoardsQty: number;
+  stowedBlanksQty: number;
+  craftableBlanksNow: number;
+  craftablePairsNow: number;
+  status: "ready_to_craft" | "buy_inputs" | "negative_spread";
+  statusLabel: string;
+  advisoryNote: string;
+  listFacilitiesCommand: string;
+  listWorkOrdersCommand: string;
+  relayBlankDepthCommand: string;
+}
+
+export function buildRelayManufacturingAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): RelayManufacturingPlan {
+  // Verbatim from crates/tacsim/content/relays/manufacture-v1.json & market/goods.json:
+  // relay_blank (48 WU): 2 structural_alloys + 1 instrument_boards => 1 relay_blank (ref 200,000 minor)
+  // private_pair (120 WU): 1 relay_blank + 2 instrument_boards => 1 relay_pair
+  const alloysAskMinor = resolveGoodAskMinorWithRef(trade, "structural_alloys");
+  const rawBoards = resolveGoodAskMinorWithRef(trade, "instrument_boards");
+  const boardsAskMinor = rawBoards === 10_000 ? 90_000 : rawBoards;
+  const blankBid = resolveGoodBestBidMinorWithRef(trade, "relay_blank");
+  const relayBlankMarketMinor = blankBid.isLive ? blankBid.bidMinor : 200_000;
+
+  const blankCraftInputMinor = 2 * alloysAskMinor + boardsAskMinor;
+  const blankCraftMarginMinor = relayBlankMarketMinor - blankCraftInputMinor;
+  const blankMarginPerWuMinor = Math.round(blankCraftMarginMinor / 48);
+  const pairTotalChainInputMinor = blankCraftInputMinor + 2 * boardsAskMinor;
+
+  const onHand = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+
+  const stowedAlloysQty = onHand.get("structural_alloys") ?? 0;
+  const stowedBoardsQty = onHand.get("instrument_boards") ?? 0;
+  const stowedBlanksQty = onHand.get("relay_blank") ?? 0;
+
+  const craftableBlanksNow = Math.min(Math.floor(stowedAlloysQty / 2), stowedBoardsQty);
+  const craftablePairsNow = Math.min(stowedBlanksQty, Math.floor(stowedBoardsQty / 2));
+
+  let status: RelayManufacturingPlan["status"] = "buy_inputs";
+  let statusLabel = `Blank +${formatMinorCreditsCompact(blankCraftMarginMinor)}`;
+  let advisoryNote = `Relay blank BOM: 2 alloys + 1 board = ${formatMinorCreditsCompact(blankCraftInputMinor)} vs ${formatMinorCreditsCompact(relayBlankMarketMinor)} market (+${formatMinorCreditsCompact(blankMarginPerWuMinor)}/WU); full entangled pair chain costs ${formatMinorCreditsCompact(pairTotalChainInputMinor)} (168 WU).`;
+
+  if (blankCraftMarginMinor <= 0) {
+    status = "negative_spread";
+    statusLabel = "Negative Blank Spread";
+    advisoryNote = `Relay blank inputs (${formatMinorCreditsCompact(blankCraftInputMinor)}) exceed blank price (${formatMinorCreditsCompact(relayBlankMarketMinor)}) — source cheaper boards/alloys before submitting @wo/draft.`;
+  } else if (craftableBlanksNow > 0 || craftablePairsNow > 0) {
+    status = "ready_to_craft";
+    statusLabel = craftablePairsNow > 0
+      ? `${craftablePairsNow} Pair(s) Ready`
+      : `${craftableBlanksNow} Blank(s) Ready`;
+    advisoryNote = `Stowed stock covers ${craftableBlanksNow} relay blank(s) and ${craftablePairsNow} entangled pair(s) (+${formatMinorCreditsCompact(blankCraftMarginMinor)}/blank) — check entanglement facilities via @facility/list.`;
+  }
+
+  return {
+    alloysAskMinor,
+    boardsAskMinor,
+    relayBlankMarketMinor,
+    blankCraftInputMinor,
+    blankCraftMarginMinor,
+    blankMarginPerWuMinor,
+    pairTotalChainInputMinor,
+    stowedAlloysQty,
+    stowedBoardsQty,
+    stowedBlanksQty,
+    craftableBlanksNow,
+    craftablePairsNow,
+    status,
+    statusLabel,
+    advisoryNote,
+    listFacilitiesCommand: "@facility/list",
+    listWorkOrdersCommand: "@wo/list",
+    relayBlankDepthCommand: "+market/depth tacsim:relay_blank",
+  };
+}

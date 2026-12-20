@@ -303,6 +303,8 @@
     buildPersonalOrderBookAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
+    buildRelayManufacturingAdvisor,
+    buildRigBatteryEndurancePlanner,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
     buildSupplyChainBottleneckAdvisor,
@@ -2649,6 +2651,12 @@
   );
   const liveFuelBunkering = $derived(
     buildFuelBunkeringAdvisor(app.tacsim.trade),
+  );
+  const liveRigBatteryEndurance = $derived(
+    buildRigBatteryEndurancePlanner(app.tacsim.trade, 1),
+  );
+  const liveRelayManufacturing = $derived(
+    buildRelayManufacturingAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12200,6 +12208,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFuelBunkering.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prospector Battery Endurance &amp; Richness ROI</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigBatteryEndurance.quietSoundPreviewCommand)}>
+                      Quiet Sound
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigBatteryEndurance.bestMinePreviewCommand)}>
+                      Preview Best Mine
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="prospector battery endurance and richness roi planner">
+                  <div class="order-card-head">
+                    <strong>Drill Endurance</strong>
+                    <span class="badge" data-tone="ok">{liveRigBatteryEndurance.statusLabel}</span>
+                    {#if liveRigBatteryEndurance.bestRichProfile}
+                      <span class="muted">
+                        Safe Radius {liveRigBatteryEndurance.bestRichProfile.maxSafeOneWayKm} km · Rich {(liveRigBatteryEndurance.richVsLeanSpeedupPct / 100).toFixed(1)}x Lean
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBatteryEndurance.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Relay Entanglement Manufacturing Chain</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listFacilitiesCommand)}>
+                      Facilities
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayManufacturing.listWorkOrdersCommand)}>
+                      Work Orders
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayManufacturing.relayBlankDepthCommand)}>
+                      Blank Depth
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="relay entanglement manufacturing advisor">
+                  <div class="order-card-head">
+                    <strong>Relay Chain (48 + 120 WU)</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveRelayManufacturing.status === "ready_to_craft" ? "ok" : liveRelayManufacturing.status === "buy_inputs" ? "neutral" : "warn"}
+                    >
+                      {liveRelayManufacturing.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Blank BOM {formatMinorCreditsCompact(liveRelayManufacturing.blankCraftInputMinor)} · Pair {formatMinorCreditsCompact(liveRelayManufacturing.pairTotalChainInputMinor)}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayManufacturing.advisoryNote}</p>
                 </div>
               </section>
             {/if}

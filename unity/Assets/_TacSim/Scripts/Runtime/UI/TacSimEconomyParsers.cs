@@ -18453,6 +18453,191 @@ namespace TacSim.UI
                 PlanCheapestFuelPortCommand = diffCheap ? $"+ship/plan {cheapPortId}" : string.Empty
             };
         }
+
+        // ── Wave PN: Prospector Battery Endurance & Pocket Richness ROI Planner + Relay Entanglement Manufacturing Advisor ──
+
+        public const int RigBatteryCapacityCu = 100000;
+        public const int RigBatteryReserveCu = 5000;
+        public const int RigBatteryUsableCu = RigBatteryCapacityCu - RigBatteryReserveCu;
+        public const int RigBayRechargeCuPerIcHr = 50000;
+        public const int RigDriveRegolithCuPerKm = 2250;
+        public const int RigDrillCycleCu = 2000;
+        public const int RigDrillCycleIcMins = 30;
+        public const int RigScanCu = 1000;
+        public const int RigSoundCu = 2000;
+
+        private static readonly (string Slug, string Family, int HopperCapT)[] RigEnduranceOres =
+        {
+            ("strategic_ore", "strategic", 12),
+            ("metal_ore", "metal", 12),
+            ("carbon_ore", "carbon", 11),
+            ("ice_ore", "ice", 12)
+        };
+
+        private static readonly (string Grade, int YieldT)[] RigRichnessYields =
+        {
+            ("rich", 3),
+            ("fair", 2),
+            ("lean", 1)
+        };
+
+        public static RigBatteryEndurancePlan BuildRigBatteryEndurancePlanner(
+            TacSimTradeAndShipState trade,
+            int rigSlot = 1)
+        {
+            int safeSlot = Math.Max(1, Math.Min(4, rigSlot));
+            var plan = new RigBatteryEndurancePlan
+            {
+                QuietSoundPreviewCommand = $"+tv/{safeSlot} sound quiet"
+            };
+
+            for (int oi = 0; oi < RigEnduranceOres.Length; oi++)
+            {
+                var ore = RigEnduranceOres[oi];
+                var bidInfo = ResolveGoodBestBidMinorWithRef(trade, ore.Slug);
+                for (int ri = 0; ri < RigRichnessYields.Length; ri++)
+                {
+                    var r = RigRichnessYields[ri];
+                    int cycles = (ore.HopperCapT + r.YieldT - 1) / r.YieldT;
+                    int drillCu = cycles * RigDrillCycleCu;
+                    int drillMins = cycles * RigDrillCycleIcMins;
+                    int rechMins = TacSimTradeAndShipState.RoundHalfUpInt((drillCu * 60.0) / RigBayRechargeCuPerIcHr);
+                    int driveBudget = Math.Max(0, RigBatteryUsableCu - drillCu - RigSoundCu);
+                    int maxKm = driveBudget / (2 * RigDriveRegolithCuPerKm);
+                    long rev = ore.HopperCapT * bidInfo.BidMinor;
+                    int totalMins = Math.Max(1, drillMins + rechMins);
+                    long crPerHr = TacSimTradeAndShipState.RoundHalfUp((rev * 60.0) / totalMins);
+                    int prevCycles = Math.Max(1, Math.Min(8, cycles));
+
+                    plan.Rows.Add(new RigBatteryEnduranceRow
+                    {
+                        OreSlug = ore.Slug,
+                        OreFamily = ore.Family,
+                        Richness = r.Grade,
+                        YieldPerCycleT = r.YieldT,
+                        HopperCapT = ore.HopperCapT,
+                        CyclesToFill = cycles,
+                        DrillEnergyCu = drillCu,
+                        DrillIcMinutes = drillMins,
+                        BayRechargeIcMinutes = rechMins,
+                        MaxSafeOneWayKm = maxKm,
+                        BestOreBidMinor = bidInfo.BidMinor,
+                        HopperRevenueMinor = rev,
+                        CreditsPerIcHourMinor = crPerHr,
+                        MinePreviewCommand = $"+tv/{safeSlot} mine {ore.Family} {prevCycles}"
+                    });
+                }
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.CreditsPerIcHourMinor.CompareTo(a.CreditsPerIcHourMinor);
+                if (cmp != 0) return cmp;
+                return b.HopperRevenueMinor.CompareTo(a.HopperRevenueMinor);
+            });
+
+            for (int i = 0; i < plan.Rows.Count; i++)
+            {
+                var row = plan.Rows[i];
+                if (row.Richness == "rich" && plan.BestRichProfile == null) plan.BestRichProfile = row;
+                if (row.Richness == "fair" && plan.BestFairProfile == null) plan.BestFairProfile = row;
+                if (row.Richness == "lean" && plan.BestLeanProfile == null) plan.BestLeanProfile = row;
+            }
+
+            plan.RichVsLeanSpeedupPct = (plan.BestRichProfile != null && plan.BestLeanProfile != null && plan.BestLeanProfile.CreditsPerIcHourMinor > 0L)
+                ? TacSimTradeAndShipState.RoundHalfUpInt((plan.BestRichProfile.CreditsPerIcHourMinor * 100.0) / plan.BestLeanProfile.CreditsPerIcHourMinor)
+                : 300;
+
+            var top = plan.BestRichProfile ?? plan.Rows[0];
+            plan.Status = "ready";
+            plan.StatusLabel = $"{top.OreSlug} Rich ({FormatMinorCreditsCompact(top.CreditsPerIcHourMinor)}/h)";
+            plan.AdvisoryNote = string.Format(CultureInfo.InvariantCulture,
+                "Rich {0} fills {1}t in {2} cycles ({3}k cu, max {4} km safe radius) earning {5}/IC hr ({6:0.0}x Lean rate).",
+                top.OreSlug, top.HopperCapT, top.CyclesToFill, top.DrillEnergyCu / 1000, top.MaxSafeOneWayKm,
+                FormatMinorCreditsCompact(top.CreditsPerIcHourMinor), plan.RichVsLeanSpeedupPct / 100.0);
+            plan.BestMinePreviewCommand = top.MinePreviewCommand;
+            return plan;
+        }
+
+        public static RelayManufacturingPlan BuildRelayManufacturingAdvisor(TacSimTradeAndShipState trade)
+        {
+            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long rawBoards = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
+            long boardsAsk = rawBoards == 10000L ? 90000L : rawBoards;
+            var blankBid = ResolveGoodBestBidMinorWithRef(trade, "relay_blank");
+            long blankMarket = blankBid.IsLive ? blankBid.BidMinor : 200000L;
+
+            long blankIn = 2L * alloysAsk + boardsAsk;
+            long blankMargin = blankMarket - blankIn;
+            long perWu = TacSimTradeAndShipState.RoundHalfUp(blankMargin / 48.0);
+            long pairChainIn = blankIn + 2L * boardsAsk;
+
+            var onHand = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (trade?.CargoLots != null)
+            {
+                for (int i = 0; i < trade.CargoLots.Count; i++)
+                {
+                    var c = trade.CargoLots[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+            if (trade?.PortLockerItems != null)
+            {
+                for (int i = 0; i < trade.PortLockerItems.Count; i++)
+                {
+                    var c = trade.PortLockerItems[i];
+                    string s = (c.GoodId ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (!string.IsNullOrEmpty(s) && c.Quantity > 0)
+                        onHand[s] = onHand.TryGetValue(s, out int p) ? p + c.Quantity : c.Quantity;
+                }
+            }
+
+            int stAlloys = onHand.TryGetValue("structural_alloys", out int a) ? a : 0;
+            int stBoards = onHand.TryGetValue("instrument_boards", out int b) ? b : 0;
+            int stBlanks = onHand.TryGetValue("relay_blank", out int bl) ? bl : 0;
+            int craftBlanks = Math.Min(stAlloys / 2, stBoards);
+            int craftPairs = Math.Min(stBlanks, stBoards / 2);
+
+            string status = "buy_inputs";
+            string statusLabel = $"Blank +{FormatMinorCreditsCompact(blankMargin)}";
+            string note = $"Relay blank BOM: 2 alloys + 1 board = {FormatMinorCreditsCompact(blankIn)} vs {FormatMinorCreditsCompact(blankMarket)} market (+{FormatMinorCreditsCompact(perWu)}/WU); full entangled pair chain costs {FormatMinorCreditsCompact(pairChainIn)} (168 WU).";
+
+            if (blankMargin <= 0L)
+            {
+                status = "negative_spread";
+                statusLabel = "Negative Blank Spread";
+                note = $"Relay blank inputs ({FormatMinorCreditsCompact(blankIn)}) exceed blank price ({FormatMinorCreditsCompact(blankMarket)}) — source cheaper boards/alloys before submitting @wo/draft.";
+            }
+            else if (craftBlanks > 0 || craftPairs > 0)
+            {
+                status = "ready_to_craft";
+                statusLabel = craftPairs > 0 ? $"{craftPairs} Pair(s) Ready" : $"{craftBlanks} Blank(s) Ready";
+                note = $"Stowed stock covers {craftBlanks} relay blank(s) and {craftPairs} entangled pair(s) (+{FormatMinorCreditsCompact(blankMargin)}/blank) — check entanglement facilities via @facility/list.";
+            }
+
+            return new RelayManufacturingPlan
+            {
+                AlloysAskMinor = alloysAsk,
+                BoardsAskMinor = boardsAsk,
+                RelayBlankMarketMinor = blankMarket,
+                BlankCraftInputMinor = blankIn,
+                BlankCraftMarginMinor = blankMargin,
+                BlankMarginPerWuMinor = perWu,
+                PairTotalChainInputMinor = pairChainIn,
+                StowedAlloysQty = stAlloys,
+                StowedBoardsQty = stBoards,
+                StowedBlanksQty = stBlanks,
+                CraftableBlanksNow = craftBlanks,
+                CraftablePairsNow = craftPairs,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -20862,5 +21047,61 @@ namespace TacSim.UI
         public string BuyFuelCommand = string.Empty;
         public string BuyStoresCommand = string.Empty;
         public string PlanCheapestFuelPortCommand = string.Empty;
+    }
+
+    // Wave PN: Prospector Battery Endurance & Pocket Richness ROI Planner + Relay Entanglement Manufacturing Advisor DTOs
+
+    public sealed class RigBatteryEnduranceRow
+    {
+        public string OreSlug = string.Empty;
+        public string OreFamily = string.Empty;
+        public string Richness = string.Empty;
+        public int YieldPerCycleT;
+        public int HopperCapT;
+        public int CyclesToFill;
+        public int DrillEnergyCu;
+        public int DrillIcMinutes;
+        public int BayRechargeIcMinutes;
+        public int MaxSafeOneWayKm;
+        public long BestOreBidMinor;
+        public long HopperRevenueMinor;
+        public long CreditsPerIcHourMinor;
+        public string MinePreviewCommand = string.Empty;
+    }
+
+    public sealed class RigBatteryEndurancePlan
+    {
+        public List<RigBatteryEnduranceRow> Rows { get; } = new List<RigBatteryEnduranceRow>();
+        public RigBatteryEnduranceRow BestRichProfile;
+        public RigBatteryEnduranceRow BestFairProfile;
+        public RigBatteryEnduranceRow BestLeanProfile;
+        public int RichVsLeanSpeedupPct = 300;
+        public string Status = "ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuietSoundPreviewCommand = "+tv/1 sound quiet";
+        public string BestMinePreviewCommand = string.Empty;
+    }
+
+    public sealed class RelayManufacturingPlan
+    {
+        public long AlloysAskMinor;
+        public long BoardsAskMinor;
+        public long RelayBlankMarketMinor;
+        public long BlankCraftInputMinor;
+        public long BlankCraftMarginMinor;
+        public long BlankMarginPerWuMinor;
+        public long PairTotalChainInputMinor;
+        public int StowedAlloysQty;
+        public int StowedBoardsQty;
+        public int StowedBlanksQty;
+        public int CraftableBlanksNow;
+        public int CraftablePairsNow;
+        public string Status = "buy_inputs";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string ListFacilitiesCommand = "@facility/list";
+        public string ListWorkOrdersCommand = "@wo/list";
+        public string RelayBlankDepthCommand = "+market/depth tacsim:relay_blank";
     }
 }
