@@ -44612,3 +44612,127 @@ export function buildFieldDemotionStandingVoidRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface FieldRecoveryExitStepsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldRecoveryExitStepsRulesPlan {
+  exitPipelineStepsCount: number;
+  rampProximityMaxCells: number;
+  continuationVariantsCount: number;
+  owedExitsDurableAcrossRestart: boolean;
+  carrierLostBlocksRampExitAndPadNeverExits: boolean;
+  rules: FieldRecoveryExitStepsRuleRow[];
+  status: "field_recovery_exit_steps_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildFieldRecoveryExitStepsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldRecoveryExitStepsRulesPlan {
+  const rules: FieldRecoveryExitStepsRuleRow[] = [
+    {
+      id: "three_step_field_exit_pipeline_and_one_cell_ramp_gate",
+      label: "3-Step Running-Field Exit Pipeline — Within 1 Cell of Ramp Under Own Power",
+      valueText: "3 steps (Withdraw -> IC check-in + owed_exit -> recover re-submit) · <= 1 cell of ramp",
+      detail: "Leaving a running field runs in 3 atomic stages: kernel Withdraw check at next pulse (within 1 cell of carrier ramp under own power), IC condition check-in recording a durable owed_exit, and automatic re-submission of the recover, lift, or tow-load once the site record names the exit.",
+    },
+    {
+      id: "eight_continuation_kinds_raider_atomic_board_and_carrier_lost_block",
+      label: "8 Exit Continuations, CarrierLost Block & Pad Never Counts as Exit",
+      valueText: "8 Then kinds (Rig, Sortie, Lift, Raider, RaiderLift, Yield, Towed, TowLoad) · CarrierLost refuses",
+      detail: "Exit continuations handle rigs, sortie slots, live carrier lifts, coupled tows, yielded casualties, and raiders (which board atomically in the withdrawal batch); if a hull's carrier is wrecked or gone, CarrierLost keeps it in the field since the bare pad is never an exit.",
+    },
+    {
+      id: "durable_owed_exits_and_resumed_field_unit_pruning",
+      label: "Durable owed_exits Survive Crash Before K3 Write & Prune Resumed Snapshots",
+      valueText: "Check-in batch persists owed_exits · restart replays K3 exit · resumed field drops exited units",
+      detail: "Because owed_exits persist in the same batch as check-in, a server crash before the K3 site-record write never traps an exited rig outside its bay, and resumed fields drop every already-exited unit from the snapshot cleanly.",
+    },
+  ];
+  return {
+    exitPipelineStepsCount: 3,
+    rampProximityMaxCells: 1,
+    continuationVariantsCount: 8,
+    owedExitsDurableAcrossRestart: true,
+    carrierLostBlocksRampExitAndPadNeverExits: true,
+    rules,
+    status: "field_recovery_exit_steps_rules_ready",
+    statusLabel: "3-Step Exit · <= 1 Cell Ramp · 8 Continuations · CarrierLost Gate · Crash-Safe owed_exits",
+    advisoryNote:
+      "Running-field exits run a 3-step pipeline (kernel Withdraw within 1 ramp cell, IC condition check-in persisting owed_exits, and recover/lift/tow-load replay) across 8 continuation kinds, blocking ramp exits when the carrier is lost and surviving crashes cleanly.",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface FieldPostureSyncRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldPostureSyncRulesPlan {
+  nonDefaultRefreshWallSeconds: number;
+  carrierOnPadAlwaysToldHold: boolean;
+  recordOverridesSnapshotAtResume: boolean;
+  hiredNpcCrewCarriesNoPlayerTag: boolean;
+  demotionLeavesUnitPostureRecordIntact: boolean;
+  rules: FieldPostureSyncRuleRow[];
+  status: "field_posture_sync_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildFieldPostureSyncRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldPostureSyncRulesPlan {
+  const rules: FieldPostureSyncRuleRow[] = [
+    {
+      id: "one_second_posture_sync_and_ten_second_non_default_refresh",
+      label: "1 s Posture Sync & 10 Wall-Second Non-Default Refresh for Rejoining Units",
+      valueText: "Syncs once/s on change · REFRESH_WALL_S = 10 s for Guard/Hold · demotion leaves record intact",
+      detail: "Unit posture lives durably on the unit object itself; the field host syncs ArenaMsg::Posture once per world second on change and re-announces non-default postures every 10 wall seconds so units that exit and rejoin recover their posture while demotion never alters the record.",
+    },
+    {
+      id: "carrier_on_pad_always_told_hold_preserving_space_posture_record",
+      label: "Carriers on Pad Always Flown on Hold Without Overwriting Their Space Record",
+      valueText: "flown_by tells carrier arenas Hold regardless of record · space posture record stays untouched",
+      detail: "Because a carrier settled on its pad is already home, the field always feeds its arena Hold (answering only attackers, never trying to drive an immobile hull) while keeping the ship's space posture record completely intact.",
+    },
+    {
+      id: "resume_record_authority_and_guard_player_owner_tagging",
+      label: "Record Overrides Snapshot on Resume & Guard Tags Player Owners (Not Hired NPCs)",
+      valueText: "at_resume applies live record before tick · Guard tracks player_of (hired NPC crew -> None)",
+      detail: "Resumed arenas overwrite stale snapshot postures directly from each unit's live object record before starting, and Guard retaliation tags player_of (seated player, carrier helm holder, or launching operator) while assigning None to hired NPC crew rigs.",
+    },
+  ];
+  return {
+    nonDefaultRefreshWallSeconds: 10,
+    carrierOnPadAlwaysToldHold: true,
+    recordOverridesSnapshotAtResume: true,
+    hiredNpcCrewCarriesNoPlayerTag: true,
+    demotionLeavesUnitPostureRecordIntact: true,
+    rules,
+    status: "field_posture_sync_rules_ready",
+    statusLabel: "10 s Non-Default Refresh · Carrier Pad Always Hold · Record Beats Snapshot on Resume · NPC Crew Untagged",
+    advisoryNote:
+      "Field posture sync pushes durable object postures into live arenas every second (refreshing non-default Guard/Hold every 10 wall seconds), always tells carriers on pads Hold without changing their space record, overrides stale snapshots on resume, and tags player owners for Guard while leaving hired NPC rigs untagged.",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

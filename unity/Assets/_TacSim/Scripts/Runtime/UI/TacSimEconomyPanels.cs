@@ -2058,6 +2058,15 @@ namespace TacSim.UI
         private Button _fldStdShipBtn;
         public FieldNpcOrdersLapseRulesPlan LatestFieldNpcOrdersLapseRules { get; private set; }
         public FieldDemotionStandingVoidRulesPlan LatestFieldDemotionStandingVoidRules { get; private set; }
+        // Wave UN (PR 175): Field 3-Step Recovery Exit + Field Unit Posture Sync & Hold
+        private Button _fldExtTvBtn;
+        private Button _fldExtPlansBtn;
+        private Button _fldExtShipBtn;
+        private Button _fldPstTvBtn;
+        private Button _fldPstShipBtn;
+        private Button _fldPstPlansBtn;
+        public FieldRecoveryExitStepsRulesPlan LatestFieldRecoveryExitStepsRules { get; private set; }
+        public FieldPostureSyncRulesPlan LatestFieldPostureSyncRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4174,6 +4183,12 @@ namespace TacSim.UI
                 "fld_std_coop" => _fldStdCoopBtn,
                 "fld_std_plans" => _fldStdPlansBtn,
                 "fld_std_ship" => _fldStdShipBtn,
+                "fld_ext_tv" => _fldExtTvBtn,
+                "fld_ext_plans" => _fldExtPlansBtn,
+                "fld_ext_ship" => _fldExtShipBtn,
+                "fld_pst_tv" => _fldPstTvBtn,
+                "fld_pst_ship" => _fldPstShipBtn,
+                "fld_pst_plans" => _fldPstPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6741,6 +6756,14 @@ namespace TacSim.UI
             _fldStdCoopBtn = null;
             _fldStdPlansBtn = null;
             _fldStdShipBtn = null;
+            LatestFieldRecoveryExitStepsRules = null;
+            LatestFieldPostureSyncRules = null;
+            _fldExtTvBtn = null;
+            _fldExtPlansBtn = null;
+            _fldExtShipBtn = null;
+            _fldPstTvBtn = null;
+            _fldPstShipBtn = null;
+            _fldPstPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12835,6 +12858,14 @@ namespace TacSim.UI
             _fldStdCoopBtn = null;
             _fldStdPlansBtn = null;
             _fldStdShipBtn = null;
+            LatestFieldRecoveryExitStepsRules = null;
+            LatestFieldPostureSyncRules = null;
+            _fldExtTvBtn = null;
+            _fldExtPlansBtn = null;
+            _fldExtShipBtn = null;
+            _fldPstTvBtn = null;
+            _fldPstShipBtn = null;
+            _fldPstPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19875,6 +19906,37 @@ namespace TacSim.UI
                 SetRect(_fldStdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _fldStdShipBtn = CreateButton(stdcUm.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stdShipCmdUm));
                 SetRect(_fldStdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UN (PR 175): Field 3-Step Recovery Exit + Field Unit Posture Sync & Hold
+                LatestFieldRecoveryExitStepsRules = TacSimEconomyParsers.BuildFieldRecoveryExitStepsRulesAdvisor(tradeForIndustry);
+                var extUn = LatestFieldRecoveryExitStepsRules;
+                var extcUn = CreateCardRow(_industryOrderCardsRoot, "FieldRecoveryExitStepsCard", new Color(0.18f, 0.24f, 0.26f, 0.96f), 40f);
+                var extlUn = CreateText(extcUn.transform, $"[FIELD EXIT: {extUn.StatusLabel}] {extUn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(extlUn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string extTvCmdUn = extUn.CheckTvCommand;
+                string extPlansCmdUn = extUn.CheckPlansCommand;
+                string extShipCmdUn = extUn.CheckShipCommand;
+                _fldExtTvBtn = CreateButton(extcUn.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(extTvCmdUn));
+                SetRect(_fldExtTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldExtPlansBtn = CreateButton(extcUn.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(extPlansCmdUn));
+                SetRect(_fldExtPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldExtShipBtn = CreateButton(extcUn.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(extShipCmdUn));
+                SetRect(_fldExtShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFieldPostureSyncRules = TacSimEconomyParsers.BuildFieldPostureSyncRulesAdvisor(tradeForIndustry);
+                var pstUn = LatestFieldPostureSyncRules;
+                var pstcUn = CreateCardRow(_industryOrderCardsRoot, "FieldPostureSyncCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var pstlUn = CreateText(pstcUn.transform, $"[POSTURE SYNC: {pstUn.StatusLabel}] {pstUn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pstlUn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pstTvCmdUn = pstUn.CheckTvCommand;
+                string pstShipCmdUn = pstUn.CheckShipCommand;
+                string pstPlansCmdUn = pstUn.CheckPlansCommand;
+                _fldPstTvBtn = CreateButton(pstcUn.transform, "RIGS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pstTvCmdUn));
+                SetRect(_fldPstTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _fldPstShipBtn = CreateButton(pstcUn.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pstShipCmdUn));
+                SetRect(_fldPstShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _fldPstPlansBtn = CreateButton(pstcUn.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pstPlansCmdUn));
+                SetRect(_fldPstPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

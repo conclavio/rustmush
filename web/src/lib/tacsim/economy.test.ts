@@ -371,6 +371,8 @@ import {
   buildFieldCrewCustodyExtractionRulesAdvisor,
   buildFieldNpcOrdersLapseRulesAdvisor,
   buildFieldDemotionStandingVoidRulesAdvisor,
+  buildFieldRecoveryExitStepsRulesAdvisor,
+  buildFieldPostureSyncRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9624,5 +9626,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(std.checkCoopCommand).toBe("+coop");
     expect(std.checkPlansCommand).toBe("+sortie/plans");
     expect(std.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave UN: computes field 3-step recovery exit rules and field posture sync rules", () => {
+    // 1. Field 3-Step Recovery Exit, Durable owed_exits & CarrierLost Gate
+    const ext = buildFieldRecoveryExitStepsRulesAdvisor({});
+    expect(ext.status).toBe("field_recovery_exit_steps_rules_ready");
+    expect(ext.exitPipelineStepsCount).toBe(3);
+    expect(ext.rampProximityMaxCells).toBe(1);
+    expect(ext.continuationVariantsCount).toBe(8);
+    expect(ext.owedExitsDurableAcrossRestart).toBe(true);
+    expect(ext.carrierLostBlocksRampExitAndPadNeverExits).toBe(true);
+    expect(ext.rules).toHaveLength(3);
+    expect(ext.checkTvCommand).toBe("+tv");
+    expect(ext.checkPlansCommand).toBe("+sortie/plans");
+    expect(ext.checkShipCommand).toBe("+ship");
+
+    // 2. Field Unit Posture Sync, 10 s Non-Default Refresh & Carrier Pad Hold
+    const pst = buildFieldPostureSyncRulesAdvisor({});
+    expect(pst.status).toBe("field_posture_sync_rules_ready");
+    expect(pst.nonDefaultRefreshWallSeconds).toBe(10);
+    expect(pst.carrierOnPadAlwaysToldHold).toBe(true);
+    expect(pst.recordOverridesSnapshotAtResume).toBe(true);
+    expect(pst.hiredNpcCrewCarriesNoPlayerTag).toBe(true);
+    expect(pst.demotionLeavesUnitPostureRecordIntact).toBe(true);
+    expect(pst.rules).toHaveLength(3);
+    expect(pst.checkTvCommand).toBe("+tv");
+    expect(pst.checkShipCommand).toBe("+ship");
+    expect(pst.checkPlansCommand).toBe("+sortie/plans");
   });
 });
