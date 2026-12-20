@@ -56,6 +56,7 @@ import {
   planMixedHoldCargo,
   stampGoodPreset,
 } from "./goods-catalog-audit";
+import { auditCatalogOrphans } from "./global-search";
 import {
   analyzeGovernedHardware,
   analyzeHardwareRecipe,
@@ -119,7 +120,7 @@ import {
   evaluatePrReadiness,
   suggestPrMetadata,
 } from "./pr-readiness";
-import { emptyCatalog, type GoodCatalogEntry } from "./store";
+import { emptyCatalog, type CatalogData, type GoodCatalogEntry } from "./store";
 import type { LorePoolEditorModel, NpcEditorModel } from "./npc-editor";
 import {
   analyzeProvingConduct,
@@ -2814,5 +2815,183 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(shClean.totalTrackedIssues).toBe(shSec.cleanScenario.totalTrackedIssues);
     expect(shClean.releaseGateStatus).toBe(shSec.cleanScenario.releaseGateStatus);
     expect(shClean.estimatedTriageMinutes).toBe(shSec.cleanScenario.estimatedTriageMinutes);
+
+    // Cross-Catalog Orphan & Unused Asset Auditor (engine #51)
+    const oaSec = FIXTURE.catalogOrphanAssetAudit;
+    const dirtyOrphanCat: CatalogData = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [
+            { id: "room.c01_berth", name: "Berth", zone: "docks", tags: [], details: ["airlock"] },
+            { id: "room.c09_empty_bay", name: "Empty Bay", zone: "cargo", tags: [], details: [] },
+          ],
+        },
+      ],
+      units: [
+        {
+          pack_id: "tacsim.pack.line_tank",
+          repo_path: "units/line_tank.json",
+          unit_id: "tacsim.unit.line_tank",
+          label: "Line Tank",
+          class: "armour",
+          is_ship: false,
+          total_armor: 400,
+          total_internals: 200,
+          section_count: 1,
+          weapon_count: 2,
+          interior_room_count: 0,
+          dry_mass_t: 45,
+          sections: ["hull"],
+          weapon_slots: [],
+          section_facets: {},
+        },
+      ],
+      looks: [
+        {
+          id: "look.line_tank",
+          repo_path: "looks/line_tank.json",
+          label: "Line Tank",
+          short: "LT",
+          model: "model.tank_v1",
+          has_doll: true,
+          doll_view: "top",
+          has_sprites: false,
+          size_cm: [350, 240] as [number, number],
+          doll_size: [8, 8] as [number, number],
+          units: ["tacsim.unit.line_tank"],
+        },
+        {
+          id: "look.orphan_empty",
+          repo_path: "looks/orphan_empty.json",
+          label: "Orphan Look",
+          short: "OR",
+          model: "",
+          has_doll: true,
+          doll_view: "top",
+          has_sprites: false,
+          size_cm: [300, 200] as [number, number],
+          doll_size: [8, 8] as [number, number],
+          units: [],
+        },
+        {
+          id: "look.broken_ref",
+          repo_path: "looks/broken_ref.json",
+          label: "Broken Ref",
+          short: "BR",
+          model: "",
+          has_doll: true,
+          doll_view: "top",
+          has_sprites: false,
+          size_cm: [300, 200] as [number, number],
+          doll_size: [8, 8] as [number, number],
+          units: ["tacsim.unit.deleted_mech"],
+        },
+      ],
+      models: [
+        { id: "model.tank_v1", asset_pack: "vehicles", size_cm: [350, 240] as [number, number], bytes: 512000, has_sheet: true },
+        { id: "model.unused_hull", asset_pack: "ships", size_cm: [1200, 400] as [number, number], bytes: 1200000, has_sheet: false },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.oduya",
+          name: "Oduya",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c01_berth",
+          tier: "major",
+          role: "station",
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 1,
+          code_bound: false,
+          code_bindings: [],
+          latched: true,
+        },
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.ghost",
+          name: "Ghost",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.deleted_hall",
+          tier: "minor",
+          role: "station",
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 0,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+      ports: [
+        {
+          id: "ceres_port",
+          venue: "Ceres Freeport",
+          location: "ceres",
+          area: "neighborhood.ceres_freeport",
+          gallery: "room.c01_berth",
+          rooms: { dock: "room.c01_berth" } as Record<string, string>,
+          orgs: [],
+          vendors: [],
+        },
+        {
+          id: "ghost_port",
+          venue: "Ghost Port",
+          location: "vesta",
+          area: "neighborhood.missing_outpost",
+          gallery: "room.g01",
+          rooms: {} as Record<string, string>,
+          orgs: [],
+          vendors: [],
+        },
+      ],
+    };
+    const oaDirty = auditCatalogOrphans(dirtyOrphanCat);
+    expect(oaDirty.unusedModelCount).toBe(oaSec.dirtyScenario.unusedModelCount);
+    expect(oaDirty.unassignedLookCount).toBe(oaSec.dirtyScenario.unassignedLookCount);
+    expect(oaDirty.emptyRoomCount).toBe(oaSec.dirtyScenario.emptyRoomCount);
+    expect(oaDirty.orphanNpcCount).toBe(oaSec.dirtyScenario.orphanNpcCount);
+    expect(oaDirty.unlinkedPortCount).toBe(oaSec.dirtyScenario.unlinkedPortCount);
+    expect(oaDirty.totalOrphans).toBe(oaSec.dirtyScenario.totalOrphans);
+    expect(oaDirty.errorCount).toBe(oaSec.dirtyScenario.errorCount);
+    expect(oaDirty.warningCount).toBe(oaSec.dirtyScenario.warningCount);
+    expect(oaDirty.totalModelBytesWasted).toBe(oaSec.dirtyScenario.totalModelBytesWasted);
+    expect(oaDirty.cleanlinessScore).toBe(oaSec.dirtyScenario.cleanlinessScore);
+    expect(
+      oaDirty.items.map((it) => ({
+        category: it.category,
+        severity: it.severity,
+        entityId: it.entityId,
+      })),
+    ).toEqual(oaSec.dirtyScenario.items);
+
+    const cleanOrphanCat: CatalogData = {
+      ...emptyCatalog(),
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [{ id: "room.c01_berth", name: "Berth", zone: "docks", tags: [], details: ["airlock"] }],
+        },
+      ],
+      units: dirtyOrphanCat.units,
+      looks: [dirtyOrphanCat.looks[0]!],
+      models: [dirtyOrphanCat.models[0]!],
+      npcs: [dirtyOrphanCat.npcs[0]!],
+      ports: [dirtyOrphanCat.ports[0]!],
+    };
+    const oaClean = auditCatalogOrphans(cleanOrphanCat);
+    expect(oaClean.totalOrphans).toBe(oaSec.cleanScenario.totalOrphans);
+    expect(oaClean.errorCount).toBe(oaSec.cleanScenario.errorCount);
+    expect(oaClean.warningCount).toBe(oaSec.cleanScenario.warningCount);
+    expect(oaClean.totalModelBytesWasted).toBe(oaSec.cleanScenario.totalModelBytesWasted);
+    expect(oaClean.cleanlinessScore).toBe(oaSec.cleanScenario.cleanlinessScore);
   });
 });

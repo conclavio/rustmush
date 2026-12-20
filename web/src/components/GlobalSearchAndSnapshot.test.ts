@@ -111,4 +111,52 @@ describe("GlobalSearchModal", () => {
     expect(onJump).toHaveBeenCalledWith("stations", "neighborhood.ceres_freeport", "Alloy Kiosk");
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("switches to Catalog Orphan Auditor view, displays wasted model KB, and jumps to orphaned assets", async () => {
+    const cat = emptyCatalog();
+    cat.stations = [
+      {
+        pack_id: "neighborhood.ceres_freeport",
+        version: 4,
+        latched_version: 4,
+        rooms: [{ id: "room.c01_empty", name: "Empty Dock", zone: "docks", tags: [], details: [] }],
+      },
+    ];
+    cat.models = [
+      { id: "model.orphan_ship", asset_pack: "ships", size_cm: [800, 300], bytes: 204800, has_sheet: false },
+    ];
+    cat.looks = [
+      {
+        id: "look.unused",
+        repo_path: "looks/unused.json",
+        label: "Unused Look",
+        short: "UN",
+        model: "",
+        has_doll: true,
+        doll_view: "top",
+        has_sprites: false,
+        size_cm: [300, 200],
+        doll_size: [8, 8],
+        units: [],
+      },
+    ];
+
+    const onJump = vi.fn();
+    const onClose = vi.fn();
+    const { getByRole, getByTestId, getAllByRole } = render(GlobalSearchModal, {
+      catalog: cat,
+      onJump,
+      onClose,
+    });
+
+    await fireEvent.click(getByRole("button", { name: "Orphans (3)" }));
+    const orphanPanel = getByTestId("catalog-orphan-auditor");
+    expect(orphanPanel.textContent).toContain("Cleanliness: 88%");
+    expect(orphanPanel.textContent).toContain("200 KB");
+    expect(orphanPanel.textContent).toContain("model.orphan_ship");
+
+    await fireEvent.click(getAllByRole("button", { name: "Open" })[0]!);
+    expect(onJump).toHaveBeenCalledWith("stations", "neighborhood.ceres_freeport", "Empty Dock (neighborhood.ceres_freeport)");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

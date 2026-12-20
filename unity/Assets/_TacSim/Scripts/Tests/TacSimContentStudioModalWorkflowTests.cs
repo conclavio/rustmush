@@ -1944,5 +1944,66 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void ContentStudioModal_CatalogOrphanAudit_DetectsUnusedModelsAndJumpsToPack()
+        {
+            var go = new GameObject("StudioOrphanAuditHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+                using (var ws = new MushWsClient())
+                {
+                    modal.BindClient(ws);
+                    modal.SetStudioOpen(true);
+                    Assert.IsTrue(ws.TryDequeueOutbound(out string catWire));
+                    ulong id = JsonNode.Parse(catWire)["d"].ULong("id");
+
+                    ws.InjectSyntheticEnvelope(new MushEnvelope
+                    {
+                        Seq = 1,
+                        EventType = "invoke_result",
+                        Data = JsonNode.Parse($@"{{
+                            ""id"": {id},
+                            ""result"": {{
+                                ""service"": ""content_studio"",
+                                ""result"": {{
+                                    ""status"": ""catalog"",
+                                    ""catalog"": {{
+                                        ""stations"": [
+                                            {{ ""pack_id"": ""neighborhood.ceres_freeport"", ""rooms"": [{{ ""id"": ""room.empty"", ""name"": ""Empty Bay"", ""details"": [] }}] }}
+                                        ],
+                                        ""looks"": [
+                                            {{ ""id"": ""look.unused"", ""label"": ""Unused Look"", ""model"": """", ""units"": [] }}
+                                        ],
+                                        ""models"": [
+                                            {{ ""id"": ""model.orphan_ship"", ""asset_pack"": ""ships"", ""bytes"": 204800 }}
+                                        ]
+                                    }}
+                                }}
+                            }}
+                        }}")
+                    });
+                    ws.PumpMainThread();
+
+                    var report = modal.RunCatalogOrphanAudit();
+                    Assert.IsNotNull(report);
+                    Assert.AreSame(report, modal.LastOrphanAudit);
+                    Assert.AreEqual(3, report.TotalOrphans);
+                    Assert.AreEqual(1, report.UnusedModelCount);
+                    Assert.AreEqual(204800L, report.TotalModelBytesWasted);
+                    Assert.AreEqual(88, report.CleanlinessScore);
+
+                    Assert.IsTrue(modal.JumpToOrphanItem(report.Items[0]));
+                    Assert.AreEqual(ContentStudioTab.Stations, modal.ActiveTab);
+                    Assert.That(modal.StatusMessage, Does.Contain("Orphan Auditor"));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }
