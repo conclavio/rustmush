@@ -120,6 +120,11 @@ namespace TacSim.UI
                 case "@wo/list":
                 case "@wo/show":
                 case "@wo/quote":
+                case "@deposit/list":
+                case "@deposit/show":
+                case "@claim/show":
+                case "@license/show":
+                case "@license":
                     return true;
                 case "+haul":
                 case "+escort":
