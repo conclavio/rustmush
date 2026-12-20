@@ -33284,3 +33284,165 @@ export function buildSurfaceTowAndSalvageCustodyAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+// ── Wave RE: Customs Transit & 75% Seized Auction + Crew Wages & Synodic Reach Premium ──
+
+export interface CustomsSeizedRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CustomsTransitAndSeizedAuctionPlan {
+  republicTransitDutyPermille: number;
+  republicTransitFloorCr: number;
+  dutyGraceIcDays: number;
+  seizedResalePermille: number;
+  customsRetryAfterTicks: number;
+  customsMaxAttempts: number;
+  maxCustomsRulingHistory: number;
+  maxPendingCustomsRulings: number;
+  emptyHoldPaysDuty: boolean;
+  lawfulCargoSeizedForDuty: boolean;
+  dutyPinnedAtFiling: boolean;
+  rules: CustomsSeizedRuleRow[];
+  status: "customs_seized_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildCustomsTransitAndSeizedAuctionAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CustomsTransitAndSeizedAuctionPlan {
+  const rules: CustomsSeizedRuleRow[] = [
+    {
+      id: "transit_duty_pin",
+      label: "Pinned Transit Duty & Empty-Hold Exemption",
+      valueText: "2% (20 permille) · 50 cr floor · 0 empty",
+      detail: "Kirkwood transit duty pins at departure filing on catalog reference value (2% with 50 cr floor under Republic hold); empty holds and ship stores pay nothing.",
+    },
+    {
+      id: "lawful_never_seized",
+      label: "Lawful Cargo Never Seized for Duty",
+      valueText: "28 IC d debt grace · ship cleared",
+      detail: "Unpaid transit duty posts as a 28 IC-day grace debt to the customs authority; lawful cargo is never confiscated for duty and the hull clears the picket.",
+    },
+    {
+      id: "seized_75_resale",
+      label: "Contraband Seizure & 75% Discount Re-Listing",
+      valueText: "75% (750 permille) reference ask",
+      detail: "Seized unlicensed ore relocates atomically into the enforcing authority's vault (zero matter sink) and re-lists on the port board at 75% of catalog reference price.",
+    },
+    {
+      id: "ruling_retry_history",
+      label: "Ruling Retry Bound & Audit Ring",
+      valueText: "3-tick retry · 3 attempts · 16 history / 32 pending",
+      detail: "Filed customs rulings retry every 3 ticks up to 3 attempts before lapsing uncleared; each hull retains up to 16 landed rulings (32 pending global cap).",
+    },
+  ];
+  return {
+    republicTransitDutyPermille: 20,
+    republicTransitFloorCr: 50,
+    dutyGraceIcDays: 28,
+    seizedResalePermille: 750,
+    customsRetryAfterTicks: 3,
+    customsMaxAttempts: 3,
+    maxCustomsRulingHistory: 16,
+    maxPendingCustomsRulings: 32,
+    emptyHoldPaysDuty: false,
+    lawfulCargoSeizedForDuty: false,
+    dutyPinnedAtFiling: true,
+    rules,
+    status: "customs_seized_ready",
+    statusLabel: "Transit 2% (50 cr Floor, 28 d Grace) · Seized Goods 75% Ref Auction",
+    advisoryNote:
+      "Kirkwood picket transit duty pins at filing on catalog cargo value (2% with 50 cr floor under Republic hold; empty holds pay 0) and posts a 28 IC-day grace debt—lawful cargo is never seized for duty. Unlicensed contraband transfers atomically into the authority's vault and re-lists on port markets at 75% (750 permille) reference price; rulings retry every 3 ticks (max 3 attempts, 16-row hull history).",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface CrewWageReachRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CrewWagesAndSynodicReachPlan {
+  ratingCrPerIcDay: number;
+  officerCrPerIcDay: number;
+  ratingCrPerRealDay: number;
+  officerCrPerRealDay: number;
+  wageGraceIcDays: number;
+  reachSlopeKPermille: number;
+  reachCapPermille: number;
+  maxSynodicScanDays: number;
+  maxSynodicScanSamples: number;
+  unpaidWagesBlockNewHires: boolean;
+  reachPremiumMintsCredits: boolean;
+  rules: CrewWageReachRuleRow[];
+  status: "crew_wage_reach_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkMarketCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildCrewWagesAndSynodicReachAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CrewWagesAndSynodicReachPlan {
+  const rules: CrewWageReachRuleRow[] = [
+    {
+      id: "rating_officer_wages",
+      label: "Standing Crew Wage Scale (24:1 Clock)",
+      valueText: "Rating 10 cr/IC-d (240/real d) · Officer 20 cr/IC-d (480/real d)",
+      detail: "Unit operators draw 10 cr/IC-day and detachment commanders draw 20 cr/IC-day to the hiring port's authority; discharge settles the IC day in progress plus arrears.",
+    },
+    {
+      id: "wage_grace_standing",
+      label: "28-Day Grace & Hiring-Hall Good Standing",
+      valueText: "28 IC d (28 real hr) grace · arrears block new hires",
+      detail: "Missed wages accrue as arrears without terminating during 28 IC days grace; delinquency ends the contract at port and unpaid wage debts block new hires at waged ports.",
+    },
+    {
+      id: "synodic_reach_formula",
+      label: "Synodic Reach Premium Formula",
+      valueText: "min(500 permille, 300 x (reach_now / reach_median - 1))",
+      detail: "Demand bids scale up to +50% when current minimum supplier passage exceeds the synodic median (up to 2,000-day / 400-sample orbital scan).",
+    },
+    {
+      id: "ttl_repost_capital",
+      label: "Bid Expiry Re-Post Cadence & Finite Capital",
+      valueText: "Re-priced at bid expiry · quotes stay frozen · zero minting",
+      detail: "Reach premiums update when lapsed bids re-post and draw strictly from the buying organization's finite capital; active quotes stay locked.",
+    },
+  ];
+  return {
+    ratingCrPerIcDay: 10,
+    officerCrPerIcDay: 20,
+    ratingCrPerRealDay: 240,
+    officerCrPerRealDay: 480,
+    wageGraceIcDays: 28,
+    reachSlopeKPermille: 300,
+    reachCapPermille: 500,
+    maxSynodicScanDays: 2000,
+    maxSynodicScanSamples: 400,
+    unpaidWagesBlockNewHires: true,
+    reachPremiumMintsCredits: false,
+    rules,
+    status: "crew_wage_reach_ready",
+    statusLabel: "Rating 10 / Officer 20 cr/IC-d (28 d Grace) · Reach Bid Surge up to +50%",
+    advisoryNote:
+      "Hired crew draw 10 cr/IC-day (240 cr/real day) for ratings and 20 cr/IC-day (480 cr/real day) for officers with 28 IC days grace; delinquency returns crew to the hiring hall and unpaid wage debts block new hires. Synodic reach premiums lift port demand bids by min(50%, 30% x (reach_now/reach_median - 1)) across a 400-sample / 2,000-day scan on bid TTL re-post without minting credits.",
+    checkCrewCommand: "+sortie/crew",
+    checkMarketCommand: "+market",
+    checkChartCommand: "+chart",
+  };
+}

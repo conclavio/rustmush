@@ -229,6 +229,8 @@ import {
   buildHouseMindEnvelopesCatalog,
   buildBerthLockerAndImportDutyAdvisor,
   buildBuyoutAndHullResaleGateAdvisor,
+  buildCrewWagesAndSynodicReachAdvisor,
+  buildCustomsTransitAndSeizedAuctionAdvisor,
   buildFacilityUpkeepAndMothballAdvisor,
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
@@ -6811,5 +6813,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(tow.checkTvCommand).toBe("+tv");
     expect(tow.checkSalvageCommand).toBe("+salvage");
     expect(tow.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave RE: computes customs transit duty / 75% seized-auction rules and crew wage / synodic reach pricing", () => {
+    // 1. Customs Transit Duty & 75% Seized-Goods Auction Rules
+    const cust = buildCustomsTransitAndSeizedAuctionAdvisor({});
+    expect(cust.status).toBe("customs_seized_ready");
+    expect(cust.republicTransitDutyPermille).toBe(20);
+    expect(cust.republicTransitFloorCr).toBe(50);
+    expect(cust.dutyGraceIcDays).toBe(28);
+    expect(cust.seizedResalePermille).toBe(750);
+    expect(cust.customsRetryAfterTicks).toBe(3);
+    expect(cust.customsMaxAttempts).toBe(3);
+    expect(cust.maxCustomsRulingHistory).toBe(16);
+    expect(cust.maxPendingCustomsRulings).toBe(32);
+    expect(cust.emptyHoldPaysDuty).toBe(false);
+    expect(cust.lawfulCargoSeizedForDuty).toBe(false);
+    expect(cust.dutyPinnedAtFiling).toBe(true);
+    expect(cust.rules).toHaveLength(4);
+    expect(cust.checkMarketCommand).toBe("+market");
+    expect(cust.checkVendorsCommand).toBe("+market/vendors");
+    expect(cust.checkShipCommand).toBe("+ship");
+
+    // 2. Crew Wage Scale & Synodic Reach Premium Pricing
+    const wage = buildCrewWagesAndSynodicReachAdvisor({});
+    expect(wage.status).toBe("crew_wage_reach_ready");
+    expect(wage.ratingCrPerIcDay).toBe(10);
+    expect(wage.officerCrPerIcDay).toBe(20);
+    expect(wage.ratingCrPerRealDay).toBe(240);
+    expect(wage.officerCrPerRealDay).toBe(480);
+    expect(wage.wageGraceIcDays).toBe(28);
+    expect(wage.reachSlopeKPermille).toBe(300);
+    expect(wage.reachCapPermille).toBe(500);
+    expect(wage.maxSynodicScanDays).toBe(2000);
+    expect(wage.maxSynodicScanSamples).toBe(400);
+    expect(wage.unpaidWagesBlockNewHires).toBe(true);
+    expect(wage.reachPremiumMintsCredits).toBe(false);
+    expect(wage.rules).toHaveLength(4);
+    expect(wage.checkCrewCommand).toBe("+sortie/crew");
+    expect(wage.checkMarketCommand).toBe("+market");
+    expect(wage.checkChartCommand).toBe("+chart");
   });
 });
