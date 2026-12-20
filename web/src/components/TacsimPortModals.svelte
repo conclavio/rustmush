@@ -308,12 +308,14 @@
     buildOptimalCargoMixPlan,
     buildOrbitalClusterMiningPlanner,
     buildOreHaulPipelinePlan,
+    buildPassengerBerthEconomicsAdvisor,
     buildPersonalOrderBookAdvisor,
     buildPolityCustomsDutyAdvisor,
     buildRecipeProcurementPlan,
     buildRefitCashflowSequencer,
     buildRefitPlantAndCoreBudgetAdvisor,
     buildRelayManufacturingAdvisor,
+    buildRelayServiceTariffAdvisor,
     buildRigBatteryEndurancePlanner,
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
@@ -2720,6 +2722,12 @@
   );
   const liveLandingTwrThrottle = $derived(
     buildLandingTwrAndThrottleOptimizer(app.tacsim.trade),
+  );
+  const liveRelayServiceTariff = $derived(
+    buildRelayServiceTariffAdvisor(app.tacsim.trade),
+  );
+  const livePassengerBerthEconomics = $derived(
+    buildPassengerBerthEconomicsAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -12721,6 +12729,62 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveLandingTwrThrottle.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Entanglement Relay Service Tariff &amp; Payback</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayStockCommand)}>
+                      Relay Stock
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayServiceTariff.relayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="entanglement relay service tariff and payback advisor">
+                  <div class="order-card-head">
+                    <strong>Relay Tariff ROI</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveRelayServiceTariff.status === "pair_bom_funded" ? "ok" : "neutral"}
+                    >
+                      {liveRelayServiceTariff.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRelayServiceTariff.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Passenger Cabin Berth &amp; Provisions Margin</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerBerthEconomics.checkPassageCommand)}>
+                      Passages
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassengerBerthEconomics.checkShipCommand)}>
+                      Ship Berths
+                    </button>
+                    {#if livePassengerBerthEconomics.buyProvisionsPreviewCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(livePassengerBerthEconomics.buyProvisionsPreviewCommand)}>
+                        Top Up Stores
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="passenger cabin berth and provisions margin advisor">
+                  <div class="order-card-head">
+                    <strong>Passenger Cabin</strong>
+                    <span
+                      class="badge"
+                      data-tone={livePassengerBerthEconomics.status === "local_traveler_ready" ? "ok" : livePassengerBerthEconomics.status === "top_up_provisions" ? "warn" : "neutral"}
+                    >
+                      {livePassengerBerthEconomics.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePassengerBerthEconomics.advisoryNote}</p>
                 </div>
               </section>
             {/if}

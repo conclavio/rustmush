@@ -20912,6 +20912,177 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor ──
+
+        private const long RelayRetailStandardMinor = 100L;
+        private const long RelayRetailPriorityMinor = 500L;
+        private const long RelayBillingStandardDailyMinor = 2500L;
+        private const long RelayBillingPriorityDailyMinor = 10000L;
+        private const long RelayBillingSovereignDailyMinor = 50000L;
+
+        public static RelayServiceTariffPlan BuildRelayServiceTariffAdvisor(TacSimTradeAndShipState trade)
+        {
+            long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long alloysAsk = ResolveGoodAskMinorWithRef(trade, "structural_alloys");
+            long boardsAsk = ResolveGoodAskMinorWithRef(trade, "instrument_boards");
+            long pairBom = 2L * alloysAsk + boardsAsk;
+
+            int sovDays = (int)Math.Ceiling(pairBom / (double)RelayBillingSovereignDailyMinor);
+            int prioDays = (int)Math.Ceiling(pairBom / (double)RelayBillingPriorityDailyMinor);
+            int stdDays = (int)Math.Ceiling(pairBom / (double)RelayBillingStandardDailyMinor);
+            int retailDispatches = (int)Math.Ceiling(pairBom / (double)RelayRetailPriorityMinor);
+
+            var plan = new RelayServiceTariffPlan
+            {
+                PairInputBomMinor = pairBom,
+                RetailStandardMinor = RelayRetailStandardMinor,
+                RetailPriorityMinor = RelayRetailPriorityMinor,
+                RetailPriorityDispatchesToPayback = retailDispatches,
+                SovereignPaybackDays = sovDays,
+                PriorityPaybackDays = prioDays,
+                StandardPaybackDays = stdDays,
+                GovernmentAnchorCount = 4,
+                CashCoversPairBom = cashMinor >= pairBom
+            };
+
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "sovereign", Label = "Sovereign Institutional (500cr/d)", DailyRevenueMinor = RelayBillingSovereignDailyMinor, PaybackIcDays = sovDays });
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "priority", Label = "Priority Subscription (100cr/d)", DailyRevenueMinor = RelayBillingPriorityDailyMinor, PaybackIcDays = prioDays });
+            plan.Tiers.Add(new RelayTariffTierRow { TierId = "standard", Label = "Standard Subscription (25cr/d)", DailyRevenueMinor = RelayBillingStandardDailyMinor, PaybackIcDays = stdDays });
+
+            plan.Status = plan.CashCoversPairBom ? "pair_bom_funded" : "build_capital";
+            plan.StatusLabel = plan.CashCoversPairBom
+                ? $"Sovereign ROI {sovDays}d · Priority {prioDays}d"
+                : $"Pair BOM {FormatMinorCreditsCompact(pairBom)}";
+            plan.AdvisoryNote = $"Relay pair BOM {FormatMinorCreditsCompact(pairBom)} pays back in {sovDays} IC days on 1 Sovereign anchor (500cr/d), {prioDays}d on Priority (100cr/d), {stdDays}d on Standard (25cr/d), or {retailDispatches} retail Priority dispatches (5cr/msg; 4 institutional government ports).";
+
+            return plan;
+        }
+
+        private readonly struct CorridorPassengerSpec
+        {
+            public readonly string Id;
+            public readonly string Name;
+            public readonly string OriginPort;
+            public readonly string DestPort;
+            public readonly string RoomLabel;
+            public readonly long OpeningFareMinor;
+            public readonly long MaxFareMinor;
+            public readonly int EstTripDays;
+            public readonly bool HasFollowUpQuest;
+
+            public CorridorPassengerSpec(
+                string id, string name, string originPort, string destPort, string roomLabel,
+                long openingFareMinor, long maxFareMinor, int estTripDays, bool hasFollowUpQuest)
+            {
+                Id = id;
+                Name = name;
+                OriginPort = originPort;
+                DestPort = destPort;
+                RoomLabel = roomLabel;
+                OpeningFareMinor = openingFareMinor;
+                MaxFareMinor = maxFareMinor;
+                EstTripDays = estTripDays;
+                HasFollowUpQuest = hasFollowUpQuest;
+            }
+        }
+
+        private static readonly CorridorPassengerSpec[] WavePVCorridorPassengers =
+        {
+            new CorridorPassengerSpec("nadia", "Nadia Okafor-Sato", "ceres", "stickney", "The Slack Line", 30000L, 50000L, 7, false),
+            new CorridorPassengerSpec("leila", "Leila Mensah-Kovács", "stickney", "ceres", "The Shift Board", 30000L, 50000L, 7, true)
+        };
+
+        private const int DrayTotalBerths = 2;
+        private const int DraySparePassengerBerths = 1;
+        private const int DrayOccupantAllowanceKg = 100;
+
+        public static PassengerBerthEconomicsPlan BuildPassengerBerthEconomicsAdvisor(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeSpreadPortKey(trade?.ActiveVenue, trade?.ShipDockedPort);
+            int storesAboard = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0;
+
+            long? provAsk = null;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var l = trade.Listings[i];
+                    if (l.IsWantedBid || l.UnitPriceMinor <= 0L || l.Quantity <= 0) continue;
+                    string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
+                    if (s == "provisions" && (!provAsk.HasValue || l.UnitPriceMinor < provAsk.Value))
+                        provAsk = l.UnitPriceMinor;
+                }
+            }
+            long provUnitMinor = provAsk ?? 1000L;
+
+            var plan = new PassengerBerthEconomicsPlan
+            {
+                TotalBerths = DrayTotalBerths,
+                SparePassengerBerths = DraySparePassengerBerths,
+                OccupantAllowanceKg = DrayOccupantAllowanceKg,
+                StoresCrewDaysAboard = storesAboard,
+                ProvisionsUnitMinor = provUnitMinor
+            };
+
+            PassengerFareRow localTrav = null;
+            for (int i = 0; i < WavePVCorridorPassengers.Length; i++)
+            {
+                var p = WavePVCorridorPassengers[i];
+                long extraProv = p.EstTripDays * provUnitMinor;
+                bool isHere = string.Equals(localPortId, p.OriginPort, StringComparison.OrdinalIgnoreCase);
+                var row = new PassengerFareRow
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    OriginPort = p.OriginPort,
+                    DestPort = p.DestPort,
+                    RoomLabel = p.RoomLabel,
+                    OpeningFareMinor = p.OpeningFareMinor,
+                    MaxFareMinor = p.MaxFareMinor,
+                    EstTripDays = p.EstTripDays,
+                    ExtraProvisionsCostMinor = extraProv,
+                    OpeningNetMarginMinor = p.OpeningFareMinor - extraProv,
+                    MaxNetMarginMinor = p.MaxFareMinor - extraProv,
+                    IsAtCurrentPort = isHere,
+                    HasFollowUpQuest = p.HasFollowUpQuest
+                };
+                plan.Rows.Add(row);
+                if (isHere && localTrav == null) localTrav = row;
+            }
+
+            int tripDays = localTrav != null ? localTrav.EstTripDays : 7;
+            int reqTwoSoul = tripDays * DrayTotalBerths;
+            int missingProv = Math.Max(0, reqTwoSoul - storesAboard);
+
+            plan.LocalTraveler = localTrav;
+            plan.RequiredTwoSoulDays = reqTwoSoul;
+            plan.MissingProvisionsDays = missingProv;
+            plan.BuyProvisionsPreviewCommand = missingProv > 0 ? $"+market/buy provisions {missingProv}" : string.Empty;
+
+            if (localTrav != null && missingProv > 0)
+            {
+                plan.Status = "top_up_provisions";
+                plan.StatusLabel = $"Need +{missingProv}d Stores";
+                plan.AdvisoryNote = $"{localTrav.Name} ({localTrav.RoomLabel} -> {localTrav.DestPort}) pays {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net) — top up +{missingProv} crew-days of provisions before boarding.";
+            }
+            else if (localTrav != null)
+            {
+                plan.Status = "local_traveler_ready";
+                plan.StatusLabel = $"{localTrav.Name} ({FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} Max Net)";
+                string questHint = localTrav.HasFollowUpQuest ? " Unlocks follow-up quest at Ceres." : string.Empty;
+                plan.AdvisoryNote = $"{localTrav.Name} at {localTrav.RoomLabel} seeks passage to {localTrav.DestPort}: negotiate {FormatMinorCreditsCompact(localTrav.OpeningFareMinor)}-{FormatMinorCreditsCompact(localTrav.MaxFareMinor)} ({FormatMinorCreditsCompact(localTrav.OpeningNetMarginMinor)}-{FormatMinorCreditsCompact(localTrav.MaxNetMarginMinor)} net over {localTrav.EstTripDays}d stores; {storesAboard}d aboard ready).{questHint}";
+            }
+            else
+            {
+                plan.Status = "no_local_traveler";
+                plan.StatusLabel = "1 Spare Berth Open";
+                plan.AdvisoryNote = $"Dray carries {DrayTotalBerths} berths (1 spare passenger bunk, +{DrayOccupantAllowanceKg} kg allowance). Corridor travelers at Ceres (Nadia -> Stickney) & Stickney (Leila -> Ceres) pay 300-500cr gross (~230-430cr net after 7d provisions).";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -23882,5 +24053,71 @@ namespace TacSim.UI
         public string PlanCeresSafeCommand = string.Empty;
         public string PlanEcoOrbitalCommand = string.Empty;
         public string CheckChartCommand = "+chart";
+    }
+
+    // Wave PV: Entanglement Relay Service Tariff Economics + Passenger Cabin Berth & Provisions Margin Advisor DTOs
+
+    public sealed class RelayTariffTierRow
+    {
+        public string TierId = string.Empty;
+        public string Label = string.Empty;
+        public long DailyRevenueMinor;
+        public int PaybackIcDays;
+    }
+
+    public sealed class RelayServiceTariffPlan
+    {
+        public long PairInputBomMinor;
+        public long RetailStandardMinor = 100L;
+        public long RetailPriorityMinor = 500L;
+        public int RetailPriorityDispatchesToPayback;
+        public List<RelayTariffTierRow> Tiers { get; } = new List<RelayTariffTierRow>();
+        public int SovereignPaybackDays;
+        public int PriorityPaybackDays;
+        public int StandardPaybackDays;
+        public int GovernmentAnchorCount = 4;
+        public bool CashCoversPairBom;
+        public string Status = "build_capital";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string RelayPairCommand = "+relaypair";
+        public string RelayStockCommand = "+relaypair/stock";
+        public string RelayFleetCommand = "+relayfleet";
+    }
+
+    public sealed class PassengerFareRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string OriginPort = string.Empty;
+        public string DestPort = string.Empty;
+        public string RoomLabel = string.Empty;
+        public long OpeningFareMinor;
+        public long MaxFareMinor;
+        public int EstTripDays;
+        public long ExtraProvisionsCostMinor;
+        public long OpeningNetMarginMinor;
+        public long MaxNetMarginMinor;
+        public bool IsAtCurrentPort;
+        public bool HasFollowUpQuest;
+    }
+
+    public sealed class PassengerBerthEconomicsPlan
+    {
+        public int TotalBerths = 2;
+        public int SparePassengerBerths = 1;
+        public int OccupantAllowanceKg = 100;
+        public int StoresCrewDaysAboard;
+        public int RequiredTwoSoulDays;
+        public int MissingProvisionsDays;
+        public long ProvisionsUnitMinor = 1000L;
+        public List<PassengerFareRow> Rows { get; } = new List<PassengerFareRow>();
+        public PassengerFareRow LocalTraveler;
+        public string Status = "no_local_traveler";
+        public string StatusLabel = "1 Spare Berth Open";
+        public string AdvisoryNote = string.Empty;
+        public string CheckPassageCommand = "+passage";
+        public string CheckShipCommand = "+ship";
+        public string BuyProvisionsPreviewCommand = string.Empty;
     }
 }
