@@ -10,12 +10,14 @@
     addProvingConductCase,
     addRelayGovernment,
     analyzeProvingConduct,
+    analyzeRelayConductSuiteReadiness,
     analyzeRelayService,
     applyProvingConductPreset,
     applyRelayServicePreset,
     auditProvingConduct,
     auditRelayServiceSla,
     estimateRelayDailyThroughput,
+    healRelayConductSuite,
     removeProvingConductCase,
     removeRelayGovernment,
     repairProvingConduct,
@@ -61,6 +63,14 @@
   const conductAudit = $derived(
     shape === "proving_conduct" ? auditProvingConduct(documentJson, catalog) : null,
   );
+  const suiteReadiness = $derived(
+    analyzeRelayConductSuiteReadiness(documentJson, shape, catalog),
+  );
+
+  function handleHealSuite(): void {
+    const res = healRelayConductSuite(documentJson, shape, catalog);
+    if (res.changed) onChange(res.doc);
+  }
 
   function handleRepairRelaySla(): void {
     const res = repairRelayServiceSla(documentJson);
@@ -102,6 +112,25 @@
           {preset.label}
         </button>
       {/each}
+    </div>
+
+    <div class="rc-audit" class:warn={!suiteReadiness.readyForRelease} data-testid="relay-conduct-readiness-bar">
+      <div class="rc-audit-head">
+        <span>
+          Relay Service Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Baseline Load: {suiteReadiness.baselineUtilizationPct}%
+        </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="fix-btn"
+            data-testid="relay-conduct-heal-btn"
+            onclick={handleHealSuite}
+          >
+            Heal Relay Service ({suiteReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
     </div>
 
     {#if relayAudit}
@@ -410,6 +439,25 @@
           {preset.shortLabel}
         </button>
       {/each}
+    </div>
+
+    <div class="rc-audit" class:warn={!suiteReadiness.readyForRelease} data-testid="relay-conduct-readiness-bar">
+      <div class="rc-audit-head">
+        <span>
+          Proving Conduct Readiness: <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn · Escort {suiteReadiness.escortCaseCount} / Transit {suiteReadiness.transitCaseCount}
+        </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="fix-btn"
+            data-testid="relay-conduct-heal-btn"
+            onclick={handleHealSuite}
+          >
+            Heal Proving Conduct ({suiteReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
     </div>
 
     {#if conductAudit}

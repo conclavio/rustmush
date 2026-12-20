@@ -5,6 +5,7 @@ import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../lib/proto";
 import {
+  analyzeRelayConductSuiteReadiness,
   auditProvingConduct,
   auditRelayServiceSla,
 } from "../lib/content/relay-conduct-studio";
@@ -72,6 +73,72 @@ describe("Relay Service SLA & Safe-Conduct Cross-Pack Auditors (PR 63)", () => {
     expect(conductAudit.warningCount).toBe(0);
     expect(conductAudit.conductScore).toBe(100);
     expect(conductAudit.cargoLotMassKg).toBe(1000);
+
+    const relayReady = analyzeRelayConductSuiteReadiness(loadShipped("relays/service-v1.json"), "relay_service", cat);
+    expect(relayReady.readinessScore).toBe(100);
+    expect(relayReady.grade).toBe("A");
+    expect(relayReady.readyForRelease).toBe(true);
+    expect(relayReady.autoFixableCount).toBe(0);
+
+    const conductReady = analyzeRelayConductSuiteReadiness(loadShipped("proving/conduct.json"), "proving_conduct", cat);
+    expect(conductReady.readinessScore).toBe(100);
+    expect(conductReady.grade).toBe("A");
+    expect(conductReady.readyForRelease).toBe(true);
+    expect(conductReady.autoFixableCount).toBe(0);
+  });
+
+  it("renders unified readiness bar and runs 1-click suite healer in both relay_service and proving_conduct modes", async () => {
+    const cat = makeCatalog();
+    const brokenRelay: JsonValue = {
+      policy: { bytes_per_unit: 128, short_message_bytes: 1024, burst_units: 8, standard_delay_s: 300, deferred_min_s: 7200, window_period_s: 86400, window_start_s: 0, window_duration_s: 600 },
+      scandal_title: "",
+      scandal_summary: "",
+      retail: { standard_minor: 100, priority_minor: 500 },
+      billing: { tariff: { standard_minor: 2500, priority_minor: 10000, sovereign_minor: 50000 }, governments: [{ port: "ghost_port", institution: "x", government: "Y" }] },
+    };
+    let nextDoc: JsonValue | null = null;
+    const { getByTestId, rerender } = render(RelayServiceAndConductStudio, {
+      props: {
+        documentJson: brokenRelay,
+        shape: "relay_service",
+        catalog: cat,
+        onChange: (d) => {
+          nextDoc = d;
+        },
+      },
+    });
+    expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Relay Service Readiness:");
+    await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
+    expect(nextDoc).not.toBeNull();
+    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "relay_service", cat).readinessScore).toBe(100);
+
+    const brokenConduct: JsonValue = {
+      format: 1,
+      name: "",
+      escort: "tacsim.unit.ghost",
+      carrier: "tacsim.unit.ghost2",
+      core: "",
+      ground: "",
+      cargo: { compartment: "cargo", accepts: ["stow.liquid"], limits: { "si.mass_kg": 100, "si.volume_l": 50 }, commodity: "bogus_ore", quantity: 0, grade: 200 },
+      seeds: [],
+      maximum_ms: 1000,
+      cases: [],
+      escort_cases: [],
+      transit_cases: [],
+    };
+    nextDoc = null;
+    await rerender({
+      documentJson: brokenConduct,
+      shape: "proving_conduct",
+      catalog: cat,
+      onChange: (d) => {
+        nextDoc = d;
+      },
+    });
+    expect(getByTestId("relay-conduct-readiness-bar").textContent).toContain("Proving Conduct Readiness:");
+    await fireEvent.click(getByTestId("relay-conduct-heal-btn"));
+    expect(nextDoc).not.toBeNull();
+    expect(analyzeRelayConductSuiteReadiness(nextDoc!, "proving_conduct", cat).readinessScore).toBe(100);
   });
 
   it("detects relay SLA window overflow & inverted tariffs and repairs them in one click", async () => {
