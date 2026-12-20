@@ -11666,5 +11666,371 @@
         "summary": "PR Payload A (94%) · 1 file · 223 B · 0e/1w · fp f59e5ac5"
       }
     }
+  },
+  "fleetRosterCoverageAdvisor": {
+    "completeUnits": [
+      {
+        "pack_id": "tacsim.pack.dray",
+        "repo_path": "units/dray.json",
+        "unit_id": "tacsim.unit.dray",
+        "label": "Dray Bulk Hauler",
+        "class": "hauler",
+        "is_ship": true,
+        "total_armor": 160,
+        "total_internals": 480,
+        "section_count": 3,
+        "weapon_count": 1,
+        "interior_room_count": 5,
+        "dry_mass_t": 240
+      },
+      {
+        "pack_id": "tacsim.pack.corvette",
+        "repo_path": "units/corvette.json",
+        "unit_id": "tacsim.unit.corvette",
+        "label": "Customs Corvette",
+        "class": "capital",
+        "is_ship": true,
+        "total_armor": 320,
+        "total_internals": 600,
+        "section_count": 3,
+        "weapon_count": 3,
+        "interior_room_count": 5,
+        "dry_mass_t": 260
+      },
+      {
+        "pack_id": "tacsim.pack.line_tank",
+        "repo_path": "units/line_tank.json",
+        "unit_id": "tacsim.unit.line_tank",
+        "label": "Line Tank",
+        "class": "armour",
+        "is_ship": false,
+        "total_armor": 420,
+        "total_internals": 220,
+        "section_count": 2,
+        "weapon_count": 2,
+        "interior_room_count": 0,
+        "dry_mass_t": 54
+      },
+      {
+        "pack_id": "tacsim.pack.scout_car",
+        "repo_path": "units/scout_car.json",
+        "unit_id": "tacsim.unit.scout_car",
+        "label": "Scout Recon Car",
+        "class": "armour",
+        "is_ship": false,
+        "total_armor": 120,
+        "total_internals": 110,
+        "section_count": 2,
+        "weapon_count": 1,
+        "interior_room_count": 0,
+        "dry_mass_t": 14
+      },
+      {
+        "pack_id": "tacsim.pack.strider",
+        "repo_path": "units/strider.json",
+        "unit_id": "tacsim.unit.strider",
+        "label": "Strider Biped",
+        "class": "walker",
+        "is_ship": false,
+        "total_armor": 260,
+        "total_internals": 200,
+        "section_count": 6,
+        "weapon_count": 2,
+        "interior_room_count": 0,
+        "dry_mass_t": 38
+      },
+      {
+        "pack_id": "tacsim.pack.wasp_drone",
+        "repo_path": "units/wasp_drone.json",
+        "unit_id": "tacsim.unit.wasp_drone",
+        "label": "Wasp Recon Drone",
+        "class": "drone",
+        "is_ship": false,
+        "total_armor": 60,
+        "total_internals": 50,
+        "section_count": 1,
+        "weapon_count": 1,
+        "interior_room_count": 0,
+        "dry_mass_t": 3
+      }
+    ],
+    "expectedComplete": {
+      "totalUnitCount": 6,
+      "shipCount": 2,
+      "groundUnitCount": 4,
+      "totalFleetEhp": 3000,
+      "avgShipDryMassT": 250,
+      "avgGroundEhp": 360,
+      "coveredRoleCount": 6,
+      "totalRoleCount": 6,
+      "roleCoveragePct": 100,
+      "missingWizardArchetypes": [],
+      "roles": [
+        {
+          "roleId": "bulk_freight",
+          "label": "Bulk Freighter",
+          "recommendedWizardArchetype": "bulk_hauler",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.dray"
+          ],
+          "avgEhp": 640,
+          "avgMassT": 240
+        },
+        {
+          "roleId": "orbital_escort",
+          "label": "Orbital Escort",
+          "recommendedWizardArchetype": "corvette",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.corvette"
+          ],
+          "avgEhp": 920,
+          "avgMassT": 260
+        },
+        {
+          "roleId": "heavy_armour",
+          "label": "Heavy Armour",
+          "recommendedWizardArchetype": "line_tank",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.line_tank"
+          ],
+          "avgEhp": 640,
+          "avgMassT": 54
+        },
+        {
+          "roleId": "light_recon",
+          "label": "Light Recon",
+          "recommendedWizardArchetype": "scout_recon",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.scout_car"
+          ],
+          "avgEhp": 230,
+          "avgMassT": 14
+        },
+        {
+          "roleId": "assault_walker",
+          "label": "Assault Walker",
+          "recommendedWizardArchetype": "assault_biped",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.strider"
+          ],
+          "avgEhp": 460,
+          "avgMassT": 38
+        },
+        {
+          "roleId": "autonomous_drone",
+          "label": "Autonomous Drone",
+          "recommendedWizardArchetype": "drone",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.wasp_drone"
+          ],
+          "avgEhp": 110,
+          "avgMassT": 3
+        }
+      ],
+      "findings": [],
+      "errorCount": 0,
+      "warnCount": 0,
+      "score": 100,
+      "grade": "A",
+      "readyForCampaign": true,
+      "summary": "Fleet Coverage A (100%) · 6/6 roles (100%) · 2 ships / 4 ground · 0e/0w"
+    },
+    "gappedUnits": [
+      {
+        "pack_id": "tacsim.pack.hollow_ship",
+        "repo_path": "units/hollow_ship.json",
+        "unit_id": "tacsim.unit.hollow_ship",
+        "label": "Hollow Hauler",
+        "class": "hauler",
+        "is_ship": true,
+        "total_armor": 140,
+        "total_internals": 420,
+        "section_count": 3,
+        "weapon_count": 1,
+        "interior_room_count": 0,
+        "dry_mass_t": 210
+      },
+      {
+        "pack_id": "tacsim.pack.unarmed_tank",
+        "repo_path": "units/unarmed_tank.json",
+        "unit_id": "tacsim.unit.unarmed_tank",
+        "label": "Unarmed Heavy Tank",
+        "class": "armour",
+        "is_ship": false,
+        "total_armor": 900,
+        "total_internals": 150,
+        "section_count": 2,
+        "weapon_count": 0,
+        "interior_room_count": 0,
+        "dry_mass_t": 0
+      }
+    ],
+    "expectedGapped": {
+      "totalUnitCount": 2,
+      "shipCount": 1,
+      "groundUnitCount": 1,
+      "totalFleetEhp": 1610,
+      "avgShipDryMassT": 210,
+      "avgGroundEhp": 1050,
+      "coveredRoleCount": 2,
+      "totalRoleCount": 6,
+      "roleCoveragePct": 33,
+      "missingWizardArchetypes": [
+        "corvette",
+        "scout_recon",
+        "assault_biped",
+        "drone"
+      ],
+      "roles": [
+        {
+          "roleId": "bulk_freight",
+          "label": "Bulk Freighter",
+          "recommendedWizardArchetype": "bulk_hauler",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.hollow_ship"
+          ],
+          "avgEhp": 560,
+          "avgMassT": 210
+        },
+        {
+          "roleId": "orbital_escort",
+          "label": "Orbital Escort",
+          "recommendedWizardArchetype": "corvette",
+          "covered": false,
+          "unitCount": 0,
+          "unitIds": [],
+          "avgEhp": 0,
+          "avgMassT": 0
+        },
+        {
+          "roleId": "heavy_armour",
+          "label": "Heavy Armour",
+          "recommendedWizardArchetype": "line_tank",
+          "covered": true,
+          "unitCount": 1,
+          "unitIds": [
+            "tacsim.unit.unarmed_tank"
+          ],
+          "avgEhp": 1050,
+          "avgMassT": 0
+        },
+        {
+          "roleId": "light_recon",
+          "label": "Light Recon",
+          "recommendedWizardArchetype": "scout_recon",
+          "covered": false,
+          "unitCount": 0,
+          "unitIds": [],
+          "avgEhp": 0,
+          "avgMassT": 0
+        },
+        {
+          "roleId": "assault_walker",
+          "label": "Assault Walker",
+          "recommendedWizardArchetype": "assault_biped",
+          "covered": false,
+          "unitCount": 0,
+          "unitIds": [],
+          "avgEhp": 0,
+          "avgMassT": 0
+        },
+        {
+          "roleId": "autonomous_drone",
+          "label": "Autonomous Drone",
+          "recommendedWizardArchetype": "drone",
+          "covered": false,
+          "unitCount": 0,
+          "unitIds": [],
+          "avgEhp": 0,
+          "avgMassT": 0
+        }
+      ],
+      "findings": [
+        {
+          "code": "MISSING_FLEET_ROLE",
+          "severity": "warn",
+          "unitId": "",
+          "roleId": "orbital_escort",
+          "recommendedArchetype": "corvette",
+          "message": "Fleet roster lacks a Orbital Escort design (scaffold via 'corvette' wizard preset)."
+        },
+        {
+          "code": "MISSING_FLEET_ROLE",
+          "severity": "warn",
+          "unitId": "",
+          "roleId": "light_recon",
+          "recommendedArchetype": "scout_recon",
+          "message": "Fleet roster lacks a Light Recon design (scaffold via 'scout_recon' wizard preset)."
+        },
+        {
+          "code": "MISSING_FLEET_ROLE",
+          "severity": "warn",
+          "unitId": "",
+          "roleId": "assault_walker",
+          "recommendedArchetype": "assault_biped",
+          "message": "Fleet roster lacks a Assault Walker design (scaffold via 'assault_biped' wizard preset)."
+        },
+        {
+          "code": "MISSING_FLEET_ROLE",
+          "severity": "warn",
+          "unitId": "",
+          "roleId": "autonomous_drone",
+          "recommendedArchetype": "drone",
+          "message": "Fleet roster lacks a Autonomous Drone design (scaffold via 'drone' wizard preset)."
+        },
+        {
+          "code": "SHIP_MISSING_INTERIOR",
+          "severity": "error",
+          "unitId": "tacsim.unit.hollow_ship",
+          "roleId": "",
+          "recommendedArchetype": "",
+          "message": "Spacecraft 'tacsim.unit.hollow_ship' has 0 authored interior rooms."
+        },
+        {
+          "code": "ZERO_MASS_UNIT",
+          "severity": "error",
+          "unitId": "tacsim.unit.unarmed_tank",
+          "roleId": "",
+          "recommendedArchetype": "",
+          "message": "Unit 'tacsim.unit.unarmed_tank' has non-positive dry mass (0 t)."
+        },
+        {
+          "code": "UNARMED_COMBAT_UNIT",
+          "severity": "error",
+          "unitId": "tacsim.unit.unarmed_tank",
+          "roleId": "",
+          "recommendedArchetype": "",
+          "message": "Combat unit 'tacsim.unit.unarmed_tank' has 0 mounted weapons."
+        },
+        {
+          "code": "EXTREME_ARMOR_RATIO",
+          "severity": "warn",
+          "unitId": "tacsim.unit.unarmed_tank",
+          "roleId": "",
+          "recommendedArchetype": "",
+          "message": "Unit 'tacsim.unit.unarmed_tank' has extreme armor-to-internals ratio (6.00)."
+        }
+      ],
+      "errorCount": 3,
+      "warnCount": 5,
+      "score": 15,
+      "grade": "F",
+      "readyForCampaign": false,
+      "summary": "Fleet Coverage F (15%) · 2/6 roles (33%) · 1 ships / 1 ground · 3e/5w"
+    }
   }
 }

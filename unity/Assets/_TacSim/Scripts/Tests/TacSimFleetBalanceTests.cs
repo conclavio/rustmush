@@ -65,6 +65,11 @@ namespace TacSim.Tests
                 view.Refresh(draftDoc, catalogUnits);
                 Assert.IsNotNull(view.LastFleetBalanceReport);
                 Assert.AreEqual(4, view.LastFleetBalanceReport.Rows.Count);
+                Assert.IsNotNull(view.LastFleetCoverage);
+                Assert.AreEqual(2, view.LastFleetCoverage.CoveredRoleCount);
+                Assert.AreEqual(6, view.LastFleetCoverage.TotalRoleCount);
+                Assert.AreEqual(4, view.LastFleetCoverage.MissingWizardArchetypes.Count);
+                Assert.AreEqual("corvette", view.LastFleetCoverage.MissingWizardArchetypes[0]);
             }
             finally
             {

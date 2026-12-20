@@ -50,6 +50,7 @@
   } from "$lib/content/combat-duel-sim";
   import {
     auditFleetClassTiers,
+    auditFleetRosterCoverage,
     type BalanceAxisPreset,
     buildFleetBalanceReport,
     exportFleetBalanceMarkdown,
@@ -155,6 +156,7 @@
     buildFleetBalanceReport(catalog?.units ?? [], model, balanceAxis),
   );
   const classTierAudit = $derived(auditFleetClassTiers(fleetBalance));
+  const fleetCoverage = $derived(auditFleetRosterCoverage(fleetBalance));
   const interiorResilience = $derived(
     documentJson ? analyzeShipInteriorResilience(documentJson) : null,
   );
@@ -1656,6 +1658,22 @@
                 {/if}
               </div>
             {/if}
+
+            <div class="metric-chips" data-testid="fleet-roster-coverage">
+              <span class="chip accent">
+                <strong>{fleetCoverage.summary}</strong>
+              </span>
+              {#each fleetCoverage.roles as role (role.roleId)}
+                <span class="chip" title={role.covered ? role.unitIds.join(", ") : `Missing: use '${role.recommendedWizardArchetype}' wizard preset`}>
+                  {role.label}: <strong>{role.unitCount}</strong>
+                </span>
+              {/each}
+              {#if fleetCoverage.missingWizardArchetypes.length > 0}
+                <span class="chip">
+                  Gap Presets: <strong>{fleetCoverage.missingWizardArchetypes.join(", ")}</strong>
+                </span>
+              {/if}
+            </div>
 
             <svg
               viewBox="0 0 320 180"

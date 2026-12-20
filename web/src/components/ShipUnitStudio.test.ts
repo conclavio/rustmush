@@ -707,4 +707,64 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup Grade A (100%)");
     expect(queryByTestId("unit-matchup-autotune-btn")).toBeNull();
   });
+
+  it("displays live 6-role Fleet Roster Coverage Advisor and missing wizard archetype presets on Fleet Balance tab (PR 241)", async () => {
+    const catalog = {
+      ports: [],
+      stations: [],
+      npcs: [],
+      lore_pools: [],
+      goods: [],
+      looks: [],
+      models: [],
+      interfaces: [],
+      command_refs: [],
+      space_clusters: [],
+      outer_bodies: [],
+      packs: [],
+      units: [
+        {
+          pack_id: "p1",
+          repo_path: "units/dray.json",
+          unit_id: "tacsim.unit.dray",
+          label: "Dray Hauler",
+          class: "hauler",
+          is_ship: true,
+          total_armor: 160,
+          total_internals: 480,
+          section_count: 3,
+          weapon_count: 1,
+          interior_room_count: 5,
+          dry_mass_t: 240,
+        },
+      ],
+    };
+    const { getByRole, getByTestId } = render(ShipUnitStudio, {
+      props: {
+        documentJson: {
+          manifest: { id: "tacsim.pack.line_tank", version: 1 },
+          entries: {
+            "tacsim.unit.line_tank": {
+              kind: "unit",
+              def: {
+                label: "Line Tank",
+                class: "armour",
+                sections: [{ id: "hull", internals: 200, facets: [{ id: "front", armor: 400 }] }],
+                components: [{ id: "gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.cannon_105" } }],
+              },
+            },
+          },
+        },
+        catalog: catalog as never,
+        onChange: vi.fn(),
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Fleet Balance/i }));
+    const covBar = getByTestId("fleet-roster-coverage");
+    expect(covBar.textContent).toContain("2/6 roles (33%)");
+    expect(covBar.textContent).toContain("Gap Presets:");
+    expect(covBar.textContent).toContain("corvette");
+    expect(covBar.textContent).toContain("assault_biped");
+  });
 });
