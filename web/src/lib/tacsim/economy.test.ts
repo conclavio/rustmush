@@ -309,7 +309,9 @@ import {
   buildYardOrderCommand,
   buildBayRefitPartsPlan,
   buildBayStripVsRepairPlan,
+  buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
+  buildLockerEconomicsAdvisor,
   buildMiningYieldAdvisor,
   buildMunitionsRestockPlan,
   buildOreHaulPipelinePlan,
@@ -3296,5 +3298,91 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ball762?.unitsNeededForBay).toBe(8);
     expect(ball762?.shortfallUnits).toBe(3);
     expect(ball762?.marketQuoteCommand).toBe("+market/quote 1002=3");
+  });
+
+  it("Wave OV: computes cargo portfolio liquidation vs haul vs refine and Port Locker rent break-even", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 100_000,
+      bids: [
+        { listingId: 1101, goodId: "metal_ore", itemName: "Metal Ore", quantity: 40, unitPriceMinor: 7_000, funded: true },
+        { listingId: 1102, goodId: "metals", itemName: "Refined Metals", quantity: 40, unitPriceMinor: 20_000, funded: true },
+        { listingId: 1103, goodId: "volatiles", itemName: "Water Ice", quantity: 30, unitPriceMinor: 11_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 30_000,
+        cargoMaxKg: 100_000,
+        cargoLines: [
+          { good: "metal_ore", qty: 20 },
+          { good: "volatiles", qty: 10 },
+        ],
+      },
+      locker: {
+        open: true,
+        massKg: 10_000,
+        massLimitKg: 20_000,
+        volumeL: 14_000,
+        volumeLimitL: 40_000,
+        rateMinor: 1_000, // 10cr/day for 10t
+        arrearsMinor: 0,
+        items: [
+          { good: "metals", qty: 10 },
+        ],
+      },
+      marketBulletins: {
+        byGood: {
+          metals: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 28_000, bidQty: 40, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          volatiles: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 9_000, bidQty: 40, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const liq = buildCargoLiquidationPlan(trade);
+    expect(liq.rows).toHaveLength(3);
+
+    // metal_ore (20t in hold): local 20*70cr=1400cr vs refine 2 batches -> 8t metals @280cr (Stickney) = 2240cr -> refine_first!
+    const oreRow = liq.rows.find((r) => r.goodId === "metal_ore");
+    expect(oreRow?.bestAction).toBe("refine_first");
+    expect(oreRow?.refineBatches).toBe(2);
+    expect(oreRow?.refinedValueMinor).toBe(224_000);
+    expect(oreRow?.sellLocalCommand).toBe("+market/sell 1101=20");
+    expect(oreRow?.refineQuoteCommand).toBe("+works/quote metals 2");
+
+    // metals (10t in locker): local 2000cr vs Stickney 2800cr (+800cr uplift!) -> haul_remote!
+    const metRow = liq.rows.find((r) => r.goodId === "metals");
+    expect(metRow?.lockerQty).toBe(10);
+    expect(metRow?.bestAction).toBe("haul_remote");
+    expect(metRow?.haulUpliftMinor).toBe(80_000);
+    expect(metRow?.plotHaulCommand).toBe("+ship/plan stickney");
+    expect(metRow?.sellLocalCommand).toBe("+market/sell 1102=10");
+
+    // volatiles (10t in hold): local 1100cr > Stickney 900cr -> sell_local!
+    const volRow = liq.rows.find((r) => r.goodId === "volatiles");
+    expect(volRow?.bestAction).toBe("sell_local");
+    expect(volRow?.sellLocalCommand).toBe("+market/sell 1103=10");
+
+    // Locker economics: 10t / 20t = 50% Mass-bound, 10cr/day rent, 800cr uplift -> 80 IC days break-even!
+    const lk = buildLockerEconomicsAdvisor(trade, liq);
+    expect(lk.isOpen).toBe(true);
+    expect(lk.status).toBe("healthy");
+    expect(lk.utilizationPct).toBe(50);
+    expect(lk.bindingConstraint).toBe("Mass");
+    expect(lk.dailyRentMinor).toBe(1_000);
+    expect(lk.breakEvenHoldDays).toBe(80);
+    expect(lk.checkLockerCommand).toBe("+locker");
+    expect(lk.openLockerCommand).toBeNull();
+
+    // Arrears alert + checkDebtsCommand when arrears > 0
+    const arrearsLk = buildLockerEconomicsAdvisor(
+      { ...trade, locker: { ...trade.locker, arrearsMinor: 2_500 } },
+      liq,
+    );
+    expect(arrearsLk.status).toBe("arrears");
+    expect(arrearsLk.checkDebtsCommand).toBe("+debts");
   });
 });

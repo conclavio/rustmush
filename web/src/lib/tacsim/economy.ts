@@ -13369,6 +13369,12 @@ export interface TradeAnalyzerSnapshotLike {
   } | null;
   locker?: {
     open?: boolean;
+    massKg?: number;
+    massLimitKg?: number;
+    volumeL?: number;
+    volumeLimitL?: number;
+    rateMinor?: number;
+    arrearsMinor?: number;
     items?: readonly TradeAnalyzerCargoLike[];
   } | null;
   marketBulletins?: {
@@ -15604,5 +15610,343 @@ export function buildMunitionsRestockPlan(
     totalEstimatedBuyCostMinor,
     bayRearmCommand: hasAnyBayAmmoShortage && hullRef ? `+bay/order ${hullRef}=rearm` : null,
     rows,
+  };
+}
+
+// ── Wave OV: Stowed Cargo Portfolio Liquidation & Cross-Port Arbitrage + Port Locker Rent Advisor ──
+
+export type CargoBestAction = "sell_local" | "haul_remote" | "refine_first" | "hold_no_bid";
+
+export interface CargoLiquidationRow {
+  goodId: string;
+  label: string;
+  holdQty: number;
+  lockerQty: number;
+  totalQty: number;
+  localBidListingId: number | null;
+  localBidUnitMinor: number | null;
+  localBidQty: number;
+  localSellQty: number;
+  localValueMinor: number;
+  remoteBestPortId: string | null;
+  remoteBestPortName: string | null;
+  remoteBestBidMinor: number | null;
+  remoteValueMinor: number | null;
+  haulUpliftMinor: number | null;
+  corridorRiskTier: CorridorRiskTier;
+  corridorHazardHint: string;
+  refineRecipeId: string | null;
+  refineBatches: number;
+  refinedValueMinor: number | null;
+  refineUpliftMinor: number | null;
+  bestAction: CargoBestAction;
+  bestActionLabel: string;
+  bestValueMinor: number;
+  sellLocalCommand: string | null;
+  plotHaulCommand: string | null;
+  refineQuoteCommand: string | null;
+}
+
+export interface CargoLiquidationPlan {
+  totalLocalValueMinor: number;
+  totalBestStrategyValueMinor: number;
+  totalUnrealizedUpliftMinor: number;
+  rows: CargoLiquidationRow[];
+}
+
+export type LockerEconomicsStatus = "closed" | "arrears" | "high_drag" | "empty_open" | "healthy";
+
+export interface LockerEconomicsAdvisor {
+  isOpen: boolean;
+  massKg: number;
+  massLimitKg: number;
+  volumeL: number;
+  volumeLimitL: number;
+  utilizationPct: number;
+  bindingConstraint: "Mass" | "Volume";
+  startedTonnes: number;
+  dailyRentMinor: number;
+  arrearsMinor: number;
+  totalLockerValueMinor: number;
+  lockerUnrealizedUpliftMinor: number;
+  monthlyRentDragPct: number;
+  breakEvenHoldDays: number | null;
+  status: LockerEconomicsStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  checkLockerCommand: string;
+  openLockerCommand: string | null;
+  checkDebtsCommand: string | null;
+}
+
+const PRIMARY_REFINE_BY_INPUT: Readonly<
+  Record<string, { recipeId: string; inQty: number; outGood: string; outQty: number }>
+> = {
+  metal_ore: { recipeId: "metals", inQty: 10, outGood: "metals", outQty: 4 },
+  ice_ore: { recipeId: "volatiles", inQty: 20, outGood: "volatiles", outQty: 8 },
+  carbon_ore: { recipeId: "carbon_feedstock", inQty: 5, outGood: "carbon_feedstock", outQty: 4 },
+  metals: { recipeId: "structural_alloys", inQty: 5, outGood: "structural_alloys", outQty: 4 },
+  structural_alloys: { recipeId: "fittings", inQty: 5, outGood: "industrial_parts", outQty: 5 },
+};
+
+export function buildCargoLiquidationPlan(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CargoLiquidationPlan {
+  const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName);
+  const holdMap = new Map<string, number>();
+  const lockerMap = new Map<string, number>();
+
+  for (const row of trade?.stowage?.cargoLines ?? []) {
+    const slug = normalizeGoodSlug(row.good);
+    const q = Math.max(0, Math.trunc(row.qty || 0));
+    if (!slug || q <= 0 || slug === "propellant" || slug === "provisions") continue;
+    holdMap.set(slug, (holdMap.get(slug) ?? 0) + q);
+  }
+  if (trade?.locker?.open) {
+    for (const row of trade.locker.items ?? []) {
+      const slug = normalizeGoodSlug(row.good);
+      const q = Math.max(0, Math.trunc(row.qty || 0));
+      if (!slug || q <= 0 || slug === "propellant" || slug === "provisions") continue;
+      lockerMap.set(slug, (lockerMap.get(slug) ?? 0) + q);
+    }
+  }
+
+  const allGoods = new Set<string>([...holdMap.keys(), ...lockerMap.keys()]);
+  const rows: CargoLiquidationRow[] = [];
+  let totalLocalValueMinor = 0;
+  let totalBestStrategyValueMinor = 0;
+
+  for (const slug of allGoods) {
+    const holdQty = holdMap.get(slug) ?? 0;
+    const lockerQty = lockerMap.get(slug) ?? 0;
+    const totalQty = holdQty + lockerQty;
+    if (totalQty <= 0) continue;
+
+    // Best funded local bid
+    const localBids = (trade?.bids ?? [])
+      .filter((b) => b.funded !== false && normalizeGoodSlug(b.goodId) === slug && b.unitPriceMinor > 0)
+      .slice()
+      .sort((a, b) => b.unitPriceMinor - a.unitPriceMinor);
+    const bestLocalBid = localBids[0] ?? null;
+    const localBidListingId =
+      bestLocalBid?.listingId && bestLocalBid.listingId > 0 ? bestLocalBid.listingId : null;
+    const localBidUnitMinor = bestLocalBid ? bestLocalBid.unitPriceMinor : null;
+    const localBidQty = bestLocalBid ? Math.max(0, Math.trunc(bestLocalBid.quantity || totalQty)) : 0;
+    const localSellQty = bestLocalBid ? Math.min(totalQty, Math.max(1, localBidQty)) : 0;
+    const localValueMinor = localBidUnitMinor !== null ? localBidUnitMinor * totalQty : 0;
+
+    // Best remote port bid from published bulletins
+    let remoteBestPortId: string | null = null;
+    let remoteBestPortName: string | null = null;
+    let remoteBestBidMinor: number | null = null;
+    const bQuotes = trade?.marketBulletins?.byGood?.[slug] ?? [];
+    for (const q of bQuotes) {
+      if (q.isCurrentPort || q.bestBidMinor === null || q.bestBidMinor <= 0) continue;
+      if (remoteBestBidMinor === null || q.bestBidMinor > remoteBestBidMinor) {
+        remoteBestBidMinor = q.bestBidMinor;
+        remoteBestPortId = normalizeCorridorHubId(q.portId || q.venue || q.portName);
+        remoteBestPortName = q.portName || q.portId || q.venue;
+      }
+    }
+    const remoteValueMinor = remoteBestBidMinor !== null ? remoteBestBidMinor * totalQty : null;
+    const haulUpliftMinor =
+      remoteValueMinor !== null && localBidUnitMinor !== null
+        ? remoteValueMinor - localValueMinor
+        : remoteValueMinor;
+    const risk = remoteBestPortId
+      ? resolveCorridorRisk(originHub, remoteBestPortId)
+      : { corridorId: null, riskTier: "low" as CorridorRiskTier, hazardHint: "local lane" };
+
+    // Optional Stage-1 refining valuation
+    const refSpec = PRIMARY_REFINE_BY_INPUT[slug];
+    let refineRecipeId: string | null = null;
+    let refineBatches = 0;
+    let refinedValueMinor: number | null = null;
+    let refineUpliftMinor: number | null = null;
+    if (refSpec) {
+      refineRecipeId = refSpec.recipeId;
+      refineBatches = Math.floor(totalQty / refSpec.inQty);
+      if (refineBatches > 0) {
+        const outBid = bestBidQuoteForGood(trade, refSpec.outGood);
+        if (outBid) {
+          const rem = totalQty - refineBatches * refSpec.inQty;
+          refinedValueMinor =
+            refineBatches * refSpec.outQty * outBid.unitMinor +
+            rem * (localBidUnitMinor ?? remoteBestBidMinor ?? 0);
+          refineUpliftMinor = refinedValueMinor - localValueMinor;
+        }
+      }
+    }
+
+    let bestAction: CargoBestAction = "hold_no_bid";
+    let bestValueMinor = 0;
+    if (localValueMinor > 0) {
+      bestAction = "sell_local";
+      bestValueMinor = localValueMinor;
+    }
+    if (remoteValueMinor !== null && remoteValueMinor > bestValueMinor) {
+      bestAction = "haul_remote";
+      bestValueMinor = remoteValueMinor;
+    }
+    if (refinedValueMinor !== null && refinedValueMinor > bestValueMinor) {
+      bestAction = "refine_first";
+      bestValueMinor = refinedValueMinor;
+    }
+
+    const bestActionLabel =
+      bestAction === "refine_first"
+        ? "Refine First"
+        : bestAction === "haul_remote"
+          ? "Haul Remote"
+          : bestAction === "sell_local"
+            ? "Sell Local"
+            : "No Local Bid";
+
+    const sellLocalCommand =
+      localBidListingId !== null && localSellQty > 0
+        ? `+market/sell ${localBidListingId}=${localSellQty}`
+        : null;
+    const plotHaulCommand =
+      remoteBestPortId && CORRIDOR_VENUE_WORD_SET.has(remoteBestPortId)
+        ? `+ship/plan ${remoteBestPortId}`
+        : null;
+    const refineQuoteCommand =
+      refineRecipeId && refineBatches > 0 ? `+works/quote ${refineRecipeId} ${refineBatches}` : null;
+
+    totalLocalValueMinor += localValueMinor;
+    totalBestStrategyValueMinor += bestValueMinor;
+
+    rows.push({
+      goodId: slug,
+      label: bestLocalBid?.itemName || slug.replace(/_/g, " "),
+      holdQty,
+      lockerQty,
+      totalQty,
+      localBidListingId,
+      localBidUnitMinor,
+      localBidQty,
+      localSellQty,
+      localValueMinor,
+      remoteBestPortId,
+      remoteBestPortName,
+      remoteBestBidMinor,
+      remoteValueMinor,
+      haulUpliftMinor,
+      corridorRiskTier: risk.riskTier,
+      corridorHazardHint: risk.hazardHint,
+      refineRecipeId,
+      refineBatches,
+      refinedValueMinor,
+      refineUpliftMinor,
+      bestAction,
+      bestActionLabel,
+      bestValueMinor,
+      sellLocalCommand,
+      plotHaulCommand,
+      refineQuoteCommand,
+    });
+  }
+
+  rows.sort((a, b) => b.bestValueMinor - a.bestValueMinor || b.totalQty - a.totalQty);
+  return {
+    totalLocalValueMinor,
+    totalBestStrategyValueMinor,
+    totalUnrealizedUpliftMinor: Math.max(0, totalBestStrategyValueMinor - totalLocalValueMinor),
+    rows,
+  };
+}
+
+export function buildLockerEconomicsAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  liquidation?: CargoLiquidationPlan | null,
+): LockerEconomicsAdvisor {
+  const lk = trade?.locker;
+  const isOpen = Boolean(lk?.open);
+  const massKg = Math.max(0, Math.trunc(lk?.massKg ?? 0));
+  const massLimitKg = Math.max(1_000, Math.trunc(lk?.massLimitKg ?? 20_000));
+  const volumeL = Math.max(0, Math.trunc(lk?.volumeL ?? 0));
+  const volumeLimitL = Math.max(1_000, Math.trunc(lk?.volumeLimitL ?? 40_000));
+  const massPct = Math.min(100, Math.round((massKg * 100) / massLimitKg));
+  const volPct = Math.min(100, Math.round((volumeL * 100) / volumeLimitL));
+  const utilizationPct = Math.max(massPct, volPct);
+  const bindingConstraint: "Mass" | "Volume" = volPct > massPct ? "Volume" : "Mass";
+
+  const startedTonnes = massKg > 0 ? Math.ceil(massKg / 1_000) : 0;
+  // Server `locker.rs`: 1 cr/IC day per started tonne (100 minor/t/day).
+  const dailyRentMinor = isOpen
+    ? Math.max(0, Math.trunc(lk?.rateMinor ?? 0)) || startedTonnes * 100
+    : 0;
+  const arrearsMinor = isOpen ? Math.max(0, Math.trunc(lk?.arrearsMinor ?? 0)) : 0;
+
+  let totalLockerValueMinor = 0;
+  let lockerUnrealizedUpliftMinor = 0;
+  if (isOpen) {
+    const liq = liquidation ?? buildCargoLiquidationPlan(trade);
+    for (const row of liq.rows) {
+      if (row.lockerQty <= 0 || row.totalQty <= 0) continue;
+      const frac = row.lockerQty / row.totalQty;
+      totalLockerValueMinor += Math.round(row.bestValueMinor * frac);
+      const uplift = Math.max(0, row.bestValueMinor - row.localValueMinor);
+      lockerUnrealizedUpliftMinor += Math.round(uplift * frac);
+    }
+  }
+
+  const monthlyRentDragPct =
+    dailyRentMinor > 0 && totalLockerValueMinor > 0
+      ? Math.round((dailyRentMinor * 30 * 100) / totalLockerValueMinor)
+      : 0;
+  const breakEvenHoldDays =
+    dailyRentMinor > 0 && lockerUnrealizedUpliftMinor > 0
+      ? Math.floor(lockerUnrealizedUpliftMinor / dailyRentMinor)
+      : null;
+
+  let status: LockerEconomicsStatus = "closed";
+  let statusLabel = "No Locker";
+  let advisoryNote = "Open a port locker (+locker/open) to stage up to 20 t / 40 m³ at 1 cr/t per IC day.";
+
+  if (isOpen) {
+    if (arrearsMinor > 0) {
+      status = "arrears";
+      statusLabel = "Arrears Due";
+      advisoryNote = `Locker owes ${formatMinorCreditsCompact(arrearsMinor)} in unpaid rent — fund your account and run +locker to clear arrears.`;
+    } else if (massKg === 0 && (lk?.items?.length ?? 0) === 0) {
+      status = "empty_open";
+      statusLabel = "Empty Locker";
+      advisoryNote = "Locker is open and empty (0 cr/day rent while empty). Ready to receive buys or overflow cargo.";
+    } else if (monthlyRentDragPct >= 15) {
+      status = "high_drag";
+      statusLabel = "High Rent Drag";
+      advisoryNote = `30-day rent eats ~${monthlyRentDragPct}% of locker inventory value — sell locally or load out soon.`;
+    } else {
+      status = "healthy";
+      statusLabel = "Healthy Storage";
+      advisoryNote =
+        breakEvenHoldDays !== null
+          ? `Storage rent (${formatMinorCreditsCompact(dailyRentMinor)}/day) stays profitable for up to ${breakEvenHoldDays} IC day(s) of holding uplift.`
+          : `Storage rent is ${formatMinorCreditsCompact(dailyRentMinor)}/day (${utilizationPct}% ${bindingConstraint.toLowerCase()}-bound).`;
+    }
+  }
+
+  return {
+    isOpen,
+    massKg,
+    massLimitKg,
+    volumeL,
+    volumeLimitL,
+    utilizationPct,
+    bindingConstraint,
+    startedTonnes,
+    dailyRentMinor,
+    arrearsMinor,
+    totalLockerValueMinor,
+    lockerUnrealizedUpliftMinor,
+    monthlyRentDragPct,
+    breakEvenHoldDays,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkLockerCommand: "+locker",
+    openLockerCommand: !isOpen ? "+locker/open" : null,
+    checkDebtsCommand: arrearsMinor > 0 ? "+debts" : null,
   };
 }

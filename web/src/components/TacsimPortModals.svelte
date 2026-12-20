@@ -270,7 +270,9 @@
     buildBayRefitPartsPlan,
     buildBayStripVsRepairPlan,
     buildBayTriagePlan,
+    buildCargoLiquidationPlan,
     buildCoopBuyoutForecast,
+    buildLockerEconomicsAdvisor,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
     buildOreHaulPipelinePlan,
@@ -571,6 +573,8 @@
   let armedBuyoutForecast = $state<boolean>(false);
   // Wave OT: Bay Refit Parts Sourcing & Strip-vs-Repair Advisor
   let armedStripAdvisorKey = $state<string | null>(null);
+  // Wave OV: Cargo Liquidation & Port Locker Rent Break-Even Advisor
+  let armedCargoSellKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1446,6 +1450,19 @@
       app.tacsim.trade.hullId || "ship",
     ),
   );
+  const liveCargoLiquidation = $derived(buildCargoLiquidationPlan(app.tacsim.trade));
+  const liveLockerEconomics = $derived(
+    buildLockerEconomicsAdvisor(app.tacsim.trade, liveCargoLiquidation),
+  );
+  function triggerArmedCargoSell(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedCargoSellKey !== key) {
+      armedCargoSellKey = key;
+      return;
+    }
+    armedCargoSellKey = null;
+    onCmd(cmd);
+  }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -10061,6 +10078,117 @@
                       </div>
                     </div>
                   {/each}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Stowed Cargo Liquidation &amp; Cross-Port Arbitrage</h4>
+                  {#if liveCargoLiquidation.rows.length > 0}
+                    <span class="muted">
+                      Local {formatMinorCreditsCompact(liveCargoLiquidation.totalLocalValueMinor)} · Best {formatMinorCreditsCompact(liveCargoLiquidation.totalBestStrategyValueMinor)}
+                      {#if liveCargoLiquidation.totalUnrealizedUpliftMinor > 0}
+                        {" "}(<strong>+{formatMinorCreditsCompact(liveCargoLiquidation.totalUnrealizedUpliftMinor)} uplift</strong>)
+                      {/if}
+                    </span>
+                  {/if}
+                </div>
+                {#if liveCargoLiquidation.rows.length > 0}
+                  <div class="order-cards" aria-label="cargo portfolio liquidation advisor">
+                    {#each liveCargoLiquidation.rows as cr (`cargoliq-${cr.goodId}`)}
+                      <div class="order-card">
+                        <div class="order-card-head">
+                          <strong>{cr.label}</strong>
+                          <span
+                            class="badge"
+                            data-tone={cr.bestAction === "refine_first" || cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
+                          >
+                            {cr.bestActionLabel} · {formatMinorCreditsCompact(cr.bestValueMinor)}
+                          </span>
+                          <span class="muted">
+                            {cr.totalQty}t ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
+                            {#if cr.localValueMinor > 0}
+                              {" "}· Local {formatMinorCreditsCompact(cr.localValueMinor)}
+                            {/if}
+                            {#if cr.remoteBestPortName && cr.remoteValueMinor !== null}
+                              {" "}· {cr.remoteBestPortName} {formatMinorCreditsCompact(cr.remoteValueMinor)}
+                            {/if}
+                            {#if cr.refinedValueMinor !== null}
+                              {" "}· Refined {formatMinorCreditsCompact(cr.refinedValueMinor)}
+                            {/if}
+                          </span>
+                          {#if cr.sellLocalCommand}
+                            <button
+                              type="button"
+                              class={armedCargoSellKey === cr.goodId ? "sellbtn sm" : "ghost sm"}
+                              onclick={() => triggerArmedCargoSell(cr.goodId, cr.sellLocalCommand)}
+                            >
+                              {armedCargoSellKey === cr.goodId ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
+                            </button>
+                          {/if}
+                          {#if cr.refineQuoteCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(cr.refineQuoteCommand!)}>
+                              Quote Smelt ×{cr.refineBatches}
+                            </button>
+                          {/if}
+                          {#if cr.plotHaulCommand}
+                            <button type="button" class="buybtn sm" onclick={() => onCmd(cr.plotHaulCommand!)}>
+                              Plot {cr.remoteBestPortName}
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted" style="margin-top: 0.35rem;">
+                    No trade cargo currently stowed in your Hold or Open Locker.
+                  </p>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Locker Rent &amp; Break-Even Advisor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLockerEconomics.checkLockerCommand)}>
+                      Check Locker
+                    </button>
+                    {#if liveLockerEconomics.openLockerCommand}
+                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveLockerEconomics.openLockerCommand!)}>
+                        Open Locker
+                      </button>
+                    {/if}
+                    {#if liveLockerEconomics.checkDebtsCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveLockerEconomics.checkDebtsCommand!)}>
+                        Check Debts
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port locker economics advisor">
+                  <div class="order-card-head">
+                    <strong>Port Locker</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveLockerEconomics.status === "arrears" || liveLockerEconomics.status === "high_drag" ? "warn" : liveLockerEconomics.status === "healthy" ? "ok" : "neutral"}
+                    >
+                      {liveLockerEconomics.statusLabel}
+                    </span>
+                    <span class="muted">
+                      {#if liveLockerEconomics.isOpen}
+                        {liveLockerEconomics.utilizationPct}% ({liveLockerEconomics.bindingConstraint}) · Rent {formatMinorCreditsCompact(liveLockerEconomics.dailyRentMinor)}/day
+                        {#if liveLockerEconomics.arrearsMinor > 0}
+                          {" "}· Arrears <strong>{formatMinorCreditsCompact(liveLockerEconomics.arrearsMinor)}</strong>
+                        {/if}
+                        {#if liveLockerEconomics.totalLockerValueMinor > 0}
+                          {" "}· Value {formatMinorCreditsCompact(liveLockerEconomics.totalLockerValueMinor)}
+                        {/if}
+                        {#if liveLockerEconomics.breakEvenHoldDays !== null}
+                          {" "}· Break-even {liveLockerEconomics.breakEvenHoldDays}d
+                        {/if}
+                      {:else}
+                        Not open at this venue
+                      {/if}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.2rem 0 0;">{liveLockerEconomics.advisoryNote}</p>
                 </div>
               </section>
             {/if}

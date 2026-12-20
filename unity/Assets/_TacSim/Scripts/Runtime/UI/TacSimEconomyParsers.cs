@@ -13389,6 +13389,284 @@ namespace TacSim.UI
             plan.TotalEstimatedBuyCostMinor = totalBuyCost;
             return plan;
         }
+
+        // ── Wave OV: Stowed Cargo Portfolio Liquidation & Cross-Port Arbitrage + Port Locker Rent Advisor ──
+
+        private static readonly Dictionary<string, (string RecipeId, int InQty, string OutGood, int OutQty)> PrimaryRefineByInput =
+            new Dictionary<string, (string RecipeId, int InQty, string OutGood, int OutQty)>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "metal_ore", ("metals", 10, "metals", 4) },
+                { "ice_ore", ("volatiles", 20, "volatiles", 8) },
+                { "carbon_ore", ("carbon_feedstock", 5, "carbon_feedstock", 4) },
+                { "metals", ("structural_alloys", 5, "structural_alloys", 4) },
+                { "structural_alloys", ("fittings", 5, "industrial_parts", 5) }
+            };
+
+        public static CargoLiquidationPlan BuildCargoLiquidationPlan(TacSimTradeAndShipState trade)
+        {
+            var plan = new CargoLiquidationPlan();
+            if (trade == null) return plan;
+
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.ShipDockedPort);
+            var holdMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var lockerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var allGoods = new List<string>();
+            var seenGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddMap(IReadOnlyList<HoldCargoLot> lots, Dictionary<string, int> dst)
+            {
+                if (lots == null) return;
+                for (int i = 0; i < lots.Count; i++)
+                {
+                    var lot = lots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(lot.GoodId) ? lot.GoodId : lot.Label);
+                    if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
+                    dst.TryGetValue(slug, out int cur);
+                    dst[slug] = cur + lot.Quantity;
+                    if (seenGoods.Add(slug)) allGoods.Add(slug);
+                }
+            }
+
+            AddMap(trade.CargoLots, holdMap);
+            if (trade.PortLockerOpen) AddMap(trade.PortLockerItems, lockerMap);
+
+            long totalLocal = 0L;
+            long totalBest = 0L;
+
+            for (int g = 0; g < allGoods.Count; g++)
+            {
+                string slug = allGoods[g];
+                holdMap.TryGetValue(slug, out int holdQty);
+                lockerMap.TryGetValue(slug, out int lockerQty);
+                int totalQty = holdQty + lockerQty;
+                if (totalQty <= 0) continue;
+
+                MarketListingRow bestLocalBid = null;
+                if (trade.Listings != null)
+                {
+                    for (int li = 0; li < trade.Listings.Count; li++)
+                    {
+                        var row = trade.Listings[li];
+                        if (row == null || !row.IsWantedBid || !row.IsFunded || row.UnitPriceMinor <= 0L) continue;
+                        if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != slug) continue;
+                        if (bestLocalBid == null || row.UnitPriceMinor > bestLocalBid.UnitPriceMinor) bestLocalBid = row;
+                    }
+                }
+
+                ulong? localListingId = (bestLocalBid != null && bestLocalBid.ListingId > 0UL) ? (ulong?)bestLocalBid.ListingId : null;
+                long? localBidUnit = bestLocalBid != null ? (long?)bestLocalBid.UnitPriceMinor : null;
+                int localBidQty = bestLocalBid != null ? (bestLocalBid.Quantity > 0 ? bestLocalBid.Quantity : totalQty) : 0;
+                int localSellQty = bestLocalBid != null ? Math.Min(totalQty, Math.Max(1, localBidQty)) : 0;
+                long localVal = localBidUnit.HasValue ? localBidUnit.Value * totalQty : 0L;
+
+                string remotePortId = string.Empty;
+                string remotePortName = string.Empty;
+                long? remoteBidUnit = null;
+                if (trade.BulletinByGood != null && trade.BulletinByGood.TryGetValue(slug, out var bQuotes) && bQuotes != null)
+                {
+                    for (int bi = 0; bi < bQuotes.Count; bi++)
+                    {
+                        var q = bQuotes[bi];
+                        if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
+                        if (!remoteBidUnit.HasValue || q.BestBidMinor.Value > remoteBidUnit.Value)
+                        {
+                            remoteBidUnit = q.BestBidMinor.Value;
+                            remotePortId = NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                            remotePortName = !string.IsNullOrEmpty(q.PortName) ? q.PortName : (!string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue);
+                        }
+                    }
+                }
+
+                long? remoteVal = remoteBidUnit.HasValue ? (long?)(remoteBidUnit.Value * totalQty) : null;
+                long? haulUplift = remoteVal.HasValue
+                    ? (localBidUnit.HasValue ? (long?)(remoteVal.Value - localVal) : remoteVal)
+                    : null;
+                var risk = !string.IsNullOrEmpty(remotePortId)
+                    ? ResolveCorridorRisk(originHub, remotePortId)
+                    : (CorridorId: string.Empty, RiskTier: "low", HazardHint: "local lane");
+
+                string refRecipe = string.Empty;
+                int refBatches = 0;
+                long? refVal = null;
+                long? refUplift = null;
+                if (PrimaryRefineByInput.TryGetValue(slug, out var refSpec))
+                {
+                    refRecipe = refSpec.RecipeId;
+                    refBatches = totalQty / Math.Max(1, refSpec.InQty);
+                    if (refBatches > 0 && TryBestBidQuoteForGood(trade, refSpec.OutGood, out long outBid, out _))
+                    {
+                        int rem = totalQty - refBatches * refSpec.InQty;
+                        long remUnit = localBidUnit ?? remoteBidUnit ?? 0L;
+                        refVal = refBatches * refSpec.OutQty * outBid + rem * remUnit;
+                        refUplift = refVal.Value - localVal;
+                    }
+                }
+
+                string bestAct = "hold_no_bid";
+                long bestVal = 0L;
+                if (localVal > 0L) { bestAct = "sell_local"; bestVal = localVal; }
+                if (remoteVal.HasValue && remoteVal.Value > bestVal) { bestAct = "haul_remote"; bestVal = remoteVal.Value; }
+                if (refVal.HasValue && refVal.Value > bestVal) { bestAct = "refine_first"; bestVal = refVal.Value; }
+
+                string bestLabel = bestAct == "refine_first"
+                    ? "Refine First"
+                    : bestAct == "haul_remote"
+                        ? "Haul Remote"
+                        : bestAct == "sell_local"
+                            ? "Sell Local"
+                            : "No Local Bid";
+
+                string sellCmd = (localListingId.HasValue && localSellQty > 0) ? $"+market/sell {localListingId.Value}={localSellQty}" : string.Empty;
+                string plotCmd = (!string.IsNullOrEmpty(remotePortId) && CorridorVenueWordSet.Contains(remotePortId)) ? $"+ship/plan {remotePortId}" : string.Empty;
+                string refCmd = (!string.IsNullOrEmpty(refRecipe) && refBatches > 0) ? $"+works/quote {refRecipe} {refBatches}" : string.Empty;
+
+                totalLocal += localVal;
+                totalBest += bestVal;
+
+                plan.Rows.Add(new CargoLiquidationRow
+                {
+                    GoodId = slug,
+                    Label = bestLocalBid != null && !string.IsNullOrEmpty(bestLocalBid.ItemName) ? bestLocalBid.ItemName : slug.Replace('_', ' '),
+                    HoldQty = holdQty,
+                    LockerQty = lockerQty,
+                    TotalQty = totalQty,
+                    LocalBidListingId = localListingId,
+                    LocalBidUnitMinor = localBidUnit,
+                    LocalBidQty = localBidQty,
+                    LocalSellQty = localSellQty,
+                    LocalValueMinor = localVal,
+                    RemoteBestPortId = remotePortId,
+                    RemoteBestPortName = remotePortName,
+                    RemoteBestBidMinor = remoteBidUnit,
+                    RemoteValueMinor = remoteVal,
+                    HaulUpliftMinor = haulUplift,
+                    CorridorRiskTier = risk.RiskTier,
+                    CorridorHazardHint = risk.HazardHint,
+                    RefineRecipeId = refRecipe,
+                    RefineBatches = refBatches,
+                    RefinedValueMinor = refVal,
+                    RefineUpliftMinor = refUplift,
+                    BestAction = bestAct,
+                    BestActionLabel = bestLabel,
+                    BestValueMinor = bestVal,
+                    SellLocalCommand = sellCmd,
+                    PlotHaulCommand = plotCmd,
+                    RefineQuoteCommand = refCmd
+                });
+            }
+
+            plan.Rows.Sort((a, b) =>
+            {
+                int cmp = b.BestValueMinor.CompareTo(a.BestValueMinor);
+                return cmp != 0 ? cmp : b.TotalQty.CompareTo(a.TotalQty);
+            });
+            plan.TotalLocalValueMinor = totalLocal;
+            plan.TotalBestStrategyValueMinor = totalBest;
+            plan.TotalUnrealizedUpliftMinor = Math.Max(0L, totalBest - totalLocal);
+            return plan;
+        }
+
+        public static LockerEconomicsAdvisor BuildLockerEconomicsAdvisor(
+            TacSimTradeAndShipState trade,
+            CargoLiquidationPlan liquidation = null)
+        {
+            bool isOpen = trade != null && trade.PortLockerOpen;
+            long massKg = trade != null ? Math.Max(0L, trade.PortLockerMassKg) : 0L;
+            long massLimitKg = (trade != null && trade.PortLockerMassLimitKg > 0L) ? trade.PortLockerMassLimitKg : 20000L;
+            long volL = trade != null ? Math.Max(0L, trade.PortLockerVolumeL) : 0L;
+            long volLimitL = (trade != null && trade.PortLockerVolumeLimitL > 0L) ? trade.PortLockerVolumeLimitL : 40000L;
+            int massPct = Math.Min(100, (int)Math.Round(massKg * 100.0 / massLimitKg));
+            int volPct = Math.Min(100, (int)Math.Round(volL * 100.0 / volLimitL));
+            int utilPct = Math.Max(massPct, volPct);
+            string binding = volPct > massPct ? "Volume" : "Mass";
+
+            int startedTonnes = massKg > 0L ? (int)((massKg + 999L) / 1000L) : 0;
+            long dailyRent = isOpen
+                ? (trade.PortLockerRateMinor > 0L ? trade.PortLockerRateMinor : startedTonnes * 100L)
+                : 0L;
+            long arrears = isOpen ? Math.Max(0L, trade.PortLockerArrearsMinor) : 0L;
+
+            long totalLockerVal = 0L;
+            long lockerUplift = 0L;
+            if (isOpen)
+            {
+                var liq = liquidation ?? BuildCargoLiquidationPlan(trade);
+                for (int i = 0; i < liq.Rows.Count; i++)
+                {
+                    var r = liq.Rows[i];
+                    if (r.LockerQty <= 0 || r.TotalQty <= 0) continue;
+                    double frac = (double)r.LockerQty / r.TotalQty;
+                    totalLockerVal += (long)Math.Round(r.BestValueMinor * frac);
+                    long up = Math.Max(0L, r.BestValueMinor - r.LocalValueMinor);
+                    lockerUplift += (long)Math.Round(up * frac);
+                }
+            }
+
+            int monthlyDragPct = (dailyRent > 0L && totalLockerVal > 0L)
+                ? (int)Math.Round(dailyRent * 30.0 * 100.0 / totalLockerVal)
+                : 0;
+            int? breakEvenDays = (dailyRent > 0L && lockerUplift > 0L)
+                ? (int?)(lockerUplift / dailyRent)
+                : null;
+
+            string status = "closed";
+            string statusLabel = "No Locker";
+            string note = "Open a port locker (+locker/open) to stage up to 20 t / 40 m3 at 1 cr/t per IC day.";
+            if (isOpen)
+            {
+                if (arrears > 0L)
+                {
+                    status = "arrears";
+                    statusLabel = "Arrears Due";
+                    note = $"Locker owes {FormatMinorCreditsCompact(arrears)} in unpaid rent — fund your account and run +locker to clear arrears.";
+                }
+                else if (massKg == 0L && (trade.PortLockerItems == null || trade.PortLockerItems.Count == 0))
+                {
+                    status = "empty_open";
+                    statusLabel = "Empty Locker";
+                    note = "Locker is open and empty (0 cr/day rent while empty). Ready to receive buys or overflow cargo.";
+                }
+                else if (monthlyDragPct >= 15)
+                {
+                    status = "high_drag";
+                    statusLabel = "High Rent Drag";
+                    note = $"30-day rent eats ~{monthlyDragPct}% of locker inventory value — sell locally or load out soon.";
+                }
+                else
+                {
+                    status = "healthy";
+                    statusLabel = "Healthy Storage";
+                    note = breakEvenDays.HasValue
+                        ? $"Storage rent ({FormatMinorCreditsCompact(dailyRent)}/day) stays profitable for up to {breakEvenDays.Value} IC day(s) of holding uplift."
+                        : $"Storage rent is {FormatMinorCreditsCompact(dailyRent)}/day ({utilPct}% {binding.ToLowerInvariant()}-bound).";
+                }
+            }
+
+            return new LockerEconomicsAdvisor
+            {
+                IsOpen = isOpen,
+                MassKg = massKg,
+                MassLimitKg = massLimitKg,
+                VolumeL = volL,
+                VolumeLimitL = volLimitL,
+                UtilizationPct = utilPct,
+                BindingConstraint = binding,
+                StartedTonnes = startedTonnes,
+                DailyRentMinor = dailyRent,
+                ArrearsMinor = arrears,
+                TotalLockerValueMinor = totalLockerVal,
+                LockerUnrealizedUpliftMinor = lockerUplift,
+                MonthlyRentDragPct = monthlyDragPct,
+                BreakEvenHoldDays = breakEvenDays,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note,
+                CheckLockerCommand = "+locker",
+                OpenLockerCommand = !isOpen ? "+locker/open" : string.Empty,
+                CheckDebtsCommand = arrears > 0L ? "+debts" : string.Empty
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -14405,6 +14683,69 @@ namespace TacSim.UI
         public long TotalEstimatedBuyCostMinor;
         public string BayRearmCommand = string.Empty;
         public List<MunitionsRestockRow> Rows { get; } = new List<MunitionsRestockRow>();
+    }
+
+    public sealed class CargoLiquidationRow
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public int HoldQty;
+        public int LockerQty;
+        public int TotalQty;
+        public ulong? LocalBidListingId;
+        public long? LocalBidUnitMinor;
+        public int LocalBidQty;
+        public int LocalSellQty;
+        public long LocalValueMinor;
+        public string RemoteBestPortId = string.Empty;
+        public string RemoteBestPortName = string.Empty;
+        public long? RemoteBestBidMinor;
+        public long? RemoteValueMinor;
+        public long? HaulUpliftMinor;
+        public string CorridorRiskTier = "low";
+        public string CorridorHazardHint = string.Empty;
+        public string RefineRecipeId = string.Empty;
+        public int RefineBatches;
+        public long? RefinedValueMinor;
+        public long? RefineUpliftMinor;
+        public string BestAction = "hold_no_bid";
+        public string BestActionLabel = "No Local Bid";
+        public long BestValueMinor;
+        public string SellLocalCommand = string.Empty;
+        public string PlotHaulCommand = string.Empty;
+        public string RefineQuoteCommand = string.Empty;
+    }
+
+    public sealed class CargoLiquidationPlan
+    {
+        public long TotalLocalValueMinor;
+        public long TotalBestStrategyValueMinor;
+        public long TotalUnrealizedUpliftMinor;
+        public List<CargoLiquidationRow> Rows { get; } = new List<CargoLiquidationRow>();
+    }
+
+    public sealed class LockerEconomicsAdvisor
+    {
+        public bool IsOpen;
+        public long MassKg;
+        public long MassLimitKg = 20000L;
+        public long VolumeL;
+        public long VolumeLimitL = 40000L;
+        public int UtilizationPct;
+        public string BindingConstraint = "Mass";
+        public int StartedTonnes;
+        public long DailyRentMinor;
+        public long ArrearsMinor;
+        public long TotalLockerValueMinor;
+        public long LockerUnrealizedUpliftMinor;
+        public int MonthlyRentDragPct;
+        public int? BreakEvenHoldDays;
+        public string Status = "closed";
+        public string StatusLabel = "No Locker";
+        public string AdvisoryNote = string.Empty;
+        public string CheckLockerCommand = "+locker";
+        public string OpenLockerCommand = string.Empty;
+        public string CheckDebtsCommand = string.Empty;
     }
 
     public sealed class ParsedOreDepositRow
