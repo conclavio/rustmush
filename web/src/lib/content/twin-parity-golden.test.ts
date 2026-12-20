@@ -164,6 +164,11 @@ import {
   type MiningRichness,
 } from "./resource-tool-audit";
 import {
+  analyzeShipMissionEnvelope,
+  auditShipLogisticsRail,
+  autoSizeShipForMission,
+} from "./ship-logistics-rail-audit";
+import {
   analyzeSensorEwMatrix,
   applySensorEwPreset,
   simulateSensorDetectionEnvelope,
@@ -4222,6 +4227,101 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(kCycEnv.throughputRatioVsPeerPct).toBe(wtSec.lockoutAfterCycleTune.throughputRatioVsPeerPct);
       expect(kCycEnv.balanceScore).toBe(wtSec.lockoutAfterCycleTune.balanceScore);
       expect(kCycEnv.balanceGrade).toBe(wtSec.lockoutAfterCycleTune.balanceGrade);
+    }
+
+    // Ship Mission Endurance Delta-V Envelope & 1-Click Tank/Provisions Auto-Sizer (engine #66)
+    {
+      const smSec = FIXTURE.shipMissionEnvelopeAndTankSizer;
+      const courierDoc: JsonValue = {
+        manifest: { id: "tacsim.pack.belt_courier", version: 1 },
+        entries: {
+          "tacsim.unit.belt_courier": {
+            kind: "unit",
+            def: {
+              label: "Belt Courier",
+              class: "hauler",
+              logistics: {
+                dry_mass_t: 240,
+                stowage: {
+                  cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 100000 } },
+                  propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 30000, "si.volume_l": 30000 } },
+                  provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 60, "si.volume_l": 150 } },
+                },
+                berths: 4,
+                occupant_allowance_kg: 100,
+                payload_ceiling_kg: 132000,
+                drive: {
+                  class: "coast_hauler",
+                  law: { flip: { accel_mg: 500, exhaust_kms: 15000, landing_accel_mg: 50 } },
+                },
+              },
+            },
+          },
+        },
+      };
+
+      const smInB = analyzeShipMissionEnvelope(courierDoc, "inner_corridor");
+      expect(smInB.hasMissionProfile).toBe(true);
+      expect(smInB.loadCurve).toHaveLength(5);
+      expect(smInB.wetToDryMassRatio).toBe(smSec.innerBefore.wetToDryMassRatio);
+      expect(smInB.propellantMassFractionPct).toBe(smSec.innerBefore.propellantMassFractionPct);
+      expect(smInB.unladenDeltaVKms).toBe(smSec.innerBefore.unladenDeltaVKms);
+      expect(smInB.fullLoadDeltaVKms).toBe(smSec.innerBefore.fullLoadDeltaVKms);
+      expect(smInB.unladenMaxRangeAu).toBe(smSec.innerBefore.unladenMaxRangeAu);
+      expect(smInB.fullLoadMaxRangeAu).toBe(smSec.innerBefore.fullLoadMaxRangeAu);
+      expect(smInB.fullLoadRoundTripAu).toBe(smSec.innerBefore.fullLoadRoundTripAu);
+      expect(smInB.oneWayClearedCount).toBe(smSec.innerBefore.oneWayClearedCount);
+      expect(smInB.roundTripClearedCount).toBe(smSec.innerBefore.roundTripClearedCount);
+      expect(smInB.requiredPropellantT).toBe(smSec.innerBefore.requiredPropellantT);
+      expect(smInB.propellantDeficitT).toBe(smSec.innerBefore.propellantDeficitT);
+      expect(smInB.requiredProvisionsKg).toBe(smSec.innerBefore.requiredProvisionsKg);
+      expect(smInB.provisionsDeficitKg).toBe(smSec.innerBefore.provisionsDeficitKg);
+      expect(smInB.enduranceScore).toBe(smSec.innerBefore.enduranceScore);
+      expect(smInB.enduranceGrade).toBe(smSec.innerBefore.enduranceGrade);
+
+      const inSized = autoSizeShipForMission(courierDoc, "inner_corridor");
+      expect(inSized.resized).toBe(true);
+      expect(inSized.nextPropellantT).toBe(smSec.innerAfter.nextPropellantT);
+      expect(inSized.nextProvisionsKg).toBe(smSec.innerAfter.nextProvisionsKg);
+      expect(inSized.nextPayloadCeilingKg).toBe(smSec.innerAfter.nextPayloadCeilingKg);
+      expect(auditShipLogisticsRail(inSized.doc).errorCount).toBe(0);
+      expect(autoSizeShipForMission(inSized.doc, "inner_corridor").resized).toBe(false);
+
+      const smInA = analyzeShipMissionEnvelope(inSized.doc, "inner_corridor");
+      expect(smInA.wetToDryMassRatio).toBe(smSec.innerAfter.wetToDryMassRatio);
+      expect(smInA.propellantMassFractionPct).toBe(smSec.innerAfter.propellantMassFractionPct);
+      expect(smInA.fullLoadDeltaVKms).toBe(smSec.innerAfter.fullLoadDeltaVKms);
+      expect(smInA.fullLoadMaxRangeAu).toBe(smSec.innerAfter.fullLoadMaxRangeAu);
+      expect(smInA.fullLoadRoundTripAu).toBe(smSec.innerAfter.fullLoadRoundTripAu);
+      expect(smInA.oneWayClearedCount).toBe(smSec.innerAfter.oneWayClearedCount);
+      expect(smInA.roundTripClearedCount).toBe(smSec.innerAfter.roundTripClearedCount);
+      expect(smInA.enduranceScore).toBe(smSec.innerAfter.enduranceScore);
+      expect(smInA.enduranceGrade).toBe(smSec.innerAfter.enduranceGrade);
+
+      const smDeepB = analyzeShipMissionEnvelope(inSized.doc, "deep_roundtrip");
+      expect(smDeepB.requiredPropellantT).toBe(smSec.deepBefore.requiredPropellantT);
+      expect(smDeepB.propellantDeficitT).toBe(smSec.deepBefore.propellantDeficitT);
+      expect(smDeepB.enduranceScore).toBe(smSec.deepBefore.enduranceScore);
+      expect(smDeepB.enduranceGrade).toBe(smSec.deepBefore.enduranceGrade);
+
+      const deepSized = autoSizeShipForMission(inSized.doc, "deep_roundtrip");
+      expect(deepSized.resized).toBe(true);
+      expect(deepSized.nextPropellantT).toBe(smSec.deepAfter.nextPropellantT);
+      expect(deepSized.nextPayloadCeilingKg).toBe(smSec.deepAfter.nextPayloadCeilingKg);
+      expect(auditShipLogisticsRail(deepSized.doc).errorCount).toBe(0);
+
+      const smDeepA = analyzeShipMissionEnvelope(deepSized.doc, "deep_roundtrip");
+      expect(smDeepA.wetToDryMassRatio).toBe(smSec.deepAfter.wetToDryMassRatio);
+      expect(smDeepA.propellantMassFractionPct).toBe(smSec.deepAfter.propellantMassFractionPct);
+      expect(smDeepA.unladenDeltaVKms).toBe(smSec.deepAfter.unladenDeltaVKms);
+      expect(smDeepA.fullLoadDeltaVKms).toBe(smSec.deepAfter.fullLoadDeltaVKms);
+      expect(smDeepA.unladenMaxRangeAu).toBe(smSec.deepAfter.unladenMaxRangeAu);
+      expect(smDeepA.fullLoadMaxRangeAu).toBe(smSec.deepAfter.fullLoadMaxRangeAu);
+      expect(smDeepA.fullLoadRoundTripAu).toBe(smSec.deepAfter.fullLoadRoundTripAu);
+      expect(smDeepA.oneWayClearedCount).toBe(smSec.deepAfter.oneWayClearedCount);
+      expect(smDeepA.roundTripClearedCount).toBe(smSec.deepAfter.roundTripClearedCount);
+      expect(smDeepA.enduranceScore).toBe(smSec.deepAfter.enduranceScore);
+      expect(smDeepA.enduranceGrade).toBe(smSec.deepAfter.enduranceGrade);
     }
   });
 });

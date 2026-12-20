@@ -3641,6 +3641,106 @@ namespace TacSim.Tests
                 Assert.AreEqual(expKC.Int("balanceScore", -1), kCycEnv.BalanceScore);
                 Assert.AreEqual(expKC.Str("balanceGrade", ""), kCycEnv.BalanceGrade);
             }
+
+            // Ship Mission Endurance Delta-V Envelope & 1-Click Tank/Provisions Auto-Sizer (engine #66)
+            {
+                var smSec = fx["shipMissionEnvelopeAndTankSizer"];
+                var courierDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.belt_courier"", ""version"": 1 },
+                    ""entries"": {
+                        ""tacsim.unit.belt_courier"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Belt Courier"",
+                                ""class"": ""hauler"",
+                                ""logistics"": {
+                                    ""dry_mass_t"": 240,
+                                    ""stowage"": {
+                                        ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 100000, ""si.volume_l"": 100000 } },
+                                        ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 30000, ""si.volume_l"": 30000 } },
+                                        ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 60, ""si.volume_l"": 150 } }
+                                    },
+                                    ""berths"": 4,
+                                    ""occupant_allowance_kg"": 100,
+                                    ""payload_ceiling_kg"": 132000,
+                                    ""drive"": {
+                                        ""class"": ""coast_hauler"",
+                                        ""law"": { ""flip"": { ""accel_mg"": 500, ""exhaust_kms"": 15000, ""landing_accel_mg"": 50 } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                var smInB = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(courierDoc, "inner_corridor");
+                var expIB = smSec["innerBefore"];
+                Assert.IsTrue(smInB.HasMissionProfile);
+                Assert.AreEqual(5, smInB.LoadCurve.Count);
+                Assert.AreEqual(expIB.Double("wetToDryMassRatio", -1), smInB.WetToDryMassRatio, 0.01);
+                Assert.AreEqual(expIB.Double("propellantMassFractionPct", -1), smInB.PropellantMassFractionPct, 0.01);
+                Assert.AreEqual(expIB.Double("unladenDeltaVKms", -1), smInB.UnladenDeltaVKms, 0.01);
+                Assert.AreEqual(expIB.Double("fullLoadDeltaVKms", -1), smInB.FullLoadDeltaVKms, 0.01);
+                Assert.AreEqual(expIB.Double("unladenMaxRangeAu", -1), smInB.UnladenMaxRangeAu, 0.01);
+                Assert.AreEqual(expIB.Double("fullLoadMaxRangeAu", -1), smInB.FullLoadMaxRangeAu, 0.01);
+                Assert.AreEqual(expIB.Double("fullLoadRoundTripAu", -1), smInB.FullLoadRoundTripAu, 0.01);
+                Assert.AreEqual(expIB.Int("oneWayClearedCount", -1), smInB.OneWayClearedCount);
+                Assert.AreEqual(expIB.Int("roundTripClearedCount", -1), smInB.RoundTripClearedCount);
+                Assert.AreEqual(expIB.Int("requiredPropellantT", -1), smInB.RequiredPropellantT);
+                Assert.AreEqual(expIB.Double("propellantDeficitT", -1), smInB.PropellantDeficitT, 0.01);
+                Assert.AreEqual(expIB.Int("requiredProvisionsKg", -1), smInB.RequiredProvisionsKg);
+                Assert.AreEqual(expIB.Int("provisionsDeficitKg", -1), smInB.ProvisionsDeficitKg);
+                Assert.AreEqual(expIB.Int("enduranceScore", -1), smInB.EnduranceScore);
+                Assert.AreEqual(expIB.Str("enduranceGrade", ""), smInB.EnduranceGrade);
+
+                var inSizedDoc = TacSimShipLogisticsRailAuditModel.AutoSizeForMission(courierDoc, out var inRes, "inner_corridor");
+                var expIA = smSec["innerAfter"];
+                Assert.IsTrue(inRes.Resized);
+                Assert.AreEqual(expIA.Double("nextPropellantT", -1), inRes.NextPropellantT, 0.01);
+                Assert.AreEqual(expIA.Int("nextProvisionsKg", -1), inRes.NextProvisionsKg);
+                Assert.AreEqual(expIA.Long("nextPayloadCeilingKg", -1), inRes.NextPayloadCeilingKg);
+                Assert.AreEqual(0, TacSimShipLogisticsRailAuditModel.Analyze(inSizedDoc).ErrorCount);
+                TacSimShipLogisticsRailAuditModel.AutoSizeForMission(inSizedDoc, out var inRes2, "inner_corridor");
+                Assert.IsFalse(inRes2.Resized);
+
+                var smInA = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(inSizedDoc, "inner_corridor");
+                Assert.AreEqual(expIA.Double("wetToDryMassRatio", -1), smInA.WetToDryMassRatio, 0.01);
+                Assert.AreEqual(expIA.Double("propellantMassFractionPct", -1), smInA.PropellantMassFractionPct, 0.01);
+                Assert.AreEqual(expIA.Double("fullLoadDeltaVKms", -1), smInA.FullLoadDeltaVKms, 0.01);
+                Assert.AreEqual(expIA.Double("fullLoadMaxRangeAu", -1), smInA.FullLoadMaxRangeAu, 0.01);
+                Assert.AreEqual(expIA.Double("fullLoadRoundTripAu", -1), smInA.FullLoadRoundTripAu, 0.01);
+                Assert.AreEqual(expIA.Int("oneWayClearedCount", -1), smInA.OneWayClearedCount);
+                Assert.AreEqual(expIA.Int("roundTripClearedCount", -1), smInA.RoundTripClearedCount);
+                Assert.AreEqual(expIA.Int("enduranceScore", -1), smInA.EnduranceScore);
+                Assert.AreEqual(expIA.Str("enduranceGrade", ""), smInA.EnduranceGrade);
+
+                var smDeepB = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(inSizedDoc, "deep_roundtrip");
+                var expDB = smSec["deepBefore"];
+                Assert.AreEqual(expDB.Int("requiredPropellantT", -1), smDeepB.RequiredPropellantT);
+                Assert.AreEqual(expDB.Double("propellantDeficitT", -1), smDeepB.PropellantDeficitT, 0.01);
+                Assert.AreEqual(expDB.Int("enduranceScore", -1), smDeepB.EnduranceScore);
+                Assert.AreEqual(expDB.Str("enduranceGrade", ""), smDeepB.EnduranceGrade);
+
+                var deepSizedDoc = TacSimShipLogisticsRailAuditModel.AutoSizeForMission(inSizedDoc, out var deepRes, "deep_roundtrip");
+                var expDA = smSec["deepAfter"];
+                Assert.IsTrue(deepRes.Resized);
+                Assert.AreEqual(expDA.Double("nextPropellantT", -1), deepRes.NextPropellantT, 0.01);
+                Assert.AreEqual(expDA.Long("nextPayloadCeilingKg", -1), deepRes.NextPayloadCeilingKg);
+                Assert.AreEqual(0, TacSimShipLogisticsRailAuditModel.Analyze(deepSizedDoc).ErrorCount);
+
+                var smDeepA = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(deepSizedDoc, "deep_roundtrip");
+                Assert.AreEqual(expDA.Double("wetToDryMassRatio", -1), smDeepA.WetToDryMassRatio, 0.01);
+                Assert.AreEqual(expDA.Double("propellantMassFractionPct", -1), smDeepA.PropellantMassFractionPct, 0.01);
+                Assert.AreEqual(expDA.Double("unladenDeltaVKms", -1), smDeepA.UnladenDeltaVKms, 0.01);
+                Assert.AreEqual(expDA.Double("fullLoadDeltaVKms", -1), smDeepA.FullLoadDeltaVKms, 0.01);
+                Assert.AreEqual(expDA.Double("unladenMaxRangeAu", -1), smDeepA.UnladenMaxRangeAu, 0.01);
+                Assert.AreEqual(expDA.Double("fullLoadMaxRangeAu", -1), smDeepA.FullLoadMaxRangeAu, 0.01);
+                Assert.AreEqual(expDA.Double("fullLoadRoundTripAu", -1), smDeepA.FullLoadRoundTripAu, 0.01);
+                Assert.AreEqual(expDA.Int("oneWayClearedCount", -1), smDeepA.OneWayClearedCount);
+                Assert.AreEqual(expDA.Int("roundTripClearedCount", -1), smDeepA.RoundTripClearedCount);
+                Assert.AreEqual(expDA.Int("enduranceScore", -1), smDeepA.EnduranceScore);
+                Assert.AreEqual(expDA.Str("enduranceGrade", ""), smDeepA.EnduranceGrade);
+            }
         }
     }
 }

@@ -324,5 +324,381 @@ namespace TacSim.UI
             rep.Findings.Add(new StudioShipLogisticsFinding { Severity = sev, Code = code, Message = msg });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        public sealed class StudioShipMissionProfileSpec
+        {
+            public string Id = string.Empty;
+            public string Label = string.Empty;
+            public double DistanceAu;
+            public bool RoundTrip;
+            public double ProvisionsMultiplier;
+            public int ReserveMarginPct;
+        }
+
+        public static readonly StudioShipMissionProfileSpec[] MissionProfiles =
+        {
+            new StudioShipMissionProfileSpec
+            {
+                Id = "belt_local", Label = "Belt Local Hauler (0.40 AU)", DistanceAu = 0.40,
+                RoundTrip = false, ProvisionsMultiplier = 2.0, ReserveMarginPct = 15,
+            },
+            new StudioShipMissionProfileSpec
+            {
+                Id = "inner_corridor", Label = "Inner Corridor (1.30 AU)", DistanceAu = 1.30,
+                RoundTrip = false, ProvisionsMultiplier = 2.0, ReserveMarginPct = 15,
+            },
+            new StudioShipMissionProfileSpec
+            {
+                Id = "deep_roundtrip", Label = "Deep Round-Trip (1.30 AU x2)", DistanceAu = 1.30,
+                RoundTrip = true, ProvisionsMultiplier = 2.4, ReserveMarginPct = 15,
+            },
+        };
+
+        public sealed class StudioShipLoadRangePoint
+        {
+            public int LoadPct;
+            public double CargoTonnes;
+            public double WetMassTonnes;
+            public double DeltaVKms;
+            public double MaxOneWayAu;
+            public double MaxOneWayDays;
+            public double MaxRoundTripAu;
+        }
+
+        public sealed class StudioShipCorridorLegCapability
+        {
+            public string LegId = string.Empty;
+            public string Label = string.Empty;
+            public double DistanceAu;
+            public double DurationDays;
+            public double OneWayBurnT;
+            public double RoundTripDeadheadBurnT;
+            public double RoundTripLoadedBurnT;
+            public bool CanClearOneWay;
+            public bool CanClearRoundTripDeadhead;
+            public bool CanClearRoundTripLoaded;
+        }
+
+        public sealed class StudioShipMissionEnvelopeReport
+        {
+            public bool HasMissionProfile;
+            public string TargetId = "inner_corridor";
+            public string TargetLabel = string.Empty;
+            public double DryMassT;
+            public double CargoCapT;
+            public double PropellantTankT;
+            public int ProvisionsKg;
+            public double WetToDryMassRatio = 1.0;
+            public double PropellantMassFractionPct;
+            public double UnladenDeltaVKms;
+            public double FullLoadDeltaVKms;
+            public double UnladenMaxRangeAu;
+            public double FullLoadMaxRangeAu;
+            public double FullLoadRoundTripAu;
+            public int OneWayClearedCount;
+            public int RoundTripClearedCount;
+            public int RequiredPropellantT;
+            public double PropellantDeficitT;
+            public int RequiredProvisionsKg;
+            public int ProvisionsDeficitKg;
+            public bool MeetsTargetMission;
+            public int EnduranceScore;
+            public string EnduranceGrade = "F";
+            public readonly List<StudioShipLoadRangePoint> LoadCurve = new List<StudioShipLoadRangePoint>();
+            public readonly List<StudioShipCorridorLegCapability> LegCapabilities = new List<StudioShipCorridorLegCapability>();
+        }
+
+        public sealed class StudioShipMissionResizeResult
+        {
+            public bool Resized;
+            public string TargetId = "inner_corridor";
+            public double PreviousPropellantT;
+            public double NextPropellantT;
+            public int PreviousProvisionsKg;
+            public int NextProvisionsKg;
+            public long PreviousPayloadCeilingKg;
+            public long NextPayloadCeilingKg;
+            public int ScoreBefore;
+            public int ScoreAfter;
+        }
+
+        private static StudioShipMissionProfileSpec ResolveMissionProfile(string targetId)
+        {
+            for (int i = 0; i < MissionProfiles.Length; i++)
+                if (string.Equals(MissionProfiles[i].Id, targetId, StringComparison.Ordinal))
+                    return MissionProfiles[i];
+            return MissionProfiles[1];
+        }
+
+        public static StudioShipMissionEnvelopeReport AnalyzeMissionEnvelope(JsonNode doc, string targetId = "inner_corridor")
+        {
+            var profile = ResolveMissionProfile(targetId);
+            var rep = new StudioShipMissionEnvelopeReport
+            {
+                TargetId = profile.Id,
+                TargetLabel = profile.Label,
+            };
+
+            var def = FindUnitDef(doc);
+            if (def == null || !def["logistics"].IsObject) return rep;
+            var log = def["logistics"];
+            var flip = log["drive"].IsObject && log["drive"]["law"].IsObject && log["drive"]["law"]["flip"].IsObject
+                ? log["drive"]["law"]["flip"]
+                : null;
+            if (flip == null) return rep;
+
+            double accelMg = flip.Double("accel_mg", 0.0);
+            double exhaustKms = flip.Double("exhaust_kms", 0.0);
+            if (accelMg <= 0.0 || exhaustKms <= 0.0) return rep;
+
+            double dryMassT = Math.Max(1.0, log.Double("dry_mass_t", 0.0));
+            int berths = Math.Max(1, log.Int("berths", 1));
+
+            long cargoKg = 0L;
+            long propKg = 0L;
+            long provKg = 0L;
+            if (log["stowage"].IsObject)
+            {
+                foreach (var kv in log["stowage"].AsObject())
+                {
+                    var bay = kv.Value;
+                    if (!bay.IsObject || !bay["limits"].IsObject) continue;
+                    long massKg = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
+                    if (kv.Key == "propellant" || BayAcceptsAny(bay, "stow.propellant")) propKg += massKg;
+                    else if (kv.Key == "provisions" || BayAcceptsAny(bay, "stow.provisions")) provKg += massKg;
+                    else if (kv.Key == "cargo" || BayAcceptsAny(bay, "stow.bulk", "stow.general", "stow.ore", "stow.cargo", "stow.container")) cargoKg += massKg;
+                }
+            }
+
+            double cargoCapT = Math.Round(cargoKg / 1000.0, 1, MidpointRounding.AwayFromZero);
+            double propellantTankT = Math.Round(propKg / 1000.0, 1, MidpointRounding.AwayFromZero);
+            int provisionsKg = (int)provKg;
+            double aMps2 = (accelMg / 1000.0) * StandardGMps2;
+
+            int[] loadSteps = { 0, 25, 50, 75, 100 };
+            for (int i = 0; i < loadSteps.Length; i++)
+            {
+                int loadPct = loadSteps[i];
+                double cargoT = Math.Round(cargoCapT * (loadPct / 100.0), 1, MidpointRounding.AwayFromZero);
+                double finalMassT = Math.Max(1.0, dryMassT + cargoT);
+                double wetMassT = Math.Round(finalMassT + propellantTankT, 1, MidpointRounding.AwayFromZero);
+                double dvKms = propellantTankT > 0.0 ? exhaustKms * Math.Log((finalMassT + propellantTankT) / finalMassT) : 0.0;
+                double dvMps = dvKms * 1000.0;
+                double maxOneWayAu = dvMps > 0.0 ? Math.Round(((dvMps * dvMps) / (4.0 * aMps2)) / AuMeters, 2, MidpointRounding.AwayFromZero) : 0.0;
+                double maxOneWayDays = dvMps > 0.0 ? Math.Round((dvMps / aMps2) / 86_400.0, 1, MidpointRounding.AwayFromZero) : 0.0;
+                double halfDvMps = dvMps * 0.5;
+                double maxRoundTripAu = halfDvMps > 0.0 ? Math.Round(((halfDvMps * halfDvMps) / (4.0 * aMps2)) / AuMeters, 2, MidpointRounding.AwayFromZero) : 0.0;
+                rep.LoadCurve.Add(new StudioShipLoadRangePoint
+                {
+                    LoadPct = loadPct,
+                    CargoTonnes = cargoT,
+                    WetMassTonnes = wetMassT,
+                    DeltaVKms = Math.Round(dvKms, 1, MidpointRounding.AwayFromZero),
+                    MaxOneWayAu = maxOneWayAu,
+                    MaxOneWayDays = maxOneWayDays,
+                    MaxRoundTripAu = maxRoundTripAu,
+                });
+            }
+
+            double finalFullT = Math.Max(1.0, dryMassT + cargoCapT);
+            double fullWetMassT = finalFullT + propellantTankT;
+            rep.HasMissionProfile = true;
+            rep.DryMassT = dryMassT;
+            rep.CargoCapT = cargoCapT;
+            rep.PropellantTankT = propellantTankT;
+            rep.ProvisionsKg = provisionsKg;
+            rep.WetToDryMassRatio = Math.Round(fullWetMassT / finalFullT, 2, MidpointRounding.AwayFromZero);
+            rep.PropellantMassFractionPct = Math.Round((propellantTankT / fullWetMassT) * 100.0, 1, MidpointRounding.AwayFromZero);
+            rep.UnladenDeltaVKms = rep.LoadCurve[0].DeltaVKms;
+            rep.FullLoadDeltaVKms = rep.LoadCurve[4].DeltaVKms;
+            rep.UnladenMaxRangeAu = rep.LoadCurve[0].MaxOneWayAu;
+            rep.FullLoadMaxRangeAu = rep.LoadCurve[4].MaxOneWayAu;
+            rep.FullLoadRoundTripAu = rep.LoadCurve[4].MaxRoundTripAu;
+
+            for (int i = 0; i < CorridorLegs.Length; i++)
+            {
+                var leg = CorridorLegs[i];
+                double distM = leg.au * AuMeters;
+                double durS = 2.0 * Math.Sqrt(distM / aMps2);
+                double durDays = Math.Round(durS / 86_400.0, 1, MidpointRounding.AwayFromZero);
+                double dvKms = (aMps2 * durS) / 1000.0;
+                double oneWayBurnT = Math.Round(finalFullT * (Math.Exp(dvKms / exhaustKms) - 1.0), 1, MidpointRounding.AwayFromZero);
+                double retEmptyFuel = dryMassT * (Math.Exp(dvKms / exhaustKms) - 1.0);
+                double rtDeadheadBurnT = Math.Round((finalFullT + retEmptyFuel) * Math.Exp(dvKms / exhaustKms) - finalFullT, 1, MidpointRounding.AwayFromZero);
+                double rtLoadedBurnT = Math.Round(finalFullT * (Math.Exp((2.0 * dvKms) / exhaustKms) - 1.0), 1, MidpointRounding.AwayFromZero);
+                bool canOne = propellantTankT >= oneWayBurnT - 1e-6;
+                bool canRtD = propellantTankT >= rtDeadheadBurnT - 1e-6;
+                bool canRtL = propellantTankT >= rtLoadedBurnT - 1e-6;
+                if (canOne) rep.OneWayClearedCount++;
+                if (canRtD) rep.RoundTripClearedCount++;
+                rep.LegCapabilities.Add(new StudioShipCorridorLegCapability
+                {
+                    LegId = leg.id,
+                    Label = leg.label,
+                    DistanceAu = leg.au,
+                    DurationDays = durDays,
+                    OneWayBurnT = oneWayBurnT,
+                    RoundTripDeadheadBurnT = rtDeadheadBurnT,
+                    RoundTripLoadedBurnT = rtLoadedBurnT,
+                    CanClearOneWay = canOne,
+                    CanClearRoundTripDeadhead = canRtD,
+                    CanClearRoundTripLoaded = canRtL,
+                });
+            }
+
+            double targetDistM = profile.DistanceAu * AuMeters;
+            double targetDurS = 2.0 * Math.Sqrt(targetDistM / aMps2);
+            double targetDurDays = targetDurS / 86_400.0;
+            double targetDvKms = (aMps2 * targetDurS) / 1000.0;
+            double targetBasePropT = profile.RoundTrip
+                ? finalFullT * (Math.Exp((2.0 * targetDvKms) / exhaustKms) - 1.0)
+                : finalFullT * (Math.Exp(targetDvKms / exhaustKms) - 1.0);
+            rep.RequiredPropellantT = Math.Max(1, (int)Math.Ceiling(targetBasePropT * (1.0 + profile.ReserveMarginPct / 100.0)));
+            rep.PropellantDeficitT = Math.Round(Math.Max(0.0, rep.RequiredPropellantT - propellantTankT), 1, MidpointRounding.AwayFromZero);
+            rep.RequiredProvisionsKg = Math.Max(100, (int)Math.Ceiling((targetDurDays * profile.ProvisionsMultiplier * berths * ProvisionsKgPerCrewDay) / 100.0) * 100);
+            rep.ProvisionsDeficitKg = Math.Max(0, rep.RequiredProvisionsKg - provisionsKg);
+            rep.MeetsTargetMission = rep.PropellantDeficitT <= 0.0 && rep.ProvisionsDeficitKg <= 0;
+
+            int penalty = 0;
+            if (rep.PropellantDeficitT > 0.0)
+                penalty += Math.Min(45, Math.Max(10, (int)Math.Round((rep.PropellantDeficitT / Math.Max(1.0, rep.RequiredPropellantT)) * 55.0, MidpointRounding.AwayFromZero)));
+            if (rep.ProvisionsDeficitKg > 0)
+                penalty += Math.Min(25, Math.Max(8, (int)Math.Round((rep.ProvisionsDeficitKg / Math.Max(100.0, rep.RequiredProvisionsKg)) * 30.0, MidpointRounding.AwayFromZero)));
+            if (rep.OneWayClearedCount < CorridorLegs.Length)
+                penalty += (CorridorLegs.Length - rep.OneWayClearedCount) * 8;
+
+            rep.EnduranceScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.EnduranceGrade = rep.EnduranceScore >= 90 ? "A" : rep.EnduranceScore >= 75 ? "B" : rep.EnduranceScore >= 60 ? "C" : rep.EnduranceScore >= 40 ? "D" : "F";
+            return rep;
+        }
+
+        public static JsonNode AutoSizeForMission(
+            JsonNode doc,
+            out StudioShipMissionResizeResult result,
+            string targetId = "inner_corridor")
+        {
+            var profile = ResolveMissionProfile(targetId);
+            var before = AnalyzeMissionEnvelope(doc, profile.Id);
+            var railBefore = Analyze(doc);
+            result = new StudioShipMissionResizeResult
+            {
+                TargetId = profile.Id,
+                PreviousPropellantT = before.PropellantTankT,
+                NextPropellantT = before.PropellantTankT,
+                PreviousProvisionsKg = before.ProvisionsKg,
+                NextProvisionsKg = before.ProvisionsKg,
+                PreviousPayloadCeilingKg = railBefore.PayloadCeilingKg,
+                NextPayloadCeilingKg = railBefore.PayloadCeilingKg,
+                ScoreBefore = before.EnduranceScore,
+                ScoreAfter = before.EnduranceScore,
+            };
+            if (!before.HasMissionProfile) return doc;
+            if (before.MeetsTargetMission && railBefore.PayloadHeadroomKg >= 0L) return doc;
+
+            var cloned = doc.Clone();
+            var def = FindUnitDef(cloned);
+            if (def == null || !def["logistics"].IsObject) return doc;
+            var log = def["logistics"];
+            var logObj = log.AsObject();
+            if (logObj == null) return doc;
+            if (!log["stowage"].IsObject) logObj["stowage"] = JsonNode.NewObject();
+            var stowObj = log["stowage"].AsObject();
+
+            bool changed = false;
+
+            if (before.PropellantDeficitT > 0.0)
+            {
+                string propKey = null;
+                foreach (var kv in stowObj)
+                {
+                    if (kv.Key == "propellant" || BayAcceptsAny(kv.Value, "stow.propellant"))
+                    {
+                        propKey = kv.Key;
+                        break;
+                    }
+                }
+                if (propKey == null)
+                {
+                    propKey = "propellant";
+                    var bayNew = JsonNode.NewObject();
+                    bayNew["accepts"] = JsonNode.FromString("stow.propellant");
+                    var limNew = JsonNode.NewObject();
+                    limNew["si.mass_kg"] = JsonNode.FromLong(0L);
+                    limNew["si.volume_l"] = JsonNode.FromLong(0L);
+                    bayNew["limits"] = limNew;
+                    stowObj[propKey] = bayNew;
+                }
+                var bay = stowObj[propKey];
+                if (!bay["limits"].IsObject) bay["limits"] = JsonNode.NewObject();
+                var lim = bay["limits"].AsObject();
+                long curMass = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
+                long addKg = (long)Math.Round(before.PropellantDeficitT * 1000.0, MidpointRounding.AwayFromZero);
+                long nextMass = curMass + addKg;
+                lim["si.mass_kg"] = JsonNode.FromLong(nextMass);
+                long curVol = Math.Max(0L, bay["limits"].Long("si.volume_l", 0L));
+                if (curVol < nextMass) lim["si.volume_l"] = JsonNode.FromLong(nextMass);
+                changed = true;
+            }
+
+            if (before.ProvisionsDeficitKg > 0)
+            {
+                string provKey = null;
+                foreach (var kv in stowObj)
+                {
+                    if (kv.Key == "provisions" || BayAcceptsAny(kv.Value, "stow.provisions"))
+                    {
+                        provKey = kv.Key;
+                        break;
+                    }
+                }
+                if (provKey == null)
+                {
+                    provKey = "provisions";
+                    var bayNew = JsonNode.NewObject();
+                    bayNew["accepts"] = JsonNode.FromString("stow.provisions");
+                    var limNew = JsonNode.NewObject();
+                    limNew["si.mass_kg"] = JsonNode.FromLong(0L);
+                    limNew["si.volume_l"] = JsonNode.FromLong(0L);
+                    bayNew["limits"] = limNew;
+                    stowObj[provKey] = bayNew;
+                }
+                var bay = stowObj[provKey];
+                if (!bay["limits"].IsObject) bay["limits"] = JsonNode.NewObject();
+                var lim = bay["limits"].AsObject();
+                long curMass = Math.Max(0L, bay["limits"].Long("si.mass_kg", 0L));
+                long nextMass = curMass + before.ProvisionsDeficitKg;
+                lim["si.mass_kg"] = JsonNode.FromLong(nextMass);
+                long curVol = Math.Max(0L, bay["limits"].Long("si.volume_l", 0L));
+                long minVol = (long)Math.Round(nextMass * 2.5, MidpointRounding.AwayFromZero);
+                if (curVol < minVol) lim["si.volume_l"] = JsonNode.FromLong(minVol);
+                changed = true;
+            }
+
+            long stowageTotal = 0L;
+            foreach (var kv in stowObj)
+            {
+                if (kv.Value.IsObject && kv.Value["limits"].IsObject)
+                    stowageTotal += Math.Max(0L, kv.Value["limits"].Long("si.mass_kg", 0L));
+            }
+            int berths = Math.Max(1, log.Int("berths", 1));
+            int occKg = Math.Max(1, log.Int("occupant_allowance_kg", 100));
+            long floorKg = stowageTotal + (long)berths * occKg;
+            long curCeiling = log.Long("payload_ceiling_kg", 0L);
+            if (curCeiling < floorKg)
+            {
+                logObj["payload_ceiling_kg"] = JsonNode.FromLong(((floorKg + 999L) / 1000L) * 1000L);
+                changed = true;
+            }
+
+            if (!changed) return doc;
+            var after = AnalyzeMissionEnvelope(cloned, profile.Id);
+            var railAfter = Analyze(cloned);
+            result.Resized = true;
+            result.NextPropellantT = after.PropellantTankT;
+            result.NextProvisionsKg = after.ProvisionsKg;
+            result.NextPayloadCeilingKg = railAfter.PayloadCeilingKg;
+            result.ScoreAfter = after.EnduranceScore;
+            return cloned;
+        }
     }
 }

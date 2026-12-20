@@ -2160,5 +2160,59 @@
       "balanceScore": 80,
       "balanceGrade": "B"
     }
+  },
+  "shipMissionEnvelopeAndTankSizer": {
+    "innerBefore": {
+      "wetToDryMassRatio": 1.09,
+      "propellantMassFractionPct": 8.1,
+      "unladenDeltaVKms": 1766.7,
+      "fullLoadDeltaVKms": 1268.4,
+      "unladenMaxRangeAu": 1.06,
+      "fullLoadMaxRangeAu": 0.55,
+      "fullLoadRoundTripAu": 0.14,
+      "oneWayClearedCount": 3,
+      "roundTripClearedCount": 1,
+      "requiredPropellantT": 55,
+      "propellantDeficitT": 25.0,
+      "requiredProvisionsKg": 100,
+      "provisionsDeficitKg": 40,
+      "enduranceScore": 55,
+      "enduranceGrade": "D"
+    },
+    "innerAfter": {
+      "nextPropellantT": 55.0,
+      "nextProvisionsKg": 100,
+      "nextPayloadCeilingKg": 156000,
+      "wetToDryMassRatio": 1.16,
+      "propellantMassFractionPct": 13.9,
+      "fullLoadDeltaVKms": 2249.1,
+      "fullLoadMaxRangeAu": 1.72,
+      "fullLoadRoundTripAu": 0.43,
+      "oneWayClearedCount": 4,
+      "roundTripClearedCount": 3,
+      "enduranceScore": 100,
+      "enduranceGrade": "A"
+    },
+    "deepBefore": {
+      "requiredPropellantT": 117,
+      "propellantDeficitT": 62.0,
+      "enduranceScore": 71,
+      "enduranceGrade": "C"
+    },
+    "deepAfter": {
+      "nextPropellantT": 117.0,
+      "nextPayloadCeilingKg": 218000,
+      "wetToDryMassRatio": 1.34,
+      "propellantMassFractionPct": 25.6,
+      "unladenDeltaVKms": 5956.5,
+      "fullLoadDeltaVKms": 4436.1,
+      "unladenMaxRangeAu": 12.09,
+      "fullLoadMaxRangeAu": 6.71,
+      "fullLoadRoundTripAu": 1.68,
+      "oneWayClearedCount": 4,
+      "roundTripClearedCount": 4,
+      "enduranceScore": 100,
+      "enduranceGrade": "A"
+    }
   }
 }

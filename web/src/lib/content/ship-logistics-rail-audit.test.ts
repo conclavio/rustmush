@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
+  analyzeShipMissionEnvelope,
   auditShipLogisticsRail,
+  autoSizeShipForMission,
   repairShipLogisticsRail,
 } from "./ship-logistics-rail-audit";
 
@@ -163,5 +165,45 @@ describe("auditShipLogisticsRail & repairShipLogisticsRail", () => {
     expect(after.payloadCeilingKg).toBe(91000);
     // Final mass includes 50t stow.general hold (120 + 50 = 170t), not just dry 120t
     expect(after.crossings[0]!.burnTonnes).toBeGreaterThan(2.5);
+  });
+
+  it("analyzes mission delta-V tradeoff curve and synthesizes missing propellant/provisions bays in one click", () => {
+    const bareShip: JsonValue = {
+      manifest: { id: "tacsim.pack.bare_tug", version: 1 },
+      entries: {
+        "tacsim.unit.bare_tug": {
+          kind: "unit",
+          def: {
+            label: "Bare Belt Tug",
+            class: "hauler",
+            logistics: {
+              dry_mass_t: 150,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 40000, "si.volume_l": 40000 } },
+              },
+              berths: 2,
+              occupant_allowance_kg: 100,
+              payload_ceiling_kg: 41000,
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 500, exhaust_kms: 15000, landing_accel_mg: 50 } } },
+            },
+          },
+        },
+      },
+    };
+    const before = analyzeShipMissionEnvelope(bareShip, "belt_local");
+    expect(before.hasMissionProfile).toBe(true);
+    expect(before.fullLoadDeltaVKms).toBe(0);
+    expect(before.meetsTargetMission).toBe(false);
+
+    const sized = autoSizeShipForMission(bareShip, "belt_local");
+    expect(sized.resized).toBe(true);
+    expect(sized.nextPropellantT).toBeGreaterThan(0);
+    expect(sized.nextProvisionsKg).toBeGreaterThanOrEqual(100);
+    expect(auditShipLogisticsRail(sized.doc).errorCount).toBe(0);
+
+    const after = analyzeShipMissionEnvelope(sized.doc, "belt_local");
+    expect(after.meetsTargetMission).toBe(true);
+    expect(after.unladenMaxRangeAu).toBeGreaterThan(after.fullLoadMaxRangeAu);
+    expect(autoSizeShipForMission(sized.doc, "belt_local").resized).toBe(false);
   });
 });

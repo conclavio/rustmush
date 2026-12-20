@@ -68,8 +68,12 @@
     syncUnitManifestRequires,
   } from "$lib/content/unit-hardpoint-audit";
   import {
+    SHIP_MISSION_PROFILES,
+    analyzeShipMissionEnvelope,
     auditShipLogisticsRail,
+    autoSizeShipForMission,
     repairShipLogisticsRail,
+    type ShipMissionProfileId,
   } from "$lib/content/ship-logistics-rail-audit";
   import {
     compareUnits,
@@ -148,6 +152,10 @@
   );
   const logisticsRail = $derived(
     documentJson ? auditShipLogisticsRail(documentJson) : null,
+  );
+  let missionProfileId = $state<ShipMissionProfileId>("inner_corridor");
+  const missionEnvelope = $derived(
+    documentJson ? analyzeShipMissionEnvelope(documentJson, missionProfileId) : null,
   );
   const resolvedCatalogTarget = $derived(
     resolveCatalogDuelTarget(duelTargetId, catalog?.units ?? [], loadedTargetUnits),
@@ -997,6 +1005,53 @@
                     {/each}
                   </div>
                 {/if}
+              </div>
+            {/if}
+
+            {#if missionEnvelope?.hasMissionProfile}
+              <div class="perf-box" data-testid="ship-mission-envelope">
+                <div class="hp-head">
+                  <strong>
+                    Mission Endurance &amp; Delta-V Envelope: Grade {missionEnvelope.enduranceGrade} ({missionEnvelope.enduranceScore}%) · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
+                  </strong>
+                  <div class="inline-nums">
+                    <select aria-label="Target mission profile" bind:value={missionProfileId}>
+                      {#each SHIP_MISSION_PROFILES as mp (mp.id)}
+                        <option value={mp.id}>{mp.label}</option>
+                      {/each}
+                    </select>
+                    {#if !missionEnvelope.meetsTargetMission && documentJson}
+                      <button
+                        type="button"
+                        class="hp-fix-btn"
+                        data-testid="ship-autosize-mission-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = autoSizeShipForMission(documentJson, missionProfileId);
+                          if (res.resized) {
+                            onChange(res.doc);
+                            onStatus?.(
+                              `Auto-sized ship for ${missionEnvelope.targetLabel}: propellant ${res.previousPropellantT}t -> ${res.nextPropellantT}t, provisions ${res.previousProvisionsKg} -> ${res.nextProvisionsKg} kg.`,
+                            );
+                          }
+                        }}
+                      >
+                        Auto-Size Tank &amp; Provisions
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="hp-meta">
+                  Tank: {missionEnvelope.propellantTankT} / {missionEnvelope.requiredPropellantT} t ({missionEnvelope.propellantMassFractionPct}% mass fraction, {missionEnvelope.wetToDryMassRatio}x wet/dry) ·
+                  Provisions: {missionEnvelope.provisionsKg.toLocaleString()} / {missionEnvelope.requiredProvisionsKg.toLocaleString()} kg ·
+                  Legs Cleared: {missionEnvelope.oneWayClearedCount}/4 one-way, {missionEnvelope.roundTripClearedCount}/4 round-trip
+                </div>
+                <div class="hp-meta">
+                  Payload-Range Curve:
+                  {#each missionEnvelope.loadCurve as pt (pt.loadPct)}
+                    <span class="muted"> {pt.loadPct}% ({pt.cargoTonnes}t): {pt.deltaVKms} km/s / {pt.maxOneWayAu} AU ·</span>
+                  {/each}
+                </div>
               </div>
             {/if}
 

@@ -164,5 +164,70 @@ namespace TacSim.Tests
             Assert.AreEqual(91000L, genRep.PayloadCeilingKg);
             Assert.Greater(genRep.Crossings[0].BurnTonnes, 2.5);
         }
+
+        [Test]
+        public void UnitDesignerView_MissionEnvelopeAndAutoSizer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.courier_view"", ""version"": 1 },
+                ""entries"": {
+                    ""tacsim.unit.courier_view"": {
+                        ""kind"": ""unit"",
+                        ""def"": {
+                            ""label"": ""Belt Courier"",
+                            ""class"": ""hauler"",
+                            ""sections"": [{ ""id"": ""hull"", ""facets"": [{ ""id"": ""front"", ""armor"": 40 }], ""internals"": 80 }],
+                            ""components"": [],
+                            ""logistics"": {
+                                ""dry_mass_t"": 240,
+                                ""stowage"": {
+                                    ""cargo"": { ""accepts"": [""stow.bulk""], ""limits"": { ""si.mass_kg"": 100000, ""si.volume_l"": 100000 } },
+                                    ""propellant"": { ""accepts"": [""stow.propellant""], ""limits"": { ""si.mass_kg"": 30000, ""si.volume_l"": 30000 } },
+                                    ""provisions"": { ""accepts"": [""stow.provisions""], ""limits"": { ""si.mass_kg"": 60, ""si.volume_l"": 150 } }
+                                },
+                                ""berths"": 4,
+                                ""occupant_allowance_kg"": 100,
+                                ""payload_ceiling_kg"": 132000,
+                                ""drive"": { ""class"": ""coast_hauler"", ""law"": { ""flip"": { ""accel_mg"": 500, ""exhaust_kms"": 15000, ""landing_accel_mg"": 50 } } }
+                            }
+                        }
+                    }
+                }
+            }");
+
+            var go = new UnityEngine.GameObject("ShipMissionEnvelopeTestRoot");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimUnitDesignerView(go.transform, null, (next, _) => committed = next);
+                view.Refresh(doc, null);
+                Assert.IsNotNull(view.LastMissionEnvelope);
+                Assert.AreEqual(55, view.LastMissionEnvelope.EnduranceScore);
+                Assert.AreEqual("D", view.LastMissionEnvelope.EnduranceGrade);
+                Assert.That(view.TelemetryText, Does.Contain("Mission Envelope (inner_corridor): Grade D (55%)"));
+
+                var res = view.TriggerAutoSizeForMission();
+                Assert.IsTrue(res.Resized);
+                Assert.AreEqual(55.0, res.NextPropellantT, 0.01);
+                Assert.AreEqual(100, res.NextProvisionsKg);
+                Assert.AreEqual(156000L, res.NextPayloadCeilingKg);
+                Assert.IsNotNull(committed);
+
+                view.Refresh(committed, null);
+                Assert.AreEqual(100, view.LastMissionEnvelope.EnduranceScore);
+                Assert.AreEqual("A", view.LastMissionEnvelope.EnduranceGrade);
+                Assert.IsFalse(view.TriggerAutoSizeForMission().Resized);
+
+                view.SetMissionProfile("deep_roundtrip");
+                Assert.AreEqual(71, view.LastMissionEnvelope.EnduranceScore);
+                var deepRes = view.TriggerAutoSizeForMission();
+                Assert.IsTrue(deepRes.Resized);
+                Assert.AreEqual(117.0, deepRes.NextPropellantT, 0.01);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
