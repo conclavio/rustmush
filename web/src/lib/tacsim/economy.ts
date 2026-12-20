@@ -36078,3 +36078,143 @@ export function buildOccatorSurveyBoardTermsAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave RY (PR 108): Orbital Asteroid Field Mining & Thermal Bloom + Kirkwood Customs Picket Triad Rules ──
+
+export interface SpaceMiningRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceAsteroidMiningRulesPlan {
+  clusterCount: number;
+  maxMatchRangeMeters: number;
+  maxMatchSpeedMmps: number;
+  laserCycleIcSecs: number;
+  laserCycleYieldT: number;
+  laserBaseHeat: number;
+  frontierLaserBloomHeat: number;
+  maxCollectorDronesPerDrayP: number;
+  drayPHoldCapacityT: number;
+  rules: SpaceMiningRuleRow[];
+  status: "space_asteroid_mining_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildSpaceAsteroidMiningRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceAsteroidMiningRulesPlan {
+  const rules: SpaceMiningRuleRow[] = [
+    {
+      id: "clusters_and_velocity_match",
+      label: "4 Orbital Clusters & Exact 3D Euclidean Velocity-Match Gate",
+      valueText: "Range <=2,000 m · |dv| <5.000 m/s (5,000 mm/s) · never teleports",
+      detail: "Orbital mining spans 4 clusters (ceres_halo Core; kirkwood_gap_3_1, pallas_inclined_belt, and saturn_b_ring_edge Frontier) on real deposit vaults; velocity matching requires <=2,000 m range and <5,000 mm/s relative speed without teleporting.",
+    },
+    {
+      id: "laser_cycle_and_frontier_bloom",
+      label: "60 s Mining Laser Yield & +18 Frontier Thermal Bloom",
+      valueText: "60 IC s -> 4 t cut · +6 base heat · +18 heat on unleased/Syndicate rocks",
+      detail: "Each timed mining-laser cycle runs 60 IC seconds to cut 4 t of ore at +6 engineering heat; unleased or Pallas Syndicate-held frontier ground adds +18 thermal bloom heat and flags claim-jump without spawning scripted rivals.",
+    },
+    {
+      id: "drones_and_ore_specific_volume",
+      label: "4 Collector Drones, 86 t Dray-P Hold & Ore Specific Volumes",
+      valueText: "Up to 4 drones · 86 t Dray-P hold · metal 500 / strat 600 / ice 1,000 / carbon 1,200 L/t",
+      detail: "Dray-P hulls fly up to 4 collector drones under real ExcursionIds into an 86 t (86,000 kg) bulk hold (vs 100 t Dray), observing exact ore densities of 500 L/t metal, 600 L/t strategic, 1,000 L/t ice, and 1,200 L/t carbon.",
+    },
+  ];
+  return {
+    clusterCount: 4,
+    maxMatchRangeMeters: 2000,
+    maxMatchSpeedMmps: 5000,
+    laserCycleIcSecs: 60,
+    laserCycleYieldT: 4,
+    laserBaseHeat: 6,
+    frontierLaserBloomHeat: 18,
+    maxCollectorDronesPerDrayP: 4,
+    drayPHoldCapacityT: 86,
+    rules,
+    status: "space_asteroid_mining_ready",
+    statusLabel: "4 Clusters · <=2,000 m & <5 m/s Match · 60 s/4 t Laser (+6/+18 Heat) · 4 Drones",
+    advisoryNote:
+      "Orbital asteroid mining spans 4 clusters (1 Core, 3 Frontier) with real deposit vaults and Freeport license/claim gates: velocity-match requires <=2,000 m and <5.0 m/s (no teleport), mining laser cuts 4 t per 60 IC s (+6 base heat, +18 frontier bloom heat on unleased/Syndicate claims), and Dray-P runs up to 4 drones into an 86 t hold (500-1,200 L/t).",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface KirkwoodPicketRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface KirkwoodPicketTriadRulesPlan {
+  partyCount: number;
+  corvetteStandoffMeters: number;
+  heaveToRelVelMmps: number;
+  picketRunBoundaryMeters: number;
+  raiderAmbushRangeMeters: number;
+  contrabandFineMajorPerT: number;
+  contrabandFineMinMajor: number;
+  lightLaggedRadioHail: boolean;
+  rules: KirkwoodPicketRuleRow[];
+  status: "kirkwood_picket_triad_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkShipCommand: string;
+  checkStrategicOreCommand: string;
+}
+
+export function buildKirkwoodPicketTriadRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): KirkwoodPicketTriadRulesPlan {
+  const rules: KirkwoodPicketRuleRow[] = [
+    {
+      id: "triad_parties_and_standoffs",
+      label: "3-Party Interdiction Triad: Carrier, Customs Corvette & Raider",
+      valueText: "3 parties · Corvette at 6 km · Raider ambush at 120 km · light-lagged hail",
+      detail: "Kirkwood interdiction opens a 3-party bubble: Party A (carrier), Party B (Republic Customs Corvette at 6 km standoff, Neutral inspecting carrier and Hostile to Raider), and Party C (Belt Raider ambushing from 120 km, Hostile to both).",
+    },
+    {
+      id: "heave_to_and_run_boundary",
+      label: "10 m/s Heave-To Gate vs 35 km Run-the-Picket Escalation",
+      valueText: "Submit at |dv| <10.0 m/s · >35 km uninspected turns Corvette Hostile",
+      detail: "Submitting to inspection requires heaving to within <10.0 m/s (10,000 mm/s) relative speed; burning past the 35 km boundary or running without clearing escalates the Customs Corvette to Hostile and advances the Customs Assertion front.",
+    },
+    {
+      id: "contraband_strategic_ore_fine",
+      label: "Live Hold Inspection & Unlicensed Strategic Ore Fine Schedule",
+      valueText: "500 cr/t unlicensed strategic_ore · 1,000 cr minimum -> freeport_registry",
+      detail: "Inspection reads your actual stow.ore hold against live Freeport Registry license and claims; unlicensed strategic_ore incurs a real Public economy contract fine of 500 cr/t (1,000 cr minimum) into freeport_registry.",
+    },
+  ];
+  return {
+    partyCount: 3,
+    corvetteStandoffMeters: 6000,
+    heaveToRelVelMmps: 10000,
+    picketRunBoundaryMeters: 35000,
+    raiderAmbushRangeMeters: 120000,
+    contrabandFineMajorPerT: 500,
+    contrabandFineMinMajor: 1000,
+    lightLaggedRadioHail: true,
+    rules,
+    status: "kirkwood_picket_triad_ready",
+    statusLabel: "3-Party Bubble · 6 km Corvette / 120 km Raider · <10 m/s Heave-To · 500cr/t Fine",
+    advisoryNote:
+      "Kirkwood Customs Picket runs a 3-party bubble (Carrier, Neutral Republic Customs Corvette at 6 km with light-lagged radio hail, and Hostile Belt Raider ambushing from 120 km). Heave-to (<10.0 m/s) to submit live stow.ore inspection (500 cr/t, 1,000 cr min fine on unlicensed strategic_ore); crossing 35 km uninspected turns Customs Hostile.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkStrategicOreCommand: "+market/depth tacsim:strategic_ore",
+  };
+}

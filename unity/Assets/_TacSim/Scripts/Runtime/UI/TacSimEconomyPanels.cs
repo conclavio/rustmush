@@ -1455,6 +1455,15 @@ namespace TacSim.UI
         private Button _occatorSurveyTvBtn;
         public MindKernelFeeSchedulePlan LatestMindKernelFeeSchedule { get; private set; }
         public OccatorSurveyBoardTermsPlan LatestOccatorSurveyBoardTerms { get; private set; }
+        // Wave RY (PR 108): Orbital Asteroid Field Mining & Thermal Bloom + Kirkwood Customs Picket Triad Rules
+        private Button _spaceMineShipBtn;
+        private Button _spaceMineChartBtn;
+        private Button _spaceMineMarketBtn;
+        private Button _kirkwoodPicketChartBtn;
+        private Button _kirkwoodPicketShipBtn;
+        private Button _kirkwoodPicketOreBtn;
+        public SpaceAsteroidMiningRulesPlan LatestSpaceAsteroidMiningRules { get; private set; }
+        public KirkwoodPicketTriadRulesPlan LatestKirkwoodPicketTriadRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3169,6 +3178,12 @@ namespace TacSim.UI
                 "occator_survey_list" => _occatorSurveyBtn,
                 "occator_survey_chart" => _occatorSurveyChartBtn,
                 "occator_survey_tv" => _occatorSurveyTvBtn,
+                "space_mine_ship" => _spaceMineShipBtn,
+                "space_mine_chart" => _spaceMineChartBtn,
+                "space_mine_market" => _spaceMineMarketBtn,
+                "kirkwood_picket_chart" => _kirkwoodPicketChartBtn,
+                "kirkwood_picket_ship" => _kirkwoodPicketShipBtn,
+                "kirkwood_picket_ore" => _kirkwoodPicketOreBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5200,6 +5215,14 @@ namespace TacSim.UI
             _occatorSurveyBtn = null;
             _occatorSurveyChartBtn = null;
             _occatorSurveyTvBtn = null;
+            LatestSpaceAsteroidMiningRules = null;
+            LatestKirkwoodPicketTriadRules = null;
+            _spaceMineShipBtn = null;
+            _spaceMineChartBtn = null;
+            _spaceMineMarketBtn = null;
+            _kirkwoodPicketChartBtn = null;
+            _kirkwoodPicketShipBtn = null;
+            _kirkwoodPicketOreBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10758,6 +10781,14 @@ namespace TacSim.UI
             _occatorSurveyBtn = null;
             _occatorSurveyChartBtn = null;
             _occatorSurveyTvBtn = null;
+            LatestSpaceAsteroidMiningRules = null;
+            LatestKirkwoodPicketTriadRules = null;
+            _spaceMineShipBtn = null;
+            _spaceMineChartBtn = null;
+            _spaceMineMarketBtn = null;
+            _kirkwoodPicketChartBtn = null;
+            _kirkwoodPicketShipBtn = null;
+            _kirkwoodPicketOreBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15735,6 +15766,37 @@ namespace TacSim.UI
                 SetRect(_occatorSurveyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _occatorSurveyTvBtn = CreateButton(osbcRx.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osbTvCmdRx));
                 SetRect(_occatorSurveyTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RY (PR 108): Orbital Asteroid Field Mining & Thermal Bloom + Kirkwood Customs Picket Triad Rules
+                LatestSpaceAsteroidMiningRules = TacSimEconomyParsers.BuildSpaceAsteroidMiningRulesAdvisor(tradeForIndustry);
+                var samRy = LatestSpaceAsteroidMiningRules;
+                var samcRy = CreateCardRow(_industryOrderCardsRoot, "SpaceAsteroidMiningCard", new Color(0.14f, 0.24f, 0.30f, 0.96f), 40f);
+                var samlRy = CreateText(samcRy.transform, $"[ASTEROID MINING: {samRy.StatusLabel}] {samRy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(samlRy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string samShipCmdRy = samRy.CheckShipCommand;
+                string samChartCmdRy = samRy.CheckChartCommand;
+                string samMarketCmdRy = samRy.CheckMarketCommand;
+                _spaceMineShipBtn = CreateButton(samcRy.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(samShipCmdRy));
+                SetRect(_spaceMineShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceMineChartBtn = CreateButton(samcRy.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(samChartCmdRy));
+                SetRect(_spaceMineChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceMineMarketBtn = CreateButton(samcRy.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(samMarketCmdRy));
+                SetRect(_spaceMineMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestKirkwoodPicketTriadRules = TacSimEconomyParsers.BuildKirkwoodPicketTriadRulesAdvisor(tradeForIndustry);
+                var kptRy = LatestKirkwoodPicketTriadRules;
+                var kptcRy = CreateCardRow(_industryOrderCardsRoot, "KirkwoodPicketTriadCard", new Color(0.28f, 0.16f, 0.14f, 0.96f), 40f);
+                var kptlRy = CreateText(kptcRy.transform, $"[KIRKWOOD PICKET: {kptRy.StatusLabel}] {kptRy.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(kptlRy.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string kptChartCmdRy = kptRy.CheckChartCommand;
+                string kptShipCmdRy = kptRy.CheckShipCommand;
+                string kptOreCmdRy = kptRy.CheckStrategicOreCommand;
+                _kirkwoodPicketChartBtn = CreateButton(kptcRy.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(kptChartCmdRy));
+                SetRect(_kirkwoodPicketChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _kirkwoodPicketShipBtn = CreateButton(kptcRy.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kptShipCmdRy));
+                SetRect(_kirkwoodPicketShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _kirkwoodPicketOreBtn = CreateButton(kptcRy.transform, "STRAT ORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(kptOreCmdRy));
+                SetRect(_kirkwoodPicketOreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

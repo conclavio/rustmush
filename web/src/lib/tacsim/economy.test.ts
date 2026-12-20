@@ -255,12 +255,14 @@ import {
   buildRelayLossAndConcordReliefAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
+  buildSpaceAsteroidMiningRulesAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildArenaCatchupReportRulesAdvisor,
   buildBulletinCostBasisAndJobsAdvisor,
   buildCoopProceedsShareRulesAdvisor,
   buildDetachmentPreflightRulesAdvisor,
   buildHaulerHouseDispatchRulesAdvisor,
+  buildKirkwoodPicketTriadRulesAdvisor,
   buildNpcConsumptionAndExportFaucetAdvisor,
   buildOrderWatchAttributionRulesAdvisor,
   buildPassengerPurseAndEscrowAdvisor,
@@ -7533,5 +7535,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(surv.checkSurveyCommand).toBe("+survey");
     expect(surv.checkGroundChartCommand).toBe("+chart/ground");
     expect(surv.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave RY: computes orbital asteroid field mining and Kirkwood customs picket triad rules", () => {
+    // 1. Orbital Asteroid Field Mining, Velocity Match & Thermal Bloom
+    const mine = buildSpaceAsteroidMiningRulesAdvisor({});
+    expect(mine.status).toBe("space_asteroid_mining_ready");
+    expect(mine.clusterCount).toBe(4);
+    expect(mine.maxMatchRangeMeters).toBe(2000);
+    expect(mine.maxMatchSpeedMmps).toBe(5000);
+    expect(mine.laserCycleIcSecs).toBe(60);
+    expect(mine.laserCycleYieldT).toBe(4);
+    expect(mine.laserBaseHeat).toBe(6);
+    expect(mine.frontierLaserBloomHeat).toBe(18);
+    expect(mine.maxCollectorDronesPerDrayP).toBe(4);
+    expect(mine.drayPHoldCapacityT).toBe(86);
+    expect(mine.rules).toHaveLength(3);
+    expect(mine.checkShipCommand).toBe("+ship");
+    expect(mine.checkChartCommand).toBe("+chart");
+    expect(mine.checkMarketCommand).toBe("+market");
+
+    // 2. Kirkwood Customs Picket Triad, Heave-To & Contraband Fine
+    const picket = buildKirkwoodPicketTriadRulesAdvisor({});
+    expect(picket.status).toBe("kirkwood_picket_triad_ready");
+    expect(picket.partyCount).toBe(3);
+    expect(picket.corvetteStandoffMeters).toBe(6000);
+    expect(picket.heaveToRelVelMmps).toBe(10000);
+    expect(picket.picketRunBoundaryMeters).toBe(35000);
+    expect(picket.raiderAmbushRangeMeters).toBe(120000);
+    expect(picket.contrabandFineMajorPerT).toBe(500);
+    expect(picket.contrabandFineMinMajor).toBe(1000);
+    expect(picket.lightLaggedRadioHail).toBe(true);
+    expect(picket.rules).toHaveLength(3);
+    expect(picket.checkChartCommand).toBe("+chart");
+    expect(picket.checkShipCommand).toBe("+ship");
+    expect(picket.checkStrategicOreCommand).toBe("+market/depth tacsim:strategic_ore");
   });
 });
