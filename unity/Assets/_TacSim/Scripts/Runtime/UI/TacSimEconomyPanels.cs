@@ -2175,6 +2175,15 @@ namespace TacSim.UI
         private Button _uwWndMarketBtn;
         public OnboardingChargenGateRulesPlan LatestOnboardingChargenGateRules { get; private set; }
         public UnderwritingCoverageWindowRulesPlan LatestUnderwritingCoverageWindowRules { get; private set; }
+        // Wave VA (PR 188): Finite I/II/III Core Fitting Families + Scalable Site Address Grid
+        private Button _corRepCoreBtn;
+        private Button _corRepBayBtn;
+        private Button _corRepTvBtn;
+        private Button _sitAdrChartBtn;
+        private Button _sitAdrSurveyBtn;
+        private Button _sitAdrTvBtn;
+        public FiniteCoreFittingFamiliesRulesPlan LatestFiniteCoreFittingFamiliesRules { get; private set; }
+        public ScalableSiteAddressGridRulesPlan LatestScalableSiteAddressGridRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4369,6 +4378,12 @@ namespace TacSim.UI
                 "uw_wnd_ship" => _uwWndShipBtn,
                 "uw_wnd_credit" => _uwWndCreditBtn,
                 "uw_wnd_market" => _uwWndMarketBtn,
+                "cor_rep_core" => _corRepCoreBtn,
+                "cor_rep_bay" => _corRepBayBtn,
+                "cor_rep_tv" => _corRepTvBtn,
+                "sit_adr_chart" => _sitAdrChartBtn,
+                "sit_adr_survey" => _sitAdrSurveyBtn,
+                "sit_adr_tv" => _sitAdrTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7040,6 +7055,14 @@ namespace TacSim.UI
             _uwWndShipBtn = null;
             _uwWndCreditBtn = null;
             _uwWndMarketBtn = null;
+            LatestFiniteCoreFittingFamiliesRules = null;
+            LatestScalableSiteAddressGridRules = null;
+            _corRepCoreBtn = null;
+            _corRepBayBtn = null;
+            _corRepTvBtn = null;
+            _sitAdrChartBtn = null;
+            _sitAdrSurveyBtn = null;
+            _sitAdrTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13238,6 +13261,14 @@ namespace TacSim.UI
             _uwWndShipBtn = null;
             _uwWndCreditBtn = null;
             _uwWndMarketBtn = null;
+            LatestFiniteCoreFittingFamiliesRules = null;
+            LatestScalableSiteAddressGridRules = null;
+            _corRepCoreBtn = null;
+            _corRepBayBtn = null;
+            _corRepTvBtn = null;
+            _sitAdrChartBtn = null;
+            _sitAdrSurveyBtn = null;
+            _sitAdrTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20681,6 +20712,37 @@ namespace TacSim.UI
                 SetRect(_uwWndCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _uwWndMarketBtn = CreateButton(wndcUz.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wndMarketCmdUz));
                 SetRect(_uwWndMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VA (PR 188): Finite I/II/III Core Fitting Families + Scalable Site Address Grid
+                LatestFiniteCoreFittingFamiliesRules = TacSimEconomyParsers.BuildFiniteCoreFittingFamiliesRulesAdvisor(tradeForIndustry);
+                var corVa = LatestFiniteCoreFittingFamiliesRules;
+                var corcVa = CreateCardRow(_industryOrderCardsRoot, "FiniteCoreFittingFamiliesCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var corlVa = CreateText(corcVa.transform, $"[CORE FAMILIES: {corVa.StatusLabel}] {corVa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(corlVa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string corCoreCmdVa = corVa.CheckCoreCommand;
+                string corBayCmdVa = corVa.CheckBayCommand;
+                string corTvCmdVa = corVa.CheckTvCommand;
+                _corRepCoreBtn = CreateButton(corcVa.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(corCoreCmdVa));
+                SetRect(_corRepCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _corRepBayBtn = CreateButton(corcVa.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corBayCmdVa));
+                SetRect(_corRepBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _corRepTvBtn = CreateButton(corcVa.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(corTvCmdVa));
+                SetRect(_corRepTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestScalableSiteAddressGridRules = TacSimEconomyParsers.BuildScalableSiteAddressGridRulesAdvisor(tradeForIndustry);
+                var adrVa = LatestScalableSiteAddressGridRules;
+                var adrcVa = CreateCardRow(_industryOrderCardsRoot, "ScalableSiteAddressGridCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var adrlVa = CreateText(adrcVa.transform, $"[SITE GRID: {adrVa.StatusLabel}] {adrVa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(adrlVa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string adrChartCmdVa = adrVa.CheckGroundChartCommand;
+                string adrSurveyCmdVa = adrVa.CheckSurveyCommand;
+                string adrTvCmdVa = adrVa.CheckTvCommand;
+                _sitAdrChartBtn = CreateButton(adrcVa.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(adrChartCmdVa));
+                SetRect(_sitAdrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sitAdrSurveyBtn = CreateButton(adrcVa.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(adrSurveyCmdVa));
+                SetRect(_sitAdrSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sitAdrTvBtn = CreateButton(adrcVa.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(adrTvCmdVa));
+                SetRect(_sitAdrTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
