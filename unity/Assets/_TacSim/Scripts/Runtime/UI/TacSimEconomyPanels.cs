@@ -890,6 +890,14 @@ namespace TacSim.UI
         private Button _fuelBunkerPlanCheapBtn;
         public ModuleCraftVsBuyPlan LatestModuleCraftVsBuy { get; private set; }
         public FuelBunkeringPlan LatestFuelBunkering { get; private set; }
+        // Wave PN: Prospector Battery Endurance & Pocket Richness ROI Planner + Relay Entanglement Manufacturing Advisor
+        private Button _rigEnduranceSoundBtn;
+        private Button _rigEnduranceMineBtn;
+        private Button _relayMfgFacilitiesBtn;
+        private Button _relayMfgWorkOrdersBtn;
+        private Button _relayMfgDepthBtn;
+        public RigBatteryEndurancePlan LatestRigBatteryEndurance { get; private set; }
+        public RelayManufacturingPlan LatestRelayManufacturing { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2228,6 +2236,11 @@ namespace TacSim.UI
                 "fuel_bunker_fuel" => _fuelBunkerBuyFuelBtn,
                 "fuel_bunker_stores" => _fuelBunkerBuyStoresBtn,
                 "fuel_bunker_plan" => _fuelBunkerPlanCheapBtn,
+                "rig_endurance_sound" => _rigEnduranceSoundBtn,
+                "rig_endurance_mine" => _rigEnduranceMineBtn,
+                "relay_mfg_facilities" => _relayMfgFacilitiesBtn,
+                "relay_mfg_workorders" => _relayMfgWorkOrdersBtn,
+                "relay_mfg_depth" => _relayMfgDepthBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3757,6 +3770,13 @@ namespace TacSim.UI
             _fuelBunkerBuyFuelBtn = null;
             _fuelBunkerBuyStoresBtn = null;
             _fuelBunkerPlanCheapBtn = null;
+            LatestRigBatteryEndurance = null;
+            LatestRelayManufacturing = null;
+            _rigEnduranceSoundBtn = null;
+            _rigEnduranceMineBtn = null;
+            _relayMfgFacilitiesBtn = null;
+            _relayMfgWorkOrdersBtn = null;
+            _relayMfgDepthBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8843,6 +8863,11 @@ namespace TacSim.UI
             _fuelBunkerBuyFuelBtn = null;
             _fuelBunkerBuyStoresBtn = null;
             _fuelBunkerPlanCheapBtn = null;
+            _rigEnduranceSoundBtn = null;
+            _rigEnduranceMineBtn = null;
+            _relayMfgFacilitiesBtn = null;
+            _relayMfgWorkOrdersBtn = null;
+            _relayMfgDepthBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11834,6 +11859,34 @@ namespace TacSim.UI
                     _fuelBunkerPlanCheapBtn = CreateButton(fbkc.transform, "CHEAP FUEL", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(bpCmd));
                     SetRect(_fuelBunkerPlanCheapBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 4f), new Vector2(-6f, -4f));
                 }
+
+                // Wave PN: Prospector Battery Endurance & Pocket Richness ROI Planner + Relay Entanglement Manufacturing Advisor
+                LatestRigBatteryEndurance = TacSimEconomyParsers.BuildRigBatteryEndurancePlanner(tradeForIndustry, 1);
+                var rbe = LatestRigBatteryEndurance;
+                var rbec = CreateCardRow(_industryOrderCardsRoot, "RigBatteryEnduranceCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var rbel = CreateText(rbec.transform, $"[RIG ENDURANCE: {rbe.StatusLabel}] Safe {(rbe.BestRichProfile != null ? rbe.BestRichProfile.MaxSafeOneWayKm : 0)} km · {rbe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rbel.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
+                string rbeSoundCmd = rbe.QuietSoundPreviewCommand;
+                string rbeMineCmd = rbe.BestMinePreviewCommand;
+                _rigEnduranceSoundBtn = CreateButton(rbec.transform, "SOUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rbeSoundCmd));
+                SetRect(_rigEnduranceSoundBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-242f, 4f), new Vector2(-160f, -4f));
+                _rigEnduranceMineBtn = CreateButton(rbec.transform, "MINE PREV", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rbeMineCmd));
+                SetRect(_rigEnduranceMineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-6f, -4f));
+
+                LatestRelayManufacturing = TacSimEconomyParsers.BuildRelayManufacturingAdvisor(tradeForIndustry);
+                var rmf = LatestRelayManufacturing;
+                var rmfc = CreateCardRow(_industryOrderCardsRoot, "RelayManufacturingCard", rmf.Status == "ready_to_craft" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (rmf.Status == "buy_inputs" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var rmfl = CreateText(rmfc.transform, $"[RELAY CHAIN: {rmf.StatusLabel}] Blank {TacSimEconomyParsers.FormatMinorCreditsCompact(rmf.BlankCraftInputMinor)} · Pair {TacSimEconomyParsers.FormatMinorCreditsCompact(rmf.PairTotalChainInputMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rmfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-296f, -2f));
+                string rmfFacCmd = rmf.ListFacilitiesCommand;
+                string rmfWoCmd = rmf.ListWorkOrdersCommand;
+                string rmfDepCmd = rmf.RelayBlankDepthCommand;
+                _relayMfgFacilitiesBtn = CreateButton(rmfc.transform, "FACILITY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rmfFacCmd));
+                SetRect(_relayMfgFacilitiesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-290f, 4f), new Vector2(-202f, -4f));
+                _relayMfgWorkOrdersBtn = CreateButton(rmfc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rmfWoCmd));
+                SetRect(_relayMfgWorkOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-112f, -4f));
+                _relayMfgDepthBtn = CreateButton(rmfc.transform, "DEPTH", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rmfDepCmd));
+                SetRect(_relayMfgDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
