@@ -1968,6 +1968,15 @@ namespace TacSim.UI
         private Button _gndCchSurveyBtn;
         public PracticeDetachmentHostRulesPlan LatestPracticeDetachmentHostRules { get; private set; }
         public SiteGroundCacheRulesPlan LatestSiteGroundCacheRules { get; private set; }
+        // Wave UD (PR 165 MILESTONE): Scoped Survey Commission Facts + Pilot/Mind Single-Formatter View Parity
+        private Button _srvFctSurveyBtn;
+        private Button _srvFctChartBtn;
+        private Button _srvFctTvBtn;
+        private Button _vwPrtPlansBtn;
+        private Button _vwPrtMindsBtn;
+        private Button _vwPrtTvBtn;
+        public ScopedSurveyFactsRulesPlan LatestScopedSurveyFactsRules { get; private set; }
+        public PilotMindViewParityRulesPlan LatestPilotMindViewParityRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4024,6 +4033,12 @@ namespace TacSim.UI
                 "gnd_cch_chart" => _gndCchChartBtn,
                 "gnd_cch_tv" => _gndCchTvBtn,
                 "gnd_cch_survey" => _gndCchSurveyBtn,
+                "srv_fct_survey" => _srvFctSurveyBtn,
+                "srv_fct_chart" => _srvFctChartBtn,
+                "srv_fct_tv" => _srvFctTvBtn,
+                "vw_prt_plans" => _vwPrtPlansBtn,
+                "vw_prt_minds" => _vwPrtMindsBtn,
+                "vw_prt_tv" => _vwPrtTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6511,6 +6526,14 @@ namespace TacSim.UI
             _gndCchChartBtn = null;
             _gndCchTvBtn = null;
             _gndCchSurveyBtn = null;
+            LatestScopedSurveyFactsRules = null;
+            LatestPilotMindViewParityRules = null;
+            _srvFctSurveyBtn = null;
+            _srvFctChartBtn = null;
+            _srvFctTvBtn = null;
+            _vwPrtPlansBtn = null;
+            _vwPrtMindsBtn = null;
+            _vwPrtTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12525,6 +12548,14 @@ namespace TacSim.UI
             _gndCchChartBtn = null;
             _gndCchTvBtn = null;
             _gndCchSurveyBtn = null;
+            LatestScopedSurveyFactsRules = null;
+            LatestPilotMindViewParityRules = null;
+            _srvFctSurveyBtn = null;
+            _srvFctChartBtn = null;
+            _srvFctTvBtn = null;
+            _vwPrtPlansBtn = null;
+            _vwPrtMindsBtn = null;
+            _vwPrtTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19258,6 +19289,36 @@ namespace TacSim.UI
                 SetRect(_gndCchTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _gndCchSurveyBtn = CreateButton(gndcUc.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gndSurveyCmdUc));
                 SetRect(_gndCchSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestScopedSurveyFactsRules = TacSimEconomyParsers.BuildScopedSurveyFactsRulesAdvisor(tradeForIndustry);
+                var fctUd = LatestScopedSurveyFactsRules;
+                var fctcUd = CreateCardRow(_industryOrderCardsRoot, "ScopedSurveyFactsCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var fctlUd = CreateText(fctcUd.transform, $"[SURVEY FACTS: {fctUd.StatusLabel}] {fctUd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fctlUd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fctSurveyCmdUd = fctUd.CheckSurveyCommand;
+                string fctChartCmdUd = fctUd.CheckGroundChartCommand;
+                string fctTvCmdUd = fctUd.CheckTvCommand;
+                _srvFctSurveyBtn = CreateButton(fctcUd.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fctSurveyCmdUd));
+                SetRect(_srvFctSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _srvFctChartBtn = CreateButton(fctcUd.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fctChartCmdUd));
+                SetRect(_srvFctChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _srvFctTvBtn = CreateButton(fctcUd.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fctTvCmdUd));
+                SetRect(_srvFctTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPilotMindViewParityRules = TacSimEconomyParsers.BuildPilotMindViewParityRulesAdvisor(tradeForIndustry);
+                var vwUd = LatestPilotMindViewParityRules;
+                var vwcUd = CreateCardRow(_industryOrderCardsRoot, "PilotMindViewParityCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var vwlUd = CreateText(vwcUd.transform, $"[VIEW PARITY: {vwUd.StatusLabel}] {vwUd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(vwlUd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string vwPlansCmdUd = vwUd.CheckSortiePlansCommand;
+                string vwMindsCmdUd = vwUd.CheckMindsCommand;
+                string vwTvCmdUd = vwUd.CheckTvCommand;
+                _vwPrtPlansBtn = CreateButton(vwcUd.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(vwPlansCmdUd));
+                SetRect(_vwPrtPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _vwPrtMindsBtn = CreateButton(vwcUd.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vwMindsCmdUd));
+                SetRect(_vwPrtMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _vwPrtTvBtn = CreateButton(vwcUd.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vwTvCmdUd));
+                SetRect(_vwPrtTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
