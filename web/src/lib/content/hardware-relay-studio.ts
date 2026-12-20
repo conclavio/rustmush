@@ -161,7 +161,7 @@ export function analyzeGovernedHardware(
   if (fittingFeeCr < 0 || ungovernFeeCr < 0) {
     warnings.push("Hardware fitting and ungovern fees cannot be negative.");
   }
-  if (Number.isFinite(ungovernMinor) && (ungovernMinor < 1 || ungovernMinor > tankMinor)) {
+  if (Number.isFinite(ungovernMinor) && (ungovernMinor < 1 || (tankMinor > 0 && ungovernMinor > tankMinor))) {
     warnings.push(`Ungovern fee (${ungovernMinor} minor) must lie in 1..${tankMinor}.`);
   }
   if (Number.isFinite(fittingMinor) && fittingMinor !== REQUIRED_FITTING_MINOR) {
@@ -1339,5 +1339,537 @@ export function simulateGovernedFabMonth(
     netFabProfitCr,
     blendedMarginPct,
     feedstock,
+  };
+}
+
+export type GovernedHardwareReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface GovernedHardwareReadinessFinding {
+  code: string;
+  severity: "error" | "warning";
+  entryId: string;
+  message: string;
+}
+
+export interface GovernedHardwarePackReadinessReport {
+  isGovernedHardwarePack: boolean;
+  catalogueCount: number;
+  recipeCount: number;
+  coveredProcesses: string[];
+  missingProcesses: string[];
+  duplicateProcesses: string[];
+  catalogueWarningCount: number;
+  recipeWarningCount: number;
+  emptyDieChainTierCount: number;
+  unknownDieChainGoodCount: number;
+  totalMonthlyDies: number;
+  monthlyNetProfitCr: number;
+  blendedMarginPct: number;
+  totalErrors: number;
+  totalWarnings: number;
+  autoFixableCount: number;
+  readinessScore: number;
+  grade: GovernedHardwareReadinessGrade;
+  readyForRelease: boolean;
+  findings: GovernedHardwareReadinessFinding[];
+}
+
+export interface GovernedHardwarePackHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  synthesizedCatalogue: number;
+  repairedCatalogues: number;
+  seededDieChainTiers: number;
+  repairedRecipes: number;
+  synthesizedRecipes: number;
+  totalActions: number;
+  beforeReadiness: GovernedHardwarePackReadinessReport;
+  afterReadiness: GovernedHardwarePackReadinessReport;
+}
+
+function governedHardwareGrade(score: number): GovernedHardwareReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+/**
+ * Evaluate full pack-level Governed Hardware compliance readiness across all
+ * `hardware_catalogue` and `hardware_recipe` entries: protocol fees/bounds,
+ * tier margins, feedstock die chains, and full `integrate` / `refit` / `ungovern`
+ * governance recipe coverage.
+ */
+export function analyzeGovernedHardwarePackReadiness(
+  doc: JsonValue,
+  goods: GoodCatalogEntry[] = [],
+): GovernedHardwarePackReadinessReport {
+  const entriesObj = isRecord(doc) && isRecord(doc.entries) ? (doc.entries as Record<string, unknown>) : {};
+  const entryIds = Object.keys(entriesObj).sort(compareOrdinal);
+  const catalogueIds: string[] = [];
+  const recipeIds: string[] = [];
+
+  for (const id of entryIds) {
+    const raw = entriesObj[id];
+    if (!isRecord(raw) || !isRecord(raw.def)) continue;
+    const kind = String(raw.kind ?? "");
+    if (kind === "hardware_catalogue") catalogueIds.push(id);
+    else if (kind === "hardware_recipe") recipeIds.push(id);
+  }
+
+  const findings: GovernedHardwareReadinessFinding[] = [];
+  let penalty = 0;
+  let catalogueWarningCount = 0;
+  let recipeWarningCount = 0;
+  let emptyDieChainTierCount = 0;
+  let unknownDieChainGoodCount = 0;
+  let totalMonthlyDies = 0;
+  let monthlyNetProfitCr = 0;
+  let blendedMarginPct = 0;
+
+  if (catalogueIds.length === 0) {
+    findings.push({
+      code: "MISSING_HARDWARE_CATALOGUE",
+      severity: "error",
+      entryId: "(pack)",
+      message: "Governed hardware pack has no hardware_catalogue entry.",
+    });
+    penalty += 40;
+  }
+
+  for (let cIdx = 0; cIdx < catalogueIds.length; cIdx++) {
+    const id = catalogueIds[cIdx]!;
+    const def = (entriesObj[id] as Record<string, unknown>).def as Record<string, unknown>;
+    const hw = analyzeGovernedHardware(def, goods);
+    if (cIdx === 0) {
+      const fab = simulateGovernedFabMonth(def, goods, 100);
+      totalMonthlyDies = fab.totalDiesProduced;
+      monthlyNetProfitCr = fab.netFabProfitCr;
+      blendedMarginPct = fab.blendedMarginPct;
+    }
+
+    const rawTank = typeof def.tank === "string" ? def.tank.trim() : "";
+    if (!rawTank) {
+      findings.push({
+        code: "MISSING_TANK_REFERENCE",
+        severity: "error",
+        entryId: id,
+        message: `Hardware catalogue "${id}" has no reference tank unit ID.`,
+      });
+      penalty += 12;
+      catalogueWarningCount++;
+    }
+
+    for (const warn of hw.warnings) {
+      const isEconWarn =
+        warn.includes("below material") || warn.includes("increase on a higher");
+      findings.push({
+        code: isEconWarn ? "CATALOGUE_ECONOMICS_WARNING" : "CATALOGUE_PROTOCOL_ERROR",
+        severity: isEconWarn ? "warning" : "error",
+        entryId: id,
+        message: warn,
+      });
+      penalty += isEconWarn ? 8 : 12;
+      catalogueWarningCount++;
+    }
+
+    for (let t = 0; t < hw.tiers.length; t++) {
+      const tier = hw.tiers[t]!;
+      if (tier.dieChain.length === 0) {
+        emptyDieChainTierCount++;
+        findings.push({
+          code: "EMPTY_DIE_CHAIN_TIER",
+          severity: "warning",
+          entryId: id,
+          message: `${tier.classLabel} die_chain has no feedstock lines.`,
+        });
+        penalty += 7;
+        catalogueWarningCount++;
+      }
+      if (goods.length > 0) {
+        for (const line of tier.dieChain) {
+          if (line.good && !line.known) unknownDieChainGoodCount++;
+        }
+      }
+    }
+  }
+
+  const processCounts = new Map<string, number>();
+  for (const proc of KNOWN_HARDWARE_PROCESSES) processCounts.set(proc, 0);
+
+  for (const id of recipeIds) {
+    const def = (entriesObj[id] as Record<string, unknown>).def as Record<string, unknown>;
+    const hr = analyzeHardwareRecipe(def);
+    if (!hr.label.trim()) {
+      findings.push({
+        code: "MISSING_RECIPE_LABEL",
+        severity: "warning",
+        entryId: id,
+        message: `Hardware recipe "${id}" has no display label.`,
+      });
+      penalty += 5;
+      recipeWarningCount++;
+    }
+    if ((KNOWN_HARDWARE_PROCESSES as readonly string[]).includes(hr.process)) {
+      processCounts.set(hr.process, (processCounts.get(hr.process) ?? 0) + 1);
+    } else {
+      findings.push({
+        code: "UNKNOWN_RECIPE_PROCESS",
+        severity: "error",
+        entryId: id,
+        message: `Hardware recipe "${id}" uses unknown process "${hr.process}".`,
+      });
+      penalty += 14;
+      recipeWarningCount++;
+    }
+    if (hr.workUnits.some((u) => u <= 0 || u > MAX_HARDWARE_RECIPE_WORK_UNITS)) {
+      findings.push({
+        code: "RECIPE_WORK_UNITS_OUT_OF_BOUNDS",
+        severity: "error",
+        entryId: id,
+        message: `Hardware recipe "${id}" work_units must lie in 1..${MAX_HARDWARE_RECIPE_WORK_UNITS}.`,
+      });
+      penalty += 12;
+      recipeWarningCount++;
+    }
+    if (hr.workUnits[1] < hr.workUnits[0] || hr.workUnits[2] < hr.workUnits[1]) {
+      findings.push({
+        code: "RECIPE_WORK_UNITS_DECREASING",
+        severity: "warning",
+        entryId: id,
+        message: `Hardware recipe "${id}" work_units decrease on a higher class.`,
+      });
+      penalty += 8;
+      recipeWarningCount++;
+    }
+  }
+
+  const coveredProcesses: string[] = [];
+  const missingProcesses: string[] = [];
+  const duplicateProcesses: string[] = [];
+  for (const proc of KNOWN_HARDWARE_PROCESSES) {
+    const cnt = processCounts.get(proc) ?? 0;
+    if (cnt === 0) {
+      missingProcesses.push(proc);
+      findings.push({
+        code: "MISSING_GOVERNANCE_RECIPE",
+        severity: "error",
+        entryId: "(pack)",
+        message: `Governed hardware pack is missing a "${proc}" hardware_recipe.`,
+      });
+      penalty += 15;
+    } else {
+      coveredProcesses.push(proc);
+      if (cnt > 1) {
+        duplicateProcesses.push(proc);
+        findings.push({
+          code: "DUPLICATE_GOVERNANCE_RECIPE",
+          severity: "warning",
+          entryId: "(pack)",
+          message: `Governed hardware pack defines ${cnt} "${proc}" hardware_recipe entries.`,
+        });
+        penalty += 8;
+      }
+    }
+  }
+
+  const totalErrors = findings.filter((f) => f.severity === "error").length;
+  const totalWarnings = findings.filter((f) => f.severity === "warning").length;
+  const autoFixableCount = totalErrors + totalWarnings;
+  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const grade = governedHardwareGrade(readinessScore);
+  const readyForRelease = totalErrors === 0 && readinessScore >= 85;
+
+  return {
+    isGovernedHardwarePack: catalogueIds.length > 0 || recipeIds.length > 0,
+    catalogueCount: catalogueIds.length,
+    recipeCount: recipeIds.length,
+    coveredProcesses,
+    missingProcesses,
+    duplicateProcesses,
+    catalogueWarningCount,
+    recipeWarningCount,
+    emptyDieChainTierCount,
+    unknownDieChainGoodCount,
+    totalMonthlyDies,
+    monthlyNetProfitCr,
+    blendedMarginPct,
+    totalErrors,
+    totalWarnings,
+    autoFixableCount,
+    readinessScore,
+    grade,
+    readyForRelease,
+    findings,
+  };
+}
+
+/**
+ * 1-Click 5-Stage Governed Hardware Pack Compliance Healer:
+ * 1) Synthesizes a Concord Standard `hardware_catalogue` if missing
+ * 2) Repairs tank unit refs, strips unknown commodities, and normalizes fees/quotas/margins
+ * 3) Seeds canonical feedstock lines for any empty `die_chain` class tier
+ * 4) Repairs invalid/duplicate governance processes, blank labels, and non-monotonic work_units
+ * 5) Synthesizes any missing `integrate`, `refit`, or `ungovern` governance recipes
+ */
+export function healGovernedHardwarePack(
+  doc: JsonValue,
+  goods: GoodCatalogEntry[] = [],
+): GovernedHardwarePackHealResult {
+  const beforeReadiness = analyzeGovernedHardwarePackReadiness(doc, goods);
+  if (beforeReadiness.autoFixableCount === 0) {
+    return {
+      doc: JSON.parse(JSON.stringify(doc)) as JsonValue,
+      changed: false,
+      synthesizedCatalogue: 0,
+      repairedCatalogues: 0,
+      seededDieChainTiers: 0,
+      repairedRecipes: 0,
+      synthesizedRecipes: 0,
+      totalActions: 0,
+      beforeReadiness,
+      afterReadiness: beforeReadiness,
+    };
+  }
+
+  let workingDoc: JsonValue = isRecord(doc)
+    ? (JSON.parse(JSON.stringify(doc)) as JsonValue)
+    : ({
+        manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
+        entries: {},
+      } as JsonValue);
+  const root = workingDoc as Record<string, unknown>;
+  if (!isRecord(root.entries)) root.entries = {};
+
+  let synthesizedCatalogue = 0;
+  let repairedCatalogues = 0;
+  let seededDieChainTiers = 0;
+  let repairedRecipes = 0;
+  let synthesizedRecipes = 0;
+
+  const knownGoods = new Set<string>(goods.map((g) => g.id));
+  const sortedValidGoods = goods
+    .map((g) => g.id)
+    .filter((id) => id && id !== FORBIDDEN_DIE_CHAIN_GOOD)
+    .sort(compareOrdinal);
+  const canUseStandardChain =
+    goods.length === 0 ||
+    (knownGoods.has("instrument_boards") && knownGoods.has("strategic_ore"));
+
+  const buildFallbackTierChain = (tierIndex: number): Array<{ good: string; units: number }> => {
+    if (canUseStandardChain) {
+      return STANDARD_DIE_CHAIN[tierIndex]!.map((l) => ({ good: l.good, units: l.units }));
+    }
+    const fallbackGood = sortedValidGoods[0] ?? "instrument_boards";
+    const units = tierIndex === 0 ? 1 : tierIndex === 1 ? 2 : 4;
+    return [{ good: fallbackGood, units }];
+  };
+
+  // Stage 1: Synthesize hardware_catalogue if absent
+  const initialEntries = root.entries as Record<string, unknown>;
+  const hasCatalogue = Object.values(initialEntries).some(
+    (e) => isRecord(e) && String(e.kind ?? "") === "hardware_catalogue" && isRecord(e.def),
+  );
+  if (!hasCatalogue) {
+    let catId = "tacsim.hardware.catalogue";
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(initialEntries, catId)) {
+      catId = `tacsim.hardware.catalogue_${suffix}`;
+      suffix++;
+    }
+    initialEntries[catId] = {
+      kind: "hardware_catalogue",
+      def: {
+        format: 1,
+        instrument: "tacsim.credit",
+        scale: 2,
+        tank: "tacsim.unit.line_tank",
+      },
+    };
+    workingDoc = applyGovernedHardwarePreset(workingDoc, catId, "concord_standard");
+    if (!canUseStandardChain) {
+      const catDef = (
+        (workingDoc as Record<string, unknown>).entries as Record<string, Record<string, unknown>>
+      )[catId]!.def as Record<string, unknown>;
+      catDef.die_chain = [
+        buildFallbackTierChain(0),
+        buildFallbackTierChain(1),
+        buildFallbackTierChain(2),
+      ];
+    }
+    synthesizedCatalogue = 1;
+  }
+
+  // Stages 2 & 3: Repair catalogues & seed empty die-chain tiers
+  const catIds = Object.keys((workingDoc as Record<string, unknown>).entries as Record<string, unknown>)
+    .filter((id) => {
+      const e = ((workingDoc as Record<string, unknown>).entries as Record<string, unknown>)[id];
+      return isRecord(e) && String(e.kind ?? "") === "hardware_catalogue" && isRecord(e.def);
+    })
+    .sort(compareOrdinal);
+
+  for (const id of catIds) {
+    const entriesMap = (workingDoc as Record<string, unknown>).entries as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const def = entriesMap[id]!.def as Record<string, unknown>;
+
+    if (typeof def.tank !== "string" || !def.tank.trim()) {
+      def.tank = "tacsim.unit.line_tank";
+      repairedCatalogues++;
+    }
+
+    // Sanitize unknown commodities when goods catalog is supplied, and seed empty tiers
+    const rawChain = Array.isArray(def.die_chain) ? def.die_chain : [];
+    const nextChain: unknown[][] = [[], [], []];
+    let removedUnknown = false;
+    let tierSeeded = false;
+    for (let t = 0; t < 3; t++) {
+      const rawLines = Array.isArray(rawChain[t]) ? (rawChain[t] as unknown[]) : [];
+      const kept: unknown[] = [];
+      let validRemaining = 0;
+      for (const item of rawLines) {
+        if (!isRecord(item)) {
+          kept.push(item);
+          continue;
+        }
+        const g = String(item.good ?? "").trim();
+        if (goods.length > 0 && g && g !== FORBIDDEN_DIE_CHAIN_GOOD && !knownGoods.has(g)) {
+          removedUnknown = true;
+          continue;
+        }
+        kept.push(item);
+        if (g && g !== FORBIDDEN_DIE_CHAIN_GOOD) validRemaining++;
+      }
+      if (validRemaining === 0) {
+        nextChain[t] = buildFallbackTierChain(t);
+        seededDieChainTiers++;
+        tierSeeded = true;
+      } else {
+        nextChain[t] = kept;
+      }
+    }
+    if (removedUnknown || tierSeeded) {
+      def.die_chain = nextChain;
+      if (removedUnknown) repairedCatalogues++;
+    }
+
+    const rep = repairGovernedHardware(workingDoc, id, goods);
+    if (rep.fixedCount > 0) {
+      workingDoc = rep.doc;
+      repairedCatalogues += rep.fixedCount;
+    }
+  }
+
+  // Stage 4: Repair hardware_recipe entries (process validity/dedup, labels, work_units)
+  const recipeEntriesMap = (workingDoc as Record<string, unknown>).entries as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const recipeIds = Object.keys(recipeEntriesMap)
+    .filter((id) => {
+      const e = recipeEntriesMap[id];
+      return isRecord(e) && String(e.kind ?? "") === "hardware_recipe" && isRecord(e.def);
+    })
+    .sort(compareOrdinal);
+
+  const seenProcs = new Set<string>();
+  const claimedRecipeIds = new Set<string>();
+  const presetByProc = new Map<string, HardwareRecipePreset>(
+    HARDWARE_RECIPE_PRESETS.map((p) => [p.process, p]),
+  );
+
+  // Pass 4a: Claim the first valid canonical recipe per process so existing valid recipes are preserved.
+  for (const id of recipeIds) {
+    const def = recipeEntriesMap[id]!.def as Record<string, unknown>;
+    const proc = String(def.process ?? "").trim();
+    if ((KNOWN_HARDWARE_PROCESSES as readonly string[]).includes(proc) && !seenProcs.has(proc)) {
+      seenProcs.add(proc);
+      claimedRecipeIds.add(id);
+    }
+  }
+
+  // Pass 4b: Reassign or prune unclaimed (unknown/duplicate) recipes, and repair labels & work_units.
+  for (const id of recipeIds) {
+    const entriesMap = (workingDoc as Record<string, unknown>).entries as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const def = entriesMap[id]!.def as Record<string, unknown>;
+    let proc = String(def.process ?? "").trim();
+
+    if (!claimedRecipeIds.has(id)) {
+      const nextMissing = KNOWN_HARDWARE_PROCESSES.find((p) => !seenProcs.has(p));
+      if (nextMissing) {
+        def.process = nextMissing;
+        proc = nextMissing;
+        seenProcs.add(proc);
+        claimedRecipeIds.add(id);
+        repairedRecipes++;
+      } else {
+        // All 3 canonical processes already covered: drop extra duplicate recipe
+        delete entriesMap[id];
+        repairedRecipes++;
+        continue;
+      }
+    }
+
+    if (typeof def.label !== "string" || !def.label.trim()) {
+      def.label = presetByProc.get(proc)?.label ?? `Governed hardware ${proc}`;
+      repairedRecipes++;
+    }
+
+    const rep = repairGovernedHardware(workingDoc, id, goods);
+    if (rep.fixedCount > 0) {
+      workingDoc = rep.doc;
+      repairedRecipes += rep.fixedCount;
+    }
+  }
+
+  // Stage 5: Synthesize any missing canonical governance recipes (integrate, refit, ungovern)
+  const finalEntries = (workingDoc as Record<string, unknown>).entries as Record<string, unknown>;
+  for (const proc of KNOWN_HARDWARE_PROCESSES) {
+    if (seenProcs.has(proc)) continue;
+    const preset = presetByProc.get(proc)!;
+    let recId = `core_${proc}`;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(finalEntries, recId)) {
+      recId = `core_${proc}_${suffix}`;
+      suffix++;
+    }
+    finalEntries[recId] = {
+      kind: "hardware_recipe",
+      def: {
+        format: 1,
+        label: preset.label,
+        process: preset.process,
+        work_units: [...preset.workUnits],
+      },
+    };
+    seenProcs.add(proc);
+    synthesizedRecipes++;
+  }
+
+  const afterReadiness = analyzeGovernedHardwarePackReadiness(workingDoc, goods);
+  const totalActions =
+    synthesizedCatalogue +
+    repairedCatalogues +
+    seededDieChainTiers +
+    repairedRecipes +
+    synthesizedRecipes;
+
+  return {
+    doc: workingDoc,
+    changed: totalActions > 0,
+    synthesizedCatalogue,
+    repairedCatalogues,
+    seededDieChainTiers,
+    repairedRecipes,
+    synthesizedRecipes,
+    totalActions,
+    beforeReadiness,
+    afterReadiness,
   };
 }

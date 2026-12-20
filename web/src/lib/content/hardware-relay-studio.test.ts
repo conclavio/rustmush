@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   analyzeGovernedHardware,
+  analyzeGovernedHardwarePackReadiness,
   analyzeHardwareRecipe,
   analyzeRelayNetwork,
+  healGovernedHardwarePack,
   mutateDieChainLine,
   repairGovernedHardware,
   updateHardwareClassTuple,
@@ -313,5 +317,50 @@ describe("hardware-relay-studio", () => {
     });
     expect(relayOver.warnings.some((w) => w.includes("reuses half identity"))).toBe(true);
     expect(relayOver.warnings.some((w) => w.includes("1000000"))).toBe(true);
+  });
+
+  it("scores shipped governed_hardware.json 100% Grade A and heals empty/duplicate packs in 1 click", () => {
+    const hwPath = path.resolve(
+      process.cwd(),
+      "..",
+      "crates",
+      "tacsim",
+      "content",
+      "hardware",
+      "governed_hardware.json",
+    );
+    const goodsPath = path.resolve(
+      process.cwd(),
+      "..",
+      "crates",
+      "tacsim",
+      "content",
+      "market",
+      "goods.json",
+    );
+    const shippedHw = JSON.parse(readFileSync(hwPath, "utf8"));
+    const shippedGoodsRaw = JSON.parse(readFileSync(goodsPath, "utf8")) as {
+      goods: GoodCatalogEntry[];
+    };
+    const shippedReady = analyzeGovernedHardwarePackReadiness(shippedHw, shippedGoodsRaw.goods);
+    expect(shippedReady.readinessScore).toBe(100);
+    expect(shippedReady.grade).toBe("A");
+    expect(shippedReady.readyForRelease).toBe(true);
+    expect(shippedReady.autoFixableCount).toBe(0);
+    expect(shippedReady.coveredProcesses).toEqual(["integrate", "refit", "ungovern"]);
+    expect(healGovernedHardwarePack(shippedHw, shippedGoodsRaw.goods).changed).toBe(false);
+
+    // Empty pack synthesizes Concord Standard catalogue + all 3 governance recipes
+    const emptyDoc = {
+      manifest: { id: "tacsim.pack.governed_hardware", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    const healedEmpty = healGovernedHardwarePack(emptyDoc, SAMPLE_GOODS);
+    expect(healedEmpty.synthesizedCatalogue).toBe(1);
+    expect(healedEmpty.synthesizedRecipes).toBe(3);
+    expect(healedEmpty.afterReadiness.readinessScore).toBe(100);
+    expect(healedEmpty.afterReadiness.grade).toBe("A");
+    expect(healedEmpty.afterReadiness.readyForRelease).toBe(true);
+    expect(healGovernedHardwarePack(healedEmpty.doc, SAMPLE_GOODS).changed).toBe(false);
   });
 });

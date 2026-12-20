@@ -6110,6 +6110,122 @@ namespace TacSim.Tests
                 TacSimOuterBodiesModel.HealOuterBodiesPack(obhHealedDoc, out var obhSecond);
                 Assert.AreEqual(obhA.Int("secondRunTotalChanges", -1), obhSecond.TotalChanges);
             }
+
+            // Governed Hardware Pack Compliance Readiness Scorecard & 5-Stage Healer (engine #89)
+            {
+                var ghpSec = fx["governedHardwarePackReadinessAndHealer"];
+                void AssertGhpList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var ghpGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "instrument_boards", Label = "Instrument Boards", Family = "electronics", ReferenceMajor = 500 },
+                    new StudioGoodEntry { Id = "strategic_ore", Label = "Strategic Ore", Family = "strategic_ore", ReferenceMajor = 200 },
+                };
+                var ghpDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.pack.governed_hardware"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""tacsim.hardware.catalogue"": {
+                            ""kind"": ""hardware_catalogue"",
+                            ""def"": {
+                                ""format"": 1,
+                                ""instrument"": ""tacsim.credit"",
+                                ""scale"": 2,
+                                ""tank"": """",
+                                ""tank_minor"": 0,
+                                ""core_minor"": [50000, 40000, 30000],
+                                ""integration_permille"": 1500,
+                                ""fitting_minor"": 5000,
+                                ""ungovern_minor"": 0,
+                                ""monthly_dies"": [0, 8, 16],
+                                ""die_chain"": [
+                                    [
+                                        { ""good"": ""tacsim.electronics"", ""units"": 1 },
+                                        { ""good"": ""bogus_chip"", ""units"": 2 }
+                                    ],
+                                    [
+                                        { ""good"": ""strategic_ore"", ""units"": 2 },
+                                        { ""good"": ""instrument_boards"", ""units"": 2 }
+                                    ],
+                                    []
+                                ]
+                            }
+                        },
+                        ""core_weird"": {
+                            ""kind"": ""hardware_recipe"",
+                            ""def"": {
+                                ""format"": 1,
+                                ""label"": """",
+                                ""process"": ""overclock"",
+                                ""work_units"": [8, 4, 0]
+                            }
+                        }
+                    }
+                }");
+
+                var ghpB = ghpSec["beforeHeal"];
+                var ghpBefore = TacSimHardwareRelayModel.AnalyzePackReadiness(ghpDoc, ghpGoods);
+                Assert.AreEqual(ghpB.Bool("isGovernedHardwarePack", false), ghpBefore.IsGovernedHardwarePack);
+                Assert.AreEqual(ghpB.Int("catalogueCount", -1), ghpBefore.CatalogueCount);
+                Assert.AreEqual(ghpB.Int("recipeCount", -1), ghpBefore.RecipeCount);
+                AssertGhpList(ghpB["coveredProcesses"], ghpBefore.CoveredProcesses);
+                AssertGhpList(ghpB["missingProcesses"], ghpBefore.MissingProcesses);
+                AssertGhpList(ghpB["duplicateProcesses"], ghpBefore.DuplicateProcesses);
+                Assert.AreEqual(ghpB.Int("catalogueWarningCount", -1), ghpBefore.CatalogueWarningCount);
+                Assert.AreEqual(ghpB.Int("recipeWarningCount", -1), ghpBefore.RecipeWarningCount);
+                Assert.AreEqual(ghpB.Int("emptyDieChainTierCount", -1), ghpBefore.EmptyDieChainTierCount);
+                Assert.AreEqual(ghpB.Int("unknownDieChainGoodCount", -1), ghpBefore.UnknownDieChainGoodCount);
+                Assert.AreEqual(ghpB.Int("totalErrors", -1), ghpBefore.TotalErrors);
+                Assert.AreEqual(ghpB.Int("totalWarnings", -1), ghpBefore.TotalWarnings);
+                Assert.AreEqual(ghpB.Int("autoFixableCount", -1), ghpBefore.AutoFixableCount);
+                Assert.AreEqual(ghpB.Int("readinessScore", -1), ghpBefore.ReadinessScore);
+                Assert.AreEqual(ghpB.Str("grade", ""), ghpBefore.Grade);
+                Assert.AreEqual(ghpB.Bool("readyForRelease", true), ghpBefore.ReadyForRelease);
+
+                var ghpA = ghpSec["afterHeal"];
+                var ghpHeal = TacSimHardwareRelayModel.HealPack(ghpDoc, ghpGoods);
+                Assert.AreEqual(ghpA.Bool("changed", false), ghpHeal.Changed);
+                Assert.AreEqual(ghpA.Int("synthesizedCatalogue", -1), ghpHeal.SynthesizedCatalogue);
+                Assert.AreEqual(ghpA.Int("repairedCatalogues", -1), ghpHeal.RepairedCatalogues);
+                Assert.AreEqual(ghpA.Int("seededDieChainTiers", -1), ghpHeal.SeededDieChainTiers);
+                Assert.AreEqual(ghpA.Int("repairedRecipes", -1), ghpHeal.RepairedRecipes);
+                Assert.AreEqual(ghpA.Int("synthesizedRecipes", -1), ghpHeal.SynthesizedRecipes);
+                Assert.AreEqual(ghpA.Int("totalActions", -1), ghpHeal.TotalActions);
+
+                var ghpAfter = ghpHeal.AfterReadiness;
+                Assert.AreEqual(ghpA.Int("catalogueCountAfter", -1), ghpAfter.CatalogueCount);
+                Assert.AreEqual(ghpA.Int("recipeCountAfter", -1), ghpAfter.RecipeCount);
+                AssertGhpList(ghpA["coveredProcessesAfter"], ghpAfter.CoveredProcesses);
+                AssertGhpList(ghpA["missingProcessesAfter"], ghpAfter.MissingProcesses);
+                AssertGhpList(ghpA["duplicateProcessesAfter"], ghpAfter.DuplicateProcesses);
+                Assert.AreEqual(ghpA.Int("emptyDieChainTierCountAfter", -1), ghpAfter.EmptyDieChainTierCount);
+                Assert.AreEqual(ghpA.Int("unknownDieChainGoodCountAfter", -1), ghpAfter.UnknownDieChainGoodCount);
+                Assert.AreEqual(ghpA.Int("totalMonthlyDiesAfter", -1), ghpAfter.TotalMonthlyDies);
+                Assert.AreEqual(ghpA.Int("totalErrorsAfter", -1), ghpAfter.TotalErrors);
+                Assert.AreEqual(ghpA.Int("totalWarningsAfter", -1), ghpAfter.TotalWarnings);
+                Assert.AreEqual(ghpA.Int("autoFixableCountAfter", -1), ghpAfter.AutoFixableCount);
+                Assert.AreEqual(ghpA.Int("readinessScoreAfter", -1), ghpAfter.ReadinessScore);
+                Assert.AreEqual(ghpA.Str("gradeAfter", ""), ghpAfter.Grade);
+                Assert.AreEqual(ghpA.Bool("readyForReleaseAfter", false), ghpAfter.ReadyForRelease);
+
+                var ghpCatDef = ghpHeal.Doc["entries"]["tacsim.hardware.catalogue"]["def"];
+                var ghpExpCores = ghpA["coreMinorAfter"].AsArray();
+                var ghpActCores = ghpCatDef["core_minor"].AsArray();
+                for (int i = 0; i < 3; i++)
+                    Assert.AreEqual(ghpExpCores[i].AsLong(-1), ghpActCores[i].AsLong(-1));
+                var ghpExpDies = ghpA["monthlyDiesAfter"].AsArray();
+                var ghpActDies = ghpCatDef["monthly_dies"].AsArray();
+                for (int i = 0; i < 3; i++)
+                    Assert.AreEqual(ghpExpDies[i].AsLong(-1), ghpActDies[i].AsLong(-1));
+
+                Assert.AreEqual(ghpA.Bool("secondRunChanged", true), TacSimHardwareRelayModel.HealPack(ghpHeal.Doc, ghpGoods).Changed);
+            }
         }
     }
 }

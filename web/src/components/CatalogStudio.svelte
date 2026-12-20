@@ -149,9 +149,11 @@
     GOVERNED_HARDWARE_PRESETS,
     HARDWARE_RECIPE_PRESETS,
     analyzeGovernedHardware,
+    analyzeGovernedHardwarePackReadiness,
     analyzeHardwareRecipe,
     applyGovernedHardwarePreset,
     applyHardwareRecipePreset,
+    healGovernedHardwarePack,
     mutateDieChainLine,
     repairGovernedHardware,
     simulateGovernedFabMonth,
@@ -2746,6 +2748,31 @@
           {:else if activeRuleEntry.kind === "hardware_catalogue"}
             {@const hw = analyzeGovernedHardware(def, goodsCatalog)}
             {@const fabSim = simulateGovernedFabMonth(def, goodsCatalog, hardwareFabUtilPct)}
+            {@const hwReadiness = documentJson ? analyzeGovernedHardwarePackReadiness(documentJson, goodsCatalog) : null}
+            {#if hwReadiness}
+              <div class="readiness-strip" data-testid="governed-hardware-readiness-bar">
+                <span>
+                  Governed Hardware Readiness:
+                  <strong>Grade {hwReadiness.grade} ({hwReadiness.readinessScore}%)</strong>
+                  · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalMonthlyDies} dies/mo
+                  · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
+                </span>
+                {#if documentJson && hwReadiness.autoFixableCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="governed-hardware-heal-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const healed = healGovernedHardwarePack(documentJson, goodsCatalog);
+                      if (healed.changed) onChange(healed.doc);
+                    }}
+                  >
+                    Heal Hardware Pack ({hwReadiness.autoFixableCount})
+                  </button>
+                {/if}
+              </div>
+            {/if}
             <div class="mind-chip-row" data-testid="governed-hardware-presets" aria-label="Governed hardware catalogue presets">
               <span class="card-sub">Core Schedule Presets:</span>
               {#each GOVERNED_HARDWARE_PRESETS as preset (preset.id)}
@@ -3020,6 +3047,30 @@
             </div>
           {:else if activeRuleEntry.kind === "hardware_recipe"}
             {@const hr = analyzeHardwareRecipe(def)}
+            {@const hwReadiness = documentJson ? analyzeGovernedHardwarePackReadiness(documentJson, goodsCatalog) : null}
+            {#if hwReadiness}
+              <div class="readiness-strip" data-testid="governed-hardware-readiness-bar">
+                <span>
+                  Governed Hardware Readiness:
+                  <strong>Grade {hwReadiness.grade} ({hwReadiness.readinessScore}%)</strong>
+                  · {hwReadiness.coveredProcesses.length}/3 governance processes · {hwReadiness.totalErrors} err / {hwReadiness.totalWarnings} warn
+                </span>
+                {#if documentJson && hwReadiness.autoFixableCount > 0}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="governed-hardware-heal-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const healed = healGovernedHardwarePack(documentJson, goodsCatalog);
+                      if (healed.changed) onChange(healed.doc);
+                    }}
+                  >
+                    Heal Hardware Pack ({hwReadiness.autoFixableCount})
+                  </button>
+                {/if}
+              </div>
+            {/if}
             <div class="mind-chip-row" data-testid="hardware-recipe-presets" aria-label="Hardware recipe presets">
               <span class="card-sub">Process Presets:</span>
               {#each HARDWARE_RECIPE_PRESETS as preset (preset.id)}

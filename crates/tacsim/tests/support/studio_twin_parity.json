@@ -3415,5 +3415,67 @@
       "subMoonParentAfter": "jupiter",
       "secondRunTotalChanges": 0
     }
+  },
+  "governedHardwarePackReadinessAndHealer": {
+    "beforeHeal": {
+      "isGovernedHardwarePack": true,
+      "catalogueCount": 1,
+      "recipeCount": 1,
+      "coveredProcesses": [],
+      "missingProcesses": [
+        "integrate",
+        "refit",
+        "ungovern"
+      ],
+      "duplicateProcesses": [],
+      "catalogueWarningCount": 15,
+      "recipeWarningCount": 4,
+      "emptyDieChainTierCount": 1,
+      "unknownDieChainGoodCount": 2,
+      "totalErrors": 17,
+      "totalWarnings": 5,
+      "autoFixableCount": 22,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "synthesizedCatalogue": 0,
+      "repairedCatalogues": 9,
+      "seededDieChainTiers": 2,
+      "repairedRecipes": 3,
+      "synthesizedRecipes": 2,
+      "totalActions": 16,
+      "catalogueCountAfter": 1,
+      "recipeCountAfter": 3,
+      "coveredProcessesAfter": [
+        "integrate",
+        "refit",
+        "ungovern"
+      ],
+      "missingProcessesAfter": [],
+      "duplicateProcessesAfter": [],
+      "emptyDieChainTierCountAfter": 0,
+      "unknownDieChainGoodCountAfter": 0,
+      "totalMonthlyDiesAfter": 48,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "coreMinorAfter": [
+        84000,
+        168000,
+        288000
+      ],
+      "monthlyDiesAfter": [
+        16,
+        16,
+        16
+      ],
+      "secondRunChanged": false
+    }
   }
 }
