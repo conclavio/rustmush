@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import type { CatalogData, StudioSubTab } from "$lib/content/store";
   import {
+    auditCatalogOrphans,
     countCatalogHitsByKind,
     findEntityReferences,
     type GlobalSearchHit,
@@ -26,10 +27,12 @@
   let inspectedEntityId = $state<string>("");
   let inspectedEntityKind = $state<SearchEntityKind | undefined>(undefined);
   let activeIndex = $state<number>(0);
+  let showOrphans = $state<boolean>(false);
   let searchInput = $state<HTMLInputElement | null>(null);
 
   const hits = $derived<GlobalSearchHit[]>(searchCatalog(catalog, query, kindFilter, 36));
   const kindCounts = $derived(countCatalogHitsByKind(catalog, query));
+  const orphanAudit = $derived(auditCatalogOrphans(catalog));
   const clampedActiveIndex = $derived(
     hits.length === 0 ? -1 : Math.max(0, Math.min(activeIndex, hits.length - 1)),
   );
@@ -93,8 +96,63 @@
 <div class="search-card" role="dialog" aria-label="Global cross-pack search and reference explorer">
   <div class="search-head">
     <strong>Global Cross-Pack Search &amp; Reference Explorer</strong>
-    <button type="button" class="mini-btn" onclick={onClose}>Close</button>
+    <div class="head-actions">
+      <button
+        type="button"
+        class="mini-btn"
+        aria-pressed={showOrphans}
+        onclick={() => (showOrphans = !showOrphans)}
+      >
+        {showOrphans ? "Back to Search" : `Orphans (${orphanAudit.totalOrphans})`}
+      </button>
+      <button type="button" class="mini-btn" onclick={onClose}>Close</button>
+    </div>
   </div>
+
+  {#if showOrphans}
+    <div class="orphan-panel" data-testid="catalog-orphan-auditor">
+      <div class="orphan-summary">
+        <span>
+          Cleanliness: <strong>{orphanAudit.cleanlinessScore}%</strong> ·
+          {orphanAudit.errorCount} error(s) · {orphanAudit.warningCount} warning(s)
+        </span>
+        {#if orphanAudit.totalModelBytesWasted > 0}
+          <span class="hit-sub">
+            Unused baked models: {Math.round(orphanAudit.totalModelBytesWasted / 1024)} KB
+          </span>
+        {/if}
+      </div>
+      {#if orphanAudit.items.length === 0}
+        <p class="muted">No orphaned or unused assets detected across the loaded catalog.</p>
+      {:else}
+        <div class="hit-list">
+          {#each orphanAudit.items as item (`${item.category}-${item.entityId}`)}
+            <div class="hit-row">
+              <div class="hit-main">
+                <div class="hit-title">
+                  <span class="kind-badge">{item.category}</span>
+                  <strong>{item.title}</strong>
+                </div>
+                <small class="hit-sub">{item.detail}</small>
+              </div>
+              {#if item.packId}
+                <button
+                  type="button"
+                  class="mini-btn primary"
+                  onclick={() => {
+                    onJump(item.tab, item.packId, item.title);
+                    onClose();
+                  }}
+                >
+                  Open
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {:else}
 
   <div class="search-bar">
     <input
@@ -232,6 +290,7 @@
   <div class="kbd-hint">
     Keyboard: ArrowUp / ArrowDown to move · Enter to open · Shift+Enter to inspect usages · Esc to close
   </div>
+  {/if}
 </div>
 
 <style>
@@ -247,7 +306,9 @@
   }
   .search-head,
   .filter-pills,
-  .impact-hdr {
+  .impact-hdr,
+  .head-actions,
+  .orphan-summary {
     display: flex;
     align-items: center;
     justify-content: space-between;

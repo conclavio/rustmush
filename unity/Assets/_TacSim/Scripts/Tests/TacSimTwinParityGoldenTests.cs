@@ -2406,6 +2406,74 @@ namespace TacSim.Tests
                 Assert.AreEqual(expCln.Str("releaseGateStatus", ""), cleanShCard.ReleaseGateStatus);
                 Assert.AreEqual(expCln.Int("estimatedTriageMinutes", -1), cleanShCard.EstimatedTriageMinutes);
             }
+
+            // Cross-Catalog Orphan & Unused Asset Auditor (engine #51)
+            {
+                var oaSec = fx["catalogOrphanAssetAudit"];
+                var dirtyOaCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""stations"": [{
+                        ""pack_id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""latched_version"": 4,
+                        ""rooms"": [
+                            { ""id"": ""room.c01_berth"", ""name"": ""Berth"", ""details"": [""airlock""] },
+                            { ""id"": ""room.c09_empty_bay"", ""name"": ""Empty Bay"", ""details"": [] }
+                        ]
+                    }],
+                    ""units"": [{ ""pack_id"": ""tacsim.pack.line_tank"", ""unit_id"": ""tacsim.unit.line_tank"", ""label"": ""Line Tank"" }],
+                    ""looks"": [
+                        { ""id"": ""look.line_tank"", ""label"": ""Line Tank"", ""model"": ""model.tank_v1"", ""units"": [""tacsim.unit.line_tank""] },
+                        { ""id"": ""look.orphan_empty"", ""label"": ""Orphan Look"", ""model"": """", ""units"": [] },
+                        { ""id"": ""look.broken_ref"", ""label"": ""Broken Ref"", ""model"": """", ""units"": [""tacsim.unit.deleted_mech""] }
+                    ],
+                    ""models"": [
+                        { ""id"": ""model.tank_v1"", ""asset_pack"": ""vehicles"", ""bytes"": 512000 },
+                        { ""id"": ""model.unused_hull"", ""asset_pack"": ""ships"", ""bytes"": 1200000 }
+                    ],
+                    ""npcs"": [
+                        { ""pack_id"": ""tacsim.cast.ceres"", ""entry_id"": ""npc.oduya"", ""name"": ""Oduya"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c01_berth"" },
+                        { ""pack_id"": ""tacsim.cast.ceres"", ""entry_id"": ""npc.ghost"", ""name"": ""Ghost"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.deleted_hall"" }
+                    ],
+                    ""ports"": [
+                        { ""id"": ""ceres_port"", ""venue"": ""Ceres Freeport"", ""area"": ""neighborhood.ceres_freeport"", ""rooms"": { ""dock"": ""room.c01_berth"" } },
+                        { ""id"": ""ghost_port"", ""venue"": ""Ghost Port"", ""area"": ""neighborhood.missing_outpost"", ""rooms"": {} }
+                    ]
+                }"));
+                var oaDirty = TacSimGlobalSearchModel.AuditCatalogOrphans(dirtyOaCat);
+                var expDirty = oaSec["dirtyScenario"];
+                Assert.AreEqual(expDirty.Int("unusedModelCount", -1), oaDirty.UnusedModelCount);
+                Assert.AreEqual(expDirty.Int("unassignedLookCount", -1), oaDirty.UnassignedLookCount);
+                Assert.AreEqual(expDirty.Int("emptyRoomCount", -1), oaDirty.EmptyRoomCount);
+                Assert.AreEqual(expDirty.Int("orphanNpcCount", -1), oaDirty.OrphanNpcCount);
+                Assert.AreEqual(expDirty.Int("unlinkedPortCount", -1), oaDirty.UnlinkedPortCount);
+                Assert.AreEqual(expDirty.Int("totalOrphans", -1), oaDirty.TotalOrphans);
+                Assert.AreEqual(expDirty.Int("errorCount", -1), oaDirty.ErrorCount);
+                Assert.AreEqual(expDirty.Int("warningCount", -1), oaDirty.WarningCount);
+                Assert.AreEqual(expDirty.Long("totalModelBytesWasted", -1), oaDirty.TotalModelBytesWasted);
+                Assert.AreEqual(expDirty.Int("cleanlinessScore", -1), oaDirty.CleanlinessScore);
+                var expItems = expDirty["items"].AsArray();
+                Assert.AreEqual(expItems.Count, oaDirty.Items.Count);
+                for (int oi = 0; oi < expItems.Count; oi++)
+                {
+                    Assert.AreEqual(expItems[oi].Str("category", ""), oaDirty.Items[oi].Category);
+                    Assert.AreEqual(expItems[oi].Str("severity", ""), oaDirty.Items[oi].Severity);
+                    Assert.AreEqual(expItems[oi].Str("entityId", ""), oaDirty.Items[oi].EntityId);
+                }
+
+                var cleanOaCat = ContentStudioCatalog.Parse(JsonNode.Parse(@"{
+                    ""stations"": [{ ""pack_id"": ""neighborhood.ceres_freeport"", ""rooms"": [{ ""id"": ""room.c01_berth"", ""name"": ""Berth"", ""details"": [""airlock""] }] }],
+                    ""units"": [{ ""pack_id"": ""tacsim.pack.line_tank"", ""unit_id"": ""tacsim.unit.line_tank"" }],
+                    ""looks"": [{ ""id"": ""look.line_tank"", ""model"": ""model.tank_v1"", ""units"": [""tacsim.unit.line_tank""] }],
+                    ""models"": [{ ""id"": ""model.tank_v1"", ""bytes"": 512000 }],
+                    ""npcs"": [{ ""pack_id"": ""tacsim.cast.ceres"", ""entry_id"": ""npc.oduya"", ""room_pack"": ""neighborhood.ceres_freeport"", ""room"": ""room.c01_berth"" }],
+                    ""ports"": [{ ""id"": ""ceres_port"", ""area"": ""neighborhood.ceres_freeport"", ""rooms"": { ""dock"": ""room.c01_berth"" } }]
+                }"));
+                var oaClean = TacSimGlobalSearchModel.AuditCatalogOrphans(cleanOaCat);
+                var expOaCln = oaSec["cleanScenario"];
+                Assert.AreEqual(expOaCln.Int("totalOrphans", -1), oaClean.TotalOrphans);
+                Assert.AreEqual(expOaCln.Int("errorCount", -1), oaClean.ErrorCount);
+                Assert.AreEqual(expOaCln.Int("warningCount", -1), oaClean.WarningCount);
+                Assert.AreEqual(expOaCln.Long("totalModelBytesWasted", -1), oaClean.TotalModelBytesWasted);
+                Assert.AreEqual(expOaCln.Int("cleanlinessScore", -1), oaClean.CleanlinessScore);
+            }
         }
     }
 }

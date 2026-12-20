@@ -608,3 +608,255 @@ export function findEntityReferences(
     safeToRename: traced && refs.length === 0 && codeBoundWarnings.length === 0,
   };
 }
+
+export type CatalogOrphanCategory =
+  | "unused_model"
+  | "unassigned_look"
+  | "empty_station_room"
+  | "orphan_npc"
+  | "unlinked_port_area";
+
+export interface CatalogOrphanItem {
+  category: CatalogOrphanCategory;
+  severity: "error" | "warning";
+  entityId: string;
+  title: string;
+  packId: string;
+  tab: StudioSubTab;
+  detail: string;
+  bytesWasted: number;
+}
+
+export interface CatalogOrphanReport {
+  items: CatalogOrphanItem[];
+  unusedModelCount: number;
+  unassignedLookCount: number;
+  emptyRoomCount: number;
+  orphanNpcCount: number;
+  unlinkedPortCount: number;
+  totalOrphans: number;
+  errorCount: number;
+  warningCount: number;
+  totalModelBytesWasted: number;
+  cleanlinessScore: number;
+}
+
+function normalizeRoomForPack(packId: string, rawRoom: string): string {
+  if (!rawRoom) return "";
+  const prefix = `${packId}.`;
+  return rawRoom.startsWith(prefix) ? rawRoom.slice(prefix.length) : rawRoom;
+}
+
+/**
+ * Scan the studio catalog for unused baked 3D models, unassigned or broken looks,
+ * unadorned & unreferenced station rooms, NPCs bound to missing rooms, and ports
+ * referencing missing station neighborhood packs.
+ */
+export function auditCatalogOrphans(catalog: CatalogData | null): CatalogOrphanReport {
+  if (!catalog) {
+    return {
+      items: [],
+      unusedModelCount: 0,
+      unassignedLookCount: 0,
+      emptyRoomCount: 0,
+      orphanNpcCount: 0,
+      unlinkedPortCount: 0,
+      totalOrphans: 0,
+      errorCount: 0,
+      warningCount: 0,
+      totalModelBytesWasted: 0,
+      cleanlinessScore: 100,
+    };
+  }
+
+  const usedModels = new Set<string>();
+  for (const lk of catalog.looks) {
+    if (lk.model) usedModels.add(lk.model);
+  }
+
+  const unitIds = new Set<string>();
+  for (const u of catalog.units) {
+    if (u.unit_id) unitIds.add(u.unit_id);
+  }
+
+  const stationPackIds = new Set<string>();
+  const stationRoomSets = new Map<string, Set<string>>();
+  const referencedRooms = new Set<string>();
+
+  for (const st of catalog.stations) {
+    stationPackIds.add(st.pack_id);
+    const rset = new Set<string>();
+    for (const r of st.rooms) {
+      rset.add(r.id);
+    }
+    stationRoomSets.set(st.pack_id, rset);
+    for (const it of st.items ?? []) {
+      const norm = normalizeRoomForPack(st.pack_id, it.room);
+      if (rset.has(it.room)) referencedRooms.add(`${st.pack_id}::${it.room}`);
+      else if (rset.has(norm)) referencedRooms.add(`${st.pack_id}::${norm}`);
+    }
+  }
+
+  for (const npc of catalog.npcs) {
+    if (!npc.room_pack || !npc.room) continue;
+    const rset = stationRoomSets.get(npc.room_pack);
+    if (!rset) continue;
+    const norm = normalizeRoomForPack(npc.room_pack, npc.room);
+    if (rset.has(npc.room)) referencedRooms.add(`${npc.room_pack}::${npc.room}`);
+    else if (rset.has(norm)) referencedRooms.add(`${npc.room_pack}::${norm}`);
+  }
+
+  for (const p of catalog.ports) {
+    const rset = stationRoomSets.get(p.area);
+    if (!rset) continue;
+    for (const rawRef of Object.values(p.rooms ?? {})) {
+      const norm = normalizeRoomForPack(p.area, rawRef);
+      if (rset.has(rawRef)) referencedRooms.add(`${p.area}::${rawRef}`);
+      else if (rset.has(norm)) referencedRooms.add(`${p.area}::${norm}`);
+    }
+  }
+
+  const items: CatalogOrphanItem[] = [];
+  let unusedModelCount = 0;
+  let unassignedLookCount = 0;
+  let emptyRoomCount = 0;
+  let orphanNpcCount = 0;
+  let unlinkedPortCount = 0;
+  let totalModelBytesWasted = 0;
+
+  // 1. Unused baked 3D models
+  const defaultLookPack = catalog.looks[0]?.id ?? "";
+  for (const m of catalog.models) {
+    if (!usedModels.has(m.id)) {
+      const wasted = Math.max(0, Math.round(m.bytes ?? 0));
+      unusedModelCount++;
+      totalModelBytesWasted += wasted;
+      items.push({
+        category: "unused_model",
+        severity: "warning",
+        entityId: m.id,
+        title: m.id,
+        packId: defaultLookPack,
+        tab: "looks",
+        detail: `Baked 3D model '${m.id}' (${m.asset_pack || "unpacked"}) is not bound to any look.`,
+        bytesWasted: wasted,
+      });
+    }
+  }
+
+  // 2. Unassigned or broken unit looks
+  for (const lk of catalog.looks) {
+    if (lk.units.length === 0) {
+      unassignedLookCount++;
+      items.push({
+        category: "unassigned_look",
+        severity: "warning",
+        entityId: lk.id,
+        title: lk.label || lk.id,
+        packId: lk.id,
+        tab: "looks",
+        detail: `Look '${lk.id}' has no bound units.`,
+        bytesWasted: 0,
+      });
+    } else if (unitIds.size > 0 && lk.units.every((uid) => !unitIds.has(uid))) {
+      unassignedLookCount++;
+      items.push({
+        category: "unassigned_look",
+        severity: "error",
+        entityId: lk.id,
+        title: lk.label || lk.id,
+        packId: lk.id,
+        tab: "looks",
+        detail: `Look '${lk.id}' binds only unknown unit(s): ${lk.units.join(", ")}.`,
+        bytesWasted: 0,
+      });
+    }
+  }
+
+  // 3. Empty & unadorned station rooms
+  for (const st of catalog.stations) {
+    for (const rm of st.rooms) {
+      const hasDetails = (rm.details?.length ?? 0) > 0;
+      const isReferenced = referencedRooms.has(`${st.pack_id}::${rm.id}`);
+      if (!hasDetails && !isReferenced) {
+        emptyRoomCount++;
+        items.push({
+          category: "empty_station_room",
+          severity: "warning",
+          entityId: `${st.pack_id}::${rm.id}`,
+          title: `${rm.name || rm.id} (${st.pack_id})`,
+          packId: st.pack_id,
+          tab: "stations",
+          detail: `Room '${rm.id}' has no NPCs, port roles, storefront items, or examine details.`,
+          bytesWasted: 0,
+        });
+      }
+    }
+  }
+
+  // 4. Orphan NPC room bindings (when station catalog is loaded)
+  if (stationPackIds.size > 0) {
+    for (const npc of catalog.npcs) {
+      if (!npc.room_pack || !npc.room) continue;
+      const rset = stationRoomSets.get(npc.room_pack);
+      const norm = normalizeRoomForPack(npc.room_pack, npc.room);
+      if (!rset || (!rset.has(npc.room) && !rset.has(norm))) {
+        orphanNpcCount++;
+        items.push({
+          category: "orphan_npc",
+          severity: "error",
+          entityId: `${npc.pack_id}/${npc.entry_id}`,
+          title: npc.name || npc.entry_id,
+          packId: npc.pack_id,
+          tab: "npcs",
+          detail: `Character '${npc.entry_id}' points to missing room '${npc.room_pack}::${npc.room}'.`,
+          bytesWasted: 0,
+        });
+      }
+    }
+
+    // 5. Unlinked port neighborhood areas
+    const lanePackId = resolveLanePackId(catalog);
+    for (const p of catalog.ports) {
+      if (p.area && !stationPackIds.has(p.area)) {
+        unlinkedPortCount++;
+        items.push({
+          category: "unlinked_port_area",
+          severity: "error",
+          entityId: p.id,
+          title: `${p.venue || p.id} (${p.id})`,
+          packId: lanePackId,
+          tab: "corridor",
+          detail: `Port '${p.id}' targets missing station neighborhood '${p.area}'.`,
+          bytesWasted: 0,
+        });
+      }
+    }
+  }
+
+  items.sort((a, b) => {
+    const sevA = a.severity === "error" ? 0 : 1;
+    const sevB = b.severity === "error" ? 0 : 1;
+    if (sevA !== sevB) return sevA - sevB;
+    if (a.category !== b.category) return a.category < b.category ? -1 : 1;
+    return a.entityId < b.entityId ? -1 : a.entityId > b.entityId ? 1 : 0;
+  });
+
+  const errorCount = items.filter((it) => it.severity === "error").length;
+  const warningCount = items.length - errorCount;
+  const cleanlinessScore = Math.max(0, Math.min(100, 100 - errorCount * 15 - warningCount * 4));
+
+  return {
+    items,
+    unusedModelCount,
+    unassignedLookCount,
+    emptyRoomCount,
+    orphanNpcCount,
+    unlinkedPortCount,
+    totalOrphans: items.length,
+    errorCount,
+    warningCount,
+    totalModelBytesWasted,
+    cleanlinessScore,
+  };
+}

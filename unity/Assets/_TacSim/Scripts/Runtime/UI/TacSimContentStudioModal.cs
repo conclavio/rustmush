@@ -931,6 +931,26 @@ namespace TacSim.UI
             return TacSimGlobalSearchModel.FindEntityReferences(entityId, Catalog);
         }
 
+        public StudioCatalogOrphanReport LastOrphanAudit { get; private set; }
+
+        public StudioCatalogOrphanReport RunCatalogOrphanAudit()
+        {
+            LastOrphanAudit = TacSimGlobalSearchModel.AuditCatalogOrphans(Catalog);
+            return LastOrphanAudit;
+        }
+
+        public bool JumpToOrphanItem(StudioCatalogOrphanItem item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.PackId)) return false;
+            SetStudioOpen(true);
+            ActiveTab = item.Tab;
+            if (!string.Equals(SelectedDocumentId, item.PackId, StringComparison.Ordinal))
+                RequestRead(item.PackId);
+            StatusMessage = $"Opened orphan {item.Title} ({item.PackId}) from Orphan Auditor.";
+            RefreshAllViews();
+            return true;
+        }
+
         public string ExportWorkspaceSnapshot()
         {
             return Workspace.ExportSnapshotJson();

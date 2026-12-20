@@ -733,5 +733,264 @@ namespace TacSim.UI
             }
             return 0;
         }
+
+        private static string NormalizeRoomForPack(string packId, string rawRoom)
+        {
+            if (string.IsNullOrEmpty(rawRoom)) return string.Empty;
+            string prefix = packId + ".";
+            return rawRoom.StartsWith(prefix, StringComparison.Ordinal)
+                ? rawRoom.Substring(prefix.Length)
+                : rawRoom;
+        }
+
+        public static StudioCatalogOrphanReport AuditCatalogOrphans(ContentStudioCatalog catalog)
+        {
+            var report = new StudioCatalogOrphanReport { CleanlinessScore = 100 };
+            if (catalog == null) return report;
+
+            var usedModels = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < catalog.Looks.Count; i++)
+                if (!string.IsNullOrEmpty(catalog.Looks[i].Model)) usedModels.Add(catalog.Looks[i].Model);
+
+            var unitIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < catalog.Units.Count; i++)
+                if (!string.IsNullOrEmpty(catalog.Units[i].UnitId)) unitIds.Add(catalog.Units[i].UnitId);
+
+            var stationPackIds = new HashSet<string>(StringComparer.Ordinal);
+            var stationRoomSets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var referencedRooms = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < catalog.Stations.Count; i++)
+            {
+                var st = catalog.Stations[i];
+                stationPackIds.Add(st.PackId);
+                var rset = new HashSet<string>(StringComparer.Ordinal);
+                for (int r = 0; r < st.Rooms.Count; r++) rset.Add(st.Rooms[r].Id);
+                stationRoomSets[st.PackId] = rset;
+                for (int it = 0; it < st.Items.Count; it++)
+                {
+                    string rawRm = st.Items[it].Room;
+                    string norm = NormalizeRoomForPack(st.PackId, rawRm);
+                    if (rset.Contains(rawRm)) referencedRooms.Add($"{st.PackId}::{rawRm}");
+                    else if (rset.Contains(norm)) referencedRooms.Add($"{st.PackId}::{norm}");
+                }
+            }
+
+            for (int i = 0; i < catalog.Npcs.Count; i++)
+            {
+                var npc = catalog.Npcs[i];
+                if (string.IsNullOrEmpty(npc.RoomPack) || string.IsNullOrEmpty(npc.Room)) continue;
+                if (!stationRoomSets.TryGetValue(npc.RoomPack, out var rset)) continue;
+                string norm = NormalizeRoomForPack(npc.RoomPack, npc.Room);
+                if (rset.Contains(npc.Room)) referencedRooms.Add($"{npc.RoomPack}::{npc.Room}");
+                else if (rset.Contains(norm)) referencedRooms.Add($"{npc.RoomPack}::{norm}");
+            }
+
+            for (int i = 0; i < catalog.Ports.Count; i++)
+            {
+                var p = catalog.Ports[i];
+                if (!stationRoomSets.TryGetValue(p.Area, out var rset)) continue;
+                foreach (var kv in p.Rooms)
+                {
+                    string rawRef = kv.Value;
+                    string norm = NormalizeRoomForPack(p.Area, rawRef);
+                    if (rset.Contains(rawRef)) referencedRooms.Add($"{p.Area}::{rawRef}");
+                    else if (rset.Contains(norm)) referencedRooms.Add($"{p.Area}::{norm}");
+                }
+            }
+
+            // 1. Unused baked 3D models
+            string defaultLookPack = catalog.Looks.Count > 0 ? catalog.Looks[0].Id : string.Empty;
+            for (int i = 0; i < catalog.Models.Count; i++)
+            {
+                var m = catalog.Models[i];
+                if (!usedModels.Contains(m.Id))
+                {
+                    long wasted = Math.Max(0L, m.Bytes);
+                    report.UnusedModelCount++;
+                    report.TotalModelBytesWasted += wasted;
+                    string packLabel = string.IsNullOrEmpty(m.AssetPack) ? "unpacked" : m.AssetPack;
+                    report.Items.Add(new StudioCatalogOrphanItem
+                    {
+                        Category = "unused_model",
+                        Severity = "warning",
+                        EntityId = m.Id,
+                        Title = m.Id,
+                        PackId = defaultLookPack,
+                        Tab = ContentStudioTab.Looks,
+                        Detail = $"Baked 3D model '{m.Id}' ({packLabel}) is not bound to any look.",
+                        BytesWasted = wasted,
+                    });
+                }
+            }
+
+            // 2. Unassigned or broken unit looks
+            for (int i = 0; i < catalog.Looks.Count; i++)
+            {
+                var lk = catalog.Looks[i];
+                string lkTitle = string.IsNullOrEmpty(lk.Label) ? lk.Id : lk.Label;
+                if (lk.Units.Count == 0)
+                {
+                    report.UnassignedLookCount++;
+                    report.Items.Add(new StudioCatalogOrphanItem
+                    {
+                        Category = "unassigned_look",
+                        Severity = "warning",
+                        EntityId = lk.Id,
+                        Title = lkTitle,
+                        PackId = lk.Id,
+                        Tab = ContentStudioTab.Looks,
+                        Detail = $"Look '{lk.Id}' has no bound units.",
+                        BytesWasted = 0L,
+                    });
+                }
+                else if (unitIds.Count > 0)
+                {
+                    bool anyKnown = false;
+                    for (int u = 0; u < lk.Units.Count; u++)
+                    {
+                        if (unitIds.Contains(lk.Units[u])) { anyKnown = true; break; }
+                    }
+                    if (!anyKnown)
+                    {
+                        report.UnassignedLookCount++;
+                        report.Items.Add(new StudioCatalogOrphanItem
+                        {
+                            Category = "unassigned_look",
+                            Severity = "error",
+                            EntityId = lk.Id,
+                            Title = lkTitle,
+                            PackId = lk.Id,
+                            Tab = ContentStudioTab.Looks,
+                            Detail = $"Look '{lk.Id}' binds only unknown unit(s): {string.Join(", ", lk.Units)}.",
+                            BytesWasted = 0L,
+                        });
+                    }
+                }
+            }
+
+            // 3. Empty & unadorned station rooms
+            for (int i = 0; i < catalog.Stations.Count; i++)
+            {
+                var st = catalog.Stations[i];
+                for (int r = 0; r < st.Rooms.Count; r++)
+                {
+                    var rm = st.Rooms[r];
+                    bool hasDetails = rm.Details.Count > 0;
+                    bool isReferenced = referencedRooms.Contains($"{st.PackId}::{rm.Id}");
+                    if (!hasDetails && !isReferenced)
+                    {
+                        report.EmptyRoomCount++;
+                        string rmLabel = string.IsNullOrEmpty(rm.Name) ? rm.Id : rm.Name;
+                        report.Items.Add(new StudioCatalogOrphanItem
+                        {
+                            Category = "empty_station_room",
+                            Severity = "warning",
+                            EntityId = $"{st.PackId}::{rm.Id}",
+                            Title = $"{rmLabel} ({st.PackId})",
+                            PackId = st.PackId,
+                            Tab = ContentStudioTab.Stations,
+                            Detail = $"Room '{rm.Id}' has no NPCs, port roles, storefront items, or examine details.",
+                            BytesWasted = 0L,
+                        });
+                    }
+                }
+            }
+
+            // 4. Orphan NPC room bindings & 5. Unlinked port neighborhood areas
+            if (stationPackIds.Count > 0)
+            {
+                for (int i = 0; i < catalog.Npcs.Count; i++)
+                {
+                    var npc = catalog.Npcs[i];
+                    if (string.IsNullOrEmpty(npc.RoomPack) || string.IsNullOrEmpty(npc.Room)) continue;
+                    stationRoomSets.TryGetValue(npc.RoomPack, out var rset);
+                    string norm = NormalizeRoomForPack(npc.RoomPack, npc.Room);
+                    if (rset == null || (!rset.Contains(npc.Room) && !rset.Contains(norm)))
+                    {
+                        report.OrphanNpcCount++;
+                        report.Items.Add(new StudioCatalogOrphanItem
+                        {
+                            Category = "orphan_npc",
+                            Severity = "error",
+                            EntityId = $"{npc.PackId}/{npc.EntryId}",
+                            Title = string.IsNullOrEmpty(npc.Name) ? npc.EntryId : npc.Name,
+                            PackId = npc.PackId,
+                            Tab = ContentStudioTab.Npcs,
+                            Detail = $"Character '{npc.EntryId}' points to missing room '{npc.RoomPack}::{npc.Room}'.",
+                            BytesWasted = 0L,
+                        });
+                    }
+                }
+
+                string lanePackId = ResolveLanePackId(catalog);
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                {
+                    var p = catalog.Ports[i];
+                    if (!string.IsNullOrEmpty(p.Area) && !stationPackIds.Contains(p.Area))
+                    {
+                        report.UnlinkedPortCount++;
+                        string venue = string.IsNullOrEmpty(p.Venue) ? p.Id : p.Venue;
+                        report.Items.Add(new StudioCatalogOrphanItem
+                        {
+                            Category = "unlinked_port_area",
+                            Severity = "error",
+                            EntityId = p.Id,
+                            Title = $"{venue} ({p.Id})",
+                            PackId = lanePackId,
+                            Tab = ContentStudioTab.Corridor,
+                            Detail = $"Port '{p.Id}' targets missing station neighborhood '{p.Area}'.",
+                            BytesWasted = 0L,
+                        });
+                    }
+                }
+            }
+
+            report.Items.Sort((a, b) =>
+            {
+                int sevA = a.Severity == "error" ? 0 : 1;
+                int sevB = b.Severity == "error" ? 0 : 1;
+                if (sevA != sevB) return sevA.CompareTo(sevB);
+                int catCmp = string.CompareOrdinal(a.Category, b.Category);
+                if (catCmp != 0) return catCmp;
+                return string.CompareOrdinal(a.EntityId, b.EntityId);
+            });
+
+            int errCount = 0;
+            for (int i = 0; i < report.Items.Count; i++)
+                if (report.Items[i].Severity == "error") errCount++;
+            report.TotalOrphans = report.Items.Count;
+            report.ErrorCount = errCount;
+            report.WarningCount = report.TotalOrphans - errCount;
+            report.CleanlinessScore = Math.Max(0, Math.Min(100, 100 - report.ErrorCount * 15 - report.WarningCount * 4));
+            return report;
+        }
+    }
+
+    public sealed class StudioCatalogOrphanItem
+    {
+        public string Category = string.Empty;
+        public string Severity = "warning";
+        public string EntityId = string.Empty;
+        public string Title = string.Empty;
+        public string PackId = string.Empty;
+        public ContentStudioTab Tab = ContentStudioTab.Stations;
+        public string Detail = string.Empty;
+        public long BytesWasted;
+    }
+
+    public sealed class StudioCatalogOrphanReport
+    {
+        public readonly List<StudioCatalogOrphanItem> Items = new List<StudioCatalogOrphanItem>();
+        public int UnusedModelCount;
+        public int UnassignedLookCount;
+        public int EmptyRoomCount;
+        public int OrphanNpcCount;
+        public int UnlinkedPortCount;
+        public int TotalOrphans;
+        public int ErrorCount;
+        public int WarningCount;
+        public long TotalModelBytesWasted;
+        public int CleanlinessScore;
     }
 }

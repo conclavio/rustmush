@@ -1589,5 +1589,34 @@
       "releaseGateStatus": "ship_ready",
       "estimatedTriageMinutes": 0
     }
+  },
+  "catalogOrphanAssetAudit": {
+    "dirtyScenario": {
+      "unusedModelCount": 1,
+      "unassignedLookCount": 2,
+      "emptyRoomCount": 1,
+      "orphanNpcCount": 1,
+      "unlinkedPortCount": 1,
+      "totalOrphans": 6,
+      "errorCount": 3,
+      "warningCount": 3,
+      "totalModelBytesWasted": 1200000,
+      "cleanlinessScore": 43,
+      "items": [
+        { "category": "orphan_npc", "severity": "error", "entityId": "tacsim.cast.ceres/npc.ghost" },
+        { "category": "unassigned_look", "severity": "error", "entityId": "look.broken_ref" },
+        { "category": "unlinked_port_area", "severity": "error", "entityId": "ghost_port" },
+        { "category": "empty_station_room", "severity": "warning", "entityId": "neighborhood.ceres_freeport::room.c09_empty_bay" },
+        { "category": "unassigned_look", "severity": "warning", "entityId": "look.orphan_empty" },
+        { "category": "unused_model", "severity": "warning", "entityId": "model.unused_hull" }
+      ]
+    },
+    "cleanScenario": {
+      "totalOrphans": 0,
+      "errorCount": 0,
+      "warningCount": 0,
+      "totalModelBytesWasted": 0,
+      "cleanlinessScore": 100
+    }
   }
 }
