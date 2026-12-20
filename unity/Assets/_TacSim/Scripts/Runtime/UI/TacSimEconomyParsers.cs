@@ -29427,6 +29427,51 @@ namespace TacSim.UI
             plan.Rules.Add(new PortMedicalFacilityRuleRow { Id = "preflight_area_and_mismatch_protection", Label = "Preflight Verifies Port Area & Refuses Overwriting Mismatched Facilities", ValueText = "Room must resolve inside port area · owner, capability, or bed mismatch demands manual repair", Detail = "Before installing any medical room, preflight checks that the room resolves within the port's area and halts if an existing facility on that room differs in owner, capabilities, or bed slots rather than overwriting it." });
             return plan;
         }
+
+        public static ArenaRuntimeFloorsRulesPlan BuildArenaRuntimeFloorsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaRuntimeFloorsRulesPlan
+            {
+                MaxManualRuleSlots = 6,
+                UngovernedCardsFloorLiftsToZeroWhileRomHoldsFloor = true,
+                WreckedHullsNeverPermittedNonMindManualOnly = true,
+                RenewalBoundaryStrictlyHalfOpenNoStaleTruth = true,
+                SamplePeriodMustMatchLiveCoreCadence = true,
+                Status = "arena_runtime_floors_rules_ready",
+                StatusLabel = "Separate Card/ROM Floors · 6-Slot Mask · Wreck/Manual Gate · Half-Open Renewal · Live Cadence Lease",
+                AdvisoryNote = "Arena profile runtimes enforce separate card and ROM Compact floors (lifting only cards_floor to 0 on ungoverned cores while holding ROM at CoreClass::Zero), block wrecked hulls, limit non-Mind controllers to 6 manual override slots, and hold renewal boundaries strictly half-open with live-core cadence lease verification.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new ArenaRuntimeFloorsRuleRow { Id = "separate_card_and_rom_compact_floors_with_staging_catalog", Label = "Separate Card & ROM Compact Floors — Staging Catalog Discarded on Refusal", ValueText = "Ungoverned core lifts cards_floor to 0 · fallback ROM stays held to rom_floor at CoreClass::Zero", Detail = "prepare_profile_runtime_with_floors verifies immutable cards against cards_floor (lifted to 0 on ungoverned cores) while keeping fallback ROM strictly bound to the captured rom_floor at CoreClass::Zero; caller-owned staging CardCatalog mutations are discarded atomically on any refusal." });
+            plan.Rules.Add(new ArenaRuntimeFloorsRuleRow { Id = "six_slot_override_mask_wreck_block_and_non_mind_manual_gate", Label = "6-Slot Manual Override Mask, Wreck Block & Non-Mind Manual-Only Execution", ValueText = "Max 6 slots (overridden & (1 << index)) · wrecked hulls fire nothing · pilots run manual slots only", Detail = "runtime_permits blocks every trigger on wrecked hulls, tracks manual overrides with a 6-slot bitmask, restricts non-Mind controllers to manual slots alone, and restores captured bindings on handback without carrying over pilot arming or degraded-core slots." });
+            plan.Rules.Add(new ArenaRuntimeFloorsRuleRow { Id = "half_open_renewal_deferral_and_live_core_cadence_lease", Label = "Strictly Half-Open Renewal Boundary & Live-Core Cadence Lease Check", ValueText = "pending.lands_ms == t_ms defers triggers (zero stale truth) · sample period must equal live core think_ms", Detail = "rule_evaluation_deferred suppresses ordinary native triggers at the exact millisecond a scheduled think lands—never granting stale truth—while land_rule_sample rejects samples whose period mismatches the live core cadence and schedules expiry as an arena event." });
+            return plan;
+        }
+
+        public static UnderwritingPolicyChainRulesPlan BuildUnderwritingPolicyChainRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingPolicyChainRulesPlan
+            {
+                PolicyMaxBytes = 81920,
+                TerminalMaxBytes = 16384,
+                ReceiptMaxBytes = 8192,
+                ExposureAndHullMaxBytes = 4096,
+                MonotonePerHullSequenceRetainedAfterRelease = true,
+                CloseProofRecheckedAndImmutableWindowEvaluated = true,
+                Status = "underwriting_policy_chain_rules_ready",
+                StatusLabel = "80/16/8/4 KiB Bounds · Monotone Hull Chain · Permanent History · Audited CloseProof Recheck",
+                AdvisoryNote = "Underwriting policies enforce strict canonical byte bounds (81,920 B policy, 16,384 B terminal, 8,192 B receipt, 4,096 B exposure/hull), maintain a permanently retained monotone per-hull sequence pinned to quote digests, and evaluate loss strictly from host-rechecked CloseProof against immutable accepted time and zone.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingPolicyChainRuleRow { Id = "five_family_record_byte_bounds", Label = "Strict Per-Record Canonical Byte Limits Across All 5 Coverage Families", ValueText = "Policy 81,920 B · Terminal 16,384 B · Receipt 8,192 B · Exposure 4,096 B · Hull 4,096 B", Detail = "Underwriting validates canonical JSON sizes on decode and write across all five state families—80 KiB for Policy, 16 KiB for Terminal, 8 KiB for Receipt, and 4 KiB each for Exposure, HullHead, and CloseProof." });
+            plan.Rules.Add(new UnderwritingPolicyChainRuleRow { Id = "monotone_per_hull_policy_chain_and_quote_digest_pinning", Label = "Monotone Per-Hull Policy Chain Pinned to Quote Digest & Retained Forever", ValueText = "sequence >= 1 · previous null iff sequence == 1 · tacsim.coverage.policy.v1 digest · permanent history", Detail = "Each hull maintains a strictly monotone policy chain whose sequence starts at 1 (null previous only on sequence 1), binds exact quote_digest and protocol actions, and remains permanently retained even after terminal release." });
+            plan.Rules.Add(new UnderwritingPolicyChainRuleRow { Id = "audited_close_proof_recheck_and_immutable_window_loss_evaluation", Label = "Audited CloseProof Host Recheck & Immutable Accepted Time/Zone Evaluation", ValueText = "recheck(world) on capture & cold recovery · fields never authorize payout · [starts_at, ends_at) zone check", Detail = "CloseProof captures audited opaque host readback verified via recheck(world) and re-joined at cold recovery (decoded fields alone supply zero payout authority), evaluating covered loss strictly against immutable accepted time and zone so later clock resets or delayed claims cannot alter coverage." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -38944,5 +38989,54 @@ namespace TacSim.UI
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class ArenaRuntimeFloorsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaRuntimeFloorsRulesPlan
+    {
+        public int MaxManualRuleSlots = 6;
+        public bool UngovernedCardsFloorLiftsToZeroWhileRomHoldsFloor = true;
+        public bool WreckedHullsNeverPermittedNonMindManualOnly = true;
+        public bool RenewalBoundaryStrictlyHalfOpenNoStaleTruth = true;
+        public bool SamplePeriodMustMatchLiveCoreCadence = true;
+        public List<ArenaRuntimeFloorsRuleRow> Rules { get; } = new List<ArenaRuntimeFloorsRuleRow>();
+        public string Status = "arena_runtime_floors_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class UnderwritingPolicyChainRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingPolicyChainRulesPlan
+    {
+        public int PolicyMaxBytes = 81920;
+        public int TerminalMaxBytes = 16384;
+        public int ReceiptMaxBytes = 8192;
+        public int ExposureAndHullMaxBytes = 4096;
+        public bool MonotonePerHullSequenceRetainedAfterRelease = true;
+        public bool CloseProofRecheckedAndImmutableWindowEvaluated = true;
+        public List<UnderwritingPolicyChainRuleRow> Rules { get; } = new List<UnderwritingPolicyChainRuleRow>();
+        public string Status = "underwriting_policy_chain_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
     }
 }

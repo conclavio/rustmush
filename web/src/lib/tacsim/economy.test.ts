@@ -359,6 +359,8 @@ import {
   buildIcCorridorReturnRulesAdvisor,
   buildCrewDischargeSettlementRulesAdvisor,
   buildPortMedicalFacilityRulesAdvisor,
+  buildArenaRuntimeFloorsRulesAdvisor,
+  buildUnderwritingPolicyChainRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -9443,5 +9445,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(med.checkCrewCommand).toBe("+sortie/crew");
     expect(med.checkShipCommand).toBe("+ship");
     expect(med.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave UH: computes arena runtime card/ROM floor rules and underwriting policy chain CloseProof rules", () => {
+    // 1. Arena Runtime Separate Card/ROM Compact Floors & Deferred Renewal
+    const rnt = buildArenaRuntimeFloorsRulesAdvisor({});
+    expect(rnt.status).toBe("arena_runtime_floors_rules_ready");
+    expect(rnt.maxManualRuleSlots).toBe(6);
+    expect(rnt.ungovernedCardsFloorLiftsToZeroWhileRomHoldsFloor).toBe(true);
+    expect(rnt.wreckedHullsNeverPermittedNonMindManualOnly).toBe(true);
+    expect(rnt.renewalBoundaryStrictlyHalfOpenNoStaleTruth).toBe(true);
+    expect(rnt.samplePeriodMustMatchLiveCoreCadence).toBe(true);
+    expect(rnt.rules).toHaveLength(3);
+    expect(rnt.checkMindsCommand).toBe("+minds");
+    expect(rnt.checkCoreCommand).toBe("+core");
+    expect(rnt.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Underwriting Policy Chain, Byte Bounds & Audited CloseProof
+    const pol = buildUnderwritingPolicyChainRulesAdvisor({});
+    expect(pol.status).toBe("underwriting_policy_chain_rules_ready");
+    expect(pol.policyMaxBytes).toBe(81920);
+    expect(pol.terminalMaxBytes).toBe(16384);
+    expect(pol.receiptMaxBytes).toBe(8192);
+    expect(pol.exposureAndHullMaxBytes).toBe(4096);
+    expect(pol.monotonePerHullSequenceRetainedAfterRelease).toBe(true);
+    expect(pol.closeProofRecheckedAndImmutableWindowEvaluated).toBe(true);
+    expect(pol.rules).toHaveLength(3);
+    expect(pol.checkShipCommand).toBe("+ship");
+    expect(pol.checkCreditCommand).toBe("+credit");
+    expect(pol.checkMarketCommand).toBe("+market");
   });
 });

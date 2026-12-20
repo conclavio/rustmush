@@ -2004,6 +2004,15 @@ namespace TacSim.UI
         private Button _prtMedChartBtn;
         public CrewDischargeSettlementRulesPlan LatestCrewDischargeSettlementRules { get; private set; }
         public PortMedicalFacilityRulesPlan LatestPortMedicalFacilityRules { get; private set; }
+        // Wave UH (PR 169): Arena Runtime Separate Card/ROM Floors + Underwriting Policy Chain & CloseProof
+        private Button _rntFlrMindsBtn;
+        private Button _rntFlrCoreBtn;
+        private Button _rntFlrPlansBtn;
+        private Button _uwPolShipBtn;
+        private Button _uwPolCreditBtn;
+        private Button _uwPolMarketBtn;
+        public ArenaRuntimeFloorsRulesPlan LatestArenaRuntimeFloorsRules { get; private set; }
+        public UnderwritingPolicyChainRulesPlan LatestUnderwritingPolicyChainRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4084,6 +4093,12 @@ namespace TacSim.UI
                 "prt_med_crew" => _prtMedCrewBtn,
                 "prt_med_ship" => _prtMedShipBtn,
                 "prt_med_chart" => _prtMedChartBtn,
+                "rnt_flr_minds" => _rntFlrMindsBtn,
+                "rnt_flr_core" => _rntFlrCoreBtn,
+                "rnt_flr_plans" => _rntFlrPlansBtn,
+                "uw_pol_ship" => _uwPolShipBtn,
+                "uw_pol_credit" => _uwPolCreditBtn,
+                "uw_pol_market" => _uwPolMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6603,6 +6618,14 @@ namespace TacSim.UI
             _prtMedCrewBtn = null;
             _prtMedShipBtn = null;
             _prtMedChartBtn = null;
+            LatestArenaRuntimeFloorsRules = null;
+            LatestUnderwritingPolicyChainRules = null;
+            _rntFlrMindsBtn = null;
+            _rntFlrCoreBtn = null;
+            _rntFlrPlansBtn = null;
+            _uwPolShipBtn = null;
+            _uwPolCreditBtn = null;
+            _uwPolMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12649,6 +12672,14 @@ namespace TacSim.UI
             _prtMedCrewBtn = null;
             _prtMedShipBtn = null;
             _prtMedChartBtn = null;
+            LatestArenaRuntimeFloorsRules = null;
+            LatestUnderwritingPolicyChainRules = null;
+            _rntFlrMindsBtn = null;
+            _rntFlrCoreBtn = null;
+            _rntFlrPlansBtn = null;
+            _uwPolShipBtn = null;
+            _uwPolCreditBtn = null;
+            _uwPolMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19503,6 +19534,37 @@ namespace TacSim.UI
                 SetRect(_prtMedShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _prtMedChartBtn = CreateButton(medcUg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(medChartCmdUg));
                 SetRect(_prtMedChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UH (PR 169): Arena Runtime Separate Card/ROM Floors + Underwriting Policy Chain & CloseProof
+                LatestArenaRuntimeFloorsRules = TacSimEconomyParsers.BuildArenaRuntimeFloorsRulesAdvisor(tradeForIndustry);
+                var rntUh = LatestArenaRuntimeFloorsRules;
+                var rntcUh = CreateCardRow(_industryOrderCardsRoot, "ArenaRuntimeFloorsCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var rntlUh = CreateText(rntcUh.transform, $"[RUNTIME FLOORS: {rntUh.StatusLabel}] {rntUh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rntlUh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rntMindsCmdUh = rntUh.CheckMindsCommand;
+                string rntCoreCmdUh = rntUh.CheckCoreCommand;
+                string rntPlansCmdUh = rntUh.CheckPlansCommand;
+                _rntFlrMindsBtn = CreateButton(rntcUh.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rntMindsCmdUh));
+                SetRect(_rntFlrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _rntFlrCoreBtn = CreateButton(rntcUh.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntCoreCmdUh));
+                SetRect(_rntFlrCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _rntFlrPlansBtn = CreateButton(rntcUh.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rntPlansCmdUh));
+                SetRect(_rntFlrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestUnderwritingPolicyChainRules = TacSimEconomyParsers.BuildUnderwritingPolicyChainRulesAdvisor(tradeForIndustry);
+                var polUh = LatestUnderwritingPolicyChainRules;
+                var polcUh = CreateCardRow(_industryOrderCardsRoot, "UnderwritingPolicyChainCard", new Color(0.24f, 0.18f, 0.22f, 0.96f), 40f);
+                var pollUh = CreateText(polcUh.transform, $"[POLICY CHAIN: {polUh.StatusLabel}] {polUh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pollUh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string polShipCmdUh = polUh.CheckShipCommand;
+                string polCreditCmdUh = polUh.CheckCreditCommand;
+                string polMarketCmdUh = polUh.CheckMarketCommand;
+                _uwPolShipBtn = CreateButton(polcUh.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(polShipCmdUh));
+                SetRect(_uwPolShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _uwPolCreditBtn = CreateButton(polcUh.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polCreditCmdUh));
+                SetRect(_uwPolCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _uwPolMarketBtn = CreateButton(polcUh.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(polMarketCmdUh));
+                SetRect(_uwPolMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
