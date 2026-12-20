@@ -508,6 +508,8 @@
     buildSensorEwSignatureBoundsRulesAdvisor,
     buildAmmunitionDamageBoundsRulesAdvisor,
     buildSurfaceRigToolSpecsRulesAdvisor,
+    buildGoodsTableMeasuresRulesAdvisor,
+    buildAuthoredPowerPlantRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3944,6 +3946,12 @@
   );
   const liveSurfaceRigToolSpecsRules = $derived(
     buildSurfaceRigToolSpecsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveGoodsTableMeasuresRules = $derived(
+    buildGoodsTableMeasuresRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthoredPowerPlantRules = $derived(
+    buildAuthoredPowerPlantRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21343,6 +21351,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceRigToolSpecsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Goods Table Measures, stow.ore Gate &amp; Munitions Rearm Bounds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveGoodsTableMeasuresRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGoodsTableMeasuresRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGoodsTableMeasuresRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="goods table measures 256 goods cap dual mass and packed volume stow ore gate munitions rearm scaling and workshop beam recharge rules">
+                  <div class="order-card-head">
+                    <strong>Goods Table Measures</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveGoodsTableMeasuresRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveGoodsTableMeasuresRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored Power Plant Part Identity &amp; Ordered State Contract</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthoredPowerPlantRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredPowerPlantRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredPowerPlantRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authored power plant part identity 1 to 1000000 kg interchangeable across hulls unique ordered off starting online states and role boot state rules">
+                  <div class="order-card-head">
+                    <strong>Authored Power Plants</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthoredPowerPlantRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredPowerPlantRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

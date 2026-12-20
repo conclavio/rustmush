@@ -48610,3 +48610,135 @@ export function buildSurfaceRigToolSpecsRulesAdvisor(
     checkSurveyCommand: "+survey",
   };
 }
+
+// ── Wave VS (PR 206): Goods Table Measures & Munitions Rearm Bounds + Authored Power Plant Part Identity Rules ──
+
+export interface GoodsTableMeasuresRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface GoodsTableMeasuresRulesPlan {
+  maxGoodsCatalogRows: number;
+  maxRegisteredMeasures: number;
+  maxUnitWordBytes: number;
+  maxReferenceMajor: number;
+  maxMunitionsRoundsPerUnit: number;
+  dualMassAndPackedVolumeNeverCollapsed: boolean;
+  beamChargeRechargedByWorkshopPowerNotGood: boolean;
+  rules: GoodsTableMeasuresRuleRow[];
+  status: "goods_table_measures_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkShipCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildGoodsTableMeasuresRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): GoodsTableMeasuresRulesPlan {
+  const rules: GoodsTableMeasuresRuleRow[] = [
+    {
+      id: "goods_table_256_row_cap_and_dual_mass_packed_volume_measures",
+      label: "256-Row Goods Table (<= Endpoint Pool Cap) & Separate Mass vs Packed Volume",
+      valueText: "Max 256 goods · max 8 measures (si.mass_kg + si.volume_l) · 16 B unit word · 1B reference cap",
+      detail: "The compiled tacsim.goods.v1 table caps at 256 rows (compile-checked against MAX_POOLS_PER_ENDPOINT so holds never jam on new goods) and up to 8 measures including si.mass_kg and si.volume_l, never collapsing mass and packed volume into a single fullness ratio.",
+    },
+    {
+      id: "stow_ore_compartment_gate_and_display_only_reference_price",
+      label: "Dedicated stow.ore Tag (Prospector & Rig Hoppers) & Display-Only Reference Price",
+      valueText: "Run-of-mine ores require stow.ore · standard Dray rejects ore · live port listings govern trade",
+      detail: "Run-of-mine ores carry the dedicated stow.ore stowage tag accepted by terrain-vehicle hoppers and Dray-P holds (rejected by standard Dray holds), while reference_major is strictly a display baseline that never overrides live port listings in trade or settlement math.",
+    },
+    {
+      id: "munitions_rearm_ceil_draw_and_workshop_power_beam_recharge",
+      label: "Munitions Rearm Scaling (<= 10,000 rds/unit) vs Workshop-Recharged Beam Cells",
+      valueText: "ceil(rounds / rounds_per_unit) · max 10,000 rds/unit · laser charge recharged at workshop labor",
+      detail: "Rearming ballistic/missile magazines draws ceil(rounds / rounds_per_unit) units (capped at 10,000 rounds/unit), whereas beam laser charge is not a trade good and recharges directly from workshop power at tariff per-round labor cost.",
+    },
+  ];
+  return {
+    maxGoodsCatalogRows: 256,
+    maxRegisteredMeasures: 8,
+    maxUnitWordBytes: 16,
+    maxReferenceMajor: 1000000000,
+    maxMunitionsRoundsPerUnit: 10000,
+    dualMassAndPackedVolumeNeverCollapsed: true,
+    beamChargeRechargedByWorkshopPowerNotGood: true,
+    rules,
+    status: "goods_table_measures_rules_ready",
+    statusLabel: "256 Goods Cap · Dual Mass/Packed Volume · stow.ore Gate · 10k rds/Unit Rearm · Workshop Beam Recharge",
+    advisoryNote:
+      "The compiled tacsim.goods.v1 table bounds catalogs at 256 goods (<= endpoint pool cap) and 8 measures (separating si.mass_kg and si.volume_l), gates ores via stow.ore, draws ceil(rounds/rounds_per_unit) munitions up to 10,000 rds/unit, and recharges laser cells via workshop power.",
+    checkMarketCommand: "+market",
+    checkShipCommand: "+ship",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface AuthoredPowerPlantRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthoredPowerPlantRulesPlan {
+  minPlantMassKg: number;
+  maxPlantMassKg: number;
+  haulerReferencePlantKg: number;
+  standardPowerStatesCount: number;
+  strippedPartInterchangeableAcrossHulls: boolean;
+  refusesMissingPlantOrStateDivergenceAtBuild: boolean;
+  rules: AuthoredPowerPlantRuleRow[];
+  status: "authored_power_plant_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayShipCommand: string;
+  checkWorksCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildAuthoredPowerPlantRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthoredPowerPlantRulesPlan {
+  const rules: AuthoredPowerPlantRuleRow[] = [
+    {
+      id: "authored_power_plant_mass_bounds_and_interchangeable_part_identity",
+      label: "Interchangeable Authored Power Plant Part (1–1,000,000 kg; Hauler 30,000 kg)",
+      valueText: "1..=1,000,000 kg · matches goods.json part mass · stripped plant fits any matching hull",
+      detail: "Power plants are first-class pack definitions weighted between 1 and 1,000,000 kg (a hauler's plant weighs 30,000 kg, matching goods.json), so a plant stripped from one hull is the exact same interchangeable part as every other hull referencing that plant row.",
+    },
+    {
+      id: "ordered_unique_power_states_and_build_time_consistency_check",
+      label: "Unique Ordered State Table (off / starting / online) & Strict Catalog Check",
+      valueText: "Non-empty unique states (off, starting, online) · missing plant or state mismatch refused at build",
+      detail: "Each plant declares a non-empty, duplicate-free ordered state sequence (off, starting, online): any chassis power component omitting its plant reference is refused at load, and any mismatch between component and plant state tables fails catalog build.",
+    },
+    {
+      id: "role_owned_initial_boot_state_without_binding_drift",
+      label: "Hull-Role Initial Start State (e.g., Capital Hull Starts Online) Without Bind Drift",
+      valueText: "Initial state stays on hull role · capital hulls start online · bind() reads role states only",
+      detail: "While the plant defines the shared hardware mass and legal state set, each hull's starting power state remains on its component role (letting capital hulls boot online) without mutating bound capability references.",
+    },
+  ];
+  return {
+    minPlantMassKg: 1,
+    maxPlantMassKg: 1000000,
+    haulerReferencePlantKg: 30000,
+    standardPowerStatesCount: 3,
+    strippedPartInterchangeableAcrossHulls: true,
+    refusesMissingPlantOrStateDivergenceAtBuild: true,
+    rules,
+    status: "authored_power_plant_rules_ready",
+    statusLabel: "1–1,000,000 kg Plant Part · Interchangeable Across Hulls · Unique Ordered States · Role Start State",
+    advisoryNote:
+      "Authored power plants (1–1,000,000 kg; hauler 30,000 kg) define interchangeable hardware parts with unique ordered state lists (off, starting, online): missing plant refs or state mismatches refuse at load/build while each hull role keeps its own initial start state.",
+    checkBayShipCommand: "+bay ship",
+    checkWorksCommand: "+works",
+    checkShipCommand: "+ship",
+  };
+}

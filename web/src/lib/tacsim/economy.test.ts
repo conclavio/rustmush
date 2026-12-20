@@ -433,6 +433,8 @@ import {
   buildSensorEwSignatureBoundsRulesAdvisor,
   buildAmmunitionDamageBoundsRulesAdvisor,
   buildSurfaceRigToolSpecsRulesAdvisor,
+  buildGoodsTableMeasuresRulesAdvisor,
+  buildAuthoredPowerPlantRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10623,5 +10625,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(tol.checkTvCommand).toBe("+tv");
     expect(tol.checkGroundChartCommand).toBe("+chart/ground");
     expect(tol.checkSurveyCommand).toBe("+survey");
+  });
+
+  it("Wave VS: exposes goods table measures/rearm bounds (256 goods, dual mass/volume) and authored power plant interchangeable part rules", () => {
+    // 1. Goods Table Measures & Munitions Rearm Bounds
+    const gds = buildGoodsTableMeasuresRulesAdvisor({});
+    expect(gds.status).toBe("goods_table_measures_rules_ready");
+    expect(gds.maxGoodsCatalogRows).toBe(256);
+    expect(gds.maxRegisteredMeasures).toBe(8);
+    expect(gds.maxUnitWordBytes).toBe(16);
+    expect(gds.maxReferenceMajor).toBe(1000000000);
+    expect(gds.maxMunitionsRoundsPerUnit).toBe(10000);
+    expect(gds.dualMassAndPackedVolumeNeverCollapsed).toBe(true);
+    expect(gds.beamChargeRechargedByWorkshopPowerNotGood).toBe(true);
+    expect(gds.rules).toHaveLength(3);
+    expect(gds.checkMarketCommand).toBe("+market");
+    expect(gds.checkShipCommand).toBe("+ship");
+    expect(gds.checkWorksCommand).toBe("+works");
+
+    // 2. Authored Power Plant Part Identity
+    const pln = buildAuthoredPowerPlantRulesAdvisor({});
+    expect(pln.status).toBe("authored_power_plant_rules_ready");
+    expect(pln.minPlantMassKg).toBe(1);
+    expect(pln.maxPlantMassKg).toBe(1000000);
+    expect(pln.haulerReferencePlantKg).toBe(30000);
+    expect(pln.standardPowerStatesCount).toBe(3);
+    expect(pln.strippedPartInterchangeableAcrossHulls).toBe(true);
+    expect(pln.refusesMissingPlantOrStateDivergenceAtBuild).toBe(true);
+    expect(pln.rules).toHaveLength(3);
+    expect(pln.checkBayShipCommand).toBe("+bay ship");
+    expect(pln.checkWorksCommand).toBe("+works");
+    expect(pln.checkShipCommand).toBe("+ship");
   });
 });

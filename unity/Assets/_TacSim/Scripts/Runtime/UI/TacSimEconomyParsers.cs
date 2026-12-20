@@ -31125,6 +31125,53 @@ namespace TacSim.UI
             plan.Rules.Add(new SurfaceRigToolSpecsRuleRow { Id = "survey_mast_reach_height_and_battery_reserve_home_floor", Label = "Survey Mast (128-Cell Reach, 100 m Mast) & Battery Home-Drive Reserve (1–999 Permille)", ValueText = "Max 128 cells/axis (half site) · max 10,000 cm (100 m) mast · battery reserve 1..=999 permille", Detail = "Survey masts cap wide scan, active sound, and fine quiet radii at 128 cells per axis (half a 256-cell site) and mast height at 10,000 cm (100 m), while rig batteries hold a validated 1–999 permille reserve floor to drive home plus hourly bay umbilical recharge rates." });
             return plan;
         }
+
+        public static GoodsTableMeasuresRulesPlan BuildGoodsTableMeasuresRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new GoodsTableMeasuresRulesPlan
+            {
+                MaxGoodsCatalogRows = 256,
+                MaxRegisteredMeasures = 8,
+                MaxUnitWordBytes = 16,
+                MaxReferenceMajor = 1000000000,
+                MaxMunitionsRoundsPerUnit = 10000,
+                DualMassAndPackedVolumeNeverCollapsed = true,
+                BeamChargeRechargedByWorkshopPowerNotGood = true,
+                Status = "goods_table_measures_rules_ready",
+                StatusLabel = "256 Goods Cap · Dual Mass/Packed Volume · stow.ore Gate · 10k rds/Unit Rearm · Workshop Beam Recharge",
+                AdvisoryNote = "The compiled tacsim.goods.v1 table bounds catalogs at 256 goods (<= endpoint pool cap) and 8 measures (separating si.mass_kg and si.volume_l), gates ores via stow.ore, draws ceil(rounds/rounds_per_unit) munitions up to 10,000 rds/unit, and recharges laser cells via workshop power.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new GoodsTableMeasuresRuleRow { Id = "goods_table_256_row_cap_and_dual_mass_packed_volume_measures", Label = "256-Row Goods Table (<= Endpoint Pool Cap) & Separate Mass vs Packed Volume", ValueText = "Max 256 goods · max 8 measures (si.mass_kg + si.volume_l) · 16 B unit word · 1B reference cap", Detail = "The compiled tacsim.goods.v1 table caps at 256 rows (compile-checked against MAX_POOLS_PER_ENDPOINT so holds never jam on new goods) and up to 8 measures including si.mass_kg and si.volume_l, never collapsing mass and packed volume into a single fullness ratio." });
+            plan.Rules.Add(new GoodsTableMeasuresRuleRow { Id = "stow_ore_compartment_gate_and_display_only_reference_price", Label = "Dedicated stow.ore Tag (Prospector & Rig Hoppers) & Display-Only Reference Price", ValueText = "Run-of-mine ores require stow.ore · standard Dray rejects ore · live port listings govern trade", Detail = "Run-of-mine ores carry the dedicated stow.ore stowage tag accepted by terrain-vehicle hoppers and Dray-P holds (rejected by standard Dray holds), while reference_major is strictly a display baseline that never overrides live port listings in trade or settlement math." });
+            plan.Rules.Add(new GoodsTableMeasuresRuleRow { Id = "munitions_rearm_ceil_draw_and_workshop_power_beam_recharge", Label = "Munitions Rearm Scaling (<= 10,000 rds/unit) vs Workshop-Recharged Beam Cells", ValueText = "ceil(rounds / rounds_per_unit) · max 10,000 rds/unit · laser charge recharged at workshop labor", Detail = "Rearming ballistic/missile magazines draws ceil(rounds / rounds_per_unit) units (capped at 10,000 rounds/unit), whereas beam laser charge is not a trade good and recharges directly from workshop power at tariff per-round labor cost." });
+            return plan;
+        }
+
+        public static AuthoredPowerPlantRulesPlan BuildAuthoredPowerPlantRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthoredPowerPlantRulesPlan
+            {
+                MinPlantMassKg = 1,
+                MaxPlantMassKg = 1000000,
+                HaulerReferencePlantKg = 30000,
+                StandardPowerStatesCount = 3,
+                StrippedPartInterchangeableAcrossHulls = true,
+                RefusesMissingPlantOrStateDivergenceAtBuild = true,
+                Status = "authored_power_plant_rules_ready",
+                StatusLabel = "1–1,000,000 kg Plant Part · Interchangeable Across Hulls · Unique Ordered States · Role Start State",
+                AdvisoryNote = "Authored power plants (1–1,000,000 kg; hauler 30,000 kg) define interchangeable hardware parts with unique ordered state lists (off, starting, online): missing plant refs or state mismatches refuse at load/build while each hull role keeps its own initial start state.",
+                CheckBayShipCommand = "+bay ship",
+                CheckWorksCommand = "+works",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new AuthoredPowerPlantRuleRow { Id = "authored_power_plant_mass_bounds_and_interchangeable_part_identity", Label = "Interchangeable Authored Power Plant Part (1–1,000,000 kg; Hauler 30,000 kg)", ValueText = "1..=1,000,000 kg · matches goods.json part mass · stripped plant fits any matching hull", Detail = "Power plants are first-class pack definitions weighted between 1 and 1,000,000 kg (a hauler's plant weighs 30,000 kg, matching goods.json), so a plant stripped from one hull is the exact same interchangeable part as every other hull referencing that plant row." });
+            plan.Rules.Add(new AuthoredPowerPlantRuleRow { Id = "ordered_unique_power_states_and_build_time_consistency_check", Label = "Unique Ordered State Table (off / starting / online) & Strict Catalog Check", ValueText = "Non-empty unique states (off, starting, online) · missing plant or state mismatch refused at build", Detail = "Each plant declares a non-empty, duplicate-free ordered state sequence (off, starting, online): any chassis power component omitting its plant reference is refused at load, and any mismatch between component and plant state tables fails catalog build." });
+            plan.Rules.Add(new AuthoredPowerPlantRuleRow { Id = "role_owned_initial_boot_state_without_binding_drift", Label = "Hull-Role Initial Start State (e.g., Capital Hull Starts Online) Without Bind Drift", ValueText = "Initial state stays on hull role · capital hulls start online · bind() reads role states only", Detail = "While the plant defines the shared hardware mass and legal state set, each hull's starting power state remains on its component role (letting capital hulls boot online) without mutating bound capability references." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42488,5 +42535,56 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class GoodsTableMeasuresRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class GoodsTableMeasuresRulesPlan
+    {
+        public int MaxGoodsCatalogRows = 256;
+        public int MaxRegisteredMeasures = 8;
+        public int MaxUnitWordBytes = 16;
+        public int MaxReferenceMajor = 1000000000;
+        public int MaxMunitionsRoundsPerUnit = 10000;
+        public bool DualMassAndPackedVolumeNeverCollapsed = true;
+        public bool BeamChargeRechargedByWorkshopPowerNotGood = true;
+        public List<GoodsTableMeasuresRuleRow> Rules { get; } = new List<GoodsTableMeasuresRuleRow>();
+        public string Status = "goods_table_measures_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckWorksCommand = "+works";
+    }
+
+    public sealed class AuthoredPowerPlantRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthoredPowerPlantRulesPlan
+    {
+        public int MinPlantMassKg = 1;
+        public int MaxPlantMassKg = 1000000;
+        public int HaulerReferencePlantKg = 30000;
+        public int StandardPowerStatesCount = 3;
+        public bool StrippedPartInterchangeableAcrossHulls = true;
+        public bool RefusesMissingPlantOrStateDivergenceAtBuild = true;
+        public List<AuthoredPowerPlantRuleRow> Rules { get; } = new List<AuthoredPowerPlantRuleRow>();
+        public string Status = "authored_power_plant_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckWorksCommand = "+works";
+        public string CheckShipCommand = "+ship";
     }
 }
