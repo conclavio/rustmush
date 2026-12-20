@@ -319,6 +319,7 @@
     buildHeavyRecoveryFleetAdvisor,
     buildMindProcurementRankingAdvisor,
     buildOwnStockMillCadenceAdvisor,
+    buildPassagePlannerPhysicsAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
     buildRelayLossAndConcordReliefAdvisor,
@@ -327,6 +328,7 @@
     buildSpaceBubbleAndWeaponsRulesAdvisor,
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
+    buildYardCommissionPipelineAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
@@ -3072,6 +3074,12 @@
   );
   const liveSurfaceReadingFooting = $derived(
     buildSurfaceReadingFootingAdvisor(app.tacsim.trade),
+  );
+  const liveYardCommissionPipeline = $derived(
+    buildYardCommissionPipelineAdvisor(app.tacsim.trade),
+  );
+  const livePassagePlannerPhysics = $derived(
+    buildPassagePlannerPhysicsAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15239,6 +15247,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceReadingFooting.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shipyard Hull Commission Pipeline &amp; First-Load Magazine Rule</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveYardCommissionPipeline.checkYardQuoteCommand)}>
+                      Yard Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveYardCommissionPipeline.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveYardCommissionPipeline.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="shipyard hull commission pipeline and first-load magazine rule">
+                  <div class="order-card-head">
+                    <strong>9-Step Yard Layup &amp; Delivery</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveYardCommissionPipeline.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveYardCommissionPipeline.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Interplanetary Passage Physics, Throttle Floors &amp; Solar Keep-Out</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePassagePlannerPhysics.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassagePlannerPhysics.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePassagePlannerPhysics.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="interplanetary passage physics throttle floors and solar keep-out">
+                  <div class="order-card-head">
+                    <strong>Passage Intercept &amp; Throttle Law</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePassagePlannerPhysics.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePassagePlannerPhysics.advisoryNote}</p>
                 </div>
               </section>
             {/if}

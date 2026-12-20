@@ -1356,6 +1356,15 @@ namespace TacSim.UI
         private Button _readingFootingTvBtn;
         public EjectionMedicalAndBlackBoxPlan LatestEjectionMedicalBlackBox { get; private set; }
         public SurfaceReadingFootingPlan LatestSurfaceReadingFooting { get; private set; }
+        // Wave RN: Shipyard Hull Commission Pipeline + Interplanetary Passage Planner Physics
+        private Button _yardCommQuoteBtn;
+        private Button _yardCommBayBtn;
+        private Button _yardCommMarketBtn;
+        private Button _passagePlanShipBtn;
+        private Button _passagePlanChartBtn;
+        private Button _passagePlanCeresBtn;
+        public YardCommissionPipelinePlan LatestYardCommissionPipeline { get; private set; }
+        public PassagePlannerPhysicsPlan LatestPassagePlannerPhysics { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3004,6 +3013,12 @@ namespace TacSim.UI
                 "reading_footing_chart" => _readingFootingChartBtn,
                 "reading_footing_survey" => _readingFootingSurveyBtn,
                 "reading_footing_tv" => _readingFootingTvBtn,
+                "yard_comm_quote" => _yardCommQuoteBtn,
+                "yard_comm_bay" => _yardCommBayBtn,
+                "yard_comm_market" => _yardCommMarketBtn,
+                "passage_plan_ship" => _passagePlanShipBtn,
+                "passage_plan_chart" => _passagePlanChartBtn,
+                "passage_plan_ceres" => _passagePlanCeresBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4947,6 +4962,14 @@ namespace TacSim.UI
             _readingFootingChartBtn = null;
             _readingFootingSurveyBtn = null;
             _readingFootingTvBtn = null;
+            LatestYardCommissionPipeline = null;
+            LatestPassagePlannerPhysics = null;
+            _yardCommQuoteBtn = null;
+            _yardCommBayBtn = null;
+            _yardCommMarketBtn = null;
+            _passagePlanShipBtn = null;
+            _passagePlanChartBtn = null;
+            _passagePlanCeresBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10417,6 +10440,14 @@ namespace TacSim.UI
             _readingFootingChartBtn = null;
             _readingFootingSurveyBtn = null;
             _readingFootingTvBtn = null;
+            LatestYardCommissionPipeline = null;
+            LatestPassagePlannerPhysics = null;
+            _yardCommQuoteBtn = null;
+            _yardCommBayBtn = null;
+            _yardCommMarketBtn = null;
+            _passagePlanShipBtn = null;
+            _passagePlanChartBtn = null;
+            _passagePlanCeresBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15053,6 +15084,37 @@ namespace TacSim.UI
                 SetRect(_readingFootingSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _readingFootingTvBtn = CreateButton(rfscRm.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsTvCmdRm));
                 SetRect(_readingFootingTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RN: Shipyard Hull Commission Pipeline + Interplanetary Passage Planner Physics
+                LatestYardCommissionPipeline = TacSimEconomyParsers.BuildYardCommissionPipelineAdvisor(tradeForIndustry);
+                var ycpRn = LatestYardCommissionPipeline;
+                var ycpcRn = CreateCardRow(_industryOrderCardsRoot, "YardCommissionPipelineCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var ycplRn = CreateText(ycpcRn.transform, $"[YARD LAYUP: {ycpRn.StatusLabel}] {ycpRn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ycplRn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ycpQuoteCmdRn = ycpRn.CheckYardQuoteCommand;
+                string ycpBayCmdRn = ycpRn.CheckBayCommand;
+                string ycpMarketCmdRn = ycpRn.CheckMarketCommand;
+                _yardCommQuoteBtn = CreateButton(ycpcRn.transform, "YARD QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ycpQuoteCmdRn));
+                SetRect(_yardCommQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _yardCommBayBtn = CreateButton(ycpcRn.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ycpBayCmdRn));
+                SetRect(_yardCommBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _yardCommMarketBtn = CreateButton(ycpcRn.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ycpMarketCmdRn));
+                SetRect(_yardCommMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPassagePlannerPhysics = TacSimEconomyParsers.BuildPassagePlannerPhysicsAdvisor(tradeForIndustry);
+                var pppRn = LatestPassagePlannerPhysics;
+                var pppcRn = CreateCardRow(_industryOrderCardsRoot, "PassagePlannerPhysicsCard", new Color(0.10f, 0.22f, 0.32f, 0.96f), 40f);
+                var ppplRn = CreateText(pppcRn.transform, $"[PASSAGE LAW: {pppRn.StatusLabel}] {pppRn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ppplRn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pppShipCmdRn = pppRn.CheckShipCommand;
+                string pppChartCmdRn = pppRn.CheckChartCommand;
+                string pppPlanCmdRn = pppRn.CheckShipPlanCommand;
+                _passagePlanShipBtn = CreateButton(pppcRn.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pppShipCmdRn));
+                SetRect(_passagePlanShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _passagePlanChartBtn = CreateButton(pppcRn.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pppChartCmdRn));
+                SetRect(_passagePlanChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _passagePlanCeresBtn = CreateButton(pppcRn.transform, "PLAN CERES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pppPlanCmdRn));
+                SetRect(_passagePlanCeresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
