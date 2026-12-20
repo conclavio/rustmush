@@ -3238,5 +3238,40 @@
       "autoFixableCountAfter": 0,
       "secondRunChanged": false
     }
+  },
+  "shipFlightLogisticsReadinessAndHealer": {
+    "beforeHeal": {
+      "hasLogistics": true,
+      "dryMassInvalid": true,
+      "cannotLandOnCeres": true,
+      "missingDriveLaw": false,
+      "totalErrors": 4,
+      "totalWarnings": 2,
+      "autoFixableCount": 6,
+      "readinessScore": 14,
+      "grade": "F",
+      "readyForFlight": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "repairedDryMass": 1,
+      "synthesizedDriveLaw": 0,
+      "repairedRailFields": 3,
+      "boostedLandingThrusters": 1,
+      "missionResized": true,
+      "totalActions": 6,
+      "dryMassTAfter": 240,
+      "effectiveLandingMgAfter": 50,
+      "propellantTankTAfter": 43,
+      "provisionsKgAfter": 100,
+      "payloadCeilingKgAfter": 145000,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForFlightAfter": true,
+      "autoFixableCountAfter": 0,
+      "secondRunChanged": false
+    }
   }
 }

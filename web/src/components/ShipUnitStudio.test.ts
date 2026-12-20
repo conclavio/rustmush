@@ -544,4 +544,48 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("ship-mission-envelope").textContent).toContain("Grade A (100%)");
     expect(queryByTestId("ship-autosize-mission-btn")).toBeNull();
   });
+
+  it("renders unified ship flight readiness scorecard and heals rail, Ceres thrusters, and tankage in one click", async () => {
+    const brokenShip: JsonValue = {
+      manifest: { id: "tacsim.pack.broken_hauler", version: 1 },
+      entries: {
+        "tacsim.unit.broken_hauler": {
+          kind: "unit",
+          def: {
+            label: "Broken Hauler",
+            class: "hauler",
+            sections: [{ id: "hull", facets: [{ id: "front", armor: 40 }], internals: 80 }],
+            components: [],
+            logistics: {
+              dry_mass_t: 0,
+              berths: 0,
+              occupant_allowance_kg: 1500,
+              payload_ceiling_kg: 90000,
+              stowage: {
+                cargo: { accepts: ["stow.bulk"], limits: { "si.mass_kg": 100000, "si.volume_l": 120000 } },
+                propellant: { accepts: ["stow.propellant"], limits: { "si.mass_kg": 5000 } },
+                provisions: { accepts: ["stow.provisions"], limits: { "si.mass_kg": 10, "si.volume_l": 25 } },
+              },
+              drive: { class: "coast_hauler", law: { flip: { accel_mg: 1000, exhaust_kms: 26833, landing_accel_mg: 20 } } },
+            },
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByRole, getByTestId, queryByTestId, rerender } = render(ShipUnitStudio, {
+      props: { documentJson: brokenShip, onChange, onStatus },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
+    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade F (14%)");
+
+    await fireEvent.click(getByTestId("ship-heal-flight-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const healedDoc = onChange.mock.calls[0]![0] as JsonValue;
+    await rerender({ documentJson: healedDoc, onChange, onStatus });
+    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade A (100%)");
+    expect(queryByTestId("ship-heal-flight-btn")).toBeNull();
+  });
 });

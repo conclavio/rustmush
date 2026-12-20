@@ -71,9 +71,9 @@
   } from "$lib/content/unit-hardpoint-audit";
   import {
     SHIP_MISSION_PROFILES,
-    analyzeShipMissionEnvelope,
-    auditShipLogisticsRail,
+    analyzeShipFlightReadiness,
     autoSizeShipForMission,
+    healShipFlightLogistics,
     repairShipLogisticsRail,
     type ShipMissionProfileId,
   } from "$lib/content/ship-logistics-rail-audit";
@@ -154,13 +154,12 @@
     documentJson ? analyzeUnitLoadoutReadiness(documentJson) : null,
   );
   const hardpointAudit = $derived(loadoutReadiness?.audit ?? null);
-  const logisticsRail = $derived(
-    documentJson ? auditShipLogisticsRail(documentJson) : null,
-  );
   let missionProfileId = $state<ShipMissionProfileId>("inner_corridor");
-  const missionEnvelope = $derived(
-    documentJson ? analyzeShipMissionEnvelope(documentJson, missionProfileId) : null,
+  const flightReadiness = $derived(
+    documentJson ? analyzeShipFlightReadiness(documentJson, missionProfileId) : null,
   );
+  const logisticsRail = $derived(flightReadiness?.rail ?? null);
+  const missionEnvelope = $derived(flightReadiness?.envelope ?? null);
   const resolvedCatalogTarget = $derived(
     resolveCatalogDuelTarget(duelTargetId, catalog?.units ?? [], loadedTargetUnits),
   );
@@ -980,6 +979,30 @@
 
             {#if logisticsRail?.hasLogistics}
               <div class="perf-box" data-testid="ship-logistics-rail-audit">
+                {#if flightReadiness}
+                  <div class="hp-head" data-testid="ship-flight-readiness-bar">
+                    <strong>
+                      Flight Readiness Grade {flightReadiness.grade} ({flightReadiness.readinessScore}%) · {flightReadiness.nextPriorityAction}
+                    </strong>
+                    {#if flightReadiness.autoFixableCount > 0 && documentJson}
+                      <button
+                        type="button"
+                        class="hp-fix-btn"
+                        data-testid="ship-heal-flight-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = healShipFlightLogistics(documentJson, missionProfileId);
+                          if (res.changed) {
+                            onChange(res.doc);
+                            onStatus?.(res.summary);
+                          }
+                        }}
+                      >
+                        Heal Flight &amp; Rail ({flightReadiness.autoFixableCount})
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="hp-head">
                   <strong>
                     Payload Rail &amp; Landing Clearance: {logisticsRail.railHealthScore}% · Floor {logisticsRail.payloadFloorKg.toLocaleString()} kg / Ceiling {logisticsRail.payloadCeilingKg.toLocaleString()} kg ({logisticsRail.payloadHeadroomKg >= 0 ? "+" : ""}{logisticsRail.payloadHeadroomKg.toLocaleString()} kg){#if logisticsRail.provisionsCrewDays !== null} · Provisions {logisticsRail.provisionsCrewDays}d{/if}
