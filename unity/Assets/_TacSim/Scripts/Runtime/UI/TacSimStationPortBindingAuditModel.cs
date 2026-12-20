@@ -465,5 +465,366 @@ namespace TacSim.UI
             });
             if (sev == "error") rep.ErrorCount++; else rep.WarningCount++;
         }
+
+        public sealed class StudioStationPortAccessReadinessReport
+        {
+            public StudioStationPortBindingReport Audit = new StudioStationPortBindingReport();
+            public bool MatchedPort;
+            public string BerthStartRoomId = string.Empty;
+            public readonly List<string> DockMarkerRoomIds = new List<string>();
+            public readonly List<string> ExtraDockMarkerRoomIds = new List<string>();
+            public bool GalleryReachableFromArrivals = true;
+            public readonly List<string> MissingRoleNames = new List<string>();
+            public readonly List<string> UnreachableFromBerthRoles = new List<string>();
+            public int MaxHopsFromBerth;
+            public double AvgHopsFromBerth;
+            public string FarthestRole = string.Empty;
+            public int CrossDeckRoleCount;
+            public readonly List<string> SharedRoleRoomIds = new List<string>();
+            public readonly List<string> CrossDeckDoorExitIds = new List<string>();
+            public int ReadinessScore = 100;
+            public string ReadinessGrade = "A";
+            public bool NeedsOptimization;
+        }
+
+        public sealed class StudioStationPortAccessOptimizeResult
+        {
+            public bool Optimized;
+            public int BaseBindingFixes;
+            public int ExtraDockMarkersStripped;
+            public int GalleryLinksAdded;
+            public int CrossDeckPortalsFixed;
+            public int TotalFixes;
+            public int ScoreBefore = 100;
+            public int ScoreAfter = 100;
+            public string Summary = string.Empty;
+        }
+
+        private static readonly HashSet<string> VerticalPortalModes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "stair", "ramp", "ladder", "hatch",
+        };
+
+        private static string GradeForAccessScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static Dictionary<string, int> ComputeHopDistances(StationBlueprint blueprint, string startRoomId)
+        {
+            var adj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+                adj[blueprint.Rooms[i].Id] = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                string from = StripPackPrefix(ex.From, blueprint.PackId);
+                string to = StripPackPrefix(ex.To, blueprint.PackId);
+                if (adj.TryGetValue(from, out var fromSet)) fromSet.Add(to);
+                if (ex.Names.Count >= 2 && adj.TryGetValue(to, out var toSet)) toSet.Add(from);
+            }
+            var dist = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (string.IsNullOrEmpty(startRoomId) || !adj.ContainsKey(startRoomId)) return dist;
+            dist[startRoomId] = 0;
+            var q = new Queue<string>();
+            q.Enqueue(startRoomId);
+            while (q.Count > 0)
+            {
+                string cur = q.Dequeue();
+                int curD = dist[cur];
+                if (!adj.TryGetValue(cur, out var nextSet)) continue;
+                var nexts = new List<string>(nextSet);
+                nexts.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < nexts.Count; i++)
+                {
+                    if (!dist.ContainsKey(nexts[i]))
+                    {
+                        dist[nexts[i]] = curD + 1;
+                        q.Enqueue(nexts[i]);
+                    }
+                }
+            }
+            return dist;
+        }
+
+        public static StudioStationPortAccessReadinessReport AnalyzeAccessReadiness(
+            StationBlueprint blueprint,
+            ContentStudioCatalog catalog)
+        {
+            var audit = Audit(blueprint, catalog);
+            var rep = new StudioStationPortAccessReadinessReport
+            {
+                Audit = audit,
+                MatchedPort = blueprint != null && !string.IsNullOrEmpty(audit.MatchedPortId),
+            };
+            if (!rep.MatchedPort) return rep;
+
+            var roomById = new Dictionary<string, StationRoomInfo>(StringComparer.Ordinal);
+            for (int i = 0; i < blueprint.Rooms.Count; i++)
+            {
+                var rm = blueprint.Rooms[i];
+                roomById[rm.Id] = rm;
+                if (rm.Markers.Contains("port.dock")) rep.DockMarkerRoomIds.Add(rm.Id);
+            }
+            rep.DockMarkerRoomIds.Sort(StringComparer.Ordinal);
+
+            if (!string.IsNullOrEmpty(audit.GalleryRoomId))
+            {
+                for (int i = 0; i < rep.DockMarkerRoomIds.Count; i++)
+                {
+                    if (rep.DockMarkerRoomIds[i] != audit.GalleryRoomId)
+                        rep.ExtraDockMarkerRoomIds.Add(rep.DockMarkerRoomIds[i]);
+                }
+            }
+            else if (rep.DockMarkerRoomIds.Count > 1)
+            {
+                for (int i = 1; i < rep.DockMarkerRoomIds.Count; i++)
+                    rep.ExtraDockMarkerRoomIds.Add(rep.DockMarkerRoomIds[i]);
+            }
+
+            string arrivalsRoomId = string.Empty;
+            for (int i = 0; i < audit.Roles.Count; i++)
+            {
+                if (audit.Roles[i].Role == "arrivals" && audit.Roles[i].Exists)
+                {
+                    arrivalsRoomId = audit.Roles[i].RoomId;
+                    break;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(audit.GalleryRoomId) && roomById.ContainsKey(audit.GalleryRoomId))
+                rep.BerthStartRoomId = audit.GalleryRoomId;
+            else if (rep.DockMarkerRoomIds.Count > 0)
+                rep.BerthStartRoomId = rep.DockMarkerRoomIds[0];
+            else if (!string.IsNullOrEmpty(arrivalsRoomId))
+                rep.BerthStartRoomId = arrivalsRoomId;
+            else if (blueprint.Rooms.Count > 0)
+                rep.BerthStartRoomId = blueprint.Rooms[0].Id;
+
+            roomById.TryGetValue(rep.BerthStartRoomId, out var berthRoom);
+            var distFromBerth = ComputeHopDistances(blueprint, rep.BerthStartRoomId);
+
+            if (!string.IsNullOrEmpty(audit.GalleryRoomId) &&
+                roomById.ContainsKey(audit.GalleryRoomId) &&
+                !string.IsNullOrEmpty(arrivalsRoomId) &&
+                roomById.ContainsKey(arrivalsRoomId) &&
+                audit.GalleryRoomId != arrivalsRoomId)
+            {
+                var fromArrivals = ComputeReachable(blueprint, arrivalsRoomId);
+                rep.GalleryReachableFromArrivals = distFromBerth.ContainsKey(arrivalsRoomId) && fromArrivals.Contains(audit.GalleryRoomId);
+            }
+
+            var rolesSorted = new List<StudioPortRoleStatusRow>(audit.Roles);
+            rolesSorted.Sort((a, b) => string.CompareOrdinal(a.Role, b.Role));
+            var roleCountByRoom = new Dictionary<string, int>(StringComparer.Ordinal);
+            int sumHops = 0;
+            int reachablePublicCount = 0;
+
+            for (int i = 0; i < rolesSorted.Count; i++)
+            {
+                var r = rolesSorted[i];
+                if (!r.Exists)
+                {
+                    rep.MissingRoleNames.Add(r.Role);
+                    continue;
+                }
+                roleCountByRoom[r.RoomId] = roleCountByRoom.TryGetValue(r.RoomId, out int prev) ? prev + 1 : 1;
+                if (berthRoom != null && r.DeckIndex != berthRoom.FloorIndex) rep.CrossDeckRoleCount++;
+
+                if (!r.IsStaffOnly)
+                {
+                    if (!distFromBerth.TryGetValue(r.RoomId, out int hops))
+                    {
+                        rep.UnreachableFromBerthRoles.Add(r.Role);
+                    }
+                    else
+                    {
+                        sumHops += hops;
+                        reachablePublicCount++;
+                        if (hops > rep.MaxHopsFromBerth)
+                        {
+                            rep.MaxHopsFromBerth = hops;
+                            rep.FarthestRole = r.Role;
+                        }
+                    }
+                }
+            }
+
+            rep.AvgHopsFromBerth = reachablePublicCount > 0
+                ? Math.Round((double)sumHops / reachablePublicCount, 1, MidpointRounding.AwayFromZero)
+                : 0.0;
+
+            foreach (var kv in roleCountByRoom)
+            {
+                if (kv.Value > 1) rep.SharedRoleRoomIds.Add(kv.Key);
+            }
+            rep.SharedRoleRoomIds.Sort(StringComparer.Ordinal);
+
+            for (int i = 0; i < blueprint.Exits.Count; i++)
+            {
+                var ex = blueprint.Exits[i];
+                if (!roomById.TryGetValue(StripPackPrefix(ex.From, blueprint.PackId), out var fromRoom)) continue;
+                if (!roomById.TryGetValue(StripPackPrefix(ex.To, blueprint.PackId), out var toRoom)) continue;
+                if (fromRoom.FloorIndex == toRoom.FloorIndex) continue;
+                string mode = (string.IsNullOrEmpty(ex.PortalMode) ? "door" : ex.PortalMode).Trim().ToLowerInvariant();
+                if (!VerticalPortalModes.Contains(mode))
+                    rep.CrossDeckDoorExitIds.Add(ex.Id);
+            }
+            rep.CrossDeckDoorExitIds.Sort(StringComparer.Ordinal);
+
+            int penalty = 0;
+            penalty += Math.Min(54, audit.ErrorCount * 18);
+            penalty += Math.Min(24, audit.WarningCount * 8);
+            if (!rep.GalleryReachableFromArrivals) penalty += 14;
+            penalty += Math.Min(16, rep.ExtraDockMarkerRoomIds.Count * 8);
+            penalty += Math.Min(12, rep.CrossDeckDoorExitIds.Count * 6);
+
+            rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            rep.ReadinessGrade = GradeForAccessScore(rep.ReadinessScore);
+            rep.NeedsOptimization =
+                audit.ErrorCount > 0 ||
+                audit.WarningCount > 0 ||
+                !rep.GalleryReachableFromArrivals ||
+                rep.ExtraDockMarkerRoomIds.Count > 0 ||
+                rep.CrossDeckDoorExitIds.Count > 0;
+            return rep;
+        }
+
+        public static JsonNode OptimizePortAccess(
+            JsonNode doc,
+            StationBlueprint blueprint,
+            ContentStudioCatalog catalog,
+            out StudioStationPortAccessOptimizeResult result)
+        {
+            var before = AnalyzeAccessReadiness(blueprint, catalog);
+            result = new StudioStationPortAccessOptimizeResult
+            {
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = before.ReadinessScore,
+                Summary = "Station port roles, berth gallery access, and cross-deck portals are already optimal.",
+            };
+            if (doc == null || blueprint == null || !before.MatchedPort || !before.NeedsOptimization) return doc;
+
+            // Stage 1: scaffold missing gallery/role rooms, tag dock marker, link unreachable public roles.
+            var afterBase = Repair(doc, blueprint, catalog, out int baseFixes);
+            result.BaseBindingFixes = baseFixes;
+            var cloned = baseFixes > 0 ? afterBase.Clone() : doc.Clone();
+            var entriesObj = cloned["entries"].AsObject();
+            if (entriesObj == null) return doc;
+
+            var midBp = TacSimStationLayoutModel.ParseBlueprint(cloned);
+            var mid = AnalyzeAccessReadiness(midBp, catalog);
+
+            // Stage 2: strip stray port.dock markers from non-gallery rooms.
+            for (int i = 0; i < mid.ExtraDockMarkerRoomIds.Count; i++)
+            {
+                string roomId = mid.ExtraDockMarkerRoomIds[i];
+                if (!entriesObj.TryGetValue(roomId, out var rEntry) || !rEntry["def"].IsObject) continue;
+                var rDefObj = rEntry["def"].AsObject();
+                var markers = rEntry["def"]["markers"].AsArray();
+                if (markers == null) continue;
+                var kept = JsonNode.NewArray();
+                int removed = 0;
+                for (int m = 0; m < markers.Count; m++)
+                {
+                    if (markers[m].AsString(string.Empty) == "port.dock") removed++;
+                    else kept.Add(markers[m]);
+                }
+                if (removed > 0)
+                {
+                    if (kept.Count == 0) rDefObj.Remove("markers");
+                    else rDefObj["markers"] = kept;
+                    result.ExtraDockMarkersStripped++;
+                }
+            }
+
+            // Stage 3: connect isolated berth gallery to arrivals.
+            if (!mid.GalleryReachableFromArrivals && midBp != null)
+            {
+                string galleryId = mid.Audit.GalleryRoomId;
+                string arrivalsId = string.Empty;
+                for (int i = 0; i < mid.Audit.Roles.Count; i++)
+                {
+                    if (mid.Audit.Roles[i].Role == "arrivals" && mid.Audit.Roles[i].Exists)
+                    {
+                        arrivalsId = mid.Audit.Roles[i].RoomId;
+                        break;
+                    }
+                }
+                StationRoomInfo gRoom = null;
+                StationRoomInfo aRoom = null;
+                for (int i = 0; i < midBp.Rooms.Count; i++)
+                {
+                    if (midBp.Rooms[i].Id == galleryId) gRoom = midBp.Rooms[i];
+                    if (midBp.Rooms[i].Id == arrivalsId) aRoom = midBp.Rooms[i];
+                }
+                if (gRoom != null && aRoom != null && galleryId != arrivalsId)
+                {
+                    string exitId = "exit.auto_berth_access";
+                    int suffix = 2;
+                    while (entriesObj.ContainsKey(exitId)) exitId = $"exit.auto_berth_access_{suffix++}";
+                    string mode = gRoom.FloorIndex != aRoom.FloorIndex ? "stair" : "door";
+
+                    var exDef = JsonNode.NewObject();
+                    var exObj = exDef.AsObject();
+                    exObj["from"] = JsonNode.FromString(galleryId);
+                    exObj["to"] = JsonNode.FromString(arrivalsId);
+                    var names = JsonNode.NewArray();
+                    names.AsArray().Add(JsonNode.FromString($"{aRoom.Name};arrivals"));
+                    names.AsArray().Add(JsonNode.FromString($"{gRoom.Name};berth"));
+                    exObj["names"] = names;
+                    var portal = JsonNode.NewObject();
+                    portal.AsObject()["mode"] = JsonNode.FromString(mode);
+                    exObj["portal"] = portal;
+                    var exEntry = JsonNode.NewObject();
+                    exEntry.AsObject()["kind"] = JsonNode.FromString("exit");
+                    exEntry.AsObject()["def"] = exDef;
+                    entriesObj[exitId] = exEntry;
+                    result.GalleryLinksAdded++;
+                }
+            }
+
+            // Stage 4: upgrade cross-deck horizontal portals to canonical vertical "stair".
+            var preStage4Bp = TacSimStationLayoutModel.ParseBlueprint(cloned);
+            var preStage4 = AnalyzeAccessReadiness(preStage4Bp, catalog);
+            for (int i = 0; i < preStage4.CrossDeckDoorExitIds.Count; i++)
+            {
+                string exitId = preStage4.CrossDeckDoorExitIds[i];
+                if (!entriesObj.TryGetValue(exitId, out var exEntry) || !exEntry["def"].IsObject) continue;
+                var exDef = exEntry["def"];
+                if (!exDef["portal"].IsObject) exDef["portal"] = JsonNode.NewObject();
+                exDef["portal"]["mode"] = JsonNode.FromString("stair");
+                result.CrossDeckPortalsFixed++;
+            }
+
+            result.TotalFixes =
+                result.BaseBindingFixes +
+                result.ExtraDockMarkersStripped +
+                result.GalleryLinksAdded +
+                result.CrossDeckPortalsFixed;
+
+            if (result.TotalFixes == 0)
+            {
+                result.Summary = "No automated station port access repairs were applicable.";
+                return doc;
+            }
+
+            var afterBp = TacSimStationLayoutModel.ParseBlueprint(cloned);
+            var after = AnalyzeAccessReadiness(afterBp, catalog);
+            var summaryParts = new List<string>();
+            if (result.BaseBindingFixes > 0) summaryParts.Add($"{result.BaseBindingFixes} role/dock binding(s) fixed");
+            if (result.ExtraDockMarkersStripped > 0) summaryParts.Add($"{result.ExtraDockMarkersStripped} stray port.dock marker(s) stripped");
+            if (result.GalleryLinksAdded > 0) summaryParts.Add($"{result.GalleryLinksAdded} berth access link(s) added");
+            if (result.CrossDeckPortalsFixed > 0) summaryParts.Add($"{result.CrossDeckPortalsFixed} cross-deck portal(s) upgraded to stair");
+
+            result.Optimized = true;
+            result.ScoreAfter = after.ReadinessScore;
+            result.Summary = $"Optimized port access ({result.TotalFixes} fix(es): {string.Join(", ", summaryParts)}) — port readiness {before.ReadinessScore}% -> {after.ReadinessScore}%.";
+            return cloned;
+        }
     }
 }

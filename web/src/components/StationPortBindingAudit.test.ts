@@ -73,4 +73,69 @@ describe("StationLayoutStudio Port Role & Berth Gallery Audit", () => {
     const galleryDef = entries["room.c01_berth_gallery"]?.def as Record<string, unknown>;
     expect(galleryDef.markers).toContain("port.dock");
   });
+
+  it("renders port access readiness bar and strips extra dock markers + links gallery via Optimize Port Access", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "campaign_seed" },
+      entries: {
+        "structure.hub": {
+          kind: "structure",
+          def: { floors: [{ index: 1, name: "Public Deck", z_offset_m: 6, height_m: 4 }] },
+        },
+        "room.c01_berth_gallery": {
+          kind: "room",
+          def: {
+            name: "Berth Gallery",
+            short_desc: "Gallery.",
+            desc: "Berth gallery.",
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[0, 0], [20, 20]] },
+          },
+        },
+        "room.c03_arrivals": {
+          kind: "room",
+          def: {
+            name: "Arrivals",
+            short_desc: "Arrivals.",
+            desc: "Arrivals.",
+            markers: ["port.dock"],
+            surface: { floor: ["structure.hub", 1] },
+            footprint: { rect: [[25, 0], [45, 20]] },
+          },
+        },
+      },
+    };
+    const cat = emptyCatalog();
+    cat.ports = [
+      {
+        id: "ceres_port",
+        venue: "Ceres Freeport",
+        location: "ceres_freeport",
+        area: "neighborhood.ceres_freeport",
+        gallery: "neighborhood.ceres_freeport.room.c01_berth_gallery",
+        rooms: { arrivals: "neighborhood.ceres_freeport.room.c03_arrivals" },
+        orgs: [],
+        vendors: [],
+      },
+    ];
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+
+    render(StationLayoutStudio, { props: { documentJson: doc, catalog: cat, onChange, onStatus } });
+
+    await fireEvent.click(screen.getByRole("button", { name: /Port Roles/i }));
+    const bar = screen.getByTestId("station-port-access-readiness-bar");
+    expect(bar.textContent).toContain("Gallery Disconnected");
+    expect(bar.textContent).toContain("Extra Docks: room.c03_arrivals");
+
+    await fireEvent.click(screen.getByTestId("station-optimize-port-access-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Optimized port access"));
+    const updated = onChange.mock.calls[0]?.[0] as {
+      entries: Record<string, { def?: { markers?: string[] } }>;
+    };
+    expect(updated.entries["room.c01_berth_gallery"]?.def?.markers).toContain("port.dock");
+    expect(updated.entries["room.c03_arrivals"]?.def?.markers).toBeUndefined();
+    expect(updated.entries["exit.auto_berth_access"]).toBeTruthy();
+  });
 });

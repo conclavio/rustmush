@@ -248,6 +248,10 @@ import {
 } from "./station-detail-audit";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import { applyOccupancyRebalanceToCastDoc, planOccupancyRebalance } from "./station-occupancy";
+import {
+  analyzeStationPortAccessReadiness,
+  optimizeStationPortAccess,
+} from "./station-port-binding-audit";
 import { autoSanitizeStationProse, lintStationProse } from "./station-prose-linter";
 import {
   addEmergencyBulkheadEscape,
@@ -5663,6 +5667,146 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(siAfter.resilienceScore).toBe(siSec.afterHeal.resilienceScoreAfter);
       expect(siAfter.resilienceGrade).toBe(siSec.afterHeal.resilienceGradeAfter);
       expect(healShipInteriorFull(siHeal.doc).healed).toBe(siSec.afterHeal.secondRunHealed);
+    }
+
+    // Station Port-Binding & Berth Access Readiness Auditor + Cross-Deck Optimizer (engine #77)
+    {
+      const paSec = FIXTURE.stationPortAccessReadinessAndOptimizer;
+      const paCat = emptyCatalog();
+      paCat.ports = [
+        {
+          id: "ceres_port",
+          venue: "Ceres Freeport",
+          location: "ceres_freeport",
+          area: "neighborhood.ceres_freeport",
+          gallery: "neighborhood.ceres_freeport.room.c01_berth_gallery",
+          rooms: {
+            arrivals: "neighborhood.ceres_freeport.room.c03_arrivals",
+            exchange: "neighborhood.ceres_freeport.room.c07_exchange",
+            dockmaster: "neighborhood.ceres_freeport.room.c14_dockmaster",
+            spine: "neighborhood.ceres_freeport.room.c15_maintenance",
+          },
+          orgs: ["freeport_exchange"],
+          vendors: ["freeport_exchange", "occator"],
+        },
+      ];
+      const dirtyPortStation: JsonValue = {
+        manifest: { id: "neighborhood.ceres_freeport", version: 1, kind: "neighborhood" },
+        entries: {
+          "structure.hub": {
+            kind: "structure",
+            def: {
+              name: "Ceres Hub",
+              floors: [
+                { index: 0, name: "Freight Deck", z_offset_m: 0, height_m: 4 },
+                { index: 1, name: "Public Deck", z_offset_m: 4, height_m: 4 },
+              ],
+            },
+          },
+          "room.c01_berth_gallery": {
+            kind: "room",
+            def: {
+              name: "Berth Gallery",
+              short_desc: "Gallery.",
+              desc: "Berth gallery overlooking dock slips.",
+              surface: { floor: ["structure.hub", 1] },
+              footprint: { rect: [[0, 0], [20, 20]] },
+            },
+          },
+          "room.c03_arrivals": {
+            kind: "room",
+            def: {
+              name: "Arrivals",
+              short_desc: "Arrivals.",
+              desc: "Main arrivals hall.",
+              markers: ["port.dock"],
+              surface: { floor: ["structure.hub", 1] },
+              footprint: { rect: [[25, 0], [45, 20]] },
+            },
+          },
+          "room.c14_dockmaster": {
+            kind: "room",
+            def: {
+              name: "Dockmaster Office",
+              short_desc: "Dockmaster.",
+              desc: "Freight berth control office.",
+              surface: { floor: ["structure.hub", 0] },
+              footprint: { rect: [[25, 0], [45, 20]] },
+            },
+          },
+          "exit.freight": {
+            kind: "exit",
+            def: {
+              from: "room.c03_arrivals",
+              to: "room.c14_dockmaster",
+              names: ["Freight <D>;down", "Arrivals <U>;up"],
+              portal: { mode: "door" },
+            },
+          },
+        },
+      };
+
+      const paBpBefore = extractStationBlueprint(dirtyPortStation)!;
+      const paBefore = analyzeStationPortAccessReadiness(paBpBefore, paCat);
+      expect(paBefore.audit.errorCount).toBe(paSec.beforeOptimize.errorCount);
+      expect(paBefore.audit.warningCount).toBe(paSec.beforeOptimize.warningCount);
+      expect(paBefore.audit.missingRoles).toBe(paSec.beforeOptimize.missingRoles);
+      expect(paBefore.audit.boundRoles).toBe(paSec.beforeOptimize.boundRoles);
+      expect(paBefore.dockMarkerRoomIds).toEqual(paSec.beforeOptimize.dockMarkerRoomIds);
+      expect(paBefore.extraDockMarkerRoomIds).toEqual(
+        paSec.beforeOptimize.extraDockMarkerRoomIds,
+      );
+      expect(paBefore.berthStartRoomId).toBe(paSec.beforeOptimize.berthStartRoomId);
+      expect(paBefore.galleryReachableFromArrivals).toBe(
+        paSec.beforeOptimize.galleryReachableFromArrivals,
+      );
+      expect(paBefore.missingRoleNames).toEqual(paSec.beforeOptimize.missingRoleNames);
+      expect(paBefore.unreachableFromBerthRoles).toEqual(
+        paSec.beforeOptimize.unreachableFromBerthRoles,
+      );
+      expect(paBefore.maxHopsFromBerth).toBe(paSec.beforeOptimize.maxHopsFromBerth);
+      expect(paBefore.avgHopsFromBerth).toBe(paSec.beforeOptimize.avgHopsFromBerth);
+      expect(paBefore.farthestRole).toBe(paSec.beforeOptimize.farthestRole);
+      expect(paBefore.crossDeckRoleCount).toBe(paSec.beforeOptimize.crossDeckRoleCount);
+      expect(paBefore.crossDeckDoorExitIds).toEqual(
+        paSec.beforeOptimize.crossDeckDoorExitIds,
+      );
+      expect(paBefore.readinessScore).toBe(paSec.beforeOptimize.readinessScore);
+      expect(paBefore.readinessGrade).toBe(paSec.beforeOptimize.readinessGrade);
+
+      const paOpt = optimizeStationPortAccess(dirtyPortStation, paBpBefore, paCat);
+      expect(paOpt.optimized).toBe(true);
+      expect(paOpt.baseBindingFixes).toBe(paSec.afterOptimize.baseBindingFixes);
+      expect(paOpt.extraDockMarkersStripped).toBe(
+        paSec.afterOptimize.extraDockMarkersStripped,
+      );
+      expect(paOpt.galleryLinksAdded).toBe(paSec.afterOptimize.galleryLinksAdded);
+      expect(paOpt.crossDeckPortalsFixed).toBe(paSec.afterOptimize.crossDeckPortalsFixed);
+      expect(paOpt.totalFixes).toBe(paSec.afterOptimize.totalFixes);
+
+      const paBpAfter = extractStationBlueprint(paOpt.doc)!;
+      const paAfter = analyzeStationPortAccessReadiness(paBpAfter, paCat);
+      expect(paAfter.dockMarkerRoomIds).toEqual(paSec.afterOptimize.dockMarkerRoomIdsAfter);
+      expect(paAfter.extraDockMarkerRoomIds).toHaveLength(
+        paSec.afterOptimize.extraDockMarkerCountAfter,
+      );
+      expect(paAfter.galleryReachableFromArrivals).toBe(
+        paSec.afterOptimize.galleryReachableFromArrivalsAfter,
+      );
+      expect(paAfter.maxHopsFromBerth).toBe(paSec.afterOptimize.maxHopsFromBerthAfter);
+      expect(paAfter.avgHopsFromBerth).toBe(paSec.afterOptimize.avgHopsFromBerthAfter);
+      expect(paAfter.farthestRole).toBe(paSec.afterOptimize.farthestRoleAfter);
+      expect(paAfter.crossDeckRoleCount).toBe(paSec.afterOptimize.crossDeckRoleCountAfter);
+      expect(paAfter.crossDeckDoorExitIds).toHaveLength(
+        paSec.afterOptimize.crossDeckDoorExitCountAfter,
+      );
+      expect(paAfter.audit.errorCount).toBe(paSec.afterOptimize.errorCountAfter);
+      expect(paAfter.audit.warningCount).toBe(paSec.afterOptimize.warningCountAfter);
+      expect(paAfter.readinessScore).toBe(paSec.afterOptimize.readinessScoreAfter);
+      expect(paAfter.readinessGrade).toBe(paSec.afterOptimize.readinessGradeAfter);
+      expect(optimizeStationPortAccess(paOpt.doc, paBpAfter, paCat).optimized).toBe(
+        paSec.afterOptimize.secondRunOptimized,
+      );
     }
   });
 });

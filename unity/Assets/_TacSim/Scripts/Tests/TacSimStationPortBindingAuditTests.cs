@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -129,6 +130,84 @@ namespace TacSim.Tests
             var scAudit = TacSimStationPortBindingAuditModel.Audit(scBp, cat);
             Assert.AreEqual(100, scAudit.BindingScore);
             Assert.AreEqual(0, TacSimStationProseLinterModel.LintStationProse(scBp).Findings.Count);
+        }
+
+        [Test]
+        public void StationLayoutView_PortAccessReadinessAndOptimizer_WorksEndToEnd()
+        {
+            var doc = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 1, ""kind"": ""neighborhood"" },
+                ""entries"": {
+                    ""structure.hub"": {
+                        ""kind"": ""structure"",
+                        ""def"": {
+                            ""floors"": [
+                                { ""index"": 0, ""name"": ""Freight Deck"", ""z_offset_m"": 0, ""height_m"": 4 },
+                                { ""index"": 1, ""name"": ""Public Deck"", ""z_offset_m"": 4, ""height_m"": 4 }
+                            ]
+                        }
+                    },
+                    ""room.c01_berth_gallery"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Berth Gallery"", ""short_desc"": ""Gallery."", ""desc"": ""Berth gallery."",
+                            ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[0, 0], [20, 20]] }
+                        }
+                    },
+                    ""room.c03_arrivals"": {
+                        ""kind"": ""room"",
+                        ""def"": {
+                            ""name"": ""Arrivals"", ""short_desc"": ""Arrivals."", ""desc"": ""Main arrivals hall."",
+                            ""markers"": [""port.dock""],
+                            ""surface"": { ""floor"": [""structure.hub"", 1] }, ""footprint"": { ""rect"": [[25, 0], [45, 20]] }
+                        }
+                    }
+                }
+            }");
+
+            var cat = MakeCatalog();
+            var host = new GameObject("PortAccessOptHost");
+            JsonNode committedDoc = null;
+            string committedMsg = null;
+            try
+            {
+                var view = new TacSimStationLayoutView(
+                    host.transform,
+                    null,
+                    (next, msg) =>
+                    {
+                        committedDoc = next;
+                        committedMsg = msg;
+                    },
+                    null);
+                view.Refresh(doc, cat);
+
+                Assert.IsNotNull(view.LastPortAccessReadiness);
+                Assert.IsTrue(view.LastPortAccessReadiness.NeedsOptimization);
+                Assert.IsFalse(view.LastPortAccessReadiness.GalleryReachableFromArrivals);
+                CollectionAssert.AreEqual(new[] { "room.c03_arrivals" }, view.LastPortAccessReadiness.ExtraDockMarkerRoomIds);
+
+                var res = view.TriggerOptimizePortAccess();
+                Assert.IsTrue(res.Optimized);
+                Assert.AreEqual(1, res.ExtraDockMarkersStripped);
+                Assert.AreEqual(1, res.GalleryLinksAdded);
+                Assert.AreEqual(1, res.CrossDeckPortalsFixed);
+                Assert.IsNotNull(committedDoc);
+                StringAssert.Contains("Optimized port access", committedMsg);
+
+                view.Refresh(committedDoc, cat);
+                Assert.IsFalse(view.LastPortAccessReadiness.NeedsOptimization);
+                Assert.AreEqual(100, view.LastPortAccessReadiness.ReadinessScore);
+                Assert.AreEqual("A", view.LastPortAccessReadiness.ReadinessGrade);
+                Assert.IsTrue(view.LastPortAccessReadiness.GalleryReachableFromArrivals);
+
+                var second = view.TriggerOptimizePortAccess();
+                Assert.IsFalse(second.Optimized);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }
