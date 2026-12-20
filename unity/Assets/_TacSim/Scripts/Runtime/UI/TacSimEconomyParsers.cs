@@ -27997,6 +27997,53 @@ namespace TacSim.UI
             plan.Rules.Add(new PortSecurityOffenseRuleRow { Id = "docking_fine_debt_and_port_quarantine", Label = "Auto-Paid Docking Fine (+debts) & Polity-Port-Only Departure Quarantine", ValueText = "One-term +debts fine (never double-billed) · overdue blocks polity ports, never site pads", Detail = "Docking at a binding port posts each unfined proven offense as a one-term +debts obligation (paid immediately if account funds cover it, carrying its debt ID so it never charges twice). Overdue fines quarantine departure only from that polity's ports — surface site pads still allow lift — and clear once paid." });
             return plan;
         }
+
+        public static SiteAddressGeometryRulesPlan BuildSiteAddressGeometryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteAddressGeometryRulesPlan
+            {
+                CellsPerPocket = 4,
+                CellsPerField = 32,
+                BlocksPerSide = 4,
+                ScanRadiusCells = 48,
+                LoudSoundingRadiusCells = 16,
+                QuietSoundingRadiusCells = 8,
+                PerAxisSquareReachIntegerExact = true,
+                Status = "site_address_geometry_rules_ready",
+                StatusLabel = "4-Cell Pockets · 32-Cell Fields · 4x4 A–P Blocks · Scan 48 / Loud 16 / Quiet 8 Reach",
+                AdvisoryNote = "Surface sites always divide into 4x4 A–P blocks over fixed 40 m (4-cell) pockets and 320 m (32-cell) fields (256 pockets/block on 256-cell sites, 1,024 on 512-cell sites). Exact per-axis square reach gives 48-cell scans (own + 8 neighbor fields), 16-cell loud soundings (64 pockets), and 8-cell quiet soundings (16 pockets).",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SiteAddressGeometryRuleRow { Id = "cells_pockets_fields_and_blocks_scale", Label = "10 m Cells, 4-Cell Pockets (40 m), 32-Cell Fields (320 m) & 4x4 A–P Blocks", ValueText = "4 cells/pocket · 32 cells/field · 4x4 A–P blocks (256 pockets/block at 256, 1,024 at 512)", Detail = "Every surface site forms a 4x4 grid of blocks lettered A–P row-major from the north-west while keeping pockets at 4x4 cells (40 m) and fields at 32x32 cells (320 m): shipped 256-cell sites address 1..256 per block (C117, field C-NW), while wide 512-cell sites address 1..1,024 (C1024, field C-NW-SE)." });
+            plan.Rules.Add(new SiteAddressGeometryRuleRow { Id = "per_axis_square_instrument_reach", Label = "Per-Axis Square Instrument Reach — Scan (48), Loud Sound (16) & Quiet Sound (8)", ValueText = "Scan 48 cells (own + 8 neighbor fields) · Loud 16 (64 pockets) · Quiet 8 (16 pockets)", Detail = "Instrument reach checks pocket and field centers within radius cells on both axes using exact doubled-integer math: a 48-cell scan reaches the stand field plus all 8 neighbors from any cell, a 16-cell loud sounding reads an exact 64-pocket field from center, and an 8-cell quiet sounding reads 16 pockets." });
+            plan.Rules.Add(new SiteAddressGeometryRuleRow { Id = "south_west_origin_and_integer_octants", Label = "South-West Integer Grid Origin & 2:5 Compass Octant Rule", ValueText = "Origin at SW (x east, y north) · pure integer 2:5 octants · zero floats or RNG", Detail = "All site geometry, ramp poses, and atlas raster coordinates share one south-west integer grid (x east, y north, 10 m per cell) with bearings quantized to 8 compass octants via an exact 2:5 integer slope rule." });
+            return plan;
+        }
+
+        public static HorizonPyramidRulesPlan BuildHorizonPyramidRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HorizonPyramidRulesPlan
+            {
+                CoarseBlockCells = 16,
+                FineBlockCells = 4,
+                MaxLineCells = 512,
+                ShippedWindowIndexBytes = 26112,
+                NoCrossObserverCacheTerrainOnly = true,
+                ExactMatchToCellByCellWalk = true,
+                Status = "horizon_pyramid_rules_ready",
+                StatusLabel = "16 & 4-Cell Terrain Pyramid · 26.1 KB Index · Exact Walk Parity · Zero Observer Cache",
+                AdvisoryNote = "Ground arena line-of-sight queries accelerate via an immutable 2-level terrain pyramid (16-cell coarse and 4-cell fine blocks, 26,112 bytes for a 256x256 window, 512-cell stack buffer) that proves open runs clear unread and opaque ridges blocked identically to full cell walks while caching zero cross-observer sightings.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new HorizonPyramidRuleRow { Id = "two_level_sixteen_and_four_cell_pyramid", Label = "2-Level Terrain Pyramid (16-Cell & 4-Cell Blocks) — 26,112 B on 256x256 Map", ValueText = "16-cell coarse / 4-cell fine blocks · 6 B/block (26,112 B total) · max 512-cell stack line", Detail = "Each ArenaTerrain builds an immutable two-level pyramid of 16-cell and 4-cell blocks storing min/max elevation plus Opaque/Partial flags (6 bytes/block, 26,112 bytes for a 256x256 field) and materializes sight lines up to 512 cells on stack with zero heap allocations." });
+            plan.Rules.Add(new HorizonPyramidRuleRow { Id = "monotone_clear_and_blocked_proofs", Label = "Exact Conservative Clear/Blocked Proofs — Identical to Cell-by-Cell Walk", ValueText = "Skips clear blocks unread · proves blocked on first interior cell · exact sight_only parity", Detail = "Because integer line height is monotone across each block run, blocks with zero opaque/partial cells below the run's minimum line height prove clear unread, while blocks entirely above the run's maximum line height stop at the first interior cell — guaranteeing exact bit parity with cell-by-cell sight walks." });
+            plan.Rules.Add(new HorizonPyramidRuleRow { Id = "directional_los_zero_cross_observer_cache", Label = "Directional Line of Sight — Zero Cross-Observer Result Caching", ValueText = "Pure terrain fold only · no lines, contacts, or observer answers cached · unhashed derived index", Detail = "The horizon index caches only immutable terrain cells and never stores observed lines, contacts, or viewer answers, preserving strict directional line-of-sight independence across all observers and leaving deterministic state hashes unchanged." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -35963,5 +36010,56 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SiteAddressGeometryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteAddressGeometryRulesPlan
+    {
+        public int CellsPerPocket = 4;
+        public int CellsPerField = 32;
+        public int BlocksPerSide = 4;
+        public int ScanRadiusCells = 48;
+        public int LoudSoundingRadiusCells = 16;
+        public int QuietSoundingRadiusCells = 8;
+        public bool PerAxisSquareReachIntegerExact = true;
+        public List<SiteAddressGeometryRuleRow> Rules { get; } = new List<SiteAddressGeometryRuleRow>();
+        public string Status = "site_address_geometry_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class HorizonPyramidRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HorizonPyramidRulesPlan
+    {
+        public int CoarseBlockCells = 16;
+        public int FineBlockCells = 4;
+        public int MaxLineCells = 512;
+        public int ShippedWindowIndexBytes = 26112;
+        public bool NoCrossObserverCacheTerrainOnly = true;
+        public bool ExactMatchToCellByCellWalk = true;
+        public List<HorizonPyramidRuleRow> Rules { get; } = new List<HorizonPyramidRuleRow>();
+        public string Status = "horizon_pyramid_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
     }
 }
