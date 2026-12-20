@@ -528,6 +528,8 @@
     buildUnderwritingPublicationAuthorityRulesAdvisor,
     buildUnderwritingBootAuditRulesAdvisor,
     buildCoreFittingCounterPacerRulesAdvisor,
+    buildBayFacilityJobClassesRulesAdvisor,
+    buildHullBayRecordAuthorityRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4024,6 +4026,12 @@
   );
   const liveCoreFittingCounterPacerRules = $derived(
     buildCoreFittingCounterPacerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBayFacilityJobClassesRules = $derived(
+    buildBayFacilityJobClassesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHullBayRecordAuthorityRules = $derived(
+    buildHullBayRecordAuthorityRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21903,6 +21911,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreFittingCounterPacerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Facility Classes (Carrier Bay 2x Time vs Workshop) &amp; 7 Job Kinds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBayFacilityJobClassesRules.checkBayCommand)}>
+                      Refit Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayFacilityJobClassesRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayFacilityJobClassesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay facility job classes carrier bay 2x duration same labor cost workshop required for rebuild and replace and bale mass draw rules">
+                  <div class="order-card-head">
+                    <strong>Bay Job Classes</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBayFacilityJobClassesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBayFacilityJobClassesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Bay Record (5 Authority Rights · 64 Jobs · 1,000 kg/t Bale)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullBayRecordAuthorityRules.checkBayCommand)}>
+                      Refit Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullBayRecordAuthorityRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullBayRecordAuthorityRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull bay record v1 max 64 jobs 16 salvage claim lots 5 authority rights 1000 kg per metric ton bale and unit revision pause guard rules">
+                  <div class="order-card-head">
+                    <strong>Hull Bay Record</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullBayRecordAuthorityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullBayRecordAuthorityRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
