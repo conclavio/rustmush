@@ -1542,6 +1542,615 @@ namespace TacSim.UI
             if (route.Count > 1) route.Add(origin.Id);
             return PlanOuterExpedition(doc, route, startDayOffset, accelMg, dwellDaysPerStop, tankageT);
         }
+
+        private static readonly string[] CanonicalOreOrder = { "ice_ore", "carbon_ore", "metal_ore", "strategic_ore" };
+        private static readonly string[] CanonicalSpectralOrder = { "c_type", "s_type", "m_type" };
+
+        private static double Round3Away(double v) => Math.Round(v, 3, MidpointRounding.AwayFromZero);
+        private static double Round4Away(double v) => Math.Round(v, 4, MidpointRounding.AwayFromZero);
+
+        private static string ComputeReadinessGrade(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        public static StudioOuterBodiesReadinessReport AnalyzeOuterBodiesReadiness(JsonNode doc)
+        {
+            var report = Analyze(doc);
+            var audit = AuditOuterBodies(doc);
+
+            int coreClusterCount = 0;
+            int frontierClusterCount = 0;
+            var oreSeen = new HashSet<string>(StringComparer.Ordinal);
+            var specSeen = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < report.Bodies.Count; i++)
+            {
+                var b = report.Bodies[i];
+                if (!string.Equals(b.OuterKind, "asteroid_cluster", StringComparison.Ordinal)) continue;
+                if (string.Equals(b.Zone, "core", StringComparison.Ordinal)) coreClusterCount++;
+                else if (string.Equals(b.Zone, "frontier", StringComparison.Ordinal)) frontierClusterCount++;
+                for (int oi = 0; oi < b.OreFamilies.Count; oi++)
+                {
+                    if (KnownOreFamilies.Contains(b.OreFamilies[oi])) oreSeen.Add(b.OreFamilies[oi]);
+                }
+                for (int si = 0; si < b.SpectralClasses.Count; si++)
+                {
+                    if (KnownSpectralClasses.Contains(b.SpectralClasses[si])) specSeen.Add(b.SpectralClasses[si]);
+                }
+            }
+
+            var res = new StudioOuterBodiesReadinessReport
+            {
+                BodyCount = report.Bodies.Count,
+                PlanetCount = report.PlanetCount,
+                MoonCount = report.MoonCount,
+                ClusterCount = report.ClusterCount,
+                CoreClusterCount = coreClusterCount,
+                FrontierClusterCount = frontierClusterCount,
+                SchemaErrorCount = audit.ErrorCount,
+                SchemaWarningCount = audit.WarningCount,
+            };
+
+            for (int i = 0; i < CanonicalOreOrder.Length; i++)
+            {
+                string ore = CanonicalOreOrder[i];
+                if (oreSeen.Contains(ore)) res.CoveredOreFamilies.Add(ore);
+                else res.MissingOreFamilies.Add(ore);
+            }
+            for (int i = 0; i < CanonicalSpectralOrder.Length; i++)
+            {
+                string sp = CanonicalSpectralOrder[i];
+                if (specSeen.Contains(sp)) res.CoveredSpectralClasses.Add(sp);
+                else res.MissingSpectralClasses.Add(sp);
+            }
+
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                res.Findings.Add(audit.Findings[i]);
+            }
+
+            int penalty = audit.ErrorCount * 18 + audit.WarningCount * 7;
+            int coverageGapCount = 0;
+
+            if (report.Bodies.Count == 0)
+            {
+                res.Findings.Add(new StudioOuterBodyAuditFinding
+                {
+                    Code = "EMPTY_OUTER_BODIES_PACK",
+                    Severity = "error",
+                    BodyId = "(pack)",
+                    Message = "Outer bodies pack has no authored bodies.",
+                });
+                penalty += 60;
+                coverageGapCount++;
+            }
+            else
+            {
+                if (report.PlanetCount == 0)
+                {
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_PLANET_ANCHOR",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = "Pack has no outer planet anchor authored.",
+                    });
+                    penalty += 8;
+                    coverageGapCount++;
+                }
+                if (report.MoonCount == 0)
+                {
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_MOON_ANCHOR",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = "Pack has no outer moon authored.",
+                    });
+                    penalty += 8;
+                    coverageGapCount++;
+                }
+                if (coreClusterCount == 0)
+                {
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_CORE_CLUSTER",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = "Pack has no core-zone asteroid cluster authored.",
+                    });
+                    penalty += 10;
+                    coverageGapCount++;
+                }
+                if (frontierClusterCount == 0)
+                {
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_FRONTIER_CLUSTER",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = "Pack has no frontier-zone asteroid cluster authored.",
+                    });
+                    penalty += 10;
+                    coverageGapCount++;
+                }
+                for (int i = 0; i < res.MissingOreFamilies.Count; i++)
+                {
+                    string ore = res.MissingOreFamilies[i];
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_ORE_FAMILY_COVERAGE",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = $"No asteroid cluster in the pack yields canonical ore family '{ore}'.",
+                    });
+                    penalty += 7;
+                    coverageGapCount++;
+                }
+                for (int i = 0; i < res.MissingSpectralClasses.Count; i++)
+                {
+                    string sp = res.MissingSpectralClasses[i];
+                    res.Findings.Add(new StudioOuterBodyAuditFinding
+                    {
+                        Code = "MISSING_SPECTRAL_CLASS_COVERAGE",
+                        Severity = "warning",
+                        BodyId = "(pack)",
+                        Message = $"No asteroid cluster in the pack carries spectral class '{sp}'.",
+                    });
+                    penalty += 5;
+                    coverageGapCount++;
+                }
+            }
+
+            int totalErr = 0;
+            int totalWarn = 0;
+            for (int i = 0; i < res.Findings.Count; i++)
+            {
+                if (string.Equals(res.Findings[i].Severity, "error", StringComparison.Ordinal)) totalErr++;
+                else totalWarn++;
+            }
+
+            res.CoverageGapCount = coverageGapCount;
+            res.TotalErrorCount = totalErr;
+            res.TotalWarningCount = totalWarn;
+            res.AutoFixableCount = totalErr + totalWarn;
+            res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
+            res.ReadinessGrade = ComputeReadinessGrade(res.ReadinessScore);
+            res.ReadyForRelease = totalErr == 0 && res.ReadinessScore >= 85;
+
+            StudioEphemerisBody anchorBody = null;
+            for (int i = 0; i < report.Bodies.Count; i++)
+            {
+                var b = report.Bodies[i];
+                if (string.Equals(b.OuterKind, "asteroid_cluster", StringComparison.Ordinal) &&
+                    string.Equals(b.Zone, "core", StringComparison.Ordinal))
+                {
+                    anchorBody = b;
+                    break;
+                }
+            }
+            if (anchorBody == null)
+            {
+                for (int i = 0; i < report.Bodies.Count; i++)
+                {
+                    if (string.Equals(report.Bodies[i].OuterKind, "asteroid_cluster", StringComparison.Ordinal))
+                    {
+                        anchorBody = report.Bodies[i];
+                        break;
+                    }
+                }
+            }
+            if (anchorBody == null && report.Bodies.Count > 0) anchorBody = report.Bodies[0];
+
+            res.AnchorBodyId = anchorBody != null ? anchorBody.Id : string.Empty;
+            res.MiningCircuitFeasibility = "single_tank";
+            res.MiningCircuitScore = 100;
+
+            if (anchorBody != null && report.Bodies.Count >= 2)
+            {
+                var matrix = ComputeOuterTransferMatrix(doc, anchorBody.Id, 0.0, 100.0);
+                res.ReachableEconomyCount = matrix.WithinDrayTankCount;
+                res.TotalTransferDestinations = matrix.TotalDestinations;
+                var circuit = PlanFrontierMiningCircuit(doc, anchorBody.Id, 0.0, 100.0, 3);
+                res.MiningCircuitFeasibility = circuit.FeasibilityVerdict;
+                res.MiningCircuitScore = circuit.ExpeditionScore;
+            }
+
+            return res;
+        }
+
+        public static JsonNode HealOuterBodiesPack(JsonNode doc, out StudioOuterBodiesHealResult result)
+        {
+            var before = AnalyzeOuterBodiesReadiness(doc);
+            if (before.AutoFixableCount == 0)
+            {
+                result = new StudioOuterBodiesHealResult
+                {
+                    BeforeReadiness = before,
+                    AfterReadiness = before,
+                };
+                return doc != null ? JsonNode.Parse(doc.ToJson()) : JsonNode.NewObject();
+            }
+
+            JsonNode workingDoc;
+            if (doc == null || !doc.IsObject)
+            {
+                workingDoc = JsonNode.NewObject();
+                var manifest = JsonNode.NewObject();
+                manifest["id"] = JsonNode.FromString("tacsim.sky.outer_bodies");
+                manifest["version"] = JsonNode.FromLong(1);
+                manifest["kind"] = JsonNode.FromString("rules_definition");
+                workingDoc["manifest"] = manifest;
+                workingDoc["entries"] = JsonNode.NewObject();
+            }
+            else
+            {
+                workingDoc = JsonNode.Parse(doc.ToJson());
+                if (!workingDoc["entries"].IsObject)
+                    workingDoc["entries"] = JsonNode.NewObject();
+            }
+
+            var entries = workingDoc["entries"].AsObject();
+            var bodyIds = new List<string>();
+            foreach (var kv in entries)
+            {
+                if (kv.Value.IsObject &&
+                    string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal) &&
+                    kv.Value["def"].IsObject)
+                {
+                    bodyIds.Add(kv.Key);
+                }
+            }
+            bodyIds.Sort(StringComparer.Ordinal);
+
+            int repairedParents = 0;
+            int repairedOrbitsAndPeriods = 0;
+            int repairedElements = 0;
+            int repairedMetadata = 0;
+            int synthesizedPresets = 0;
+            int filledCoverageGaps = 0;
+
+            // Stage 1: Repair parent hierarchy (UNKNOWN_PARENT, NESTED_MOON_PARENT, MOON_MISSING_PARENT)
+            var entryParents = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < bodyIds.Count; i++)
+            {
+                string id = bodyIds[i];
+                var defNode = entries[id]["def"];
+                entryParents[id] = defNode.Str("parent", string.Empty);
+            }
+            for (int i = 0; i < bodyIds.Count; i++)
+            {
+                string id = bodyIds[i];
+                var defNode = entries[id]["def"];
+                var def = defNode.AsObject();
+                string rawParent = defNode.Str("parent", string.Empty);
+                string rawKind = defNode.Str("outer_kind", string.Empty);
+                string effKind = KnownOuterKinds.Contains(rawKind)
+                    ? rawKind
+                    : (!string.IsNullOrEmpty(rawParent) ? "moon" : "planet");
+
+                if (!string.IsNullOrEmpty(rawParent))
+                {
+                    bool inDoc = entryParents.ContainsKey(rawParent);
+                    if (string.Equals(rawParent, id, StringComparison.Ordinal) ||
+                        (!inDoc && !ParentOrbitSpecs.ContainsKey(rawParent)))
+                    {
+                        if (string.Equals(effKind, "moon", StringComparison.Ordinal))
+                        {
+                            def["parent"] = JsonNode.FromString("jupiter");
+                            entryParents[id] = "jupiter";
+                        }
+                        else
+                        {
+                            defNode.RemoveKey("parent");
+                            entryParents[id] = string.Empty;
+                        }
+                        repairedParents++;
+                    }
+                    else if (inDoc && !string.IsNullOrEmpty(entryParents[rawParent]))
+                    {
+                        string cur = entryParents[rawParent];
+                        int hops = 0;
+                        while (!string.IsNullOrEmpty(cur) &&
+                               hops < 8 &&
+                               entryParents.ContainsKey(cur) &&
+                               !string.IsNullOrEmpty(entryParents[cur]))
+                        {
+                            cur = entryParents[cur];
+                            hops++;
+                        }
+                        bool validTop = !string.IsNullOrEmpty(cur) &&
+                                        !string.Equals(cur, id, StringComparison.Ordinal) &&
+                                        (ParentOrbitSpecs.ContainsKey(cur) ||
+                                         (entryParents.ContainsKey(cur) && string.IsNullOrEmpty(entryParents[cur])));
+                        if (validTop)
+                        {
+                            def["parent"] = JsonNode.FromString(cur);
+                            entryParents[id] = cur;
+                        }
+                        else if (string.Equals(effKind, "moon", StringComparison.Ordinal))
+                        {
+                            def["parent"] = JsonNode.FromString("jupiter");
+                            entryParents[id] = "jupiter";
+                        }
+                        else
+                        {
+                            defNode.RemoveKey("parent");
+                            entryParents[id] = string.Empty;
+                        }
+                        repairedParents++;
+                    }
+                }
+                else if (string.Equals(effKind, "moon", StringComparison.Ordinal))
+                {
+                    def["parent"] = JsonNode.FromString("jupiter");
+                    entryParents[id] = "jupiter";
+                    repairedParents++;
+                }
+            }
+
+            // Stage 2: Repair orbit_au and period_days (both heliocentric and parent-relative)
+            for (int i = 0; i < bodyIds.Count; i++)
+            {
+                string id = bodyIds[i];
+                var defNode = entries[id]["def"];
+                var def = defNode.AsObject();
+                string parent = defNode.Str("parent", string.Empty);
+                string rawKind = defNode.Str("outer_kind", string.Empty);
+                string effKind = KnownOuterKinds.Contains(rawKind)
+                    ? rawKind
+                    : (!string.IsNullOrEmpty(parent) ? "moon" : "planet");
+
+                double orbitAu = defNode.Double("orbit_au", 0.0);
+                if (orbitAu <= 0.0 || orbitAu > 100000.0)
+                {
+                    orbitAu = orbitAu > 100000.0
+                        ? 40.0
+                        : (effKind == "moon" ? 0.008 : (effKind == "planet" ? 14.0 : 3.2));
+                    def["orbit_au"] = JsonNode.FromDouble(orbitAu);
+                    var els = defNode["elements"].AsArray();
+                    if (els != null && els.Count == 1 && els[0].IsArray && els[0].AsArray().Count >= 2)
+                        els[0].AsArray()[1] = JsonNode.FromDouble(orbitAu);
+                    repairedOrbitsAndPeriods++;
+                }
+
+                double periodDays = defNode.Double("period_days", 0.0);
+                if (periodDays <= 0.0 || periodDays > 1000000000.0)
+                {
+                    double fixedPeriod = !string.IsNullOrEmpty(parent)
+                        ? 7.2
+                        : Round3Away(365.256 * Math.Pow(orbitAu, 1.5));
+                    def["period_days"] = JsonNode.FromDouble(fixedPeriod);
+                    repairedOrbitsAndPeriods++;
+                }
+            }
+
+            // Stage 3: Synthesize canonical single-epoch Keplerian elements table if empty
+            for (int i = 0; i < bodyIds.Count; i++)
+            {
+                string id = bodyIds[i];
+                var defNode = entries[id]["def"];
+                var def = defNode.AsObject();
+                var els = defNode["elements"].AsArray();
+                if (els == null || els.Count == 0)
+                {
+                    var epochNode = defNode["epoch_ic"];
+                    long ep = IsNumericNode(epochNode)
+                        ? (long)Math.Truncate(epochNode.AsDouble(0.0))
+                        : DefaultEpochIc;
+                    def["epoch_ic"] = JsonNode.FromLong(ep);
+                    double oa = Math.Max(0.0001, defNode.Double("orbit_au", 3.2));
+                    double pd = Math.Max(0.01, defNode.Double("period_days", 365.256));
+                    double phase = Round3Away(NormalizeAngleDeg(defNode.Double("phase_deg_at_epoch", 0.0)));
+                    double dailyMotion = Round4Away(360.0 / pd);
+
+                    var row = JsonNode.NewArray();
+                    row.Add(JsonNode.FromLong(ep));
+                    row.Add(JsonNode.FromDouble(oa));
+                    row.Add(JsonNode.FromDouble(0.03));
+                    row.Add(JsonNode.FromDouble(1.5));
+                    row.Add(JsonNode.FromLong(0));
+                    row.Add(JsonNode.FromLong(0));
+                    row.Add(JsonNode.FromDouble(phase));
+                    row.Add(JsonNode.FromDouble(dailyMotion));
+                    var arr = JsonNode.NewArray();
+                    arr.Add(row);
+                    def["elements"] = arr;
+                    repairedElements++;
+                }
+            }
+
+            // Stage 4: Run canonical metadata repair
+            workingDoc = RepairMetadata(workingDoc, out var metaReport);
+            repairedMetadata = metaReport.FixedCount;
+
+            // Stage 5: Synthesize missing canonical outer archetypes
+            var midReport = Analyze(workingDoc);
+            bool hasCoreCluster = false;
+            bool hasFrontierCluster = false;
+            for (int i = 0; i < midReport.Bodies.Count; i++)
+            {
+                var b = midReport.Bodies[i];
+                if (!string.Equals(b.OuterKind, "asteroid_cluster", StringComparison.Ordinal)) continue;
+                if (string.Equals(b.Zone, "core", StringComparison.Ordinal)) hasCoreCluster = true;
+                else if (string.Equals(b.Zone, "frontier", StringComparison.Ordinal)) hasFrontierCluster = true;
+            }
+            if (!hasCoreCluster)
+            {
+                workingDoc = StampOuterBodyPreset(workingDoc, "main_belt_metallic", out _);
+                synthesizedPresets++;
+            }
+            if (!hasFrontierCluster)
+            {
+                workingDoc = StampOuterBodyPreset(workingDoc, "trojan_ice_cluster", out _);
+                synthesizedPresets++;
+            }
+            if (midReport.MoonCount == 0)
+            {
+                workingDoc = StampOuterBodyPreset(workingDoc, "jovian_ice_moon", out _);
+                synthesizedPresets++;
+            }
+            if (midReport.PlanetCount == 0)
+            {
+                workingDoc = StampOuterBodyPreset(workingDoc, "kuiper_dwarf_world", out _);
+                synthesizedPresets++;
+            }
+
+            // Stage 6: Fill any remaining canonical ore family or spectral class coverage gaps across clusters
+            var midReadiness = AnalyzeOuterBodiesReadiness(workingDoc);
+            if (midReadiness.MissingOreFamilies.Count > 0 || midReadiness.MissingSpectralClasses.Count > 0)
+            {
+                var postEntries = workingDoc["entries"].AsObject();
+                if (postEntries != null)
+                {
+                    var clusterIds = new List<string>();
+                    foreach (var kv in postEntries)
+                    {
+                        if (kv.Value.IsObject &&
+                            string.Equals(kv.Value.Str("kind", string.Empty), "body", StringComparison.Ordinal) &&
+                            kv.Value["def"].IsObject &&
+                            string.Equals(kv.Value["def"].Str("outer_kind", string.Empty), "asteroid_cluster", StringComparison.Ordinal))
+                        {
+                            clusterIds.Add(kv.Key);
+                        }
+                    }
+                    clusterIds.Sort(StringComparer.Ordinal);
+
+                    string coreClusterId = string.Empty;
+                    string frontierClusterId = string.Empty;
+                    for (int i = 0; i < clusterIds.Count; i++)
+                    {
+                        string z = postEntries[clusterIds[i]]["def"].Str("zone", string.Empty);
+                        if (string.IsNullOrEmpty(coreClusterId) && string.Equals(z, "core", StringComparison.Ordinal))
+                            coreClusterId = clusterIds[i];
+                        if (string.IsNullOrEmpty(frontierClusterId) && string.Equals(z, "frontier", StringComparison.Ordinal))
+                            frontierClusterId = clusterIds[i];
+                    }
+                    if (string.IsNullOrEmpty(coreClusterId) && clusterIds.Count > 0) coreClusterId = clusterIds[0];
+                    if (string.IsNullOrEmpty(frontierClusterId) && clusterIds.Count > 0) frontierClusterId = clusterIds[0];
+
+                    for (int i = 0; i < midReadiness.MissingOreFamilies.Count; i++)
+                    {
+                        string missingOre = midReadiness.MissingOreFamilies[i];
+                        string targetId = (missingOre == "strategic_ore" || missingOre == "ice_ore")
+                            ? (!string.IsNullOrEmpty(frontierClusterId) ? frontierClusterId : coreClusterId)
+                            : (!string.IsNullOrEmpty(coreClusterId) ? coreClusterId : frontierClusterId);
+                        if (string.IsNullOrEmpty(targetId)) break;
+                        var targetDefNode = postEntries[targetId]["def"];
+                        var targetDef = targetDefNode.AsObject();
+                        var existing = new List<string>();
+                        var arr = targetDefNode["ore_families"].AsArray();
+                        if (arr != null)
+                        {
+                            for (int k = 0; k < arr.Count; k++)
+                            {
+                                string s = arr[k].AsString(string.Empty);
+                                if (!string.IsNullOrEmpty(s)) existing.Add(s);
+                            }
+                        }
+                        if (!existing.Contains(missingOre))
+                        {
+                            existing.Add(missingOre);
+                            var nextArr = JsonNode.NewArray();
+                            for (int k = 0; k < existing.Count; k++) nextArr.Add(JsonNode.FromString(existing[k]));
+                            targetDef["ore_families"] = nextArr;
+                            filledCoverageGaps++;
+                        }
+                    }
+
+                    for (int i = 0; i < midReadiness.MissingSpectralClasses.Count; i++)
+                    {
+                        string missingSpec = midReadiness.MissingSpectralClasses[i];
+                        string targetId = missingSpec == "m_type"
+                            ? (!string.IsNullOrEmpty(frontierClusterId) ? frontierClusterId : coreClusterId)
+                            : (!string.IsNullOrEmpty(coreClusterId) ? coreClusterId : frontierClusterId);
+                        if (string.IsNullOrEmpty(targetId)) break;
+                        var targetDefNode = postEntries[targetId]["def"];
+                        var targetDef = targetDefNode.AsObject();
+                        var existing = new List<string>();
+                        var arr = targetDefNode["spectral_classes"].AsArray();
+                        if (arr != null)
+                        {
+                            for (int k = 0; k < arr.Count; k++)
+                            {
+                                string s = arr[k].AsString(string.Empty);
+                                if (!string.IsNullOrEmpty(s)) existing.Add(s);
+                            }
+                        }
+                        if (!existing.Contains(missingSpec))
+                        {
+                            existing.Add(missingSpec);
+                            var nextArr = JsonNode.NewArray();
+                            for (int k = 0; k < existing.Count; k++) nextArr.Add(JsonNode.FromString(existing[k]));
+                            targetDef["spectral_classes"] = nextArr;
+                            filledCoverageGaps++;
+                        }
+                    }
+                }
+            }
+
+            var after = AnalyzeOuterBodiesReadiness(workingDoc);
+            result = new StudioOuterBodiesHealResult
+            {
+                RepairedParents = repairedParents,
+                RepairedOrbitsAndPeriods = repairedOrbitsAndPeriods,
+                RepairedElements = repairedElements,
+                RepairedMetadata = repairedMetadata,
+                SynthesizedPresets = synthesizedPresets,
+                FilledCoverageGaps = filledCoverageGaps,
+                TotalChanges = repairedParents + repairedOrbitsAndPeriods + repairedElements + repairedMetadata + synthesizedPresets + filledCoverageGaps,
+                BeforeReadiness = before,
+                AfterReadiness = after,
+            };
+            return workingDoc;
+        }
+    }
+
+    public sealed class StudioOuterBodiesReadinessReport
+    {
+        public int BodyCount;
+        public int PlanetCount;
+        public int MoonCount;
+        public int ClusterCount;
+        public int CoreClusterCount;
+        public int FrontierClusterCount;
+        public readonly List<string> CoveredOreFamilies = new List<string>();
+        public readonly List<string> MissingOreFamilies = new List<string>();
+        public readonly List<string> CoveredSpectralClasses = new List<string>();
+        public readonly List<string> MissingSpectralClasses = new List<string>();
+        public int SchemaErrorCount;
+        public int SchemaWarningCount;
+        public int CoverageGapCount;
+        public int TotalErrorCount;
+        public int TotalWarningCount;
+        public int AutoFixableCount;
+        public string AnchorBodyId = string.Empty;
+        public int ReachableEconomyCount;
+        public int TotalTransferDestinations;
+        public string MiningCircuitFeasibility = "single_tank";
+        public int MiningCircuitScore = 100;
+        public int ReadinessScore = 100;
+        public string ReadinessGrade = "A";
+        public bool ReadyForRelease = true;
+        public readonly List<StudioOuterBodyAuditFinding> Findings = new List<StudioOuterBodyAuditFinding>();
+    }
+
+    public sealed class StudioOuterBodiesHealResult
+    {
+        public int RepairedParents;
+        public int RepairedOrbitsAndPeriods;
+        public int RepairedElements;
+        public int RepairedMetadata;
+        public int SynthesizedPresets;
+        public int FilledCoverageGaps;
+        public int TotalChanges;
+        public StudioOuterBodiesReadinessReport BeforeReadiness;
+        public StudioOuterBodiesReadinessReport AfterReadiness;
     }
 
     public sealed class StudioOuterExpeditionLeg

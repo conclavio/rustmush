@@ -1662,3 +1662,513 @@ export function planFrontierMiningCircuit(
   }
   return planOuterExpedition(doc, route, startDayOffset, accelMg, dwellDaysPerStop, tankageT);
 }
+
+export type OuterBodiesReadinessGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface OuterBodiesReadinessReport {
+  bodyCount: number;
+  planetCount: number;
+  moonCount: number;
+  clusterCount: number;
+  coreClusterCount: number;
+  frontierClusterCount: number;
+  coveredOreFamilies: string[];
+  missingOreFamilies: string[];
+  coveredSpectralClasses: string[];
+  missingSpectralClasses: string[];
+  schemaErrorCount: number;
+  schemaWarningCount: number;
+  coverageGapCount: number;
+  totalErrorCount: number;
+  totalWarningCount: number;
+  autoFixableCount: number;
+  anchorBodyId: string | null;
+  reachableEconomyCount: number;
+  totalTransferDestinations: number;
+  miningCircuitFeasibility: ExpeditionFeasibilityVerdict;
+  miningCircuitScore: number;
+  readinessScore: number;
+  readinessGrade: OuterBodiesReadinessGrade;
+  readyForRelease: boolean;
+  findings: OuterBodyAuditFinding[];
+}
+
+export interface OuterBodiesHealResult {
+  doc: JsonValue;
+  repairedParents: number;
+  repairedOrbitsAndPeriods: number;
+  repairedElements: number;
+  repairedMetadata: number;
+  synthesizedPresets: number;
+  filledCoverageGaps: number;
+  totalChanges: number;
+  beforeReadiness: OuterBodiesReadinessReport;
+  afterReadiness: OuterBodiesReadinessReport;
+}
+
+function round3AwayOuter(v: number): number {
+  return v >= 0 ? Math.floor(v * 1000 + 0.5) / 1000 : -Math.floor(-v * 1000 + 0.5) / 1000;
+}
+
+function round4AwayOuter(v: number): number {
+  return v >= 0 ? Math.floor(v * 10000 + 0.5) / 10000 : -Math.floor(-v * 10000 + 0.5) / 10000;
+}
+
+function outerBodiesGrade(score: number): OuterBodiesReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Evaluate overall Outer Bodies & Asteroid Cluster release readiness:
+ * combines canonical Rust ephemeris schema audit, belt ore & spectral class coverage,
+ * zone/kind balance, and 100 mg economy Dray reachability & mining-circuit telemetry.
+ */
+export function analyzeOuterBodiesReadiness(doc: JsonValue): OuterBodiesReadinessReport {
+  const report = analyzeOuterBodiesPack(doc);
+  const audit = auditOuterBodiesPack(doc);
+
+  let coreClusterCount = 0;
+  let frontierClusterCount = 0;
+  const oreSeen = new Set<string>();
+  const specSeen = new Set<string>();
+  const knownOres = new Set<string>(KNOWN_ORE_FAMILIES);
+  const knownSpectrals = new Set<string>(KNOWN_SPECTRAL_CLASSES);
+
+  for (const b of report.bodies) {
+    if (b.outerKind === "asteroid_cluster") {
+      if (b.zone === "core") coreClusterCount++;
+      else if (b.zone === "frontier") frontierClusterCount++;
+      for (const ore of b.oreFamilies) {
+        if (knownOres.has(ore)) oreSeen.add(ore);
+      }
+      for (const sp of b.spectralClasses) {
+        if (knownSpectrals.has(sp)) specSeen.add(sp);
+      }
+    }
+  }
+
+  const coveredOreFamilies = KNOWN_ORE_FAMILIES.filter((o) => oreSeen.has(o));
+  const missingOreFamilies = KNOWN_ORE_FAMILIES.filter((o) => !oreSeen.has(o));
+  const coveredSpectralClasses = KNOWN_SPECTRAL_CLASSES.filter((s) => specSeen.has(s));
+  const missingSpectralClasses = KNOWN_SPECTRAL_CLASSES.filter((s) => !specSeen.has(s));
+
+  const findings: OuterBodyAuditFinding[] = [...audit.findings];
+  let penalty = audit.errorCount * 18 + audit.warningCount * 7;
+  let coverageGapCount = 0;
+
+  if (report.bodies.length === 0) {
+    findings.push({
+      code: "EMPTY_OUTER_BODIES_PACK",
+      severity: "error",
+      bodyId: "(pack)",
+      message: "Outer bodies pack has no authored bodies.",
+    });
+    penalty += 60;
+    coverageGapCount++;
+  } else {
+    if (report.planetCount === 0) {
+      findings.push({
+        code: "MISSING_PLANET_ANCHOR",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: "Pack has no outer planet anchor authored.",
+      });
+      penalty += 8;
+      coverageGapCount++;
+    }
+    if (report.moonCount === 0) {
+      findings.push({
+        code: "MISSING_MOON_ANCHOR",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: "Pack has no outer moon authored.",
+      });
+      penalty += 8;
+      coverageGapCount++;
+    }
+    if (coreClusterCount === 0) {
+      findings.push({
+        code: "MISSING_CORE_CLUSTER",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: "Pack has no core-zone asteroid cluster authored.",
+      });
+      penalty += 10;
+      coverageGapCount++;
+    }
+    if (frontierClusterCount === 0) {
+      findings.push({
+        code: "MISSING_FRONTIER_CLUSTER",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: "Pack has no frontier-zone asteroid cluster authored.",
+      });
+      penalty += 10;
+      coverageGapCount++;
+    }
+    for (const ore of missingOreFamilies) {
+      findings.push({
+        code: "MISSING_ORE_FAMILY_COVERAGE",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: `No asteroid cluster in the pack yields canonical ore family '${ore}'.`,
+      });
+      penalty += 7;
+      coverageGapCount++;
+    }
+    for (const sp of missingSpectralClasses) {
+      findings.push({
+        code: "MISSING_SPECTRAL_CLASS_COVERAGE",
+        severity: "warning",
+        bodyId: "(pack)",
+        message: `No asteroid cluster in the pack carries spectral class '${sp}'.`,
+      });
+      penalty += 5;
+      coverageGapCount++;
+    }
+  }
+
+  const totalErrorCount = findings.filter((f) => f.severity === "error").length;
+  const totalWarningCount = findings.filter((f) => f.severity === "warning").length;
+  const autoFixableCount = totalErrorCount + totalWarningCount;
+  const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const readinessGrade = outerBodiesGrade(readinessScore);
+  const readyForRelease = totalErrorCount === 0 && readinessScore >= 85;
+
+  const anchorBody =
+    report.bodies.find((b) => b.outerKind === "asteroid_cluster" && b.zone === "core") ??
+    report.bodies.find((b) => b.outerKind === "asteroid_cluster") ??
+    report.bodies[0] ??
+    null;
+  const anchorBodyId = anchorBody ? anchorBody.id : null;
+
+  let reachableEconomyCount = 0;
+  let totalTransferDestinations = 0;
+  let miningCircuitFeasibility: ExpeditionFeasibilityVerdict = "single_tank";
+  let miningCircuitScore = 100;
+
+  if (anchorBody && report.bodies.length >= 2) {
+    const matrix = computeOuterTransferMatrix(doc, anchorBody.id, 0, 100);
+    reachableEconomyCount = matrix.withinDrayTankCount;
+    totalTransferDestinations = matrix.totalDestinations;
+    const circuit = planFrontierMiningCircuit(doc, anchorBody.id, 0, 100, 3);
+    miningCircuitFeasibility = circuit.feasibilityVerdict;
+    miningCircuitScore = circuit.expeditionScore;
+  }
+
+  return {
+    bodyCount: report.bodies.length,
+    planetCount: report.planetCount,
+    moonCount: report.moonCount,
+    clusterCount: report.clusterCount,
+    coreClusterCount,
+    frontierClusterCount,
+    coveredOreFamilies,
+    missingOreFamilies,
+    coveredSpectralClasses,
+    missingSpectralClasses,
+    schemaErrorCount: audit.errorCount,
+    schemaWarningCount: audit.warningCount,
+    coverageGapCount,
+    totalErrorCount,
+    totalWarningCount,
+    autoFixableCount,
+    anchorBodyId,
+    reachableEconomyCount,
+    totalTransferDestinations,
+    miningCircuitFeasibility,
+    miningCircuitScore,
+    readinessScore,
+    readinessGrade,
+    readyForRelease,
+    findings,
+  };
+}
+
+/**
+ * 1-Click 6-Stage Outer Bodies & Asteroid Cluster Pack Healer:
+ * 1) Repairs unknown, nested-moon, and missing moon parent references
+ * 2) Repairs out-of-range orbit_au and non-positive period_days (both heliocentric and parent-relative)
+ * 3) Synthesizes canonical single-epoch Keplerian elements tables when empty
+ * 4) Runs canonical metadata normalization (bounds, epochs, zones, ore/spectral sanitization)
+ * 5) Stamps missing canonical outer archetypes (core/frontier clusters, moon, planet)
+ * 6) Fills any remaining canonical ore family or spectral class coverage gaps across clusters
+ */
+export function healOuterBodiesPack(doc: JsonValue): OuterBodiesHealResult {
+  const beforeReadiness = analyzeOuterBodiesReadiness(doc);
+  if (beforeReadiness.autoFixableCount === 0) {
+    return {
+      doc: cloneJson(doc),
+      repairedParents: 0,
+      repairedOrbitsAndPeriods: 0,
+      repairedElements: 0,
+      repairedMetadata: 0,
+      synthesizedPresets: 0,
+      filledCoverageGaps: 0,
+      totalChanges: 0,
+      beforeReadiness,
+      afterReadiness: beforeReadiness,
+    };
+  }
+
+  let workingDoc: JsonValue = cloneJson(doc);
+  let root = asObject(workingDoc);
+  if (!root) {
+    workingDoc = {
+      manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    root = asObject(workingDoc)!;
+  }
+  let entries = asObject(root.entries);
+  if (!entries) {
+    entries = {};
+    root.entries = entries;
+  }
+
+  let repairedParents = 0;
+  let repairedOrbitsAndPeriods = 0;
+  let repairedElements = 0;
+  let repairedMetadata = 0;
+  let synthesizedPresets = 0;
+  let filledCoverageGaps = 0;
+
+  const knownKinds = new Set<string>(KNOWN_OUTER_KINDS);
+  const bodyIds = Object.keys(entries)
+    .filter((id) => {
+      const e = asObject(entries![id]);
+      return Boolean(e && asString(e.kind) === "body" && asObject(e.def));
+    })
+    .sort(compareOrdinal);
+
+  // Stage 1: Repair parent hierarchy (UNKNOWN_PARENT, NESTED_MOON_PARENT, MOON_MISSING_PARENT)
+  const entryParents: Record<string, string | null> = {};
+  for (const id of bodyIds) {
+    const def = asObject(asObject(entries[id])?.def)!;
+    entryParents[id] = asString(def.parent) || null;
+  }
+  for (const id of bodyIds) {
+    const def = asObject(asObject(entries[id])?.def)!;
+    const rawParent = asString(def.parent) || null;
+    const rawKind = asString(def.outer_kind);
+    const effKind = knownKinds.has(rawKind) ? rawKind : rawParent ? "moon" : "planet";
+
+    if (rawParent) {
+      const inDoc = Object.prototype.hasOwnProperty.call(entryParents, rawParent);
+      if (rawParent === id || (!inDoc && !PARENT_ORBIT_SPECS[rawParent])) {
+        if (effKind === "moon") {
+          def.parent = "jupiter";
+          entryParents[id] = "jupiter";
+        } else {
+          delete def.parent;
+          entryParents[id] = null;
+        }
+        repairedParents++;
+      } else if (inDoc && entryParents[rawParent]) {
+        // Nested moon parent: walk up at most 8 hops to find a valid top-level parent
+        let cur: string | null = entryParents[rawParent] ?? null;
+        let hops = 0;
+        while (
+          cur &&
+          hops < 8 &&
+          Object.prototype.hasOwnProperty.call(entryParents, cur) &&
+          entryParents[cur]
+        ) {
+          cur = entryParents[cur] ?? null;
+          hops++;
+        }
+        const validTop =
+          cur &&
+          cur !== id &&
+          (Boolean(PARENT_ORBIT_SPECS[cur]) ||
+            (Object.prototype.hasOwnProperty.call(entryParents, cur) && !entryParents[cur]));
+        if (validTop && cur) {
+          def.parent = cur;
+          entryParents[id] = cur;
+        } else if (effKind === "moon") {
+          def.parent = "jupiter";
+          entryParents[id] = "jupiter";
+        } else {
+          delete def.parent;
+          entryParents[id] = null;
+        }
+        repairedParents++;
+      }
+    } else if (effKind === "moon") {
+      def.parent = "jupiter";
+      entryParents[id] = "jupiter";
+      repairedParents++;
+    }
+  }
+
+  // Stage 2: Repair orbit_au and period_days (both heliocentric and parent-relative)
+  for (const id of bodyIds) {
+    const def = asObject(asObject(entries[id])?.def)!;
+    const parent = asString(def.parent) || null;
+    const rawKind = asString(def.outer_kind);
+    const effKind = knownKinds.has(rawKind) ? rawKind : parent ? "moon" : "planet";
+
+    let orbitAu = asNumber(def.orbit_au, 0);
+    if (orbitAu <= 0 || orbitAu > 100_000) {
+      orbitAu =
+        orbitAu > 100_000
+          ? 40.0
+          : effKind === "moon"
+            ? 0.008
+            : effKind === "planet"
+              ? 14.0
+              : 3.2;
+      def.orbit_au = orbitAu;
+      const els = asArray(def.elements);
+      if (els.length === 1) {
+        const row = asArray(els[0]);
+        if (row.length >= 2) row[1] = orbitAu;
+      }
+      repairedOrbitsAndPeriods++;
+    }
+
+    const periodDays = asNumber(def.period_days, 0);
+    if (periodDays <= 0 || periodDays > 1_000_000_000) {
+      def.period_days = parent ? 7.2 : round3AwayOuter(365.256 * Math.pow(orbitAu, 1.5));
+      repairedOrbitsAndPeriods++;
+    }
+  }
+
+  // Stage 3: Synthesize canonical single-epoch Keplerian elements table if empty
+  for (const id of bodyIds) {
+    const def = asObject(asObject(entries[id])?.def)!;
+    const els = asArray(def.elements);
+    if (els.length === 0) {
+      const ep =
+        typeof def.epoch_ic === "number" && Number.isFinite(def.epoch_ic)
+          ? Math.trunc(def.epoch_ic)
+          : DEFAULT_EPOCH_IC;
+      def.epoch_ic = ep;
+      const oa = Math.max(0.0001, asNumber(def.orbit_au, 3.2));
+      const pd = Math.max(0.01, asNumber(def.period_days, 365.256));
+      const phase = round3AwayOuter(normalizeAngleDeg(asNumber(def.phase_deg_at_epoch, 0)));
+      const dailyMotion = round4AwayOuter(360 / pd);
+      def.elements = [[ep, oa, 0.03, 1.5, 0, 0, phase, dailyMotion]];
+      repairedElements++;
+    }
+  }
+
+  // Stage 4: Run canonical metadata repair (kinds, bounds, monotonic epochs, zones, ores, spectrals)
+  const metaRes = repairOuterBodiesMetadata(workingDoc);
+  workingDoc = metaRes.doc;
+  repairedMetadata = metaRes.fixedCount;
+
+  // Stage 5: Synthesize missing canonical outer archetypes (core/frontier clusters, moon, planet)
+  const midReport = analyzeOuterBodiesPack(workingDoc);
+  const hasCoreCluster = midReport.bodies.some(
+    (b) => b.outerKind === "asteroid_cluster" && b.zone === "core",
+  );
+  const hasFrontierCluster = midReport.bodies.some(
+    (b) => b.outerKind === "asteroid_cluster" && b.zone === "frontier",
+  );
+  if (!hasCoreCluster) {
+    workingDoc = stampOuterBodyPreset(workingDoc, "main_belt_metallic").doc;
+    synthesizedPresets++;
+  }
+  if (!hasFrontierCluster) {
+    workingDoc = stampOuterBodyPreset(workingDoc, "trojan_ice_cluster").doc;
+    synthesizedPresets++;
+  }
+  if (midReport.moonCount === 0) {
+    workingDoc = stampOuterBodyPreset(workingDoc, "jovian_ice_moon").doc;
+    synthesizedPresets++;
+  }
+  if (midReport.planetCount === 0) {
+    workingDoc = stampOuterBodyPreset(workingDoc, "kuiper_dwarf_world").doc;
+    synthesizedPresets++;
+  }
+
+  // Stage 6: Fill any remaining canonical ore family or spectral class coverage gaps across clusters
+  const midReadiness = analyzeOuterBodiesReadiness(workingDoc);
+  if (midReadiness.missingOreFamilies.length > 0 || midReadiness.missingSpectralClasses.length > 0) {
+    const postEntries = asObject(asObject(workingDoc)?.entries);
+    if (postEntries) {
+      const clusterIds = Object.keys(postEntries)
+        .filter((id) => {
+          const e = asObject(postEntries[id]);
+          const d = asObject(e?.def);
+          return Boolean(e && asString(e.kind) === "body" && d && asString(d.outer_kind) === "asteroid_cluster");
+        })
+        .sort(compareOrdinal);
+      const coreClusterId =
+        clusterIds.find((id) => asString(asObject(asObject(postEntries[id])?.def)?.zone) === "core") ??
+        clusterIds[0] ??
+        null;
+      const frontierClusterId =
+        clusterIds.find((id) => asString(asObject(asObject(postEntries[id])?.def)?.zone) === "frontier") ??
+        clusterIds[0] ??
+        null;
+
+      for (const missingOre of midReadiness.missingOreFamilies) {
+        const targetId =
+          missingOre === "strategic_ore" || missingOre === "ice_ore"
+            ? (frontierClusterId ?? coreClusterId)
+            : (coreClusterId ?? frontierClusterId);
+        if (!targetId) break;
+        const targetDef = asObject(asObject(postEntries[targetId])?.def);
+        if (!targetDef) continue;
+        const list = asArray(targetDef.ore_families)
+          .map((v) => asString(v))
+          .filter((v) => v.length > 0);
+        if (!list.includes(missingOre)) {
+          list.push(missingOre);
+          targetDef.ore_families = list;
+          filledCoverageGaps++;
+        }
+      }
+
+      for (const missingSpec of midReadiness.missingSpectralClasses) {
+        const targetId =
+          missingSpec === "m_type"
+            ? (frontierClusterId ?? coreClusterId)
+            : (coreClusterId ?? frontierClusterId);
+        if (!targetId) break;
+        const targetDef = asObject(asObject(postEntries[targetId])?.def);
+        if (!targetDef) continue;
+        const list = asArray(targetDef.spectral_classes)
+          .map((v) => asString(v))
+          .filter((v) => v.length > 0);
+        if (!list.includes(missingSpec)) {
+          list.push(missingSpec);
+          targetDef.spectral_classes = list;
+          filledCoverageGaps++;
+        }
+      }
+    }
+  }
+
+  const afterReadiness = analyzeOuterBodiesReadiness(workingDoc);
+  const totalChanges =
+    repairedParents +
+    repairedOrbitsAndPeriods +
+    repairedElements +
+    repairedMetadata +
+    synthesizedPresets +
+    filledCoverageGaps;
+
+  return {
+    doc: workingDoc,
+    repairedParents,
+    repairedOrbitsAndPeriods,
+    repairedElements,
+    repairedMetadata,
+    synthesizedPresets,
+    filledCoverageGaps,
+    totalChanges,
+    beforeReadiness,
+    afterReadiness,
+  };
+}

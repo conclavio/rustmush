@@ -5992,6 +5992,124 @@ namespace TacSim.Tests
                 Assert.AreEqual(rtmTA.Int("autoFixableCountAfter", -1), rtmToolAfter.AutoFixableCount);
                 Assert.AreEqual(rtmTA.Bool("secondRunChanged", true), TacSimResourceToolAuditModel.HealMiningTool(rtmToolHeal.Doc, 8).Changed);
             }
+
+            // Outer Bodies & Asteroid Cluster Pack Readiness Scorecard & 6-Stage Healer (engine #88)
+            {
+                var obhSec = fx["outerBodiesAndClusterReadinessHealer"];
+                void AssertObhList(JsonNode arrNode, List<string> actual)
+                {
+                    var expected = arrNode.AsArray();
+                    Assert.IsNotNull(expected);
+                    Assert.AreEqual(expected.Count, actual.Count);
+                    for (int i = 0; i < expected.Count; i++)
+                        Assert.AreEqual(expected[i].AsString(), actual[i]);
+                }
+
+                var obhDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.sky.outer_bodies"", ""version"": 1, ""kind"": ""rules_definition"" },
+                    ""entries"": {
+                        ""broken_cluster"": {
+                            ""kind"": ""body"",
+                            ""def"": {
+                                ""outer_kind"": ""asteroid_cluster"",
+                                ""orbit_au"": 0,
+                                ""period_days"": 0,
+                                ""phase_deg_at_epoch"": 15,
+                                ""radius_km"": 0,
+                                ""surface_mg"": 0,
+                                ""zone"": ""deep_void"",
+                                ""ore_families"": [""unobtainium""],
+                                ""spectral_classes"": [""z_type""],
+                                ""elements"": []
+                            }
+                        },
+                        ""rogue_moon"": {
+                            ""kind"": ""body"",
+                            ""def"": {
+                                ""outer_kind"": ""moon"",
+                                ""parent"": ""planet_x"",
+                                ""orbit_au"": 0.01,
+                                ""period_days"": 0,
+                                ""phase_deg_at_epoch"": 90,
+                                ""epoch_ic"": 74152540800,
+                                ""radius_km"": 1200,
+                                ""surface_mg"": 90,
+                                ""elements"": [[74152540800, 0.01, 0.01, 1.0, 0, 0, 90, 50.0]]
+                            }
+                        },
+                        ""sub_moon"": {
+                            ""kind"": ""body"",
+                            ""def"": {
+                                ""outer_kind"": ""moon"",
+                                ""parent"": ""rogue_moon"",
+                                ""orbit_au"": 0.002,
+                                ""period_days"": 2.0,
+                                ""phase_deg_at_epoch"": 45,
+                                ""epoch_ic"": 74152540800,
+                                ""radius_km"": 300,
+                                ""surface_mg"": 15,
+                                ""elements"": [[74152540800, 0.002, 0.01, 1.0, 0, 0, 45, 180.0]]
+                            }
+                        }
+                    }
+                }");
+
+                var obhB = obhSec["beforeHeal"];
+                var obhBefore = TacSimOuterBodiesModel.AnalyzeOuterBodiesReadiness(obhDoc);
+                Assert.AreEqual(obhB.Int("bodyCount", -1), obhBefore.BodyCount);
+                Assert.AreEqual(obhB.Int("planetCount", -1), obhBefore.PlanetCount);
+                Assert.AreEqual(obhB.Int("moonCount", -1), obhBefore.MoonCount);
+                Assert.AreEqual(obhB.Int("clusterCount", -1), obhBefore.ClusterCount);
+                Assert.AreEqual(obhB.Int("coreClusterCount", -1), obhBefore.CoreClusterCount);
+                Assert.AreEqual(obhB.Int("frontierClusterCount", -1), obhBefore.FrontierClusterCount);
+                AssertObhList(obhB["coveredOreFamilies"], obhBefore.CoveredOreFamilies);
+                AssertObhList(obhB["missingOreFamilies"], obhBefore.MissingOreFamilies);
+                AssertObhList(obhB["coveredSpectralClasses"], obhBefore.CoveredSpectralClasses);
+                AssertObhList(obhB["missingSpectralClasses"], obhBefore.MissingSpectralClasses);
+                Assert.AreEqual(obhB.Int("schemaErrorCount", -1), obhBefore.SchemaErrorCount);
+                Assert.AreEqual(obhB.Int("schemaWarningCount", -1), obhBefore.SchemaWarningCount);
+                Assert.AreEqual(obhB.Int("coverageGapCount", -1), obhBefore.CoverageGapCount);
+                Assert.AreEqual(obhB.Int("totalErrorCount", -1), obhBefore.TotalErrorCount);
+                Assert.AreEqual(obhB.Int("totalWarningCount", -1), obhBefore.TotalWarningCount);
+                Assert.AreEqual(obhB.Int("autoFixableCount", -1), obhBefore.AutoFixableCount);
+                Assert.AreEqual(obhB.Int("readinessScore", -1), obhBefore.ReadinessScore);
+                Assert.AreEqual(obhB.Str("readinessGrade", ""), obhBefore.ReadinessGrade);
+                Assert.AreEqual(obhB.Bool("readyForRelease", true), obhBefore.ReadyForRelease);
+
+                var obhA = obhSec["afterHeal"];
+                var obhHealedDoc = TacSimOuterBodiesModel.HealOuterBodiesPack(obhDoc, out var obhHeal);
+                Assert.AreEqual(obhA.Int("repairedParents", -1), obhHeal.RepairedParents);
+                Assert.AreEqual(obhA.Int("repairedOrbitsAndPeriods", -1), obhHeal.RepairedOrbitsAndPeriods);
+                Assert.AreEqual(obhA.Int("repairedElements", -1), obhHeal.RepairedElements);
+                Assert.AreEqual(obhA.Int("repairedMetadata", -1), obhHeal.RepairedMetadata);
+                Assert.AreEqual(obhA.Int("synthesizedPresets", -1), obhHeal.SynthesizedPresets);
+                Assert.AreEqual(obhA.Int("filledCoverageGaps", -1), obhHeal.FilledCoverageGaps);
+                Assert.AreEqual(obhA.Int("totalChanges", -1), obhHeal.TotalChanges);
+
+                var obhAfter = obhHeal.AfterReadiness;
+                Assert.AreEqual(obhA.Int("bodyCountAfter", -1), obhAfter.BodyCount);
+                Assert.AreEqual(obhA.Int("planetCountAfter", -1), obhAfter.PlanetCount);
+                Assert.AreEqual(obhA.Int("moonCountAfter", -1), obhAfter.MoonCount);
+                Assert.AreEqual(obhA.Int("clusterCountAfter", -1), obhAfter.ClusterCount);
+                Assert.AreEqual(obhA.Int("coreClusterCountAfter", -1), obhAfter.CoreClusterCount);
+                Assert.AreEqual(obhA.Int("frontierClusterCountAfter", -1), obhAfter.FrontierClusterCount);
+                AssertObhList(obhA["coveredOreFamiliesAfter"], obhAfter.CoveredOreFamilies);
+                AssertObhList(obhA["coveredSpectralClassesAfter"], obhAfter.CoveredSpectralClasses);
+                Assert.AreEqual(obhA.Int("totalErrorCountAfter", -1), obhAfter.TotalErrorCount);
+                Assert.AreEqual(obhA.Int("totalWarningCountAfter", -1), obhAfter.TotalWarningCount);
+                Assert.AreEqual(obhA.Int("autoFixableCountAfter", -1), obhAfter.AutoFixableCount);
+                Assert.AreEqual(obhA.Int("readinessScoreAfter", -1), obhAfter.ReadinessScore);
+                Assert.AreEqual(obhA.Str("readinessGradeAfter", ""), obhAfter.ReadinessGrade);
+                Assert.AreEqual(obhA.Bool("readyForReleaseAfter", false), obhAfter.ReadyForRelease);
+
+                Assert.AreEqual(obhA["brokenClusterOrbitAfter"].AsDouble(-1), obhHealedDoc["entries"]["broken_cluster"]["def"].Double("orbit_au", -1), 0.001);
+                Assert.AreEqual(obhA["brokenClusterPeriodAfter"].AsDouble(-1), obhHealedDoc["entries"]["broken_cluster"]["def"].Double("period_days", -1), 0.001);
+                Assert.AreEqual(obhA.Str("rogueMoonParentAfter", ""), obhHealedDoc["entries"]["rogue_moon"]["def"].Str("parent", ""));
+                Assert.AreEqual(obhA["rogueMoonPeriodAfter"].AsDouble(-1), obhHealedDoc["entries"]["rogue_moon"]["def"].Double("period_days", -1), 0.001);
+                Assert.AreEqual(obhA.Str("subMoonParentAfter", ""), obhHealedDoc["entries"]["sub_moon"]["def"].Str("parent", ""));
+                TacSimOuterBodiesModel.HealOuterBodiesPack(obhHealedDoc, out var obhSecond);
+                Assert.AreEqual(obhA.Int("secondRunTotalChanges", -1), obhSecond.TotalChanges);
+            }
         }
     }
 }

@@ -11,12 +11,14 @@
     PARENT_ORBIT_AU,
     addOuterBody,
     analyzeOuterBodiesPack,
+    analyzeOuterBodiesReadiness,
     auditOuterBodiesPack,
     bodyPositionAuAtDay,
     computeFlipBurnTransit,
     computeOuterTransferMatrix,
     duplicateOuterBody,
     findOptimalTransitWindow,
+    healOuterBodiesPack,
     indexBodiesById,
     planFrontierMiningCircuit,
     removeOuterBody,
@@ -50,6 +52,7 @@
 
   const report = $derived.by(() => analyzeOuterBodiesPack(doc));
   const audit = $derived.by(() => auditOuterBodiesPack(doc));
+  const readiness = $derived.by(() => analyzeOuterBodiesReadiness(doc));
   const bodiesById = $derived.by(() => indexBodiesById(report.bodies));
 
   const activeBody = $derived(
@@ -200,6 +203,13 @@
     }
   }
 
+  function handleHealOuterBodiesPack() {
+    const healed = healOuterBodiesPack(doc);
+    if (healed.totalChanges > 0) {
+      onChange(healed.doc);
+    }
+  }
+
   function handleAddBody() {
     removeError = "";
     const res = addOuterBody(doc, {
@@ -270,6 +280,38 @@
       {#if audit.findings.length > 0}
         <button type="button" class="repair-btn" onclick={handleNormalizeOuterBodies}>
           Normalize Outer Bodies
+        </button>
+      {/if}
+    </div>
+
+    <div
+      class="ephem-summary"
+      data-testid="outer-bodies-readiness-bar"
+      aria-label="Outer bodies pack readiness scorecard"
+    >
+      <span
+        class="pill"
+        class:health-warn={!readiness.readyForRelease && readiness.totalErrorCount === 0}
+        class:health-err={readiness.totalErrorCount > 0}
+      >
+        Pack Readiness: <strong>Grade {readiness.readinessGrade} ({readiness.readinessScore}%)</strong>
+      </span>
+      <span class="pill">
+        Belt Coverage: <strong>{readiness.coveredOreFamilies.length}/4 ores · {readiness.coveredSpectralClasses.length}/3 spectrals · {readiness.coreClusterCount} core / {readiness.frontierClusterCount} frontier</strong>
+      </span>
+      {#if readiness.totalTransferDestinations > 0}
+        <span class="pill">
+          Economy Cruise: <strong>{readiness.reachableEconomyCount}/{readiness.totalTransferDestinations} on 80t Dray · Circuit {readiness.miningCircuitFeasibility} ({readiness.miningCircuitScore}%)</strong>
+        </span>
+      {/if}
+      {#if readiness.autoFixableCount > 0}
+        <button
+          type="button"
+          class="repair-btn"
+          data-testid="outer-bodies-heal-btn"
+          onclick={handleHealOuterBodiesPack}
+        >
+          Heal Outer Bodies Pack ({readiness.autoFixableCount})
         </button>
       {/if}
     </div>
