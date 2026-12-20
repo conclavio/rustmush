@@ -30182,6 +30182,52 @@ namespace TacSim.UI
             plan.Rules.Add(new StrictDiceRollRuleRow { Id = "turn_scene_class_timestop_gate_and_npc_check_stream_parity", Label = "Turn-Class Timestop Scene Gate & Shared Seeded Stream With NPC Checks", ValueText = "Gated to active roller in timestop scenes · unrestricted outside · identical seeded NPC check stream", Detail = "Rolling executes as a turn-class action—restricted to the active roller's turn inside timestop scenes and unrestricted outside—while sharing the exact deterministic seeded expression stream used by NPC ability checks." });
             return plan;
         }
+
+        public static OperationFrameCloseProbeRulesPlan BuildOperationFrameCloseProbeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OperationFrameCloseProbeRulesPlan
+            {
+                PhasesCount = 5,
+                OutcomesCount = 4,
+                PolaritiesCount = 2,
+                MinNoticeIcDays = 28,
+                MaxNoticeIcDays = 84,
+                CloseProbesOnlyNeverCanon = true,
+                Status = "operation_frame_close_probe_rules_ready",
+                StatusLabel = "5 Phases (Settled Terminal) · 4 Outcomes · 28–84 d Notice · Close-Only Probes · Bond Forfeiture",
+                AdvisoryNote = "Campaign operations bridge TacSim and the campaign engine via a decoupled frame seam across 5 phases (Declared, Notice, Running, Settling, terminal Settled), 4 outcomes, 2 polarities, and 28–84 IC-day notice windows: objectives resolve strictly via close probes (never canon, unknown waits), and operation bonds forfeit to the named beneficiary on failure or release on abandonment.",
+                CheckChartCommand = "+chart",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new OperationFrameCloseProbeRuleRow { Id = "decoupled_frame_seam_and_close_only_objective_probes", Label = "Decoupled OperationFrame Seam & Close-Only Probes (Never Canon, Unknown Waits)", ValueText = "Zero crate edge · unwired slot declares nothing · CLOSE_PROBES only (e.g. tank farm) · unknown waits", Detail = "OperationFrameSlot bridges TacSim and campaign orchestration without circular crate dependencies; unwired slots stay inert, and every objective resolves strictly through registered close probes—returning None to wait if a probe is unknown." });
+            plan.Rules.Add(new OperationFrameCloseProbeRuleRow { Id = "five_phases_terminal_settled_four_outcomes_and_notice_window", Label = "5 Phases (Settled Terminal), 4 Outcomes, 2 Polarities & 28–84 IC-Day Notice", ValueText = "Declared/Notice/Running/Settling/Settled · 4 outcomes · Declarer vs Defenders polarity · 28–84 IC d", Detail = "Operations advance through Declared, Notice (28 to 84 IC days), Running, Settling, and terminal Settled (never reopened) into 4 outcomes (DeclarerSucceeded, DeclarerFailed, Partial, Abandoned) with explicit Declarer or Defenders polarity." });
+            plan.Rules.Add(new OperationFrameCloseProbeRuleRow { Id = "reserved_operation_bond_forfeiture_and_abandonment_release", Label = "Reserved Operation Bond — Forfeits on Failure, Releases on Abandonment", ValueText = "Reserved on declarer account · forfeits to beneficiary on DeclarerFailed · released on Abandoned", Detail = "An OperationBond reserves funds directly on the declarer's account, forfeiting the stake to the named beneficiary if the operation closes DeclarerFailed and releasing the reserve cleanly when Abandoned or unbonded." });
+            return plan;
+        }
+
+        public static IsidisOpPageRulesPlan BuildIsidisOpPageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IsidisOpPageRulesPlan
+            {
+                MaxPastOperations = 16,
+                RepublicBidTonnes = 200,
+                RepublicBidPricePerTonneCredits = 56,
+                RepublicBidTotalCredits = 11200,
+                IsidisFarmPriceCredits = 50,
+                KaseiStickneyAskCredits = 60,
+                Status = "isidis_op_page_rules_ready",
+                StatusLabel = "Read-Only Op Page (<=16 Past Ops) · 200 t @ 56 cr/t Stickney Bid (11,200 cr) · Hull-Owner Notices",
+                AdvisoryNote = "The read-only campaign operation page joins frame status, Concession Review and Hold the Concession clocks, tank farm level vs threshold, de facto holder terms, open Freeport arm work, and up to 16 past operations; Republic posts a 200 t Stickney propellant counter-bid at 56 cr/t (11,200 cr — strictly between Isidis 50 cr and Kasei 60 cr to prevent same-port arbitrage) while official notices reach all lane hull owners.",
+                CheckChartCommand = "+chart",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new IsidisOpPageRuleRow { Id = "read_only_operation_status_page_and_sixteen_past_history_cap", Label = "Read-Only Campaign Operation Page — Clocks, Tank Farm, Terms & <= 16 Past Ops", ValueText = "Joins frame + clocks + tank farm level + de facto terms + Freeport arm work · MAX_PAST = 16", Detail = "The operation status page renders a unified read-only dossier combining frame status, Concession Review and Hold the Concession clocks, tank farm threshold progress, de facto holder terms, open Freeport arm hauls, and up to 16 past operations." });
+            plan.Rules.Add(new IsidisOpPageRuleRow { Id = "republic_stickney_counter_bid_fifty_six_credit_anti_arbitrage_corridor", Label = "Republic 200 t Stickney Propellant Bid @ 56 cr/t (11,200 cr) — Zero Same-Port Arb", ValueText = "200 t @ 56 cr/t = 11,200 cr at Stickney · strictly > Isidis 50 cr farm & < Kasei 60 cr Stickney ask", Detail = "During the Isidis operation, Republic posts a 200 t Stickney propellant counter-bid at 56 cr/t (11,200 cr total), priced strictly above Isidis's 50 cr farm rate and below Kasei's 60 cr Stickney ask to reward inter-port hauling without enabling same-port arbitrage." });
+            plan.Rules.Add(new IsidisOpPageRuleRow { Id = "job_board_freeport_arm_tags_and_lane_hull_owner_notices", Label = "Freeport Arm Job Board Tags & Queued Lane Hull-Owner Official Notices", ValueText = "Notice/Running arm hauls & escorts tagged · notices pushed to hull owners (queued offline, no dupes)", Detail = "Open Freeport arm haul and escort jobs carry operation tags throughout Notice and Running phases, while declaration and resolution notices dispatch to all lane hull owners (queued for offline login and deduplicated against defender organization notices)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40522,5 +40568,55 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckSortieCrewCommand = "+sortie/crew";
         public string CheckQuestCommand = "+quest";
+    }
+
+    public sealed class OperationFrameCloseProbeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OperationFrameCloseProbeRulesPlan
+    {
+        public int PhasesCount = 5;
+        public int OutcomesCount = 4;
+        public int PolaritiesCount = 2;
+        public int MinNoticeIcDays = 28;
+        public int MaxNoticeIcDays = 84;
+        public bool CloseProbesOnlyNeverCanon = true;
+        public List<OperationFrameCloseProbeRuleRow> Rules { get; } = new List<OperationFrameCloseProbeRuleRow>();
+        public string Status = "operation_frame_close_probe_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class IsidisOpPageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IsidisOpPageRulesPlan
+    {
+        public int MaxPastOperations = 16;
+        public int RepublicBidTonnes = 200;
+        public int RepublicBidPricePerTonneCredits = 56;
+        public int RepublicBidTotalCredits = 11200;
+        public int IsidisFarmPriceCredits = 50;
+        public int KaseiStickneyAskCredits = 60;
+        public List<IsidisOpPageRuleRow> Rules { get; } = new List<IsidisOpPageRuleRow>();
+        public string Status = "isidis_op_page_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
     }
 }
