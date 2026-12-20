@@ -305,6 +305,8 @@ import {
   buildBubbleIncrementalSaveRulesAdvisor,
   buildAuthorTraceBoundsRulesAdvisor,
   buildFieldPartyRelationsRulesAdvisor,
+  buildRecordStandingPenaltyRulesAdvisor,
+  buildArenaTempoClockRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8628,5 +8630,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(rel.checkSortieCrewCommand).toBe("+sortie/crew");
     expect(rel.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave TG: computes criminal record standing penalties and adaptive arena tempo clock rules", () => {
+    // 1. Criminal Record Standing Penalties & Restricted-Goods / License Bars
+    const rec = buildRecordStandingPenaltyRulesAdvisor({});
+    expect(rec.status).toBe("record_standing_penalty_rules_ready");
+    expect(rec.restrictedStandingThreshold).toBe(-10);
+    expect(rec.witnessSaleStandingLoss).toBe(-5);
+    expect(rec.picketRunStandingLoss).toBe(-10);
+    expect(rec.unpaidAuditStandingLoss).toBe(-5);
+    expect(rec.payingFineRestoresZeroStanding).toBe(true);
+    expect(rec.neverRevealsReporterIdentity).toBe(true);
+    expect(rec.transitDutyBindsOnlyPastGrace).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkMarketCommand).toBe("+market");
+    expect(rec.checkCreditCommand).toBe("+credit");
+    expect(rec.checkShipCommand).toBe("+ship");
+
+    // 2. Adaptive Arena Combat Tempo Clock & Rate-Independent Substep Lattice
+    const clk = buildArenaTempoClockRulesAdvisor({});
+    expect(clk.status).toBe("arena_tempo_clock_rules_ready");
+    expect(clk.tempoLevelsCount).toBe(3);
+    expect(clk.minSubstepMs).toBe(50);
+    expect(clk.maxTempoFloorMs).toBe(10000);
+    expect(clk.tempoNeverAltersCombatOutcomes).toBe(true);
+    expect(clk.lagClampedAndSkippedNeverStretched).toBe(true);
+    expect(clk.rules).toHaveLength(3);
+    expect(clk.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(clk.checkMindsCommand).toBe("+minds");
+    expect(clk.checkCoreCommand).toBe("+core");
   });
 });

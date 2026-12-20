@@ -380,6 +380,8 @@
     buildBubbleIncrementalSaveRulesAdvisor,
     buildAuthorTraceBoundsRulesAdvisor,
     buildFieldPartyRelationsRulesAdvisor,
+    buildRecordStandingPenaltyRulesAdvisor,
+    buildArenaTempoClockRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3432,6 +3434,12 @@
   );
   const liveFieldPartyRelationsRules = $derived(
     buildFieldPartyRelationsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRecordStandingPenaltyRules = $derived(
+    buildRecordStandingPenaltyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaTempoClockRules = $derived(
+    buildArenaTempoClockRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17759,6 +17767,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldPartyRelationsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Criminal Record Standing Penalties &amp; Restricted-Goods / License Bars</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRecordStandingPenaltyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecordStandingPenaltyRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRecordStandingPenaltyRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="criminal record standing penalties and restricted goods license bars">
+                  <div class="order-card-head">
+                    <strong>Record Standing &amp; Trade Bars</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRecordStandingPenaltyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRecordStandingPenaltyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Adaptive Arena Combat Tempo Clock &amp; Rate-Independent Substep Lattice</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaTempoClockRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaTempoClockRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaTempoClockRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="adaptive arena combat tempo clock and substep lattice">
+                  <div class="order-card-head">
+                    <strong>Arena Tempo &amp; Substep Clock</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaTempoClockRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaTempoClockRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
