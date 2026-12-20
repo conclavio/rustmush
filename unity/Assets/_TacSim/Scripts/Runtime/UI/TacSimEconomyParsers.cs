@@ -31520,6 +31520,58 @@ namespace TacSim.UI
             plan.Rules.Add(new ProcurementLedgerIndexRuleRow { Id = "operation_uniqueness_index_blocks_cross_month_duplicates", Label = "Operation-Keyed Uniqueness Index Prevents Old-Month Duplicate Rows", ValueText = "tacsim.procurement_ops · {org:020}/{operation_hex} -> original (org, period, ordinal)", Detail = "A companion operation index maps each organization and commit-token hex back to the original (org, period, ordinal) row key so funded purchases settling more than two IC months later update their original record instead of inserting duplicate budget entries." });
             return plan;
         }
+
+        public static RelayWorldTermsFrontRulesPlan BuildRelayWorldTermsFrontRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RelayWorldTermsFrontRulesPlan
+            {
+                StoryVersion = 1,
+                MinFullStarVersion = 2,
+                PublicNodesCount = 5,
+                PublicPairsCount = 4,
+                ClockSegments = 4,
+                ThrottledSegments = 2,
+                SuspendedSegments = 4,
+                MaxCaseFacts = 2,
+                MaxSourceBytes = 48,
+                MaxReasonBytes = 160,
+                HistoryOnlyNeverSecondBillingEngine = true,
+                CancellationPreservesExistingServiceDebt = true,
+                Status = "relay_world_terms_front_rules_ready",
+                StatusLabel = "Luna Star v2+ (5 Nodes / 4 Pairs) · 4-Seg Clock (2 Throttled / 4 Suspended) · History-Only",
+                AdvisoryNote = "The full Luna relay star (v2+, 5 public nodes, 4 pairs) maintains one 4-segment Terms of Service history clock tracking up to 2 restriction facts for one principal (Throttled 2/4 -> Suspended 4/4, source <= 48 B, reason <= 160 B); subscription cancellation ends collection without clearing existing service debt.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RelayWorldTermsFrontRuleRow { Id = "full_public_star_v2_and_terms_of_service_front", Label = "Full Public Star (v2+, 5 Nodes / 4 Pairs) Seeds Terms of Service Front", ValueText = "tacsim.relay.luna_ceres v2+ · 5 public nodes · 4 pairs · 4-segment Terms of Service clock", Detail = "Once the full Luna relay star latches at version 2 or higher (five public nodes across four relay pairs with no retirement or anomaly), the world seeds the Terms of Service front with one 4-segment clock and relocates the Postmaster once into Malapert Exchange's office." });
+            plan.Rules.Add(new RelayWorldTermsFrontRuleRow { Id = "two_typed_facts_single_principal_progression", Label = "At Most Two Typed Facts for One Principal (Throttled 2/4 -> Suspended 4/4)", ValueText = "Max 2 facts · Throttled = 2/4 · Suspended = 4/4 · source <= 48 B · reason <= 160 B", Detail = "The case records at most two non-Served restriction facts for one principal and operator with distinct canon IDs, source strings up to 48 bytes, and non-empty control-free reasons up to 160 bytes: Throttled advances the clock to 2/4 and Suspended completes it at 4/4." });
+            plan.Rules.Add(new RelayWorldTermsFrontRuleRow { Id = "history_only_clock_and_cancellation_debt_rule", Label = "Pure History Clock — Never a Second Billing Engine; Cancellation Keeps Debt", ValueText = "advance_on = none · Money-owned restriction projection · Cancellation ends collection only", Detail = "The Terms clock is pure attributed history (never advancing autonomously or acting as a second billing engine), and canceling a relay subscription stops future collection without erasing existing service debt or terminal arrears." });
+            return plan;
+        }
+
+        public static UnderwritingPublicationAuthorityRulesPlan BuildUnderwritingPublicationAuthorityRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new UnderwritingPublicationAuthorityRulesPlan
+            {
+                CapabilityId = "economy.coverage.publish",
+                MaxPublicationSources = 64,
+                AllowedSourceTagsCount = 4,
+                RequiredReadyOwnersCount = 4,
+                LivePrepareFenceReverifiesRevisions = true,
+                SerializedWitnessNeverGrantsAuthority = true,
+                Status = "underwriting_publication_authority_rules_ready",
+                StatusLabel = "economy.coverage.publish · <= 64 Sources (4 Tags) · 4 Ready Owners · Live Revision Fence",
+                AdvisoryNote = "Underwriting publication enforces economy.coverage.publish over an active org and scope (1–64 sorted unique grant/role/delegation/policy sources), requires all 4 owners (roll, tacsim, economy, org) ready, and re-verifies exact revisions inside PublicationFence so serialized witness bytes never grant authorization.",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new UnderwritingPublicationAuthorityRuleRow { Id = "scoped_publish_capability_and_64_source_bound", Label = "Scoped economy.coverage.publish Capability & 64-Source Bounded Witness", ValueText = "economy.coverage.publish · Active org & scope · <= 64 sorted unique (tag, revision) sources", Detail = "Publishing an underwriting product requires an active Player actor (not GOING) authorized on an active organization and active scope under economy.coverage.publish, recording 1 to 64 strictly ordered unique source revisions from the four tags grant, role, delegation, or policy." });
+            plan.Rules.Add(new UnderwritingPublicationAuthorityRuleRow { Id = "four_owner_readiness_gate_at_every_prepare_boundary", Label = "Four-Owner Readiness Gate (roll, tacsim, economy, org) Checked Live", ValueText = "roll + tacsim + economy + org ready · Exact action definition ref checked at prepare", Detail = "Every preparation boundary verifies that all four owner namespaces (roll, tacsim, economy, and org) report ready and that the exact published action descriptor matches the captured registry before any state transition proceeds." });
+            plan.Rules.Add(new UnderwritingPublicationAuthorityRuleRow { Id = "publication_fence_rechecks_revisions_never_trusts_serialized_bytes", Label = "PublicationFence Re-Checks Live Revisions — Serialized Witness Never Authorizes", ValueText = "actual.at >= captured.at · Exact org_rev, scope_rev & sources · Witness is attribution only", Detail = "Serialized witness fields serve strictly as historical attribution and never mint authorization: PublicationFence re-captures live org authorization at prepare time and rejects any drift in actor, principal, commit token, organization revision, scope revision, or source set." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43310,5 +43362,61 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class RelayWorldTermsFrontRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RelayWorldTermsFrontRulesPlan
+    {
+        public int StoryVersion = 1;
+        public int MinFullStarVersion = 2;
+        public int PublicNodesCount = 5;
+        public int PublicPairsCount = 4;
+        public int ClockSegments = 4;
+        public int ThrottledSegments = 2;
+        public int SuspendedSegments = 4;
+        public int MaxCaseFacts = 2;
+        public int MaxSourceBytes = 48;
+        public int MaxReasonBytes = 160;
+        public bool HistoryOnlyNeverSecondBillingEngine = true;
+        public bool CancellationPreservesExistingServiceDebt = true;
+        public List<RelayWorldTermsFrontRuleRow> Rules { get; } = new List<RelayWorldTermsFrontRuleRow>();
+        public string Status = "relay_world_terms_front_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class UnderwritingPublicationAuthorityRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class UnderwritingPublicationAuthorityRulesPlan
+    {
+        public string CapabilityId = "economy.coverage.publish";
+        public int MaxPublicationSources = 64;
+        public int AllowedSourceTagsCount = 4;
+        public int RequiredReadyOwnersCount = 4;
+        public bool LivePrepareFenceReverifiesRevisions = true;
+        public bool SerializedWitnessNeverGrantsAuthority = true;
+        public List<UnderwritingPublicationAuthorityRuleRow> Rules { get; } = new List<UnderwritingPublicationAuthorityRuleRow>();
+        public string Status = "underwriting_publication_authority_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+        public string CheckMarketCommand = "+market";
     }
 }
