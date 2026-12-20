@@ -202,6 +202,7 @@ import {
   buildCrewPayrollBurnAdvisor,
   buildFieldRepairBalePlanner,
   buildFleetBayReadinessAdvisor,
+  buildFuelBunkeringAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildHullSelfSmeltAdvisor,
   buildHullVariantRefitAdvisor,
@@ -209,6 +210,7 @@ import {
   buildMarketDepthSlippageAdvisor,
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
+  buildModuleCraftVsBuyAdvisor,
   buildNetWorthAllocationAdvisor,
   buildPersonalOrderBookAdvisor,
   buildRefitCashflowSequencer,
@@ -4593,5 +4595,55 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wt.topCraftableNow?.netMarginMinor).toBe(49_000);
     expect(wt.topCraftableNow?.netMinorPerWorkUnit).toBe(24_500);
     expect(wt.topCraftableNow?.quoteCommand).toBe("+works/quote metals 3");
+  });
+
+  it("Wave PM: ranks all 16 craftable refit modules at Dockmaster buyback floor and optimizes multi-port fuel bunkering", () => {
+    const trade = {
+      venueId: "stickney",
+      portName: "Stickney",
+      creditsMinor: 1_000_000,
+      stowage: {
+        propellantKg: 20_000, // 20/80t -> 60t missing
+        propellantMaxKg: 80_000,
+        provisionsCrewDays: 60, // 60/120d -> 60d missing
+        provisionsMaxCrewDays: 120,
+        cargoLines: [
+          { good: "industrial_parts", qty: 5 },
+          { good: "structural_alloys", qty: 5 },
+        ],
+      },
+      asks: [
+        { listingId: 1, goodId: "propellant", unitPriceMinor: 6_000, quantity: 100 }, // 60cr/t (+50% markup vs Ceres 40cr/t!)
+        { listingId: 2, goodId: "provisions", unitPriceMinor: 1_200, quantity: 200 },
+        { listingId: 3, goodId: "industrial_parts", unitPriceMinor: 40_000, quantity: 20 },
+        { listingId: 4, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 20 },
+      ],
+      marketBulletins: {
+        byGood: {
+          propellant: [
+            { venue: "ceres", portId: "ceres", portName: "Ceres", bestAskMinor: 4_000, askQty: 500, bestBidMinor: 3_600, bidQty: 200, isCurrentPort: false },
+            { venue: "stickney", portId: "stickney", portName: "Stickney", bestAskMinor: 6_000, askQty: 100, bestBidMinor: 5_000, bidQty: 100, isCurrentPort: true },
+          ],
+        },
+      },
+    };
+
+    const mods = buildModuleCraftVsBuyAdvisor(trade);
+    expect(mods.rows.length).toBe(16);
+    expect(mods.status).toBe("craft_ready");
+    // mount_mg: 1 industrial_parts (40k) => 10x mg_coax @ 60% buyback (150k ea = 1.5M) => +1.46M / 24 WU = +60,833 minor/WU!
+    expect(mods.topCraftableNow?.recipeId).toBe("mount_mg");
+    expect(mods.topCraftableNow?.stowedCraftableBatches).toBe(5);
+    expect(mods.topCraftableNow?.quoteCommand).toBe("+works/quote mount_mg 1");
+
+    const fuel = buildFuelBunkeringAdvisor(trade);
+    expect(fuel.fuelMissingT).toBe(60);
+    expect(fuel.storesMissingDays).toBe(60);
+    expect(fuel.localFuelMarkupPct).toBe(50);
+    expect(fuel.fuelFillSavingsMinor).toBe(120_000); // 60t * 20cr = 1,200cr saved bunkering at Ceres!
+    expect(fuel.verdict).toBe("buy_minimum_only");
+    expect(fuel.buyFuelCommand).toBe("+market/buy propellant 20"); // 25% of 80t cap = 20t transit minimum
+    expect(fuel.buyStoresCommand).toBe("+market/buy provisions 60");
+    expect(fuel.planCheapestFuelPortCommand).toBe("+ship/plan ceres");
   });
 });

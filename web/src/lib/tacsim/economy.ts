@@ -21176,3 +21176,295 @@ export function buildWorkshopThroughputOptimizer(
     advisoryNote,
   };
 }
+
+// ── Wave PM: 16-Part Refit Module Craft-vs-Buy Advisor & Multi-Port Fuel Bunkering Economics ──
+
+export type ModuleCraftFamily = "weapon" | "sensor" | "plant" | "core";
+
+interface ModuleCraftSpec {
+  recipeId: string;
+  label: string;
+  family: ModuleCraftFamily;
+  workUnits: number;
+  inputs: ReadonlyArray<{ good: string; qty: number }>;
+  outputPartId: string;
+  outputQty: number;
+  retailRefMinor: number; // verbatim goods.json reference_major * 100
+  hasDockmasterBuyback: boolean; // ceres_phobos.json:2868-2880 buys weapons/sensors/plants at 60% ref
+}
+
+const MODULE_CRAFT_SPECS: readonly ModuleCraftSpec[] = [
+  { recipeId: "mount_105", label: "105mm cannon", family: "weapon", workUnits: 120, inputs: [{ good: "structural_alloys", qty: 3 }, { good: "industrial_parts", qty: 1 }], outputPartId: "tacsim.part.weapon.cannon_105", outputQty: 1, retailRefMinor: 2_800_000, hasDockmasterBuyback: true },
+  { recipeId: "mount_30", label: "30mm autocannon", family: "weapon", workUnits: 60, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "industrial_parts", qty: 1 }], outputPartId: "tacsim.part.weapon.autocannon_30", outputQty: 1, retailRefMinor: 1_200_000, hasDockmasterBuyback: true },
+  { recipeId: "mount_laser", label: "Mk1 laser", family: "weapon", workUnits: 160, inputs: [{ good: "structural_alloys", qty: 2 }, { good: "industrial_parts", qty: 2 }, { good: "instrument_boards", qty: 1 }], outputPartId: "tacsim.part.weapon.laser_mk1", outputQty: 1, retailRefMinor: 3_600_000, hasDockmasterBuyback: true },
+  { recipeId: "rack_lr", label: "LR missile rack", family: "weapon", workUnits: 72, inputs: [{ good: "structural_alloys", qty: 1 }, { good: "industrial_parts", qty: 1 }], outputPartId: "tacsim.part.weapon.missile_lr", outputQty: 1, retailRefMinor: 1_800_000, hasDockmasterBuyback: true },
+  { recipeId: "mount_mg", label: "Coax MG (x10)", family: "weapon", workUnits: 24, inputs: [{ good: "industrial_parts", qty: 1 }], outputPartId: "tacsim.part.weapon.mg_coax", outputQty: 10, retailRefMinor: 250_000, hasDockmasterBuyback: true },
+  { recipeId: "sight_visual", label: "Visual sight (x10)", family: "sensor", workUnits: 60, inputs: [{ good: "strategic_ore", qty: 2 }, { good: "instrument_boards", qty: 1 }, { good: "industrial_parts", qty: 3 }], outputPartId: "tacsim.part.sensor.visual_mk1", outputQty: 10, retailRefMinor: 900_000, hasDockmasterBuyback: true },
+  { recipeId: "sight_thermal", label: "Thermal sight (x10)", family: "sensor", workUnits: 120, inputs: [{ good: "strategic_ore", qty: 3 }, { good: "instrument_boards", qty: 2 }, { good: "industrial_parts", qty: 3 }], outputPartId: "tacsim.part.sensor.thermal_mk1", outputQty: 10, retailRefMinor: 1_800_000, hasDockmasterBuyback: true },
+  { recipeId: "pod_ecm", label: "ECM pod (x10)", family: "sensor", workUnits: 120, inputs: [{ good: "strategic_ore", qty: 3 }, { good: "instrument_boards", qty: 2 }, { good: "industrial_parts", qty: 2 }], outputPartId: "tacsim.part.sensor.ecm_mk1", outputQty: 10, retailRefMinor: 2_400_000, hasDockmasterBuyback: true },
+  { recipeId: "pod_eccm", label: "ECCM pod (x10)", family: "sensor", workUnits: 120, inputs: [{ good: "strategic_ore", qty: 3 }, { good: "instrument_boards", qty: 2 }, { good: "industrial_parts", qty: 2 }], outputPartId: "tacsim.part.sensor.eccm_mk1", outputQty: 10, retailRefMinor: 2_000_000, hasDockmasterBuyback: true },
+  { recipeId: "plant_light", label: "Light plant (x5)", family: "plant", workUnits: 60, inputs: [{ good: "industrial_parts", qty: 1 }, { good: "carbon_ore", qty: 1 }], outputPartId: "tacsim.part.plant.light_mk1", outputQty: 5, retailRefMinor: 500_000, hasDockmasterBuyback: true },
+  { recipeId: "plant_vehicle", label: "Vehicle plant", family: "plant", workUnits: 96, inputs: [{ good: "structural_alloys", qty: 2 }, { good: "industrial_parts", qty: 1 }, { good: "carbon_ore", qty: 1 }], outputPartId: "tacsim.part.plant.vehicle_mk1", outputQty: 1, retailRefMinor: 2_200_000, hasDockmasterBuyback: true },
+  { recipeId: "plant_walker", label: "Walker plant", family: "plant", workUnits: 120, inputs: [{ good: "structural_alloys", qty: 3 }, { good: "industrial_parts", qty: 1 }, { good: "carbon_ore", qty: 1 }], outputPartId: "tacsim.part.plant.walker_mk1", outputQty: 1, retailRefMinor: 2_600_000, hasDockmasterBuyback: true },
+  { recipeId: "plant_hauler", label: "Hauler plant", family: "plant", workUnits: 480, inputs: [{ good: "structural_alloys", qty: 25 }, { good: "industrial_parts", qty: 8 }, { good: "carbon_ore", qty: 2 }], outputPartId: "tacsim.part.plant.hauler_mk1", outputQty: 1, retailRefMinor: 3_000_000, hasDockmasterBuyback: true },
+  { recipeId: "module_doctrine", label: "Doctrine core", family: "core", workUnits: 24, inputs: [{ good: "instrument_boards", qty: 1 }, { good: "strategic_ore", qty: 1 }], outputPartId: "tacsim.part.core.doctrine", outputQty: 1, retailRefMinor: 300_000, hasDockmasterBuyback: false },
+  { recipeId: "module_line", label: "Line core", family: "core", workUnits: 48, inputs: [{ good: "instrument_boards", qty: 2 }, { good: "strategic_ore", qty: 1 }], outputPartId: "tacsim.part.core.line", outputQty: 1, retailRefMinor: 800_000, hasDockmasterBuyback: false },
+  { recipeId: "module_command", label: "Command core", family: "core", workUnits: 96, inputs: [{ good: "instrument_boards", qty: 4 }, { good: "strategic_ore", qty: 2 }], outputPartId: "tacsim.part.core.command", outputQty: 1, retailRefMinor: 2_500_000, hasDockmasterBuyback: false },
+];
+
+export interface ModuleCraftVsBuyRow {
+  recipeId: string;
+  label: string;
+  family: ModuleCraftFamily;
+  workUnits: number;
+  outputPartId: string;
+  outputQty: number;
+  inputCostMinor: number;
+  unitCraftCostMinor: number;
+  retailPartValueMinor: number;
+  dockmasterBuybackUnitMinor: number;
+  batchRetailMarginMinor: number;
+  batchBuybackMarginMinor: number;
+  marginPerWuMinor: number;
+  stowedCraftableBatches: number;
+  quoteCommand: string;
+}
+
+export interface ModuleCraftVsBuyPlan {
+  rows: ModuleCraftVsBuyRow[];
+  topBuybackModule: ModuleCraftVsBuyRow | null;
+  topCraftableNow: ModuleCraftVsBuyRow | null;
+  profitableCount: number;
+  status: "craft_ready" | "craft_profitable" | "none";
+  statusLabel: string;
+  advisoryNote: string;
+}
+
+export function buildModuleCraftVsBuyAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): ModuleCraftVsBuyPlan {
+  const onHand = new Map<string, number>();
+  for (const c of trade?.stowage?.cargoLines ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+  for (const c of trade?.locker?.items ?? []) {
+    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (s && c.qty > 0) onHand.set(s, (onHand.get(s) ?? 0) + Math.trunc(c.qty));
+  }
+
+  const rows: ModuleCraftVsBuyRow[] = [];
+  for (const sp of MODULE_CRAFT_SPECS) {
+    let inputCostMinor = 0;
+    let craftable = Number.POSITIVE_INFINITY;
+    for (const ing of sp.inputs) {
+      const unitAsk =
+        ing.good === "instrument_boards"
+          ? resolveGoodAskMinorWithRef(trade, "instrument_boards") || 90_000
+          : resolveGoodAskMinorWithRef(trade, ing.good);
+      const safeAsk =
+        ing.good === "instrument_boards" && unitAsk === 10_000 ? 90_000 : unitAsk;
+      inputCostMinor += ing.qty * safeAsk;
+      const have = onHand.get(ing.good) ?? 0;
+      craftable = Math.min(craftable, Math.floor(have / Math.max(1, ing.qty)));
+    }
+    const stowedCraftableBatches = Number.isFinite(craftable) ? Math.max(0, craftable) : 0;
+    const unitCraftCostMinor = Math.round(inputCostMinor / Math.max(1, sp.outputQty));
+    const retailPartValueMinor = sp.retailRefMinor;
+    const dockmasterBuybackUnitMinor = sp.hasDockmasterBuyback
+      ? Math.round(retailPartValueMinor * 0.6)
+      : Math.round(retailPartValueMinor * 0.5);
+    const batchRetailMarginMinor = retailPartValueMinor * sp.outputQty - inputCostMinor;
+    const batchBuybackMarginMinor = dockmasterBuybackUnitMinor * sp.outputQty - inputCostMinor;
+    const marginPerWuMinor = Math.round(batchBuybackMarginMinor / Math.max(1, sp.workUnits));
+
+    rows.push({
+      recipeId: sp.recipeId,
+      label: sp.label,
+      family: sp.family,
+      workUnits: sp.workUnits,
+      outputPartId: sp.outputPartId,
+      outputQty: sp.outputQty,
+      inputCostMinor,
+      unitCraftCostMinor,
+      retailPartValueMinor,
+      dockmasterBuybackUnitMinor,
+      batchRetailMarginMinor,
+      batchBuybackMarginMinor,
+      marginPerWuMinor,
+      stowedCraftableBatches,
+      quoteCommand: `+works/quote ${sp.recipeId} 1`,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (b.marginPerWuMinor !== a.marginPerWuMinor) return b.marginPerWuMinor - a.marginPerWuMinor;
+    return b.batchBuybackMarginMinor - a.batchBuybackMarginMinor;
+  });
+
+  const profitableCount = rows.filter((r) => r.batchBuybackMarginMinor > 0).length;
+  const topBuybackModule = rows.find((r) => r.batchBuybackMarginMinor > 0) ?? null;
+  const topCraftableNow =
+    rows.find((r) => r.batchBuybackMarginMinor > 0 && r.stowedCraftableBatches > 0) ?? null;
+
+  let status: ModuleCraftVsBuyPlan["status"] = "none";
+  let statusLabel = "No Margin";
+  let advisoryNote = "Check raw materials to craft weapon, sensor, plant, or core refit modules.";
+
+  if (topCraftableNow) {
+    status = "craft_ready";
+    statusLabel = `Craft ${topCraftableNow.recipeId} (+${formatMinorCreditsCompact(topCraftableNow.marginPerWuMinor)}/WU)`;
+    advisoryNote = `Ready to craft ${topCraftableNow.label}: inputs ${formatMinorCreditsCompact(topCraftableNow.inputCostMinor)} -> Dockmaster floor ${formatMinorCreditsCompact(topCraftableNow.dockmasterBuybackUnitMinor * topCraftableNow.outputQty)} (+${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor)}).`;
+  } else if (topBuybackModule) {
+    status = "craft_profitable";
+    statusLabel = `Top ${topBuybackModule.recipeId} (+${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU)`;
+    advisoryNote = `Highest-yield refit part: ${topBuybackModule.label} (${formatMinorCreditsCompact(topBuybackModule.unitCraftCostMinor)}/ea craft vs ${formatMinorCreditsCompact(topBuybackModule.retailPartValueMinor)} retail, +${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU at Dockmaster floor).`;
+  }
+
+  return {
+    rows,
+    topBuybackModule,
+    topCraftableNow,
+    profitableCount,
+    status,
+    statusLabel,
+    advisoryNote,
+  };
+}
+
+export type FuelBunkeringVerdict = "tanks_full" | "bunker_now" | "buy_minimum_only" | "fair_local";
+
+export interface FuelBunkeringPlan {
+  fuelCurrentT: number;
+  fuelMaxT: number;
+  fuelMissingT: number;
+  storesCurrentDays: number;
+  storesMaxDays: number;
+  storesMissingDays: number;
+  localFuelAskMinor: number;
+  cheapestFuelPortId: string | null;
+  cheapestFuelPortName: string | null;
+  cheapestFuelAskMinor: number;
+  localFuelMarkupPct: number;
+  localFuelFillCostMinor: number;
+  cheapestFuelFillCostMinor: number;
+  fuelFillSavingsMinor: number;
+  localStoresAskMinor: number;
+  localStoresFillCostMinor: number;
+  verdict: FuelBunkeringVerdict;
+  verdictLabel: string;
+  advisoryNote: string;
+  buyFuelCommand: string | null;
+  buyStoresCommand: string | null;
+  planCheapestFuelPortCommand: string | null;
+}
+
+export function buildFuelBunkeringAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+): FuelBunkeringPlan {
+  const fuelMaxT = Math.max(
+    1,
+    Math.floor((trade?.stowage?.propellantMaxKg ?? 80_000) / 1_000),
+  );
+  const fuelCurrentT = Math.max(
+    0,
+    Math.min(fuelMaxT, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1_000)),
+  );
+  const fuelMissingT = Math.max(0, fuelMaxT - fuelCurrentT);
+
+  const storesMaxDays = Math.max(1, Math.trunc(trade?.stowage?.provisionsMaxCrewDays ?? 120));
+  const storesCurrentDays = Math.max(
+    0,
+    Math.min(storesMaxDays, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0)),
+  );
+  const storesMissingDays = Math.max(0, storesMaxDays - storesCurrentDays);
+
+  let localFuelAskMinor: number | null = null;
+  let localStoresAskMinor: number | null = null;
+  for (const a of trade?.asks ?? []) {
+    const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
+    if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
+    if (s === "propellant" && (localFuelAskMinor === null || a.unitPriceMinor < localFuelAskMinor)) {
+      localFuelAskMinor = a.unitPriceMinor;
+    }
+    if (s === "provisions" && (localStoresAskMinor === null || a.unitPriceMinor < localStoresAskMinor)) {
+      localStoresAskMinor = a.unitPriceMinor;
+    }
+  }
+  const safeLocalFuel = localFuelAskMinor ?? 4_000;
+  const safeLocalStores = localStoresAskMinor ?? 1_000;
+
+  let cheapestFuelPortId: string | null = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || null;
+  let cheapestFuelPortName: string | null = trade?.portName?.trim() || cheapestFuelPortId;
+  let cheapestFuelAskMinor = safeLocalFuel;
+
+  const propQuotes = trade?.marketBulletins?.byGood?.propellant ?? [];
+  for (const q of propQuotes) {
+    if (typeof q.bestAskMinor === "number" && q.bestAskMinor > 0 && q.bestAskMinor < cheapestFuelAskMinor) {
+      cheapestFuelAskMinor = q.bestAskMinor;
+      cheapestFuelPortId = normalizeSpreadPortKey(q.portId, q.portName) || null;
+      cheapestFuelPortName = (q.portName || q.portId || "").trim() || cheapestFuelPortId;
+    }
+  }
+
+  const localFuelMarkupPct =
+    cheapestFuelAskMinor > 0
+      ? Math.max(0, Math.round(((safeLocalFuel - cheapestFuelAskMinor) * 100) / cheapestFuelAskMinor))
+      : 0;
+  const localFuelFillCostMinor = fuelMissingT * safeLocalFuel;
+  const cheapestFuelFillCostMinor = fuelMissingT * cheapestFuelAskMinor;
+  const fuelFillSavingsMinor = Math.max(0, localFuelFillCostMinor - cheapestFuelFillCostMinor);
+  const localStoresFillCostMinor = storesMissingDays * safeLocalStores;
+
+  const curPortKey = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
+  const diffCheapestPort =
+    cheapestFuelPortId &&
+    cheapestFuelPortId !== curPortKey &&
+    CORRIDOR_VENUE_WORD_SET.has(cheapestFuelPortId);
+
+  let verdict: FuelBunkeringVerdict = "fair_local";
+  let verdictLabel = "Fair Fuel Price";
+  let advisoryNote = `Local propellant ${formatMinorCreditsCompact(safeLocalFuel)}/t (+${localFuelMarkupPct}% vs ${cheapestFuelPortName || "best"}) — fill ${fuelMissingT}t (${formatMinorCreditsCompact(localFuelFillCostMinor)}).`;
+  let buyFuelQty = fuelMissingT;
+
+  if (fuelMissingT === 0 && storesMissingDays === 0) {
+    verdict = "tanks_full";
+    verdictLabel = "Tanks Full (100%)";
+    advisoryNote = `Propellant (${fuelCurrentT}/${fuelMaxT}t) and provisions (${storesCurrentDays}/${storesMaxDays}d) are completely topped up.`;
+    buyFuelQty = 0;
+  } else if (localFuelMarkupPct <= 10) {
+    verdict = "bunker_now";
+    verdictLabel = "Bunker Full Here";
+    advisoryNote = `Cheap local propellant (${formatMinorCreditsCompact(safeLocalFuel)}/t) — top up all ${fuelMissingT}t (${formatMinorCreditsCompact(localFuelFillCostMinor)}) before sailing.`;
+  } else if (localFuelMarkupPct > 25 && diffCheapestPort) {
+    verdict = "buy_minimum_only";
+    verdictLabel = `Markup +${localFuelMarkupPct}% — Buy Min`;
+    buyFuelQty = Math.min(fuelMissingT, Math.max(1, Math.min(20, Math.ceil(fuelMaxT * 0.25))));
+    advisoryNote = `Local fuel (${formatMinorCreditsCompact(safeLocalFuel)}/t) is +${localFuelMarkupPct}% above ${cheapestFuelPortName} (${formatMinorCreditsCompact(cheapestFuelAskMinor)}/t) — buy ${buyFuelQty}t transit minimum here and save ${formatMinorCreditsCompact(fuelFillSavingsMinor)} bunkering at ${cheapestFuelPortName}.`;
+  }
+
+  return {
+    fuelCurrentT,
+    fuelMaxT,
+    fuelMissingT,
+    storesCurrentDays,
+    storesMaxDays,
+    storesMissingDays,
+    localFuelAskMinor: safeLocalFuel,
+    cheapestFuelPortId,
+    cheapestFuelPortName,
+    cheapestFuelAskMinor,
+    localFuelMarkupPct,
+    localFuelFillCostMinor,
+    cheapestFuelFillCostMinor,
+    fuelFillSavingsMinor,
+    localStoresAskMinor: safeLocalStores,
+    localStoresFillCostMinor,
+    verdict,
+    verdictLabel,
+    advisoryNote,
+    buyFuelCommand: buyFuelQty > 0 ? `+market/buy propellant ${buyFuelQty}` : null,
+    buyStoresCommand: storesMissingDays > 0 ? `+market/buy provisions ${storesMissingDays}` : null,
+    planCheapestFuelPortCommand: diffCheapestPort ? `+ship/plan ${cheapestFuelPortId}` : null,
+  };
+}
