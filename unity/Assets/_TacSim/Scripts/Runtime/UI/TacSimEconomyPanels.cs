@@ -2211,6 +2211,15 @@ namespace TacSim.UI
         private Button _crwWgePlansBtn;
         public AtomicDepartureBurnRulesPlan LatestAtomicDepartureBurnRules { get; private set; }
         public CrewDailyWagesRulesPlan LatestCrewDailyWagesRules { get; private set; }
+        // Wave VE (PR 192): Mind Input Tape Store + Freeport Prospecting License
+        private Button _mndTapMindsBtn;
+        private Button _mndTapCoreBtn;
+        private Button _mndTapPlansBtn;
+        private Button _prtLicSurveyBtn;
+        private Button _prtLicChartBtn;
+        private Button _prtLicCreditBtn;
+        public MindInputTapeStoreRulesPlan LatestMindInputTapeStoreRules { get; private set; }
+        public FreeportProspectingLicenseRulesPlan LatestFreeportProspectingLicenseRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4429,6 +4438,12 @@ namespace TacSim.UI
                 "crw_wge_crew" => _crwWgeCrewBtn,
                 "crw_wge_credit" => _crwWgeCreditBtn,
                 "crw_wge_plans" => _crwWgePlansBtn,
+                "mnd_tap_minds" => _mndTapMindsBtn,
+                "mnd_tap_core" => _mndTapCoreBtn,
+                "mnd_tap_plans" => _mndTapPlansBtn,
+                "prt_lic_survey" => _prtLicSurveyBtn,
+                "prt_lic_chart" => _prtLicChartBtn,
+                "prt_lic_credit" => _prtLicCreditBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7132,6 +7147,14 @@ namespace TacSim.UI
             _crwWgeCrewBtn = null;
             _crwWgeCreditBtn = null;
             _crwWgePlansBtn = null;
+            LatestMindInputTapeStoreRules = null;
+            LatestFreeportProspectingLicenseRules = null;
+            _mndTapMindsBtn = null;
+            _mndTapCoreBtn = null;
+            _mndTapPlansBtn = null;
+            _prtLicSurveyBtn = null;
+            _prtLicChartBtn = null;
+            _prtLicCreditBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13362,6 +13385,14 @@ namespace TacSim.UI
             _crwWgeCrewBtn = null;
             _crwWgeCreditBtn = null;
             _crwWgePlansBtn = null;
+            LatestMindInputTapeStoreRules = null;
+            LatestFreeportProspectingLicenseRules = null;
+            _mndTapMindsBtn = null;
+            _mndTapCoreBtn = null;
+            _mndTapPlansBtn = null;
+            _prtLicSurveyBtn = null;
+            _prtLicChartBtn = null;
+            _prtLicCreditBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20929,6 +20960,37 @@ namespace TacSim.UI
                 SetRect(_crwWgeCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _crwWgePlansBtn = CreateButton(wgecVd.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wgePlansCmdVd));
                 SetRect(_crwWgePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VE (PR 192): Mind Input Tape Store + Freeport Prospecting License
+                LatestMindInputTapeStoreRules = TacSimEconomyParsers.BuildMindInputTapeStoreRulesAdvisor(tradeForIndustry);
+                var tapVe = LatestMindInputTapeStoreRules;
+                var tapcVe = CreateCardRow(_industryOrderCardsRoot, "MindInputTapeStoreCard", new Color(0.18f, 0.20f, 0.28f, 0.96f), 40f);
+                var taplVe = CreateText(tapcVe.transform, $"[TAPE STORE: {tapVe.StatusLabel}] {tapVe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(taplVe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string tapMindsCmdVe = tapVe.CheckMindsCommand;
+                string tapCoreCmdVe = tapVe.CheckCoreCommand;
+                string tapPlansCmdVe = tapVe.CheckSortiePlansCommand;
+                _mndTapMindsBtn = CreateButton(tapcVe.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(tapMindsCmdVe));
+                SetRect(_mndTapMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndTapCoreBtn = CreateButton(tapcVe.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tapCoreCmdVe));
+                SetRect(_mndTapCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndTapPlansBtn = CreateButton(tapcVe.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tapPlansCmdVe));
+                SetRect(_mndTapPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestFreeportProspectingLicenseRules = TacSimEconomyParsers.BuildFreeportProspectingLicenseRulesAdvisor(tradeForIndustry);
+                var licVe = LatestFreeportProspectingLicenseRules;
+                var liccVe = CreateCardRow(_industryOrderCardsRoot, "FreeportProspectingLicenseCard", new Color(0.18f, 0.24f, 0.20f, 0.96f), 40f);
+                var liclVe = CreateText(liccVe.transform, $"[PROSPECT LICENSE: {licVe.StatusLabel}] {licVe.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(liclVe.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string licSurveyCmdVe = licVe.CheckSurveyCommand;
+                string licChartCmdVe = licVe.CheckGroundChartCommand;
+                string licCreditCmdVe = licVe.CheckCreditCommand;
+                _prtLicSurveyBtn = CreateButton(liccVe.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(licSurveyCmdVe));
+                SetRect(_prtLicSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtLicChartBtn = CreateButton(liccVe.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licChartCmdVe));
+                SetRect(_prtLicChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtLicCreditBtn = CreateButton(liccVe.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licCreditCmdVe));
+                SetRect(_prtLicCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
