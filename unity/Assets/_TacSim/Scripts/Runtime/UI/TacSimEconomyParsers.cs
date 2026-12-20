@@ -7305,6 +7305,434 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // ── Wave OG: Industrial Facility Management & Custom Work-Order Workbench ──
+
+        private static readonly Regex RxCanonicalIndustrySlug = new Regex(
+            @"^[a-z0-9][a-z0-9._-]{0,63}$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWorkOrderId = new Regex(
+            @"^(?:wo#)?([0-9a-f]{16})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxIndustryBeneficiary = new Regex(
+            @"^(?:obj:[1-9]\d*|org:[1-9]\d*|sys:[A-Za-z0-9_.-]+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxFacilityShow = new Regex(
+            @"^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\),\s+owner\s+([^,]+),\s+capabilities\s+\[([^\]]*)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFacilityList = new Regex(
+            @"^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFacilityTerms = new Regex(
+            @"^Facility\s+#(\d+):\s+customers\s+(public|owner)(?:,\s+margin\s+(\d+)\s+per\s+mille)?;\s+policy\s+revision\s+(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFacilityMore = new Regex(
+            @"^\(more:\s+@facility/list\s+=(\d+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWoShow = new Regex(
+            @"^(wo#[0-9a-f]{16}):\s+(.+?)\s+at\s+facility\s+#(\d+),\s+quantity\s+(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWoQuote = new Regex(
+            @"^(wo#[0-9a-f]{16}):\s+((?:fee|price)\s+.+?\s+work\s+units)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxWoList = new Regex(
+            @"^(wo#[0-9a-f]{16}):\s+([A-Za-z][^\r\n]*)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxWoMore = new Regex(
+            @"^\(more:\s+@wo/list\s+=([^)\s]+)\)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxFacilityWoNotice = new Regex(
+            @"^(?:\(no facilities\)|\(no work orders\)|No such facility\.|No such work order\.|Facility #\d+\s+re-assigned)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string NormalizeWorkOrderId(string raw)
+        {
+            var m = RxWorkOrderId.Match((raw ?? string.Empty).Trim());
+            return m.Success ? $"wo#{m.Groups[1].Value.ToLowerInvariant()}" : string.Empty;
+        }
+
+        public static string FormatFacilityListCommand(string afterId = null)
+        {
+            string af = NormalizePositiveNumericId(afterId);
+            return string.IsNullOrEmpty(af) ? "@facility/list" : $"@facility/list ={af}";
+        }
+
+        public static string FormatFacilityShowCommand(string facilityId)
+        {
+            string id = NormalizePositiveNumericId(facilityId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@facility/show {id}";
+        }
+
+        public static string FormatFacilityTermsCommand(string facilityId, string customers, int? marginPermille = null)
+        {
+            string id = NormalizePositiveNumericId(facilityId);
+            string cust = (customers ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id) || (cust != "public" && cust != "owner"))
+                return string.Empty;
+            if (marginPermille.HasValue && marginPermille.Value >= 0)
+            {
+                int clamped = Math.Max(0, Math.Min(10000, marginPermille.Value));
+                return $"@facility/terms {id}={cust} margin={clamped.ToString(CultureInfo.InvariantCulture)}";
+            }
+            return $"@facility/terms {id}={cust}";
+        }
+
+        public static string FormatWorkOrderListCommand(string afterCursor = null)
+        {
+            string cur = (afterCursor ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cur)) return "@wo/list";
+            string wo = NormalizeWorkOrderId(cur);
+            return !string.IsNullOrEmpty(wo) ? $"@wo/list ={wo}" : $"@wo/list ={Regex.Replace(cur, @"\s+", string.Empty)}";
+        }
+
+        public static string FormatWorkOrderShowCommand(string orderId)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/show {id}";
+        }
+
+        public static string FormatWorkOrderQuoteCommand(string orderId)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/quote {id}";
+        }
+
+        public static string FormatWorkOrderDraftCommand(
+            string pack,
+            string recipe,
+            int version,
+            string facilityId,
+            int quantity,
+            string accountId,
+            string sourceVaultId,
+            string destVaultId,
+            string beneficiary = null)
+        {
+            string p = (pack ?? string.Empty).Trim();
+            string r = (recipe ?? string.Empty).Trim();
+            string fac = NormalizePositiveNumericId(facilityId);
+            string acct = NormalizePositiveNumericId(accountId);
+            string dest = NormalizePositiveNumericId(destVaultId);
+            if (!RxCanonicalIndustrySlug.IsMatch(p) ||
+                !RxCanonicalIndustrySlug.IsMatch(r) ||
+                string.IsNullOrEmpty(fac) ||
+                string.IsNullOrEmpty(acct) ||
+                string.IsNullOrEmpty(dest) ||
+                quantity <= 0)
+            {
+                return string.Empty;
+            }
+            int ver = version > 0 ? version : 1;
+            string srcRaw = (sourceVaultId ?? string.Empty).Trim().TrimStart('#');
+            string src = ulong.TryParse(srcRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? srcRaw : "0";
+            string cmd = $"@wo/draft {p}/{r}/{ver.ToString(CultureInfo.InvariantCulture)}={fac} {quantity.ToString(CultureInfo.InvariantCulture)} {acct} {src} {dest}";
+            string ben = (beneficiary ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(ben) && RxIndustryBeneficiary.IsMatch(ben))
+                cmd += $" {ben}";
+            return cmd;
+        }
+
+        public static string FormatWorkOrderSubmitCommand(string orderId)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/submit {id}";
+        }
+
+        public static string FormatWorkOrderDeliverCommand(string orderId)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/deliver {id}";
+        }
+
+        public static string FormatWorkOrderCancelCommand(string orderId)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/cancel {id}";
+        }
+
+        public static string FormatWorkOrderRestampCommand(string orderId, string policy)
+        {
+            string id = NormalizeWorkOrderId(orderId);
+            string pol = Regex.Replace(policy ?? string.Empty, @"[\r\n]+", " ").Trim();
+            if (pol.Length > 64) pol = pol.Substring(0, 64);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(pol)) return string.Empty;
+            return $"@wo/restamp {id}={pol}";
+        }
+
+        public static string FormatWorkOrderReclaimCommand(string facilityId)
+        {
+            string id = NormalizePositiveNumericId(facilityId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@wo/reclaim {id}";
+        }
+
+        public static bool IsFacilityWorkOrderLine(string rawLine)
+        {
+            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+            return RxFacilityShow.IsMatch(s) ||
+                   RxFacilityList.IsMatch(s) ||
+                   RxFacilityTerms.IsMatch(s) ||
+                   RxFacilityMore.IsMatch(s) ||
+                   RxWoShow.IsMatch(s) ||
+                   RxWoQuote.IsMatch(s) ||
+                   RxWoList.IsMatch(s) ||
+                   RxWoMore.IsMatch(s) ||
+                   RxFacilityWoNotice.IsMatch(s);
+        }
+
+        private static ParsedWorkOrderRow BuildWorkOrderRow(string id, string state, ParsedWorkOrderRow prev)
+        {
+            string clean = (state ?? string.Empty).Trim();
+            string low = clean.ToLowerInvariant();
+            return new ParsedWorkOrderRow
+            {
+                Id = id,
+                State = clean,
+                FacilityId = prev != null ? prev.FacilityId : string.Empty,
+                Quantity = prev != null ? prev.Quantity : (int?)null,
+                QuoteSummary = prev != null ? prev.QuoteSummary : string.Empty,
+                IsDraft = low == "draft",
+                IsInterrupted = low.StartsWith("interrupted", StringComparison.Ordinal),
+                IsReadyOrCompleted = low.StartsWith("completed", StringComparison.Ordinal) || low.StartsWith("ready", StringComparison.Ordinal) || low.StartsWith("running", StringComparison.Ordinal),
+                IsTerminal = low.StartsWith("delivered", StringComparison.Ordinal) || low.StartsWith("cancelled", StringComparison.Ordinal) || low.StartsWith("canceled", StringComparison.Ordinal) || low.StartsWith("expired", StringComparison.Ordinal),
+                ShowCommand = $"@wo/show {id}",
+                QuoteCommand = $"@wo/quote {id}",
+                SubmitCommand = $"@wo/submit {id}",
+                DeliverCommand = $"@wo/deliver {id}",
+                CancelCommand = $"@wo/cancel {id}"
+            };
+        }
+
+        public static ParsedFacilityWorkOrderDesk ParseFacilityWorkOrderLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedFacilityWorkOrderDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+
+            var facMap = new Dictionary<string, ParsedIndustryFacilityRow>(StringComparer.Ordinal);
+            var facOrder = new List<string>();
+            var woMap = new Dictionary<string, ParsedWorkOrderRow>(StringComparer.Ordinal);
+            var woOrder = new List<string>();
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(block)) continue;
+                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = parts[p].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "(no facilities)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        facMap.Clear();
+                        facOrder.Clear();
+                        desk.FacilitiesNextAfter = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+                    if (string.Equals(s, "(no work orders)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        woMap.Clear();
+                        woOrder.Clear();
+                        desk.WorkOrdersNextAfter = string.Empty;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mFacMore = RxFacilityMore.Match(s);
+                    if (mFacMore.Success)
+                    {
+                        desk.FacilitiesNextAfter = mFacMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mWoMore = RxWoMore.Match(s);
+                    if (mWoMore.Success)
+                    {
+                        desk.WorkOrdersNextAfter = mWoMore.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mFacShow = RxFacilityShow.Match(s);
+                    if (mFacShow.Success)
+                    {
+                        string id = mFacShow.Groups[1].Value;
+                        facMap.TryGetValue(id, out var prev);
+                        if (prev == null) facOrder.Add(id);
+                        int.TryParse(mFacShow.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxSlots);
+                        int.TryParse(mFacShow.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int availSlots);
+                        var row = new ParsedIndustryFacilityRow
+                        {
+                            Id = id,
+                            MaxSlots = maxSlots,
+                            AvailableSlots = availSlots,
+                            Owner = mFacShow.Groups[4].Value.Trim(),
+                            CustomersText = prev != null ? prev.CustomersText : string.Empty,
+                            MarginPermille = prev != null ? prev.MarginPermille : (int?)null,
+                            ShowCommand = $"@facility/show {id}",
+                            ReclaimCommand = $"@wo/reclaim {id}"
+                        };
+                        string[] capParts = mFacShow.Groups[5].Value.Split(',');
+                        for (int c = 0; c < capParts.Length; c++)
+                        {
+                            string cp = capParts[c].Trim();
+                            if (!string.IsNullOrEmpty(cp)) row.Capabilities.Add(cp);
+                        }
+                        facMap[id] = row;
+                        continue;
+                    }
+
+                    var mFacList = RxFacilityList.Match(s);
+                    if (mFacList.Success)
+                    {
+                        string id = mFacList.Groups[1].Value;
+                        facMap.TryGetValue(id, out var prev);
+                        if (prev == null) facOrder.Add(id);
+                        int.TryParse(mFacList.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int maxSlots);
+                        int.TryParse(mFacList.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int availSlots);
+                        var row = new ParsedIndustryFacilityRow
+                        {
+                            Id = id,
+                            MaxSlots = maxSlots,
+                            AvailableSlots = availSlots,
+                            Owner = prev != null ? prev.Owner : string.Empty,
+                            CustomersText = prev != null ? prev.CustomersText : string.Empty,
+                            MarginPermille = prev != null ? prev.MarginPermille : (int?)null,
+                            ShowCommand = $"@facility/show {id}",
+                            ReclaimCommand = $"@wo/reclaim {id}"
+                        };
+                        if (prev != null) row.Capabilities.AddRange(prev.Capabilities);
+                        facMap[id] = row;
+                        continue;
+                    }
+
+                    var mFacTerms = RxFacilityTerms.Match(s);
+                    if (mFacTerms.Success)
+                    {
+                        string id = mFacTerms.Groups[1].Value;
+                        facMap.TryGetValue(id, out var prev);
+                        if (prev == null) facOrder.Add(id);
+                        int? margin = prev != null ? prev.MarginPermille : (int?)null;
+                        if (mFacTerms.Groups[3].Success && int.TryParse(mFacTerms.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mp))
+                            margin = mp;
+                        var row = new ParsedIndustryFacilityRow
+                        {
+                            Id = id,
+                            MaxSlots = prev != null ? prev.MaxSlots : 0,
+                            AvailableSlots = prev != null ? prev.AvailableSlots : 0,
+                            Owner = prev != null ? prev.Owner : string.Empty,
+                            CustomersText = mFacTerms.Groups[2].Value.ToLowerInvariant(),
+                            MarginPermille = margin,
+                            ShowCommand = $"@facility/show {id}",
+                            ReclaimCommand = $"@wo/reclaim {id}"
+                        };
+                        if (prev != null) row.Capabilities.AddRange(prev.Capabilities);
+                        facMap[id] = row;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mWoShow = RxWoShow.Match(s);
+                    if (mWoShow.Success)
+                    {
+                        string id = mWoShow.Groups[1].Value.ToLowerInvariant();
+                        woMap.TryGetValue(id, out var prev);
+                        if (prev == null) woOrder.Add(id);
+                        var row = BuildWorkOrderRow(id, mWoShow.Groups[2].Value, prev);
+                        row.FacilityId = mWoShow.Groups[3].Value;
+                        if (int.TryParse(mWoShow.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int q))
+                            row.Quantity = q;
+                        woMap[id] = row;
+                        continue;
+                    }
+
+                    var mWoQuote = RxWoQuote.Match(s);
+                    if (mWoQuote.Success)
+                    {
+                        string id = mWoQuote.Groups[1].Value.ToLowerInvariant();
+                        woMap.TryGetValue(id, out var prev);
+                        if (prev == null) woOrder.Add(id);
+                        var row = BuildWorkOrderRow(id, prev != null ? prev.State : "Draft", prev);
+                        row.QuoteSummary = mWoQuote.Groups[2].Value.Trim();
+                        woMap[id] = row;
+                        continue;
+                    }
+
+                    var mWoList = RxWoList.Match(s);
+                    if (mWoList.Success)
+                    {
+                        string id = mWoList.Groups[1].Value.ToLowerInvariant();
+                        woMap.TryGetValue(id, out var prev);
+                        if (prev == null) woOrder.Add(id);
+                        woMap[id] = BuildWorkOrderRow(id, mWoList.Groups[2].Value, prev);
+                        continue;
+                    }
+
+                    if (RxFacilityWoNotice.IsMatch(s))
+                        desk.LatestNotice = s;
+                }
+            }
+
+            for (int i = 0; i < facOrder.Count; i++) desk.Facilities.Add(facMap[facOrder[i]]);
+            for (int i = 0; i < woOrder.Count; i++) desk.WorkOrders.Add(woMap[woOrder[i]]);
+            desk.HasData = desk.Facilities.Count > 0 ||
+                           desk.WorkOrders.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
+    }
+
+    public sealed class ParsedIndustryFacilityRow
+    {
+        public string Id = string.Empty;
+        public int MaxSlots;
+        public int AvailableSlots;
+        public string Owner = string.Empty;
+        public string CustomersText = string.Empty;
+        public int? MarginPermille;
+        public string ShowCommand = string.Empty;
+        public string ReclaimCommand = string.Empty;
+        public List<string> Capabilities { get; } = new List<string>();
+    }
+
+    public sealed class ParsedWorkOrderRow
+    {
+        public string Id = string.Empty;
+        public string State = string.Empty;
+        public string FacilityId = string.Empty;
+        public int? Quantity;
+        public string QuoteSummary = string.Empty;
+        public bool IsDraft;
+        public bool IsInterrupted;
+        public bool IsReadyOrCompleted;
+        public bool IsTerminal;
+        public string ShowCommand = string.Empty;
+        public string QuoteCommand = string.Empty;
+        public string SubmitCommand = string.Empty;
+        public string DeliverCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+    }
+
+    public sealed class ParsedFacilityWorkOrderDesk
+    {
+        public bool HasData;
+        public string FacilitiesNextAfter = string.Empty;
+        public string WorkOrdersNextAfter = string.Empty;
+        public string LatestNotice = string.Empty;
+        public List<ParsedIndustryFacilityRow> Facilities { get; } = new List<ParsedIndustryFacilityRow>();
+        public List<ParsedWorkOrderRow> WorkOrders { get; } = new List<ParsedWorkOrderRow>();
     }
 
     public sealed class ParsedFleetAssetRow

@@ -125,6 +125,13 @@
     UNIT_GRANT_CAPABILITIES,
     type AssetStolenVisibility,
     type UnitGrantCapability,
+    parseFacilityWorkOrderLines,
+    formatFacilityListCommand,
+    formatFacilityTermsCommand,
+    formatWorkOrderDraftCommand,
+    formatWorkOrderListCommand,
+    formatWorkOrderRestampCommand,
+    type FacilityCustomerPolicy,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -286,6 +293,22 @@
   let grantDelegableDraft = $state<boolean>(false);
   let grantReturnOnlyDraft = $state<boolean>(false);
   let armedCustodyActionKey = $state<string | null>(null);
+  // Wave OG: Facility Terms & Custom Work-Order (`@facility/*`, `@wo/*`) state
+  let facilityWoOpen = $state<boolean>(false);
+  let facTermsIdDraft = $state<string>("");
+  let facTermsCustDraft = $state<FacilityCustomerPolicy>("public");
+  let facTermsMarginDraft = $state<string>("");
+  let woPackDraft = $state<string>("tacsim.industry");
+  let woRecipeDraft = $state<string>("refine_metals");
+  let woVersionDraft = $state<number>(1);
+  let woFacilityDraft = $state<string>("");
+  let woQtyDraft = $state<number>(1);
+  let woAccountDraft = $state<string>("");
+  let woSourceVaultDraft = $state<string>("0");
+  let woDestVaultDraft = $state<string>("");
+  let woBeneficiaryDraft = $state<string>("");
+  let woRestampPolicyDraft = $state<string>("");
+  let armedFacWoActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -808,6 +831,40 @@
       return;
     }
     armedCustodyActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedFacilityWorkOrders = $derived(
+    parseFacilityWorkOrderLines(app.tacsim.facilityWorkOrderLines ?? []),
+  );
+  const facTermsPreviewCmd = $derived(
+    formatFacilityTermsCommand(
+      facTermsIdDraft,
+      facTermsCustDraft,
+      facTermsMarginDraft.trim() !== "" && Number.isFinite(Number(facTermsMarginDraft))
+        ? Number(facTermsMarginDraft)
+        : null,
+    ),
+  );
+  const woDraftPreviewCmd = $derived(
+    formatWorkOrderDraftCommand({
+      pack: woPackDraft,
+      recipe: woRecipeDraft,
+      version: woVersionDraft,
+      facilityId: woFacilityDraft,
+      quantity: woQtyDraft,
+      accountId: woAccountDraft,
+      sourceVaultId: woSourceVaultDraft,
+      destVaultId: woDestVaultDraft,
+      beneficiary: woBeneficiaryDraft,
+    }),
+  );
+  function triggerArmedFacWoAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedFacWoActionKey !== key) {
+      armedFacWoActionKey = key;
+      return;
+    }
+    armedFacWoActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -6160,8 +6217,196 @@
               >
                 Core Offers
               </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("@facility/list")}>Facilities</button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  facilityWoOpen = true;
+                  runQuery(formatFacilityListCommand());
+                }}
+              >
+                Facilities
+              </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  facilityWoOpen = true;
+                  runQuery(formatWorkOrderListCommand());
+                }}
+              >
+                Work Orders
+              </button>
             </div>
+
+            {#if facilityWoOpen || parsedFacilityWorkOrders.hasData}
+              <section class="card-section bay-panel" aria-label="industrial facilities and custom work orders">
+                <div class="card-section-head">
+                  <h3>Facilities &amp; Work-Order Workbench (@facility / @wo)</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatFacilityListCommand())}>
+                      Refresh Facilities
+                    </button>
+                    {#if parsedFacilityWorkOrders.facilitiesNextAfter}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(formatFacilityListCommand(parsedFacilityWorkOrders.facilitiesNextAfter))}
+                      >
+                        More Facilities
+                      </button>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => runQuery(formatWorkOrderListCommand())}>
+                      Refresh WOs
+                    </button>
+                    {#if parsedFacilityWorkOrders.workOrdersNextAfter}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(formatWorkOrderListCommand(parsedFacilityWorkOrders.workOrdersNextAfter))}
+                      >
+                        More WOs
+                      </button>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => (facilityWoOpen = false)}>Hide</button>
+                  </div>
+                </div>
+
+                {#if parsedFacilityWorkOrders.latestNotice}
+                  <div class="bay-alert muted">{parsedFacilityWorkOrders.latestNotice}</div>
+                {/if}
+
+                {#if parsedFacilityWorkOrders.facilities.length > 0}
+                  <div class="treasury-sublist" aria-label="production facilities">
+                    {#each parsedFacilityWorkOrders.facilities as fac (fac.id)}
+                      <div class="act-row">
+                        <span>
+                          <strong>Facility #{fac.id}</strong> · {fac.availableSlots}/{fac.maxSlots} slots free
+                          {#if fac.owner}{" "}· owner {fac.owner}{/if}
+                          {#if fac.capabilities.length > 0}{" "}· [{fac.capabilities.join(", ")}]{/if}
+                          {#if fac.customersText}{" "}· {fac.customersText}{#if fac.marginPermille !== null} ({fac.marginPermille}‰){/if}{/if}
+                        </span>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => {
+                            facTermsIdDraft = fac.id;
+                            woFacilityDraft = fac.id;
+                          }}
+                        >
+                          Select
+                        </button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(fac.showCommand)}>
+                          Inspect
+                        </button>
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          class:armed={armedFacWoActionKey === `reclaim:${fac.id}`}
+                          onclick={() => triggerArmedFacWoAction(`reclaim:${fac.id}`, fac.reclaimCommand)}
+                        >
+                          {armedFacWoActionKey === `reclaim:${fac.id}` ? "Confirm Reclaim" : "Reclaim Slot"}
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="act-row" aria-label="facility terms editor">
+                  <input type="text" class="mini-input" placeholder="Facility #" bind:value={facTermsIdDraft} />
+                  <select class="mini-input" aria-label="facility customer policy" bind:value={facTermsCustDraft}>
+                    <option value="public">Customers: Public</option>
+                    <option value="owner">Customers: Owner Only</option>
+                  </select>
+                  <input type="text" class="mini-input" placeholder="Margin ‰ (opt)" bind:value={facTermsMarginDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    class:armed={armedFacWoActionKey === "fac_terms"}
+                    disabled={facTermsPreviewCmd === null}
+                    title={facTermsPreviewCmd ?? "Enter Facility # to update owner terms"}
+                    onclick={() => triggerArmedFacWoAction("fac_terms", facTermsPreviewCmd)}
+                  >
+                    {armedFacWoActionKey === "fac_terms" ? "Confirm Terms" : "Set Facility Terms"}
+                  </button>
+                </div>
+
+                <div class="act-row" aria-label="custom work order drafter">
+                  <input type="text" class="mini-input" placeholder="Pack" bind:value={woPackDraft} />
+                  <input type="text" class="mini-input" placeholder="Recipe" bind:value={woRecipeDraft} />
+                  <input type="number" class="mini-input num" min="1" step="1" aria-label="recipe version" bind:value={woVersionDraft} />
+                  <input type="text" class="mini-input" placeholder="Facility #" bind:value={woFacilityDraft} />
+                  <input type="number" class="mini-input num" min="1" step="1" aria-label="work order quantity" bind:value={woQtyDraft} />
+                  <input type="text" class="mini-input" placeholder="Budget Acct #" bind:value={woAccountDraft} />
+                  <input type="text" class="mini-input" placeholder="Src Vault (0=none)" bind:value={woSourceVaultDraft} />
+                  <input type="text" class="mini-input" placeholder="Dest Vault #" bind:value={woDestVaultDraft} />
+                  <input type="text" class="mini-input" placeholder="Beneficiary (opt)" bind:value={woBeneficiaryDraft} />
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={woDraftPreviewCmd === null}
+                    title={woDraftPreviewCmd ?? "Enter pack, recipe, facility #, qty, account #, and destination vault #"}
+                    onclick={() => woDraftPreviewCmd && onCmd(woDraftPreviewCmd)}
+                  >
+                    Draft WO
+                  </button>
+                </div>
+
+                {#if parsedFacilityWorkOrders.workOrders.length > 0}
+                  <div class="treasury-sublist" aria-label="work orders list">
+                    {#each parsedFacilityWorkOrders.workOrders as wo (wo.id)}
+                      <div class="act-row">
+                        <span>
+                          <strong>{wo.id}</strong> · [{wo.state}]
+                          {#if wo.facilityId}{" "}@ Facility #{wo.facilityId}{/if}
+                          {#if wo.quantity !== null}{" "}· qty {wo.quantity}{/if}
+                          {#if wo.quoteSummary}{" "}· <em>{wo.quoteSummary}</em>{/if}
+                        </span>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(wo.showCommand)}>Inspect</button>
+                        <button type="button" class="ghost sm" onclick={() => runQuery(wo.quoteCommand)}>Quote</button>
+                        {#if wo.isDraft}
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            class:armed={armedFacWoActionKey === `wosub:${wo.id}`}
+                            onclick={() => triggerArmedFacWoAction(`wosub:${wo.id}`, wo.submitCommand)}
+                          >
+                            {armedFacWoActionKey === `wosub:${wo.id}` ? "Confirm Submit" : "Submit"}
+                          </button>
+                        {/if}
+                        {#if wo.isReadyOrCompleted}
+                          <button type="button" class="buybtn sm" onclick={() => onCmd(wo.deliverCommand)}>
+                            Deliver
+                          </button>
+                        {/if}
+                        {#if wo.isInterrupted}
+                          <input type="text" class="mini-input" placeholder="Policy" bind:value={woRestampPolicyDraft} />
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            class:armed={armedFacWoActionKey === `worest:${wo.id}`}
+                            disabled={formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft) === null}
+                            onclick={() => triggerArmedFacWoAction(`worest:${wo.id}`, formatWorkOrderRestampCommand(wo.id, woRestampPolicyDraft))}
+                          >
+                            {armedFacWoActionKey === `worest:${wo.id}` ? "Confirm Restamp" : "Restamp"}
+                          </button>
+                        {/if}
+                        {#if !wo.isTerminal}
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            class:armed={armedFacWoActionKey === `wocan:${wo.id}`}
+                            onclick={() => triggerArmedFacWoAction(`wocan:${wo.id}`, wo.cancelCommand)}
+                          >
+                            {armedFacWoActionKey === `wocan:${wo.id}` ? "Confirm Cancel" : "Cancel"}
+                          </button>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </section>
+            {/if}
 
             {#if parsedBayReport.hasReport}
               {@const bayTarget = parsedBayReport.hullRef ?? effectiveBayInspectTarget}

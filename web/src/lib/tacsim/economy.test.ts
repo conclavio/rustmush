@@ -41,6 +41,21 @@ import {
   formatVaultShowCommand,
   formatVaultWithdrawCommand,
   parseFleetCustodyLines,
+  foldFacilityWorkOrderLines,
+  formatFacilityListCommand,
+  formatFacilityShowCommand,
+  formatFacilityTermsCommand,
+  formatWorkOrderCancelCommand,
+  formatWorkOrderDeliverCommand,
+  formatWorkOrderDraftCommand,
+  formatWorkOrderListCommand,
+  formatWorkOrderQuoteCommand,
+  formatWorkOrderReclaimCommand,
+  formatWorkOrderRestampCommand,
+  formatWorkOrderShowCommand,
+  formatWorkOrderSubmitCommand,
+  normalizeWorkOrderId,
+  parseFacilityWorkOrderLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -1983,5 +1998,77 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.unitGrants[0]?.returnOnly).toBe(true);
     expect(desk.grantsNextAfter).toBe("19");
     expect(desk.permissionCheckNotice).toBe("Unit permission is currently allowed.");
+  });
+
+  it("Wave OG: formats facility terms & @wo work-order commands and parses facility/order/quote outputs", () => {
+    expect(normalizeWorkOrderId("00000000000000ab")).toBe("wo#00000000000000ab");
+    expect(normalizeWorkOrderId("WO#DEADBEEF01234567")).toBe("wo#deadbeef01234567");
+    expect(normalizeWorkOrderId("bad")).toBe("");
+
+    expect(formatFacilityListCommand()).toBe("@facility/list");
+    expect(formatFacilityListCommand("#40")).toBe("@facility/list =40");
+    // Bare u32 without `#` matching `cmd_facility` show handler
+    expect(formatFacilityShowCommand("#40")).toBe("@facility/show 40");
+    expect(formatFacilityTermsCommand("#40", "public", 150)).toBe("@facility/terms 40=public margin=150");
+    expect(formatFacilityTermsCommand("40", "owner")).toBe("@facility/terms 40=owner");
+
+    expect(formatWorkOrderListCommand()).toBe("@wo/list");
+    expect(formatWorkOrderListCommand("wo#0000000000000009")).toBe("@wo/list =wo#0000000000000009");
+    expect(formatWorkOrderShowCommand("0000000000000009")).toBe("@wo/show wo#0000000000000009");
+    expect(formatWorkOrderQuoteCommand("wo#0000000000000009")).toBe("@wo/quote wo#0000000000000009");
+    expect(
+      formatWorkOrderDraftCommand({
+        pack: "tacsim.industry",
+        recipe: "refine_metals",
+        version: 2,
+        facilityId: "#40",
+        quantity: 5,
+        accountId: "#12",
+        sourceVaultId: "#7",
+        destVaultId: "#8",
+        beneficiary: "org:3",
+      }),
+    ).toBe("@wo/draft tacsim.industry/refine_metals/2=40 5 12 7 8 org:3");
+    expect(formatWorkOrderSubmitCommand("0000000000000009")).toBe("@wo/submit wo#0000000000000009");
+    expect(formatWorkOrderDeliverCommand("wo#0000000000000009")).toBe("@wo/deliver wo#0000000000000009");
+    expect(formatWorkOrderCancelCommand("wo#0000000000000009")).toBe("@wo/cancel wo#0000000000000009");
+    expect(formatWorkOrderRestampCommand("wo#0000000000000009", "emergency-restart")).toBe(
+      "@wo/restamp wo#0000000000000009=emergency-restart",
+    );
+    expect(formatWorkOrderReclaimCommand("#40")).toBe("@wo/reclaim 40");
+
+    const rawLines = [
+      "Facility #40: 4 slots (2 available)",
+      "Facility #40: 4 slots (2 available), owner org:3, capabilities [refine, fabricate]",
+      "Facility #40: customers public, margin 150 per mille; policy revision 7.",
+      "(more: @facility/list =40)",
+      "wo#0000000000000009: Draft",
+      "wo#0000000000000009: Draft at facility #40, quantity 5.",
+      "wo#0000000000000009: fee 320 cr, duration 18 work units.",
+      "wo#000000000000000a: Completed",
+      'wo#000000000000000b: Interrupted { reason: "drift" }',
+      "(more: @wo/list =wo#000000000000000b)",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldFacilityWorkOrderLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseFacilityWorkOrderLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.facilities).toHaveLength(1);
+    expect(desk.facilities[0]?.owner).toBe("org:3");
+    expect(desk.facilities[0]?.capabilities).toEqual(["refine", "fabricate"]);
+    expect(desk.facilities[0]?.marginPermille).toBe(150);
+    expect(desk.facilitiesNextAfter).toBe("40");
+    expect(desk.workOrders).toHaveLength(3);
+    expect(desk.workOrders[0]?.isDraft).toBe(true);
+    expect(desk.workOrders[0]?.facilityId).toBe("40");
+    expect(desk.workOrders[0]?.quantity).toBe(5);
+    expect(desk.workOrders[0]?.quoteSummary).toBe("fee 320 cr, duration 18 work units");
+    expect(desk.workOrders[1]?.isReadyOrCompleted).toBe(true);
+    expect(desk.workOrders[2]?.isInterrupted).toBe(true);
+    expect(desk.workOrdersNextAfter).toBe("wo#000000000000000b");
   });
 });

@@ -45,6 +45,7 @@ import {
   foldSortieBoardLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
+  foldFacilityWorkOrderLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -221,6 +222,7 @@ export type PendingSysParserFamily =
   | "salvageDesk"
   | "treasuryDesk"
   | "fleetCustody"
+  | "facilityWorkOrders"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -337,6 +339,14 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("fleetCustody");
   }
+  else if (
+    head === "@facility" ||
+    head.startsWith("@facility/") ||
+    head === "@wo" ||
+    head.startsWith("@wo/")
+  ) {
+    out.push("facilityWorkOrders");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (
     head === "+core" ||
@@ -443,6 +453,8 @@ export class TacsimPortStore {
   treasuryDeskLines = $state<string[]>([]);
   /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
   fleetCustodyLines = $state<string[]>([]);
+  /** Wave OG: Latest `@facility` & `@wo` industrial work-order lines. */
+  facilityWorkOrderLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -736,6 +748,7 @@ export class TacsimPortStore {
     this.salvageDeskLines = [];
     this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
+    this.facilityWorkOrderLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1227,6 +1240,14 @@ export class TacsimPortStore {
       if (custody !== null) {
         this.fleetCustodyLines = custody;
         markConsumed(pCustody);
+      }
+    }
+    const pFacWo = this.#pendingQueryEntry("facilityWorkOrders", now);
+    if (pFacWo) {
+      const facWo = foldFacilityWorkOrderLines(this.facilityWorkOrderLines, line);
+      if (facWo !== null) {
+        this.facilityWorkOrderLines = facWo;
+        markConsumed(pFacWo);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);
