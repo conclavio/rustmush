@@ -24497,6 +24497,112 @@ namespace TacSim.UI
             plan.Tracks.Add(new CorridorQuestTrackRow { TrackId = "leila_branch", Label = "Leila Post-Arrival Branch (tacsim.leila_next_work)", QuestCount = 2, KeyNpcNames = "Leila Mensah-Kovács (Stickney -> Ceres)", MutuallyExclusive = true, RewardAndUnlockSummary = "Mutually exclusive choice after Ceres arrival: leila_trade (Stickney fittings -> Ceres sale) OR leila_survey (fresh scan + sounding)." });
             return plan;
         }
+
+        // ── Wave QO: Space Combat Mount & Point-Defense Screen Calculator + Rig Battery, Core Drill & Survey Mast Sortie Budget ──
+
+        public static SpaceCombatMountAndScreenPlan BuildSpaceCombatMountAndScreenPlanner(TacSimTradeAndShipState trade)
+        {
+            string activeHull = !string.IsNullOrWhiteSpace(trade?.ShipHullClass)
+                ? trade.ShipHullClass.Trim().ToLowerInvariant()
+                : "dray";
+            bool isWarship = activeHull == "corvette" || activeHull == "halcyon";
+
+            var plan = new SpaceCombatMountAndScreenPlan
+            {
+                ActiveHullClass = activeHull,
+                TorpedoSalvoSize = 2,
+                TorpedoWarheadDamage = 180,
+                TorpedoIntegrity = 100,
+                TorpedoReloadMs = 8000,
+                LaserDefenseRangeKm = 45,
+                LaserDefenseCycleMs = 4000,
+                LaserFalloffHalfKm = 25,
+                RotaryEnvelopeMeters = 4000,
+                RotaryBurstDamage = 50,
+                SpinalDamage = 145,
+                SpinalStandardMuzzleKms = 20,
+                SpinalRaiderMuzzleKms = 12,
+                Status = isWarship ? "warship_screen_sealed" : "hauler_screen_leaks",
+                StatusLabel = isWarship
+                    ? "Warship Screen Sealed · Stops Lone 2-Torp Salvo"
+                    : "Hauler Screen Leaks 1/2 Torps · Flip 1 Laser to Defense",
+                AdvisoryNote = isWarship
+                    ? "Warship PD screen (1 defense laser @ 45km/4s + 2 rotaries @ 4km/0.5s, or Halcyon's 4 rotaries) stops a lone 2-torpedo salvo (180 dmg each). Spinal rounds (145 dmg, 20 km/s standard vs 12 km/s raider) bypass PD & lasers completely — dodge with lateral dV burns!"
+                    : "Hauler defense warning: Dray/Dray-P start with both lasers in offense — 2 rotaries alone (4km envelope, 50 dmg/0.5s) stop only 1 of 2 torpedoes in a salvo (100 int / 180 dmg). Flip 1 laser to defense (45km, 4s cycle) to seal your screen! Spinal slugs (145 dmg) bypass PD — dodge by burning.",
+                CheckShipCommand = "+ship",
+                QuotePdBoxCommand = "+works/quote pd_box",
+                QuoteTorpedoCommand = "+works/quote torpedo"
+            };
+
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "dray", Label = "Dray Bulk Hauler", Decoys = 4, TorpedoMag = 0, SpinalMag = 0, SpinalMuzzleKms = 0, RotaryCount = 2, RotaryTotalMag = 4000, DefaultDefenseLasers = 0, StopsLoneTorpedoSalvoDefault = false, ScreenVerdict = "Leaks 1 of 2 torpedoes unless at least 1 laser flips to defense (45km, 4s cycle)." });
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "dray_p", Label = "Dray-P Prospector", Decoys = 4, TorpedoMag = 0, SpinalMag = 0, SpinalMuzzleKms = 0, RotaryCount = 2, RotaryTotalMag = 4000, DefaultDefenseLasers = 0, StopsLoneTorpedoSalvoDefault = false, ScreenVerdict = "Same hauler screen as Dray — flip 1 laser to defense when under torpedo fire." });
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "corvette", Label = "Customs Corvette", Decoys = 6, TorpedoMag = 8, SpinalMag = 24, SpinalMuzzleKms = 20, RotaryCount = 2, RotaryTotalMag = 6000, DefaultDefenseLasers = 1, StopsLoneTorpedoSalvoDefault = true, ScreenVerdict = "Warship screen (1 defense laser + 2 rotaries stops lone salvo); 45-dmg short laser + 20 km/s spinal." });
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "corvette_interdictor", Label = "Interdictor Picket", Decoys = 6, TorpedoMag = 8, SpinalMag = 24, SpinalMuzzleKms = 20, RotaryCount = 2, RotaryTotalMag = 6000, DefaultDefenseLasers = 1, StopsLoneTorpedoSalvoDefault = true, ScreenVerdict = "Warship screen (1 defense laser + 2 rotaries); dual 150km turret lasers + 20 km/s spinal." });
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "raider_heavy", Label = "Belt Raider", Decoys = 6, TorpedoMag = 8, SpinalMag = 24, SpinalMuzzleKms = 12, RotaryCount = 2, RotaryTotalMag = 6000, DefaultDefenseLasers = 1, StopsLoneTorpedoSalvoDefault = true, ScreenVerdict = "Warship screen, but slow 12 km/s spinal gives 67% longer burn-dodge window." });
+            plan.Fits.Add(new SpaceCombatFitScreenRow { FitId = "halcyon", Label = "Halcyon Cruiser", Decoys = 8, TorpedoMag = 16, SpinalMag = 32, SpinalMuzzleKms = 20, RotaryCount = 4, RotaryTotalMag = 16000, DefaultDefenseLasers = 0, StopsLoneTorpedoSalvoDefault = true, ScreenVerdict = "4 rotaries alone stop a lone salvo while both lasers stay in offense; 16 torps / 32 spinal." });
+            return plan;
+        }
+
+        public static RigBatteryAndMastBudgetPlan BuildRigBatteryAndMastBudgetPlanner(TacSimTradeAndShipState trade)
+        {
+            const int capacityCu = 100000;
+            const int reserveFloorCu = 5000;
+            const int usableBudgetCu = capacityCu - reserveFloorCu;
+            const int regolithCuPerKm = 2250;
+            const int scanPlusSoundCu = 3000;
+
+            var plan = new RigBatteryAndMastBudgetPlan
+            {
+                BatteryCapacityCu = capacityCu,
+                ReserveFloorCu = reserveFloorCu,
+                UsableBudgetCu = usableBudgetCu,
+                BayRechargeCuPerHour = 50000,
+                Unload10mRechargeCu = 8333,
+                RegolithCuPerKm = regolithCuPerKm,
+                WideScanSeconds = 600,
+                WideScanRadiusCells = 48,
+                WideScanEnergyCu = 1000,
+                SoundingSeconds = 1200,
+                SoundingRadiusCells = 16,
+                QuietSoundingRadiusCells = 8,
+                SoundingEnergyCu = 2000,
+                DrillCycleSeconds = 1800,
+                DrillEnergyPerCycleCu = 2000,
+                Status = "rig_energy_budget_ready",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+
+            void AddRichness(string r, string lbl, int yieldT)
+            {
+                int cycles = (12 + yieldT - 1) / yieldT;
+                int drillCu = cycles * 2000;
+                int remDrive = Math.Max(0, usableBudgetCu - scanPlusSoundCu - drillCu);
+                int rtKmTenths = (remDrive * 10) / regolithCuPerKm;
+                plan.RichnessRows.Add(new CoreDrillRichnessBudgetRow
+                {
+                    Richness = r,
+                    Label = lbl,
+                    YieldTonnesPerCycle = yieldT,
+                    CyclesFor12tHopper = cycles,
+                    HoursFor12tHopperTenths = cycles * 5,
+                    DrillEnergyCu = drillCu,
+                    RemainingDriveCuAfterScanSound = remDrive,
+                    MaxRoundTripRegolithKmTenths = rtKmTenths,
+                    MaxOneWayRadiusKmTenths = rtKmTenths / 2
+                });
+            }
+
+            AddRichness("rich", "Rich Pocket (3 t / 30m)", 3);
+            AddRichness("fair", "Fair Pocket (2 t / 30m)", 2);
+            AddRichness("lean", "Lean Pocket (1 t / 30m)", 1);
+
+            int richOneWayTenths = plan.RichnessRows[0].MaxOneWayRadiusKmTenths;
+            plan.StatusLabel = $"95k Usable CU · Rich 12t = 2.0h / {(richOneWayTenths / 10.0).ToString("0.0", CultureInfo.InvariantCulture)}km Radius";
+            plan.AdvisoryNote = "Mk1 battery holds 100k cu (5k reserve -> 95k usable; 2,250 cu/km on regolith; bay umbilical recharges 50k cu/h -> +8.3k cu per 10m unload). Survey mast: wide scan 10m / 1k cu (48-cell radius = 9 fields), sounding 20m / 2k cu (16 cells; quiet 8). Filling a 12t hopper takes 4 cycles / 2.0h / 8k cu on Rich (18.6 km max one-way radius), 6 cycles / 3.0h on Fair, or 12 cycles / 6.0h / 24k cu on Lean (15.1 km radius).";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28885,5 +28991,84 @@ namespace TacSim.UI
         public string CheckQuestCommand = "+quest";
         public string CheckCoopCommand = "+coop";
         public string CheckPassageCommand = "+passage";
+    }
+
+    // Wave QO: Space Combat Mount & Point-Defense Screen Calculator + Rig Battery, Core Drill & Survey Mast Sortie Budget DTOs
+    public sealed class SpaceCombatFitScreenRow
+    {
+        public string FitId = string.Empty;
+        public string Label = string.Empty;
+        public int Decoys;
+        public int TorpedoMag;
+        public int SpinalMag;
+        public int SpinalMuzzleKms;
+        public int RotaryCount;
+        public int RotaryTotalMag;
+        public int DefaultDefenseLasers;
+        public bool StopsLoneTorpedoSalvoDefault;
+        public string ScreenVerdict = string.Empty;
+    }
+
+    public sealed class SpaceCombatMountAndScreenPlan
+    {
+        public string ActiveHullClass = "dray";
+        public int TorpedoSalvoSize = 2;
+        public int TorpedoWarheadDamage = 180;
+        public int TorpedoIntegrity = 100;
+        public int TorpedoReloadMs = 8000;
+        public int LaserDefenseRangeKm = 45;
+        public int LaserDefenseCycleMs = 4000;
+        public int LaserFalloffHalfKm = 25;
+        public int RotaryEnvelopeMeters = 4000;
+        public int RotaryBurstDamage = 50;
+        public int SpinalDamage = 145;
+        public int SpinalStandardMuzzleKms = 20;
+        public int SpinalRaiderMuzzleKms = 12;
+        public List<SpaceCombatFitScreenRow> Fits { get; } = new List<SpaceCombatFitScreenRow>();
+        public string Status = "hauler_screen_leaks";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string QuotePdBoxCommand = "+works/quote pd_box";
+        public string QuoteTorpedoCommand = "+works/quote torpedo";
+    }
+
+    public sealed class CoreDrillRichnessBudgetRow
+    {
+        public string Richness = string.Empty;
+        public string Label = string.Empty;
+        public int YieldTonnesPerCycle;
+        public int CyclesFor12tHopper;
+        public int HoursFor12tHopperTenths;
+        public int DrillEnergyCu;
+        public int RemainingDriveCuAfterScanSound;
+        public int MaxRoundTripRegolithKmTenths;
+        public int MaxOneWayRadiusKmTenths;
+    }
+
+    public sealed class RigBatteryAndMastBudgetPlan
+    {
+        public int BatteryCapacityCu = 100000;
+        public int ReserveFloorCu = 5000;
+        public int UsableBudgetCu = 95000;
+        public int BayRechargeCuPerHour = 50000;
+        public int Unload10mRechargeCu = 8333;
+        public int RegolithCuPerKm = 2250;
+        public int WideScanSeconds = 600;
+        public int WideScanRadiusCells = 48;
+        public int WideScanEnergyCu = 1000;
+        public int SoundingSeconds = 1200;
+        public int SoundingRadiusCells = 16;
+        public int QuietSoundingRadiusCells = 8;
+        public int SoundingEnergyCu = 2000;
+        public int DrillCycleSeconds = 1800;
+        public int DrillEnergyPerCycleCu = 2000;
+        public List<CoreDrillRichnessBudgetRow> RichnessRows { get; } = new List<CoreDrillRichnessBudgetRow>();
+        public string Status = "rig_energy_budget_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
     }
 }
