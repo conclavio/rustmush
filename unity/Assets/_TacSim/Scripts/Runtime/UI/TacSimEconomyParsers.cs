@@ -26189,6 +26189,58 @@ namespace TacSim.UI
             plan.Rules.Add(new TychoUnderwritingRuleRow { Id = "funded_reserves_immutable", Label = "Pre-Reserved Insurer Liability & Immutable Captured Terms", ValueText = "100% reserved balance · later revisions never mutate live policies", Detail = "Maximum payout liability must be reserved from the insurer's existing available balance before premium becomes income; captured policy terms stay immutable even if product schedules later change." });
             return plan;
         }
+
+        // ── Wave RP: Surface Ore Extraction Cycles & Cursor + Space Ship Magazine Rearm Rules ──
+
+        public static SurfaceMiningCyclesPlan BuildSurfaceMiningCyclesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceMiningCyclesPlan
+            {
+                Mk1LeanYieldT = 1,
+                Mk1FairYieldT = 2,
+                Mk1RichYieldT = 3,
+                Mk1BlindCoreRoomT = 3,
+                MaxPocketTonnes = 24,
+                MaxCursorRows = 64,
+                MaxPocketNumber = 1024,
+                RunEndPrecedenceCount = 8,
+                RockMultipliesCycleTime = true,
+                WorkedOutDepositRerolls = true,
+                Status = "surface_mining_cycles_ready",
+                StatusLabel = "Mk1 Yield 1/2/3 t (24 t Max) · Rock Slows Cycle · 3 t Blind Room · Auto Re-Roll",
+                AdvisoryNote = "Surface mining yields 1/2/3 t per cycle on Lean/Fair/Rich pockets (up to 24 t max; final cycle takes remainder) while rock multiplies cycle time by rock_factor. Blind coring requires 3 t free room so fitting never leaks pocket grade, runs end on an 8-step precedence ladder, and worked-out surface deposits re-roll atomically while maintaining the 60 s pocket cursor invariant.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SurfaceMineRuleRow { Id = "yield_and_rock_pace", Label = "Mk1 Cycle Yield & Rock Footing Pace", ValueText = "Lean 1 t · Fair 2 t · Rich 3 t · rock multiplies cycle time", Detail = "Pocket richness sets yield per cycle (1/2/3 t on drill_core_mk1 up to 24 t max pocket, last cycle remainder), while terrain sets pace: bare rock multiplies base cycle_s by rock_factor." });
+            plan.Rules.Add(new SurfaceMineRuleRow { Id = "blind_room_guard", Label = "3-Tonne Blind-Core Room Guard & 8-Step End Precedence", ValueText = "Blind core needs 3 t room · Refused > WorkedOut > Stopped > Dark > License > Claimed > Lease > Done", Detail = "Blind coring always checks room for the richest class (3 t) so refusing never leaks hidden pocket grade; multi-cycle runs settle under an explicit 8-level precedence ladder." });
+            plan.Rules.Add(new SurfaceMineRuleRow { Id = "cursor_and_reroll", Label = "Pocket Cursor Audit & Worked-Out Deposit Re-Roll", ValueText = "Up to 64 drawn rows (1..1,024 pockets) · atomic re-roll on depletion", Detail = "Every extraction updates the deposit's durable cursor in the same bundle so 60 s reserve audits always balance; when a surface deposit works out, it re-rolls its reserve pool cleanly." });
+            return plan;
+        }
+
+        public static SpaceMagazineRearmPlan BuildSpaceMagazineRearmAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SpaceMagazineRearmPlan
+            {
+                AmmoFamilyCount = 3,
+                PdBoxRounds = 500,
+                SpaceRearmWholeUnitsOnly = true,
+                DrawsHoldBeforeWorkshopStores = true,
+                GroundRearmRoundsUpUnit = true,
+                ShortfallEscrowedAtCatalogPrice = true,
+                Status = "space_rearm_rules_ready",
+                StatusLabel = "3 Space Ammo Goods · 500-Rd Rotary Box · Whole-Unit Only · Hold Before Stores",
+                AdvisoryNote = "Spacecraft magazine rearm covers 3 goods (torpedo, spinal_round, and 500-round pd_box) and loads whole units that fit in shortfall—so a rotary short under 500 rounds waits rather than wasting ammo (unlike ground rearm, which rounds up a unit). Rearming draws from the ship's hold first and buys only the shortfall from workshop stores at catalog price into escrow.",
+                CheckBayCommand = "+bay ship",
+                CheckBayQuoteCommand = "+bay/quote ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new SpaceRearmRuleRow { Id = "three_space_ammo_families", Label = "3 Space Munitions Families & 500-Round Rotary Boxes", ValueText = "torpedo · spinal_round · pd_box (500 rounds/box)", Detail = "Space hulls persist fired counts across torpedo tubes, spinal railguns, and point-defense rotaries until rearmed in a port workshop bay using their matching munitions goods." });
+            plan.Rules.Add(new SpaceRearmRuleRow { Id = "whole_unit_no_waste", Label = "Whole-Unit Space Loading (No Lost Rounds) vs Ground Round-Up", ValueText = "Space loads whole boxes that fit · <500 short waits", Detail = "Space rearm only loads whole goods units that fit inside the magazine shortfall (a rotary short by fewer than 500 rounds waits for the next box so zero rounds are lost), whereas ground rearm rounds up a unit." });
+            plan.Rules.Add(new SpaceRearmRuleRow { Id = "hold_first_stores_split", Label = "Ship Hold First, Then Workshop Storefront Split", ValueText = "Draws hold first · shortfall bought at catalog price into escrow", Detail = "Bay rearm draws munitions from the ship's own hold first and purchases only the remaining shortfall from the workshop operator's storefront at catalog price, escrowed alongside per-round labor." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32229,5 +32281,59 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckMindsCommand = "+minds";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class SurfaceMineRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceMiningCyclesPlan
+    {
+        public int Mk1LeanYieldT = 1;
+        public int Mk1FairYieldT = 2;
+        public int Mk1RichYieldT = 3;
+        public int Mk1BlindCoreRoomT = 3;
+        public int MaxPocketTonnes = 24;
+        public int MaxCursorRows = 64;
+        public int MaxPocketNumber = 1024;
+        public int RunEndPrecedenceCount = 8;
+        public bool RockMultipliesCycleTime = true;
+        public bool WorkedOutDepositRerolls = true;
+        public List<SurfaceMineRuleRow> Rules { get; } = new List<SurfaceMineRuleRow>();
+        public string Status = "surface_mining_cycles_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+    }
+
+    public sealed class SpaceRearmRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SpaceMagazineRearmPlan
+    {
+        public int AmmoFamilyCount = 3;
+        public int PdBoxRounds = 500;
+        public bool SpaceRearmWholeUnitsOnly = true;
+        public bool DrawsHoldBeforeWorkshopStores = true;
+        public bool GroundRearmRoundsUpUnit = true;
+        public bool ShortfallEscrowedAtCatalogPrice = true;
+        public List<SpaceRearmRuleRow> Rules { get; } = new List<SpaceRearmRuleRow>();
+        public string Status = "space_rearm_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string CheckBayQuoteCommand = "+bay/quote ship";
+        public string CheckMarketCommand = "+market";
     }
 }

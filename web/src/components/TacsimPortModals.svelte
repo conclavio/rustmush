@@ -327,6 +327,8 @@
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
     buildSpaceBubbleAndWeaponsRulesAdvisor,
+    buildSpaceMagazineRearmAdvisor,
+    buildSurfaceMiningCyclesAdvisor,
     buildSurfaceReadingFootingAdvisor,
     buildSurfaceTowAndSalvageCustodyAdvisor,
     buildTychoUnderwritingTermsAdvisor,
@@ -3088,6 +3090,12 @@
   );
   const liveTychoUnderwritingTerms = $derived(
     buildTychoUnderwritingTermsAdvisor(app.tacsim.trade),
+  );
+  const liveSurfaceMiningCycles = $derived(
+    buildSurfaceMiningCyclesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceMagazineRearm = $derived(
+    buildSpaceMagazineRearmAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15351,6 +15359,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTychoUnderwritingTerms.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Ore Extraction Cycles, Blind Room &amp; Pocket Cursor</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceMiningCycles.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMiningCycles.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSurfaceMiningCycles.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface ore extraction cycles blind room and pocket cursor">
+                  <div class="order-card-head">
+                    <strong>Drill Yield &amp; Deposit Re-Roll</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSurfaceMiningCycles.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceMiningCycles.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Ship Magazine Rearm Rounding &amp; Hold-Before-Stores Split</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceMagazineRearm.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceMagazineRearm.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceMagazineRearm.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space ship magazine rearm rounding and hold-before-stores split">
+                  <div class="order-card-head">
+                    <strong>Space Rearm Box &amp; Draw Order</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceMagazineRearm.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceMagazineRearm.advisoryNote}</p>
                 </div>
               </section>
             {/if}

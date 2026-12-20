@@ -252,6 +252,8 @@ import {
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
   buildSpaceBubbleAndWeaponsRulesAdvisor,
+  buildSpaceMagazineRearmAdvisor,
+  buildSurfaceMiningCyclesAdvisor,
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
   buildTychoUnderwritingTermsAdvisor,
@@ -7226,5 +7228,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(uw.checkShipCommand).toBe("+ship");
     expect(uw.checkMindsCommand).toBe("+minds");
     expect(uw.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave RP: computes surface mining cycle yields/blind room and space magazine whole-unit rearm rules", () => {
+    // 1. Surface Ore Extraction Cycles, Blind Room & Pocket Cursor
+    const mine = buildSurfaceMiningCyclesAdvisor({});
+    expect(mine.status).toBe("surface_mining_cycles_ready");
+    expect(mine.mk1LeanYieldT).toBe(1);
+    expect(mine.mk1FairYieldT).toBe(2);
+    expect(mine.mk1RichYieldT).toBe(3);
+    expect(mine.mk1BlindCoreRoomT).toBe(3);
+    expect(mine.maxPocketTonnes).toBe(24);
+    expect(mine.maxCursorRows).toBe(64);
+    expect(mine.maxPocketNumber).toBe(1024);
+    expect(mine.runEndPrecedenceCount).toBe(8);
+    expect(mine.rockMultipliesCycleTime).toBe(true);
+    expect(mine.workedOutDepositRerolls).toBe(true);
+    expect(mine.rules).toHaveLength(3);
+    expect(mine.checkTvCommand).toBe("+tv");
+    expect(mine.checkGroundChartCommand).toBe("+chart/ground");
+    expect(mine.checkSurveyCommand).toBe("+survey");
+
+    // 2. Space Ship Magazine Rearm Rounding & Hold-Before-Stores Split
+    const rearm = buildSpaceMagazineRearmAdvisor({});
+    expect(rearm.status).toBe("space_rearm_rules_ready");
+    expect(rearm.ammoFamilyCount).toBe(3);
+    expect(rearm.pdBoxRounds).toBe(500);
+    expect(rearm.spaceRearmWholeUnitsOnly).toBe(true);
+    expect(rearm.drawsHoldBeforeWorkshopStores).toBe(true);
+    expect(rearm.groundRearmRoundsUpUnit).toBe(true);
+    expect(rearm.shortfallEscrowedAtCatalogPrice).toBe(true);
+    expect(rearm.rules).toHaveLength(3);
+    expect(rearm.checkBayCommand).toBe("+bay ship");
+    expect(rearm.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(rearm.checkMarketCommand).toBe("+market");
   });
 });

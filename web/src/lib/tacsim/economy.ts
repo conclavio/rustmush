@@ -34870,3 +34870,141 @@ export function buildTychoUnderwritingTermsAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+// ── Wave RP: Surface Ore Extraction Cycles & Cursor + Space Ship Magazine Rearm Rules ──
+
+export interface SurfaceMineRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SurfaceMiningCyclesPlan {
+  mk1LeanYieldT: number;
+  mk1FairYieldT: number;
+  mk1RichYieldT: number;
+  mk1BlindCoreRoomT: number;
+  maxPocketTonnes: number;
+  maxCursorRows: number;
+  maxPocketNumber: number;
+  runEndPrecedenceCount: number;
+  rockMultipliesCycleTime: boolean;
+  workedOutDepositRerolls: boolean;
+  rules: SurfaceMineRuleRow[];
+  status: "surface_mining_cycles_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkTvCommand: string;
+  checkGroundChartCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSurfaceMiningCyclesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SurfaceMiningCyclesPlan {
+  const rules: SurfaceMineRuleRow[] = [
+    {
+      id: "yield_and_rock_pace",
+      label: "Mk1 Cycle Yield & Rock Footing Pace",
+      valueText: "Lean 1 t · Fair 2 t · Rich 3 t · rock multiplies cycle time",
+      detail: "Pocket richness sets yield per cycle (1/2/3 t on drill_core_mk1 up to 24 t max pocket, last cycle remainder), while terrain sets pace: bare rock multiplies base cycle_s by rock_factor.",
+    },
+    {
+      id: "blind_room_guard",
+      label: "3-Tonne Blind-Core Room Guard & 8-Step End Precedence",
+      valueText: "Blind core needs 3 t room · Refused > WorkedOut > Stopped > Dark > License > Claimed > Lease > Done",
+      detail: "Blind coring always checks room for the richest class (3 t) so refusing never leaks hidden pocket grade; multi-cycle runs settle under an explicit 8-level precedence ladder.",
+    },
+    {
+      id: "cursor_and_reroll",
+      label: "Pocket Cursor Audit & Worked-Out Deposit Re-Roll",
+      valueText: "Up to 64 drawn rows (1..1,024 pockets) · atomic re-roll on depletion",
+      detail: "Every extraction updates the deposit's durable cursor in the same bundle so 60 s reserve audits always balance; when a surface deposit works out, it re-rolls its reserve pool cleanly.",
+    },
+  ];
+  return {
+    mk1LeanYieldT: 1,
+    mk1FairYieldT: 2,
+    mk1RichYieldT: 3,
+    mk1BlindCoreRoomT: 3,
+    maxPocketTonnes: 24,
+    maxCursorRows: 64,
+    maxPocketNumber: 1024,
+    runEndPrecedenceCount: 8,
+    rockMultipliesCycleTime: true,
+    workedOutDepositRerolls: true,
+    rules,
+    status: "surface_mining_cycles_ready",
+    statusLabel: "Mk1 Yield 1/2/3 t (24 t Max) · Rock Slows Cycle · 3 t Blind Room · Auto Re-Roll",
+    advisoryNote:
+      "Surface mining yields 1/2/3 t per cycle on Lean/Fair/Rich pockets (up to 24 t max; final cycle takes remainder) while rock multiplies cycle time by rock_factor. Blind coring requires 3 t free room so fitting never leaks pocket grade, runs end on an 8-step precedence ladder, and worked-out surface deposits re-roll atomically while maintaining the 60 s pocket cursor invariant.",
+    checkTvCommand: "+tv",
+    checkGroundChartCommand: "+chart/ground",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface SpaceRearmRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceMagazineRearmPlan {
+  ammoFamilyCount: number;
+  pdBoxRounds: number;
+  spaceRearmWholeUnitsOnly: boolean;
+  drawsHoldBeforeWorkshopStores: boolean;
+  groundRearmRoundsUpUnit: boolean;
+  shortfallEscrowedAtCatalogPrice: boolean;
+  rules: SpaceRearmRuleRow[];
+  status: "space_rearm_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkBayQuoteCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildSpaceMagazineRearmAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceMagazineRearmPlan {
+  const rules: SpaceRearmRuleRow[] = [
+    {
+      id: "three_space_ammo_families",
+      label: "3 Space Munitions Families & 500-Round Rotary Boxes",
+      valueText: "torpedo · spinal_round · pd_box (500 rounds/box)",
+      detail: "Space hulls persist fired counts across torpedo tubes, spinal railguns, and point-defense rotaries until rearmed in a port workshop bay using their matching munitions goods.",
+    },
+    {
+      id: "whole_unit_no_waste",
+      label: "Whole-Unit Space Loading (No Lost Rounds) vs Ground Round-Up",
+      valueText: "Space loads whole boxes that fit · <500 short waits",
+      detail: "Space rearm only loads whole goods units that fit inside the magazine shortfall (a rotary short by fewer than 500 rounds waits for the next box so zero rounds are lost), whereas ground rearm rounds up a unit.",
+    },
+    {
+      id: "hold_first_stores_split",
+      label: "Ship Hold First, Then Workshop Storefront Split",
+      valueText: "Draws hold first · shortfall bought at catalog price into escrow",
+      detail: "Bay rearm draws munitions from the ship's own hold first and purchases only the remaining shortfall from the workshop operator's storefront at catalog price, escrowed alongside per-round labor.",
+    },
+  ];
+  return {
+    ammoFamilyCount: 3,
+    pdBoxRounds: 500,
+    spaceRearmWholeUnitsOnly: true,
+    drawsHoldBeforeWorkshopStores: true,
+    groundRearmRoundsUpUnit: true,
+    shortfallEscrowedAtCatalogPrice: true,
+    rules,
+    status: "space_rearm_rules_ready",
+    statusLabel: "3 Space Ammo Goods · 500-Rd Rotary Box · Whole-Unit Only · Hold Before Stores",
+    advisoryNote:
+      "Spacecraft magazine rearm covers 3 goods (torpedo, spinal_round, and 500-round pd_box) and loads whole units that fit in shortfall—so a rotary short under 500 rounds waits rather than wasting ammo (unlike ground rearm, which rounds up a unit). Rearming draws from the ship's hold first and buys only the shortfall from workshop stores at catalog price into escrow.",
+    checkBayCommand: "+bay ship",
+    checkBayQuoteCommand: "+bay/quote ship",
+    checkMarketCommand: "+market",
+  };
+}
