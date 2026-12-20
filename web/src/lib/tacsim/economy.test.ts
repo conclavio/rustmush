@@ -244,7 +244,9 @@ import {
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
   buildMindAuthorRulesAndRetirementAdvisor,
+  buildMindKernelFeeScheduleAdvisor,
   buildMindProcurementRankingAdvisor,
+  buildOccatorSurveyBoardTermsAdvisor,
   buildOwnStockMillCadenceAdvisor,
   buildPassagePlannerPhysicsAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
@@ -7494,5 +7496,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fine.checkCoreCommand).toBe("+core");
     expect(fine.checkMindsCommand).toBe("+minds");
     expect(fine.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave RX: computes mind kernel op fee schedule and Occator finite survey commission terms", () => {
+    // 1. Mind Sandbox Kernel Operation Fee Schedule
+    const fees = buildMindKernelFeeScheduleAdvisor({});
+    expect(fees.status).toBe("mind_kernel_fees_ready");
+    expect(fees.feeThinkSetup).toBe(20);
+    expect(fees.feeReadPlot).toBe(1);
+    expect(fees.feeHealthOrRangesOrRand).toBe(2);
+    expect(fees.feeHostileBase).toBe(4);
+    expect(fees.feeHostilePerRow).toBe(3);
+    expect(fees.feeTerrainOrSpot).toBe(4);
+    expect(fees.feeLineToTrace).toBe(20);
+    expect(fees.feeNavPicker).toBe(30);
+    expect(fees.maxTerrainReadsPerThink).toBe(16);
+    expect(fees.gettersAndStationsFree).toBe(true);
+    expect(fees.rules).toHaveLength(3);
+    expect(fees.checkMindsCommand).toBe("+minds");
+    expect(fees.checkCoreCommand).toBe("+core");
+    expect(fees.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Occator Finite Survey Commission Board Terms
+    const surv = buildOccatorSurveyBoardTermsAdvisor({});
+    expect(surv.status).toBe("occator_survey_board_ready");
+    expect(surv.shippedOfferCount).toBe(4);
+    expect(surv.pocketsPerCommission).toBe(256);
+    expect(surv.rewardMajorCredits).toBe(500);
+    expect(surv.termIcDays).toBe(28);
+    expect(surv.settlementGraceIcDays).toBe(1);
+    expect(surv.occatorStandingGain).toBe(10);
+    expect(surv.maxConcurrentPerAccount).toBe(1);
+    expect(surv.workMustStartAfterAcceptance).toBe(true);
+    expect(surv.paidOfferNeverReopens).toBe(true);
+    expect(surv.rules).toHaveLength(3);
+    expect(surv.checkSurveyCommand).toBe("+survey");
+    expect(surv.checkGroundChartCommand).toBe("+chart/ground");
+    expect(surv.checkTvCommand).toBe("+tv");
   });
 });

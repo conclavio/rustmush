@@ -26585,6 +26585,61 @@ namespace TacSim.UI
             plan.Rules.Add(new RegistryFineRuleRow { Id = "forfeit_after_hold_window", Label = "Hold Window Before Closed Registry Forfeit Title Transfer", ValueText = "Refused inside seizure_hold_ic_days · transfers title to Registry after hold", Detail = "Forfeiture is refused while a seized core remains inside its seizure_hold_ic_days grace period; once elapsed, the closed forfeit plan releases the dispute claim and transfers core title permanently to the Registry organization." });
             return plan;
         }
+
+        // ── Wave RX (PR 107): Mind Kernel Operation Fee Schedule + Occator Finite Survey Commission Board Terms ──
+
+        public static MindKernelFeeSchedulePlan BuildMindKernelFeeScheduleAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindKernelFeeSchedulePlan
+            {
+                FeeThinkSetup = 20,
+                FeeReadPlot = 1,
+                FeeHealthOrRangesOrRand = 2,
+                FeeHostileBase = 4,
+                FeeHostilePerRow = 3,
+                FeeTerrainOrSpot = 4,
+                FeeLineToTrace = 20,
+                FeeNavPicker = 30,
+                MaxTerrainReadsPerThink = 16,
+                GettersAndStationsFree = true,
+                Status = "mind_kernel_fees_ready",
+                StatusLabel = "20 Setup · 1 Read · 4+3/Row Hostile · 20 Trace · 30 Nav · Free Getters",
+                AdvisoryNote = "Mind sandbox kernels charge explicit op fees against your core class budget (~42 ns/op): 20 setup per think, 1 plot read, 2 health/ranges/rand, 4 + 3/row best_hostile, 4 terrain/spot (max 16 terrain reads/think), 20 line_to trace (tier-capped), and 30 nav picker, while plain getters and station calls cost 0.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindKernelFeeRuleRow { Id = "think_setup_and_reads", Label = "Per-Think Setup Fee, Plot Reads & Free Getters/Stations", ValueText = "20 setup · 1 plot read · 2 health/ranges/rand · 0 getters & stations", Detail = "Every think pays 20 setup ops before its first instruction; odds, aspect, contact, is_dry, would_overheat, and fight_limit_cm cost 1 op, health_permille/ranges/rand cost 2 ops, and plain getters, integer helpers, and station functions cost zero." });
+            plan.Rules.Add(new MindKernelFeeRuleRow { Id = "contact_scan_and_map_reads", Label = "Linear Contact Scan Pricing & Capped Terrain Lookups", ValueText = "best_hostile 4 + 3/row · holds_a_hostile 1 + 1/row · terrain/spot 4 (max 16)", Detail = "Scanning contacts scales linearly with visible contact rows (4 + 3 per row for best_hostile, 1 + 1 per row for holds_a_hostile), while terrain_at and spot_cell cost 4 ops each (terrain_at capped at 16 local reads per think)." });
+            plan.Rules.Add(new MindKernelFeeRuleRow { Id = "trace_and_nav_kernel_fees", Label = "Heavy Trace & Navigation Picker Kernel Costs", ValueText = "line_to 20 (tier-capped) · nav pickers 30 · calibrated ~42 ns/op", Detail = "Line-of-sight traces (line_to) cost 20 ops with a tier cap per think, and motor navigation pickers (entry_cell, far_entry_cell, stand_off_cell, patrol_step, fall_back_to_waypoint) cost 30 ops each against the class budget." });
+            return plan;
+        }
+
+        public static OccatorSurveyBoardTermsPlan BuildOccatorSurveyBoardTermsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OccatorSurveyBoardTermsPlan
+            {
+                ShippedOfferCount = 4,
+                PocketsPerCommission = 256,
+                RewardMajorCredits = 500,
+                TermIcDays = 28,
+                SettlementGraceIcDays = 1,
+                OccatorStandingGain = 10,
+                MaxConcurrentPerAccount = 1,
+                WorkMustStartAfterAcceptance = true,
+                PaidOfferNeverReopens = true,
+                Status = "occator_survey_board_ready",
+                StatusLabel = "4 Finite Offers · 256 Pockets · 500cr + 10 Standing · 28+1 IC Days · 1/Account",
+                AdvisoryNote = "Occator offers 4 globally finite block survey commissions (ahuna-a, kerwan-f, juling-k, occator-p): 500.00cr and +10 Occator standing for fresh detailed soundings (loud or quiet, hand or plan) of all 256 pockets started strictly after acceptance within 28 IC days (+1 IC day settlement grace). Limit 1 active commission per account; paid offers never reopen.",
+                CheckSurveyCommand = "+survey",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new OccatorSurveyRuleRow { Id = "four_finite_block_commissions", Label = "4 Globally Finite Block Commissions at 500.00cr & +10 Standing", ValueText = "ahuna-a · kerwan-f · juling-k · occator-p · 256 pockets · 500cr · +10 standing", Detail = "Occator's board lists 4 one-time block commissions (Ahuna Flank A, Kerwan Floor F, Juling Shadow K, Occator Rim P), each paying 500.00cr and +10 Occator standing with zero adverse secondary standing penalties; paid entries never reopen." });
+            plan.Rules.Add(new OccatorSurveyRuleRow { Id = "fresh_post_acceptance_soundings", Label = "Fresh Detailed Soundings Strictly After Acceptance (Hand or Plan)", ValueText = "28 IC-day term + 1 IC-day grace · loud or quiet sound · post-accept only", Detail = "All 256 pockets in the commissioned block must receive fresh detailed soundings strictly after the acceptance timestamp (both loud and quiet soundings count, by hand or fill plan), with 28 IC days to complete plus 1 IC day to settle." });
+            plan.Rules.Add(new OccatorSurveyRuleRow { Id = "one_per_account_and_cancel", Label = "Single Active Commission per Account & Clean Cancellation Refund", ValueText = "1 active per account · active credit account required · cancel returns funds", Detail = "Each registered pilot account may hold at most one unfinished survey commission at a time (requiring an active credit account), and canceling an unfinished commission returns Occator's reserved reward cleanly without disclosing your chart." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -33037,5 +33092,62 @@ namespace TacSim.UI
         public string CheckCoreCommand = "+core";
         public string CheckMindsCommand = "+minds";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class MindKernelFeeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindKernelFeeSchedulePlan
+    {
+        public int FeeThinkSetup = 20;
+        public int FeeReadPlot = 1;
+        public int FeeHealthOrRangesOrRand = 2;
+        public int FeeHostileBase = 4;
+        public int FeeHostilePerRow = 3;
+        public int FeeTerrainOrSpot = 4;
+        public int FeeLineToTrace = 20;
+        public int FeeNavPicker = 30;
+        public int MaxTerrainReadsPerThink = 16;
+        public bool GettersAndStationsFree = true;
+        public List<MindKernelFeeRuleRow> Rules { get; } = new List<MindKernelFeeRuleRow>();
+        public string Status = "mind_kernel_fees_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class OccatorSurveyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OccatorSurveyBoardTermsPlan
+    {
+        public int ShippedOfferCount = 4;
+        public int PocketsPerCommission = 256;
+        public int RewardMajorCredits = 500;
+        public int TermIcDays = 28;
+        public int SettlementGraceIcDays = 1;
+        public int OccatorStandingGain = 10;
+        public int MaxConcurrentPerAccount = 1;
+        public bool WorkMustStartAfterAcceptance = true;
+        public bool PaidOfferNeverReopens = true;
+        public List<OccatorSurveyRuleRow> Rules { get; } = new List<OccatorSurveyRuleRow>();
+        public string Status = "occator_survey_board_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
     }
 }

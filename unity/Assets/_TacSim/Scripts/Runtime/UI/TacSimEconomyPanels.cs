@@ -1446,6 +1446,15 @@ namespace TacSim.UI
         private Button _registryFineShipBtn;
         public MindAuthorRulesAndRetirementPlan LatestMindAuthorRulesAndRetirement { get; private set; }
         public RegistryFineAndSeizureRulesPlan LatestRegistryFineAndSeizureRules { get; private set; }
+        // Wave RX (PR 107): Mind Kernel Operation Fee Schedule + Occator Finite Survey Commission Board Terms
+        private Button _kernelFeeMindsBtn;
+        private Button _kernelFeeCoreBtn;
+        private Button _kernelFeePlansBtn;
+        private Button _occatorSurveyBtn;
+        private Button _occatorSurveyChartBtn;
+        private Button _occatorSurveyTvBtn;
+        public MindKernelFeeSchedulePlan LatestMindKernelFeeSchedule { get; private set; }
+        public OccatorSurveyBoardTermsPlan LatestOccatorSurveyBoardTerms { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3154,6 +3163,12 @@ namespace TacSim.UI
                 "registry_fine_core" => _registryFineCoreBtn,
                 "registry_fine_minds" => _registryFineMindsBtn,
                 "registry_fine_ship" => _registryFineShipBtn,
+                "kernel_fee_minds" => _kernelFeeMindsBtn,
+                "kernel_fee_core" => _kernelFeeCoreBtn,
+                "kernel_fee_plans" => _kernelFeePlansBtn,
+                "occator_survey_list" => _occatorSurveyBtn,
+                "occator_survey_chart" => _occatorSurveyChartBtn,
+                "occator_survey_tv" => _occatorSurveyTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5177,6 +5192,14 @@ namespace TacSim.UI
             _registryFineCoreBtn = null;
             _registryFineMindsBtn = null;
             _registryFineShipBtn = null;
+            LatestMindKernelFeeSchedule = null;
+            LatestOccatorSurveyBoardTerms = null;
+            _kernelFeeMindsBtn = null;
+            _kernelFeeCoreBtn = null;
+            _kernelFeePlansBtn = null;
+            _occatorSurveyBtn = null;
+            _occatorSurveyChartBtn = null;
+            _occatorSurveyTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10727,6 +10750,14 @@ namespace TacSim.UI
             _registryFineCoreBtn = null;
             _registryFineMindsBtn = null;
             _registryFineShipBtn = null;
+            LatestMindKernelFeeSchedule = null;
+            LatestOccatorSurveyBoardTerms = null;
+            _kernelFeeMindsBtn = null;
+            _kernelFeeCoreBtn = null;
+            _kernelFeePlansBtn = null;
+            _occatorSurveyBtn = null;
+            _occatorSurveyChartBtn = null;
+            _occatorSurveyTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15673,6 +15704,37 @@ namespace TacSim.UI
                 SetRect(_registryFineMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _registryFineShipBtn = CreateButton(rfscRw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsShipCmdRw));
                 SetRect(_registryFineShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RX (PR 107): Mind Kernel Operation Fee Schedule + Occator Finite Survey Commission Board Terms
+                LatestMindKernelFeeSchedule = TacSimEconomyParsers.BuildMindKernelFeeScheduleAdvisor(tradeForIndustry);
+                var mkfRx = LatestMindKernelFeeSchedule;
+                var mkfcRx = CreateCardRow(_industryOrderCardsRoot, "MindKernelFeeScheduleCard", new Color(0.16f, 0.20f, 0.30f, 0.96f), 40f);
+                var mkflRx = CreateText(mkfcRx.transform, $"[KERNEL FEES: {mkfRx.StatusLabel}] {mkfRx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(mkflRx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string mkfMindsCmdRx = mkfRx.CheckMindsCommand;
+                string mkfCoreCmdRx = mkfRx.CheckCoreCommand;
+                string mkfPlansCmdRx = mkfRx.CheckPlansCommand;
+                _kernelFeeMindsBtn = CreateButton(mkfcRx.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(mkfMindsCmdRx));
+                SetRect(_kernelFeeMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _kernelFeeCoreBtn = CreateButton(mkfcRx.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mkfCoreCmdRx));
+                SetRect(_kernelFeeCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _kernelFeePlansBtn = CreateButton(mkfcRx.transform, "SORTIE PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mkfPlansCmdRx));
+                SetRect(_kernelFeePlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOccatorSurveyBoardTerms = TacSimEconomyParsers.BuildOccatorSurveyBoardTermsAdvisor(tradeForIndustry);
+                var osbRx = LatestOccatorSurveyBoardTerms;
+                var osbcRx = CreateCardRow(_industryOrderCardsRoot, "OccatorSurveyBoardCard", new Color(0.14f, 0.26f, 0.22f, 0.96f), 40f);
+                var osblRx = CreateText(osbcRx.transform, $"[OCCATOR SURVEYS: {osbRx.StatusLabel}] {osbRx.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(osblRx.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string osbSurveyCmdRx = osbRx.CheckSurveyCommand;
+                string osbChartCmdRx = osbRx.CheckGroundChartCommand;
+                string osbTvCmdRx = osbRx.CheckTvCommand;
+                _occatorSurveyBtn = CreateButton(osbcRx.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(osbSurveyCmdRx));
+                SetRect(_occatorSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _occatorSurveyChartBtn = CreateButton(osbcRx.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osbChartCmdRx));
+                SetRect(_occatorSurveyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _occatorSurveyTvBtn = CreateButton(osbcRx.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(osbTvCmdRx));
+                SetRect(_occatorSurveyTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
