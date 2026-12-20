@@ -9011,5 +9011,127 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urgTH.reportAfter.readyForRelease).toBe(urgSec.tankAfter.readyForReleaseAfter);
       expect(healUnitReleaseGateFull(urgTH.doc).healed).toBe(urgSec.tankAfter.secondRunHealed);
     }
+
+    // Full 28-Domain Workspace Quality Rollup & Multi-Domain Batch Healer (engine #102)
+    {
+      const w28Sec = FIXTURE.workspaceFull28DomainBatchHealer;
+      const w28Files: WorkspaceQualityFileInput[] = [
+        {
+          id: "tacsim.unit.broken_tank",
+          repoPath: "units/broken_tank.json",
+          currentDoc: {
+            manifest: { id: "tacsim.pack.broken_tank", version: 1, kind: "rules_definition", requires: [] },
+            entries: {
+              "tacsim.unit.broken_tank": {
+                kind: "unit",
+                def: {
+                  label: "Broken Tank",
+                  class: "armour",
+                  sections: [
+                    {
+                      id: "hull",
+                      internals: 200,
+                      facets: [
+                        { id: "front", armor: 400 },
+                        { id: "left", armor: 250 },
+                        { id: "right", armor: 250 },
+                        { id: "rear", armor: 150 },
+                        { id: "top", armor: 100 },
+                      ],
+                      consequences: [],
+                    },
+                  ],
+                  components: [
+                    { id: "gun", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+                    { id: "gun", section: "missing_turret", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+                  ],
+                  silhouettes: [
+                    { band: "front", width_cm: 350, height_cm: 240, weights: [{ section: "hull", facet: "front", weight: 50 }] },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        {
+          id: "tacsim.tool.broken_drill",
+          repoPath: "tools/broken_drill.json",
+          currentDoc: {
+            version: 1,
+            id: "",
+            label: "",
+            role: { kind: "drill", power_w: 0, rate_kg_per_s: 0 },
+          },
+        },
+        {
+          id: "tacsim.resources.broken",
+          repoPath: "resources.json",
+          currentDoc: {
+            version: 1,
+            resources: [{ id: "iron_ore", label: "", code: "iron_ore", family: "metals", scale: 0 }],
+          },
+        },
+        {
+          id: "tacsim.mind.broken_manifest",
+          repoPath: "minds/broken.json",
+          currentDoc: {
+            name: "",
+            rated_class: "invalid_class",
+            ops_ceiling: 0,
+            api: [],
+            stock: {},
+          },
+        },
+        {
+          id: "tacsim.hardware.broken",
+          repoPath: "hardware/governed_hardware.json",
+          currentDoc: {
+            manifest: { id: "tacsim.hardware.broken", version: 1, kind: "rules_definition" },
+            entries: {
+              "tacsim.hardware.catalogue": { kind: "hardware_catalogue", def: { tiers: [] } },
+            },
+          },
+        },
+      ];
+
+      const w28B = analyzeWorkspaceQualityRollup(w28Files, null);
+      expect(w28B.totalFiles).toBe(w28Sec.before.totalFiles);
+      expect(w28B.auditedFiles).toBe(w28Sec.before.auditedFiles);
+      expect(w28B.blockedFiles).toBe(w28Sec.before.blockedFiles);
+      expect(w28B.passingFiles).toBe(w28Sec.before.passingFiles);
+      expect(w28B.healableFiles).toBe(w28Sec.before.healableFiles);
+      expect(w28B.totalErrors).toBe(w28Sec.before.totalErrors);
+      expect(w28B.totalWarnings).toBe(w28Sec.before.totalWarnings);
+      expect(w28B.totalAutoFixable).toBe(w28Sec.before.totalAutoFixable);
+      expect(w28B.overallScore).toBe(w28Sec.before.overallScore);
+      expect(w28B.overallGrade).toBe(w28Sec.before.overallGrade);
+      expect(w28B.readyForRelease).toBe(w28Sec.before.readyForRelease);
+      expect(w28B.rows.map((r) => `${r.id}:${r.domain}:${r.readinessScore}`)).toEqual(w28Sec.before.domains);
+
+      const w28H = healWorkspaceStagedPacks(w28Files, null);
+      expect(w28H.healed).toBe(w28Sec.after.healed);
+      expect(w28H.healedFilesCount).toBe(w28Sec.after.healedFilesCount);
+      expect(w28H.totalActions).toBe(w28Sec.after.totalActions);
+      expect(w28H.scoreBefore).toBe(w28Sec.after.scoreBefore);
+      expect(w28H.scoreAfter).toBe(w28Sec.after.scoreAfter);
+      expect(w28H.gradeBefore).toBe(w28Sec.after.gradeBefore);
+      expect(w28H.gradeAfter).toBe(w28Sec.after.gradeAfter);
+      expect(w28H.healedFiles.map((f) => f.id)).toEqual(w28Sec.after.healedIds);
+      expect(w28H.healedFiles.map((f) => f.actionsCount)).toEqual(w28Sec.after.perFileActions);
+      expect(w28H.reportAfter.blockedFiles).toBe(w28Sec.after.blockedFilesAfter);
+      expect(w28H.reportAfter.passingFiles).toBe(w28Sec.after.passingFilesAfter);
+      expect(w28H.reportAfter.totalErrors).toBe(w28Sec.after.totalErrorsAfter);
+      expect(w28H.reportAfter.totalWarnings).toBe(w28Sec.after.totalWarningsAfter);
+      expect(w28H.reportAfter.overallScore).toBe(w28Sec.after.overallScoreAfter);
+      expect(w28H.reportAfter.overallGrade).toBe(w28Sec.after.overallGradeAfter);
+      expect(w28H.reportAfter.readyForRelease).toBe(w28Sec.after.readyForReleaseAfter);
+
+      const w28Updated = new Map(w28H.healedFiles.map((f) => [f.id, f.nextDoc]));
+      const w28Next = w28Files.map((f) => ({
+        ...f,
+        currentDoc: w28Updated.get(f.id) ?? f.currentDoc,
+      }));
+      expect(healWorkspaceStagedPacks(w28Next, null).healed).toBe(w28Sec.after.secondRunHealed);
+    }
   });
 });

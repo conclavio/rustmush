@@ -7816,6 +7816,134 @@ namespace TacSim.Tests
                 Assert.AreEqual(urgTaExp.Bool("readyForReleaseAfter", false), urgTH.ReportAfter.ReadyForRelease);
                 Assert.AreEqual(urgTaExp.Bool("secondRunHealed", true), TacSimUnitReleaseGateModel.HealUnitFull(urgTH.Doc).Healed);
             }
+
+            // Full 28-Domain Workspace Quality Rollup & Multi-Domain Batch Healer (engine #102)
+            {
+                var w28Sec = fx["workspaceFull28DomainBatchHealer"];
+                var w28Files = new List<StagedContentFile>
+                {
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.unit.broken_tank",
+                        RepoPath = "units/broken_tank.json",
+                        CurrentDoc = JsonNode.Parse(@"{
+                            ""manifest"": { ""id"": ""tacsim.pack.broken_tank"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                            ""entries"": {
+                                ""tacsim.unit.broken_tank"": {
+                                    ""kind"": ""unit"",
+                                    ""def"": {
+                                        ""label"": ""Broken Tank"", ""class"": ""armour"",
+                                        ""sections"": [{
+                                            ""id"": ""hull"", ""internals"": 200,
+                                            ""facets"": [
+                                                { ""id"": ""front"", ""armor"": 400 },
+                                                { ""id"": ""left"", ""armor"": 250 },
+                                                { ""id"": ""right"", ""armor"": 250 },
+                                                { ""id"": ""rear"", ""armor"": 150 },
+                                                { ""id"": ""top"", ""armor"": 100 }
+                                            ],
+                                            ""consequences"": []
+                                        }],
+                                        ""components"": [
+                                            { ""id"": ""gun"", ""section"": ""hull"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                            { ""id"": ""gun"", ""section"": ""missing_turret"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } }
+                                        ],
+                                        ""silhouettes"": [
+                                            { ""band"": ""front"", ""width_cm"": 350, ""height_cm"": 240, ""weights"": [{ ""section"": ""hull"", ""facet"": ""front"", ""weight"": 50 }] }
+                                        ]
+                                    }
+                                }
+                            }
+                        }"),
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.tool.broken_drill",
+                        RepoPath = "tools/broken_drill.json",
+                        CurrentDoc = JsonNode.Parse(@"{ ""version"": 1, ""id"": """", ""label"": """", ""role"": { ""kind"": ""drill"", ""power_w"": 0, ""rate_kg_per_s"": 0 } }"),
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.resources.broken",
+                        RepoPath = "resources.json",
+                        CurrentDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [{ ""id"": ""iron_ore"", ""label"": """", ""code"": ""iron_ore"", ""family"": ""metals"", ""scale"": 0 }] }"),
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.mind.broken_manifest",
+                        RepoPath = "minds/broken.json",
+                        CurrentDoc = JsonNode.Parse(@"{ ""name"": """", ""rated_class"": ""invalid_class"", ""ops_ceiling"": 0, ""api"": [], ""stock"": {} }"),
+                    },
+                    new StagedContentFile
+                    {
+                        Id = "tacsim.hardware.broken",
+                        RepoPath = "hardware/governed_hardware.json",
+                        CurrentDoc = JsonNode.Parse(@"{
+                            ""manifest"": { ""id"": ""tacsim.hardware.broken"", ""version"": 1, ""kind"": ""rules_definition"" },
+                            ""entries"": { ""tacsim.hardware.catalogue"": { ""kind"": ""hardware_catalogue"", ""def"": { ""tiers"": [] } } }
+                        }"),
+                    },
+                };
+
+                var w28BExp = w28Sec["before"];
+                var w28B = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(w28Files, null);
+                Assert.AreEqual(w28BExp.Int("totalFiles", -1), w28B.TotalFiles);
+                Assert.AreEqual(w28BExp.Int("auditedFiles", -1), w28B.AuditedFiles);
+                Assert.AreEqual(w28BExp.Int("blockedFiles", -1), w28B.BlockedFiles);
+                Assert.AreEqual(w28BExp.Int("passingFiles", -1), w28B.PassingFiles);
+                Assert.AreEqual(w28BExp.Int("healableFiles", -1), w28B.HealableFiles);
+                Assert.AreEqual(w28BExp.Int("totalErrors", -1), w28B.TotalErrors);
+                Assert.AreEqual(w28BExp.Int("totalWarnings", -1), w28B.TotalWarnings);
+                Assert.AreEqual(w28BExp.Int("totalAutoFixable", -1), w28B.TotalAutoFixable);
+                Assert.AreEqual(w28BExp.Int("overallScore", -1), w28B.OverallScore);
+                Assert.AreEqual(w28BExp.Str("overallGrade", ""), w28B.OverallGrade);
+                Assert.AreEqual(w28BExp.Bool("readyForRelease", true), w28B.ReadyForRelease);
+                var w28ExpDoms = w28BExp["domains"].AsArray();
+                Assert.AreEqual(w28ExpDoms.Count, w28B.Rows.Count);
+                for (int w28Di = 0; w28Di < w28ExpDoms.Count; w28Di++)
+                    Assert.AreEqual(w28ExpDoms[w28Di].AsString(""), $"{w28B.Rows[w28Di].Id}:{w28B.Rows[w28Di].Domain}:{w28B.Rows[w28Di].ReadinessScore}");
+
+                var w28AExp = w28Sec["after"];
+                var w28H = TacSimWorkspaceQualityRollupModel.HealStagedPacks(w28Files, null);
+                Assert.AreEqual(w28AExp.Bool("healed", false), w28H.Healed);
+                Assert.AreEqual(w28AExp.Int("healedFilesCount", -1), w28H.HealedFilesCount);
+                Assert.AreEqual(w28AExp.Int("totalActions", -1), w28H.TotalActions);
+                Assert.AreEqual(w28AExp.Int("scoreBefore", -1), w28H.ScoreBefore);
+                Assert.AreEqual(w28AExp.Int("scoreAfter", -1), w28H.ScoreAfter);
+                Assert.AreEqual(w28AExp.Str("gradeBefore", ""), w28H.GradeBefore);
+                Assert.AreEqual(w28AExp.Str("gradeAfter", ""), w28H.GradeAfter);
+                var w28ExpIds = w28AExp["healedIds"].AsArray();
+                var w28ExpAct = w28AExp["perFileActions"].AsArray();
+                Assert.AreEqual(w28ExpIds.Count, w28H.HealedFiles.Count);
+                for (int w28Hi = 0; w28Hi < w28ExpIds.Count; w28Hi++)
+                {
+                    Assert.AreEqual(w28ExpIds[w28Hi].AsString(""), w28H.HealedFiles[w28Hi].Id);
+                    Assert.AreEqual(w28ExpAct[w28Hi].AsInt(-1), w28H.HealedFiles[w28Hi].ActionsCount);
+                }
+                Assert.AreEqual(w28AExp.Int("blockedFilesAfter", -1), w28H.ReportAfter.BlockedFiles);
+                Assert.AreEqual(w28AExp.Int("passingFilesAfter", -1), w28H.ReportAfter.PassingFiles);
+                Assert.AreEqual(w28AExp.Int("totalErrorsAfter", -1), w28H.ReportAfter.TotalErrors);
+                Assert.AreEqual(w28AExp.Int("totalWarningsAfter", -1), w28H.ReportAfter.TotalWarnings);
+                Assert.AreEqual(w28AExp.Int("overallScoreAfter", -1), w28H.ReportAfter.OverallScore);
+                Assert.AreEqual(w28AExp.Str("overallGradeAfter", ""), w28H.ReportAfter.OverallGrade);
+                Assert.AreEqual(w28AExp.Bool("readyForReleaseAfter", false), w28H.ReportAfter.ReadyForRelease);
+
+                var w28NextMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+                for (int w28Mi = 0; w28Mi < w28H.HealedFiles.Count; w28Mi++)
+                    w28NextMap[w28H.HealedFiles[w28Mi].Id] = w28H.HealedFiles[w28Mi].NextDoc;
+                var w28NextFiles = new List<StagedContentFile>(w28Files.Count);
+                for (int w28Fi = 0; w28Fi < w28Files.Count; w28Fi++)
+                {
+                    var f = w28Files[w28Fi];
+                    w28NextFiles.Add(new StagedContentFile
+                    {
+                        Id = f.Id,
+                        RepoPath = f.RepoPath,
+                        CurrentDoc = w28NextMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                    });
+                }
+                Assert.AreEqual(w28AExp.Bool("secondRunHealed", true), TacSimWorkspaceQualityRollupModel.HealStagedPacks(w28NextFiles, null).Healed);
+            }
         }
     }
 }

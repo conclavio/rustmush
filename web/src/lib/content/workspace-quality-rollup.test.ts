@@ -139,23 +139,35 @@ function makeMixedBrokenWorkspace(): WorkspaceQualityFileInput[] {
 }
 
 describe("workspace-quality-rollup (Engine #100)", () => {
-  it("classifies all 16 supported Content Studio pack domains and unsupported scripts", () => {
+  it("classifies all 28 supported Content Studio pack domains and unsupported scripts", () => {
     expect(detectWorkspacePackDomain({ entries: { "room.a": { kind: "room", def: {} } } }, "atlas/neighborhood.x.json")).toBe("station");
+    expect(detectWorkspacePackDomain({ entries: { u1: { kind: "unit", def: {} } } }, "units/tank.json")).toBe("unit");
+    expect(detectWorkspacePackDomain({ entries: { q1: { kind: "quest", def: {} } } }, "quests/arc.json")).toBe("quest");
+    expect(detectWorkspacePackDomain({ doll: {}, sprites: {} }, "looks/tank.json")).toBe("look");
+    expect(detectWorkspacePackDomain({ entries: { f1: { kind: "space_fit", def: {} } } }, "space/fits.json")).toBe("space_fit");
+    expect(detectWorkspacePackDomain({ entries: { h1: { kind: "hardware_catalogue", def: {} } } }, "hardware/governed_hardware.json")).toBe("governed_hardware");
     expect(detectWorkspacePackDomain({ entries: { p1: { kind: "port", def: {} } } }, "lane/ceres.json")).toBe("corridor");
-    expect(detectWorkspacePackDomain({ version: 10, goods: [] }, "goods/table.json")).toBe("goods");
+    expect(detectWorkspacePackDomain({ version: 10, goods: [] }, "market/goods.json")).toBe("goods");
     expect(detectWorkspacePackDomain({ entries: { r1: { kind: "recipe", def: {} } } }, "industry/recipes.json")).toBe("industry");
     expect(detectWorkspacePackDomain({ entries: { h1: { kind: "hull_layup", def: {} } } }, "industry/hulls.json")).toBe("hull_layup");
     expect(detectWorkspacePackDomain({ entries: { c1: { kind: "crew_contract", def: {} } } }, "charters/crew.json")).toBe("charter");
     expect(detectWorkspacePackDomain({ policy: {}, billing: {} }, "relays/service-v1.json")).toBe("relay_service");
     expect(detectWorkspacePackDomain({ cases: [], escort_cases: [] }, "proving/conduct.json")).toBe("proving_conduct");
     expect(detectWorkspacePackDomain({ entries: { a1: { kind: "arena", def: {} } } }, "arenas/basin.json")).toBe("arena");
-    expect(detectWorkspacePackDomain({ bodies: [] }, "space/outer_bodies.json")).toBe("outer_bodies");
+    expect(detectWorkspacePackDomain({ entries: { b1: { kind: "body", def: {} } } }, "sky/outer_bodies.json")).toBe("outer_bodies");
     expect(detectWorkspacePackDomain({ entries: { w1: { kind: "weapon", def: {} } } }, "weapons/guns.json")).toBe("ground_weapon");
     expect(detectWorkspacePackDomain({ entries: { m1: { kind: "space_mount", def: {} } } }, "space/mounts.json")).toBe("space_mount");
     expect(detectWorkspacePackDomain({ entries: { s1: { kind: "sensor", def: {} } } }, "sensors/ew.json")).toBe("sensor_ew");
     expect(detectWorkspacePackDomain({ entries: { c1: { kind: "core", def: {} } } }, "cores/pack.json")).toBe("ballistics_power");
     expect(detectWorkspacePackDomain({ tariff: {} }, "market/workshop_tariff.json")).toBe("workshop_tariff");
-    expect(detectWorkspacePackDomain({ templates: {} }, "workshop/cab_templates.json")).toBe("cab_templates");
+    expect(detectWorkspacePackDomain({ templates: {} }, "industry/cab_templates.json")).toBe("cab_templates");
+    expect(detectWorkspacePackDomain({ version: 1, resources: [] }, "resources.json")).toBe("resource_table");
+    expect(detectWorkspacePackDomain({ version: 1, id: "drill", role: {} }, "tools/drill_core_mk1.json")).toBe("mining_tool");
+    expect(detectWorkspacePackDomain({ raiders: [] }, "field/raiders.json")).toBe("raiders_table");
+    expect(detectWorkspacePackDomain({ scenarios: [] }, "proving/scenarios.json")).toBe("proving_scenarios");
+    expect(detectWorkspacePackDomain({ corvette: {}, raider: {} }, "space/picket_cast.json")).toBe("picket_cast");
+    expect(detectWorkspacePackDomain({ schema: { sections: [] } }, "minds/acceptance/field_pilot.envelope.json")).toBe("mind_envelope");
+    expect(detectWorkspacePackDomain({ rated_class: "I", ops_ceiling: 1500 }, "minds/kirkwood_picket.json")).toBe("mind_manifest");
     expect(detectWorkspacePackDomain({ kind: "mind_script", source: "" }, "minds/patrol.rhai")).toBe("unsupported");
   });
 
@@ -223,5 +235,32 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(healed.reportAfter.blockedFiles).toBe(0);
     expect(healed.reportAfter.totalErrors).toBe(0);
     expect(healed.reportAfter.readyForRelease).toBe(true);
+  });
+
+  it("classifies and audits 13 additional real shipped packs spanning units, tools, minds, encounters, hardware, and quests", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const extraShipped: Array<[string, string, string]> = [
+      ["tacsim.unit.dray", "units/dray.json", "unit"],
+      ["tacsim.unit.line_tank", "units/line_tank.json", "unit"],
+      ["tacsim.tool.drill_core_mk1", "tools/drill_core_mk1.json", "mining_tool"],
+      ["tacsim.resources", "resources.json", "resource_table"],
+      ["tacsim.hardware.governed", "hardware/governed_hardware.json", "governed_hardware"],
+      ["tacsim.space.fits", "space/fits.json", "space_fit"],
+      ["tacsim.space.picket_cast", "space/picket_cast.json", "picket_cast"],
+      ["tacsim.field.raiders", "field/raiders.json", "raiders_table"],
+      ["tacsim.proving.scenarios", "proving/scenarios.json", "proving_scenarios"],
+      ["tacsim.mind.kirkwood_picket", "minds/kirkwood_picket.json", "mind_manifest"],
+      ["tacsim.mind.field_pilot_env", "minds/acceptance/field_pilot.envelope.json", "mind_envelope"],
+      ["tacsim.quests.first_steps", "quests/first_steps.json", "quest"],
+      ["tacsim.sky.outer_bodies", "sky/outer_bodies.json", "outer_bodies"],
+    ];
+    const inputs: WorkspaceQualityFileInput[] = extraShipped.map(([id, rel, expectedDomain]) => {
+      const doc = JSON.parse(readFileSync(resolve(root, rel), "utf8")) as JsonValue;
+      expect(detectWorkspacePackDomain(doc, rel), rel).toBe(expectedDomain);
+      return { id, repoPath: rel, currentDoc: doc };
+    });
+    const rep = analyzeWorkspaceQualityRollup(inputs, null);
+    expect(rep.auditedFiles).toBe(13);
+    expect(rep.unsupportedFiles).toBe(0);
   });
 });

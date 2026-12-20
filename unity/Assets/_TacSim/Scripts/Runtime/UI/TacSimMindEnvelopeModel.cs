@@ -760,9 +760,11 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(cls)) cls = doc.Str("rated_class", "I");
             rep.DeclaredClass = cls;
 
-            long ops = doc.Long("ops_ceiling", 0L);
-            if (ops <= 0 && doc["limits"].IsObject) ops = doc["limits"].Long("ops", 1500L);
-            if (ops <= 0) ops = 1500L;
+            long ops = doc["ops_ceiling"] != null && doc["ops_ceiling"].IsNumber
+                ? doc["ops_ceiling"].AsLong(1500L)
+                : (doc["limits"] != null && doc["limits"].IsObject && doc["limits"]["ops"] != null && doc["limits"]["ops"].IsNumber
+                    ? doc["limits"]["ops"].AsLong(1500L)
+                    : 1500L);
             rep.OpsCeiling = ops;
 
             if (doc["profiles"].IsArray) rep.ProfileCount += doc["profiles"].Count;
