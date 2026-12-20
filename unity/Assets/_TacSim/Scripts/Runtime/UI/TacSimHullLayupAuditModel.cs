@@ -754,5 +754,294 @@ namespace TacSim.UI
                 TotalFleetBillCr = totalBill,
             };
         }
+
+        // =========================================================================
+        // Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full
+        // Fleet Hull Sync & BOM Healer (Engine #81 / PR 199)
+        // =========================================================================
+
+        public sealed class StudioHullLayupReadinessReport
+        {
+            public StudioHullLayupAuditReport Audit;
+            public StudioShipyardQueueReport Queue;
+            public readonly List<string> EligibleFleetUnitIds = new List<string>();
+            public readonly List<string> UncoveredUnitIds = new List<string>();
+            public readonly List<string> OrphanHullEntryIds = new List<string>();
+            public int FleetCoveragePct = 100;
+            public int StdSlipwayUtilizationPct = 100;
+            public int HeavySlipwayUtilizationPct = 100;
+            public int BomFindingsCount;
+            public int AutoFixableCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = "Shipyard hull layup fleet checks passed";
+        }
+
+        public sealed class StudioHullLayupFleetHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int TotalFixes;
+            public int BomFixes;
+            public readonly List<string> PrunedOrphanIds = new List<string>();
+            public readonly List<string> SynthesizedEntryIds = new List<string>();
+            public int BeforeScore;
+            public int AfterScore;
+            public string Summary = string.Empty;
+        }
+
+        private static readonly string[] ExemptShipyardPatterns =
+        {
+            "drone", "carrier", "target", "relay",
+            "corvette", "halcyon", "raider", "station"
+        };
+
+        private static readonly HashSet<string> ExemptShipyardClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "capital", "station", "drone"
+        };
+
+        public static bool IsShipyardBuildableUnit(StudioUnitCatalogEntry unit)
+        {
+            if (unit == null || string.IsNullOrEmpty(unit.UnitId) || !unit.UnitId.StartsWith("tacsim.unit.", StringComparison.Ordinal))
+                return false;
+            string cls = (unit.UnitClass ?? string.Empty).Trim();
+            if (ExemptShipyardClasses.Contains(cls)) return false;
+            string low = unit.UnitId.ToLowerInvariant();
+            for (int i = 0; i < ExemptShipyardPatterns.Length; i++)
+            {
+                if (low.Contains(ExemptShipyardPatterns[i])) return false;
+            }
+            return true;
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 65) return "C";
+            if (score >= 50) return "D";
+            return "F";
+        }
+
+        private static string ResolveHullUnitClass(string entryId, string rawClass)
+        {
+            string c = (rawClass ?? string.Empty).Trim();
+            if (entryId.StartsWith("biped_", StringComparison.Ordinal) &&
+                (string.IsNullOrEmpty(c) || c == "armour" || c == "armor"))
+                return "walker";
+            return !string.IsNullOrEmpty(c) ? c : (entryId.StartsWith("biped_", StringComparison.Ordinal) ? "walker" : "vehicle");
+        }
+
+        private static JsonNode BuildSynthesizedHullRecipe(string entryId, StudioUnitCatalogEntry unit)
+        {
+            string unitClass = ResolveHullUnitClass(entryId, unit.UnitClass);
+            double dryMassT = !double.IsNaN(unit.DryMassT) && !double.IsInfinity(unit.DryMassT) && unit.DryMassT > 0.0
+                ? unit.DryMassT
+                : 40.0;
+            int expectedShare = ExpectedStructureSharePct(unitClass);
+            int targetTotal = Math.Max(4, (int)Math.Round(dryMassT * 0.92, MidpointRounding.AwayFromZero));
+            int alloysT = Math.Max(1, (int)Math.Round((targetTotal * expectedShare) / 100.0, MidpointRounding.AwayFromZero));
+            int fittingsT = Math.Max(1, targetTotal - alloysT);
+            int workUnits = ExpectedBuildDays(dryMassT) * WorkUnitsPerDay;
+            string tier = ExpectedYardTier(entryId);
+
+            string rawLabel = (unit.Label ?? string.Empty).Trim();
+            string label = !string.IsNullOrEmpty(rawLabel)
+                ? (rawLabel.EndsWith("hull", StringComparison.OrdinalIgnoreCase) ? rawLabel : rawLabel + " hull")
+                : entryId + " hull";
+
+            var reqArr = JsonNode.NewArray();
+            reqArr.Add(JsonNode.FromString(YardCapability));
+            if (tier != "standard") reqArr.Add(JsonNode.FromString(YardHeavyCapability));
+
+            var inputs = JsonNode.NewArray();
+            var aLine = JsonNode.NewObject();
+            aLine["commodity"] = JsonNode.FromString("structural_alloys");
+            aLine["units"] = JsonNode.FromLong(alloysT);
+            inputs.Add(aLine);
+            var fLine = JsonNode.NewObject();
+            fLine["commodity"] = JsonNode.FromString("industrial_parts");
+            fLine["units"] = JsonNode.FromLong(fittingsT);
+            inputs.Add(fLine);
+
+            var outputs = JsonNode.NewArray();
+            var oLine = JsonNode.NewObject();
+            oLine["commodity"] = JsonNode.FromString(HullKitPrefix + entryId);
+            oLine["units"] = JsonNode.FromLong(1L);
+            outputs.Add(oLine);
+
+            var def = JsonNode.NewObject();
+            def["label"] = JsonNode.FromString(label);
+            def["output_lots"] = JsonNode.FromString("each");
+            def["inputs"] = inputs;
+            def["outputs"] = outputs;
+            def["requires"] = reqArr;
+            def["work_units"] = JsonNode.FromLong(workUnits);
+
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("recipe");
+            entry["def"] = def;
+            return entry;
+        }
+
+        public static StudioHullLayupReadinessReport AnalyzeReadiness(
+            JsonNode doc,
+            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null,
+            int standardSlipways = 2,
+            int heavySlipways = 1)
+        {
+            var audit = Audit(doc, unitsCatalog, goodsCatalog);
+            var queue = ScheduleShipyardQueue(doc, standardSlipways, heavySlipways, unitsCatalog, goodsCatalog);
+            var rep = new StudioHullLayupReadinessReport
+            {
+                Audit = audit,
+                Queue = queue,
+            };
+
+            var authoredIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < audit.Rows.Count; i++)
+                authoredIds.Add(audit.Rows[i].EntryId);
+
+            if (unitsCatalog != null && unitsCatalog.Count > 0)
+            {
+                for (int i = 0; i < unitsCatalog.Count; i++)
+                {
+                    var u = unitsCatalog[i];
+                    if (IsShipyardBuildableUnit(u))
+                        rep.EligibleFleetUnitIds.Add(u.UnitId);
+                }
+                rep.EligibleFleetUnitIds.Sort(StringComparer.Ordinal);
+                for (int i = 0; i < rep.EligibleFleetUnitIds.Count; i++)
+                {
+                    string uid = rep.EligibleFleetUnitIds[i];
+                    string entryId = uid.Substring("tacsim.unit.".Length);
+                    if (!authoredIds.Contains(entryId))
+                        rep.UncoveredUnitIds.Add(uid);
+                }
+
+                for (int i = 0; i < audit.Rows.Count; i++)
+                {
+                    if (!audit.Rows[i].MatchedUnit)
+                        rep.OrphanHullEntryIds.Add(audit.Rows[i].EntryId);
+                }
+                rep.OrphanHullEntryIds.Sort(StringComparer.Ordinal);
+            }
+
+            rep.FleetCoveragePct = rep.EligibleFleetUnitIds.Count > 0
+                ? (int)Math.Round(((rep.EligibleFleetUnitIds.Count - rep.UncoveredUnitIds.Count) * 100.0) / rep.EligibleFleetUnitIds.Count, MidpointRounding.AwayFromZero)
+                : 100;
+
+            rep.StdSlipwayUtilizationPct = queue.FleetMakespanHours > 0
+                ? (int)Math.Round((queue.StandardMakespanHours * 100.0) / queue.FleetMakespanHours, MidpointRounding.AwayFromZero)
+                : 100;
+            rep.HeavySlipwayUtilizationPct = queue.FleetMakespanHours > 0
+                ? (int)Math.Round((queue.HeavyMakespanHours * 100.0) / queue.FleetMakespanHours, MidpointRounding.AwayFromZero)
+                : 100;
+
+            int bomFindings = 0;
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                if (audit.Findings[i].Code != "MISSING_HULL_UNIT") bomFindings++;
+            }
+            rep.BomFindingsCount = bomFindings;
+            rep.AutoFixableCount = bomFindings + rep.UncoveredUnitIds.Count + rep.OrphanHullEntryIds.Count;
+
+            rep.ReadinessScore = Math.Max(0, Math.Min(100, audit.HealthScore - rep.UncoveredUnitIds.Count * 10));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = audit.IsHullPack
+                && audit.ErrorCount == 0
+                && rep.UncoveredUnitIds.Count == 0
+                && rep.ReadinessScore >= 80;
+
+            if (rep.AutoFixableCount > 0)
+                rep.NextPriorityAction = $"Heal {rep.AutoFixableCount} shipyard hull layup issue(s) in 1 click";
+            else if (!audit.IsHullPack)
+                rep.NextPriorityAction = "Stamp a shipyard hull layup recipe to initialize this pack";
+            else
+                rep.NextPriorityAction = "Shipyard hull layup fleet checks passed";
+
+            return rep;
+        }
+
+        public static StudioHullLayupFleetHealResult HealFleetPack(
+            JsonNode doc,
+            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
+            IReadOnlyList<StudioGoodEntry> goodsCatalog = null)
+        {
+            var before = AnalyzeReadiness(doc, unitsCatalog, goodsCatalog);
+            int beforeScore = before.ReadinessScore;
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioHullLayupFleetHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    BeforeScore = beforeScore,
+                    AfterScore = beforeScore,
+                    Summary = "Shipyard hull layup fleet pack is already clean (0 fixes needed)."
+                };
+            }
+
+            var baseRepaired = Repair(doc, unitsCatalog, out int bomFixes);
+            var working = bomFixes > 0 ? baseRepaired : doc.Clone();
+            if (!working["entries"].IsObject) working["entries"] = JsonNode.NewObject();
+            var entries = working["entries"].AsObject();
+
+            var res = new StudioHullLayupFleetHealResult
+            {
+                BeforeScore = beforeScore,
+                BomFixes = bomFixes,
+            };
+
+            for (int i = 0; i < before.OrphanHullEntryIds.Count; i++)
+            {
+                string orphanId = before.OrphanHullEntryIds[i];
+                if (entries.Remove(orphanId))
+                    res.PrunedOrphanIds.Add(orphanId);
+            }
+
+            var unitById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            if (unitsCatalog != null)
+            {
+                for (int i = 0; i < unitsCatalog.Count; i++)
+                {
+                    if (unitsCatalog[i] != null && !string.IsNullOrEmpty(unitsCatalog[i].UnitId))
+                        unitById[unitsCatalog[i].UnitId] = unitsCatalog[i];
+                }
+            }
+            for (int i = 0; i < before.UncoveredUnitIds.Count; i++)
+            {
+                string uid = before.UncoveredUnitIds[i];
+                string entryId = uid.Substring("tacsim.unit.".Length);
+                if (!unitById.TryGetValue(uid, out var unit) || entries.ContainsKey(entryId)) continue;
+                entries[entryId] = BuildSynthesizedHullRecipe(entryId, unit);
+                res.SynthesizedEntryIds.Add(entryId);
+            }
+
+            res.TotalFixes = bomFixes + res.PrunedOrphanIds.Count + res.SynthesizedEntryIds.Count;
+            if (res.TotalFixes == 0)
+            {
+                res.Doc = doc;
+                res.Changed = false;
+                res.AfterScore = beforeScore;
+                res.Summary = "Shipyard hull layup fleet pack is already clean (0 fixes needed).";
+                return res;
+            }
+
+            var after = AnalyzeReadiness(working, unitsCatalog, goodsCatalog);
+            var summaryParts = new List<string>();
+            if (bomFixes > 0) summaryParts.Add($"repaired {bomFixes} BOM/tier invariant(s)");
+            if (res.PrunedOrphanIds.Count > 0) summaryParts.Add($"pruned {res.PrunedOrphanIds.Count} orphan hull(s)");
+            if (res.SynthesizedEntryIds.Count > 0) summaryParts.Add($"synthesized {res.SynthesizedEntryIds.Count} missing hull(s)");
+
+            res.Doc = working;
+            res.Changed = true;
+            res.AfterScore = after.ReadinessScore;
+            res.Summary = $"Healed shipyard hull pack ({string.Join(", ", summaryParts)}): {beforeScore}% -> {after.ReadinessScore}% (Grade {after.Grade}).";
+            return res;
+        }
     }
 }

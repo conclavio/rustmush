@@ -5246,6 +5246,122 @@ namespace TacSim.Tests
                 Assert.AreEqual(wcCa.Int("autoFixableCountAfter", -1), wcCabAfter.AutoFixableCount);
                 Assert.AreEqual(wcCa.Bool("secondRunChanged", true), TacSimWorkshopCabAuditModel.HealCabTemplatesFull(wcCabHeal.Doc, wcUnits).Changed);
             }
+
+            // Shipyard Hull Layup Fleet Coverage & Slipway Readiness + 1-Click Full Fleet Healer (engine #81)
+            {
+                var hlSec = fx["hullLayupFleetReadinessAndHealer"];
+                void AssertHlList(JsonNode arrNode, List<string> actual)
+                {
+                    var arr = arrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actual.Count);
+                    for (int i = 0; i < arr.Count; i++)
+                        Assert.AreEqual(arr[i].AsString(""), actual[i]);
+                }
+
+                var hlUnits = new List<StudioUnitCatalogEntry>
+                {
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", Label = "Dray", UnitClass = "hauler", IsShip = true, DryMassT = 240.0 },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.biped_mk1", Label = "Biped Mk1", UnitClass = "walker", IsShip = false, DryMassT = 54.0 },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.heavy_mk2", Label = "Heavy Mk2", UnitClass = "vehicle", IsShip = false, DryMassT = 65.0 },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.tv_prospector", Label = "Prospector", UnitClass = "vehicle", IsShip = false, DryMassT = 8.0 },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.corvette", Label = "Corvette", UnitClass = "capital", IsShip = true, DryMassT = 600.0 },
+                    new StudioUnitCatalogEntry { UnitId = "tacsim.unit.drone_mk1", Label = "Drone", UnitClass = "drone", IsShip = false, DryMassT = 4.0 }
+                };
+                var hlGoods = new List<StudioGoodEntry>
+                {
+                    new StudioGoodEntry { Id = "structural_alloys", ReferenceMajor = 450.0 },
+                    new StudioGoodEntry { Id = "industrial_parts", ReferenceMajor = 520.0 }
+                };
+                var hlDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.industry.hulls"", ""version"": 3 },
+                    ""entries"": {
+                        ""dray"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Dray hull"", ""output_lots"": ""pooled"",
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 300 },
+                                    { ""commodity"": ""industrial_parts"", ""units"": 10 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.wrong"", ""units"": 2 }],
+                                ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                                ""work_units"": 48
+                            }
+                        },
+                        ""biped_mk1"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Mk1 biped hull"", ""output_lots"": ""each"",
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 34 },
+                                    { ""commodity"": ""industrial_parts"", ""units"": 15 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.biped_mk1"", ""units"": 1 }],
+                                ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                                ""work_units"": 72
+                            }
+                        },
+                        ""ghost_hull"": {
+                            ""kind"": ""recipe"",
+                            ""def"": {
+                                ""label"": ""Ghost hull"", ""output_lots"": ""each"",
+                                ""inputs"": [
+                                    { ""commodity"": ""structural_alloys"", ""units"": 20 },
+                                    { ""commodity"": ""industrial_parts"", ""units"": 7 }
+                                ],
+                                ""outputs"": [{ ""commodity"": ""tacsim.hull_kit.ghost_hull"", ""units"": 1 }],
+                                ""requires"": [""tacsim.yard"", ""tacsim.yard.heavy""],
+                                ""work_units"": 48
+                            }
+                        }
+                    }
+                }");
+
+                var hlB = hlSec["beforeHeal"];
+                var hlBefore = TacSimHullLayupAuditModel.AnalyzeReadiness(hlDoc, hlUnits, hlGoods, 2, 1);
+                AssertHlList(hlB["eligibleFleetUnitIds"], hlBefore.EligibleFleetUnitIds);
+                AssertHlList(hlB["uncoveredUnitIds"], hlBefore.UncoveredUnitIds);
+                AssertHlList(hlB["orphanHullEntryIds"], hlBefore.OrphanHullEntryIds);
+                Assert.AreEqual(hlB.Int("fleetCoveragePct", -1), hlBefore.FleetCoveragePct);
+                Assert.AreEqual(hlB.Int("errorCount", -1), hlBefore.Audit.ErrorCount);
+                Assert.AreEqual(hlB.Int("warningCount", -1), hlBefore.Audit.WarningCount);
+                Assert.AreEqual(hlB.Int("bomFindingsCount", -1), hlBefore.BomFindingsCount);
+                Assert.AreEqual(hlB.Int("autoFixableCount", -1), hlBefore.AutoFixableCount);
+                Assert.AreEqual(hlB.Int("readinessScore", -1), hlBefore.ReadinessScore);
+                Assert.AreEqual(hlB.Str("grade", ""), hlBefore.Grade);
+                Assert.AreEqual(hlB.Bool("readyForRelease", true), hlBefore.ReadyForRelease);
+
+                var hlA = hlSec["afterHeal"];
+                var hlHeal = TacSimHullLayupAuditModel.HealFleetPack(hlDoc, hlUnits, hlGoods);
+                Assert.AreEqual(hlA.Bool("changed", false), hlHeal.Changed);
+                Assert.AreEqual(hlA.Int("totalFixes", -1), hlHeal.TotalFixes);
+                Assert.AreEqual(hlA.Int("bomFixes", -1), hlHeal.BomFixes);
+                AssertHlList(hlA["prunedOrphanIds"], hlHeal.PrunedOrphanIds);
+                AssertHlList(hlA["synthesizedEntryIds"], hlHeal.SynthesizedEntryIds);
+
+                var hlAfter = TacSimHullLayupAuditModel.AnalyzeReadiness(hlHeal.Doc, hlUnits, hlGoods, 2, 1);
+                Assert.AreEqual(hlA.Int("hullCountAfter", -1), hlAfter.Audit.HullCount);
+                Assert.AreEqual(hlA.Int("lightHullCountAfter", -1), hlAfter.Audit.LightHullCount);
+                Assert.AreEqual(hlA.Int("heavyHullCountAfter", -1), hlAfter.Audit.HeavyHullCount);
+                Assert.AreEqual(hlA.Int("fleetCoveragePctAfter", -1), hlAfter.FleetCoveragePct);
+                Assert.AreEqual(hlA.Int("stdSlipwayUtilizationPctAfter", -1), hlAfter.StdSlipwayUtilizationPct);
+                Assert.AreEqual(hlA.Int("heavySlipwayUtilizationPctAfter", -1), hlAfter.HeavySlipwayUtilizationPct);
+                var heavyRow = hlAfter.Audit.Rows.Find(r => r.EntryId == "heavy_mk2");
+                Assert.IsNotNull(heavyRow);
+                Assert.AreEqual(hlA.Int("heavyMk2AlloysAfter", -1), heavyRow.AlloysT);
+                Assert.AreEqual(hlA.Int("heavyMk2FittingsAfter", -1), heavyRow.FittingsT);
+                Assert.AreEqual(hlA.Int("heavyMk2WorkUnitsAfter", -1), heavyRow.WorkUnits);
+                var prospRow = hlAfter.Audit.Rows.Find(r => r.EntryId == "tv_prospector");
+                Assert.IsNotNull(prospRow);
+                Assert.AreEqual(hlA.Int("prospectorAlloysAfter", -1), prospRow.AlloysT);
+                Assert.AreEqual(hlA.Int("prospectorFittingsAfter", -1), prospRow.FittingsT);
+                Assert.AreEqual(hlA.Int("prospectorWorkUnitsAfter", -1), prospRow.WorkUnits);
+                Assert.AreEqual(hlA.Int("readinessScoreAfter", -1), hlAfter.ReadinessScore);
+                Assert.AreEqual(hlA.Str("gradeAfter", ""), hlAfter.Grade);
+                Assert.AreEqual(hlA.Bool("readyForReleaseAfter", false), hlAfter.ReadyForRelease);
+                Assert.AreEqual(hlA.Int("autoFixableCountAfter", -1), hlAfter.AutoFixableCount);
+                Assert.AreEqual(hlA.Bool("secondRunChanged", true), TacSimHullLayupAuditModel.HealFleetPack(hlHeal.Doc, hlUnits, hlGoods).Changed);
+            }
         }
     }
 }

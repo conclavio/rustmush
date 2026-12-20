@@ -56,6 +56,7 @@ namespace TacSim.UI
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public StudioHullLayupAuditReport LastHullLayupAudit { get; private set; }
+        public TacSimHullLayupAuditModel.StudioHullLayupReadinessReport LastHullLayupReadiness { get; private set; }
         public TacSimHullLayupAuditModel.StudioShipyardQueueReport LastShipyardQueue { get; private set; }
         public int ShipyardStandardSlipways { get; private set; } = 2;
         public int ShipyardHeavySlipways { get; private set; } = 1;
@@ -629,15 +630,16 @@ namespace TacSim.UI
                 LastIndustryAudit = indAudit;
                 var bottlenecks = TacSimIndustryAuditModel.AnalyzeSupplyChainBottlenecks(_doc);
                 LastSupplyBottlenecks = bottlenecks;
-                var hullAudit = TacSimHullLayupAuditModel.Audit(_doc, _catalog.Units, _catalog.Goods);
+                var hullReadiness = TacSimHullLayupAuditModel.AnalyzeReadiness(
+                    _doc, _catalog.Units, _catalog.Goods, ShipyardStandardSlipways, ShipyardHeavySlipways);
+                var hullAudit = hullReadiness.Audit;
+                LastHullLayupReadiness = hullReadiness;
                 LastHullLayupAudit = hullAudit;
-                var yardQueue = hullAudit.IsHullPack
-                    ? TacSimHullLayupAuditModel.ScheduleShipyardQueue(_doc, ShipyardStandardSlipways, ShipyardHeavySlipways, _catalog.Units, _catalog.Goods)
-                    : null;
+                var yardQueue = hullAudit.IsHullPack ? hullReadiness.Queue : null;
                 LastShipyardQueue = yardQueue;
                 string supplyLine = $"Supply-Chain DAG: {supply.Recipes.Count} recipes, {supply.Commodities.Count} commodities, {supply.EdgeCount} edges, Avg Margin {supply.AverageMarginPct:0.#}%, Underwater: {supply.UnderwaterRecipeIds.Count}\nFacility Audit: Balance {indAudit.BalanceScore}% ({indAudit.Facilities.Count} facilities, Median {indAudit.MedianCrPerHour:0.#} cr/hr, Outliers: {indAudit.OutlierCount})  |  Chain Flow: {bottlenecks.BalancedChainScore}% ({bottlenecks.BottleneckCount} bottleneck(s))";
                 if (hullAudit.IsHullPack && yardQueue != null)
-                    supplyLine += $"\nShipyard Hull Layup Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
+                    supplyLine += $"\nShipyard Fleet Readiness: Grade {hullReadiness.Grade} ({hullReadiness.ReadinessScore}%) | Coverage: {hullReadiness.FleetCoveragePct}% | Parity: {hullAudit.HealthScore}% ({hullAudit.HullCount} hulls: {hullAudit.LightHullCount} light / {hullAudit.HeavyHullCount} heavy, {hullAudit.TotalSlipwayHours}h slipway, {hullAudit.ErrorCount} err / {hullAudit.WarningCount} warn) | Queue ({yardQueue.StandardSlipways}s/{yardQueue.HeavySlipways}h): {yardQueue.FleetMakespanDays:0.#}d ({yardQueue.BottleneckTier})";
                 _detailText.text = econ.UnknownCommodities.Count > 0
                     ? supplyLine + "\nUnpriced commodities: " + string.Join(", ", econ.UnknownCommodities)
                     : supplyLine + "\nAll inputs and outputs matched catalog reference prices.";
@@ -1652,6 +1654,14 @@ namespace TacSim.UI
             if (_doc == null || _shape != ComponentDocShape.RulesPack) return;
             var next = TacSimHullLayupAuditModel.Repair(_doc, _catalog?.Units, out int fixedCount);
             if (fixedCount > 0) _onCommitDoc?.Invoke(next, $"Synced {fixedCount} shipyard hull layup invariant(s).");
+        }
+
+        public TacSimHullLayupAuditModel.StudioHullLayupFleetHealResult TriggerHealHullLayupFleetPack()
+        {
+            if (_doc == null || _shape != ComponentDocShape.RulesPack) return null;
+            var res = TacSimHullLayupAuditModel.HealFleetPack(_doc, _catalog?.Units, _catalog?.Goods);
+            if (res != null && res.Changed) _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         public void SetShipyardSlipways(int standardSlipways, int heavySlipways)

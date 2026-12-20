@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import type { GoodCatalogEntry, UnitCatalogEntry } from "$lib/content/store";
-import { auditHullLayupPack, repairHullLayupPack } from "./hull-layup-audit";
+import {
+  analyzeHullLayupReadiness,
+  auditHullLayupPack,
+  healHullLayupFleetPack,
+  repairHullLayupPack,
+} from "./hull-layup-audit";
 
 function makeUnit(
   id: string,
@@ -272,5 +277,70 @@ describe("auditHullLayupPack & repairHullLayupPack", () => {
     const after = auditHullLayupPack(repaired, [], sampleGoods);
     expect(after.errorCount).toBe(0);
     expect(after.rows[0]?.workUnits).toBe(48);
+  });
+
+  it("audits fleet buildability coverage, prunes orphan hull recipes, and synthesizes missing recipes idempotently", () => {
+    const fleetUnits: UnitCatalogEntry[] = [
+      ...sampleUnits,
+      makeUnit("heavy_mk2", "vehicle", 65, false),
+      makeUnit("corvette", "capital", 600, true),
+      makeUnit("drone_mk1", "drone", 4, false),
+    ];
+    const partialDoc: JsonValue = {
+      manifest: { id: "tacsim.industry.hulls", version: 3 },
+      entries: {
+        dray: {
+          kind: "recipe",
+          def: {
+            label: "Dray hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 163 },
+              { commodity: "industrial_parts", units: 55 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.dray", units: 1 }],
+            requires: ["tacsim.yard"],
+            work_units: 288,
+          },
+        },
+        obsolete_hull: {
+          kind: "recipe",
+          def: {
+            label: "Obsolete hull",
+            output_lots: "each",
+            inputs: [
+              { commodity: "structural_alloys", units: 20 },
+              { commodity: "industrial_parts", units: 7 },
+            ],
+            outputs: [{ commodity: "tacsim.hull_kit.obsolete_hull", units: 1 }],
+            requires: ["tacsim.yard", "tacsim.yard.heavy"],
+            work_units: 48,
+          },
+        },
+      },
+    };
+
+    const before = analyzeHullLayupReadiness(partialDoc, fleetUnits, sampleGoods, 2, 1);
+    expect(before.eligibleFleetUnitIds).toHaveLength(4);
+    expect(before.uncoveredUnitIds).toEqual([
+      "tacsim.unit.biped_mk1",
+      "tacsim.unit.heavy_mk2",
+      "tacsim.unit.tv_escort",
+    ]);
+    expect(before.orphanHullEntryIds).toEqual(["obsolete_hull"]);
+    expect(before.fleetCoveragePct).toBe(25);
+    expect(before.readyForRelease).toBe(false);
+
+    const healed = healHullLayupFleetPack(partialDoc, fleetUnits, sampleGoods);
+    expect(healed.changed).toBe(true);
+    expect(healed.prunedOrphanIds).toEqual(["obsolete_hull"]);
+    expect(healed.synthesizedEntryIds).toEqual(["biped_mk1", "heavy_mk2", "tv_escort"]);
+
+    const after = analyzeHullLayupReadiness(healed.doc, fleetUnits, sampleGoods, 2, 1);
+    expect(after.fleetCoveragePct).toBe(100);
+    expect(after.readinessScore).toBe(100);
+    expect(after.grade).toBe("A");
+    expect(after.readyForRelease).toBe(true);
+    expect(healHullLayupFleetPack(healed.doc, fleetUnits, sampleGoods).changed).toBe(false);
   });
 });

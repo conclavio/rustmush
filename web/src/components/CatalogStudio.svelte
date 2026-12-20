@@ -55,9 +55,9 @@
   } from "$lib/content/industry-facility-audit";
   import {
     HULL_LAYUP_PRESETS,
-    auditHullLayupPack,
+    analyzeHullLayupReadiness,
+    healHullLayupFleetPack,
     repairHullLayupPack,
-    scheduleShipyardQueue,
     stampHullLayupPreset,
   } from "$lib/content/hull-layup-audit";
   import {
@@ -84,8 +84,6 @@
     analyzeCabTemplatesReadiness,
     analyzeWorkshopTariffReadiness,
     applyWorkshopTariffPreset,
-    auditCabTemplates,
-    auditWorkshopTariff,
     autoAssignUncoveredCabUnits,
     clampTariffToBayCeiling,
     estimateFleetRefitBill,
@@ -2342,17 +2340,51 @@
             </div>
 
             {#if documentJson}
-              {@const hullAudit = auditHullLayupPack(documentJson, unitsCatalog, goodsCatalog)}
+              {@const hullReadiness = analyzeHullLayupReadiness(
+                documentJson,
+                unitsCatalog,
+                goodsCatalog,
+                shipyardStdSlipways,
+                shipyardHeavySlipways,
+              )}
+              {@const hullAudit = hullReadiness.audit}
               {#if hullAudit.isHullPack}
                 {@const activeHullRow = hullAudit.rows.find((r) => r.entryId === activeRuleEntry.id) ?? null}
-                {@const yardQueue = scheduleShipyardQueue(
-                  documentJson,
-                  shipyardStdSlipways,
-                  shipyardHeavySlipways,
-                  unitsCatalog,
-                  goodsCatalog,
-                )}
+                {@const yardQueue = hullReadiness.queue}
                 <div class="calc-box" data-testid="hull-layup-audit">
+                  <div class="calc-head" data-testid="hull-layup-readiness-bar">
+                    <span>
+                      <strong>
+                        Shipyard Fleet Readiness Grade {hullReadiness.grade} ({hullReadiness.readinessScore}%)
+                      </strong>
+                      · Fleet Coverage {hullReadiness.fleetCoveragePct}%
+                      {#if hullReadiness.uncoveredUnitIds.length > 0}
+                        · {hullReadiness.uncoveredUnitIds.length} uncovered unit(s)
+                      {/if}
+                      {#if hullReadiness.orphanHullEntryIds.length > 0}
+                        · {hullReadiness.orphanHullEntryIds.length} orphan hull(s)
+                      {/if}
+                      · Slipway Util {hullReadiness.stdSlipwayUtilizationPct}% std / {hullReadiness.heavySlipwayUtilizationPct}% hvy
+                    </span>
+                    {#if hullReadiness.autoFixableCount > 0}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        data-testid="hull-heal-fleet-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = healHullLayupFleetPack(
+                            documentJson,
+                            unitsCatalog,
+                            goodsCatalog,
+                          );
+                          if (res.changed) onChange(res.doc);
+                        }}
+                      >
+                        Heal Shipyard Fleet ({hullReadiness.autoFixableCount})
+                      </button>
+                    {/if}
+                  </div>
                   <div class="calc-head">
                     <strong>
                       Shipyard Hull Layup Parity: {hullAudit.healthScore}% · {hullAudit.hullCount} hulls ({hullAudit.lightHullCount} light / {hullAudit.heavyHullCount} heavy) · {hullAudit.totalSlipwayHours}h slipway
