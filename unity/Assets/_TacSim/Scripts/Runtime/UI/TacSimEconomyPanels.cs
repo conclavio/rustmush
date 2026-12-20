@@ -591,6 +591,28 @@ namespace TacSim.UI
         public int ParsedMindProvingRunCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.ProvingRuns.Count : 0;
         public bool HasPendingReserveFile => LatestJourneyWorkshop != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.PendingReserveFileCommand);
         public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
+        // Wave OO: Loss Recovery Loaners (@recovery/*) & Sensor Contacts / Traffic (+contacts, +order/report, @prop/envelopes)
+        private GameObject _recoveryContactsPanel;
+        private InputField _recoveryTierInput;
+        private InputField _contactIdInput;
+        private InputField _contactReportRecipientInput;
+        private InputField _propEnvelopeSubjectInput;
+        private Button _recoveryStatusBtn;
+        private Button _recoveryApplyBtn;
+        private Button _recoveryReturnBtn;
+        private Button _recoveryLoanerLeaseBtn;
+        private Button _recoveryLoanerReturnBtn;
+        private Button _contactsScanBtn;
+        private Button _contactInspectBtn;
+        private Button _contactReportBtn;
+        private Button _propEnvelopesBtn;
+        private readonly Dictionary<string, Button> _envelopeAckBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedRecoveryAndContactsDesk LatestRecoveryAndContacts { get; private set; } = new ParsedRecoveryAndContactsDesk();
+        public string RecoveryAndContactsSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsRecoveryContactsOpen => _recoveryContactsPanel != null && _recoveryContactsPanel.activeSelf;
+        public bool HasActiveRecoveryLoaner => LatestRecoveryAndContacts?.ActiveLoaner != null;
+        public int ParsedSensorContactCount => LatestRecoveryAndContacts != null ? LatestRecoveryAndContacts.Contacts.Count : 0;
+        public int ParsedPropEnvelopeCount => LatestRecoveryAndContacts != null ? LatestRecoveryAndContacts.Envelopes.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1579,6 +1601,65 @@ namespace TacSim.UI
                 !string.Equals(LatestJourneyWorkshop.DraftInfo.Revision, "unsaved", StringComparison.OrdinalIgnoreCase))
                 return LatestJourneyWorkshop.DraftInfo.Revision;
             return "1";
+        }
+
+        public void SetRecoveryContactsOpen(bool open)
+        {
+            if (_recoveryContactsPanel == null) return;
+            _recoveryContactsPanel.SetActive(open);
+            UpdateIndustryVerticalLayout();
+        }
+
+        public void SetRecoveryContactsInputsForTests(
+            string tier = "",
+            string contactId = "",
+            string recipient = "",
+            string envSubject = "me")
+        {
+            if (_recoveryTierInput != null) _recoveryTierInput.text = tier ?? string.Empty;
+            if (_contactIdInput != null) _contactIdInput.text = contactId ?? string.Empty;
+            if (_contactReportRecipientInput != null) _contactReportRecipientInput.text = recipient ?? string.Empty;
+            if (_propEnvelopeSubjectInput != null) _propEnvelopeSubjectInput.text = envSubject ?? "me";
+        }
+
+        public bool TriggerRecoveryContactsActionForTests(string action, string envelopeId = "")
+        {
+            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
+            Button btn = key switch
+            {
+                "recovery_status" => _recoveryStatusBtn,
+                "recovery_apply" => _recoveryApplyBtn,
+                "recovery_return" => _recoveryReturnBtn,
+                "loaner_lease" => _recoveryLoanerLeaseBtn,
+                "loaner_return" => _recoveryLoanerReturnBtn,
+                "contacts_scan" => _contactsScanBtn,
+                "contact_inspect" => _contactInspectBtn,
+                "contact_report" => _contactReportBtn,
+                "prop_envelopes" => _propEnvelopesBtn,
+                "envelope_ack" => _envelopeAckBtns.TryGetValue(envelopeId ?? string.Empty, out var ab) ? ab : null,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private string ResolveEffectiveRecoveryTier()
+        {
+            if (_recoveryTierInput != null && !string.IsNullOrWhiteSpace(_recoveryTierInput.text))
+                return _recoveryTierInput.text.Trim();
+            if (LatestRecoveryAndContacts != null && LatestRecoveryAndContacts.Tiers.Count > 0)
+                return LatestRecoveryAndContacts.Tiers[0];
+            return string.Empty;
+        }
+
+        private string ResolveEffectiveSensorContactId()
+        {
+            if (_contactIdInput != null && !string.IsNullOrWhiteSpace(_contactIdInput.text))
+                return _contactIdInput.text.Trim();
+            if (LatestRecoveryAndContacts != null && LatestRecoveryAndContacts.Contacts.Count > 0)
+                return LatestRecoveryAndContacts.Contacts[0].Id;
+            return string.Empty;
         }
 
         public void SetMindMarketInputsForTests(
@@ -2882,6 +2963,16 @@ namespace TacSim.UI
             _stationDrivingCancelBtn = null;
             if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
             LatestJourneyWorkshop = new ParsedJourneyAndMindWorkshopDesk();
+            if (_recoveryContactsPanel != null) _recoveryContactsPanel.SetActive(false);
+            LatestRecoveryAndContacts = new ParsedRecoveryAndContactsDesk();
+            RecoveryAndContactsSummarySnapshot = string.Empty;
+            if (_recoveryTierInput != null) _recoveryTierInput.text = string.Empty;
+            if (_contactIdInput != null) _contactIdInput.text = string.Empty;
+            if (_contactReportRecipientInput != null) _contactReportRecipientInput.text = string.Empty;
+            if (_propEnvelopeSubjectInput != null) _propEnvelopeSubjectInput.text = "me";
+            _recoveryLoanerLeaseBtn = null;
+            _recoveryLoanerReturnBtn = null;
+            _envelopeAckBtns.Clear();
             JourneyWorkshopSummarySnapshot = string.Empty;
             _mindProveScenarioIndex = 1;
             _mindProveGames = 30;
@@ -3516,6 +3607,12 @@ namespace TacSim.UI
                 var rt = _journeyMindPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
                 y -= 108f;
+            }
+            if (_recoveryContactsPanel != null && _recoveryContactsPanel.activeSelf)
+            {
+                var rt = _recoveryContactsPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
             }
             if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf)
             {
@@ -4857,6 +4954,18 @@ namespace TacSim.UI
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindProvesCommand());
                 }
             });
+            CreateButton(topRow, "Loaners/Ctct", new Color(0.20f, 0.36f, 0.44f), () =>
+            {
+                bool open = !IsRecoveryContactsOpen;
+                SetRecoveryContactsOpen(open);
+                if (open)
+                {
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryStatusCommand());
+                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatContactsListCommand());
+                    string envCmd = TacSimEconomyParsers.FormatPropEnvelopesCommand(_propEnvelopeSubjectInput != null ? _propEnvelopeSubjectInput.text : "me");
+                    if (!string.IsNullOrEmpty(envCmd)) _emitCommand?.Invoke(envCmd);
+                }
+            });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
@@ -5704,6 +5813,61 @@ namespace TacSim.UI
                 _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindDoctrineCommand(TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]));
             });
             _journeyMindPanel.SetActive(false);
+
+            // Wave OO: Loss Recovery Loaners (@recovery/*) & Sensor Contacts / Traffic (+contacts, +order/report, @prop/envelopes)
+            _recoveryContactsPanel = CreatePanel(IndustryTabBody.transform, "RecoveryAndContactsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
+            var rcRow1 = CreateRow(_recoveryContactsPanel.transform, "RecoveryLoanerRow", -32f, -4f);
+            _recoveryStatusBtn = CreateButton(rcRow1, "Status", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryStatusCommand()));
+            _recoveryTierInput = CreateMiniInput(rcRow1, "Tier (opt)", string.Empty);
+            _recoveryApplyBtn = CreateConfirmButton(
+                rcRow1,
+                "recovery_apply",
+                "Apply Loaner",
+                "CONFIRM APP",
+                new Color(0.16f, 0.46f, 0.36f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatRecoveryApplyCommand(ResolveEffectiveRecoveryTier())),
+                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryApplyCommand(ResolveEffectiveRecoveryTier())));
+            _recoveryReturnBtn = CreateConfirmButton(
+                rcRow1,
+                "recovery_return",
+                "Return Loaner",
+                "CONFIRM RET",
+                new Color(0.52f, 0.22f, 0.20f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatRecoveryReturnCommand()),
+                onConfirmed: () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatRecoveryReturnCommand()));
+
+            var rcRow2 = CreateRow(_recoveryContactsPanel.transform, "SensorContactsRow", -66f, -36f);
+            _contactsScanBtn = CreateButton(rcRow2, "Contacts", new Color(0.16f, 0.40f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatContactsListCommand()));
+            _contactIdInput = CreateMiniInput(rcRow2, "Hex Id", string.Empty);
+            _contactReportRecipientInput = CreateMiniInput(rcRow2, "Recipient", string.Empty);
+            _contactInspectBtn = CreateButton(rcRow2, "Inspect", new Color(0.20f, 0.38f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatContactInspectCommand(ResolveEffectiveSensorContactId());
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _contactReportBtn = CreateConfirmButton(
+                rcRow2,
+                "contact_report",
+                "Share Report",
+                "CONFIRM SEND",
+                new Color(0.16f, 0.46f, 0.38f),
+                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOrderReportCommand(
+                    _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
+                    ResolveEffectiveSensorContactId())),
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatOrderReportCommand(
+                        _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
+                        ResolveEffectiveSensorContactId());
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _propEnvelopeSubjectInput = CreateMiniInput(rcRow2, "Subj", "me");
+            _propEnvelopesBtn = CreateButton(rcRow2, "Envelopes", new Color(0.24f, 0.34f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatPropEnvelopesCommand(_propEnvelopeSubjectInput != null ? _propEnvelopeSubjectInput.text : "me");
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _recoveryContactsPanel.SetActive(false);
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
@@ -7468,6 +7632,7 @@ namespace TacSim.UI
             var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
             var sortiePlanDesk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(echoLines);
+            var recoveryDesk = TacSimEconomyParsers.ParseRecoveryAndContactsLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             LatestBayReport = bay;
             LatestCoreDesk = core;
@@ -7495,6 +7660,11 @@ namespace TacSim.UI
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
+            LatestRecoveryAndContacts = recoveryDesk;
+            RecoveryAndContactsSummarySnapshot = string.Empty;
+            _recoveryLoanerLeaseBtn = null;
+            _recoveryLoanerReturnBtn = null;
+            _envelopeAckBtns.Clear();
             _sortieConsentAcceptBtn = null;
             _sortieConsentReadyBtn = null;
             _sortieConsentDeclineBtn = null;
@@ -7549,7 +7719,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !facWo.HasData && !extDesk.HasData && !wrkDesk.HasData && !autoDesk.HasData && !corridorDesk.HasData && !mindMktDesk.HasData && !sortiePlanDesk.HasData && !journeyMindDesk.HasData && !recoveryDesk.HasData)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -8835,6 +9005,65 @@ namespace TacSim.UI
                         string nextCmd = pr.NextCommand;
                         _mindProvingReportNextBtn = CreateButton(prc.transform, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextCmd));
                         SetRect(_mindProvingReportNextBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+            }
+
+            // Wave OO: Loss Recovery Loaners & Sensor Contacts / Propagation Envelopes cards
+            if (recoveryDesk.HasData)
+            {
+                var rcParts = new List<string>();
+                if (recoveryDesk.WaitingCount.HasValue) rcParts.Add($"Queue: {recoveryDesk.WaitingCount.Value}");
+                if (recoveryDesk.ActiveLoaner != null) rcParts.Add($"Loaner #{recoveryDesk.ActiveLoaner.LoanerId}");
+                if (recoveryDesk.Contacts.Count > 0) rcParts.Add($"Contacts: {recoveryDesk.Contacts.Count}");
+                if (recoveryDesk.Envelopes.Count > 0) rcParts.Add($"Envelopes: {recoveryDesk.Envelopes.Count}");
+                RecoveryAndContactsSummarySnapshot = string.Join(" | ", rcParts);
+
+                if (recoveryDesk.ActiveLoaner != null)
+                {
+                    var ln = recoveryDesk.ActiveLoaner;
+                    string leaseCmd = ln.ContractShowCommand;
+                    string retCmd = ln.ReturnCommand;
+                    var lc = CreateCardRow(_industryOrderCardsRoot, $"RecoveryLoanerCard_{ln.LoanerId}", new Color(0.10f, 0.26f, 0.28f, 0.96f), 40f);
+                    var ll = CreateText(lc.transform, $"[LOANER #{ln.LoanerId}] Tier `{ln.Tier}` · Lease Contract #{ln.ContractId}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
+                    _recoveryLoanerLeaseBtn = CreateButton(lc.transform, "LEASE", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(leaseCmd));
+                    SetRect(_recoveryLoanerLeaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-116f, -4f));
+                    _recoveryLoanerReturnBtn = CreateConfirmButton(lc.transform, "recovery_card_return", "RETURN", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
+                        () => NotifyIndustryConfirm(retCmd),
+                        () => _emitCommand?.Invoke(retCmd));
+                    SetRect(_recoveryLoanerReturnBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-110f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int ci = 0; ci < recoveryDesk.Contacts.Count; ci++)
+                {
+                    var ct = recoveryDesk.Contacts[ci];
+                    string cid = ct.Id;
+                    var cc = CreateCardRow(_industryOrderCardsRoot, $"SensorContactCard_{cid}", ct.State == "held" ? new Color(0.08f, 0.24f, 0.26f, 0.95f) : new Color(0.24f, 0.18f, 0.12f, 0.95f), 36f);
+                    var cl = CreateText(cc.transform, $"[CONTACT {cid}] {ct.State.ToUpperInvariant()} · g{ct.Generation}r{ct.Revision} · {ct.Age} · {ct.Band} · {ct.Source}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-92f, -2f));
+                    var selBtn = CreateButton(cc.transform, "SELECT", new Color(0.18f, 0.36f, 0.48f), () =>
+                    {
+                        if (_contactIdInput != null) _contactIdInput.text = cid;
+                        _emitCommand?.Invoke(ct.InspectCommand);
+                    });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-86f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int ei = 0; ei < recoveryDesk.Envelopes.Count; ei++)
+                {
+                    var env = recoveryDesk.Envelopes[ei];
+                    string eid = env.Id;
+                    var ec = CreateCardRow(_industryOrderCardsRoot, $"PropEnvelopeCard_{eid}", new Color(0.12f, 0.20f, 0.32f, 0.95f), 38f);
+                    string payloadPart = !string.IsNullOrEmpty(env.Payload) ? $" \"{env.Payload}\"" : string.Empty;
+                    var el = CreateText(ec.transform, $"[ENV #{eid}] {env.State} r{env.Revision} · {env.Age} · from {env.From}{payloadPart}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(el.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-96f, -2f));
+                    if (!string.IsNullOrEmpty(env.AckCommand))
+                    {
+                        string ackCmd = env.AckCommand;
+                        var ackBtn = CreateButton(ec.transform, "ACK", new Color(0.16f, 0.48f, 0.36f), () => _emitCommand?.Invoke(ackCmd));
+                        SetRect(ackBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                        _envelopeAckBtns[eid] = ackBtn;
                     }
                 }
             }

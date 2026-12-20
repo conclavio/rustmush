@@ -12472,3 +12472,391 @@ export function parseJourneyAndMindWorkshopLines(
     hasData,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, +contact, +order/report, @prop/envelopes)
+// ---------------------------------------------------------------------------
+
+export interface ParsedRecoveryLoaner {
+  loanerId: string;
+  tier: string;
+  contractId: string;
+  returnCommand: string;
+  contractShowCommand: string;
+}
+
+export interface ParsedSensorContactRow {
+  id: string;
+  generation: number;
+  revision: number;
+  state: "held" | "lost";
+  age: string;
+  band: string;
+  source: string;
+  inspectCommand: string;
+}
+
+export interface ParsedPropEnvelopeRow {
+  id: string;
+  revision: number;
+  state: string;
+  hopsText: string | null;
+  age: string;
+  from: string;
+  payload: string | null;
+  ackCommand: string | null;
+}
+
+export interface ParsedRecoveryAndContactsDesk {
+  waitingCount: number | null;
+  loanersOut: number | null;
+  tiers: string[];
+  applicationTier: string | null;
+  applicationState: string | null;
+  queuePosition: number | null;
+  activeLoaner: ParsedRecoveryLoaner | null;
+  lastReturnedLoanerId: string | null;
+  lossCovered: boolean;
+  coverVoided: boolean;
+  eligible: boolean | null;
+  accessibleAssets: number | null;
+  eligibilityText: string | null;
+  cooldownUntilIc: string | null;
+  contacts: ParsedSensorContactRow[];
+  contactsEmpty: boolean;
+  envelopes: ParsedPropEnvelopeRow[];
+  envelopesEmpty: boolean;
+  olderEnvelopesHidden: number;
+  latestNotice: string | null;
+  hasData: boolean;
+}
+
+export function formatRecoveryStatusCommand(): string {
+  return "@recovery/status";
+}
+
+export function formatRecoveryApplyCommand(tier?: string | null): string {
+  const t = cleanSingleLineToken(tier, 48);
+  if (!t || /\s|[=]/.test(t)) return "@recovery/apply";
+  return `@recovery/apply ${t}`;
+}
+
+export function formatRecoveryReturnCommand(): string {
+  return "@recovery/return";
+}
+
+export function formatContactsListCommand(): string {
+  return "+contacts";
+}
+
+export function formatContactInspectCommand(contactIdPrefix: string): string | null {
+  const clean = (contactIdPrefix ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{4,32}$/.test(clean)) return null;
+  return `+contact ${clean}`;
+}
+
+export function formatOrderReportCommand(
+  recipient: string,
+  contactIdPrefix: string,
+): string | null {
+  const rcpt = cleanSingleLineToken(recipient, 64);
+  const cid = (contactIdPrefix ?? "").trim().toLowerCase();
+  if (!rcpt || /[=]/.test(rcpt) || !/^[0-9a-f]{4,32}$/.test(cid)) return null;
+  return `+order/report ${rcpt}=${cid}`;
+}
+
+export function formatPropEnvelopesCommand(subject = "me"): string | null {
+  const subj = cleanSingleLineToken(subject || "me", 64);
+  if (!subj || /[=]/.test(subj)) return null;
+  return `@prop/envelopes ${subj}`;
+}
+
+const RECOVERY_SUMMARY_RE =
+  /^Recovery:\s+(\d+)\s+waiting,\s+(\d+)\s+loaners out,\s+tiers\s+\[(.*?)\]\.$/i;
+const RECOVERY_APP_QUEUED_RE =
+  /^You applied for\s+\x60([^\x60]+)\x60\s+and are\s+#(\d+)\s+in the queue\.$/i;
+const RECOVERY_APP_STATE_RE = /^Your application for\s+\x60([^\x60]+)\x60\s+is\s+(.+?)\.$/i;
+const RECOVERY_ACTIVE_LOANER_RE =
+  /^You hold loaner\s+#(\d+)\s+on tier\s+\x60([^\x60]+)\x60,\s+leased under contract\s+#(\d+)\.$/i;
+const RECOVERY_RETURNED_LAST_RE = /^Your last loaner\s+\(#(\d+)\)\s+was returned\.$/i;
+const RECOVERY_ELIGIBLE_RE =
+  /^You are eligible\s+\((\d+)\s+accessible operational assets\)\.$/i;
+const RECOVERY_COOLDOWN_RE = /^Your cooldown runs to IC second\s+(-?\d+)\.$/i;
+const RECOVERY_APPLIED_RECEIPT_RE =
+  /^Applied for a\s+\x60([^\x60]+)\x60\s+loaner;\s+you are\s+#(\d+)\s+in the queue\./i;
+const RECOVERY_RETURNED_RECEIPT_RE =
+  /^Loaner\s+#(\d+)\s+returned;\s+the lease is ended and its upkeep with it\.$/i;
+
+const SENSOR_CONTACT_ROW_RE =
+  /^([0-9a-f]{8,16})\s+gen\s+(\d+)\s+rev\s+(\d+)\s+(held|lost)\s+(\d+s|stale)\s+(\S+)\s+(.+)$/i;
+const PROP_ENVELOPE_ROW_RE =
+  /^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+\/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}"(.*)")?$/i;
+const PROP_OLDER_HIDDEN_RE = /^(\d+)\s+older record\(s\)\s+not shown\.$/i;
+
+const RECOVERY_CONTACTS_NOTICE_RE =
+  /^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.|You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)/i;
+
+export function foldRecoveryAndContactsLines(
+  prev: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const s = (rawLine ?? "").trim();
+  if (!s) return null;
+  const matched =
+    RECOVERY_SUMMARY_RE.test(s) ||
+    RECOVERY_APP_QUEUED_RE.test(s) ||
+    RECOVERY_APP_STATE_RE.test(s) ||
+    RECOVERY_ACTIVE_LOANER_RE.test(s) ||
+    RECOVERY_RETURNED_LAST_RE.test(s) ||
+    RECOVERY_ELIGIBLE_RE.test(s) ||
+    RECOVERY_COOLDOWN_RE.test(s) ||
+    RECOVERY_APPLIED_RECEIPT_RE.test(s) ||
+    RECOVERY_RETURNED_RECEIPT_RE.test(s) ||
+    SENSOR_CONTACT_ROW_RE.test(s) ||
+    PROP_ENVELOPE_ROW_RE.test(s) ||
+    PROP_OLDER_HIDDEN_RE.test(s) ||
+    RECOVERY_CONTACTS_NOTICE_RE.test(s);
+  if (!matched) return null;
+  const next = prev.slice(-99);
+  next.push(rawLine);
+  return next;
+}
+
+export function parseRecoveryAndContactsLines(
+  lines: readonly string[],
+): ParsedRecoveryAndContactsDesk {
+  let waitingCount: number | null = null;
+  let loanersOut: number | null = null;
+  let tiers: string[] = [];
+  let applicationTier: string | null = null;
+  let applicationState: string | null = null;
+  let queuePosition: number | null = null;
+  let activeLoaner: ParsedRecoveryLoaner | null = null;
+  let lastReturnedLoanerId: string | null = null;
+  let lossCovered = false;
+  let coverVoided = false;
+  let eligible: boolean | null = null;
+  let accessibleAssets: number | null = null;
+  let eligibilityText: string | null = null;
+  let cooldownUntilIc: string | null = null;
+  const contactMap = new Map<string, ParsedSensorContactRow>();
+  let contactsEmpty = false;
+  const envMap = new Map<string, ParsedPropEnvelopeRow>();
+  let envelopesEmpty = false;
+  let olderEnvelopesHidden = 0;
+  let latestNotice: string | null = null;
+
+  for (const raw of lines) {
+    const s = (raw ?? "").trim();
+    if (!s) continue;
+
+    const mSum = s.match(RECOVERY_SUMMARY_RE);
+    if (mSum) {
+      waitingCount = Number.parseInt(mSum[1]!, 10) || 0;
+      loanersOut = Number.parseInt(mSum[2]!, 10) || 0;
+      tiers = mSum[3]!
+        .split(",")
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+      lossCovered = false;
+      coverVoided = false;
+      cooldownUntilIc = null;
+      continue;
+    }
+
+    const mAppQ = s.match(RECOVERY_APP_QUEUED_RE);
+    if (mAppQ) {
+      applicationTier = mAppQ[1]!.trim();
+      queuePosition = Number.parseInt(mAppQ[2]!, 10) || 0;
+      applicationState = "queued";
+      continue;
+    }
+
+    const mAppS = s.match(RECOVERY_APP_STATE_RE);
+    if (mAppS) {
+      applicationTier = mAppS[1]!.trim();
+      applicationState = mAppS[2]!.trim();
+      queuePosition = null;
+      continue;
+    }
+
+    if (/^You have no application\.$/i.test(s)) {
+      applicationTier = null;
+      applicationState = "none";
+      queuePosition = null;
+      continue;
+    }
+
+    const mLoan = s.match(RECOVERY_ACTIVE_LOANER_RE);
+    if (mLoan) {
+      const loanerId = mLoan[1]!;
+      const contractId = mLoan[3]!;
+      activeLoaner = {
+        loanerId,
+        tier: mLoan[2]!.trim(),
+        contractId,
+        returnCommand: "@recovery/return",
+        contractShowCommand: `@contract/show ${contractId}`,
+      };
+      continue;
+    }
+
+    const mLast = s.match(RECOVERY_RETURNED_LAST_RE);
+    if (mLast) {
+      lastReturnedLoanerId = mLast[1]!;
+      activeLoaner = null;
+      continue;
+    }
+
+    if (/^That loss was recorded as an approved-operation loss/i.test(s)) {
+      lossCovered = true;
+      continue;
+    }
+
+    if (/^Tycho cover voided:/i.test(s)) {
+      coverVoided = true;
+      latestNotice = s;
+      continue;
+    }
+
+    const mElig = s.match(RECOVERY_ELIGIBLE_RE);
+    if (mElig) {
+      eligible = true;
+      accessibleAssets = Number.parseInt(mElig[1]!, 10) || 0;
+      eligibilityText = s;
+      continue;
+    }
+
+    const mCd = s.match(RECOVERY_COOLDOWN_RE);
+    if (mCd) {
+      cooldownUntilIc = mCd[1]!;
+      continue;
+    }
+
+    const mAppRec = s.match(RECOVERY_APPLIED_RECEIPT_RE);
+    if (mAppRec) {
+      applicationTier = mAppRec[1]!.trim();
+      queuePosition = Number.parseInt(mAppRec[2]!, 10) || 0;
+      applicationState = "queued";
+      latestNotice = s;
+      continue;
+    }
+
+    const mRetRec = s.match(RECOVERY_RETURNED_RECEIPT_RE);
+    if (mRetRec) {
+      lastReturnedLoanerId = mRetRec[1]!;
+      activeLoaner = null;
+      latestNotice = s;
+      continue;
+    }
+
+    if (/^You hold no contacts\.$/i.test(s)) {
+      contactMap.clear();
+      contactsEmpty = true;
+      latestNotice = s;
+      continue;
+    }
+
+    if (/^\d+\s+contact\(s\):$/i.test(s)) {
+      contactMap.clear();
+      contactsEmpty = false;
+      continue;
+    }
+
+    const mContact = s.match(SENSOR_CONTACT_ROW_RE);
+    if (mContact) {
+      contactsEmpty = false;
+      const id = mContact[1]!.toLowerCase();
+      contactMap.set(id, {
+        id,
+        generation: Number.parseInt(mContact[2]!, 10) || 0,
+        revision: Number.parseInt(mContact[3]!, 10) || 0,
+        state: mContact[4]!.toLowerCase() === "held" ? "held" : "lost",
+        age: mContact[5]!,
+        band: mContact[6]!,
+        source: mContact[7]!.trim(),
+        inspectCommand: `+contact ${id}`,
+      });
+      continue;
+    }
+
+    if (/^No such traffic\.$/i.test(s)) {
+      envMap.clear();
+      envelopesEmpty = true;
+      olderEnvelopesHidden = 0;
+      latestNotice = s;
+      continue;
+    }
+
+    const mEnv = s.match(PROP_ENVELOPE_ROW_RE);
+    if (mEnv) {
+      envelopesEmpty = false;
+      const id = mEnv[1]!;
+      const state = mEnv[3]!;
+      envMap.set(id, {
+        id,
+        revision: Number.parseInt(mEnv[2]!, 10) || 0,
+        state,
+        hopsText: mEnv[4] ?? null,
+        age: mEnv[5]!,
+        from: mEnv[6]!.trim(),
+        payload: mEnv[7] ?? null,
+        ackCommand: /^delivered$/i.test(state) ? `+orders/ack ${id}` : null,
+      });
+      continue;
+    }
+
+    const mOld = s.match(PROP_OLDER_HIDDEN_RE);
+    if (mOld) {
+      olderEnvelopesHidden = Number.parseInt(mOld[1]!, 10) || 0;
+      continue;
+    }
+
+    if (RECOVERY_CONTACTS_NOTICE_RE.test(s)) {
+      if (/^(?:You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)/i.test(s)) {
+        eligible = false;
+        eligibilityText = s;
+      }
+      latestNotice = s;
+    }
+  }
+
+  const contacts = [...contactMap.values()];
+  const envelopes = [...envMap.values()];
+  const hasData =
+    waitingCount !== null ||
+    applicationState !== null ||
+    activeLoaner !== null ||
+    lastReturnedLoanerId !== null ||
+    eligibilityText !== null ||
+    cooldownUntilIc !== null ||
+    contacts.length > 0 ||
+    contactsEmpty ||
+    envelopes.length > 0 ||
+    envelopesEmpty ||
+    latestNotice !== null;
+
+  return {
+    waitingCount,
+    loanersOut,
+    tiers,
+    applicationTier,
+    applicationState,
+    queuePosition,
+    activeLoaner,
+    lastReturnedLoanerId,
+    lossCovered,
+    coverVoided,
+    eligible,
+    accessibleAssets,
+    eligibilityText,
+    cooldownUntilIc,
+    contacts,
+    contactsEmpty,
+    envelopes,
+    envelopesEmpty,
+    olderEnvelopesHidden,
+    latestNotice,
+    hasData,
+  };
+}

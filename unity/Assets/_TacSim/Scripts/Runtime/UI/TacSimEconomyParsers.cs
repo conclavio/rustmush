@@ -10826,6 +10826,334 @@ namespace TacSim.UI
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
+
+        // -------------------------------------------------------------------
+        // Wave OO: Loss Recovery Loaner Program (@recovery/*) & Sensor Contacts / Traffic (+contacts, +contact, +order/report, @prop/envelopes)
+        // -------------------------------------------------------------------
+
+        public static string FormatRecoveryStatusCommand() => "@recovery/status";
+
+        public static string FormatRecoveryApplyCommand(string tier = "")
+        {
+            string t = CleanSingleLineToken(tier, 48);
+            if (string.IsNullOrEmpty(t) || Regex.IsMatch(t, @"[\s=]")) return "@recovery/apply";
+            return $"@recovery/apply {t}";
+        }
+
+        public static string FormatRecoveryReturnCommand() => "@recovery/return";
+
+        public static string FormatContactsListCommand() => "+contacts";
+
+        public static string FormatContactInspectCommand(string contactIdPrefix)
+        {
+            string clean = (contactIdPrefix ?? string.Empty).Trim().ToLowerInvariant();
+            return Regex.IsMatch(clean, @"^[0-9a-f]{4,32}$") ? $"+contact {clean}" : string.Empty;
+        }
+
+        public static string FormatOrderReportCommand(string recipient, string contactIdPrefix)
+        {
+            string rcpt = CleanSingleLineToken(recipient, 64);
+            string cid = (contactIdPrefix ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(rcpt) || rcpt.IndexOf('=') >= 0 || !Regex.IsMatch(cid, @"^[0-9a-f]{4,32}$"))
+                return string.Empty;
+            return $"+order/report {rcpt}={cid}";
+        }
+
+        public static string FormatPropEnvelopesCommand(string subject = "me")
+        {
+            string subj = CleanSingleLineToken(string.IsNullOrWhiteSpace(subject) ? "me" : subject, 64);
+            if (string.IsNullOrEmpty(subj) || subj.IndexOf('=') >= 0) return string.Empty;
+            return $"@prop/envelopes {subj}";
+        }
+
+        private static readonly Regex RxRecoverySummary = new Regex(
+            @"^Recovery:\s+(\d+)\s+waiting,\s+(\d+)\s+loaners out,\s+tiers\s+\[(.*?)\]\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryAppQueued = new Regex(
+            @"^You applied for\s+`([^`]+)`\s+and are\s+#(\d+)\s+in the queue\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryAppState = new Regex(
+            @"^Your application for\s+`([^`]+)`\s+is\s+(.+?)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryActiveLoaner = new Regex(
+            @"^You hold loaner\s+#(\d+)\s+on tier\s+`([^`]+)`,\s+leased under contract\s+#(\d+)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryReturnedLast = new Regex(
+            @"^Your last loaner\s+\(#(\d+)\)\s+was returned\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryEligible = new Regex(
+            @"^You are eligible\s+\((\d+)\s+accessible operational assets\)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryCooldown = new Regex(
+            @"^Your cooldown runs to IC second\s+(-?\d+)\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryAppliedReceipt = new Regex(
+            @"^Applied for a\s+`([^`]+)`\s+loaner;\s+you are\s+#(\d+)\s+in the queue\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryReturnedReceipt = new Regex(
+            @"^Loaner\s+#(\d+)\s+returned;\s+the lease is ended and its upkeep with it\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxSensorContactRow = new Regex(
+            @"^([0-9a-f]{8,16})\s+gen\s+(\d+)\s+rev\s+(\d+)\s+(held|lost)\s+(\d+s|stale)\s+(\S+)\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxPropEnvelopeRow = new Regex(
+            @"^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}""(.*)"")?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxPropOlderHidden = new Regex(
+            @"^(\d+)\s+older record\(s\)\s+not shown\.$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRecoveryContactsNotice = new Regex(
+            @"^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.|You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedRecoveryAndContactsDesk ParseRecoveryAndContactsLines(IEnumerable<string> lines)
+        {
+            var desk = new ParsedRecoveryAndContactsDesk();
+            if (lines == null) return desk;
+
+            var contactMap = new Dictionary<string, ParsedSensorContactRow>(StringComparer.OrdinalIgnoreCase);
+            var contactOrder = new List<string>();
+            var envMap = new Dictionary<string, ParsedPropEnvelopeRow>(StringComparer.Ordinal);
+            var envOrder = new List<string>();
+
+            foreach (string rawLine in lines)
+            {
+                if (string.IsNullOrWhiteSpace(rawLine)) continue;
+                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
+                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int si = 0; si < sublines.Length; si++)
+                {
+                    string s = sublines[si].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    var mSum = RxRecoverySummary.Match(s);
+                    if (mSum.Success)
+                    {
+                        int.TryParse(mSum.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int w);
+                        int.TryParse(mSum.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int l);
+                        desk.WaitingCount = w;
+                        desk.LoanersOut = l;
+                        desk.Tiers.Clear();
+                        string[] parts = mSum.Groups[3].Value.Split(',');
+                        for (int pi = 0; pi < parts.Length; pi++)
+                        {
+                            string t = parts[pi].Trim();
+                            if (!string.IsNullOrEmpty(t)) desk.Tiers.Add(t);
+                        }
+                        desk.LossCovered = false;
+                        desk.CoverVoided = false;
+                        desk.CooldownUntilIc = string.Empty;
+                        continue;
+                    }
+
+                    var mAppQ = RxRecoveryAppQueued.Match(s);
+                    if (mAppQ.Success)
+                    {
+                        desk.ApplicationTier = mAppQ.Groups[1].Value.Trim();
+                        int.TryParse(mAppQ.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pos);
+                        desk.QueuePosition = pos;
+                        desk.ApplicationState = "queued";
+                        continue;
+                    }
+
+                    var mAppS = RxRecoveryAppState.Match(s);
+                    if (mAppS.Success)
+                    {
+                        desk.ApplicationTier = mAppS.Groups[1].Value.Trim();
+                        desk.ApplicationState = mAppS.Groups[2].Value.Trim();
+                        desk.QueuePosition = null;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "You have no application.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.ApplicationTier = string.Empty;
+                        desk.ApplicationState = "none";
+                        desk.QueuePosition = null;
+                        continue;
+                    }
+
+                    var mLoan = RxRecoveryActiveLoaner.Match(s);
+                    if (mLoan.Success)
+                    {
+                        string lid = mLoan.Groups[1].Value;
+                        string cid = mLoan.Groups[3].Value;
+                        desk.ActiveLoaner = new ParsedRecoveryLoaner
+                        {
+                            LoanerId = lid,
+                            Tier = mLoan.Groups[2].Value.Trim(),
+                            ContractId = cid,
+                            ReturnCommand = "@recovery/return",
+                            ContractShowCommand = $"@contract/show {cid}"
+                        };
+                        continue;
+                    }
+
+                    var mLast = RxRecoveryReturnedLast.Match(s);
+                    if (mLast.Success)
+                    {
+                        desk.LastReturnedLoanerId = mLast.Groups[1].Value;
+                        desk.ActiveLoaner = null;
+                        continue;
+                    }
+
+                    if (s.StartsWith("That loss was recorded as an approved-operation loss", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.LossCovered = true;
+                        continue;
+                    }
+
+                    if (s.StartsWith("Tycho cover voided:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.CoverVoided = true;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mElig = RxRecoveryEligible.Match(s);
+                    if (mElig.Success)
+                    {
+                        desk.Eligible = true;
+                        int.TryParse(mElig.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int assets);
+                        desk.AccessibleAssets = assets;
+                        desk.EligibilityText = s;
+                        continue;
+                    }
+
+                    var mCd = RxRecoveryCooldown.Match(s);
+                    if (mCd.Success)
+                    {
+                        desk.CooldownUntilIc = mCd.Groups[1].Value;
+                        continue;
+                    }
+
+                    var mAppRec = RxRecoveryAppliedReceipt.Match(s);
+                    if (mAppRec.Success)
+                    {
+                        desk.ApplicationTier = mAppRec.Groups[1].Value.Trim();
+                        int.TryParse(mAppRec.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pos);
+                        desk.QueuePosition = pos;
+                        desk.ApplicationState = "queued";
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mRetRec = RxRecoveryReturnedReceipt.Match(s);
+                    if (mRetRec.Success)
+                    {
+                        desk.LastReturnedLoanerId = mRetRec.Groups[1].Value;
+                        desk.ActiveLoaner = null;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (string.Equals(s, "You hold no contacts.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        contactMap.Clear();
+                        contactOrder.Clear();
+                        desk.ContactsEmpty = true;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    if (Regex.IsMatch(s, @"^\d+\s+contact\(s\):$", RegexOptions.IgnoreCase))
+                    {
+                        contactMap.Clear();
+                        contactOrder.Clear();
+                        desk.ContactsEmpty = false;
+                        continue;
+                    }
+
+                    var mCt = RxSensorContactRow.Match(s);
+                    if (mCt.Success)
+                    {
+                        desk.ContactsEmpty = false;
+                        string id = mCt.Groups[1].Value.ToLowerInvariant();
+                        int.TryParse(mCt.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gen);
+                        int.TryParse(mCt.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rev);
+                        if (!contactMap.ContainsKey(id)) contactOrder.Add(id);
+                        contactMap[id] = new ParsedSensorContactRow
+                        {
+                            Id = id,
+                            Generation = gen,
+                            Revision = rev,
+                            State = string.Equals(mCt.Groups[4].Value, "held", StringComparison.OrdinalIgnoreCase) ? "held" : "lost",
+                            Age = mCt.Groups[5].Value,
+                            Band = mCt.Groups[6].Value,
+                            Source = mCt.Groups[7].Value.Trim(),
+                            InspectCommand = $"+contact {id}"
+                        };
+                        continue;
+                    }
+
+                    if (string.Equals(s, "No such traffic.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        envMap.Clear();
+                        envOrder.Clear();
+                        desk.EnvelopesEmpty = true;
+                        desk.OlderEnvelopesHidden = 0;
+                        desk.LatestNotice = s;
+                        continue;
+                    }
+
+                    var mEnv = RxPropEnvelopeRow.Match(s);
+                    if (mEnv.Success)
+                    {
+                        desk.EnvelopesEmpty = false;
+                        string id = mEnv.Groups[1].Value;
+                        string state = mEnv.Groups[3].Value;
+                        int.TryParse(mEnv.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rev);
+                        if (!envMap.ContainsKey(id)) envOrder.Add(id);
+                        envMap[id] = new ParsedPropEnvelopeRow
+                        {
+                            Id = id,
+                            Revision = rev,
+                            State = state,
+                            HopsText = mEnv.Groups[4].Success ? mEnv.Groups[4].Value : string.Empty,
+                            Age = mEnv.Groups[5].Value,
+                            From = mEnv.Groups[6].Value.Trim(),
+                            Payload = mEnv.Groups[7].Success ? mEnv.Groups[7].Value : string.Empty,
+                            AckCommand = string.Equals(state, "Delivered", StringComparison.OrdinalIgnoreCase) ? $"+orders/ack {id}" : string.Empty
+                        };
+                        continue;
+                    }
+
+                    var mOld = RxPropOlderHidden.Match(s);
+                    if (mOld.Success)
+                    {
+                        int.TryParse(mOld.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hidden);
+                        desk.OlderEnvelopesHidden = hidden;
+                        continue;
+                    }
+
+                    if (RxRecoveryContactsNotice.IsMatch(s))
+                    {
+                        if (Regex.IsMatch(s, @"^(?:You still hold|You are still on cooldown|You already hold an active loaner|No covered loss)", RegexOptions.IgnoreCase))
+                        {
+                            desk.Eligible = false;
+                            desk.EligibilityText = s;
+                        }
+                        desk.LatestNotice = s;
+                    }
+                }
+            }
+
+            for (int i = 0; i < contactOrder.Count; i++) desk.Contacts.Add(contactMap[contactOrder[i]]);
+            for (int i = 0; i < envOrder.Count; i++) desk.Envelopes.Add(envMap[envOrder[i]]);
+
+            desk.HasData = desk.WaitingCount.HasValue ||
+                           !string.IsNullOrEmpty(desk.ApplicationState) ||
+                           desk.ActiveLoaner != null ||
+                           !string.IsNullOrEmpty(desk.LastReturnedLoanerId) ||
+                           !string.IsNullOrEmpty(desk.EligibilityText) ||
+                           !string.IsNullOrEmpty(desk.CooldownUntilIc) ||
+                           desk.Contacts.Count > 0 ||
+                           desk.ContactsEmpty ||
+                           desk.Envelopes.Count > 0 ||
+                           desk.EnvelopesEmpty ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -11259,6 +11587,64 @@ namespace TacSim.UI
         public List<ParsedMindCheckReport> CheckReports { get; } = new List<ParsedMindCheckReport>();
         public List<ParsedMindProvingRun> ProvingRuns { get; } = new List<ParsedMindProvingRun>();
         public List<ParsedMindDoctrineLesson> DoctrineLessons { get; } = new List<ParsedMindDoctrineLesson>();
+    }
+
+    public sealed class ParsedRecoveryLoaner
+    {
+        public string LoanerId = string.Empty;
+        public string Tier = string.Empty;
+        public string ContractId = string.Empty;
+        public string ReturnCommand = string.Empty;
+        public string ContractShowCommand = string.Empty;
+    }
+
+    public sealed class ParsedSensorContactRow
+    {
+        public string Id = string.Empty;
+        public int Generation;
+        public int Revision;
+        public string State = string.Empty;
+        public string Age = string.Empty;
+        public string Band = string.Empty;
+        public string Source = string.Empty;
+        public string InspectCommand = string.Empty;
+    }
+
+    public sealed class ParsedPropEnvelopeRow
+    {
+        public string Id = string.Empty;
+        public int Revision;
+        public string State = string.Empty;
+        public string HopsText = string.Empty;
+        public string Age = string.Empty;
+        public string From = string.Empty;
+        public string Payload = string.Empty;
+        public string AckCommand = string.Empty;
+    }
+
+    public sealed class ParsedRecoveryAndContactsDesk
+    {
+        public bool HasData;
+        public int? WaitingCount;
+        public int? LoanersOut;
+        public List<string> Tiers { get; } = new List<string>();
+        public string ApplicationTier = string.Empty;
+        public string ApplicationState = string.Empty;
+        public int? QueuePosition;
+        public ParsedRecoveryLoaner ActiveLoaner;
+        public string LastReturnedLoanerId = string.Empty;
+        public bool LossCovered;
+        public bool CoverVoided;
+        public bool? Eligible;
+        public int? AccessibleAssets;
+        public string EligibilityText = string.Empty;
+        public string CooldownUntilIc = string.Empty;
+        public bool ContactsEmpty;
+        public bool EnvelopesEmpty;
+        public int OlderEnvelopesHidden;
+        public string LatestNotice = string.Empty;
+        public List<ParsedSensorContactRow> Contacts { get; } = new List<ParsedSensorContactRow>();
+        public List<ParsedPropEnvelopeRow> Envelopes { get; } = new List<ParsedPropEnvelopeRow>();
     }
 
     public sealed class ParsedOreDepositRow

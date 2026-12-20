@@ -53,6 +53,7 @@ import {
   foldMindMarketLines,
   foldSortiePlanningAndStationLines,
   foldJourneyAndMindWorkshopLines,
+  foldRecoveryAndContactsLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -237,6 +238,7 @@ export type PendingSysParserFamily =
   | "mindMarket"
   | "sortiePlanning"
   | "journeyWorkshop"
+  | "recoveryAndContacts"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -428,6 +430,16 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("journeyWorkshop");
   }
+  else if (
+    head === "@recovery" ||
+    head.startsWith("@recovery/") ||
+    head === "+contacts" ||
+    head === "+contact" ||
+    head === "+order/report" ||
+    head === "@prop/envelopes"
+  ) {
+    out.push("recoveryAndContacts");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -559,6 +571,8 @@ export class TacsimPortStore {
   sortiePlanningLines = $state<string[]>([]);
   /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving/doctrine lines. */
   journeyWorkshopLines = $state<string[]>([]);
+  /** Wave OO: Latest `@recovery/*`, `+contacts`, `+contact`, `+order/report`, & `@prop/envelopes` lines. */
+  recoveryAndContactsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -860,6 +874,7 @@ export class TacsimPortStore {
     this.mindMarketLines = [];
     this.sortiePlanningLines = [];
     this.journeyWorkshopLines = [];
+    this.recoveryAndContactsLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1415,6 +1430,14 @@ export class TacsimPortStore {
       if (jw !== null) {
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
+      }
+    }
+    const pRecoveryContacts = this.#pendingQueryEntry("recoveryAndContacts", now);
+    if (pRecoveryContacts) {
+      const rc = foldRecoveryAndContactsLines(this.recoveryAndContactsLines, line);
+      if (rc !== null) {
+        this.recoveryAndContactsLines = rc;
+        markConsumed(pRecoveryContacts);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

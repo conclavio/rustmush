@@ -166,6 +166,15 @@ import {
   formatMindUpdateCommand,
   formatMindWithdrawCommand,
   parseJourneyAndMindWorkshopLines,
+  foldRecoveryAndContactsLines,
+  formatContactInspectCommand,
+  formatContactsListCommand,
+  formatOrderReportCommand,
+  formatPropEnvelopesCommand,
+  formatRecoveryApplyCommand,
+  formatRecoveryReturnCommand,
+  formatRecoveryStatusCommand,
+  parseRecoveryAndContactsLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -2694,5 +2703,58 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.doctrineLessons).toHaveLength(1);
     expect(desk.doctrinePage?.preset).toBe("Hunter");
     expect(desk.doctrinePage?.cardLines).toContain("range_band = close [inert]");
+  });
+
+  it("Wave OO: formats @recovery/* & +contacts/+order/report/@prop/envelopes commands and parses replies", () => {
+    expect(formatRecoveryStatusCommand()).toBe("@recovery/status");
+    expect(formatRecoveryApplyCommand()).toBe("@recovery/apply");
+    expect(formatRecoveryApplyCommand("freighter")).toBe("@recovery/apply freighter");
+    expect(formatRecoveryReturnCommand()).toBe("@recovery/return");
+    expect(formatContactsListCommand()).toBe("+contacts");
+    expect(formatContactInspectCommand("A1B2C3D4")).toBe("+contact a1b2c3d4");
+    expect(formatContactInspectCommand("xyz")).toBeNull();
+    expect(formatOrderReportCommand("#55", "a1b2c3d4e5f6")).toBe("+order/report #55=a1b2c3d4e5f6");
+    expect(formatPropEnvelopesCommand("me")).toBe("@prop/envelopes me");
+
+    const rawLines = [
+      "Recovery: 3 waiting, 5 loaners out, tiers [skiff, freighter].",
+      "You applied for `freighter` and are #2 in the queue.",
+      "You hold loaner #120 on tier `freighter`, leased under contract #45.",
+      "That loss was recorded as an approved-operation loss, so no cooldown applies to it.",
+      "You are eligible (0 accessible operational assets).",
+      "Your cooldown runs to IC second 95000.",
+      "2 contact(s):",
+      "a1b2c3d4e5f6  gen 2 rev 7  held  12s  radar  local",
+      "998877665544  gen 1 rev 3  lost  stale  -  reported, 45s old",
+      '#14 rev 2 Delivered hops 1/6 age 30s from Fleet Command  "Hold orbit at Ceres"',
+      '#15 rev 1 Transmitted age 10s from You  "Contact sighted"',
+      "4 older record(s) not shown.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldRecoveryAndContactsLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    expect(foldRecoveryAndContactsLines(folded, "Random chat line")).toBeNull();
+
+    const desk = parseRecoveryAndContactsLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.waitingCount).toBe(3);
+    expect(desk.loanersOut).toBe(5);
+    expect(desk.tiers).toEqual(["skiff", "freighter"]);
+    expect(desk.queuePosition).toBe(2);
+    expect(desk.activeLoaner?.loanerId).toBe("120");
+    expect(desk.activeLoaner?.contractShowCommand).toBe("@contract/show 45");
+    expect(desk.lossCovered).toBe(true);
+    expect(desk.eligible).toBe(true);
+    expect(desk.cooldownUntilIc).toBe("95000");
+    expect(desk.contacts).toHaveLength(2);
+    expect(desk.contacts[0]?.state).toBe("held");
+    expect(desk.contacts[1]?.state).toBe("lost");
+    expect(desk.envelopes).toHaveLength(2);
+    expect(desk.envelopes[0]?.ackCommand).toBe("+orders/ack 14");
+    expect(desk.envelopes[1]?.ackCommand).toBeNull();
+    expect(desk.olderEnvelopesHidden).toBe(4);
   });
 });

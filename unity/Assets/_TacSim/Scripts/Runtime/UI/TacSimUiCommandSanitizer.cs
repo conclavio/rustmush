@@ -154,6 +154,10 @@ namespace TacSim.UI
                 case "@mind/proves":
                 case "@mind/proving":
                 case "@mind/report":
+                case "@recovery/status":
+                case "+contacts":
+                case "+contact":
+                case "@prop/envelopes":
                     return true;
                 case "+haul":
                 case "+escort":
