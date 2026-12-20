@@ -1423,5 +1423,50 @@
       "consistencyScore": 100,
       "frontAnimatedPixelDelta": 14
     }
+  },
+  "prReleaseImpactAndRemediation": {
+    "beforeAutoFix": {
+      "domains": [
+        { "domain": "mind", "fileCount": 1, "newFileCount": 1, "highRiskCount": 1 },
+        { "domain": "quest", "fileCount": 1, "newFileCount": 0, "highRiskCount": 0 },
+        { "domain": "station", "fileCount": 1, "newFileCount": 0, "highRiskCount": 0 },
+        { "domain": "unit", "fileCount": 1, "newFileCount": 1, "highRiskCount": 0 }
+      ],
+      "companionWarningCodes": [
+        "LATCHED_VERSION_NO_SNAPSHOT",
+        "MISSING_COMPANION_LOOK",
+        "MISSING_COMPANION_MANIFEST"
+      ],
+      "recommendedCommands": [
+        "cargo test -p tacsim --test content_packs",
+        "cargo test -p tacsim --test unit_catalog",
+        "cargo test -p tacsim --test minds",
+        "cargo test -p mush-contract-tests --test engine_contracts us_spelling"
+      ],
+      "remediationActionIds": [
+        "sync_requires_pins",
+        "enable_historical_snapshots",
+        "prune_unchanged",
+        "check_and_sign_all",
+        "run_preflight",
+        "review_companions"
+      ],
+      "blockerStepCount": 0,
+      "autoFixableStepCount": 3,
+      "latchedMissingSnapshotIds": ["neighborhood.ceres_freeport"]
+    },
+    "afterRemediation": {
+      "domainNames": ["mind", "station", "unit"],
+      "companionWarningCodes": [
+        "MISSING_COMPANION_LOOK",
+        "MISSING_COMPANION_MANIFEST"
+      ],
+      "remediationActionIds": ["review_companions"],
+      "blockerStepCount": 0,
+      "autoFixableStepCount": 0,
+      "readinessVerdict": "ready",
+      "readinessScore": 100,
+      "historicalSnapshotCount": 1
+    }
   }
 }

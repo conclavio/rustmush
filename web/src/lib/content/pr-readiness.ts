@@ -594,6 +594,7 @@ export function suggestPrMetadata(
 export function composeStructuredPrBody(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
   report: PrReadinessReport,
+  impact: PrReleaseImpactReport | null = null,
 ): string {
   const verdictLabel =
     report.verdict === "ready"
@@ -637,5 +638,399 @@ export function composeStructuredPrBody(
     lines.push(`- [${box}] **${g.label}** (${g.status}): ${g.detail}`);
   }
 
+  if (impact) {
+    const verifyMd = composePrVerificationMarkdown(impact);
+    if (verifyMd) {
+      lines.push("", verifyMd);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+export interface PrDomainImpactRow {
+  domain: string;
+  fileCount: number;
+  newFileCount: number;
+  highRiskCount: number;
+  addedCount: number;
+  changedCount: number;
+  removedCount: number;
+  totalBytes: number;
+  fileIds: string[];
+}
+
+export type PrCompanionWarningCode =
+  | "LATCHED_VERSION_NO_SNAPSHOT"
+  | "MISSING_COMPANION_LOOK"
+  | "MISSING_COMPANION_CAST"
+  | "MISSING_COMPANION_MANIFEST";
+
+export interface PrCompanionWarning {
+  code: PrCompanionWarningCode;
+  severity: "warn";
+  message: string;
+  fileIds: string[];
+}
+
+export type PrRemediationActionId =
+  | "resolve_refusals"
+  | "resolve_upstream_drift"
+  | "resolve_payload_errors"
+  | "resolve_dependency_cycles"
+  | "sync_requires_pins"
+  | "enable_historical_snapshots"
+  | "prune_unchanged"
+  | "check_and_sign_all"
+  | "run_preflight"
+  | "review_companions";
+
+export type PrRemediationPriority = "blocker" | "recommended" | "advisory";
+
+export interface PrRemediationStep {
+  actionId: PrRemediationActionId;
+  priority: PrRemediationPriority;
+  autoFixable: boolean;
+  label: string;
+  detail: string;
+  targetFileIds: string[];
+}
+
+export interface PrReleaseImpactReport {
+  readiness: PrReadinessReport;
+  domains: PrDomainImpactRow[];
+  companionWarnings: PrCompanionWarning[];
+  recommendedCommands: string[];
+  remediationSteps: PrRemediationStep[];
+  blockerStepCount: number;
+  autoFixableStepCount: number;
+  latchedMissingSnapshotIds: string[];
+}
+
+function readManifestVersionInt(doc: unknown): number | null {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const m = (doc as Record<string, unknown>).manifest;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
+  const v = (m as Record<string, unknown>).version;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+}
+
+/**
+ * Analyze multi-pack PR domain blast-radius, cross-pack companion completeness,
+ * recommended verification commands, and prioritized auto-remediation steps.
+ */
+export function analyzePrReleaseImpact(
+  stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
+  catalogPacks: ReadonlyArray<Pick<PackSummary, "id" | "repo_path" | "version">> = [],
+  codeBoundIds: ReadonlyArray<string> = [],
+  preflight: PreflightContentPrResponse | null = null,
+): PrReleaseImpactReport {
+  const readiness = evaluatePrReadiness(stagedFiles, catalogPacks, codeBoundIds, preflight);
+  const dag = buildPackDependencyDag(stagedFiles, catalogPacks);
+  const riskById = new Map(readiness.fileRisks.map((fr) => [fr.id, fr]));
+
+  const domainMap = new Map<string, PrDomainImpactRow>();
+  const latchedMissingSnapshotIds: string[] = [];
+  const newUnitIds: string[] = [];
+  const newStationIds: string[] = [];
+  const newRhaiIds: string[] = [];
+  let hasLook = false;
+  let hasCast = false;
+  let hasManifestJson = false;
+
+  for (const file of stagedFiles) {
+    const domain = classifyRepoFamily(file.repoPath);
+    const fr = riskById.get(file.id);
+    const isNew = file.baselineDoc === null;
+    const lowerPath = file.repoPath.toLowerCase();
+
+    let row = domainMap.get(domain);
+    if (!row) {
+      row = {
+        domain,
+        fileCount: 0,
+        newFileCount: 0,
+        highRiskCount: 0,
+        addedCount: 0,
+        changedCount: 0,
+        removedCount: 0,
+        totalBytes: 0,
+        fileIds: [],
+      };
+      domainMap.set(domain, row);
+    }
+    row.fileCount += 1;
+    if (isNew) row.newFileCount += 1;
+    if (fr?.risk === "high") row.highRiskCount += 1;
+    row.addedCount += fr?.addedCount ?? 0;
+    row.changedCount += fr?.changedCount ?? 0;
+    row.removedCount += fr?.removedCount ?? 0;
+    row.totalBytes += fr?.bytes ?? 0;
+    row.fileIds.push(file.id);
+
+    if (domain === "look") hasLook = true;
+    if (domain === "cast") hasCast = true;
+    if (lowerPath.endsWith(".manifest.json")) hasManifestJson = true;
+
+    if (isNew && domain === "unit") newUnitIds.push(file.id);
+    if (isNew && domain === "station") newStationIds.push(file.id);
+    if (isNew && lowerPath.endsWith(".rhai")) newRhaiIds.push(file.id);
+
+    if (file.latchedVersion !== null && !file.preserveHistorical) {
+      const curVer = readManifestVersionInt(file.currentDoc);
+      if (curVer !== null && curVer > file.latchedVersion) {
+        latchedMissingSnapshotIds.push(file.id);
+      }
+    }
+  }
+
+  const domains = [...domainMap.values()].sort((a, b) =>
+    a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0,
+  );
+  const domainSet = new Set(domains.map((d) => d.domain));
+
+  const companionWarnings: PrCompanionWarning[] = [];
+  if (latchedMissingSnapshotIds.length > 0) {
+    companionWarnings.push({
+      code: "LATCHED_VERSION_NO_SNAPSHOT",
+      severity: "warn",
+      message: `${latchedMissingSnapshotIds.length} latched pack(s) bumped manifest.version without Preserve Historical (-vN) enabled.`,
+      fileIds: [...latchedMissingSnapshotIds],
+    });
+  }
+  if (newUnitIds.length > 0 && !hasLook) {
+    companionWarnings.push({
+      code: "MISSING_COMPANION_LOOK",
+      severity: "warn",
+      message: "New unit pack(s) staged without a companion look/sprite file in crates/mush-pixel/looks/.",
+      fileIds: [...newUnitIds],
+    });
+  }
+  if (newStationIds.length > 0 && !hasCast) {
+    companionWarnings.push({
+      code: "MISSING_COMPANION_CAST",
+      severity: "warn",
+      message: "New station neighborhood staged without a companion cast/storefront pack.",
+      fileIds: [...newStationIds],
+    });
+  }
+  if (newRhaiIds.length > 0 && !hasManifestJson) {
+    companionWarnings.push({
+      code: "MISSING_COMPANION_MANIFEST",
+      severity: "warn",
+      message: "New Rhai mind script staged without a companion .manifest.json doctrine manifest.",
+      fileIds: [...newRhaiIds],
+    });
+  }
+
+  const recommendedCommands: string[] = [];
+  const hasContentPackDomain =
+    domainSet.has("station") ||
+    domainSet.has("cast") ||
+    domainSet.has("quest") ||
+    domainSet.has("corridor") ||
+    domainSet.has("economy") ||
+    domainSet.has("encounter");
+  if (hasContentPackDomain) {
+    recommendedCommands.push("cargo test -p tacsim --test content_packs");
+  }
+  if (domainSet.has("unit") || domainSet.has("component")) {
+    recommendedCommands.push("cargo test -p tacsim --test unit_catalog");
+  }
+  if (domainSet.has("look")) {
+    recommendedCommands.push("cargo test -p mush-pixel");
+  }
+  if (domainSet.has("mind")) {
+    recommendedCommands.push("cargo test -p tacsim --test minds");
+  }
+  if (
+    hasContentPackDomain ||
+    domainSet.has("unit") ||
+    domainSet.has("look")
+  ) {
+    recommendedCommands.push("cargo test -p mush-contract-tests --test engine_contracts us_spelling");
+  }
+
+  const remediationSteps: PrRemediationStep[] = [];
+  const refusedIds = stagedFiles.filter((f) => f.refusals.length > 0).map((f) => f.id);
+  if (refusedIds.length > 0) {
+    remediationSteps.push({
+      actionId: "resolve_refusals",
+      priority: "blocker",
+      autoFixable: false,
+      label: "Resolve Server Refusals",
+      detail: `${refusedIds.length} file(s) failed server schema validation and must be fixed before opening a PR.`,
+      targetFileIds: refusedIds,
+    });
+  }
+
+  if (preflight && (preflight.has_conflicts || preflight.has_errors)) {
+    const driftedPaths = new Set(
+      preflight.files
+        .filter((pf) => pf.status === "upstream_drift" || pf.status === "invalid")
+        .map((pf) => pf.path),
+    );
+    const driftedIds = stagedFiles
+      .filter((f) => driftedPaths.has(fullRepoPath(f.repoPath)))
+      .map((f) => f.id);
+    remediationSteps.push({
+      actionId: "resolve_upstream_drift",
+      priority: "blocker",
+      autoFixable: false,
+      label: "Reconcile Upstream Drift",
+      detail: `Preflight detected conflicts or errors against ${preflight.base_branch} @ ${preflight.base_sha}.`,
+      targetFileIds: driftedIds,
+    });
+  }
+
+  const payloadGate = readiness.gates.find((g) => g.id === "payload");
+  if (payloadGate?.status === "block") {
+    remediationSteps.push({
+      actionId: "resolve_payload_errors",
+      priority: "blocker",
+      autoFixable: false,
+      label: "Fix Payload Budget / Format",
+      detail: payloadGate.detail,
+      targetFileIds: [],
+    });
+  }
+
+  if (dag.cyclePackIds.length > 0) {
+    remediationSteps.push({
+      actionId: "resolve_dependency_cycles",
+      priority: "blocker",
+      autoFixable: false,
+      label: "Break Dependency Cycle",
+      detail: `Circular manifest.requires cycle detected (${dag.cyclePackIds.join(", ")}).`,
+      targetFileIds: [...dag.cyclePackIds],
+    });
+  }
+
+  if (dag.driftCount > 0) {
+    const driftedFromIds: string[] = [];
+    for (const e of dag.edges) {
+      if (e.status === "version_drift" && !driftedFromIds.includes(e.fromPackId)) {
+        driftedFromIds.push(e.fromPackId);
+      }
+    }
+    remediationSteps.push({
+      actionId: "sync_requires_pins",
+      priority: "recommended",
+      autoFixable: true,
+      label: "Sync Requires Pins",
+      detail: `Synchronize ${dag.driftCount} drifted manifest.requires version pin(s).`,
+      targetFileIds: driftedFromIds,
+    });
+  }
+
+  if (latchedMissingSnapshotIds.length > 0) {
+    remediationSteps.push({
+      actionId: "enable_historical_snapshots",
+      priority: "recommended",
+      autoFixable: true,
+      label: "Preserve Historical Snapshots",
+      detail: `Enable Keep -vN snapshots on ${latchedMissingSnapshotIds.length} version-bumped latched pack(s).`,
+      targetFileIds: [...latchedMissingSnapshotIds],
+    });
+  }
+
+  if (readiness.unchangedFileIds.length > 0) {
+    remediationSteps.push({
+      actionId: "prune_unchanged",
+      priority: "recommended",
+      autoFixable: true,
+      label: "Prune Unchanged Files",
+      detail: `Remove ${readiness.unchangedFileIds.length} staged file(s) carrying zero semantic changes.`,
+      targetFileIds: [...readiness.unchangedFileIds],
+    });
+  }
+
+  const unsignedIds = stagedFiles
+    .filter((f) => !f.checked && f.refusals.length === 0)
+    .map((f) => f.id);
+  if (unsignedIds.length > 0) {
+    remediationSteps.push({
+      actionId: "check_and_sign_all",
+      priority: "recommended",
+      autoFixable: false,
+      label: "Check & Sign All",
+      detail: `Run server schema check and digest signing on ${unsignedIds.length} modified file(s).`,
+      targetFileIds: unsignedIds,
+    });
+  }
+
+  if (!preflight && stagedFiles.length > 0) {
+    remediationSteps.push({
+      actionId: "run_preflight",
+      priority: "recommended",
+      autoFixable: false,
+      label: "Run Preflight Drift Check",
+      detail: "Verify staged files cleanly against the target base branch before opening the PR.",
+      targetFileIds: [],
+    });
+  }
+
+  const nonSnapshotCompanions = companionWarnings.filter(
+    (w) => w.code !== "LATCHED_VERSION_NO_SNAPSHOT",
+  );
+  if (nonSnapshotCompanions.length > 0) {
+    const targetIds: string[] = [];
+    for (const w of nonSnapshotCompanions) {
+      for (const fid of w.fileIds) {
+        if (!targetIds.includes(fid)) targetIds.push(fid);
+      }
+    }
+    remediationSteps.push({
+      actionId: "review_companions",
+      priority: "advisory",
+      autoFixable: false,
+      label: "Review Companion Packs",
+      detail: nonSnapshotCompanions.map((w) => w.message).join(" "),
+      targetFileIds: targetIds,
+    });
+  }
+
+  const blockerStepCount = remediationSteps.filter((s) => s.priority === "blocker").length;
+  const autoFixableStepCount = remediationSteps.filter((s) => s.autoFixable).length;
+
+  return {
+    readiness,
+    domains,
+    companionWarnings,
+    recommendedCommands,
+    remediationSteps,
+    blockerStepCount,
+    autoFixableStepCount,
+    latchedMissingSnapshotIds,
+  };
+}
+
+/** Render a Markdown Domain Impact & Verification Plan section for structured PR bodies. */
+export function composePrVerificationMarkdown(impact: PrReleaseImpactReport): string {
+  if (impact.domains.length === 0 && impact.recommendedCommands.length === 0) return "";
+  const lines: string[] = [
+    "### Domain Impact & Verification Plan",
+    "",
+    "| Domain | Files | New | High-Risk | Deltas (+/~/-) |",
+    "| :--- | :---: | :---: | :---: | :---: |",
+  ];
+  for (const d of impact.domains) {
+    lines.push(
+      `| \`${d.domain}\` | ${d.fileCount} | ${d.newFileCount} | ${d.highRiskCount} | +${d.addedCount} / ~${d.changedCount} / -${d.removedCount} |`,
+    );
+  }
+  if (impact.companionWarnings.length > 0) {
+    lines.push("", "#### Cross-Pack Advisories", "");
+    for (const w of impact.companionWarnings) {
+      lines.push(`- **${w.code}**: ${w.message}`);
+    }
+  }
+  if (impact.recommendedCommands.length > 0) {
+    lines.push("", "#### Recommended Verification Commands", "", "```bash");
+    for (const cmd of impact.recommendedCommands) {
+      lines.push(cmd);
+    }
+    lines.push("```");
+  }
   return lines.join("\n");
 }

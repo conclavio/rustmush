@@ -413,4 +413,73 @@ describe("WorkspacePrDrawer component", () => {
     const updates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
     expect(updates.map((u) => u.id)).toEqual(["tacsim.passengers.ceres"]);
   });
+
+  it("renders Domain Impact Matrix, companion advisories, and executes 1-click Auto-Fix Ready Issues", async () => {
+    const onToggleHistorical = vi.fn();
+    const onRevertFile = vi.fn();
+    const onApplyBatchEdits = vi.fn();
+    const { getByRole, getByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles: [
+          {
+            id: "neighborhood.ceres_freeport",
+            repoPath: "atlas/neighborhood.ceres_freeport.json",
+            baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4, requires: [] }, entries: { "room.a": { def: { name: "Old" } } } },
+            currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5, requires: [] }, entries: { "room.a": { def: { name: "New" } } } },
+            checked: true,
+            digest: "aaa111",
+            refusals: [],
+            cascade: false,
+            latchedVersion: 4,
+            preserveHistorical: false,
+          },
+          {
+            id: "tacsim.pack.scout_new",
+            repoPath: "units/scout_new.json",
+            baselineDoc: null,
+            currentDoc: {
+              manifest: { id: "tacsim.pack.scout_new", version: 1, requires: [{ id: "neighborhood.ceres_freeport", version: 4 }] },
+              entries: { "tacsim.unit.scout_new": { def: { label: "Scout" } } },
+            },
+            checked: false,
+            digest: null,
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+          {
+            id: "tacsim.quest.noop",
+            repoPath: "quests/noop.json",
+            baselineDoc: { manifest: { id: "tacsim.quest.noop", version: 1 }, entries: {} },
+            currentDoc: { manifest: { id: "tacsim.quest.noop", version: 1 }, entries: {} },
+            checked: true,
+            digest: "bbb222",
+            refusals: [],
+            cascade: false,
+            latchedVersion: null,
+            preserveHistorical: false,
+          },
+        ],
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile,
+        onToggleHistorical,
+        onApplyBatchEdits,
+      },
+    });
+
+    expect(getByTestId("pr-domain-impact").textContent).toContain("station (1)");
+    expect(getByTestId("pr-domain-impact").textContent).toContain("unit (1");
+    expect(getByTestId("pr-companion-warnings").textContent).toContain("LATCHED_VERSION_NO_SNAPSHOT");
+    expect(getByTestId("pr-companion-warnings").textContent).toContain("MISSING_COMPANION_LOOK");
+    expect(getByTestId("pr-remediation-plan").textContent).toContain("Auto-Fix Ready Issues (3)");
+
+    await fireEvent.click(getByRole("button", { name: "Auto-Fix Ready Issues (3)" }));
+    expect(onToggleHistorical).toHaveBeenCalledWith("neighborhood.ceres_freeport", true);
+    expect(onRevertFile).toHaveBeenCalledWith("tacsim.quest.noop");
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    const syncedUpdates = onApplyBatchEdits.mock.calls[0]![0] as Array<{ id: string }>;
+    expect(syncedUpdates.map((u) => u.id)).toEqual(["tacsim.pack.scout_new"]);
+  });
 });

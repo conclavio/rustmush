@@ -32,10 +32,11 @@
     type SemanticDiffReport,
   } from "$lib/content/semantic-diff";
   import {
+    analyzePrReleaseImpact,
     composeStructuredPrBody,
-    evaluatePrReadiness,
     suggestPrMetadata,
   } from "$lib/content/pr-readiness";
+  import { syncStagedRequiresVersions } from "$lib/content/pack-dependency-dag";
   import {
     BATCH_DELTA_PRESETS,
     BATCH_MACRO_OPTIONS,
@@ -218,9 +219,10 @@
     activeFile ? computeSemanticDiff(activeFile.baselineDoc, activeFile.currentDoc, 40) : null,
   );
 
-  const readinessReport = $derived(
-    evaluatePrReadiness(stagedFiles, catalogPacks, codeBoundIds, preflightResult),
+  const releaseImpact = $derived(
+    analyzePrReleaseImpact(stagedFiles, catalogPacks, codeBoundIds, preflightResult),
   );
+  const readinessReport = $derived(releaseImpact.readiness);
   const riskById = $derived(
     new Map(readinessReport.fileRisks.map((fr) => [fr.id, fr])),
   );
@@ -231,8 +233,8 @@
   }
 
   function composeReadinessBody(): void {
-    prBody = composeStructuredPrBody(stagedFiles, readinessReport);
-    localNotice = "Composed structured PR release notes with risk table and readiness checklist.";
+    prBody = composeStructuredPrBody(stagedFiles, readinessReport, releaseImpact);
+    localNotice = "Composed structured PR release notes with domain impact, verification plan, and readiness checklist.";
   }
 
   function applySuggestedMetadata(): void {
@@ -240,7 +242,7 @@
     branchSlug = suggested.branchSlug;
     prTitle = suggested.title;
     if (prBody === "Authored and digest-signed via RustMUSH Content Studio.") {
-      prBody = composeStructuredPrBody(stagedFiles, readinessReport);
+      prBody = composeStructuredPrBody(stagedFiles, readinessReport, releaseImpact);
     }
     localNotice = `Suggested branch content-studio/${suggested.branchSlug} and title.`;
   }
@@ -252,6 +254,37 @@
       onRevertFile(id);
     }
     localNotice = `Pruned ${ids.length} unchanged file(s) from Workspace.`;
+  }
+
+  function autoFixReadyIssues(): void {
+    const parts: string[] = [];
+    if (releaseImpact.latchedMissingSnapshotIds.length > 0) {
+      for (const id of releaseImpact.latchedMissingSnapshotIds) {
+        onToggleHistorical(id, true);
+      }
+      parts.push(`enabled Keep -vN on ${releaseImpact.latchedMissingSnapshotIds.length} latched pack(s)`);
+    }
+    if (readinessReport.unchangedFileIds.length > 0) {
+      for (const id of readinessReport.unchangedFileIds) {
+        onRevertFile(id);
+      }
+      parts.push(`pruned ${readinessReport.unchangedFileIds.length} unchanged file(s)`);
+    }
+    if (onApplyBatchEdits) {
+      const synced = syncStagedRequiresVersions(stagedFiles, catalogPacks);
+      if (synced.syncedPins > 0 && synced.updates.length > 0) {
+        onApplyBatchEdits(
+          synced.updates.map((u) => ({ id: u.id, nextDoc: u.nextDoc })),
+          synced.summary,
+        );
+        parts.push(`synced ${synced.syncedPins} requires pin(s)`);
+      }
+    }
+    if (parts.length > 0) {
+      localNotice = `Auto-remediated workspace: ${parts.join(", ")}.`;
+    } else {
+      localNotice = "No safe workspace auto-fixes remaining.";
+    }
   }
 
   const unsignedCount = $derived(stagedFiles.filter((f) => !f.checked || f.refusals.length > 0).length);
@@ -878,6 +911,67 @@
           </span>
         {/each}
       </div>
+      {#if releaseImpact.domains.length > 0}
+        <div class="impact-strip" data-testid="pr-domain-impact">
+          <div class="gate-pills">
+            {#each releaseImpact.domains as dom (dom.domain)}
+              <span
+                class="gate-pill {dom.highRiskCount > 0 ? 'gate-warn' : 'gate-pass'}"
+                title={`+${dom.addedCount} / ~${dom.changedCount} / -${dom.removedCount} semantic delta(s)`}
+              >
+                {dom.domain} ({dom.fileCount}{dom.highRiskCount > 0 ? ` · ${dom.highRiskCount} high` : ""})
+              </span>
+            {/each}
+          </div>
+          {#if releaseImpact.recommendedCommands.length > 0}
+            <button
+              type="button"
+              class="mini-auto-btn"
+              onclick={() =>
+                void copyTextToClipboard(
+                  releaseImpact.recommendedCommands.join("\n"),
+                  `Copied ${releaseImpact.recommendedCommands.length} recommended verification command(s).`,
+                )}
+            >
+              Copy Verify Commands ({releaseImpact.recommendedCommands.length})
+            </button>
+          {/if}
+        </div>
+      {/if}
+      {#if releaseImpact.companionWarnings.length > 0}
+        <ul class="remediation-list" data-testid="pr-companion-warnings">
+          {#each releaseImpact.companionWarnings as warn (warn.code)}
+            <li class="rem-row rem-advisory">
+              <strong>{warn.code}:</strong> {warn.message}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if releaseImpact.remediationSteps.length > 0}
+        <div class="remediation-box" data-testid="pr-remediation-plan">
+          <div class="readiness-head">
+            <strong>
+              Remediation Plan ({releaseImpact.remediationSteps.length} step{releaseImpact.remediationSteps.length === 1 ? "" : "s"}{releaseImpact.blockerStepCount > 0 ? ` · ${releaseImpact.blockerStepCount} blocker` : ""})
+            </strong>
+            {#if releaseImpact.autoFixableStepCount > 0}
+              <button
+                type="button"
+                class="mini-auto-btn"
+                onclick={autoFixReadyIssues}
+              >
+                Auto-Fix Ready Issues ({releaseImpact.autoFixableStepCount})
+              </button>
+            {/if}
+          </div>
+          <ul class="remediation-list">
+            {#each releaseImpact.remediationSteps as step (step.actionId)}
+              <li class="rem-row rem-{step.priority}">
+                <strong>{step.label}:</strong> {step.detail}
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -1449,5 +1543,43 @@
     padding: 2px 6px;
     font-size: 11px;
     min-width: 140px;
+  }
+  .impact-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .remediation-box {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+  }
+  .remediation-list {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .rem-row {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .rem-blocker {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+  }
+  .rem-recommended {
+    background: rgba(245, 158, 11, 0.12);
+    color: #fde68a;
+  }
+  .rem-advisory {
+    background: rgba(56, 189, 248, 0.12);
+    color: #bae6fd;
   }
 </style>

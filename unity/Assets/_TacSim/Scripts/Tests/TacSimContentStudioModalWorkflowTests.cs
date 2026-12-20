@@ -1670,5 +1670,53 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ContentStudioModal_PrReleaseImpactAndAutoRemediation_FixesAllSafeIssues()
+        {
+            var go = new GameObject("StudioModalPrRemediationHost");
+            try
+            {
+                var modal = go.AddComponent<TacSimContentStudioModal>();
+                modal.BuildStudioUi();
+
+                modal.Workspace.StageEdit(
+                    "neighborhood.ceres_freeport",
+                    "atlas/neighborhood.ceres_freeport.json",
+                    JsonNode.Parse(@"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 4, ""requires"": [] }, ""entries"": { ""room.a"": { ""def"": { ""name"": ""Old"" } } } }"),
+                    JsonNode.Parse(@"{ ""manifest"": { ""id"": ""neighborhood.ceres_freeport"", ""version"": 5, ""requires"": [] }, ""entries"": { ""room.a"": { ""def"": { ""name"": ""New"" } } } }"),
+                    latchedVersion: 4);
+                modal.Workspace.StageEdit(
+                    "tacsim.pack.scout_new",
+                    "units/scout_new.json",
+                    null,
+                    JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.scout_new"", ""version"": 1, ""requires"": [{ ""id"": ""neighborhood.ceres_freeport"", ""version"": 4 }] }, ""entries"": { ""tacsim.unit.scout_new"": { ""def"": { ""label"": ""Scout"" } } } }"));
+                modal.Workspace.StageEdit(
+                    "tacsim.quest.noop",
+                    "quests/noop.json",
+                    JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quest.noop"", ""version"": 1 }, ""entries"": {} }"),
+                    JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.quest.noop"", ""version"": 1 }, ""entries"": {} }"));
+
+                var before = modal.AnalyzeWorkspacePrImpact();
+                Assert.AreEqual(3, before.Domains.Count);
+                Assert.AreEqual(3, before.AutoFixableStepCount);
+                Assert.IsTrue(modal.ComposeWorkspaceVerificationCommands().Contains("cargo test -p tacsim --test unit_catalog"));
+
+                int totalFixes = modal.AutoRemediateWorkspacePrIssues(out int snaps, out int pruned, out int synced);
+                Assert.AreEqual(1, snaps);
+                Assert.AreEqual(1, pruned);
+                Assert.AreEqual(1, synced);
+                Assert.AreEqual(3, totalFixes);
+                Assert.AreEqual(2, modal.Workspace.Count);
+
+                var after = modal.AnalyzeWorkspacePrImpact();
+                Assert.AreEqual(0, after.AutoFixableStepCount);
+                Assert.IsTrue(modal.ComposeWorkspacePrReleaseNotes().Contains("### Domain Impact & Verification Plan"));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
     }
 }
