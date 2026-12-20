@@ -31172,6 +31172,57 @@ namespace TacSim.UI
             plan.Rules.Add(new AuthoredPowerPlantRuleRow { Id = "role_owned_initial_boot_state_without_binding_drift", Label = "Hull-Role Initial Start State (e.g., Capital Hull Starts Online) Without Bind Drift", ValueText = "Initial state stays on hull role · capital hulls start online · bind() reads role states only", Detail = "While the plant defines the shared hardware mass and legal state set, each hull's starting power state remains on its component role (letting capital hulls boot online) without mutating bound capability references." });
             return plan;
         }
+
+        public static AuthoredArenaGroundBoundsRulesPlan BuildAuthoredArenaGroundBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthoredArenaGroundBoundsRulesPlan
+            {
+                MaxArenaTiles = 16,
+                DefaultWindowSideCells = 256,
+                MaxArenaSideCells = 512,
+                MaxOriginMeters = 1000000,
+                MaxKeySpots = 22,
+                MaxSpotNameBytes = 40,
+                MaxWaypointNodes = 256,
+                MaxWaypointEdges = 1024,
+                MaxArenaUnits = 24,
+                MaxHoldRadiusCells = 32,
+                MinHoldMs = 10000,
+                MaxHoldMs = 3600000,
+                Status = "authored_arena_ground_bounds_rules_ready",
+                StatusLabel = "16 Tiles (512x512 Max) · 22 Spots (40 B) · 256 Nodes / 1,024 Edges · 24 Units · 10 s–1 hr Hold",
+                AdvisoryNote = "Authored arena grounds compose up to 16 bounding-box heightfield quadrants (256 default / 512 max side, +-1,000 km origin), cap key spots at 22 letters (40 B legend names), waypoints at 256 nodes / 1,024 edges, stock rosters at 24 units, and Hold objectives at <= 32-cell half-side for 10 s–1 hr.",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new AuthoredArenaGroundBoundsRuleRow { Id = "arena_quadrant_tiling_512_side_and_bbox_placement", Label = "Up to 16 Heightfield Quadrants (256 Default / 512 Max Side) & Bounding-Box Placement", ValueText = "Max 16 tiles · 256 default / 512 max cells/side · +-1,000,000 m origin · list-order independent", Detail = "Arenas reference atlas heightfields as 128x128 quadrant tiles (4 tiles for 256x256 default, up to 16 for 512x512 max within +-1,000,000 m origin), placing every tile strictly by its own record bounding box so tile order never silently rotates a map." });
+            plan.Rules.Add(new AuthoredArenaGroundBoundsRuleRow { Id = "twenty_two_key_spots_40b_legend_cap_and_waypoint_graph_caps", Label = "22 Key Spot Letters (40 B Legend Cap), 256 Waypoints & 24 Stock Units", ValueText = "Max 22 spots (excl. D/T/W/X) · 40 B spot name · 256 nodes · 1,024 edges · 24 units (12/side)", Detail = "Key spots cap at 22 unique capital letters (excluding terrain glyphs D, T, W and provisional X) with 40-byte names so Web, TUI, and line legends agree exactly, alongside hard caps of 256 waypoint nodes, 1,024 edges, and 24 stock units (12 per side)." });
+            plan.Rules.Add(new AuthoredArenaGroundBoundsRuleRow { Id = "hold_mode_chebyshev_radius_and_ten_second_tie_ordering_floor", Label = "Hold Objective Bounds (<= 32-Cell Square & 10 s–1 hr Duration Floor)", ValueText = "Max 32-cell Chebyshev half-side · 10,000 ms (10 s) min hold · 3,600,000 ms (1 hr) max hold", Detail = "Hold objectives cap square half-sides at 32 cells (Chebyshev comparison per substep) and enforce a 10,000 ms (10 s) minimum hold duration up to 1 hour so HoldSettles always carries a lower tie-break sequence than same-millisecond weapon impacts." });
+            return plan;
+        }
+
+        public static WorkshopTariffScheduleRulesPlan BuildWorkshopTariffScheduleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new WorkshopTariffScheduleRulesPlan
+            {
+                MinDocumentVersion = 1,
+                BayLaborBasisMinorPerIcHour = 10000,
+                OperatorsCarryMultiplierOnlyNeverRawFee = true,
+                MaxMultiplierStaysUnderBayFeeCeiling = true,
+                DigestPinnedReadOnlyNeverAppliedAsWorldState = true,
+                Status = "workshop_tariff_schedule_rules_ready",
+                StatusLabel = "Digest-Pinned Tariff v1 · 100 cr/IC-hr Basis · Bounded Operator Multiplier · Under Bay Fee Cap",
+                AdvisoryNote = "Every workshop and refit bay quotes from one compiled-in, digest-pinned schedule (tacsim.workshop_tariff.v1, 100.00cr per IC hour labor basis): operators carry strictly a bounded permille multiplier—never raw fees—with max-multiplier replacement labor proven under the bay fee ceiling.",
+                CheckBayShipCommand = "+bay ship",
+                CheckBayQuoteShipCommand = "+bay/quote ship",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new WorkshopTariffScheduleRuleRow { Id = "compiled_digest_pinned_workshop_tariff_v1_schedule", Label = "Compiled Digest-Pinned Schedule (tacsim.workshop_tariff.v1) — Never World State", ValueText = "Version >= 1 (0 reserved) · tacsim.workshop_tariff.v1 digest · single quote truth for every bay", Detail = "Every TacSim workshop and refit bay quotes from one compiled-in, digest-pinned schedule (tacsim.workshop_tariff.v1, version >= 1) matching WorkshopFacilityTariff field-for-field; it is validated at load and never applied as mutable world state." });
+            plan.Rules.Add(new WorkshopTariffScheduleRuleRow { Id = "operator_multiplier_only_never_arbitrary_raw_fee", Label = "Operators Set Bounded Multiplier Only (Never Raw Fees) — 100 cr/IC-hr Basis", ValueText = "100.00cr (10,000 minor) / IC hour labor basis · multiplier strictly inside schedule bounds", Detail = "Grounded on 100.00cr (10,000 minor units) per IC hour of bay labor (matching core-fitting fees), port workshops and bay offers carry only a permille multiplier inside the schedule's validated min/max bounds—never arbitrary raw fee overrides." });
+            plan.Rules.Add(new WorkshopTariffScheduleRuleRow { Id = "ceiling_multiplier_guaranteed_under_bay_max_fee", Label = "Maximum-Multiplier Replacement Labor Proven Under Bay Fee Ceiling", ValueText = "labor_cost_replace_component at max_multiplier_permille <= BAY_MAX_FEE_MINOR", Detail = "Content tests pin that even at the operator's ceiling multiplier, component replacement labor never exceeds the bay's hard BAY_MAX_FEE_MINOR cap, preventing unquotable or overflowed refit bills." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42586,5 +42637,60 @@ namespace TacSim.UI
         public string CheckBayShipCommand = "+bay ship";
         public string CheckWorksCommand = "+works";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class AuthoredArenaGroundBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthoredArenaGroundBoundsRulesPlan
+    {
+        public int MaxArenaTiles = 16;
+        public int DefaultWindowSideCells = 256;
+        public int MaxArenaSideCells = 512;
+        public int MaxOriginMeters = 1000000;
+        public int MaxKeySpots = 22;
+        public int MaxSpotNameBytes = 40;
+        public int MaxWaypointNodes = 256;
+        public int MaxWaypointEdges = 1024;
+        public int MaxArenaUnits = 24;
+        public int MaxHoldRadiusCells = 32;
+        public int MinHoldMs = 10000;
+        public int MaxHoldMs = 3600000;
+        public List<AuthoredArenaGroundBoundsRuleRow> Rules { get; } = new List<AuthoredArenaGroundBoundsRuleRow>();
+        public string Status = "authored_arena_ground_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSortiePlansCommand = "+sortie/plans";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class WorkshopTariffScheduleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class WorkshopTariffScheduleRulesPlan
+    {
+        public int MinDocumentVersion = 1;
+        public int BayLaborBasisMinorPerIcHour = 10000;
+        public bool OperatorsCarryMultiplierOnlyNeverRawFee = true;
+        public bool MaxMultiplierStaysUnderBayFeeCeiling = true;
+        public bool DigestPinnedReadOnlyNeverAppliedAsWorldState = true;
+        public List<WorkshopTariffScheduleRuleRow> Rules { get; } = new List<WorkshopTariffScheduleRuleRow>();
+        public string Status = "workshop_tariff_schedule_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckBayQuoteShipCommand = "+bay/quote ship";
+        public string CheckWorksCommand = "+works";
     }
 }

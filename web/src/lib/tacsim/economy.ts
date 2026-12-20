@@ -48742,3 +48742,143 @@ export function buildAuthoredPowerPlantRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave VT (PR 207): Authored Arena Ground Bounds + Compiled Workshop Tariff Schedule Rules ──
+
+export interface AuthoredArenaGroundBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface AuthoredArenaGroundBoundsRulesPlan {
+  maxArenaTiles: number;
+  defaultWindowSideCells: number;
+  maxArenaSideCells: number;
+  maxOriginMeters: number;
+  maxKeySpots: number;
+  maxSpotNameBytes: number;
+  maxWaypointNodes: number;
+  maxWaypointEdges: number;
+  maxArenaUnits: number;
+  maxHoldRadiusCells: number;
+  minHoldMs: number;
+  maxHoldMs: number;
+  rules: AuthoredArenaGroundBoundsRuleRow[];
+  status: "authored_arena_ground_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSortiePlansCommand: string;
+  checkGroundChartCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildAuthoredArenaGroundBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): AuthoredArenaGroundBoundsRulesPlan {
+  const rules: AuthoredArenaGroundBoundsRuleRow[] = [
+    {
+      id: "arena_quadrant_tiling_512_side_and_bbox_placement",
+      label: "Up to 16 Heightfield Quadrants (256 Default / 512 Max Side) & Bounding-Box Placement",
+      valueText: "Max 16 tiles · 256 default / 512 max cells/side · +-1,000,000 m origin · list-order independent",
+      detail: "Arenas reference atlas heightfields as 128x128 quadrant tiles (4 tiles for 256x256 default, up to 16 for 512x512 max within +-1,000,000 m origin), placing every tile strictly by its own record bounding box so tile order never silently rotates a map.",
+    },
+    {
+      id: "twenty_two_key_spots_40b_legend_cap_and_waypoint_graph_caps",
+      label: "22 Key Spot Letters (40 B Legend Cap), 256 Waypoints & 24 Stock Units",
+      valueText: "Max 22 spots (excl. D/T/W/X) · 40 B spot name · 256 nodes · 1,024 edges · 24 units (12/side)",
+      detail: "Key spots cap at 22 unique capital letters (excluding terrain glyphs D, T, W and provisional X) with 40-byte names so Web, TUI, and line legends agree exactly, alongside hard caps of 256 waypoint nodes, 1,024 edges, and 24 stock units (12 per side).",
+    },
+    {
+      id: "hold_mode_chebyshev_radius_and_ten_second_tie_ordering_floor",
+      label: "Hold Objective Bounds (<= 32-Cell Square & 10 s–1 hr Duration Floor)",
+      valueText: "Max 32-cell Chebyshev half-side · 10,000 ms (10 s) min hold · 3,600,000 ms (1 hr) max hold",
+      detail: "Hold objectives cap square half-sides at 32 cells (Chebyshev comparison per substep) and enforce a 10,000 ms (10 s) minimum hold duration up to 1 hour so HoldSettles always carries a lower tie-break sequence than same-millisecond weapon impacts.",
+    },
+  ];
+  return {
+    maxArenaTiles: 16,
+    defaultWindowSideCells: 256,
+    maxArenaSideCells: 512,
+    maxOriginMeters: 1000000,
+    maxKeySpots: 22,
+    maxSpotNameBytes: 40,
+    maxWaypointNodes: 256,
+    maxWaypointEdges: 1024,
+    maxArenaUnits: 24,
+    maxHoldRadiusCells: 32,
+    minHoldMs: 10000,
+    maxHoldMs: 3600000,
+    rules,
+    status: "authored_arena_ground_bounds_rules_ready",
+    statusLabel: "16 Tiles (512x512 Max) · 22 Spots (40 B) · 256 Nodes / 1,024 Edges · 24 Units · 10 s–1 hr Hold",
+    advisoryNote:
+      "Authored arena grounds compose up to 16 bounding-box heightfield quadrants (256 default / 512 max side, +-1,000 km origin), cap key spots at 22 letters (40 B legend names), waypoints at 256 nodes / 1,024 edges, stock rosters at 24 units, and Hold objectives at <= 32-cell half-side for 10 s–1 hr.",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkGroundChartCommand: "+chart/ground",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface WorkshopTariffScheduleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorkshopTariffScheduleRulesPlan {
+  minDocumentVersion: number;
+  bayLaborBasisMinorPerIcHour: number;
+  operatorsCarryMultiplierOnlyNeverRawFee: boolean;
+  maxMultiplierStaysUnderBayFeeCeiling: boolean;
+  digestPinnedReadOnlyNeverAppliedAsWorldState: boolean;
+  rules: WorkshopTariffScheduleRuleRow[];
+  status: "workshop_tariff_schedule_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayShipCommand: string;
+  checkBayQuoteShipCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildWorkshopTariffScheduleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorkshopTariffScheduleRulesPlan {
+  const rules: WorkshopTariffScheduleRuleRow[] = [
+    {
+      id: "compiled_digest_pinned_workshop_tariff_v1_schedule",
+      label: "Compiled Digest-Pinned Schedule (tacsim.workshop_tariff.v1) — Never World State",
+      valueText: "Version >= 1 (0 reserved) · tacsim.workshop_tariff.v1 digest · single quote truth for every bay",
+      detail: "Every TacSim workshop and refit bay quotes from one compiled-in, digest-pinned schedule (tacsim.workshop_tariff.v1, version >= 1) matching WorkshopFacilityTariff field-for-field; it is validated at load and never applied as mutable world state.",
+    },
+    {
+      id: "operator_multiplier_only_never_arbitrary_raw_fee",
+      label: "Operators Set Bounded Multiplier Only (Never Raw Fees) — 100 cr/IC-hr Basis",
+      valueText: "100.00cr (10,000 minor) / IC hour labor basis · multiplier strictly inside schedule bounds",
+      detail: "Grounded on 100.00cr (10,000 minor units) per IC hour of bay labor (matching core-fitting fees), port workshops and bay offers carry only a permille multiplier inside the schedule's validated min/max bounds—never arbitrary raw fee overrides.",
+    },
+    {
+      id: "ceiling_multiplier_guaranteed_under_bay_max_fee",
+      label: "Maximum-Multiplier Replacement Labor Proven Under Bay Fee Ceiling",
+      valueText: "labor_cost_replace_component at max_multiplier_permille <= BAY_MAX_FEE_MINOR",
+      detail: "Content tests pin that even at the operator's ceiling multiplier, component replacement labor never exceeds the bay's hard BAY_MAX_FEE_MINOR cap, preventing unquotable or overflowed refit bills.",
+    },
+  ];
+  return {
+    minDocumentVersion: 1,
+    bayLaborBasisMinorPerIcHour: 10000,
+    operatorsCarryMultiplierOnlyNeverRawFee: true,
+    maxMultiplierStaysUnderBayFeeCeiling: true,
+    digestPinnedReadOnlyNeverAppliedAsWorldState: true,
+    rules,
+    status: "workshop_tariff_schedule_rules_ready",
+    statusLabel: "Digest-Pinned Tariff v1 · 100 cr/IC-hr Basis · Bounded Operator Multiplier · Under Bay Fee Cap",
+    advisoryNote:
+      "Every workshop and refit bay quotes from one compiled-in, digest-pinned schedule (tacsim.workshop_tariff.v1, 100.00cr per IC hour labor basis): operators carry strictly a bounded permille multiplier—never raw fees—with max-multiplier replacement labor proven under the bay fee ceiling.",
+    checkBayShipCommand: "+bay ship",
+    checkBayQuoteShipCommand: "+bay/quote ship",
+    checkWorksCommand: "+works",
+  };
+}
