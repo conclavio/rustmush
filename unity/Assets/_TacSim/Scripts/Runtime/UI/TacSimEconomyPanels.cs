@@ -2103,6 +2103,15 @@ namespace TacSim.UI
         private Button _crwPrsShipBtn;
         public HiredCrewBoardingRulesPlan LatestHiredCrewBoardingRules { get; private set; }
         public DetachmentPersonnelReadinessRulesPlan LatestDetachmentPersonnelReadinessRules { get; private set; }
+        // Wave US (PR 180): Detachment Physical Station Proof + Sortie NPC Field Work Receipts
+        private Button _plnPrjPlansBtn;
+        private Button _plnPrjTvBtn;
+        private Button _plnPrjShipBtn;
+        private Button _srtWrkPlansBtn;
+        private Button _srtWrkCrewBtn;
+        private Button _srtWrkTvBtn;
+        public PlanningPhysicalStationProofRulesPlan LatestPlanningPhysicalStationProofRules { get; private set; }
+        public SortieFieldWorkReceiptsRulesPlan LatestSortieFieldWorkReceiptsRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4249,6 +4258,12 @@ namespace TacSim.UI
                 "crw_prs_crew" => _crwPrsCrewBtn,
                 "crw_prs_plans" => _crwPrsPlansBtn,
                 "crw_prs_ship" => _crwPrsShipBtn,
+                "pln_prj_plans" => _plnPrjPlansBtn,
+                "pln_prj_tv" => _plnPrjTvBtn,
+                "pln_prj_ship" => _plnPrjShipBtn,
+                "srt_wrk_plans" => _srtWrkPlansBtn,
+                "srt_wrk_crew" => _srtWrkCrewBtn,
+                "srt_wrk_tv" => _srtWrkTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6856,6 +6871,14 @@ namespace TacSim.UI
             _crwPrsCrewBtn = null;
             _crwPrsPlansBtn = null;
             _crwPrsShipBtn = null;
+            LatestPlanningPhysicalStationProofRules = null;
+            LatestSortieFieldWorkReceiptsRules = null;
+            _plnPrjPlansBtn = null;
+            _plnPrjTvBtn = null;
+            _plnPrjShipBtn = null;
+            _srtWrkPlansBtn = null;
+            _srtWrkCrewBtn = null;
+            _srtWrkTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12990,6 +13013,14 @@ namespace TacSim.UI
             _crwPrsCrewBtn = null;
             _crwPrsPlansBtn = null;
             _crwPrsShipBtn = null;
+            LatestPlanningPhysicalStationProofRules = null;
+            LatestSortieFieldWorkReceiptsRules = null;
+            _plnPrjPlansBtn = null;
+            _plnPrjTvBtn = null;
+            _plnPrjShipBtn = null;
+            _srtWrkPlansBtn = null;
+            _srtWrkCrewBtn = null;
+            _srtWrkTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20185,6 +20216,37 @@ namespace TacSim.UI
                 SetRect(_crwPrsPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _crwPrsShipBtn = CreateButton(prscUr.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prsShipCmdUr));
                 SetRect(_crwPrsShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave US (PR 180): Detachment Physical Station Proof + Sortie NPC Field Work Receipts
+                LatestPlanningPhysicalStationProofRules = TacSimEconomyParsers.BuildPlanningPhysicalStationProofRulesAdvisor(tradeForIndustry);
+                var prjUs = LatestPlanningPhysicalStationProofRules;
+                var prjcUs = CreateCardRow(_industryOrderCardsRoot, "PlanningPhysicalStationProofCard", new Color(0.18f, 0.24f, 0.28f, 0.96f), 40f);
+                var prjlUs = CreateText(prjcUs.transform, $"[STATION PROOF: {prjUs.StatusLabel}] {prjUs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prjlUs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prjPlansCmdUs = prjUs.CheckPlansCommand;
+                string prjTvCmdUs = prjUs.CheckTvCommand;
+                string prjShipCmdUs = prjUs.CheckShipCommand;
+                _plnPrjPlansBtn = CreateButton(prjcUs.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prjPlansCmdUs));
+                SetRect(_plnPrjPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _plnPrjTvBtn = CreateButton(prjcUs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prjTvCmdUs));
+                SetRect(_plnPrjTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _plnPrjShipBtn = CreateButton(prjcUs.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prjShipCmdUs));
+                SetRect(_plnPrjShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSortieFieldWorkReceiptsRules = TacSimEconomyParsers.BuildSortieFieldWorkReceiptsRulesAdvisor(tradeForIndustry);
+                var wrkUs = LatestSortieFieldWorkReceiptsRules;
+                var wrkcUs = CreateCardRow(_industryOrderCardsRoot, "SortieFieldWorkReceiptsCard", new Color(0.20f, 0.22f, 0.18f, 0.96f), 40f);
+                var wrklUs = CreateText(wrkcUs.transform, $"[FIELD WORK RECEIPTS: {wrkUs.StatusLabel}] {wrkUs.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wrklUs.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wrkPlansCmdUs = wrkUs.CheckPlansCommand;
+                string wrkCrewCmdUs = wrkUs.CheckCrewCommand;
+                string wrkTvCmdUs = wrkUs.CheckTvCommand;
+                _srtWrkPlansBtn = CreateButton(wrkcUs.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wrkPlansCmdUs));
+                SetRect(_srtWrkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _srtWrkCrewBtn = CreateButton(wrkcUs.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkCrewCmdUs));
+                SetRect(_srtWrkCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _srtWrkTvBtn = CreateButton(wrkcUs.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkTvCmdUs));
+                SetRect(_srtWrkTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

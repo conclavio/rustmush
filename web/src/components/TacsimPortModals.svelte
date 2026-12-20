@@ -456,6 +456,8 @@
     buildWorkshopAuthoredDraftAccessRulesAdvisor,
     buildHiredCrewBoardingRulesAdvisor,
     buildDetachmentPersonnelReadinessRulesAdvisor,
+    buildPlanningPhysicalStationProofRulesAdvisor,
+    buildSortieFieldWorkReceiptsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3736,6 +3738,12 @@
   );
   const liveDetachmentPersonnelReadinessRules = $derived(
     buildDetachmentPersonnelReadinessRulesAdvisor(app.tacsim.trade),
+  );
+  const livePlanningPhysicalStationProofRules = $derived(
+    buildPlanningPhysicalStationProofRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSortieFieldWorkReceiptsRules = $derived(
+    buildSortieFieldWorkReceiptsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19887,6 +19895,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDetachmentPersonnelReadinessRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Detachment Physical Station Proof &amp; Anti-Proxy Projection</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePlanningPhysicalStationProofRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePlanningPhysicalStationProofRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePlanningPhysicalStationProofRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="detachment physical station proof three presence and permission states non proxy physical helm id only reports and final control lease witness rules">
+                  <div class="order-card-head">
+                    <strong>Physical Station Proof &amp; Projection</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePlanningPhysicalStationProofRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePlanningPhysicalStationProofRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sortie NPC Field Work Causal Link &amp; Completion Receipts</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSortieFieldWorkReceiptsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieFieldWorkReceiptsRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSortieFieldWorkReceiptsRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sortie npc field work causal order link exact advance coords ore family match and source owned done execution receipts rules">
+                  <div class="order-card-head">
+                    <strong>Field Work Receipts &amp; Link</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSortieFieldWorkReceiptsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSortieFieldWorkReceiptsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
