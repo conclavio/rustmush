@@ -136,5 +136,10 @@ describe("CorridorStudio OuterBodiesStudio view", () => {
     const matrixEl = getByTestId("outer-transfer-matrix");
     expect(matrixEl.textContent).toContain("Reachable on 80t Dray tank:");
     expect(matrixEl.textContent).toContain("trojan_ice_cluster");
+
+    const circuitEl = getByTestId("outer-mining-circuit");
+    expect(circuitEl.textContent).toContain("Mining Circuit");
+    expect(circuitEl.textContent).toContain("ceres_halo -> trojan_ice_cluster -> ceres_halo");
+    expect(circuitEl.textContent).toContain("ice_ore");
   });
 });

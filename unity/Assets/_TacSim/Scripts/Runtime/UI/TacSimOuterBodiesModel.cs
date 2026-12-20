@@ -1341,5 +1341,247 @@ namespace TacSim.UI
             }
             return rep;
         }
+
+        private static double Round1Away(double v) => Math.Round(v, 1, MidpointRounding.AwayFromZero);
+        private static double Round2Away(double v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
+
+        private static bool CanBodyRefuelExpedition(StudioEphemerisBody body, bool isOriginDepot)
+        {
+            if (isOriginDepot) return true;
+            if (string.Equals(body.OuterKind, "planet", StringComparison.Ordinal)) return true;
+            for (int i = 0; i < body.OreFamilies.Count; i++)
+                if (string.Equals(body.OreFamilies[i], "ice_ore", StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public static StudioOuterExpeditionPlan PlanOuterExpedition(
+            JsonNode doc,
+            IReadOnlyList<string> waypoints,
+            double startDayOffset = 0.0,
+            double accelMg = 500.0,
+            double dwellDaysPerStop = 1.0,
+            double tankageT = DrayTankageT)
+        {
+            double safeTank = Math.Max(1.0, tankageT);
+            double safeDwell = Math.Max(0.0, dwellDaysPerStop);
+            var plan = new StudioOuterExpeditionPlan
+            {
+                StartDayOffset = startDayOffset,
+                AccelMg = accelMg,
+                DwellDaysPerStop = safeDwell,
+                TankageT = safeTank,
+            };
+
+            var report = Analyze(doc);
+            var byId = IndexBodiesById(report.Bodies);
+            if (waypoints != null)
+            {
+                for (int i = 0; i < waypoints.Count; i++)
+                {
+                    string id = (waypoints[i] ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(id) || !byId.ContainsKey(id)) continue;
+                    if (plan.Waypoints.Count > 0 && string.Equals(plan.Waypoints[plan.Waypoints.Count - 1], id, StringComparison.Ordinal))
+                        continue;
+                    plan.Waypoints.Add(id);
+                }
+            }
+
+            var oreSet = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < plan.Waypoints.Count; i++)
+            {
+                var body = byId[plan.Waypoints[i]];
+                for (int oi = 0; oi < body.OreFamilies.Count; oi++) oreSet.Add(body.OreFamilies[oi]);
+            }
+            plan.OresSampled.AddRange(oreSet);
+            plan.OresSampled.Sort(StringComparer.Ordinal);
+
+            if (plan.Waypoints.Count < 2)
+            {
+                plan.FeasibilityVerdict = "single_tank";
+                plan.ExpeditionScore = 100;
+                return plan;
+            }
+
+            double currentDay = startDayOffset;
+            double fuelRemainingT = safeTank;
+            double totalDist = 0.0;
+            double totalFlight = 0.0;
+            double totalDv = 0.0;
+            double totalProp = 0.0;
+
+            for (int i = 0; i < plan.Waypoints.Count - 1; i++)
+            {
+                var fromBody = byId[plan.Waypoints[i]];
+                var toBody = byId[plan.Waypoints[i + 1]];
+                var est = ComputeFlipBurnTransit(fromBody, toBody, currentDay, accelMg, byId);
+                double needT = est.DrayPropellantNeedT;
+                bool exceedsSingle = needT > safeTank;
+                bool refueled = false;
+                double refuelMass = 0.0;
+                bool stranded = false;
+
+                if (exceedsSingle)
+                {
+                    plan.ExceedsTankLegCount++;
+                    fuelRemainingT = 0.0;
+                }
+                else if (fuelRemainingT + 1e-9 < needT)
+                {
+                    if (CanBodyRefuelExpedition(fromBody, i == 0))
+                    {
+                        refueled = true;
+                        refuelMass = Round1Away(safeTank - fuelRemainingT);
+                        fuelRemainingT = Round1Away(Math.Max(0.0, safeTank - needT));
+                        plan.RefuelStopCount++;
+                        plan.RefuelStopIds.Add(fromBody.Id);
+                    }
+                    else
+                    {
+                        stranded = true;
+                        plan.StrandedLegCount++;
+                        fuelRemainingT = 0.0;
+                    }
+                }
+                else
+                {
+                    fuelRemainingT = Round1Away(Math.Max(0.0, fuelRemainingT - needT));
+                }
+
+                plan.Legs.Add(new StudioOuterExpeditionLeg
+                {
+                    LegIndex = i,
+                    FromId = fromBody.Id,
+                    ToId = toBody.Id,
+                    DepartDay = Round1Away(currentDay),
+                    ArrivalDay = Round1Away(currentDay + est.DurationDays),
+                    DistanceAu = est.DistanceAu,
+                    DurationDays = est.DurationDays,
+                    TotalDeltaVKms = est.TotalDeltaVKms,
+                    PropellantNeedT = needT,
+                    RefueledAtDeparture = refueled,
+                    RefueledMassT = refuelMass,
+                    FuelRemainingAfterT = fuelRemainingT,
+                    ExceedsSingleTank = exceedsSingle,
+                    StrandedBeforeRefuel = stranded,
+                });
+
+                totalDist += est.DistanceAu;
+                totalFlight += est.DurationDays;
+                totalDv += est.TotalDeltaVKms;
+                totalProp += needT;
+                currentDay += est.DurationDays + (i < plan.Waypoints.Count - 2 ? safeDwell : 0.0);
+            }
+
+            plan.TotalDistanceAu = Round2Away(totalDist);
+            plan.TotalFlightDays = Round1Away(totalFlight);
+            plan.TotalDwellDays = Round1Away(Math.Max(0, plan.Waypoints.Count - 2) * safeDwell);
+            plan.TotalMissionDays = Round1Away(plan.TotalFlightDays + plan.TotalDwellDays);
+            plan.TotalDeltaVKms = Round1Away(totalDv);
+            plan.TotalPropellantT = Round1Away(totalProp);
+            plan.FeasibilityVerdict = (plan.ExceedsTankLegCount > 0 || plan.StrandedLegCount > 0)
+                ? "infeasible"
+                : (plan.RefuelStopCount > 0 ? "refuel_viable" : "single_tank");
+            plan.ExpeditionScore = Math.Max(0, Math.Min(100,
+                100 - plan.ExceedsTankLegCount * 40 - plan.StrandedLegCount * 35 - plan.RefuelStopCount * 8 - (plan.TotalMissionDays > 120.0 ? 10 : 0)));
+            return plan;
+        }
+
+        public static StudioOuterExpeditionPlan PlanFrontierMiningCircuit(
+            JsonNode doc,
+            string originId,
+            double startDayOffset = 0.0,
+            double accelMg = 500.0,
+            int maxStops = 3,
+            double dwellDaysPerStop = 1.0,
+            double tankageT = DrayTankageT)
+        {
+            var report = Analyze(doc);
+            var byId = IndexBodiesById(report.Bodies);
+            if (report.Bodies.Count == 0)
+                return PlanOuterExpedition(doc, Array.Empty<string>(), startDayOffset, accelMg, dwellDaysPerStop, tankageT);
+            if (string.IsNullOrEmpty(originId) || !byId.TryGetValue(originId, out var origin))
+                origin = report.Bodies[0];
+
+            var candidates = new List<StudioEphemerisBody>();
+            for (int i = 0; i < report.Bodies.Count; i++)
+            {
+                var b = report.Bodies[i];
+                if (!string.Equals(b.Id, origin.Id, StringComparison.Ordinal) && b.OreFamilies.Count > 0)
+                    candidates.Add(b);
+            }
+
+            var visited = new HashSet<string>(StringComparer.Ordinal) { origin.Id };
+            var route = new List<string> { origin.Id };
+            int stopLimit = Math.Max(1, maxStops);
+            var cur = origin;
+            double curDay = startDayOffset;
+
+            while (route.Count - 1 < stopLimit)
+            {
+                StudioEphemerisBody bestCand = null;
+                double bestDur = double.PositiveInfinity;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var cand = candidates[i];
+                    if (visited.Contains(cand.Id)) continue;
+                    var est = ComputeFlipBurnTransit(cur, cand, curDay, accelMg, byId);
+                    if (est.DurationDays < bestDur - 1e-9 ||
+                        (Math.Abs(est.DurationDays - bestDur) <= 1e-9 && bestCand != null && string.CompareOrdinal(cand.Id, bestCand.Id) < 0))
+                    {
+                        bestDur = est.DurationDays;
+                        bestCand = cand;
+                    }
+                }
+                if (bestCand == null) break;
+                route.Add(bestCand.Id);
+                visited.Add(bestCand.Id);
+                curDay += bestDur + Math.Max(0.0, dwellDaysPerStop);
+                cur = bestCand;
+            }
+
+            if (route.Count > 1) route.Add(origin.Id);
+            return PlanOuterExpedition(doc, route, startDayOffset, accelMg, dwellDaysPerStop, tankageT);
+        }
+    }
+
+    public sealed class StudioOuterExpeditionLeg
+    {
+        public int LegIndex;
+        public string FromId = string.Empty;
+        public string ToId = string.Empty;
+        public double DepartDay;
+        public double ArrivalDay;
+        public double DistanceAu;
+        public double DurationDays;
+        public double TotalDeltaVKms;
+        public double PropellantNeedT;
+        public bool RefueledAtDeparture;
+        public double RefueledMassT;
+        public double FuelRemainingAfterT;
+        public bool ExceedsSingleTank;
+        public bool StrandedBeforeRefuel;
+    }
+
+    public sealed class StudioOuterExpeditionPlan
+    {
+        public readonly List<string> Waypoints = new List<string>();
+        public double StartDayOffset;
+        public double AccelMg = 500.0;
+        public double DwellDaysPerStop = 1.0;
+        public double TankageT = TacSimOuterBodiesModel.DrayTankageT;
+        public readonly List<StudioOuterExpeditionLeg> Legs = new List<StudioOuterExpeditionLeg>();
+        public double TotalDistanceAu;
+        public double TotalFlightDays;
+        public double TotalDwellDays;
+        public double TotalMissionDays;
+        public double TotalDeltaVKms;
+        public double TotalPropellantT;
+        public int RefuelStopCount;
+        public readonly List<string> RefuelStopIds = new List<string>();
+        public int StrandedLegCount;
+        public int ExceedsTankLegCount;
+        public readonly List<string> OresSampled = new List<string>();
+        public string FeasibilityVerdict = "single_tank";
+        public int ExpeditionScore = 100;
     }
 }

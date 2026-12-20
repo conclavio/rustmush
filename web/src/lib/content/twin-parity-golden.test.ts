@@ -116,6 +116,8 @@ import { auditQuestPack } from "./quest-integrity-audit";
 import {
   auditOuterBodiesPack,
   computeOuterTransferMatrix,
+  planFrontierMiningCircuit,
+  planOuterExpedition,
   stampOuterBodyPreset,
   type OuterBodyPresetId,
 } from "./outer-bodies-studio";
@@ -3394,5 +3396,75 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(psEntries["room.r1"]!.def.details.console).toBe(psSec.r1ConsoleAfter);
     expect(psEntries["room.r2"]!.def.desc).toBe(psSec.r2DescAfter);
     expect(psEntries["room.r3"]!.def.short_desc.length).toBe(psSec.r3ShortDescLengthAfter);
+
+    // Multi-Stop Outer-System Expedition & Frontier Mining Circuit Planner (engine #56)
+    const oxSec = FIXTURE.outerExpeditionAndMiningCircuit;
+    let oxDoc: JsonValue = {
+      manifest: { id: "tacsim.sky.outer_bodies", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    for (const pid of [
+      "main_belt_metallic",
+      "trojan_ice_cluster",
+      "jovian_ice_moon",
+      "kuiper_dwarf_world",
+    ] as OuterBodyPresetId[]) {
+      oxDoc = stampOuterBodyPreset(oxDoc, pid).doc;
+    }
+
+    const oxCircuit = planFrontierMiningCircuit(oxDoc, "main_belt_metallic", 0, 500, 3, 1.0, 80);
+    expect(oxCircuit.waypoints).toEqual(oxSec.circuit500Mg.waypoints);
+    expect(oxCircuit.legs).toHaveLength(oxSec.circuit500Mg.legCount);
+    expect(oxCircuit.totalDistanceAu).toBe(oxSec.circuit500Mg.totalDistanceAu);
+    expect(oxCircuit.totalFlightDays).toBe(oxSec.circuit500Mg.totalFlightDays);
+    expect(oxCircuit.totalDwellDays).toBe(oxSec.circuit500Mg.totalDwellDays);
+    expect(oxCircuit.totalMissionDays).toBe(oxSec.circuit500Mg.totalMissionDays);
+    expect(oxCircuit.totalDeltaVKms).toBe(oxSec.circuit500Mg.totalDeltaVKms);
+    expect(oxCircuit.totalPropellantT).toBe(oxSec.circuit500Mg.totalPropellantT);
+    expect(oxCircuit.refuelStopCount).toBe(oxSec.circuit500Mg.refuelStopCount);
+    expect(oxCircuit.refuelStopIds).toEqual(oxSec.circuit500Mg.refuelStopIds);
+    expect(oxCircuit.strandedLegCount).toBe(oxSec.circuit500Mg.strandedLegCount);
+    expect(oxCircuit.exceedsTankLegCount).toBe(oxSec.circuit500Mg.exceedsTankLegCount);
+    expect(oxCircuit.oresSampled).toEqual(oxSec.circuit500Mg.oresSampled);
+    expect(oxCircuit.feasibilityVerdict).toBe(oxSec.circuit500Mg.feasibilityVerdict);
+    expect(oxCircuit.expeditionScore).toBe(oxSec.circuit500Mg.expeditionScore);
+
+    const oxEco = planFrontierMiningCircuit(oxDoc, "main_belt_metallic", 0, 100, 3, 1.0, 80);
+    expect(oxEco.totalDistanceAu).toBe(oxSec.circuit100MgEconomy.totalDistanceAu);
+    expect(oxEco.totalFlightDays).toBe(oxSec.circuit100MgEconomy.totalFlightDays);
+    expect(oxEco.totalMissionDays).toBe(oxSec.circuit100MgEconomy.totalMissionDays);
+    expect(oxEco.totalPropellantT).toBe(oxSec.circuit100MgEconomy.totalPropellantT);
+    expect(oxEco.refuelStopCount).toBe(oxSec.circuit100MgEconomy.refuelStopCount);
+    expect(oxEco.feasibilityVerdict).toBe(oxSec.circuit100MgEconomy.feasibilityVerdict);
+    expect(oxEco.expeditionScore).toBe(oxSec.circuit100MgEconomy.expeditionScore);
+
+    const oxDeep = planOuterExpedition(
+      oxDoc,
+      ["main_belt_metallic", "trojan_ice_cluster", "jovian_ice_moon", "trojan_ice_cluster", "main_belt_metallic"],
+      0,
+      500,
+      1.0,
+      80,
+    );
+    expect(oxDeep.legs).toHaveLength(oxSec.deepStrandedRoute.legCount);
+    expect(oxDeep.totalDistanceAu).toBe(oxSec.deepStrandedRoute.totalDistanceAu);
+    expect(oxDeep.totalMissionDays).toBe(oxSec.deepStrandedRoute.totalMissionDays);
+    expect(oxDeep.totalPropellantT).toBe(oxSec.deepStrandedRoute.totalPropellantT);
+    expect(oxDeep.refuelStopCount).toBe(oxSec.deepStrandedRoute.refuelStopCount);
+    expect(oxDeep.strandedLegCount).toBe(oxSec.deepStrandedRoute.strandedLegCount);
+    expect(oxDeep.exceedsTankLegCount).toBe(oxSec.deepStrandedRoute.exceedsTankLegCount);
+    expect(oxDeep.feasibilityVerdict).toBe(oxSec.deepStrandedRoute.feasibilityVerdict);
+    expect(oxDeep.expeditionScore).toBe(oxSec.deepStrandedRoute.expeditionScore);
+
+    const oxKuiper = planOuterExpedition(oxDoc, ["main_belt_metallic", "kuiper_dwarf_world"], 0, 1000, 1.0, 80);
+    expect(oxKuiper.legs).toHaveLength(oxSec.kuiperExceedsTank.legCount);
+    expect(oxKuiper.totalDistanceAu).toBe(oxSec.kuiperExceedsTank.totalDistanceAu);
+    expect(oxKuiper.totalMissionDays).toBe(oxSec.kuiperExceedsTank.totalMissionDays);
+    expect(oxKuiper.totalPropellantT).toBe(oxSec.kuiperExceedsTank.totalPropellantT);
+    expect(oxKuiper.refuelStopCount).toBe(oxSec.kuiperExceedsTank.refuelStopCount);
+    expect(oxKuiper.strandedLegCount).toBe(oxSec.kuiperExceedsTank.strandedLegCount);
+    expect(oxKuiper.exceedsTankLegCount).toBe(oxSec.kuiperExceedsTank.exceedsTankLegCount);
+    expect(oxKuiper.feasibilityVerdict).toBe(oxSec.kuiperExceedsTank.feasibilityVerdict);
+    expect(oxKuiper.expeditionScore).toBe(oxSec.kuiperExceedsTank.expeditionScore);
   });
 });
