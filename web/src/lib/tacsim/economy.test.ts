@@ -255,6 +255,8 @@ import {
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
   buildPublicTrafficAndWalletRulesAdvisor,
+  buildPublicDeskAffiliationsAdvisor,
+  buildVendorStorefrontVaultRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -7816,5 +7818,32 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(burn.checkShipCommand).toBe("+ship");
     expect(burn.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(burn.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave SH: computes public station desk affiliation rules and vendor storefront vault grants", () => {
+    // 1. Public Station Desk Affiliations & Survey Factor Attribution
+    const desk = buildPublicDeskAffiliationsAdvisor({});
+    expect(desk.status).toBe("public_desk_affiliations_ready");
+    expect(desk.authoredCeresServiceRepsCount).toBe(2);
+    expect(desk.oneTimeMarkerSurvivesStaffEdits).toBe(true);
+    expect(desk.priorExplicitStaffAffiliationWins).toBe(true);
+    expect(desk.onlyNamedSurveyFactorLearnsCompletion).toBe(true);
+    expect(desk.rules).toHaveLength(3);
+    expect(desk.checkSurveyCommand).toBe("+survey");
+    expect(desk.checkCoopCommand).toBe("+coop");
+    expect(desk.checkVendorsCommand).toBe("+market/vendors");
+
+    // 2. Port Vendor Storefront Vaults & Direct Clerk Withdraw Grants
+    const vault = buildVendorStorefrontVaultRulesAdvisor({});
+    expect(vault.status).toBe("vendor_storefront_vaults_ready");
+    expect(vault.catalogPacksLoadedOnApplyCount).toBe(4);
+    expect(vault.clerksPerPort).toBe(1);
+    expect(vault.directClerkWithdrawNoMembership).toBe(true);
+    expect(vault.oneVaultPerBackingContainer).toBe(true);
+    expect(vault.applierPostsNoDrawListings).toBe(true);
+    expect(vault.rules).toHaveLength(3);
+    expect(vault.checkMarketCommand).toBe("+market");
+    expect(vault.checkVendorsCommand).toBe("+market/vendors");
+    expect(vault.checkWorksCommand).toBe("+works");
   });
 });

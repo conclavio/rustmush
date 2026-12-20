@@ -37236,3 +37236,125 @@ export function buildDepartureBurnBundleRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface PublicDeskAffiliationRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PublicDeskAffiliationsPlan {
+  authoredCeresServiceRepsCount: number;
+  oneTimeMarkerSurvivesStaffEdits: boolean;
+  priorExplicitStaffAffiliationWins: boolean;
+  onlyNamedSurveyFactorLearnsCompletion: boolean;
+  rules: PublicDeskAffiliationRuleRow[];
+  status: "public_desk_affiliations_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkCoopCommand: string;
+  checkVendorsCommand: string;
+}
+
+export function buildPublicDeskAffiliationsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PublicDeskAffiliationsPlan {
+  const rules: PublicDeskAffiliationRuleRow[] = [
+    {
+      id: "two_authored_ceres_desks",
+      label: "2 Content-Bound Ceres Public Service Representatives",
+      valueText: "npc.oduya -> program org · npc.qureshi -> occator (by content id)",
+      detail: "Public desk roles bind strictly by pack content identity and actual port organization rather than name strings or unimplemented polity labels, staying independent of informant principals and faction membership.",
+    },
+    {
+      id: "one_time_binding_marker",
+      label: "One-Time Binding Marker & Staff Override Precedence",
+      valueText: "tacsim.public_desk_binding installed once · explicit staff edits win",
+      detail: "Each public desk installs its default affiliation once with a persistent marker so later ticks never silently put a reassigned or former employee back on the payroll, while prior explicit staff affiliations always win.",
+    },
+    {
+      id: "named_survey_factor_only",
+      label: "Completed Commission Attribution to Named Survey Factor",
+      valueText: "Only npc.qureshi learns completion · hidden factions & reassigned omitted",
+      detail: "Shared organization affiliation alone does not grant personal trust across every employee; only the active named public survey factor for a non-hidden faction is notified when a survey commission completes.",
+    },
+  ];
+  return {
+    authoredCeresServiceRepsCount: 2,
+    oneTimeMarkerSurvivesStaffEdits: true,
+    priorExplicitStaffAffiliationWins: true,
+    onlyNamedSurveyFactorLearnsCompletion: true,
+    rules,
+    status: "public_desk_affiliations_ready",
+    statusLabel: "2 Ceres Public Desk Reps · One-Time Binding Marker · Named Survey Factor Only",
+    advisoryNote:
+      "Ceres binds 2 authored public service representatives (npc.oduya to the program organization and npc.qureshi to Occator) by content identity under a one-time tacsim.public_desk_binding marker that survives staff edits and never overwrites explicit affiliations. Only the named public survey factor learns of completed commissions.",
+    checkSurveyCommand: "+survey",
+    checkCoopCommand: "+coop",
+    checkVendorsCommand: "+market/vendors",
+  };
+}
+
+export interface VendorStorefrontVaultRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface VendorStorefrontVaultRulesPlan {
+  catalogPacksLoadedOnApplyCount: number;
+  clerksPerPort: number;
+  directClerkWithdrawNoMembership: boolean;
+  oneVaultPerBackingContainer: boolean;
+  applierPostsNoDrawListings: boolean;
+  rules: VendorStorefrontVaultRuleRow[];
+  status: "vendor_storefront_vaults_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildVendorStorefrontVaultRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): VendorStorefrontVaultRulesPlan {
+  const rules: VendorStorefrontVaultRuleRow[] = [
+    {
+      id: "four_catalog_packs_and_clerk",
+      label: "4 Idempotent Catalog Packs & Singleton Dark Stock Clerk",
+      valueText: "Goods, cores, hulls & facilities packs · 1 dark clerk in staff spine",
+      detail: "Every port apply loads the goods, governed core, hull, and facility market catalog packs idempotently and ensures one dark stock clerk in the staff spine with a direct vault.withdraw grant in each vendor org root scope.",
+    },
+    {
+      id: "one_vault_per_storefront",
+      label: "Unique Backing Storefront Vaults & Map-Row Identity",
+      valueText: "Authored item, works room or clerk singleton · 1 vault per backing",
+      detail: "Each vendor storefront resolves by name only on first apply and by map row thereafter; any storefront container already backing a vault is refused before writes, and live recorded clerks or vaults are never silently recreated.",
+    },
+    {
+      id: "no_direct_draw_and_bid_revision",
+      label: "Stock Arm Draw Listing Separation & Non-Retiring Bids",
+      valueText: "Applier makes no Draw ask · bids revise in place & saturate at 0",
+      detail: "Port updates never post Draw asks directly (withdrawing re-priced asks for the stock arm to relist once pools exist) and never drop recorded stock rows or standing bids, revising intake in place and saturating reductions at 0.",
+    },
+  ];
+  return {
+    catalogPacksLoadedOnApplyCount: 4,
+    clerksPerPort: 1,
+    directClerkWithdrawNoMembership: true,
+    oneVaultPerBackingContainer: true,
+    applierPostsNoDrawListings: true,
+    rules,
+    status: "vendor_storefront_vaults_ready",
+    statusLabel: "4 Catalog Packs · 1 Dark Clerk/Port · Direct vault.withdraw · Stock Arm Lists Asks",
+    advisoryNote:
+      "Each port apply idempotently loads 4 market catalog packs (goods, cores, hulls, facilities), installs 1 dark stock clerk per port with a direct non-membership vault.withdraw grant on each org-owned storefront vault (backed by one unique container, works room, or clerk singleton), and lets the stock arm list Draw asks once pools exist while revising standing bids in place.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkWorksCommand: "+works",
+  };
+}

@@ -1536,6 +1536,15 @@ namespace TacSim.UI
         private Button _burnBundleChartBtn;
         public HullDesignBillRulesPlan LatestHullDesignBillRules { get; private set; }
         public DepartureBurnBundleRulesPlan LatestDepartureBurnBundleRules { get; private set; }
+        // Wave SH (PR 117): Public Station Desk Affiliations + Port Vendor Storefront Vaults & Direct Clerk Withdraw Grants
+        private Button _deskBindSurveyBtn;
+        private Button _deskBindCoopBtn;
+        private Button _deskBindVendorsBtn;
+        private Button _vendorVaultMarketBtn;
+        private Button _vendorVaultVendorsBtn;
+        private Button _vendorVaultWorksBtn;
+        public PublicDeskAffiliationsPlan LatestPublicDeskAffiliations { get; private set; }
+        public VendorStorefrontVaultRulesPlan LatestVendorStorefrontVaultRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3304,6 +3313,12 @@ namespace TacSim.UI
                 "burn_bundle_ship" => _burnBundleShipBtn,
                 "burn_bundle_plan" => _burnBundlePlanBtn,
                 "burn_bundle_chart" => _burnBundleChartBtn,
+                "desk_bind_survey" => _deskBindSurveyBtn,
+                "desk_bind_coop" => _deskBindCoopBtn,
+                "desk_bind_vendors" => _deskBindVendorsBtn,
+                "vendor_vault_market" => _vendorVaultMarketBtn,
+                "vendor_vault_vendors" => _vendorVaultVendorsBtn,
+                "vendor_vault_works" => _vendorVaultWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5407,6 +5422,14 @@ namespace TacSim.UI
             _burnBundleShipBtn = null;
             _burnBundlePlanBtn = null;
             _burnBundleChartBtn = null;
+            LatestPublicDeskAffiliations = null;
+            LatestVendorStorefrontVaultRules = null;
+            _deskBindSurveyBtn = null;
+            _deskBindCoopBtn = null;
+            _deskBindVendorsBtn = null;
+            _vendorVaultMarketBtn = null;
+            _vendorVaultVendorsBtn = null;
+            _vendorVaultWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11037,6 +11060,14 @@ namespace TacSim.UI
             _burnBundleShipBtn = null;
             _burnBundlePlanBtn = null;
             _burnBundleChartBtn = null;
+            LatestPublicDeskAffiliations = null;
+            LatestVendorStorefrontVaultRules = null;
+            _deskBindSurveyBtn = null;
+            _deskBindCoopBtn = null;
+            _deskBindVendorsBtn = null;
+            _vendorVaultMarketBtn = null;
+            _vendorVaultVendorsBtn = null;
+            _vendorVaultWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16293,6 +16324,37 @@ namespace TacSim.UI
                 SetRect(_burnBundlePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _burnBundleChartBtn = CreateButton(dbbcSg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dbbChartCmdSg));
                 SetRect(_burnBundleChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SH (PR 117): Public Station Desk Affiliations + Port Vendor Storefront Vaults & Direct Clerk Withdraw Grants
+                LatestPublicDeskAffiliations = TacSimEconomyParsers.BuildPublicDeskAffiliationsAdvisor(tradeForIndustry);
+                var pdaSh = LatestPublicDeskAffiliations;
+                var pdacSh = CreateCardRow(_industryOrderCardsRoot, "PublicDeskAffiliationsCard", new Color(0.18f, 0.22f, 0.28f, 0.96f), 40f);
+                var pdalSh = CreateText(pdacSh.transform, $"[DESK BINDINGS: {pdaSh.StatusLabel}] {pdaSh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(pdalSh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string pdaSurveyCmdSh = pdaSh.CheckSurveyCommand;
+                string pdaCoopCmdSh = pdaSh.CheckCoopCommand;
+                string pdaVendorsCmdSh = pdaSh.CheckVendorsCommand;
+                _deskBindSurveyBtn = CreateButton(pdacSh.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(pdaSurveyCmdSh));
+                SetRect(_deskBindSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _deskBindCoopBtn = CreateButton(pdacSh.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pdaCoopCmdSh));
+                SetRect(_deskBindCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _deskBindVendorsBtn = CreateButton(pdacSh.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(pdaVendorsCmdSh));
+                SetRect(_deskBindVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestVendorStorefrontVaultRules = TacSimEconomyParsers.BuildVendorStorefrontVaultRulesAdvisor(tradeForIndustry);
+                var vsvSh = LatestVendorStorefrontVaultRules;
+                var vsvcSh = CreateCardRow(_industryOrderCardsRoot, "VendorStorefrontVaultCard", new Color(0.24f, 0.22f, 0.16f, 0.96f), 40f);
+                var vsvlSh = CreateText(vsvcSh.transform, $"[VENDOR VAULTS: {vsvSh.StatusLabel}] {vsvSh.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(vsvlSh.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string vsvMarketCmdSh = vsvSh.CheckMarketCommand;
+                string vsvVendorsCmdSh = vsvSh.CheckVendorsCommand;
+                string vsvWorksCmdSh = vsvSh.CheckWorksCommand;
+                _vendorVaultMarketBtn = CreateButton(vsvcSh.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(vsvMarketCmdSh));
+                SetRect(_vendorVaultMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _vendorVaultVendorsBtn = CreateButton(vsvcSh.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vsvVendorsCmdSh));
+                SetRect(_vendorVaultVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _vendorVaultWorksBtn = CreateButton(vsvcSh.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vsvWorksCmdSh));
+                SetRect(_vendorVaultWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
