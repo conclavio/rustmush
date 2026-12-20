@@ -109,6 +109,22 @@
     MAX_SAILING_PLAN_ORDERS,
     parseAccountStandingLines,
     parseTreasuryGovernanceLines,
+    parseFleetCustodyLines,
+    formatAssetAssignCommand,
+    formatAssetListCommand,
+    formatAssetMaintenanceCommand,
+    formatAssetReleaseCommand,
+    formatAssetStolenCommand,
+    formatAssetTransferCommand,
+    formatAssetWriteoffCommand,
+    formatUnitGrantCheckCommand,
+    formatUnitGrantIssueCommand,
+    formatUnitGrantListCommand,
+    formatVaultDepositCommand,
+    formatVaultListCommand,
+    UNIT_GRANT_CAPABILITIES,
+    type AssetStolenVisibility,
+    type UnitGrantCapability,
     parseActiveContractsLines,
     parseActiveRosterLines,
     parseBayLines,
@@ -257,6 +273,19 @@
   let treasuryAssetOrReasonDraft = $state<string>("");
   let treasuryContractCondDraft = $state<number>(1);
   let armedTreasuryActionKey = $state<string | null>(null);
+  // Wave OF: Fleet Asset Custody, Vaults & Hull Unit-Grants state
+  let custodyObjIdDraft = $state<string>("");
+  let custodyPrincipalDraft = $state<string>("");
+  let custodyDetailDraft = $state<string>("");
+  let custodyUpkeepAcctDraft = $state<string>("");
+  let custodyStolenVisDraft = $state<AssetStolenVisibility>("public");
+  let custodyVaultIdDraft = $state<string>("");
+  let grantUnitIdDraft = $state<string>("");
+  let grantCharIdDraft = $state<string>("");
+  let grantCapDraft = $state<UnitGrantCapability>("operate_crew");
+  let grantDelegableDraft = $state<boolean>(false);
+  let grantReturnOnlyDraft = $state<boolean>(false);
+  let armedCustodyActionKey = $state<string | null>(null);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -742,6 +771,43 @@
       return;
     }
     armedTreasuryActionKey = null;
+    onCmd(cmd);
+  }
+  const parsedFleetCustody = $derived(parseFleetCustodyLines(app.tacsim.fleetCustodyLines ?? []));
+  const custodyTransferPreviewCmd = $derived(
+    formatAssetTransferCommand(custodyObjIdDraft, custodyPrincipalDraft),
+  );
+  const custodyAssignPreviewCmd = $derived(
+    formatAssetAssignCommand(custodyObjIdDraft, custodyPrincipalDraft, custodyDetailDraft),
+  );
+  const custodyUpkeepPreviewCmd = $derived(
+    formatAssetMaintenanceCommand(custodyObjIdDraft, custodyUpkeepAcctDraft || "none"),
+  );
+  const custodyStolenPreviewCmd = $derived(
+    formatAssetStolenCommand(custodyObjIdDraft, custodyStolenVisDraft, custodyDetailDraft),
+  );
+  const custodyWriteoffPreviewCmd = $derived(
+    formatAssetWriteoffCommand(custodyObjIdDraft, custodyDetailDraft),
+  );
+  const custodyDepositPreviewCmd = $derived(
+    formatVaultDepositCommand(custodyObjIdDraft, custodyVaultIdDraft),
+  );
+  const unitGrantCheckPreviewCmd = $derived(
+    formatUnitGrantCheckCommand(grantUnitIdDraft, grantCapDraft, grantDelegableDraft),
+  );
+  const unitGrantIssuePreviewCmd = $derived(
+    formatUnitGrantIssueCommand(grantUnitIdDraft, grantCharIdDraft, grantCapDraft, {
+      delegate: grantDelegableDraft,
+      returnOnly: grantReturnOnlyDraft,
+    }),
+  );
+  function triggerArmedCustodyAction(key: string, cmd: string | null): void {
+    if (!cmd) return;
+    if (armedCustodyActionKey !== key) {
+      armedCustodyActionKey = key;
+      return;
+    }
+    armedCustodyActionKey = null;
     onCmd(cmd);
   }
   const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
@@ -9014,6 +9080,260 @@
                       onclick={() => triggerArmedTreasuryAction(`ccan:${c.id}`, c.cancelCommand)}
                     >
                       {armedTreasuryActionKey === `ccan:${c.id}` ? "Confirm Cancel" : "Cancel"}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+        <!-- Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants -->
+        <section class="standing-card treasury-strip" aria-label="fleet asset custody vaults and unit grants">
+          <div class="standing-head">
+            <strong>Fleet Assets, Vault Custody &amp; Hull Unit-Grants</strong>
+            <div class="act-row">
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatAssetListCommand())}>
+                Assets
+              </button>
+              {#if parsedFleetCustody.assetsNextAfter}
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => runQuery(formatAssetListCommand({ afterId: parsedFleetCustody.assetsNextAfter }))}
+                >
+                  More Assets
+                </button>
+              {/if}
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatVaultListCommand())}>
+                Vaults
+              </button>
+              <button type="button" class="ghost sm" onclick={() => runQuery(formatUnitGrantListCommand())}>
+                Unit Grants
+              </button>
+              {#if parsedFleetCustody.grantsNextAfter}
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => runQuery(formatUnitGrantListCommand(parsedFleetCustody.grantsNextAfter))}
+                >
+                  More Grants
+                </button>
+              {/if}
+            </div>
+          </div>
+          <div class="standing-body">
+            {#if parsedFleetCustody.permissionCheckNotice}
+              <span class="muted"><strong>Check:</strong> {parsedFleetCustody.permissionCheckNotice}</span>
+            {/if}
+            {#if parsedFleetCustody.latestNotice && parsedFleetCustody.latestNotice !== parsedFleetCustody.permissionCheckNotice}
+              <span class="muted">{parsedFleetCustody.latestNotice}</span>
+            {:else if !parsedFleetCustody.hasData}
+              <span class="muted">
+                Query titled assets, vaults, or unit permission grants to transfer title, assign custodians, point upkeep payers, deposit/withdraw vault holdings, or issue revocable hull grants.
+              </span>
+            {/if}
+          </div>
+
+          <div class="act-row" aria-label="asset title and vault custody composer">
+            <input type="text" class="mini-input" placeholder="Obj/Hull #" bind:value={custodyObjIdDraft} />
+            <input type="text" class="mini-input" placeholder="Principal (#id / org:slug)" bind:value={custodyPrincipalDraft} />
+            <input type="text" class="mini-input" placeholder="Purpose / Reason" bind:value={custodyDetailDraft} />
+            <input type="text" class="mini-input" placeholder="Upkeep Acct # or none" bind:value={custodyUpkeepAcctDraft} />
+            <select class="mini-input" aria-label="stolen visibility" bind:value={custodyStolenVisDraft}>
+              <option value="public">Stolen: Public</option>
+              <option value="restricted">Stolen: Restricted</option>
+              <option value="covert">Stolen: Covert</option>
+            </select>
+            <input type="text" class="mini-input" placeholder="Vault #" bind:value={custodyVaultIdDraft} />
+            <button
+              type="button"
+              class="buybtn sm"
+              class:armed={armedCustodyActionKey === "asset_transfer"}
+              disabled={custodyTransferPreviewCmd === null}
+              title={custodyTransferPreviewCmd ?? "Enter Obj # and recipient principal"}
+              onclick={() => triggerArmedCustodyAction("asset_transfer", custodyTransferPreviewCmd)}
+            >
+              {armedCustodyActionKey === "asset_transfer" ? "Confirm Transfer" : "Transfer Title"}
+            </button>
+            <button
+              type="button"
+              class="ghost sm"
+              disabled={custodyAssignPreviewCmd === null}
+              title={custodyAssignPreviewCmd ?? "Enter Obj # and custodian principal"}
+              onclick={() => custodyAssignPreviewCmd && onCmd(custodyAssignPreviewCmd)}
+            >
+              Assign
+            </button>
+            <button
+              type="button"
+              class="ghost sm"
+              disabled={custodyUpkeepPreviewCmd === null}
+              title={custodyUpkeepPreviewCmd ?? "Enter Obj # and upkeep account # (or blank for none)"}
+              onclick={() => custodyUpkeepPreviewCmd && onCmd(custodyUpkeepPreviewCmd)}
+            >
+              Set Upkeep
+            </button>
+            <button
+              type="button"
+              class="sellbtn sm"
+              class:armed={armedCustodyActionKey === "asset_stolen"}
+              disabled={custodyStolenPreviewCmd === null}
+              title={custodyStolenPreviewCmd ?? "Enter Obj # to report stolen"}
+              onclick={() => triggerArmedCustodyAction("asset_stolen", custodyStolenPreviewCmd)}
+            >
+              {armedCustodyActionKey === "asset_stolen" ? "Confirm Stolen" : "Report Stolen"}
+            </button>
+            <button
+              type="button"
+              class="sellbtn sm"
+              class:armed={armedCustodyActionKey === "asset_writeoff"}
+              disabled={custodyWriteoffPreviewCmd === null}
+              title={custodyWriteoffPreviewCmd ?? "Enter Obj # and reason for terminal write-off"}
+              onclick={() => triggerArmedCustodyAction("asset_writeoff", custodyWriteoffPreviewCmd)}
+            >
+              {armedCustodyActionKey === "asset_writeoff" ? "Confirm Write-Off" : "Write Off"}
+            </button>
+            <button
+              type="button"
+              class="buybtn sm"
+              disabled={custodyDepositPreviewCmd === null}
+              title={custodyDepositPreviewCmd ?? "Enter Obj # and Vault #"}
+              onclick={() => custodyDepositPreviewCmd && onCmd(custodyDepositPreviewCmd)}
+            >
+              Deposit -> Vault
+            </button>
+          </div>
+
+          {#if parsedFleetCustody.assetDetail}
+            {@const ad = parsedFleetCustody.assetDetail}
+            <div class="standing-body">
+              <strong>Asset #{ad.id}</strong> · Title: {ad.titleOwner} · [{ad.lifecycle}] · Custody: {ad.assignmentText} · Encumbrances: {ad.encumbranceCount}
+              {#if ad.stolenText}
+                {" "}· <strong class="warn">STOLEN: {ad.stolenText}</strong>
+              {/if}
+              {#if ad.encumbranceCount > 0}
+                <button
+                  type="button"
+                  class="sellbtn sm"
+                  class:armed={armedCustodyActionKey === `rel:${ad.id}`}
+                  onclick={() => triggerArmedCustodyAction(`rel:${ad.id}`, formatAssetReleaseCommand(ad.id, 1))}
+                >
+                  {armedCustodyActionKey === `rel:${ad.id}` ? "Confirm Release #1" : "Release Claim #1"}
+                </button>
+              {/if}
+            </div>
+          {/if}
+
+          {#if parsedFleetCustody.assets.length > 0}
+            <div class="treasury-sublist" aria-label="titled fleet assets">
+              {#each parsedFleetCustody.assets as a (a.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>#{a.id} {a.name}</strong> · {a.owner} · [{a.lifecycle}]{#if a.frozen}{" "}<strong>FROZEN</strong>{/if}
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => { custodyObjIdDraft = a.id; grantUnitIdDraft = a.id; }}>Select</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(a.showCommand)}>Inspect</button>
+                  <button type="button" class="ghost sm" onclick={() => onCmd(a.unassignCommand)}>Unassign</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if parsedFleetCustody.vaults.length > 0}
+            <div class="treasury-sublist" aria-label="custody vaults">
+              {#each parsedFleetCustody.vaults as v (v.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>Vault #{v.id} {v.name}</strong> · owner {v.owner} · [{v.status}]
+                  </span>
+                  <button type="button" class="ghost sm" onclick={() => (custodyVaultIdDraft = v.id)}>Use Vault</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery(v.showCommand)}>Contents</button>
+                  {#if v.isActive}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedCustodyActionKey === `vclose:${v.id}`}
+                      onclick={() => triggerArmedCustodyAction(`vclose:${v.id}`, v.closeCommand)}
+                    >
+                      {armedCustodyActionKey === `vclose:${v.id}` ? "Confirm Close" : "Close"}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if parsedFleetCustody.vaultDetail}
+            {@const vd = parsedFleetCustody.vaultDetail}
+            <div class="treasury-sublist" aria-label="vault contents detail">
+              <div class="standing-body">
+                <strong>Vault #{vd.id} "{vd.name}"</strong> · {vd.owner} · [{vd.status}]
+                {#if vd.backingText}{" "}· Backing {vd.backingText}{/if}
+                {#if vd.isEmpty}{" "}· Empty{/if}
+              </div>
+              {#each vd.heldObjects as item (item.id)}
+                <div class="act-row">
+                  <span>Holds <strong>#{item.id}</strong> ({item.name})</span>
+                  <button type="button" class="buybtn sm" onclick={() => onCmd(item.withdrawCommand)}>Withdraw</button>
+                  <button type="button" class="ghost sm" onclick={() => onCmd(item.withdrawHereCommand)}>Withdraw Here</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="act-row" aria-label="hull unit-grant issuer">
+            <input type="text" class="mini-input" placeholder="Unit #" bind:value={grantUnitIdDraft} />
+            <input type="text" class="mini-input" placeholder="Grantee Char #" bind:value={grantCharIdDraft} />
+            <select class="mini-input" aria-label="unit grant capability" bind:value={grantCapDraft}>
+              {#each UNIT_GRANT_CAPABILITIES as cap (cap.id)}
+                <option value={cap.id}>{cap.label}</option>
+              {/each}
+            </select>
+            <label class="muted">
+              <input type="checkbox" bind:checked={grantDelegableDraft} /> Delegate
+            </label>
+            <label class="muted">
+              <input type="checkbox" bind:checked={grantReturnOnlyDraft} /> Return-Only
+            </label>
+            <button
+              type="button"
+              class="ghost sm"
+              disabled={unitGrantCheckPreviewCmd === null}
+              title={unitGrantCheckPreviewCmd ?? "Enter Unit # and capability"}
+              onclick={() => unitGrantCheckPreviewCmd && runQuery(unitGrantCheckPreviewCmd)}
+            >
+              Check Access
+            </button>
+            <button
+              type="button"
+              class="buybtn sm"
+              class:armed={armedCustodyActionKey === "grant_issue"}
+              disabled={unitGrantIssuePreviewCmd === null}
+              title={unitGrantIssuePreviewCmd ?? "Enter Unit #, Grantee Char #, and capability"}
+              onclick={() => triggerArmedCustodyAction("grant_issue", unitGrantIssuePreviewCmd)}
+            >
+              {armedCustodyActionKey === "grant_issue" ? "Confirm Issue Grant" : "Issue Grant"}
+            </button>
+          </div>
+
+          {#if parsedFleetCustody.unitGrants.length > 0}
+            <div class="treasury-sublist" aria-label="active unit grants">
+              {#each parsedFleetCustody.unitGrants as g (g.id)}
+                <div class="act-row">
+                  <span>
+                    <strong>Grant #{g.id}</strong> · {g.capability} · {g.scopeLabel} · {g.grantor} → {g.granteeLabel}
+                    {#if g.delegable}{" "}[delegable]{/if}
+                    {#if g.returnOnly}{" "}[return-only]{/if}
+                    {" "}[{g.status}]
+                  </span>
+                  {#if g.isActive}
+                    <button
+                      type="button"
+                      class="sellbtn sm"
+                      class:armed={armedCustodyActionKey === `grev:${g.id}`}
+                      onclick={() => triggerArmedCustodyAction(`grev:${g.id}`, g.revokeCommand)}
+                    >
+                      {armedCustodyActionKey === `grev:${g.id}` ? "Confirm Revoke" : "Revoke"}
                     </button>
                   {/if}
                 </div>

@@ -44,6 +44,7 @@ import {
   foldSalvageDeskLines,
   foldSortieBoardLines,
   foldTreasuryGovernanceLines,
+  foldFleetCustodyLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -219,6 +220,7 @@ export type PendingSysParserFamily =
   | "activeContracts"
   | "salvageDesk"
   | "treasuryDesk"
+  | "fleetCustody"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -325,6 +327,16 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("treasuryDesk");
   }
+  else if (
+    head === "@asset" ||
+    head.startsWith("@asset/") ||
+    head === "@vault" ||
+    head.startsWith("@vault/") ||
+    head === "@unitgrant" ||
+    head.startsWith("@unitgrant/")
+  ) {
+    out.push("fleetCustody");
+  }
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (
     head === "+core" ||
@@ -429,6 +441,8 @@ export class TacsimPortStore {
   salvageDeskLines = $state<string[]>([]);
   /** Wave OE: Latest `@account`, `@econ`, `@hold`, `@obligation`, & `@contract` governance lines. */
   treasuryDeskLines = $state<string[]>([]);
+  /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
+  fleetCustodyLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -721,6 +735,7 @@ export class TacsimPortStore {
     this.activeContractLines = [];
     this.salvageDeskLines = [];
     this.treasuryDeskLines = [];
+    this.fleetCustodyLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1204,6 +1219,14 @@ export class TacsimPortStore {
       if (treasury !== null) {
         this.treasuryDeskLines = treasury;
         markConsumed(pTreasury);
+      }
+    }
+    const pCustody = this.#pendingQueryEntry("fleetCustody", now);
+    if (pCustody) {
+      const custody = foldFleetCustodyLines(this.fleetCustodyLines, line);
+      if (custody !== null) {
+        this.fleetCustodyLines = custody;
+        markConsumed(pCustody);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

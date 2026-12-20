@@ -21,6 +21,26 @@ import {
   ESCORT_FIELD_SITES,
   evaluateAndRankJobBoardCards,
   foldTreasuryGovernanceLines,
+  foldFleetCustodyLines,
+  formatAssetAssignCommand,
+  formatAssetListCommand,
+  formatAssetMaintenanceCommand,
+  formatAssetReleaseCommand,
+  formatAssetShowCommand,
+  formatAssetStolenCommand,
+  formatAssetTransferCommand,
+  formatAssetUnassignCommand,
+  formatAssetWriteoffCommand,
+  formatUnitGrantCheckCommand,
+  formatUnitGrantIssueCommand,
+  formatUnitGrantListCommand,
+  formatUnitGrantRevokeCommand,
+  formatVaultCloseCommand,
+  formatVaultDepositCommand,
+  formatVaultListCommand,
+  formatVaultShowCommand,
+  formatVaultWithdrawCommand,
+  parseFleetCustodyLines,
   formatAccountListCommand,
   formatAccountShowCommand,
   formatContractActionCommand,
@@ -1878,5 +1898,90 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.obligations[0]?.isDelinquent).toBe(true);
     expect(desk.contracts[0]?.name).toBe("Ceres Alloy Supply");
     expect(desk.contracts[0]?.partyCount).toBe(2);
+  });
+
+  it("Wave OF: formats fleet asset custody, vault operations, and unit grants and parses JSON grant + vault/asset replies", () => {
+    expect(formatAssetListCommand({ owner: "org:house_kestrel", scope: 4, afterId: "#100" })).toBe(
+      "@asset/list owner=org:house_kestrel scope=4 after=#100",
+    );
+    expect(formatAssetShowCommand("412")).toBe("@asset/show #412");
+    expect(formatAssetTransferCommand("412", "org:house_kestrel", 9)).toBe(
+      "@asset/transfer #412=org:house_kestrel scope=9",
+    );
+    expect(formatAssetAssignCommand("#412", "#88", "mining charter", 1800000000)).toBe(
+      "@asset/assign #412=#88 mining charter until=1800000000",
+    );
+    expect(formatAssetUnassignCommand("412")).toBe("@asset/unassign #412");
+    expect(formatAssetMaintenanceCommand("412", "#12")).toBe("@asset/maintenance #412=#12");
+    expect(formatAssetMaintenanceCommand("412", "none")).toBe("@asset/maintenance #412=none");
+    expect(formatAssetStolenCommand("412", "restricted", "boarded at kirkwood")).toBe(
+      "@asset/stolen #412=restricted boarded at kirkwood",
+    );
+    expect(formatAssetReleaseCommand("412", 2)).toBe("@asset/release #412=2");
+    expect(formatAssetWriteoffCommand("412", "total hull loss")).toBe("@asset/writeoff #412=total hull loss");
+    expect(formatAssetWriteoffCommand("412", "   ")).toBeNull();
+
+    expect(formatVaultListCommand()).toBe("@vault/list");
+    expect(formatVaultShowCommand("7")).toBe("@vault/show #7");
+    expect(formatVaultDepositCommand("#55", "#7")).toBe("@vault/deposit #55=#7");
+    expect(formatVaultWithdrawCommand("55", "7", false)).toBe("@vault/withdraw #55=#7");
+    expect(formatVaultWithdrawCommand("55", "7", true)).toBe("@vault/withdraw #55=#7 to=here");
+    expect(formatVaultCloseCommand("7")).toBe("@vault/close #7");
+
+    expect(formatUnitGrantListCommand()).toBe("@unitgrant/list");
+    expect(formatUnitGrantListCommand("12")).toBe("@unitgrant/list 12");
+    expect(formatUnitGrantCheckCommand("412", "unit.operate_crew", true)).toBe(
+      "@unitgrant/check #412=operate_crew delegate",
+    );
+    expect(
+      formatUnitGrantIssueCommand("#412", "#88", "maintain_refit", {
+        delegate: true,
+        untilUnix: 1900000000,
+        parentGrantId: 5,
+        returnOnly: true,
+      }),
+    ).toBe("@unitgrant/issue #412=#88 maintain_refit delegate until=1900000000 parent=5 return-only");
+    expect(formatUnitGrantRevokeCommand("#19")).toBe("@unitgrant/revoke 19");
+
+    const rawLines = [
+      "#412 M/V Kestrel — org:house_kestrel [Active] FROZEN",
+      "(more — @asset/list after=#412)",
+      "asset #412 — title org:house_kestrel [Active]",
+      "  assigned to Alice (mining charter)",
+      "  encumbrances: 1",
+      "  REPORTED STOLEN (public) by Alice at 1796226000 — hijacked",
+      "#7 Main Locker — owner Alice [Active]",
+      'vault #7 "Main Locker" — owner Alice [Active]',
+      "  backing #201 (Ceres Bay Locker)",
+      "  holds #55 (Core Module)",
+      '{"id":19,"revision":1,"grantor":42,"grantee":{"Character":88},"capability":"maintain_refit","scope":{"Units":{"units":[412]}},"valid_from":null,"valid_until":1900000000,"delegable":true,"recovery":"return_only","parent":{"PersonalTitle":{"unit":412,"owner":42,"lineage":{"journal_seq":1,"effect_index":0}}},"status":"active"}',
+      "More: @unitgrant/list 19",
+      "Unit permission is currently allowed.",
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldFleetCustodyLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseFleetCustodyLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.assets).toHaveLength(1);
+    expect(desk.assets[0]?.frozen).toBe(true);
+    expect(desk.assetsNextAfter).toBe("412");
+    expect(desk.assetDetail?.encumbranceCount).toBe(1);
+    expect(desk.assetDetail?.stolenText).toContain("hijacked");
+    expect(desk.vaults).toHaveLength(1);
+    expect(desk.vaults[0]?.isActive).toBe(true);
+    expect(desk.vaultDetail?.heldObjects).toHaveLength(1);
+    expect(desk.vaultDetail?.heldObjects[0]?.withdrawHereCommand).toBe("@vault/withdraw #55=#7 to=here");
+    expect(desk.unitGrants).toHaveLength(1);
+    expect(desk.unitGrants[0]?.capability).toBe("maintain_refit");
+    expect(desk.unitGrants[0]?.granteeLabel).toBe("#88");
+    expect(desk.unitGrants[0]?.scopeLabel).toBe("#412");
+    expect(desk.unitGrants[0]?.delegable).toBe(true);
+    expect(desk.unitGrants[0]?.returnOnly).toBe(true);
+    expect(desk.grantsNextAfter).toBe("19");
+    expect(desk.permissionCheckNotice).toBe("Unit permission is currently allowed.");
   });
 });

@@ -321,6 +321,45 @@ namespace TacSim.UI
         public int ParsedTreasuryHoldCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Holds.Count : 0;
         public int ParsedTreasuryObligationCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Obligations.Count : 0;
         public int ParsedTreasuryContractCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Contracts.Count : 0;
+        // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants
+        private static readonly string[] StolenVisModes = { "public", "restricted", "covert" };
+        private GameObject _fleetCustodyPanel;
+        private InputField _custodyObjInput;
+        private InputField _custodyPrincipalInput;
+        private InputField _custodyDetailInput;
+        private InputField _custodyUpkeepInput;
+        private InputField _custodyVaultInput;
+        private InputField _grantUnitInput;
+        private InputField _grantCharInput;
+        private int _selectedStolenVisIndex;
+        private int _selectedGrantCapIndex;
+        private bool _grantDelegableFlag;
+        private bool _grantReturnOnlyFlag;
+        private Button _custodyStolenVisBtn;
+        private Text _custodyStolenVisBtnLbl;
+        private Button _custodyTransferBtn;
+        private Button _custodyAssignBtn;
+        private Button _custodyUpkeepBtn;
+        private Button _custodyStolenBtn;
+        private Button _custodyWriteoffBtn;
+        private Button _custodyDepositBtn;
+        private Button _grantCapBtn;
+        private Text _grantCapBtnLbl;
+        private Button _grantDelegableBtn;
+        private Text _grantDelegableBtnLbl;
+        private Button _grantReturnOnlyBtn;
+        private Text _grantReturnOnlyBtnLbl;
+        private Button _grantCheckBtn;
+        private Button _grantIssueBtn;
+        private readonly Dictionary<string, Button> _custodyVaultCloseBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _custodyVaultWithdrawBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _custodyGrantRevokeBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedFleetCustodyDesk LatestFleetCustody { get; private set; } = new ParsedFleetCustodyDesk();
+        public string FleetCustodySummarySnapshot { get; private set; } = string.Empty;
+        public bool IsFleetCustodyOpen => _fleetCustodyPanel != null && _fleetCustodyPanel.activeSelf;
+        public int ParsedFleetAssetCount => LatestFleetCustody != null ? LatestFleetCustody.Assets.Count : 0;
+        public int ParsedFleetVaultCount => LatestFleetCustody != null ? LatestFleetCustody.Vaults.Count : 0;
+        public int ParsedUnitGrantCount => LatestFleetCustody != null ? LatestFleetCustody.UnitGrants.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1086,6 +1125,104 @@ namespace TacSim.UI
             UpdateHistoryVerticalLayout();
         }
 
+        public void SetFleetCustodyOpen(bool open)
+        {
+            if (_fleetCustodyPanel == null) return;
+            _fleetCustodyPanel.SetActive(open);
+            UpdateHistoryVerticalLayout();
+        }
+
+        public void SetFleetCustodyInputsForTests(
+            string objId,
+            string principal = "",
+            string detail = "",
+            string upkeepAccount = "",
+            string vaultId = "",
+            string stolenVis = "public")
+        {
+            if (_custodyObjInput != null) _custodyObjInput.text = objId ?? string.Empty;
+            if (_custodyPrincipalInput != null) _custodyPrincipalInput.text = principal ?? string.Empty;
+            if (_custodyDetailInput != null) _custodyDetailInput.text = detail ?? string.Empty;
+            if (_custodyUpkeepInput != null) _custodyUpkeepInput.text = upkeepAccount ?? string.Empty;
+            if (_custodyVaultInput != null) _custodyVaultInput.text = vaultId ?? string.Empty;
+            for (int i = 0; i < StolenVisModes.Length; i++)
+            {
+                if (string.Equals(StolenVisModes[i], stolenVis, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedStolenVisIndex = i;
+                    break;
+                }
+            }
+            if (_custodyStolenVisBtnLbl != null)
+                _custodyStolenVisBtnLbl.text = $"Vis: {StolenVisModes[_selectedStolenVisIndex]}";
+        }
+
+        public void SetUnitGrantInputsForTests(
+            string unitId,
+            string granteeCharId,
+            string capability = "operate_crew",
+            bool delegable = false,
+            bool returnOnly = false)
+        {
+            if (_grantUnitInput != null) _grantUnitInput.text = unitId ?? string.Empty;
+            if (_grantCharInput != null) _grantCharInput.text = granteeCharId ?? string.Empty;
+            for (int i = 0; i < TacSimEconomyParsers.UnitGrantCapabilities.Length; i++)
+            {
+                if (string.Equals(TacSimEconomyParsers.UnitGrantCapabilities[i].id, capability, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedGrantCapIndex = i;
+                    break;
+                }
+            }
+            _grantDelegableFlag = delegable;
+            _grantReturnOnlyFlag = returnOnly;
+            RefreshUnitGrantControlLabels();
+        }
+
+        private void RefreshUnitGrantControlLabels()
+        {
+            if (_grantCapBtnLbl != null)
+                _grantCapBtnLbl.text = $"Cap: {TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].label}";
+            if (_grantDelegableBtnLbl != null)
+                _grantDelegableBtnLbl.text = _grantDelegableFlag ? "Delegate: ON" : "Delegate: OFF";
+            if (_grantReturnOnlyBtnLbl != null)
+                _grantReturnOnlyBtnLbl.text = _grantReturnOnlyFlag ? "Return: ON" : "Return: OFF";
+        }
+
+        public bool TriggerFleetCustodyActionForTests(string action)
+        {
+            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "transfer" => _custodyTransferBtn,
+                "assign" => _custodyAssignBtn,
+                "upkeep" => _custodyUpkeepBtn,
+                "stolen" => _custodyStolenBtn,
+                "writeoff" => _custodyWriteoffBtn,
+                "deposit" => _custodyDepositBtn,
+                "check_grant" => _grantCheckBtn,
+                "issue_grant" => _grantIssueBtn,
+                _ => null
+            };
+            if (btn == null || !btn.interactable) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickCustodyCardButtonForTests(string kind, string id)
+        {
+            Dictionary<string, Button> dict = (kind ?? string.Empty).Trim().ToLowerInvariant() switch
+            {
+                "vault_close" => _custodyVaultCloseBtns,
+                "vault_withdraw" => _custodyVaultWithdrawBtns,
+                "grant_revoke" => _custodyGrantRevokeBtns,
+                _ => null
+            };
+            if (dict == null || !dict.TryGetValue(id ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
         public void SetTreasuryComposerInputsForTests(
             string fromAccount,
             string toAccount,
@@ -1823,7 +1960,14 @@ namespace TacSim.UI
             (_treasuryToInput != null && _treasuryToInput.isFocused) ||
             (_treasuryAmountInput != null && _treasuryAmountInput.isFocused) ||
             (_treasuryAssetOrForInput != null && _treasuryAssetOrForInput.isFocused) ||
-            (_treasuryReasonInput != null && _treasuryReasonInput.isFocused);
+            (_treasuryReasonInput != null && _treasuryReasonInput.isFocused) ||
+            (_custodyObjInput != null && _custodyObjInput.isFocused) ||
+            (_custodyPrincipalInput != null && _custodyPrincipalInput.isFocused) ||
+            (_custodyDetailInput != null && _custodyDetailInput.isFocused) ||
+            (_custodyUpkeepInput != null && _custodyUpkeepInput.isFocused) ||
+            (_custodyVaultInput != null && _custodyVaultInput.isFocused) ||
+            (_grantUnitInput != null && _grantUnitInput.isFocused) ||
+            (_grantCharInput != null && _grantCharInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -1957,6 +2101,24 @@ namespace TacSim.UI
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
+            if (_fleetCustodyPanel != null) _fleetCustodyPanel.SetActive(false);
+            LatestFleetCustody = new ParsedFleetCustodyDesk();
+            FleetCustodySummarySnapshot = string.Empty;
+            _custodyVaultCloseBtns.Clear();
+            _custodyVaultWithdrawBtns.Clear();
+            _custodyGrantRevokeBtns.Clear();
+            _selectedStolenVisIndex = 0;
+            _selectedGrantCapIndex = 0;
+            _grantDelegableFlag = false;
+            _grantReturnOnlyFlag = false;
+            if (_custodyObjInput != null) _custodyObjInput.text = string.Empty;
+            if (_custodyPrincipalInput != null) _custodyPrincipalInput.text = string.Empty;
+            if (_custodyDetailInput != null) _custodyDetailInput.text = string.Empty;
+            if (_custodyUpkeepInput != null) _custodyUpkeepInput.text = string.Empty;
+            if (_custodyVaultInput != null) _custodyVaultInput.text = string.Empty;
+            if (_grantUnitInput != null) _grantUnitInput.text = string.Empty;
+            if (_grantCharInput != null) _grantCharInput.text = string.Empty;
+            RefreshUnitGrantControlLabels();
             LatestTreasuryDesk = new ParsedTreasuryGovernanceDesk();
             TreasuryDeskSummarySnapshot = string.Empty;
             _treasuryApprovalApproveBtns.Clear();
@@ -2105,6 +2267,12 @@ namespace TacSim.UI
                 var rt = _treasuryDeskPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
+            }
+            if (_fleetCustodyPanel != null && _fleetCustodyPanel.activeSelf)
+            {
+                var rt = _fleetCustodyPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
+                y -= 108f;
             }
             if (_marketDirectoryCard != null && _marketDirectoryCard.activeSelf)
             {
@@ -2974,6 +3142,12 @@ namespace TacSim.UI
                 SetTreasuryDeskOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAccountListCommand());
             });
+            CreateButton(actRow, "Custody", new Color(0.20f, 0.38f, 0.48f), () =>
+            {
+                bool open = !IsFleetCustodyOpen;
+                SetFleetCustodyOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand());
+            });
             _debtIdInput = CreateMiniInput(actRow, "Debt #", "1");
             CreateConfirmButton(
                 actRow,
@@ -3249,6 +3423,185 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
                 });
             _treasuryDeskPanel.SetActive(false);
+
+            // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants
+            _fleetCustodyPanel = CreatePanel(HistoryTabBody.transform, "FleetCustodyPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -266f), new Vector2(0f, -162f), new Color(0.04f, 0.12f, 0.19f, 0.96f));
+            var custQueryRow = CreateRow(_fleetCustodyPanel.transform, "CustodyQueryRow", -32f, -4f);
+            CreateButton(custQueryRow, "Assets", new Color(0.18f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand()));
+            CreateButton(custQueryRow, "Vaults", new Color(0.18f, 0.44f, 0.42f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatVaultListCommand()));
+            CreateButton(custQueryRow, "Unit Grants", new Color(0.28f, 0.34f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatUnitGrantListCommand()));
+            _custodyStolenVisBtn = CreateButton(custQueryRow, "Vis: public", new Color(0.38f, 0.24f, 0.18f), () =>
+            {
+                _selectedStolenVisIndex = (_selectedStolenVisIndex + 1) % StolenVisModes.Length;
+                if (_custodyStolenVisBtnLbl != null)
+                    _custodyStolenVisBtnLbl.text = $"Vis: {StolenVisModes[_selectedStolenVisIndex]}";
+            });
+            _custodyStolenVisBtnLbl = _custodyStolenVisBtn.GetComponentInChildren<Text>();
+            _custodyStolenBtn = CreateConfirmButton(
+                custQueryRow,
+                "custody_stolen",
+                "Report Stolen",
+                "CONFIRM STOLEN",
+                new Color(0.54f, 0.24f, 0.16f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetStolenCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        StolenVisModes[_selectedStolenVisIndex],
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter Obj # to file stolen report.</color>"
+                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM STOLEN.</color>";
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetStolenCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        StolenVisModes[_selectedStolenVisIndex],
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _custodyWriteoffBtn = CreateConfirmButton(
+                custQueryRow,
+                "custody_writeoff",
+                "Write Off",
+                "CONFIRM W/O",
+                new Color(0.56f, 0.16f, 0.18f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetWriteoffCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter Obj # and Reason for terminal asset write-off.</color>"
+                            : $"<color=#FF9966>Terminal write-off: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM W/O.</color>";
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetWriteoffCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+
+            var custAssetRow = CreateRow(_fleetCustodyPanel.transform, "CustodyAssetRow", -66f, -36f);
+            _custodyObjInput = CreateMiniInput(custAssetRow, "Obj #", string.Empty);
+            _custodyPrincipalInput = CreateMiniInput(custAssetRow, "Principal", string.Empty);
+            _custodyDetailInput = CreateMiniInput(custAssetRow, "Purpose/Reason", string.Empty);
+            _custodyUpkeepInput = CreateMiniInput(custAssetRow, "Upkeep #", string.Empty);
+            _custodyVaultInput = CreateMiniInput(custAssetRow, "Vault #", string.Empty);
+            _custodyTransferBtn = CreateConfirmButton(
+                custAssetRow,
+                "custody_transfer",
+                "Transfer",
+                "CONFIRM XFER",
+                new Color(0.16f, 0.50f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetTransferCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty);
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter Obj # and recipient principal to transfer title.</color>"
+                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM XFER.</color>";
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatAssetTransferCommand(
+                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _custodyAssignBtn = CreateButton(custAssetRow, "Assign", new Color(0.20f, 0.38f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatAssetAssignCommand(
+                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                    _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty,
+                    _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _custodyUpkeepBtn = CreateButton(custAssetRow, "Upkeep", new Color(0.22f, 0.36f, 0.46f), () =>
+            {
+                string rawAcct = _custodyUpkeepInput != null ? _custodyUpkeepInput.text.Trim() : string.Empty;
+                string cmd = TacSimEconomyParsers.FormatAssetMaintenanceCommand(
+                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                    string.IsNullOrEmpty(rawAcct) ? "none" : rawAcct);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _custodyDepositBtn = CreateButton(custAssetRow, "Deposit", new Color(0.16f, 0.46f, 0.42f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatVaultDepositCommand(
+                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
+                    _custodyVaultInput != null ? _custodyVaultInput.text : string.Empty);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+
+            var grantRow = CreateRow(_fleetCustodyPanel.transform, "CustodyUnitGrantRow", -100f, -70f);
+            _grantUnitInput = CreateMiniInput(grantRow, "Unit #", string.Empty);
+            _grantCharInput = CreateMiniInput(grantRow, "Char #", string.Empty);
+            _grantCapBtn = CreateButton(grantRow, $"Cap: {TacSimEconomyParsers.UnitGrantCapabilities[0].label}", new Color(0.18f, 0.36f, 0.52f), () =>
+            {
+                _selectedGrantCapIndex = (_selectedGrantCapIndex + 1) % TacSimEconomyParsers.UnitGrantCapabilities.Length;
+                RefreshUnitGrantControlLabels();
+            });
+            _grantCapBtnLbl = _grantCapBtn.GetComponentInChildren<Text>();
+            _grantDelegableBtn = CreateButton(grantRow, "Delegate: OFF", new Color(0.20f, 0.32f, 0.44f), () =>
+            {
+                _grantDelegableFlag = !_grantDelegableFlag;
+                RefreshUnitGrantControlLabels();
+            });
+            _grantDelegableBtnLbl = _grantDelegableBtn.GetComponentInChildren<Text>();
+            _grantReturnOnlyBtn = CreateButton(grantRow, "Return: OFF", new Color(0.20f, 0.32f, 0.44f), () =>
+            {
+                _grantReturnOnlyFlag = !_grantReturnOnlyFlag;
+                RefreshUnitGrantControlLabels();
+            });
+            _grantReturnOnlyBtnLbl = _grantReturnOnlyBtn.GetComponentInChildren<Text>();
+            _grantCheckBtn = CreateButton(grantRow, "Check", new Color(0.22f, 0.40f, 0.50f), () =>
+            {
+                string cmd = TacSimEconomyParsers.FormatUnitGrantCheckCommand(
+                    _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
+                    TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
+                    _grantDelegableFlag);
+                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+            });
+            _grantIssueBtn = CreateConfirmButton(
+                grantRow,
+                "custody_grant_issue",
+                "Issue Grant",
+                "CONFIRM GRANT",
+                new Color(0.16f, 0.50f, 0.38f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatUnitGrantIssueCommand(
+                        _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
+                        _grantCharInput != null ? _grantCharInput.text : string.Empty,
+                        TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
+                        _grantDelegableFlag,
+                        0L,
+                        null,
+                        _grantReturnOnlyFlag);
+                    if (_historyOutputText != null)
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter Unit # and Grantee Char # to issue unit grant.</color>"
+                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM GRANT.</color>";
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatUnitGrantIssueCommand(
+                        _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
+                        _grantCharInput != null ? _grantCharInput.text : string.Empty,
+                        TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
+                        _grantDelegableFlag,
+                        0L,
+                        null,
+                        _grantReturnOnlyFlag);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _fleetCustodyPanel.SetActive(false);
 
             // Wave NX: Market Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`) card
             _marketDirectoryCard = CreatePanel(HistoryTabBody.transform, "MarketDirectoryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -216f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.21f, 0.96f));
@@ -4153,12 +4506,18 @@ namespace TacSim.UI
             var debts = TacSimEconomyParsers.ParseDebtLines(echoLines, out bool settledEmpty);
             var personalDesk = TacSimEconomyParsers.ParsePersonalMarketLines(echoLines);
             var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
+            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ParsedDebtCount = debts.Count;
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
             PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
             LatestTreasuryDesk = treasuryDesk;
             TreasuryDeskSummarySnapshot = string.Empty;
+            LatestFleetCustody = custodyDesk;
+            FleetCustodySummarySnapshot = string.Empty;
+            _custodyVaultCloseBtns.Clear();
+            _custodyVaultWithdrawBtns.Clear();
+            _custodyGrantRevokeBtns.Clear();
             _treasuryApprovalApproveBtns.Clear();
             _treasuryApprovalDenyBtns.Clear();
             _treasuryHoldReleaseBtns.Clear();
@@ -4173,7 +4532,7 @@ namespace TacSim.UI
             bool hasNotice = !string.IsNullOrEmpty(personalDesk.Notice);
             int totalItems = debts.Count + personalDesk.Listings.Count + personalDesk.Quotes.Count;
             if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            if (totalItems == 0 && !settledEmpty && !hasNotice && !treasuryDesk.HasData)
+            if (totalItems == 0 && !settledEmpty && !hasNotice && !treasuryDesk.HasData && !custodyDesk.HasData)
             {
                 UpdateHistoryVerticalLayout();
                 return;
@@ -4695,6 +5054,154 @@ namespace TacSim.UI
                     var noteCard = CreateCardRow(_debtCardsRoot, "TreasuryNoticeCard", new Color(0.10f, 0.22f, 0.28f, 0.94f), 34f);
                     var nLbl = CreateText(noteCard.transform, $"[TREASURY] {treasuryDesk.LatestNotice}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
                     SetRect(nLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+            }
+
+            // Wave OF: Fleet Assets, Vault Custody & Hull Unit-Grants cards
+            if (custodyDesk.HasData)
+            {
+                var cSummary = new List<string>();
+                if (custodyDesk.Assets.Count > 0) cSummary.Add($"Assets: {custodyDesk.Assets.Count}");
+                if (custodyDesk.Vaults.Count > 0) cSummary.Add($"Vaults: {custodyDesk.Vaults.Count}");
+                if (custodyDesk.UnitGrants.Count > 0) cSummary.Add($"Grants: {custodyDesk.UnitGrants.Count}");
+                if (!string.IsNullOrEmpty(custodyDesk.PermissionCheckNotice)) cSummary.Add(custodyDesk.PermissionCheckNotice);
+                else if (!string.IsNullOrEmpty(custodyDesk.LatestNotice)) cSummary.Add(custodyDesk.LatestNotice);
+                FleetCustodySummarySnapshot = string.Join(" | ", cSummary);
+
+                for (int i = 0; i < custodyDesk.Assets.Count; i++)
+                {
+                    var a = custodyDesk.Assets[i];
+                    string aid = a.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"CustodyAssetCard_{aid}", new Color(0.08f, 0.22f, 0.28f, 0.95f), 40f);
+                    string frz = a.Frozen ? " [FROZEN]" : string.Empty;
+                    var lbl = CreateText(card.transform,
+                        $"[ASSET #{aid}] {a.Name} · {a.Owner} [{a.Lifecycle}]{frz}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
+                    var selBtn = CreateButton(card.transform, "SELECT", new Color(0.18f, 0.36f, 0.50f), () =>
+                    {
+                        if (_custodyObjInput != null) _custodyObjInput.text = aid;
+                        if (_grantUnitInput != null) _grantUnitInput.text = aid;
+                    });
+                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-148f, -4f));
+                    var showBtn = CreateButton(card.transform, "SHOW", new Color(0.16f, 0.38f, 0.48f), () => _emitCommand?.Invoke(a.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-90f, -4f));
+                    var unBtn = CreateButton(card.transform, "UNASSIGN", new Color(0.42f, 0.28f, 0.16f), () => _emitCommand?.Invoke(a.UnassignCommand));
+                    SetRect(unBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-86f, 4f), new Vector2(-6f, -4f));
+                }
+
+                if (custodyDesk.AssetDetail != null)
+                {
+                    var ad = custodyDesk.AssetDetail;
+                    string adId = ad.Id;
+                    string stTag = !string.IsNullOrEmpty(ad.StolenText) ? $" · STOLEN: {ad.StolenText}" : string.Empty;
+                    var card = CreateCardRow(_debtCardsRoot, $"CustodyAssetDetail_{adId}", !string.IsNullOrEmpty(ad.StolenText) ? new Color(0.34f, 0.14f, 0.12f, 0.95f) : new Color(0.10f, 0.24f, 0.32f, 0.95f), 38f);
+                    var lbl = CreateText(card.transform,
+                        $"[ASSET DETAIL #{adId}] Title {ad.TitleOwner} [{ad.Lifecycle}] · {ad.AssignmentText} · Enc: {ad.EncumbranceCount}{stTag}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(ad.EncumbranceCount > 0 ? -112f : -10f, -2f));
+                    if (ad.EncumbranceCount > 0)
+                    {
+                        var relBtn = CreateButton(card.transform, "RELEASE #1", new Color(0.50f, 0.24f, 0.18f), () =>
+                        {
+                            string cmd = TacSimEconomyParsers.FormatAssetReleaseCommand(adId, 1);
+                            if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                        });
+                        SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
+                {
+                    var v = custodyDesk.Vaults[i];
+                    string vid = v.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"CustodyVaultCard_{vid}", new Color(0.08f, 0.24f, 0.24f, 0.95f), 40f);
+                    var lbl = CreateText(card.transform,
+                        $"[VAULT #{vid}] {v.Name} · owner {v.Owner} [{v.Status}]",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(v.IsActive ? -212f : -140f, -2f));
+                    var useBtn = CreateButton(card.transform, "USE", new Color(0.18f, 0.36f, 0.48f), () => { if (_custodyVaultInput != null) _custodyVaultInput.text = vid; });
+                    SetRect(useBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(v.IsActive ? -206f : -134f, 4f), new Vector2(v.IsActive ? -156f : -84f, -4f));
+                    var showBtn = CreateButton(card.transform, "CONTENTS", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(v.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(v.IsActive ? -152f : -80f, 4f), new Vector2(v.IsActive ? -84f : -6f, -4f));
+                    if (v.IsActive)
+                    {
+                        var closeBtn = CreateConfirmButton(
+                            card.transform,
+                            $"custody_vault_close_{vid}",
+                            "CLOSE",
+                            "CONFIRM CLS",
+                            new Color(0.52f, 0.20f, 0.20f),
+                            onFirstClickPreview: () =>
+                            {
+                                if (_historyOutputText != null)
+                                    _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CLS to close empty vault #{vid}.</color>";
+                            },
+                            onConfirmed: () => _emitCommand?.Invoke(v.CloseCommand));
+                        SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 4f), new Vector2(-6f, -4f));
+                        _custodyVaultCloseBtns[vid] = closeBtn;
+                    }
+                }
+
+                if (custodyDesk.VaultDetail != null)
+                {
+                    var vd = custodyDesk.VaultDetail;
+                    for (int h = 0; h < vd.HeldObjects.Count; h++)
+                    {
+                        var item = vd.HeldObjects[h];
+                        string oid = item.Id;
+                        var card = CreateCardRow(_debtCardsRoot, $"CustodyVaultHeld_{vd.Id}_{oid}", new Color(0.10f, 0.26f, 0.24f, 0.95f), 38f);
+                        var lbl = CreateText(card.transform,
+                            $"[VAULT #{vd.Id} HOLDS #{oid}] {item.Name}",
+                            11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                        SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-186f, -2f));
+                        var wBtn = CreateButton(card.transform, "WITHDRAW", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(item.WithdrawCommand));
+                        SetRect(wBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-96f, -4f));
+                        _custodyVaultWithdrawBtns[oid] = wBtn;
+                        var whBtn = CreateButton(card.transform, "TO HERE", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(item.WithdrawHereCommand));
+                        SetRect(whBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
+                    }
+                }
+
+                for (int i = 0; i < custodyDesk.UnitGrants.Count; i++)
+                {
+                    var g = custodyDesk.UnitGrants[i];
+                    string gid = g.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"CustodyGrantCard_{gid}", g.IsActive ? new Color(0.12f, 0.20f, 0.32f, 0.95f) : new Color(0.16f, 0.16f, 0.20f, 0.90f), 40f);
+                    string flags = (g.Delegable ? " [DEL]" : string.Empty) + (g.ReturnOnly ? " [RET]" : string.Empty);
+                    var lbl = CreateText(card.transform,
+                        $"[GRANT #{gid}] {g.Capability} · {g.ScopeLabel} · {g.Grantor} -> {g.GranteeLabel}{flags} [{g.Status}]",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(g.IsActive ? -102f : -10f, -2f));
+                    if (g.IsActive)
+                    {
+                        var revBtn = CreateConfirmButton(
+                            card.transform,
+                            $"custody_grant_revoke_{gid}",
+                            "REVOKE",
+                            "CONFIRM REV",
+                            new Color(0.54f, 0.20f, 0.22f),
+                            onFirstClickPreview: () =>
+                            {
+                                if (_historyOutputText != null)
+                                    _historyOutputText.text = $"<color=#FF9966>Click CONFIRM REV to revoke unit grant #{gid}.</color>";
+                            },
+                            onConfirmed: () => _emitCommand?.Invoke(g.RevokeCommand));
+                        SetRect(revBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
+                        _custodyGrantRevokeBtns[gid] = revBtn;
+                    }
+                }
+
+                if (custodyDesk.Assets.Count == 0 &&
+                    custodyDesk.Vaults.Count == 0 &&
+                    custodyDesk.UnitGrants.Count == 0 &&
+                    custodyDesk.AssetDetail == null &&
+                    custodyDesk.VaultDetail == null &&
+                    !string.IsNullOrEmpty(custodyDesk.LatestNotice))
+                {
+                    var cNote = CreateCardRow(_debtCardsRoot, "CustodyNoticeCard", new Color(0.10f, 0.22f, 0.28f, 0.94f), 34f);
+                    var cnLbl = CreateText(cNote.transform, $"[CUSTODY] {custodyDesk.LatestNotice}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
+                    SetRect(cnLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
             }
         }
