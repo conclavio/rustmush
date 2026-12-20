@@ -537,4 +537,77 @@ describe("QuestStudio & NpcStudio visual DAG and network graphs", () => {
     expect(yieldAfter.textContent).toContain("Duty Coverage 4/4 (100%)");
     expect(yieldAfter.textContent).toContain("Return Symmetry 100%");
   });
+
+  it("renders Catalog Cast Coverage Matrix strip inside NpcStudio (PR 253)", () => {
+    const catalog = {
+      ...emptyCatalog(),
+      ports: [
+        { id: "ceres", venue: "neighborhood.ceres_freeport", location: "ceres", area: "neighborhood.ceres_freeport", rooms: {}, orgs: [], vendors: [] },
+        { id: "phobos", venue: "neighborhood.phobos_depot", location: "phobos", area: "neighborhood.phobos_depot", rooms: {}, orgs: [], vendors: [] },
+      ],
+      stations: [
+        {
+          pack_id: "neighborhood.ceres_freeport",
+          name: "Ceres Freeport",
+          version: 4,
+          latched_version: 4,
+          rooms: [{ id: "room.c01", name: "Berth", zone: "docks", tags: [], details: [] }],
+        },
+        {
+          pack_id: "neighborhood.phobos_depot",
+          name: "Phobos Depot",
+          version: 1,
+          latched_version: null,
+          rooms: [{ id: "room.p01", name: "Dock", zone: "docks", tags: [], details: [] }],
+        },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.ceres",
+          entry_id: "npc.a",
+          name: "Kessler",
+          room_pack: "neighborhood.ceres_freeport",
+          room: "room.c01",
+          tier: "minor",
+          role: "station" as const,
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 0,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+    };
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.cast.ceres", version: 1, kind: "campaign_seed" },
+      entries: {
+        "npc.a": {
+          kind: "npc",
+          def: {
+            name: "Kessler",
+            room_pack: "neighborhood.ceres_freeport",
+            room: "room.c01",
+            tier: "minor",
+            profile: { persona: "Harbor veteran keeping shift watch.", speech_style: "Dry.", fallback: ["Ready."] },
+          },
+        },
+      },
+    };
+
+    render(NpcStudio, {
+      documentJson: doc,
+      catalog,
+      rpc: null,
+      onChange: vi.fn(),
+      onStatus: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    const bar = screen.getByTestId("catalog-cast-coverage-bar");
+    expect(bar.textContent).toContain("Catalog Cast Coverage:");
+    expect(bar.textContent).toContain("1/2 stations staffed");
+    expect(bar.textContent).toContain("1 unstaffed port(s)");
+  });
 });

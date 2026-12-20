@@ -15052,5 +15052,226 @@
       "summary": "Dossier Diff (Regressed): Grade A (100%) -> C (70%, -30) · +0 / ~0 / -1 file(s) · Blockers -0 / +1",
       "markdownChangelog": "### Release Dossier Revision Diff (Regressed)\n\n- **Verdict:** Ready -> Blocked (regressed)\n- **Score:** Grade A (100%) -> Grade C (70%, -30)\n- **Payload:** 2100 B -> 1200 B (-900 B) · +0 added / ~0 modified / -1 removed / 1 unchanged\n- **Quality & Links Delta:** errors +1 · warnings 0 · broken links 0\n\n#### Introduced Blockers\n- [new] PR Gate [Check]: 1 unchecked pack\n\n#### File Payload Changes\n\n| Status | Source Path | Bytes Delta | Checksum |\n| :---: | :--- | ---: | :---: |\n| removed | `crates/tacsim/content/atlas/region.vesta-v1.json` | -900 B | `22222222` (removed) |"
     }
+  },
+  "catalogCastCoverageMatrix": {
+    "gappedCatalog": {
+      "ports": [
+        { "id": "ceres", "venue": "neighborhood.ceres_freeport", "location": "ceres", "area": "neighborhood.ceres_freeport", "rooms": {}, "orgs": [], "vendors": [] },
+        { "id": "stickney", "venue": "neighborhood.stickney_yards", "location": "stickney", "area": "neighborhood.stickney_yards", "rooms": {}, "orgs": [], "vendors": [] },
+        { "id": "phobos", "venue": "neighborhood.phobos_depot", "location": "phobos", "area": "neighborhood.phobos_depot", "rooms": {}, "orgs": [], "vendors": [] }
+      ],
+      "stations": [
+        {
+          "pack_id": "neighborhood.ceres_freeport",
+          "name": "Ceres Freeport",
+          "version": 4,
+          "latched_version": 4,
+          "items": [{ "id": "item.stall", "name": "Stall", "room": "room.exchange" }],
+          "rooms": [
+            { "id": "room.berth", "name": "Berth", "zone": "docks", "tags": [], "details": [] },
+            { "id": "room.exchange", "name": "Exchange", "zone": "market", "tags": [], "details": [] }
+          ]
+        },
+        {
+          "pack_id": "neighborhood.stickney_yards",
+          "name": "Stickney Yards",
+          "version": 2,
+          "latched_version": null,
+          "items": [],
+          "rooms": [
+            { "id": "room.dock", "name": "Dock", "zone": "docks", "tags": [], "details": [] },
+            { "id": "room.yard", "name": "Yard", "zone": "ops", "tags": [], "details": [] }
+          ]
+        },
+        {
+          "pack_id": "neighborhood.phobos_depot",
+          "name": "Phobos Depot",
+          "version": 1,
+          "latched_version": null,
+          "items": [],
+          "rooms": [
+            { "id": "room.pad", "name": "Pad", "zone": "docks", "tags": [], "details": [] },
+            { "id": "room.hub", "name": "Hub", "zone": "hub", "tags": [], "details": [] }
+          ]
+        },
+        {
+          "pack_id": "neighborhood.relay_seven",
+          "name": "Relay Seven",
+          "version": 1,
+          "latched_version": null,
+          "items": [],
+          "rooms": [
+            { "id": "room.comms", "name": "Comms", "zone": "ops", "tags": [], "details": [] }
+          ]
+        }
+      ],
+      "npcs": [
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.oduya", "name": "Oduya", "room_pack": "neighborhood.ceres_freeport", "room": "room.berth", "tier": "major", "role": "station", "interfaces": ["quest"], "command_refs": ["+quest"], "tags": [], "quest_count": 2, "code_bound": false, "code_bindings": [], "latched": false },
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.kessler", "name": "Kessler", "room_pack": "neighborhood.ceres_freeport", "room": "room.exchange", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": true, "code_bindings": ["harbor"], "latched": false },
+        { "pack_id": "tacsim.cast.stickney", "entry_id": "npc.solo", "name": "Kessler", "room_pack": "neighborhood.stickney_yards", "room": "room.dock", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.ghost_room", "name": "Drifter", "room_pack": "neighborhood.ceres_freeport", "room": "room.missing_deck", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
+        { "pack_id": "tacsim.cast.misc", "entry_id": "npc.ghost_station", "name": "Nomad", "room_pack": "neighborhood.nowhere", "room": "room.a", "tier": "minor", "role": "station", "interfaces": [], "command_refs": [], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false }
+      ]
+    },
+    "healthyCatalog": {
+      "ports": [
+        { "id": "ceres", "venue": "neighborhood.ceres_freeport", "location": "ceres", "area": "neighborhood.ceres_freeport", "rooms": {}, "orgs": [], "vendors": [] }
+      ],
+      "stations": [
+        {
+          "pack_id": "neighborhood.ceres_freeport",
+          "name": "Ceres Freeport",
+          "version": 4,
+          "latched_version": 4,
+          "items": [],
+          "rooms": [
+            { "id": "room.berth", "name": "Berth", "zone": "docks", "tags": [], "details": [] },
+            { "id": "room.lounge", "name": "Lounge", "zone": "public", "tags": [], "details": [] }
+          ]
+        }
+      ],
+      "npcs": [
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.oduya", "name": "Oduya", "room_pack": "neighborhood.ceres_freeport", "room": "room.berth", "tier": "major", "role": "station", "interfaces": ["quest"], "command_refs": ["+quest"], "tags": [], "quest_count": 1, "code_bound": false, "code_bindings": [], "latched": false },
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.crew_a", "name": "Sora", "room_pack": "neighborhood.ceres_freeport", "room": "room.lounge", "tier": "minor", "role": "crew", "interfaces": ["hire"], "command_refs": ["+crew"], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false },
+        { "pack_id": "tacsim.cast.ceres", "entry_id": "npc.pax_a", "name": "Nadia", "room_pack": "neighborhood.ceres_freeport", "room": "room.lounge", "tier": "minor", "role": "passenger", "interfaces": ["passenger"], "command_refs": ["+passage"], "tags": [], "quest_count": 0, "code_bound": false, "code_bindings": [], "latched": false }
+      ]
+    },
+    "expectedGapped": {
+      "totalStations": 4,
+      "staffedStationCount": 2,
+      "unstaffedStationCount": 2,
+      "understaffedStationCount": 1,
+      "unstaffedPortHubCount": 1,
+      "stationCoveragePct": 50,
+      "totalNpcs": 5,
+      "stationRoleNpcs": 5,
+      "crewNpcs": 0,
+      "passengerNpcs": 0,
+      "questGiverNpcs": 1,
+      "codeBoundNpcs": 1,
+      "errorCount": 3,
+      "warningCount": 5,
+      "coverageScore": 16,
+      "grade": "F",
+      "readyForRelease": false,
+      "summary": "Catalog Cast Coverage F (16%): 5 NPC(s) (5 station / 0 crew / 0 pax) across 2/4 station(s) · 3 err / 5 warn.",
+      "markdown": "### Catalog NPC & Hub Staffing Coverage Matrix\n\nCatalog Cast Coverage F (16%): 5 NPC(s) (5 station / 0 crew / 0 pax) across 2/4 station(s) · 3 err / 5 warn.\n\n| Station | Port | Rooms | NPCs | Quest Givers | Status | Next Action |\n| --- | :---: | ---: | ---: | ---: | :---: | --- |\n| neighborhood.phobos_depot | yes | 2 | 0 | 0 | unstaffed | Author cast pack for active trade port hub |\n| neighborhood.relay_seven | no | 1 | 0 | 0 | unstaffed | Add station regulars to populate rooms |\n| neighborhood.stickney_yards | yes | 2 | 1 | 0 | understaffed | Add second cast regular / broker for port traffic |\n| neighborhood.ceres_freeport | yes | 2 | 3 | 1 | staffed | Hub cast coverage met |",
+      "hubs": [
+        {
+          "packId": "neighborhood.phobos_depot",
+          "stationName": "Phobos Depot",
+          "hasPort": true,
+          "roomCount": 2,
+          "storefrontCount": 0,
+          "npcCount": 0,
+          "stationRoleCount": 0,
+          "crewCount": 0,
+          "passengerCount": 0,
+          "questGiverCount": 0,
+          "codeBoundCount": 0,
+          "staffingRatio": 0,
+          "status": "unstaffed",
+          "recommendedAction": "Author cast pack for active trade port hub"
+        },
+        {
+          "packId": "neighborhood.relay_seven",
+          "stationName": "Relay Seven",
+          "hasPort": false,
+          "roomCount": 1,
+          "storefrontCount": 0,
+          "npcCount": 0,
+          "stationRoleCount": 0,
+          "crewCount": 0,
+          "passengerCount": 0,
+          "questGiverCount": 0,
+          "codeBoundCount": 0,
+          "staffingRatio": 0,
+          "status": "unstaffed",
+          "recommendedAction": "Add station regulars to populate rooms"
+        },
+        {
+          "packId": "neighborhood.stickney_yards",
+          "stationName": "Stickney Yards",
+          "hasPort": true,
+          "roomCount": 2,
+          "storefrontCount": 0,
+          "npcCount": 1,
+          "stationRoleCount": 1,
+          "crewCount": 0,
+          "passengerCount": 0,
+          "questGiverCount": 0,
+          "codeBoundCount": 0,
+          "staffingRatio": 0.5,
+          "status": "understaffed",
+          "recommendedAction": "Add second cast regular / broker for port traffic"
+        },
+        {
+          "packId": "neighborhood.ceres_freeport",
+          "stationName": "Ceres Freeport",
+          "hasPort": true,
+          "roomCount": 2,
+          "storefrontCount": 1,
+          "npcCount": 3,
+          "stationRoleCount": 3,
+          "crewCount": 0,
+          "passengerCount": 0,
+          "questGiverCount": 1,
+          "codeBoundCount": 1,
+          "staffingRatio": 1.5,
+          "status": "staffed",
+          "recommendedAction": "Hub cast coverage met"
+        }
+      ],
+      "findings": [
+        { "severity": "error", "code": "ORPHAN_NPC_ROOM", "targetId": "npc.ghost_room", "message": "Cast member 'npc.ghost_room' references missing room 'room.missing_deck' on 'neighborhood.ceres_freeport'." },
+        { "severity": "error", "code": "ORPHAN_NPC_STATION", "targetId": "npc.ghost_station", "message": "Cast member 'npc.ghost_station' references unknown station pack 'neighborhood.nowhere'." },
+        { "severity": "error", "code": "UNSTAFFED_PORT_HUB", "targetId": "neighborhood.phobos_depot", "message": "Active trade port station 'neighborhood.phobos_depot' has zero cast NPCs." },
+        { "severity": "warning", "code": "DUPLICATE_NPC_NAME", "targetId": "kessler", "message": "Duplicate NPC display name 'kessler' shared by npc.kessler, npc.solo." },
+        { "severity": "warning", "code": "MISSING_CREW_POOL", "targetId": "catalog", "message": "Catalog has zero hireable crew-role NPCs." },
+        { "severity": "warning", "code": "MISSING_PASSENGER_POOL", "targetId": "catalog", "message": "Catalog has zero charter passenger-role NPCs." },
+        { "severity": "warning", "code": "UNDERSTAFFED_PORT_HUB", "targetId": "neighborhood.stickney_yards", "message": "Trade port station 'neighborhood.stickney_yards' has only 1 cast NPC (recommended 2+)." },
+        { "severity": "warning", "code": "UNSTAFFED_STATION", "targetId": "neighborhood.relay_seven", "message": "Station 'neighborhood.relay_seven' has zero cast NPCs." }
+      ]
+    },
+    "expectedHealthy": {
+      "totalStations": 1,
+      "staffedStationCount": 1,
+      "unstaffedStationCount": 0,
+      "understaffedStationCount": 0,
+      "unstaffedPortHubCount": 0,
+      "stationCoveragePct": 100,
+      "totalNpcs": 3,
+      "stationRoleNpcs": 1,
+      "crewNpcs": 1,
+      "passengerNpcs": 1,
+      "questGiverNpcs": 1,
+      "codeBoundNpcs": 0,
+      "errorCount": 0,
+      "warningCount": 0,
+      "coverageScore": 100,
+      "grade": "A",
+      "readyForRelease": true,
+      "summary": "Catalog Cast Coverage A (100%): 3 NPC(s) (1 station / 1 crew / 1 pax) across 1/1 station(s) · 0 err / 0 warn.",
+      "markdown": "### Catalog NPC & Hub Staffing Coverage Matrix\n\nCatalog Cast Coverage A (100%): 3 NPC(s) (1 station / 1 crew / 1 pax) across 1/1 station(s) · 0 err / 0 warn.\n\n| Station | Port | Rooms | NPCs | Quest Givers | Status | Next Action |\n| --- | :---: | ---: | ---: | ---: | :---: | --- |\n| neighborhood.ceres_freeport | yes | 2 | 3 | 1 | staffed | Hub cast coverage met |",
+      "hubs": [
+        {
+          "packId": "neighborhood.ceres_freeport",
+          "stationName": "Ceres Freeport",
+          "hasPort": true,
+          "roomCount": 2,
+          "storefrontCount": 0,
+          "npcCount": 3,
+          "stationRoleCount": 1,
+          "crewCount": 1,
+          "passengerCount": 1,
+          "questGiverCount": 1,
+          "codeBoundCount": 0,
+          "staffingRatio": 1.5,
+          "status": "staffed",
+          "recommendedAction": "Hub cast coverage met"
+        }
+      ],
+      "findings": []
+    }
   }
 }

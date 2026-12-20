@@ -39,6 +39,7 @@ import {
 import {
   analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
+  auditCatalogCastCoverage,
   healCastPackFull,
   healCastPackHygieneAndBudget,
 } from "./cast-pack-audit";
@@ -10872,6 +10873,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(regrSnap).not.toBeNull();
       expect(compareReleaseDossiers(baseSnap!, candSnap!)).toEqual(rddSec.expectedPromoted);
       expect(compareReleaseDossiers(candSnap!, regrSnap!)).toEqual(rddSec.expectedRegressed);
+    }
+
+    // Catalog-Wide NPC & Hub Staffing Coverage Matrix (engine #135)
+    {
+      const cccSec = FIXTURE.catalogCastCoverageMatrix;
+      expect(auditCatalogCastCoverage(cccSec.gappedCatalog)).toEqual(cccSec.expectedGapped);
+      expect(auditCatalogCastCoverage(cccSec.healthyCatalog)).toEqual(cccSec.expectedHealthy);
     }
   });
 });

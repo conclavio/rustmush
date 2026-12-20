@@ -56,6 +56,7 @@ namespace TacSim.UI
         public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
         public TacSimCastPackAuditModel.StudioCastReleaseGateReport LastCastReleaseGate { get; private set; }
+        public TacSimCastPackAuditModel.StudioCatalogCastCoverageReport LastCatalogCastCoverage { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
         public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
         public TacSimCharterContractAuditModel.StudioCharterPackReadinessReport LastCharterPackReadiness { get; private set; }
@@ -605,6 +606,7 @@ namespace TacSim.UI
             LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog, CastDailyTokenCap);
             LastCastPackAudit = LastCastReleaseGate.Audit;
             LastCastBudgetReport = LastCastReleaseGate.Budget;
+            LastCatalogCastCoverage = TacSimCastPackAuditModel.AuditCatalogCastCoverage(_catalog);
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
