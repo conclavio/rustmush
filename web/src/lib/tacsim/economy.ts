@@ -38282,3 +38282,135 @@ export function buildProfileSealCertificateRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface HouseHullPoolRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HouseHullPoolRulesPlan {
+  trustFreeDrayFloor: number;
+  ferryMarginPermille: number;
+  ferryAllowanceTonnes: number;
+  passageAllowanceIcDays: number;
+  playerPrivateAskTtlSecs: number;
+  maxHouseOrdersConcurrent: number;
+  orderPipelinePhasesCount: number;
+  houseFundHandsOverAtYardNoFerry: boolean;
+  rules: HouseHullPoolRuleRow[];
+  status: "house_pool_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkCoopCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildHouseHullPoolRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HouseHullPoolRulesPlan {
+  const rules: HouseHullPoolRuleRow[] = [
+    {
+      id: "trust_floor_and_seven_phases",
+      label: "2-Dray Trust Floor & 7-Phase Stickney Build/Ferry Pipeline",
+      valueText: "2 free Drays at Ceres · 7 phases (Requested -> Sailing) · max 8 orders/house",
+      detail: "House pools only order when funded to cover full bill, yard fees, and ferry stores (never on floor count alone), progressing through Requested, Funded, Supplying, Building, Commissioning, Provisioning, and Sailing while queuing works orders for missing parts.",
+    },
+    {
+      id: "ferry_margin_and_yard_agent",
+      label: "+25% Ferry Propellant Margin & No-Ferry House Yard Agent",
+      valueText: "1,250‰ ferry fuel (120 t allowance, 4d ETA) · +yard/fund hands over at Stickney",
+      detail: "Ferry deliveries carry 125% planned burn and refund unspent helm purse on arrival; House officer orders (+yard/fund) commission directly to the House at Stickney with zero ferry and return leftover treasury funds immediately.",
+    },
+    {
+      id: "player_private_ask_ttl_cooldown",
+      label: "600s Private Supply Ask TTL, 600s Lapse Cooldown & Escrow Carry",
+      valueText: "600 s private ask TTL · 600 s post-lapse cooldown · carries canceled escrow",
+      detail: "Clerk-posted private supply asks for +works/buy and +yard/buy expire after 600 real seconds with a matching 600-second cooldown if left untaken (protecting shared vendor pools), while interrupted house yard orders carry their funded escrow into rebooking.",
+    },
+  ];
+  return {
+    trustFreeDrayFloor: 2,
+    ferryMarginPermille: 1250,
+    ferryAllowanceTonnes: 120,
+    passageAllowanceIcDays: 4,
+    playerPrivateAskTtlSecs: 600,
+    maxHouseOrdersConcurrent: 8,
+    orderPipelinePhasesCount: 7,
+    houseFundHandsOverAtYardNoFerry: true,
+    rules,
+    status: "house_pool_rules_ready",
+    statusLabel: "2-Dray Trust Floor · 7 Phases · +25% Ferry Fuel · 600s Private Ask TTL/Cooldown · 8 Max",
+    advisoryNote:
+      "The Trust keeps a 2-Dray floor at Ceres via a 7-phase Stickney shipyard pipeline (up to 8 concurrent house orders, +25% ferry propellant margin, 120 t fuel allowance, 4-IC-day ferry ETA), while +yard/fund hands House orders over at Stickney with no ferry. Player private supply asks expire after 600 s with a matching 600 s post-lapse cooldown.",
+    checkYardCommand: "+yard",
+    checkCoopCommand: "+coop",
+    checkWorksCommand: "+works",
+  };
+}
+
+export interface BayPartProvenanceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface BayPartProvenanceRulesPlan {
+  maxActRetryTries: number;
+  maxRecentActsAuditTail: number;
+  maxRowsPerAct: number;
+  partOriginKindsCount: number;
+  onlyStrippedPartsCanBeHot: boolean;
+  provenanceFollowsLotForLife: boolean;
+  rules: BayPartProvenanceRuleRow[];
+  status: "bay_ledger_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  checkSalvageCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildBayPartProvenanceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): BayPartProvenanceRulesPlan {
+  const rules: BayPartProvenanceRuleRow[] = [
+    {
+      id: "three_origins_only_stripped_hot",
+      label: "3 Traced Part Origins — Only Stripped Parts Can Become Hot",
+      valueText: "Stripped, Manufactured, Seeded · vacated claim flags hot · lawful workshops refuse",
+      detail: "Every part lot records whether it was stripped/scrapped off a parent hull, manufactured by a work order, or seeded by stock issue; manufactured and seeded parts can never be flagged hot, whereas a vacated salvage claim marks stripped lots hot and blocks lawful workshop fitting.",
+    },
+    {
+      id: "lifetime_lot_provenance_chain",
+      label: "Lifetime Lot-Keyed Provenance Across Sales & Hardware-Row Fit",
+      valueText: "Follows lot across transfers · fits any matching hardware slot · consumes on fit",
+      detail: "Part provenance binds permanently to the lot ID (recording hardware definition, salvageable condition, parent hull, and legality) so ownership transfers preserve history until fitting consumes the lot.",
+    },
+    {
+      id: "replay_ledger_and_draw_refund",
+      label: "Ordinal Replay Ledger (16 Tail), 32-Row Cap & 3-Try Draw Refund",
+      valueText: "Max 32 rows/act · 16 landed acts kept · 3 retries -> failed draw refunds fee",
+      detail: "Per-hull bay ledgers enforce strict next-ordinal replay safety across restarts; draws debit hold munitions, industrial parts, and fitted lots all-or-nothing, canceling the order and releasing the fee if 3 attempts fail.",
+    },
+  ];
+  return {
+    maxActRetryTries: 3,
+    maxRecentActsAuditTail: 16,
+    maxRowsPerAct: 32,
+    partOriginKindsCount: 3,
+    onlyStrippedPartsCanBeHot: true,
+    provenanceFollowsLotForLife: true,
+    rules,
+    status: "bay_ledger_rules_ready",
+    statusLabel: "3 Origins (Stripped/Made/Seeded) · Hot = Stripped Only · 3 Tries · 16-Act Ledger",
+    advisoryNote:
+      "All bay inventory moves settle via tacsim_bay_work (up to 32 rows/act, 3 retry attempts, 16-act per-hull replay ledger; failed draws cancel and refund fee). Every part lot carries lifetime tacsim.bay_parts provenance across 3 origins (Stripped, Manufactured, Seeded)—only stripped parts can become hot if a claim vacates, and lawful workshops refuse hot lots.",
+    checkBayCommand: "+bay ship",
+    checkSalvageCommand: "+salvage",
+    checkMarketCommand: "+market",
+  };
+}
