@@ -210,6 +210,7 @@ import {
   buildCoopFleetAndVestaCompetitionAdvisor,
   buildCoreDrillAndMastEnergyPlanner,
   buildCorridorPassengerDirectoryAdvisor,
+  buildCorridorQuestRoadmapAdvisor,
   buildDirectFireBallisticsCalculator,
   buildDrayPBayPairingPlanner,
   buildFivePortPriceAtlas,
@@ -221,6 +222,7 @@ import {
   buildHouseMindProvingPlanner,
   buildHullArmorConsequenceMatrix,
   buildInterplanetaryCorridorMatrixPlanner,
+  buildLineTankVariantRefitAdvisor,
   buildMiningSiteTenureAtlas,
   buildOuterSystemArbitragePlanner,
   buildSensorEcmConcealmentCalculator,
@@ -6131,5 +6133,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ammo.checkBayCommand).toBe("+bay ship");
     expect(ammo.quoteHe105Command).toBe("+works/quote he_105");
     expect(ammo.quoteMissileCommand).toBe("+works/quote missile");
+  });
+
+  it("Wave QN: blueprints all 5 Line Tank refit variants and maps all 16 corridor progression quests", () => {
+    // 1. Line Tank Refit Variant Blueprint Advisor
+    const refits = buildLineTankVariantRefitAdvisor({});
+    expect(refits.variantCount).toBe(5);
+    expect(refits.baseHullArmorFront).toBe(400);
+    expect(refits.baseCoreClass).toBe("II");
+    expect(refits.variants.every((v) => v.keepsCannon105)).toBe(true);
+
+    const ecm = refits.variants.find((v) => v.unitId === "line_tank_ecm")!;
+    expect(ecm.worksRecipeId).toBe("pod_ecm");
+    expect(ecm.vendorBuybackUnitMinor).toBe(1_440_000);
+
+    const laser = refits.variants.find((v) => v.unitId === "line_tank_laser")!;
+    expect(laser.worksRecipeId).toBe("mount_laser");
+    expect(laser.worksWorkUnits).toBe(160);
+
+    const thermal = refits.variants.find((v) => v.unitId === "line_tank_thermal")!;
+    expect(thermal.replacesVisualSight).toBe(true);
+    expect(refits.checkBayCommand).toBe("+bay ship");
+    expect(refits.quoteEcmPodCommand).toBe("+works/quote pod_ecm");
+    expect(refits.quoteLaserMountCommand).toBe("+works/quote mount_laser");
+
+    // 2. Corridor Quest & Progression Roadmap Advisor
+    const road = buildCorridorQuestRoadmapAdvisor({});
+    expect(road.totalShippedQuests).toBe(16);
+    expect(road.guidedStepCount).toBe(7);
+    expect(road.guidedTotalTrustGain).toBe(70);
+    expect(road.guidedTotalDispositionGain).toBe(35);
+    expect(road.leilaBranchChoiceCount).toBe(2);
+    expect(road.leilaChoiceGroupId).toBe("tacsim.leila_next_work");
+    expect(road.tracks).toHaveLength(4);
+    expect(road.tracks.find((t) => t.trackId === "leila_branch")!.mutuallyExclusive).toBe(true);
+    expect(road.checkQuestCommand).toBe("+quest");
+    expect(road.checkCoopCommand).toBe("+coop");
+    expect(road.checkPassageCommand).toBe("+passage");
   });
 });

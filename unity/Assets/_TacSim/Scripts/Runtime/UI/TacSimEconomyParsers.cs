@@ -24445,6 +24445,58 @@ namespace TacSim.UI
             plan.Rows.Add(new GroundAmmoKillRow { AmmoId = "ball_762", Label = "7.62 mm Ball", PenetrationClass = "ball", RawDamage = 3, ArmorDamagePerHit = 3, InternalDamagePerHit = 3, CountPerLoad = 600, SustainedFireMinutesTenths = 50, HitsToBreachLineTankFront400 = 134, HitsToKillLineTankFront600 = 200, HitsToBreachHeavyFront700 = 234, HitsToKillDrone60_60 = 40, RoleSummary = "600-rd belt (60 bursts, 5.0m): 3 dmg/rd (30/burst) for drones & wearing down tracks." });
             return plan;
         }
+
+        // ── Wave QN: Line Tank Refit Variant Blueprint Advisor + Corridor Quest & Progression Roadmap Advisor ──
+
+        public static LineTankVariantRefitPlan BuildLineTankVariantRefitAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new LineTankVariantRefitPlan
+            {
+                VariantCount = 5,
+                BaseHullArmorFront = 400,
+                BaseCoreClass = "II",
+                RaiderHeavyHullNote = "Belt Raider heavy escort uses a Corvette hull with capital_mk1 power online.",
+                Status = "tank_refits_ready",
+                StatusLabel = "5 Tank Fits · ECM / ECCM / Laser Anti-Drone / Thermal",
+                AdvisoryNote = "All 4 Line Tank refits keep the 105mm main gun & coax MG: ECM adds a 60m jamming pod (pod_ecm 10x / 120 WU, 14.4k buyback); ECCM counters jammed fights (pod_eccm 10x, 12k buyback); Laser adds an instant 3-pulse drone killer (mount_laser 1x / 160 WU, 21.6k buyback); Thermal swaps visual for +96m heavy-woods vision (sight_thermal 10x, 10.8k buyback).",
+                CheckBayCommand = "+bay ship",
+                QuoteEcmPodCommand = "+works/quote pod_ecm",
+                QuoteLaserMountCommand = "+works/quote mount_laser"
+            };
+
+            plan.Variants.Add(new LineTankRefitVariantRow { UnitId = "line_tank", Label = "Stock Line Tank", AddedOrSwappedPartId = null, WorksRecipeId = null, WorksWorkUnits = 0, WorksBatchOutputQty = 0, VendorBuybackUnitMinor = 0L, KeepsCannon105 = true, ReplacesVisualSight = false, CounterRoleSummary = "Baseline 105mm + coax MG + Mk1 visual (600m) + vehicle_mk1 + Class II core." });
+            plan.Variants.Add(new LineTankRefitVariantRow { UnitId = "line_tank_ecm", Label = "Line Tank (ECM)", AddedOrSwappedPartId = "tacsim.part.sensor.ecm_mk1", WorksRecipeId = "pod_ecm", WorksWorkUnits = 120, WorksBatchOutputQty = 10, VendorBuybackUnitMinor = 1440000L, KeepsCannon105 = true, ReplacesVisualSight = false, CounterRoleSummary = "Adds 60m Mk1 ECM pod (150‰ sig, 25 atten) — forces 81m pistol-range fights & blinds light-woods LOS." });
+            plan.Variants.Add(new LineTankRefitVariantRow { UnitId = "line_tank_eccm", Label = "Line Tank (ECCM)", AddedOrSwappedPartId = "tacsim.part.sensor.eccm_mk1", WorksRecipeId = "pod_eccm", WorksWorkUnits = 120, WorksBatchOutputQty = 10, VendorBuybackUnitMinor = 1200000L, KeepsCannon105 = true, ReplacesVisualSight = false, CounterRoleSummary = "Adds Mk1 ECCM filter (+75‰ additive, +25 atten) — recovers 121m in 1 pod & 52m in 2 stacked pods." });
+            plan.Variants.Add(new LineTankRefitVariantRow { UnitId = "line_tank_laser", Label = "Line Tank (Laser)", AddedOrSwappedPartId = "tacsim.part.weapon.laser_mk1", WorksRecipeId = "mount_laser", WorksWorkUnits = 160, WorksBatchOutputQty = 1, VendorBuybackUnitMinor = 2160000L, KeepsCannon105 = true, ReplacesVisualSight = false, CounterRoleSummary = "Keeps 105mm + coax AND adds Mk1 pulse laser (3-pulse instant drone killer, 20 heat/shot)." });
+            plan.Variants.Add(new LineTankRefitVariantRow { UnitId = "line_tank_thermal", Label = "Line Tank (Thermal)", AddedOrSwappedPartId = "tacsim.part.sensor.thermal_mk1", WorksRecipeId = "sight_thermal", WorksWorkUnits = 120, WorksBatchOutputQty = 10, VendorBuybackUnitMinor = 1080000L, KeepsCannon105 = true, ReplacesVisualSight = true, CounterRoleSummary = "Swaps 600m visual for 450m thermal sight — sees +96m farther in heavy woods (396m vs 300m)." });
+            return plan;
+        }
+
+        public static CorridorQuestRoadmapPlan BuildCorridorQuestRoadmapAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CorridorQuestRoadmapPlan
+            {
+                TotalShippedQuests = 16,
+                GuidedStepCount = 7,
+                GuidedTotalTrustGain = 70,
+                GuidedTotalDispositionGain = 35,
+                FirstStepsAndPortFavorsCount = 7,
+                LeilaBranchChoiceCount = 2,
+                LeilaChoiceGroupId = "tacsim.leila_next_work",
+                Status = "quest_roadmap_ready",
+                StatusLabel = "16 Quests · 7-Step Tour (+70 Trust) · Leila Trade/Survey Fork",
+                AdvisoryNote = "16 corridor quests: 7-step Guided Tour (guide_01..07) awards +70 trust / +35 disposition across 4 port leaders while walking Co-op charter, Ceres<->Stickney trade, Dray-P refit & carbon ore mining; 7 open/follow-up port favors (incl. Nadia's safe passage & Qureshi's paid survey); plus Leila's mutually exclusive branch (leila_trade vs leila_survey).",
+                CheckQuestCommand = "+quest",
+                CheckCoopCommand = "+coop",
+                CheckPassageCommand = "+passage"
+            };
+
+            plan.Tracks.Add(new CorridorQuestTrackRow { TrackId = "guided_onboarding", Label = "7-Step Guided Captain Tour (guide_01..07)", QuestCount = 7, KeyNpcNames = "Maren Halvorsen -> Ilse Oduya-Brandt -> Jonas Achterberg-Nkemelu -> Rosalind Qureshi-Mbeki -> Wren Castillo-Haugen", MutuallyExclusive = false, RewardAndUnlockSummary = "+10 trust & +5 disposition per step (+70 trust / +35 disp total) covering Co-op charter, supplies, 2-way corridor loop, Dray-P refit & surface mining." });
+            plan.Tracks.Add(new CorridorQuestTrackRow { TrackId = "first_steps", Label = "First Steps Port Favors (4 open)", QuestCount = 4, KeyNpcNames = "Ilse Oduya-Brandt, Dov Akintola, Ma Petrossian, Rosalind Qureshi-Mbeki", MutuallyExclusive = false, RewardAndUnlockSummary = "Records Co-op papers, Stickney->Ceres fittings loop, Nadia introduction, and first scan + sounding." });
+            plan.Tracks.Add(new CorridorQuestTrackRow { TrackId = "extended_favors", Label = "Extended Port & Passage Follow-Ups (3)", QuestCount = 3, KeyNpcNames = "Ma Petrossian (Ceres Slack Line), Rosalind Qureshi-Mbeki (Exchange)", MutuallyExclusive = false, RewardAndUnlockSummary = "Port introductions, Nadia safe passage to Stickney (ma_safe_passage), and signed paid survey work (qureshi_signed_work)." });
+            plan.Tracks.Add(new CorridorQuestTrackRow { TrackId = "leila_branch", Label = "Leila Post-Arrival Branch (tacsim.leila_next_work)", QuestCount = 2, KeyNpcNames = "Leila Mensah-Kovács (Stickney -> Ceres)", MutuallyExclusive = true, RewardAndUnlockSummary = "Mutually exclusive choice after Ceres arrival: leila_trade (Stickney fittings -> Ceres sale) OR leila_survey (fresh scan + sounding)." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -28775,5 +28827,63 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string QuoteHe105Command = "+works/quote he_105";
         public string QuoteMissileCommand = "+works/quote missile";
+    }
+
+    // Wave QN: Line Tank Refit Variant Blueprint Advisor + Corridor Quest & Progression Roadmap Advisor DTOs
+    public sealed class LineTankRefitVariantRow
+    {
+        public string UnitId = string.Empty;
+        public string Label = string.Empty;
+        public string AddedOrSwappedPartId;
+        public string WorksRecipeId;
+        public int WorksWorkUnits;
+        public int WorksBatchOutputQty;
+        public long VendorBuybackUnitMinor;
+        public bool KeepsCannon105;
+        public bool ReplacesVisualSight;
+        public string CounterRoleSummary = string.Empty;
+    }
+
+    public sealed class LineTankVariantRefitPlan
+    {
+        public int VariantCount = 5;
+        public int BaseHullArmorFront = 400;
+        public string BaseCoreClass = "II";
+        public string RaiderHeavyHullNote = string.Empty;
+        public List<LineTankRefitVariantRow> Variants { get; } = new List<LineTankRefitVariantRow>();
+        public string Status = "tank_refits_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteEcmPodCommand = "+works/quote pod_ecm";
+        public string QuoteLaserMountCommand = "+works/quote mount_laser";
+    }
+
+    public sealed class CorridorQuestTrackRow
+    {
+        public string TrackId = string.Empty;
+        public string Label = string.Empty;
+        public int QuestCount;
+        public string KeyNpcNames = string.Empty;
+        public bool MutuallyExclusive;
+        public string RewardAndUnlockSummary = string.Empty;
+    }
+
+    public sealed class CorridorQuestRoadmapPlan
+    {
+        public int TotalShippedQuests = 16;
+        public int GuidedStepCount = 7;
+        public int GuidedTotalTrustGain = 70;
+        public int GuidedTotalDispositionGain = 35;
+        public int FirstStepsAndPortFavorsCount = 7;
+        public int LeilaBranchChoiceCount = 2;
+        public string LeilaChoiceGroupId = "tacsim.leila_next_work";
+        public List<CorridorQuestTrackRow> Tracks { get; } = new List<CorridorQuestTrackRow>();
+        public string Status = "quest_roadmap_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckQuestCommand = "+quest";
+        public string CheckCoopCommand = "+coop";
+        public string CheckPassageCommand = "+passage";
     }
 }

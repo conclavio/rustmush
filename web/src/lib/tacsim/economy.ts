@@ -30492,3 +30492,197 @@ export function buildGroundAmmoKillMatrix(
     quoteMissileCommand: "+works/quote missile",
   };
 }
+
+// ── Wave QN: Line Tank Refit Variant Blueprint Advisor + Corridor Quest & Progression Roadmap Advisor ──
+
+export interface LineTankRefitVariantRow {
+  unitId: string;
+  label: string;
+  addedOrSwappedPartId: string | null;
+  worksRecipeId: string | null;
+  worksWorkUnits: number;
+  worksBatchOutputQty: number;
+  vendorBuybackUnitMinor: number;
+  keepsCannon105: boolean;
+  replacesVisualSight: boolean;
+  counterRoleSummary: string;
+}
+
+export interface LineTankVariantRefitPlan {
+  variantCount: number;
+  baseHullArmorFront: number;
+  baseCoreClass: string;
+  raiderHeavyHullNote: string;
+  variants: LineTankRefitVariantRow[];
+  status: "tank_refits_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  quoteEcmPodCommand: string;
+  quoteLaserMountCommand: string;
+}
+
+export function buildLineTankVariantRefitAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): LineTankVariantRefitPlan {
+  const variants: LineTankRefitVariantRow[] = [
+    {
+      unitId: "line_tank",
+      label: "Stock Line Tank",
+      addedOrSwappedPartId: null,
+      worksRecipeId: null,
+      worksWorkUnits: 0,
+      worksBatchOutputQty: 0,
+      vendorBuybackUnitMinor: 0,
+      keepsCannon105: true,
+      replacesVisualSight: false,
+      counterRoleSummary: "Baseline 105mm + coax MG + Mk1 visual (600m) + vehicle_mk1 + Class II core.",
+    },
+    {
+      unitId: "line_tank_ecm",
+      label: "Line Tank (ECM)",
+      addedOrSwappedPartId: "tacsim.part.sensor.ecm_mk1",
+      worksRecipeId: "pod_ecm",
+      worksWorkUnits: 120,
+      worksBatchOutputQty: 10,
+      vendorBuybackUnitMinor: 1_440_000, // 14,400 cr
+      keepsCannon105: true,
+      replacesVisualSight: false,
+      counterRoleSummary: "Adds 60m Mk1 ECM pod (150‰ sig, 25 atten) — forces 81m pistol-range fights & blinds light-woods LOS.",
+    },
+    {
+      unitId: "line_tank_eccm",
+      label: "Line Tank (ECCM)",
+      addedOrSwappedPartId: "tacsim.part.sensor.eccm_mk1",
+      worksRecipeId: "pod_eccm",
+      worksWorkUnits: 120,
+      worksBatchOutputQty: 10,
+      vendorBuybackUnitMinor: 1_200_000, // 12,000 cr
+      keepsCannon105: true,
+      replacesVisualSight: false,
+      counterRoleSummary: "Adds Mk1 ECCM filter (+75‰ additive, +25 atten) — recovers 121m in 1 pod & 52m in 2 stacked pods.",
+    },
+    {
+      unitId: "line_tank_laser",
+      label: "Line Tank (Laser)",
+      addedOrSwappedPartId: "tacsim.part.weapon.laser_mk1",
+      worksRecipeId: "mount_laser",
+      worksWorkUnits: 160,
+      worksBatchOutputQty: 1,
+      vendorBuybackUnitMinor: 2_160_000, // 21,600 cr
+      keepsCannon105: true,
+      replacesVisualSight: false,
+      counterRoleSummary: "Keeps 105mm + coax AND adds Mk1 pulse laser (3-pulse instant drone killer, 20 heat/shot).",
+    },
+    {
+      unitId: "line_tank_thermal",
+      label: "Line Tank (Thermal)",
+      addedOrSwappedPartId: "tacsim.part.sensor.thermal_mk1",
+      worksRecipeId: "sight_thermal",
+      worksWorkUnits: 120,
+      worksBatchOutputQty: 10,
+      vendorBuybackUnitMinor: 1_080_000, // 10,800 cr
+      keepsCannon105: true,
+      replacesVisualSight: true,
+      counterRoleSummary: "Swaps 600m visual for 450m thermal sight — sees +96m farther in heavy woods (396m vs 300m).",
+    },
+  ];
+
+  return {
+    variantCount: variants.length,
+    baseHullArmorFront: 400,
+    baseCoreClass: "II",
+    raiderHeavyHullNote: "Belt Raider heavy escort uses a Corvette hull with capital_mk1 power online.",
+    variants,
+    status: "tank_refits_ready",
+    statusLabel: "5 Tank Fits · ECM / ECCM / Laser Anti-Drone / Thermal",
+    advisoryNote:
+      "All 4 Line Tank refits keep the 105mm main gun & coax MG: ECM adds a 60m jamming pod (pod_ecm 10x / 120 WU, 14.4k buyback); ECCM counters jammed fights (pod_eccm 10x, 12k buyback); Laser adds an instant 3-pulse drone killer (mount_laser 1x / 160 WU, 21.6k buyback); Thermal swaps visual for +96m heavy-woods vision (sight_thermal 10x, 10.8k buyback).",
+    checkBayCommand: "+bay ship",
+    quoteEcmPodCommand: "+works/quote pod_ecm",
+    quoteLaserMountCommand: "+works/quote mount_laser",
+  };
+}
+
+export interface CorridorQuestTrackRow {
+  trackId: string;
+  label: string;
+  questCount: number;
+  keyNpcNames: string;
+  mutuallyExclusive: boolean;
+  rewardAndUnlockSummary: string;
+}
+
+export interface CorridorQuestRoadmapPlan {
+  totalShippedQuests: number;
+  guidedStepCount: number;
+  guidedTotalTrustGain: number;
+  guidedTotalDispositionGain: number;
+  firstStepsAndPortFavorsCount: number;
+  leilaBranchChoiceCount: number;
+  leilaChoiceGroupId: string;
+  tracks: CorridorQuestTrackRow[];
+  status: "quest_roadmap_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkCoopCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildCorridorQuestRoadmapAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): CorridorQuestRoadmapPlan {
+  const tracks: CorridorQuestTrackRow[] = [
+    {
+      trackId: "guided_onboarding",
+      label: "7-Step Guided Captain Tour (guide_01..07)",
+      questCount: 7,
+      keyNpcNames: "Maren Halvorsen -> Ilse Oduya-Brandt -> Jonas Achterberg-Nkemelu -> Rosalind Qureshi-Mbeki -> Wren Castillo-Haugen",
+      mutuallyExclusive: false,
+      rewardAndUnlockSummary: "+10 trust & +5 disposition per step (+70 trust / +35 disp total) covering Co-op charter, supplies, 2-way corridor loop, Dray-P refit & surface mining.",
+    },
+    {
+      trackId: "first_steps",
+      label: "First Steps Port Favors (4 open)",
+      questCount: 4,
+      keyNpcNames: "Ilse Oduya-Brandt, Dov Akintola, Ma Petrossian, Rosalind Qureshi-Mbeki",
+      mutuallyExclusive: false,
+      rewardAndUnlockSummary: "Records Co-op papers, Stickney->Ceres fittings loop, Nadia introduction, and first scan + sounding.",
+    },
+    {
+      trackId: "extended_favors",
+      label: "Extended Port & Passage Follow-Ups (3)",
+      questCount: 3,
+      keyNpcNames: "Ma Petrossian (Ceres Slack Line), Rosalind Qureshi-Mbeki (Exchange)",
+      mutuallyExclusive: false,
+      rewardAndUnlockSummary: "Port introductions, Nadia safe passage to Stickney (ma_safe_passage), and signed paid survey work (qureshi_signed_work).",
+    },
+    {
+      trackId: "leila_branch",
+      label: "Leila Post-Arrival Branch (tacsim.leila_next_work)",
+      questCount: 2,
+      keyNpcNames: "Leila Mensah-Kovács (Stickney -> Ceres)",
+      mutuallyExclusive: true,
+      rewardAndUnlockSummary: "Mutually exclusive choice after Ceres arrival: leila_trade (Stickney fittings -> Ceres sale) OR leila_survey (fresh scan + sounding).",
+    },
+  ];
+
+  return {
+    totalShippedQuests: 16,
+    guidedStepCount: 7,
+    guidedTotalTrustGain: 70,
+    guidedTotalDispositionGain: 35,
+    firstStepsAndPortFavorsCount: 7,
+    leilaBranchChoiceCount: 2,
+    leilaChoiceGroupId: "tacsim.leila_next_work",
+    tracks,
+    status: "quest_roadmap_ready",
+    statusLabel: "16 Quests · 7-Step Tour (+70 Trust) · Leila Trade/Survey Fork",
+    advisoryNote:
+      "16 corridor quests: 7-step Guided Tour (guide_01..07) awards +70 trust / +35 disposition across 4 port leaders while walking Co-op charter, Ceres<->Stickney trade, Dray-P refit & carbon ore mining; 7 open/follow-up port favors (incl. Nadia's safe passage & Qureshi's paid survey); plus Leila's mutually exclusive branch (leila_trade vs leila_survey).",
+    checkQuestCommand: "+quest",
+    checkCoopCommand: "+coop",
+    checkPassageCommand: "+passage",
+  };
+}

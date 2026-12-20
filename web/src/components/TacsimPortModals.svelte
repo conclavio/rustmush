@@ -284,6 +284,7 @@
     buildCoreDrillAndMastEnergyPlanner,
     buildCoreUpgradePlanner,
     buildCorridorPassengerDirectoryAdvisor,
+    buildCorridorQuestRoadmapAdvisor,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildDirectFireBallisticsCalculator,
@@ -311,6 +312,7 @@
     buildInterplanetaryCorridorMatrixPlanner,
     buildJobAndTradeStackPlan,
     buildLandingTwrAndThrottleOptimizer,
+    buildLineTankVariantRefitAdvisor,
     buildLockerEconomicsAdvisor,
     buildLoopAutopilotSequencer,
     buildMarketDepthSlippageAdvisor,
@@ -2864,6 +2866,12 @@
   );
   const liveGroundAmmoKill = $derived(
     buildGroundAmmoKillMatrix(app.tacsim.trade),
+  );
+  const liveLineTankVariantRefit = $derived(
+    buildLineTankVariantRefitAdvisor(app.tacsim.trade),
+  );
+  const liveCorridorQuestRoadmap = $derived(
+    buildCorridorQuestRoadmapAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13783,6 +13791,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveGroundAmmoKill.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Line Tank Refit Variant &amp; Component Swap Blueprints</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLineTankVariantRefit.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLineTankVariantRefit.quoteEcmPodCommand)}>
+                      Quote ECM
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLineTankVariantRefit.quoteLaserMountCommand)}>
+                      Quote Laser
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="line tank refit variant and component swap blueprint advisor">
+                  <div class="order-card-head">
+                    <strong>Line Tank Refits</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveLineTankVariantRefit.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveLineTankVariantRefit.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Corridor Quest &amp; Progression Roadmap Tracker</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCorridorQuestRoadmap.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorQuestRoadmap.checkCoopCommand)}>
+                      Co-op Desk
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCorridorQuestRoadmap.checkPassageCommand)}>
+                      Passage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="corridor quest and progression roadmap advisor">
+                  <div class="order-card-head">
+                    <strong>Quest Roadmap</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCorridorQuestRoadmap.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCorridorQuestRoadmap.advisoryNote}</p>
                 </div>
               </section>
             {/if}

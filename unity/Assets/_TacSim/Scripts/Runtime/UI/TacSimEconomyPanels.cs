@@ -1122,6 +1122,15 @@ namespace TacSim.UI
         private Button _ammoKillMissileBtn;
         public SpacecraftHullComparisonPlan LatestSpacecraftHullComparison { get; private set; }
         public GroundAmmoKillMatrixPlan LatestGroundAmmoKill { get; private set; }
+        // Wave QN: Line Tank Refit Variant Blueprint Advisor + Corridor Quest & Progression Roadmap Advisor
+        private Button _tankRefitBayBtn;
+        private Button _tankRefitEcmBtn;
+        private Button _tankRefitLaserBtn;
+        private Button _questRoadListBtn;
+        private Button _questRoadCoopBtn;
+        private Button _questRoadPassageBtn;
+        public LineTankVariantRefitPlan LatestLineTankVariantRefit { get; private set; }
+        public CorridorQuestRoadmapPlan LatestCorridorQuestRoadmap { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2614,6 +2623,12 @@ namespace TacSim.UI
                 "ammo_kill_bay" => _ammoKillBayBtn,
                 "ammo_kill_105" => _ammoKill105Btn,
                 "ammo_kill_missile" => _ammoKillMissileBtn,
+                "tank_refit_bay" => _tankRefitBayBtn,
+                "tank_refit_ecm" => _tankRefitEcmBtn,
+                "tank_refit_laser" => _tankRefitLaserBtn,
+                "quest_road_list" => _questRoadListBtn,
+                "quest_road_coop" => _questRoadCoopBtn,
+                "quest_road_passage" => _questRoadPassageBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4349,6 +4364,14 @@ namespace TacSim.UI
             _ammoKillBayBtn = null;
             _ammoKill105Btn = null;
             _ammoKillMissileBtn = null;
+            LatestLineTankVariantRefit = null;
+            LatestCorridorQuestRoadmap = null;
+            _tankRefitBayBtn = null;
+            _tankRefitEcmBtn = null;
+            _tankRefitLaserBtn = null;
+            _questRoadListBtn = null;
+            _questRoadCoopBtn = null;
+            _questRoadPassageBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9611,6 +9634,14 @@ namespace TacSim.UI
             _ammoKillBayBtn = null;
             _ammoKill105Btn = null;
             _ammoKillMissileBtn = null;
+            LatestLineTankVariantRefit = null;
+            LatestCorridorQuestRoadmap = null;
+            _tankRefitBayBtn = null;
+            _tankRefitEcmBtn = null;
+            _tankRefitLaserBtn = null;
+            _questRoadListBtn = null;
+            _questRoadCoopBtn = null;
+            _questRoadPassageBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13441,6 +13472,37 @@ namespace TacSim.UI
                 SetRect(_ammoKill105Btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _ammoKillMissileBtn = CreateButton(gakc.transform, "MISSILE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(gakMisCmd));
                 SetRect(_ammoKillMissileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QN: Line Tank Refit Variant Blueprint Advisor + Corridor Quest & Progression Roadmap Advisor
+                LatestLineTankVariantRefit = TacSimEconomyParsers.BuildLineTankVariantRefitAdvisor(tradeForIndustry);
+                var ltr = LatestLineTankVariantRefit;
+                var ltrc = CreateCardRow(_industryOrderCardsRoot, "LineTankVariantRefitCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var ltrl = CreateText(ltrc.transform, $"[TANK REFITS: {ltr.StatusLabel}] {ltr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ltrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ltrBayCmd = ltr.CheckBayCommand;
+                string ltrEcmCmd = ltr.QuoteEcmPodCommand;
+                string ltrLaserCmd = ltr.QuoteLaserMountCommand;
+                _tankRefitBayBtn = CreateButton(ltrc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ltrBayCmd));
+                SetRect(_tankRefitBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tankRefitEcmBtn = CreateButton(ltrc.transform, "ECM POD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ltrEcmCmd));
+                SetRect(_tankRefitEcmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tankRefitLaserBtn = CreateButton(ltrc.transform, "LASER", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ltrLaserCmd));
+                SetRect(_tankRefitLaserBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestCorridorQuestRoadmap = TacSimEconomyParsers.BuildCorridorQuestRoadmapAdvisor(tradeForIndustry);
+                var cqr = LatestCorridorQuestRoadmap;
+                var cqrc = CreateCardRow(_industryOrderCardsRoot, "CorridorQuestRoadmapCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var cqrl = CreateText(cqrc.transform, $"[QUESTS: {cqr.StatusLabel}] {cqr.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cqrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cqrQuestCmd = cqr.CheckQuestCommand;
+                string cqrCoopCmd = cqr.CheckCoopCommand;
+                string cqrPassCmd = cqr.CheckPassageCommand;
+                _questRoadListBtn = CreateButton(cqrc.transform, "QUESTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cqrQuestCmd));
+                SetRect(_questRoadListBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _questRoadCoopBtn = CreateButton(cqrc.transform, "CO-OP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cqrCoopCmd));
+                SetRect(_questRoadCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _questRoadPassageBtn = CreateButton(cqrc.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cqrPassCmd));
+                SetRect(_questRoadPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
