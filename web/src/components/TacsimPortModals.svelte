@@ -530,6 +530,8 @@
     buildCoreFittingCounterPacerRulesAdvisor,
     buildBayFacilityJobClassesRulesAdvisor,
     buildHullBayRecordAuthorityRulesAdvisor,
+    buildStrategicRelayRadioMetricRulesAdvisor,
+    buildLunaStarRelayContentRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4032,6 +4034,12 @@
   );
   const liveHullBayRecordAuthorityRules = $derived(
     buildHullBayRecordAuthorityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStrategicRelayRadioMetricRules = $derived(
+    buildStrategicRelayRadioMetricRulesAdvisor(app.tacsim.trade),
+  );
+  const liveLunaStarRelayContentRules = $derived(
+    buildLunaStarRelayContentRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21959,6 +21967,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullBayRecordAuthorityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Strategic Relay Radio Metric (32 Ports / 64 Hulls &amp; Capital Socket)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStrategicRelayRadioMetricRules.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStrategicRelayRadioMetricRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStrategicRelayRadioMetricRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="strategic relay radio metric 32 ports 64 hulls read only frozen leg offset and commissioned capital socket mobile coverage rules">
+                  <div class="order-card-head">
+                    <strong>Relay Radio Metric</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStrategicRelayRadioMetricRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStrategicRelayRadioMetricRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Luna Star Relay Content Pack &amp; Narrow v1 Migration Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveLunaStarRelayContentRules.checkRelayPairCommand)}>
+                      Relay Pairs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLunaStarRelayContentRules.checkRelayStockCommand)}>
+                      Foundry Stock
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLunaStarRelayContentRules.checkRelayFleetCommand)}>
+                      Relay Fleet
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="luna star relay content pack 6 geography packs topology capacity bounds narrow v1 migration and 2312 charter sanctions rules">
+                  <div class="order-card-head">
+                    <strong>Luna Star Content</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveLunaStarRelayContentRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveLunaStarRelayContentRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

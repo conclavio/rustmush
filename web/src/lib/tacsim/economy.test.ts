@@ -455,6 +455,8 @@ import {
   buildCoreFittingCounterPacerRulesAdvisor,
   buildBayFacilityJobClassesRulesAdvisor,
   buildHullBayRecordAuthorityRulesAdvisor,
+  buildStrategicRelayRadioMetricRulesAdvisor,
+  buildLunaStarRelayContentRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11012,5 +11014,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hul.checkBayCommand).toBe("+bay ship");
     expect(hul.checkBayQuoteCommand).toBe("+bay/quote ship");
     expect(hul.checkSalvageCommand).toBe("+salvage");
+  });
+
+  it("Wave WD: exposes strategic relay radio metric (32 ports / 64 hulls, capital socket) and Luna star content pack (6 geography packs, narrow v1 migration) rules", () => {
+    // 1. Strategic Relay Radio Metric
+    const met = buildStrategicRelayRadioMetricRulesAdvisor({});
+    expect(met.status).toBe("strategic_relay_radio_metric_rules_ready");
+    expect(met.maxStrategicPorts).toBe(32);
+    expect(met.maxStrategicHulls).toBe(64);
+    expect(met.readOnlySnapshotCreatesNoShipCoordinate).toBe(true);
+    expect(met.oversizedMapsRefuseCleanlyWithoutSilentDrop).toBe(true);
+    expect(met.mobileCoverageRequiresCommissionedCapitalSocket).toBe(true);
+    expect(met.rules).toHaveLength(3);
+    expect(met.checkRelayPairCommand).toBe("+relaypair");
+    expect(met.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(met.checkChartCommand).toBe("+chart");
+
+    // 2. Luna Star Relay Content Pack & Narrow v1 Migration
+    const cnt = buildLunaStarRelayContentRulesAdvisor({});
+    expect(cnt.status).toBe("luna_star_relay_content_rules_ready");
+    expect(cnt.regionPacksCount).toBe(2);
+    expect(cnt.stationNeighborhoodPacksCount).toBe(4);
+    expect(cnt.geographyPacksCount).toBe(6);
+    expect(cnt.maxOperatorNameBytes).toBe(80);
+    expect(cnt.maxNodeLabelBytes).toBe(128);
+    expect(cnt.maxPairCapacityPerIcSecond).toBe(1000000);
+    expect(cnt.narrowV1MigrationPreservesPrivateExtrasAndLoss).toBe(true);
+    expect(cnt.independentSanctionsSurviveArrearsCure).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkRelayPairCommand).toBe("+relaypair");
+    expect(cnt.checkRelayStockCommand).toBe("+relaypair/stock");
+    expect(cnt.checkRelayFleetCommand).toBe("+relayfleet");
   });
 });
