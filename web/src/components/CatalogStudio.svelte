@@ -71,7 +71,9 @@
   } from "$lib/content/space-fit-audit";
   import {
     GOOD_ARCHETYPE_PRESETS,
+    analyzeGoodsValueChain,
     auditGoodsCatalog,
+    normalizeGoodsPriceTiers,
     planMixedHoldCargo,
     repairInvalidGoodMeasures,
     stampGoodPreset,
@@ -3156,6 +3158,7 @@
           {#if documentJson}
             {@const goodsAudit = auditGoodsCatalog(documentJson)}
             {@const holdPlan = planMixedHoldCargo(documentJson, cargoPlannerHull)}
+            {@const valueChain = analyzeGoodsValueChain(documentJson)}
             <div class="calc-box" data-testid="goods-hold-planner">
               <div class="calc-head">
                 <strong>
@@ -3211,6 +3214,42 @@
                   >
                     {gp.buttonLabel}
                   </button>
+                {/each}
+              </div>
+            </div>
+            <div class="calc-box" data-testid="goods-value-chain-panel" aria-label="Goods value-chain price tier audit">
+              <div class="calc-head">
+                <strong>
+                  Value-Chain Price Tiers: Grade {valueChain.valueChainGrade} ({valueChain.valueChainScore}%) · Ore avg {valueChain.oreAvgCrPerTonne} cr/t -&gt; Refined avg {valueChain.refinedAvgCrPerTonne} cr/t ({valueChain.overallRefinedToOreRatio}x)
+                </strong>
+                {#if valueChain.needsNormalization}
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="goods-normalize-tiers-btn"
+                    onclick={() => {
+                      if (!documentJson) return;
+                      const res = normalizeGoodsPriceTiers(documentJson);
+                      if (res.adjustedCount > 0) onChange(res.doc);
+                    }}
+                  >
+                    Normalize Price Tiers
+                  </button>
+                {/if}
+              </div>
+              <div class="band-list">
+                <span class="band-pill">
+                  Links: {valueChain.healthyLinkCount} healthy / {valueChain.underBreakEvenCount} under 2.5x / {valueChain.invertedLinkCount} inverted · Hold Outliers: {valueChain.holdOutlierCount}
+                </span>
+                {#each valueChain.links as link (`${link.family}-${link.oreId}-${link.refinedId}`)}
+                  <span class="band-pill">
+                    {link.family}: {link.oreId} ({link.oreCrPerTonne}) -&gt; {link.refinedId} ({link.refinedCrPerTonne}) · {link.millRatio}x ({link.status})
+                  </span>
+                {/each}
+                {#each valueChain.holdOutliers as outlier (outlier.goodId)}
+                  <span class="band-pill">
+                    Outlier {outlier.goodId}: {outlier.drayHoldValueCr.toLocaleString()} cr (cap &lt;= {outlier.maxSafeRefMajor} cr/u)
+                  </span>
                 {/each}
               </div>
             </div>

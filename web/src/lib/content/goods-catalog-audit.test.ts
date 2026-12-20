@@ -1,6 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
-import { auditGoodsCatalog, repairInvalidGoodMeasures } from "./goods-catalog-audit";
+import {
+  analyzeGoodsValueChain,
+  auditGoodsCatalog,
+  normalizeGoodsPriceTiers,
+  repairInvalidGoodMeasures,
+} from "./goods-catalog-audit";
 
 const SAMPLE_GOODS_DOC: JsonValue = {
   version: 10,
@@ -82,5 +89,18 @@ describe("goods-catalog-audit", () => {
       ],
     };
     expect(auditGoodsCatalog(ultraLight).findings.some((f) => f.code === "EXTREME_BULK_DENSITY")).toBe(true);
+  });
+
+  it("audits shipped market/goods.json value-chain at 100% Grade A with zero adjustments", () => {
+    const goodsPath = path.resolve(process.cwd(), "../crates/tacsim/content/market/goods.json");
+    const shipped = JSON.parse(fs.readFileSync(goodsPath, "utf-8")) as JsonValue;
+    const rep = analyzeGoodsValueChain(shipped);
+    expect(rep.links.length).toBeGreaterThanOrEqual(3);
+    expect(rep.invertedLinkCount).toBe(0);
+    expect(rep.underBreakEvenCount).toBe(0);
+    expect(rep.holdOutlierCount).toBe(0);
+    expect(rep.valueChainScore).toBe(100);
+    expect(rep.valueChainGrade).toBe("A");
+    expect(normalizeGoodsPriceTiers(shipped).adjustedCount).toBe(0);
   });
 });

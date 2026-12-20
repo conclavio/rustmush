@@ -71,7 +71,9 @@ import {
   normalizeUnitToClassBudget,
 } from "./fleet-balance";
 import {
+  analyzeGoodsValueChain,
   auditGoodsCatalog,
+  normalizeGoodsPriceTiers,
   planMixedHoldCargo,
   stampGoodPreset,
 } from "./goods-catalog-audit";
@@ -4322,6 +4324,80 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smDeepA.roundTripClearedCount).toBe(smSec.deepAfter.roundTripClearedCount);
       expect(smDeepA.enduranceScore).toBe(smSec.deepAfter.enduranceScore);
       expect(smDeepA.enduranceGrade).toBe(smSec.deepAfter.enduranceGrade);
+    }
+
+    // Goods Catalog Value-Chain Price-Tier Inversion Auditor & 1-Click Normalizer (engine #67)
+    {
+      const gvSec = FIXTURE.goodsValueChainAndPriceNormalizer;
+      const dirtyGoodsDoc: JsonValue = {
+        version: 10,
+        goods: [
+          { id: "metal_ore", label: "Metal Ore", family: "metals", class: "trade", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 500 }, reference_major: 70 },
+          { id: "metals", label: "Metal Concentrate", family: "metals", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 140 },
+          { id: "ice_ore", label: "Ice Ore", family: "volatiles", class: "trade", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 1000 }, reference_major: 50 },
+          { id: "volatiles", label: "Water Ice", family: "volatiles", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 1400 }, reference_major: 40 },
+          { id: "rare_ingot", label: "Rare Ingot", family: "exotics", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 300 }, reference_major: 4000 },
+        ],
+      };
+
+      const gvBefore = analyzeGoodsValueChain(dirtyGoodsDoc);
+      expect(gvBefore.totalAnalyzedGoods).toBe(gvSec.beforeNormalize.totalAnalyzedGoods);
+      expect(gvBefore.oreCount).toBe(gvSec.beforeNormalize.oreCount);
+      expect(gvBefore.refinedCount).toBe(gvSec.beforeNormalize.refinedCount);
+      expect(gvBefore.oreAvgCrPerTonne).toBe(gvSec.beforeNormalize.oreAvgCrPerTonne);
+      expect(gvBefore.refinedAvgCrPerTonne).toBe(gvSec.beforeNormalize.refinedAvgCrPerTonne);
+      expect(gvBefore.overallRefinedToOreRatio).toBe(gvSec.beforeNormalize.overallRefinedToOreRatio);
+      expect(gvBefore.healthyLinkCount).toBe(gvSec.beforeNormalize.healthyLinkCount);
+      expect(gvBefore.underBreakEvenCount).toBe(gvSec.beforeNormalize.underBreakEvenCount);
+      expect(gvBefore.invertedLinkCount).toBe(gvSec.beforeNormalize.invertedLinkCount);
+      expect(gvBefore.holdOutlierCount).toBe(gvSec.beforeNormalize.holdOutlierCount);
+      expect(gvBefore.links[0]?.millRatio).toBe(gvSec.beforeNormalize.metalsLinkRatio);
+      expect(gvBefore.links[0]?.status).toBe(gvSec.beforeNormalize.metalsLinkStatus);
+      expect(gvBefore.links[0]?.recommendedRefMajor).toBe(gvSec.beforeNormalize.metalsRecommendedMajor);
+      expect(gvBefore.links[1]?.millRatio).toBe(gvSec.beforeNormalize.volatilesLinkRatio);
+      expect(gvBefore.links[1]?.status).toBe(gvSec.beforeNormalize.volatilesLinkStatus);
+      expect(gvBefore.links[1]?.recommendedRefMajor).toBe(gvSec.beforeNormalize.volatilesRecommendedMajor);
+      expect(gvBefore.holdOutliers[0]?.goodId).toBe(gvSec.beforeNormalize.outlierGoodId);
+      expect(gvBefore.holdOutliers[0]?.maxSafeRefMajor).toBe(gvSec.beforeNormalize.outlierMaxSafeMajor);
+      expect(gvBefore.valueChainScore).toBe(gvSec.beforeNormalize.valueChainScore);
+      expect(gvBefore.valueChainGrade).toBe(gvSec.beforeNormalize.valueChainGrade);
+
+      const gvNorm = normalizeGoodsPriceTiers(dirtyGoodsDoc);
+      expect(gvNorm.adjustedCount).toBe(gvSec.afterNormalize.adjustedCount);
+      expect(gvNorm.adjustedGoodIds).toEqual(gvSec.afterNormalize.adjustedGoodIds);
+      const normGoods = (gvNorm.doc as { goods: Array<{ id: string; reference_major: number }> }).goods;
+      expect(normGoods.find((g) => g.id === "metals")?.reference_major).toBe(gvSec.afterNormalize.metalsPriceAfter);
+      expect(normGoods.find((g) => g.id === "volatiles")?.reference_major).toBe(gvSec.afterNormalize.volatilesPriceAfter);
+      expect(normGoods.find((g) => g.id === "rare_ingot")?.reference_major).toBe(gvSec.afterNormalize.rareIngotPriceAfter);
+
+      const gvAfter = analyzeGoodsValueChain(gvNorm.doc);
+      expect(gvAfter.healthyLinkCount).toBe(gvSec.afterNormalize.healthyLinkCount);
+      expect(gvAfter.underBreakEvenCount).toBe(gvSec.afterNormalize.underBreakEvenCount);
+      expect(gvAfter.invertedLinkCount).toBe(gvSec.afterNormalize.invertedLinkCount);
+      expect(gvAfter.holdOutlierCount).toBe(gvSec.afterNormalize.holdOutlierCount);
+      expect(gvAfter.oreAvgCrPerTonne).toBe(gvSec.afterNormalize.oreAvgCrPerTonne);
+      expect(gvAfter.refinedAvgCrPerTonne).toBe(gvSec.afterNormalize.refinedAvgCrPerTonne);
+      expect(gvAfter.overallRefinedToOreRatio).toBe(gvSec.afterNormalize.overallRefinedToOreRatio);
+      expect(gvAfter.valueChainScore).toBe(gvSec.afterNormalize.valueChainScore);
+      expect(gvAfter.valueChainGrade).toBe(gvSec.afterNormalize.valueChainGrade);
+      expect(normalizeGoodsPriceTiers(gvNorm.doc).adjustedCount).toBe(gvSec.afterNormalize.secondRunAdjustedCount);
+
+      const luxDoc: JsonValue = {
+        version: 10,
+        goods: [
+          { id: "lux_ore", label: "Luxury Ore", family: "lux", class: "trade", stowage: "stow.ore", measures: { "si.mass_kg": 1000, "si.volume_l": 500 }, reference_major: 1200 },
+          { id: "lux_bar", label: "Luxury Bar", family: "lux", class: "trade", stowage: "stow.bulk", measures: { "si.mass_kg": 1000, "si.volume_l": 400 }, reference_major: 1500 },
+        ],
+      };
+      const luxNorm = normalizeGoodsPriceTiers(luxDoc);
+      expect(luxNorm.adjustedCount).toBe(gvSec.highOreOutlierCase.adjustedCount);
+      const luxGoods = (luxNorm.doc as { goods: Array<{ id: string; reference_major: number }> }).goods;
+      expect(luxGoods.find((g) => g.id === "lux_bar")?.reference_major).toBe(gvSec.highOreOutlierCase.luxBarPriceAfter);
+      expect(luxGoods.find((g) => g.id === "lux_ore")?.reference_major).toBe(gvSec.highOreOutlierCase.luxOrePriceAfter);
+      const luxAfter = analyzeGoodsValueChain(luxNorm.doc);
+      expect(luxAfter.links[0]?.millRatio).toBe(gvSec.highOreOutlierCase.millRatioAfter);
+      expect(luxAfter.holdOutlierCount).toBe(gvSec.highOreOutlierCase.holdOutlierCountAfter);
+      expect(luxAfter.valueChainScore).toBe(gvSec.highOreOutlierCase.valueChainScoreAfter);
     }
   });
 });

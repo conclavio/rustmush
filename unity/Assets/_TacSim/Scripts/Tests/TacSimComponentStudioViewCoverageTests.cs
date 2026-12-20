@@ -589,5 +589,50 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(host);
             }
         }
+
+        [Test]
+        public void ComponentView_GoodsValueChainAndPriceNormalizer_WorksEndToEnd()
+        {
+            var host = new GameObject("CompViewGoodsValueChainHost");
+            try
+            {
+                JsonNode lastDoc = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => lastDoc = doc);
+                var goodsDoc = JsonNode.Parse(@"{
+                    ""version"": 10,
+                    ""measures"": [
+                        { ""id"": ""si.mass_kg"", ""unit"": ""kg"", ""word"": ""mass"" },
+                        { ""id"": ""si.volume_l"", ""unit"": ""L"", ""word"": ""volume"" }
+                    ],
+                    ""goods"": [
+                        { ""id"": ""metal_ore"", ""label"": ""Metal Ore"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""stow.ore"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 500 }, ""reference_major"": 70 },
+                        { ""id"": ""metals"", ""label"": ""Metals"", ""family"": ""metals"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 400 }, ""reference_major"": 60 },
+                        { ""id"": ""rare_ingot"", ""label"": ""Rare Ingot"", ""family"": ""exotics"", ""class"": ""trade"", ""stowage"": ""stow.bulk"", ""measures"": { ""si.mass_kg"": 1000, ""si.volume_l"": 300 }, ""reference_major"": 4000 }
+                    ]
+                }");
+
+                view.Refresh(goodsDoc, "metals", MakeCatalog());
+                Assert.IsNotNull(view.LastGoodsValueChain);
+                Assert.AreEqual(1, view.LastGoodsValueChain.InvertedLinkCount);
+                Assert.AreEqual(1, view.LastGoodsValueChain.HoldOutlierCount);
+                Assert.AreEqual(63, view.LastGoodsValueChain.ValueChainScore);
+
+                var res = view.TriggerNormalizeGoodsPriceTiers();
+                Assert.AreEqual(2, res.AdjustedCount);
+                Assert.AreEqual(100, res.ScoreAfter);
+                Assert.IsNotNull(lastDoc);
+
+                view.Refresh(lastDoc, "metals", MakeCatalog());
+                Assert.AreEqual(0, view.LastGoodsValueChain.InvertedLinkCount);
+                Assert.AreEqual(0, view.LastGoodsValueChain.HoldOutlierCount);
+                Assert.AreEqual(100, view.LastGoodsValueChain.ValueChainScore);
+                Assert.AreEqual("A", view.LastGoodsValueChain.ValueChainGrade);
+                Assert.AreEqual(0, view.TriggerNormalizeGoodsPriceTiers().AdjustedCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
     }
 }
