@@ -10592,6 +10592,64 @@ namespace TacSim.Tests
                     Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
                 }
             }
+
+            // Multi-Range Counter-Pick & Optimal Engagement Band Matrix (engine #137)
+            {
+                var cpmSec = fx["unitCounterPickMatrix"];
+                void AssertCpmReport(JsonNode expCpm, TacSimCombatDuelModel.StudioUnitCounterPickMatrixReport actCpm)
+                {
+                    Assert.AreEqual(expCpm.Str("targetFacet", ""), actCpm.TargetFacet);
+                    var expRanges = expCpm["rangesTested"].AsArray();
+                    Assert.AreEqual(expRanges.Count, actCpm.RangesTested.Count);
+                    for (int ri = 0; ri < expRanges.Count; ri++)
+                        Assert.AreEqual(expRanges[ri].AsInt(-1), actCpm.RangesTested[ri]);
+                    Assert.AreEqual(expCpm.Int("totalOpponents", -1), actCpm.TotalOpponents);
+                    Assert.AreEqual(expCpm.Int("hardCounterCount", -1), actCpm.HardCounterCount);
+                    Assert.AreEqual(expCpm.Int("favorableCount", -1), actCpm.FavorableCount);
+                    Assert.AreEqual(expCpm.Int("contestedCount", -1), actCpm.ContestedCount);
+                    Assert.AreEqual(expCpm.Int("hardCounteredCount", -1), actCpm.HardCounteredCount);
+                    Assert.AreEqual(expCpm.Int("bandWinRatePct", -1), actCpm.BandWinRatePct);
+                    Assert.AreEqual(expCpm.Int("preferredRangeM", -1), actCpm.PreferredRangeM);
+                    Assert.AreEqual(expCpm.Str("bestMatchupId", ""), actCpm.BestMatchupId);
+                    Assert.AreEqual(expCpm.Str("worstCounterId", ""), actCpm.WorstCounterId);
+                    Assert.AreEqual(expCpm.Str("tacticalProfile", ""), actCpm.TacticalProfile);
+                    Assert.AreEqual(expCpm.Str("summary", ""), actCpm.Summary);
+                    Assert.AreEqual(expCpm.Str("markdown", ""), actCpm.Markdown);
+
+                    var expRows = expCpm["rows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actCpm.Rows.Count);
+                    for (int i = 0; i < expRows.Count; i++)
+                    {
+                        var er = expRows[i];
+                        var ar = actCpm.Rows[i];
+                        Assert.AreEqual(er.Str("opponentId", ""), ar.OpponentId);
+                        Assert.AreEqual(er.Str("opponentLabel", ""), ar.OpponentLabel);
+                        Assert.AreEqual(er.Int("winRangesCount", -1), ar.WinRangesCount);
+                        Assert.AreEqual(er.Int("drawRangesCount", -1), ar.DrawRangesCount);
+                        Assert.AreEqual(er.Int("lossRangesCount", -1), ar.LossRangesCount);
+                        Assert.AreEqual(er.Int("engagedRangesCount", -1), ar.EngagedRangesCount);
+                        Assert.AreEqual(er.Int("bestRangeM", -1), ar.BestRangeM);
+                        Assert.AreEqual(er.Str("bestOutcome", ""), ar.BestOutcome);
+                        if (er["bestAttackerTtkS"].IsNull) Assert.IsFalse(ar.BestAttackerTtkS.HasValue);
+                        else Assert.AreEqual(er.Double("bestAttackerTtkS", -1), ar.BestAttackerTtkS.Value, 1e-6);
+                        if (er["bestOpponentTtkS"].IsNull) Assert.IsFalse(ar.BestOpponentTtkS.HasValue);
+                        else Assert.AreEqual(er.Double("bestOpponentTtkS", -1), ar.BestOpponentTtkS.Value, 1e-6);
+                        if (er["bestTtkDeltaS"].IsNull) Assert.IsFalse(ar.BestTtkDeltaS.HasValue);
+                        else Assert.AreEqual(er.Double("bestTtkDeltaS", -1), ar.BestTtkDeltaS.Value, 1e-6);
+                        Assert.AreEqual(er.Str("counterVerdict", ""), ar.CounterVerdict);
+                        Assert.AreEqual(er.Str("tacticalAdvice", ""), ar.TacticalAdvice);
+                    }
+                }
+
+                AssertCpmReport(
+                    cpmSec["expectedLineTankFront"],
+                    TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
+                        TacSimCombatDuelModel.BuildBenchmarkOpponentModel("line_tank"), "front"));
+                AssertCpmReport(
+                    cpmSec["expectedDrayFront"],
+                    TacSimCombatDuelModel.BuildUnitCounterPickMatrix(
+                        TacSimCombatDuelModel.BuildBenchmarkOpponentModel("dray"), "front"));
+            }
         }
     }
 }

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace TacSim.UI
 {
@@ -927,6 +928,244 @@ namespace TacSim.UI
                     : rep.MetaBalanceScore >= 55
                         ? "C"
                         : "D";
+            return rep;
+        }
+
+        public sealed class StudioUnitCounterPickRow
+        {
+            public string OpponentId = string.Empty;
+            public string OpponentLabel = string.Empty;
+            public int WinRangesCount;
+            public int DrawRangesCount;
+            public int LossRangesCount;
+            public int EngagedRangesCount;
+            public int BestRangeM;
+            public string BestOutcome = "draw";
+            public double? BestAttackerTtkS;
+            public double? BestOpponentTtkS;
+            public double? BestTtkDeltaS;
+            public string CounterVerdict = "contested";
+            public string TacticalAdvice = string.Empty;
+        }
+
+        public sealed class StudioUnitCounterPickMatrixReport
+        {
+            public string TargetFacet = "front";
+            public readonly List<int> RangesTested = new List<int>();
+            public int TotalOpponents;
+            public int HardCounterCount;
+            public int FavorableCount;
+            public int ContestedCount;
+            public int HardCounteredCount;
+            public int BandWinRatePct;
+            public int PreferredRangeM;
+            public string BestMatchupId = string.Empty;
+            public string WorstCounterId = string.Empty;
+            public string TacticalProfile = "unarmed";
+            public readonly List<StudioUnitCounterPickRow> Rows = new List<StudioUnitCounterPickRow>();
+            public string Summary = string.Empty;
+            public string Markdown = string.Empty;
+        }
+
+        private static string FmtDuelTtkCell(double? val)
+        {
+            return val.HasValue
+                ? val.Value.ToString("0.0", CultureInfo.InvariantCulture) + "s"
+                : "n/a";
+        }
+
+        public static StudioUnitCounterPickMatrixReport BuildUnitCounterPickMatrix(
+            UnitShipModel attacker,
+            string targetFacet = "front",
+            Dictionary<string, DuelWeaponSpec> weaponOverrides = null,
+            double[] rangesM = null)
+        {
+            string normFacet = (targetFacet == "side" || targetFacet == "rear") ? targetFacet : "front";
+            double[] srcRanges = (rangesM != null && rangesM.Length > 0) ? rangesM : CanonicalSweepRangesM;
+            int bandCount = srcRanges.Length;
+            var ranges = new int[bandCount];
+            for (int i = 0; i < bandCount; i++)
+                ranges[i] = Math.Max(50, Math.Min(4000, (int)Math.Round(srcRanges[i], MidpointRounding.AwayFromZero)));
+            int hardThreshold = (int)Math.Ceiling(bandCount * 0.8);
+
+            var rep = new StudioUnitCounterPickMatrixReport { TargetFacet = normFacet };
+            rep.RangesTested.AddRange(ranges);
+
+            var winsPerRange = new int[bandCount];
+            var lossesPerRange = new int[bandCount];
+            int overallWinCells = 0;
+            int overallDrawCells = 0;
+            bool anyEngaged = false;
+
+            double highestDom = double.NegativeInfinity;
+            double lowestDom = double.PositiveInfinity;
+
+            for (int pi = 0; pi < BenchmarkSpecs.Length; pi++)
+            {
+                var preset = BenchmarkSpecs[pi];
+                var opp = BuildBenchmarkOpponentModel(preset.id);
+                int winRangesCount = 0;
+                int drawRangesCount = 0;
+                int lossRangesCount = 0;
+                int engagedRangesCount = 0;
+
+                int bestRangeM = bandCount > 0 ? ranges[0] : 250;
+                string bestOutcome = "draw";
+                double? bestAttackerTtkS = null;
+                double? bestOpponentTtkS = null;
+                double? bestTtkDeltaS = null;
+                double bestDom = double.NegativeInfinity;
+
+                for (int ri = 0; ri < bandCount; ri++)
+                {
+                    int rangeM = ranges[ri];
+                    var outSim = SimulateUnitDuel(attacker, preset.id, rangeM, normFacet, weaponOverrides, opp);
+                    var inSim = SimulateUnitDuel(opp, attacker != null ? attacker.UnitId : string.Empty, rangeM, normFacet, weaponOverrides, attacker);
+                    if (outSim.TimeToKillS.HasValue)
+                    {
+                        engagedRangesCount++;
+                        anyEngaged = true;
+                    }
+
+                    var pair = ResolveHeadToHeadPair(outSim.TimeToKillS, inSim.TimeToKillS);
+                    if (pair.outcome == "win")
+                    {
+                        winRangesCount++;
+                        overallWinCells++;
+                        winsPerRange[ri]++;
+                    }
+                    else if (pair.outcome == "loss")
+                    {
+                        lossRangesCount++;
+                        lossesPerRange[ri]++;
+                    }
+                    else
+                    {
+                        drawRangesCount++;
+                        overallDrawCells++;
+                    }
+
+                    double dom = MatchupDominanceMetric(outSim.TimeToKillS, inSim.TimeToKillS, pair.deltaS);
+                    if (dom > bestDom)
+                    {
+                        bestDom = dom;
+                        bestRangeM = rangeM;
+                        bestOutcome = pair.outcome;
+                        bestAttackerTtkS = outSim.TimeToKillS;
+                        bestOpponentTtkS = inSim.TimeToKillS;
+                        bestTtkDeltaS = pair.deltaS;
+                    }
+                }
+
+                string counterVerdict;
+                if (winRangesCount >= hardThreshold)
+                {
+                    counterVerdict = "hard_counter";
+                    rep.HardCounterCount++;
+                }
+                else if (winRangesCount > lossRangesCount && winRangesCount >= 1)
+                {
+                    counterVerdict = "favorable";
+                    rep.FavorableCount++;
+                }
+                else if (bestOutcome == "win" || bestOutcome == "draw")
+                {
+                    counterVerdict = "contested";
+                    rep.ContestedCount++;
+                }
+                else
+                {
+                    counterVerdict = "hard_countered";
+                    rep.HardCounteredCount++;
+                }
+
+                string tacticalAdvice;
+                if (engagedRangesCount == 0)
+                    tacticalAdvice = "Out of range / unarmed vs target";
+                else if (counterVerdict == "hard_counter")
+                    tacticalAdvice = $"Dominates across {winRangesCount}/{bandCount} bands (peak @ {bestRangeM}m)";
+                else if (counterVerdict == "favorable")
+                    tacticalAdvice = $"Engage @ {bestRangeM}m ({winRangesCount}/{bandCount} winning bands)";
+                else if (counterVerdict == "contested")
+                    tacticalAdvice = $"Only contest @ {bestRangeM}m ({bestOutcome}); avoid other bands";
+                else
+                    tacticalAdvice = $"Avoid frontal duel; countered across all {bandCount} bands";
+
+                if (bestDom > highestDom || (bestDom == highestDom && !string.IsNullOrEmpty(rep.BestMatchupId) && string.CompareOrdinal(preset.id, rep.BestMatchupId) < 0))
+                {
+                    highestDom = bestDom;
+                    rep.BestMatchupId = preset.id;
+                }
+                if (bestDom < lowestDom || (bestDom == lowestDom && !string.IsNullOrEmpty(rep.WorstCounterId) && string.CompareOrdinal(preset.id, rep.WorstCounterId) < 0))
+                {
+                    lowestDom = bestDom;
+                    rep.WorstCounterId = preset.id;
+                }
+
+                rep.Rows.Add(new StudioUnitCounterPickRow
+                {
+                    OpponentId = preset.id,
+                    OpponentLabel = preset.label,
+                    WinRangesCount = winRangesCount,
+                    DrawRangesCount = drawRangesCount,
+                    LossRangesCount = lossRangesCount,
+                    EngagedRangesCount = engagedRangesCount,
+                    BestRangeM = bestRangeM,
+                    BestOutcome = bestOutcome,
+                    BestAttackerTtkS = bestAttackerTtkS,
+                    BestOpponentTtkS = bestOpponentTtkS,
+                    BestTtkDeltaS = bestTtkDeltaS,
+                    CounterVerdict = counterVerdict,
+                    TacticalAdvice = tacticalAdvice,
+                });
+            }
+
+            rep.TotalOpponents = rep.Rows.Count;
+            int totalCells = rep.TotalOpponents * bandCount;
+            rep.BandWinRatePct = totalCells > 0
+                ? (int)Math.Round(((overallWinCells + overallDrawCells * 0.5) / totalCells) * 100.0, MidpointRounding.AwayFromZero)
+                : 0;
+
+            int bestRangeWins = 0;
+            int bestRangeLosses = int.MaxValue;
+            for (int ri = 0; ri < bandCount; ri++)
+            {
+                int w = winsPerRange[ri];
+                int l = lossesPerRange[ri];
+                if (w > 0 && (w > bestRangeWins || (w == bestRangeWins && l < bestRangeLosses)))
+                {
+                    bestRangeWins = w;
+                    bestRangeLosses = l;
+                    rep.PreferredRangeM = ranges[ri];
+                }
+            }
+
+            if (!anyEngaged)
+                rep.TacticalProfile = "unarmed";
+            else if (rep.HardCounterCount >= 5)
+                rep.TacticalProfile = "overtuned";
+            else if (rep.HardCounterCount + rep.FavorableCount >= 4)
+                rep.TacticalProfile = "versatile_line";
+            else if (rep.HardCounterCount + rep.FavorableCount >= 2)
+                rep.TacticalProfile = "range_specialist";
+            else if (rep.HardCounterCount + rep.FavorableCount >= 1 || rep.ContestedCount >= 2)
+                rep.TacticalProfile = "niche_support";
+            else
+                rep.TacticalProfile = "underpowered";
+
+            rep.Summary = $"Counter-Pick Matrix ({rep.TacticalProfile}): {rep.HardCounterCount} dominant / {rep.FavorableCount} fav / {rep.ContestedCount} contested / {rep.HardCounteredCount} countered · Best band {rep.PreferredRangeM}m ({rep.BandWinRatePct}% cell win rate)";
+
+            var sb = new StringBuilder();
+            sb.Append($"### Multi-Range Counter-Pick Matrix ({normFacet} facet)\n\n");
+            sb.Append(rep.Summary);
+            sb.Append("\n\n| Opponent | Verdict | Best Band | Win Bands | Best Out TTK | Best In TTK | Guidance |\n");
+            sb.Append("| --- | --- | ---: | ---: | ---: | ---: | --- |");
+            for (int i = 0; i < rep.Rows.Count; i++)
+            {
+                var r = rep.Rows[i];
+                sb.Append($"\n| {r.OpponentLabel} | {r.CounterVerdict} | {r.BestRangeM}m | {r.WinRangesCount}/{bandCount} | {FmtDuelTtkCell(r.BestAttackerTtkS)} | {FmtDuelTtkCell(r.BestOpponentTtkS)} | {r.TacticalAdvice} |");
+            }
+            rep.Markdown = sb.ToString();
             return rep;
         }
     }

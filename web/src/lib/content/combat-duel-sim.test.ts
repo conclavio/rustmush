@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BEAM_ARMOR_MULTIPLIER,
   buildBenchmarkOpponentModel,
+  buildUnitCounterPickMatrix,
   evaluateUnitAgainstBenchmarks,
   facetArmorForUnit,
   runFleetRoundRobinTournament,
@@ -195,5 +196,23 @@ describe("combat-duel-sim", () => {
     expect(tourney.standings[0]?.unitId).toBe("heavy_mk1");
     expect(ltBench.winRatePct).toBe(58);
     expect(hvBench.metaVerdict).toBe("overtuned");
+  });
+
+  it("builds multi-range counter-pick matrix across all 6 benchmark hulls and optimal bands (PR 255)", () => {
+    const lt = buildBenchmarkOpponentModel("line_tank");
+    const hv = buildBenchmarkOpponentModel("heavy_mk1");
+    const dray = buildBenchmarkOpponentModel("dray");
+
+    const ltMat = buildUnitCounterPickMatrix(lt, { targetFacet: "front" });
+    const hvMat = buildUnitCounterPickMatrix(hv, { targetFacet: "front" });
+    const drayMat = buildUnitCounterPickMatrix(dray, { targetFacet: "front" });
+
+    expect(ltMat.totalOpponents).toBe(6);
+    expect(ltMat.rangesTested).toEqual([250, 500, 1000, 1500, 2000]);
+    expect(ltMat.rows).toHaveLength(6);
+    expect(ltMat.markdown).toContain("### Multi-Range Counter-Pick Matrix (front facet)");
+    expect(hvMat.bandWinRatePct).toBeGreaterThanOrEqual(ltMat.bandWinRatePct);
+    expect(drayMat.tacticalProfile).toBe("unarmed");
+    expect(drayMat.preferredRangeM).toBe(0);
   });
 });
