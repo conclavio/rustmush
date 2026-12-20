@@ -329,7 +329,9 @@
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
     buildSensorEwRefitAdvisor,
+    buildShipyardHullCommissionScheduler,
     buildSortieCrewAndSupportAdvisor,
+    buildSpaceInterdictionThreatAdvisor,
     buildSpaceOrdnanceReadinessAdvisor,
     buildSupplyChainBottleneckAdvisor,
     buildSurfaceMiningSiteDirectoryAdvisor,
@@ -2776,6 +2778,12 @@
   );
   const liveCoreDrillMastEnergy = $derived(
     buildCoreDrillAndMastEnergyPlanner(app.tacsim.trade),
+  );
+  const liveSpaceInterdictionThreat = $derived(
+    buildSpaceInterdictionThreatAdvisor(app.tacsim.trade),
+  );
+  const liveShipyardHullCommission = $derived(
+    buildShipyardHullCommissionScheduler(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13158,6 +13166,60 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreDrillMastEnergy.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Space Interdiction Threat &amp; Kirkwood Route Advisor</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceInterdictionThreat.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceInterdictionThreat.checkShipCommand)}>
+                      Ship Fit
+                    </button>
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceInterdictionThreat.planDirectCommand)}>
+                      Plan Direct
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space interdiction threat and kirkwood route advisor">
+                  <div class="order-card-head">
+                    <strong>Space Threat &amp; Route</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveSpaceInterdictionThreat.status === "kirkwood_exposure" ? "danger" : liveSpaceInterdictionThreat.status === "direct_recommended" ? "ok" : "warn"}
+                    >
+                      {liveSpaceInterdictionThreat.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceInterdictionThreat.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shipyard Light vs Heavy Hull Commission Scheduler</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipyardHullCommission.quoteBestHullCommand)}>
+                      Quote Hull
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.checkAlloysDepthCommand)}>
+                      Alloys Book
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.planHeavyYardCommand)}>
+                      Plan Yard
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="shipyard light vs heavy hull commission scheduler">
+                  <div class="order-card-head">
+                    <strong>Hull Commission Queue</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveShipyardHullCommission.status === "heavy_yard_ready" ? "ok" : liveShipyardHullCommission.status === "light_yard_only" ? "warn" : "danger"}
+                    >
+                      {liveShipyardHullCommission.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipyardHullCommission.advisoryNote}</p>
                 </div>
               </section>
             {/if}

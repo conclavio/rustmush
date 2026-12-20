@@ -1023,6 +1023,15 @@ namespace TacSim.UI
         private Button _drillEnergyChartBtn;
         public SurfaceRaiderThreatPlan LatestSurfaceRaiderThreat { get; private set; }
         public CoreDrillAndMastEnergyPlan LatestCoreDrillMastEnergy { get; private set; }
+        // Wave QC: Space Interdiction Encounter & Kirkwood Route Threat Advisor + Shipyard Light vs Heavy Hull Commission Scheduler
+        private Button _spaceThreatChartBtn;
+        private Button _spaceThreatShipBtn;
+        private Button _spaceThreatPlanBtn;
+        private Button _yardSchedQuoteBtn;
+        private Button _yardSchedAlloysBtn;
+        private Button _yardSchedPlanBtn;
+        public SpaceInterdictionThreatPlan LatestSpaceInterdictionThreat { get; private set; }
+        public ShipyardHullCommissionPlan LatestShipyardHullCommission { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2449,6 +2458,12 @@ namespace TacSim.UI
                 "drill_energy_tv" => _drillEnergyTvBtn,
                 "drill_energy_survey" => _drillEnergySurveyBtn,
                 "drill_energy_chart" => _drillEnergyChartBtn,
+                "space_threat_chart" => _spaceThreatChartBtn,
+                "space_threat_ship" => _spaceThreatShipBtn,
+                "space_threat_plan" => _spaceThreatPlanBtn,
+                "yard_sched_quote" => _yardSchedQuoteBtn,
+                "yard_sched_alloys" => _yardSchedAlloysBtn,
+                "yard_sched_plan" => _yardSchedPlanBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4096,6 +4111,14 @@ namespace TacSim.UI
             _drillEnergyTvBtn = null;
             _drillEnergySurveyBtn = null;
             _drillEnergyChartBtn = null;
+            LatestSpaceInterdictionThreat = null;
+            LatestShipyardHullCommission = null;
+            _spaceThreatChartBtn = null;
+            _spaceThreatShipBtn = null;
+            _spaceThreatPlanBtn = null;
+            _yardSchedQuoteBtn = null;
+            _yardSchedAlloysBtn = null;
+            _yardSchedPlanBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9270,6 +9293,14 @@ namespace TacSim.UI
             _drillEnergyTvBtn = null;
             _drillEnergySurveyBtn = null;
             _drillEnergyChartBtn = null;
+            LatestSpaceInterdictionThreat = null;
+            LatestShipyardHullCommission = null;
+            _spaceThreatChartBtn = null;
+            _spaceThreatShipBtn = null;
+            _spaceThreatPlanBtn = null;
+            _yardSchedQuoteBtn = null;
+            _yardSchedAlloysBtn = null;
+            _yardSchedPlanBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -12759,6 +12790,37 @@ namespace TacSim.UI
                 SetRect(_drillEnergySurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _drillEnergyChartBtn = CreateButton(cdmc.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cdmChartCmd));
                 SetRect(_drillEnergyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QC: Space Interdiction Threat & Kirkwood Route Advisor + Shipyard Light vs Heavy Hull Commission Scheduler
+                LatestSpaceInterdictionThreat = TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(tradeForIndustry);
+                var sit = LatestSpaceInterdictionThreat;
+                var sitc = CreateCardRow(_industryOrderCardsRoot, "SpaceInterdictionThreatCard", sit.Status == "kirkwood_exposure" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : (sit.Status == "direct_recommended" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f)), 40f);
+                var sitl = CreateText(sitc.transform, $"[SPACE THREAT: {sit.StatusLabel}] {sit.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sitl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sitChartCmd = sit.CheckChartCommand;
+                string sitShipCmd = sit.CheckShipCommand;
+                string sitPlanCmd = sit.PlanDirectCommand;
+                _spaceThreatChartBtn = CreateButton(sitc.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitChartCmd));
+                SetRect(_spaceThreatChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _spaceThreatShipBtn = CreateButton(sitc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sitShipCmd));
+                SetRect(_spaceThreatShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _spaceThreatPlanBtn = CreateButton(sitc.transform, "DIRECT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sitPlanCmd));
+                SetRect(_spaceThreatPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestShipyardHullCommission = TacSimEconomyParsers.BuildShipyardHullCommissionScheduler(tradeForIndustry);
+                var shc = LatestShipyardHullCommission;
+                var shcc = CreateCardRow(_industryOrderCardsRoot, "ShipyardHullCommissionCard", shc.Status == "heavy_yard_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (shc.Status == "light_yard_only" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
+                var shcl = CreateText(shcc.transform, $"[YARD QUEUE: {shc.StatusLabel}] {shc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(shcl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string shcQuoteCmd = shc.QuoteBestHullCommand;
+                string shcAlloysCmd = shc.CheckAlloysDepthCommand;
+                string shcPlanCmd = shc.PlanHeavyYardCommand;
+                _yardSchedQuoteBtn = CreateButton(shcc.transform, "QUOTE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(shcQuoteCmd));
+                SetRect(_yardSchedQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _yardSchedAlloysBtn = CreateButton(shcc.transform, "ALLOYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shcAlloysCmd));
+                SetRect(_yardSchedAlloysBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _yardSchedPlanBtn = CreateButton(shcc.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(shcPlanCmd));
+                SetRect(_yardSchedPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

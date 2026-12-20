@@ -218,7 +218,9 @@ import {
   buildRefitPlantAndCoreBudgetAdvisor,
   buildRelayServiceTariffAdvisor,
   buildSensorEwRefitAdvisor,
+  buildShipyardHullCommissionScheduler,
   buildSortieCrewAndSupportAdvisor,
+  buildSpaceInterdictionThreatAdvisor,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
@@ -5578,5 +5580,73 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drill.checkTvCommand).toBe("+tv");
     expect(drill.checkSurveyCommand).toBe("+survey");
     expect(drill.checkGroundChartCommand).toBe("+chart/ground");
+  });
+
+  it("Wave QC: evaluates space interdiction threats & Kirkwood route exposure and schedules light vs heavy shipyard hull commissions", () => {
+    // 1. Space Interdiction Threat & Kirkwood Route Advisor
+    const highRisk = buildSpaceInterdictionThreatAdvisor({
+      venueId: "ceres",
+      stowage: {
+        cargoLines: [
+          { good: "instrument_boards", qty: 12 }, // 12 * 90,000 = 1,080,000 minor (10,800cr)
+        ],
+      },
+    });
+    expect(highRisk.status).toBe("kirkwood_exposure");
+    expect(highRisk.stowedCargoValueMinor).toBe(1_080_000);
+    expect(highRisk.estimatedKirkwoodDutyMinor).toBe(21_600); // 2% of 1,080,000
+    expect(highRisk.directTimeSavedHoursTenths).toBe(145); // 14.5h saved
+    expect(highRisk.encounterCast).toHaveLength(3);
+    expect(highRisk.encounterCast[0]!.commander).toBe("Kaelen Vane");
+    expect(highRisk.encounterCast[0]!.spinalMuzzleKps).toBe(12);
+    expect(highRisk.encounterCast[1]!.laserMaxDamage).toBe(45);
+    expect(highRisk.encounterCast[2]!.spawnRangeKm).toBe(18);
+    expect(highRisk.checkChartCommand).toBe("+chart");
+    expect(highRisk.checkShipCommand).toBe("+ship");
+    expect(highRisk.planDirectCommand).toBe("+ship/plan stickney");
+
+    const fromStickney = buildSpaceInterdictionThreatAdvisor({ venueId: "stickney" });
+    expect(fromStickney.status).toBe("direct_recommended");
+    expect(fromStickney.estimatedKirkwoodDutyMinor).toBe(5_000); // 50cr floor
+    expect(fromStickney.planDirectCommand).toBe("+ship/plan ceres");
+
+    // 2. Shipyard Light vs Heavy Hull Commission Scheduler
+    const ceresYard = buildShipyardHullCommissionScheduler({
+      venueId: "ceres",
+      creditsMinor: 300_000, // 3,000cr -> covers tv_escort (1,600cr) and tv_prospector (2,800cr)
+      stowage: {
+        cargoLines: [
+          { good: "structural_alloys", qty: 5 },
+          { good: "industrial_parts", qty: 2 },
+        ],
+      },
+    });
+    expect(ceresYard.localYardCapability).toBe("light");
+    expect(ceresYard.status).toBe("light_yard_only");
+    expect(ceresYard.lightHullCount).toBe(6);
+    expect(ceresYard.heavyHullCount).toBe(8);
+    expect(ceresYard.eligibleHereCount).toBe(6);
+    expect(ceresYard.recommendedHullId).toBe("tv_prospector");
+    expect(ceresYard.quoteBestHullCommand).toBe("+yard/quote tv_prospector");
+    expect(ceresYard.planHeavyYardCommand).toBe("+ship/plan stickney");
+    const prospectorRow = ceresYard.rows.find((r) => r.hullId === "tv_prospector")!;
+    expect(prospectorRow.holdCanSupply).toBe(true);
+    expect(prospectorRow.leadTimeDaysTenths).toBe(20); // 48 WU = 2.0d
+    const drayRow = ceresYard.rows.find((r) => r.hullId === "dray")!;
+    expect(drayRow.bomCostMinor).toBe(8_720_000); // (163+55)*40,000 = 87,200cr
+    expect(drayRow.leadTimeDaysTenths).toBe(120); // 288 WU = 12.0d
+
+    const stickneyYard = buildShipyardHullCommissionScheduler({
+      venueId: "stickney",
+      creditsMinor: 30_000_000, // 300,000cr -> covers tycho_lifter (235,200cr)
+    });
+    expect(stickneyYard.localYardCapability).toBe("heavy");
+    expect(stickneyYard.status).toBe("heavy_yard_ready");
+    expect(stickneyYard.eligibleHereCount).toBe(14);
+    expect(stickneyYard.recommendedHullId).toBe("tycho_lifter");
+    const lifterRow = stickneyYard.rows.find((r) => r.hullId === "tycho_lifter")!;
+    expect(lifterRow.bomCostMinor).toBe(23_520_000); // (441+147)*40,000 = 235,200cr
+    expect(lifterRow.leadTimeDaysTenths).toBe(300); // 720 WU = 30.0d
+    expect(stickneyYard.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
   });
 });
