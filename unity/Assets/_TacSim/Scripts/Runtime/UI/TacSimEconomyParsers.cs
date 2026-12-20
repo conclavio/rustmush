@@ -24867,6 +24867,76 @@ namespace TacSim.UI
             plan.AdvisoryNote = $"{cur.Label} key desks ({cur.NpcCount} of 54 named port staff): Exchange — {cur.ExchangeContacts}; Receiving — {cur.ReceivingContacts}; Supply/Dock — {cur.SupplyAndDockContacts}; Lounge/Registry — {cur.LoungeAndRegistryContacts}.";
             return plan;
         }
+
+        // ── Wave QT: Stock AI Doctrine & Field Pilot Mind Spec Matrix + Space Picket Cast & Proving Safe-Conduct Advisor ──
+
+        public static StockAiDoctrineMatrixPlan BuildStockAiDoctrineMatrix(TacSimTradeAndShipState trade)
+        {
+            var plan = new StockAiDoctrineMatrixPlan
+            {
+                StockDoctrineCount = 6,
+                StockApiVersion = 10,
+                StockBuildNumber = 3,
+                StockOpsCeiling = 1500,
+                HasLinkLossBackup = true,
+                ReferenceMindName = "Field Pilot",
+                ReferenceMindClass = "II",
+                ReferenceMindLicense = "discretion",
+                ReferenceMindBytes = 19313,
+                ReferenceMindFunctions = 20,
+                ReferenceMindMemoryKeys = 55,
+                ReferenceOpsLimit = 3000,
+                ReferenceThinkMs = 500,
+                ReferenceDefaultStance = "hold",
+                ReferenceDefaultBandM = 450,
+                ReferenceTerrainLabelCount = 18,
+                Status = "stock_doctrines_ready",
+                StatusLabel = "6 Stock Class I Doctrines (1,500 ops) · Field Pilot Class II Ref (3,000 ops)",
+                AdvisoryNote = "All 6 stock doctrines run API v10 (stock 3, Class I, 1,500 ops ceiling), including linkdead_return backup on disconnect and drone_mining. Reference Class II Field Pilot (discretion license): 19,313 B, 20 functions, 55/64 memory keys, 3,000 ops / 500 ms think, 16 contact rows, 3 profiles, default Hold stance at 450 m across 18 terrain labels.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship"
+            };
+
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "standard", Name = "Standard Doctrine", Role = "combat", RatedClass = "I", OpsCeiling = 1500, Summary = "Default Class I combat doctrine (1,500 ops/tick ceiling)." });
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "linkdead_return", Name = "Link-Loss Return Doctrine", Role = "backup", RatedClass = "I", OpsCeiling = 1500, Summary = "Automatic disconnect backup that steers rigs and ships safely back on link loss." });
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "drone_mining", Name = "Collector Drone Doctrine", Role = "mining", RatedClass = "I", OpsCeiling = 1500, Summary = "Automated collector drone ore-harvesting and transfer cycle." });
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "kirkwood_picket", Name = "Kirkwood Picket Doctrine", Role = "combat", RatedClass = "I", OpsCeiling = 1500, Summary = "Republic Customs corvette patrol and hailing picket routine." });
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "interdictor_patrol", Name = "Interdictor Patrol Doctrine", Role = "combat", RatedClass = "I", OpsCeiling = 1500, Summary = "Close-in corvette intercept pattern at 18 km engagement entry." });
+            plan.Doctrines.Add(new StockAiDoctrineRow { Id = "belt_raider", Name = "Belt Raider Doctrine", Role = "combat", RatedClass = "I", OpsCeiling = 1500, Summary = "Kirkwood Corsairs heavy raider standoff approach and firing profile." });
+            return plan;
+        }
+
+        public static PicketAndProvingScenariosPlan BuildPicketAndProvingScenariosAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PicketAndProvingScenariosPlan
+            {
+                PicketActorCount = 4,
+                ProvingScenarioCount = 3,
+                SafeConductName = "safe_conduct.ground.v1",
+                SafeConductSeedCount = 5,
+                SafeConductMaxSeconds = 120,
+                SafeConductTotalCases = 8,
+                SafeConductEscortCases = 6,
+                SafeConductTransitCases = 6,
+                SafeConductCarrierMassKg = 2000,
+                SafeConductCarrierVolumeL = 4000,
+                ClassOneTwoChassis = "line_tank",
+                ClassThreeChassis = "heavy_mk1",
+                Status = "picket_and_proving_ready",
+                StatusLabel = "4 Space Pickets (6/18/120 km) · 3 Proving + Safe Conduct (8 Cases)",
+                AdvisoryNote = "Space pickets: Customs Corvette (6.0 km, 13.8 m/s), Interdictor (18.0 km, 20 m/s), Kaelen Vane's Belt Raider (120.0 km, 20 m/s), Collector Drone. Proving Ground runs duel (6v6), muster, hold (Class I/II line_tank, Class III heavy_mk1) plus safe_conduct.ground.v1: line_tank escort + conduct_carrier (2,000 kg / 4,000 L, 1 grade-50 metals), 5 seeds (2350-2354), 120 s cap, 6 Escort & 6 Transit cases across 8 checks.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckMindsCommand = "+minds"
+            };
+
+            plan.Pickets.Add(new SpacePicketCastRow { Id = "corvette", HullName = "Republic Customs Corvette", Commander = "Customs Picket Commander", Organization = "Republic Customs", DoctrineId = "kirkwood_picket", SpawnRangeKm = 6.0f, ClosingSpeedMs = 13.8f, Note = "Spawns at [-6,000, 400, 0] m (6.0 km) moving at 13.8 m/s on customs inspection approach." });
+            plan.Pickets.Add(new SpacePicketCastRow { Id = "interdictor", HullName = "Interdictor Picket", Commander = "Interdictor Picket Commander", Organization = "Independent Picket", DoctrineId = "interdictor_patrol", SpawnRangeKm = 18.0f, ClosingSpeedMs = 20.0f, Note = "Spawns at [18,000, 0, 0] m (18.0 km) closing at 20.0 m/s with corvette_interdictor overlay." });
+            plan.Pickets.Add(new SpacePicketCastRow { Id = "raider", HullName = "Belt Raider", Commander = "Kaelen Vane", Organization = "Kirkwood Corsairs", DoctrineId = "belt_raider", SpawnRangeKm = 120.0f, ClosingSpeedMs = 20.0f, Note = "Spawns at [120,000, 0, 0] m (120.0 km) closing at 20.0 m/s on raider_heavy hull (12 km/s spinal)." });
+            plan.Pickets.Add(new SpacePicketCastRow { Id = "drone", HullName = "Collector Drone", Commander = "Autonomous Collector", Organization = "Mine Drone Service", DoctrineId = "drone_mining", SpawnRangeKm = 0f, ClosingSpeedMs = 0f, Note = "Autonomous ore-collection craft running drone_mining doctrine." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29591,5 +29661,77 @@ namespace TacSim.UI
         public string CheckVendorsCommand = "+market/vendors";
         public string CheckQuestCommand = "+quest";
         public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class StockAiDoctrineRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Role = "combat";
+        public string RatedClass = "I";
+        public int OpsCeiling = 1500;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class StockAiDoctrineMatrixPlan
+    {
+        public int StockDoctrineCount = 6;
+        public int StockApiVersion = 10;
+        public int StockBuildNumber = 3;
+        public int StockOpsCeiling = 1500;
+        public bool HasLinkLossBackup = true;
+        public string ReferenceMindName = "Field Pilot";
+        public string ReferenceMindClass = "II";
+        public string ReferenceMindLicense = "discretion";
+        public int ReferenceMindBytes = 19313;
+        public int ReferenceMindFunctions = 20;
+        public int ReferenceMindMemoryKeys = 55;
+        public int ReferenceOpsLimit = 3000;
+        public int ReferenceThinkMs = 500;
+        public string ReferenceDefaultStance = "hold";
+        public int ReferenceDefaultBandM = 450;
+        public int ReferenceTerrainLabelCount = 18;
+        public List<StockAiDoctrineRow> Doctrines { get; } = new List<StockAiDoctrineRow>();
+        public string Status = "stock_doctrines_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class SpacePicketCastRow
+    {
+        public string Id = string.Empty;
+        public string HullName = string.Empty;
+        public string Commander = string.Empty;
+        public string Organization = string.Empty;
+        public string DoctrineId = string.Empty;
+        public float SpawnRangeKm;
+        public float ClosingSpeedMs;
+        public string Note = string.Empty;
+    }
+
+    public sealed class PicketAndProvingScenariosPlan
+    {
+        public int PicketActorCount = 4;
+        public int ProvingScenarioCount = 3;
+        public string SafeConductName = "safe_conduct.ground.v1";
+        public int SafeConductSeedCount = 5;
+        public int SafeConductMaxSeconds = 120;
+        public int SafeConductTotalCases = 8;
+        public int SafeConductEscortCases = 6;
+        public int SafeConductTransitCases = 6;
+        public int SafeConductCarrierMassKg = 2000;
+        public int SafeConductCarrierVolumeL = 4000;
+        public string ClassOneTwoChassis = "line_tank";
+        public string ClassThreeChassis = "heavy_mk1";
+        public List<SpacePicketCastRow> Pickets { get; } = new List<SpacePicketCastRow>();
+        public string Status = "picket_and_proving_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckMindsCommand = "+minds";
     }
 }

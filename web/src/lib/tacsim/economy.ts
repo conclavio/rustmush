@@ -31607,3 +31607,225 @@ export function buildSixPortCastDirectory(
     checkPassageCommand: "+passage",
   };
 }
+
+// ── Wave QT: Stock AI Doctrine & Field Pilot Mind Spec Matrix + Space Picket Cast & Proving Safe-Conduct Advisor ──
+
+export interface StockAiDoctrineRow {
+  readonly id: string;
+  readonly name: string;
+  readonly role: "combat" | "backup" | "mining";
+  readonly ratedClass: "I";
+  readonly opsCeiling: number;
+  readonly summary: string;
+}
+
+export interface StockAiDoctrineMatrixPlan {
+  readonly stockDoctrineCount: number;
+  readonly stockApiVersion: number;
+  readonly stockBuildNumber: number;
+  readonly stockOpsCeiling: number;
+  readonly hasLinkLossBackup: boolean;
+  readonly referenceMindName: string;
+  readonly referenceMindClass: "II";
+  readonly referenceMindLicense: "discretion";
+  readonly referenceMindBytes: number;
+  readonly referenceMindFunctions: number;
+  readonly referenceMindMemoryKeys: number;
+  readonly referenceOpsLimit: number;
+  readonly referenceThinkMs: number;
+  readonly referenceDefaultStance: string;
+  readonly referenceDefaultBandM: number;
+  readonly referenceTerrainLabelCount: number;
+  readonly doctrines: readonly StockAiDoctrineRow[];
+  readonly status: "stock_doctrines_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkMindsCommand: string;
+  readonly checkCoreCommand: string;
+  readonly checkBayCommand: string;
+}
+
+export function buildStockAiDoctrineMatrix(
+  _trade?: { venueId?: string | null; activeVenue?: string | null } | null,
+): StockAiDoctrineMatrixPlan {
+  const doctrines: readonly StockAiDoctrineRow[] = [
+    {
+      id: "standard",
+      name: "Standard Doctrine",
+      role: "combat",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Default Class I combat doctrine (1,500 ops/tick ceiling).",
+    },
+    {
+      id: "linkdead_return",
+      name: "Link-Loss Return Doctrine",
+      role: "backup",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Automatic disconnect backup that steers rigs and ships safely back on link loss.",
+    },
+    {
+      id: "drone_mining",
+      name: "Collector Drone Doctrine",
+      role: "mining",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Automated collector drone ore-harvesting and transfer cycle.",
+    },
+    {
+      id: "kirkwood_picket",
+      name: "Kirkwood Picket Doctrine",
+      role: "combat",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Republic Customs corvette patrol and hailing picket routine.",
+    },
+    {
+      id: "interdictor_patrol",
+      name: "Interdictor Patrol Doctrine",
+      role: "combat",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Close-in corvette intercept pattern at 18 km engagement entry.",
+    },
+    {
+      id: "belt_raider",
+      name: "Belt Raider Doctrine",
+      role: "combat",
+      ratedClass: "I",
+      opsCeiling: 1500,
+      summary: "Kirkwood Corsairs heavy raider standoff approach and firing profile.",
+    },
+  ];
+
+  return {
+    stockDoctrineCount: doctrines.length,
+    stockApiVersion: 10,
+    stockBuildNumber: 3,
+    stockOpsCeiling: 1500,
+    hasLinkLossBackup: true,
+    referenceMindName: "Field Pilot",
+    referenceMindClass: "II",
+    referenceMindLicense: "discretion",
+    referenceMindBytes: 19_313,
+    referenceMindFunctions: 20,
+    referenceMindMemoryKeys: 55,
+    referenceOpsLimit: 3000,
+    referenceThinkMs: 500,
+    referenceDefaultStance: "hold",
+    referenceDefaultBandM: 450,
+    referenceTerrainLabelCount: 18,
+    doctrines,
+    status: "stock_doctrines_ready",
+    statusLabel: "6 Stock Class I Doctrines (1,500 ops) · Field Pilot Class II Ref (3,000 ops)",
+    advisoryNote:
+      "All 6 stock doctrines run API v10 (stock 3, Class I, 1,500 ops ceiling), including linkdead_return backup on disconnect and drone_mining. Reference Class II Field Pilot (discretion license): 19,313 B, 20 functions, 55/64 memory keys, 3,000 ops / 500 ms think, 16 contact rows, 3 profiles, default Hold stance at 450 m across 18 terrain labels.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface SpacePicketCastRow {
+  readonly id: string;
+  readonly hullName: string;
+  readonly commander: string;
+  readonly organization: string;
+  readonly doctrineId: string;
+  readonly spawnRangeKm: number;
+  readonly closingSpeedMs: number;
+  readonly note: string;
+}
+
+export interface PicketAndProvingScenariosPlan {
+  readonly picketActorCount: number;
+  readonly provingScenarioCount: number;
+  readonly safeConductName: string;
+  readonly safeConductSeedCount: number;
+  readonly safeConductMaxSeconds: number;
+  readonly safeConductTotalCases: number;
+  readonly safeConductEscortCases: number;
+  readonly safeConductTransitCases: number;
+  readonly safeConductCarrierMassKg: number;
+  readonly safeConductCarrierVolumeL: number;
+  readonly classOneTwoChassis: string;
+  readonly classThreeChassis: string;
+  readonly pickets: readonly SpacePicketCastRow[];
+  readonly status: "picket_and_proving_ready";
+  readonly statusLabel: string;
+  readonly advisoryNote: string;
+  readonly checkChartCommand: string;
+  readonly checkShipCommand: string;
+  readonly checkMindsCommand: string;
+}
+
+export function buildPicketAndProvingScenariosAdvisor(
+  _trade?: { venueId?: string | null; activeVenue?: string | null } | null,
+): PicketAndProvingScenariosPlan {
+  const pickets: readonly SpacePicketCastRow[] = [
+    {
+      id: "corvette",
+      hullName: "Republic Customs Corvette",
+      commander: "Customs Picket Commander",
+      organization: "Republic Customs",
+      doctrineId: "kirkwood_picket",
+      spawnRangeKm: 6.0,
+      closingSpeedMs: 13.8,
+      note: "Spawns at [-6,000, 400, 0] m (6.0 km) moving at 13.8 m/s on customs inspection approach.",
+    },
+    {
+      id: "interdictor",
+      hullName: "Interdictor Picket",
+      commander: "Interdictor Picket Commander",
+      organization: "Independent Picket",
+      doctrineId: "interdictor_patrol",
+      spawnRangeKm: 18.0,
+      closingSpeedMs: 20.0,
+      note: "Spawns at [18,000, 0, 0] m (18.0 km) closing at 20.0 m/s with corvette_interdictor overlay.",
+    },
+    {
+      id: "raider",
+      hullName: "Belt Raider",
+      commander: "Kaelen Vane",
+      organization: "Kirkwood Corsairs",
+      doctrineId: "belt_raider",
+      spawnRangeKm: 120.0,
+      closingSpeedMs: 20.0,
+      note: "Spawns at [120,000, 0, 0] m (120.0 km) closing at 20.0 m/s on raider_heavy hull (12 km/s spinal).",
+    },
+    {
+      id: "drone",
+      hullName: "Collector Drone",
+      commander: "Autonomous Collector",
+      organization: "Mine Drone Service",
+      doctrineId: "drone_mining",
+      spawnRangeKm: 0,
+      closingSpeedMs: 0,
+      note: "Autonomous ore-collection craft running drone_mining doctrine.",
+    },
+  ];
+
+  return {
+    picketActorCount: pickets.length,
+    provingScenarioCount: 3,
+    safeConductName: "safe_conduct.ground.v1",
+    safeConductSeedCount: 5,
+    safeConductMaxSeconds: 120,
+    safeConductTotalCases: 8,
+    safeConductEscortCases: 6,
+    safeConductTransitCases: 6,
+    safeConductCarrierMassKg: 2000,
+    safeConductCarrierVolumeL: 4000,
+    classOneTwoChassis: "line_tank",
+    classThreeChassis: "heavy_mk1",
+    pickets,
+    status: "picket_and_proving_ready",
+    statusLabel: "4 Space Pickets (6/18/120 km) · 3 Proving + Safe Conduct (8 Cases)",
+    advisoryNote:
+      "Space pickets: Customs Corvette (6.0 km, 13.8 m/s), Interdictor (18.0 km, 20 m/s), Kaelen Vane's Belt Raider (120.0 km, 20 m/s), Collector Drone. Proving Ground runs duel (6v6), muster, hold (Class I/II line_tank, Class III heavy_mk1) plus safe_conduct.ground.v1: line_tank escort + conduct_carrier (2,000 kg / 4,000 L, 1 grade-50 metals), 5 seeds (2350-2354), 120 s cap, 6 Escort & 6 Transit cases across 8 checks.",
+    checkChartCommand: "+chart",
+    checkShipCommand: "+ship",
+    checkMindsCommand: "+minds",
+  };
+}
