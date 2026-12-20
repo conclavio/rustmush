@@ -28273,6 +28273,53 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaTempoClockRuleRow { Id = "ten_second_slow_motion_floor_on_lattice", Label = "10 s Max Slow-Motion Floor — Quantized to Substep Lattice, Never a Pause or Hashed", ValueText = "Max 10,000 ms floor (multiple of engaged_ms) · quantized to substep lattice · unhashed view", Detail = "Staff tempo floors up to 10,000 ms slow matches cleanly without ever pausing (every on-time wake advances at least one substep quantized to the lattice so due events never drift with wall timing) and are excluded from deterministic state hashes." });
             return plan;
         }
+
+        public static SurfaceRaidDirectorRulesPlan BuildSurfaceRaidDirectorRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SurfaceRaidDirectorRulesPlan
+            {
+                RaidLandingConditionsCount = 4,
+                RaidWithdrawalTriggersCount = 3,
+                RaiderLossesArePermanentNoRespawn = true,
+                LandingBroadcastHidesRaiderIdentity = true,
+                NeverTouchesStaffLaunchedRaids = true,
+                Status = "surface_raid_director_rules_ready",
+                StatusLabel = "4 Landing Triggers · Permanent Losses · 3 Withdrawal Triggers · Anonymous Landing",
+                AdvisoryNote = "The surface raid director lands scheduled raiders only when non-raider ground flights, hauled ore weight, cooldown, and surviving hulls on an intact carrier all qualify (announcing touchdown anonymously). Raider losses are permanent (wrecked carriers stay spent), and raids automatically withdraw on loss threshold, field duration, or idle reach timeout.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new SurfaceRaidDirectorRuleRow { Id = "four_landing_conditions_and_anonymous_touchdown", Label = "4 Raid Landing Conditions (Presence, Ore kg, Cooldown, Intact Hulls) & Anonymous Landing", ValueText = "Needs presence_flights + ore_kg + cooldown_ic_s + surviving hulls · hides raider identity", Detail = "The per-site raid director launches a scheduled raid only when non-raider ground rig presence, ore aboard deployed rigs (kg), IC cooldown, and surviving hulls aboard an intact carrier all qualify. Touchdown announces only the physical ship setting down without naming faction or ownership." });
+            plan.Rules.Add(new SurfaceRaidDirectorRuleRow { Id = "permanent_raider_losses_and_spent_carriers", Label = "Permanent Raider Losses — Fallen Hulls Stay Down & Wrecked Carriers Stay Spent", ValueText = "Lost hulls never respawn · wrecked carrier marked spent permanently · never re-seeded", Detail = "Raider attrition is real: hulls lost on a field remain where they fell, so a depleted group stops raiding once empty, and a wrecked raider carrier is durably marked spent so it is never re-seeded." });
+            plan.Rules.Add(new SurfaceRaidDirectorRuleRow { Id = "three_withdrawal_triggers_and_staff_isolation", Label = "3 Automatic Withdrawal Triggers (Losses / Time / Idle) & Staff-Raid Isolation", ValueText = "Withdraws on raid_lost_permille, raid_field_s, or idle_demote_s · never touches staff raids", Detail = "Active director raids recall surviving hulls up the carrier ramp once casualties pass raid_lost_permille, field time hits raid_field_s, or no armed hostile enters reach for idle_demote_s (lifting once all survivors board or fall); staff-launched raids remain completely untouched." });
+            return plan;
+        }
+
+        public static BenchInputTapeRulesPlan BuildBenchInputTapeRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BenchInputTapeRulesPlan
+            {
+                TapeFormatVersion = 2,
+                ReplayEngineTag = "tacsim-engine-cc3-v1",
+                DefaultMaxMiB = 64,
+                MaxChunks = 8192,
+                MaxEvents = 250000,
+                MaxWitnesses = 4096,
+                NeverFeedsRecordedMindOutputAsInput = true,
+                TapeCursorExcludedFromStateHash = true,
+                Status = "bench_input_tape_rules_ready",
+                StatusLabel = "Format v2 (cc3-v1) · 64 MiB Default · 250k Events · True Mind Re-Exec · Unhashed Cursor",
+                AdvisoryNote = "Deterministic combat bench tapes (format v2, tacsim-engine-cc3-v1) freeze opening snapshots, seals, and sources within 64 MiB default bounds (4–128 MiB, 8,192 chunks, 250,000 events, 4,096 witnesses). Replays truly re-execute minds rather than injecting recorded mind outputs, reject mismatched engines, and keep TapeCursor outside state_hash.",
+                CheckMindsCommand = "+minds",
+                CheckSortiePlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new BenchInputTapeRuleRow { Id = "format_two_and_engine_stamp_parity", Label = "Tape Format v2, Engine Stamp (tacsim-engine-cc3-v1) & Frozen Seals/Sources", ValueText = "Format v2 · engine tacsim-engine-cc3-v1 · freezes opening snapshot, seals & script sources", Detail = "Private deterministic bench tapes (format v2) freeze the opening snapshot, replay clock, ground price digest, filed mind seals, and retained script sources alongside EngineStamp (tacsim-engine-cc3-v1), refusing any replay recorded under mismatched combat or ABI rules." });
+            plan.Rules.Add(new BenchInputTapeRuleRow { Id = "sixty_four_mib_default_and_chunk_event_caps", Label = "4–128 MiB Size Bounds (64 MiB Default), 8,192 Chunks & 250,000 Events Cap", ValueText = "Default 64 MiB (4–128 MiB) · 8,192 chunks (64 KiB target) · 250,000 events · 4,096 witnesses", Detail = "Bench recordings bound storage to 4–128 MiB (64 MiB default), at most 8,192 chunks (64 KiB target, 512 KiB max event), 250,000 coalesced events, and 4,096 witnesses." });
+            plan.Rules.Add(new BenchInputTapeRuleRow { Id = "true_mind_reexecution_and_unhashed_cursor", Label = "Never Replays Mind Outputs as Inputs & Observational TapeCursor Excluded From Hash", ValueText = "Minds truly re-execute on replay · pool settlements form barriers · cursor excluded from state_hash", Detail = "No recorded mind output is ever fed back as an input during replay — minds deterministically re-execute against coalesced inputs and pool barriers — while the compact TapeCursor binding chunk digests stays strictly observational outside state_hash." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36538,6 +36585,57 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class SurfaceRaidDirectorRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SurfaceRaidDirectorRulesPlan
+    {
+        public int RaidLandingConditionsCount = 4;
+        public int RaidWithdrawalTriggersCount = 3;
+        public bool RaiderLossesArePermanentNoRespawn = true;
+        public bool LandingBroadcastHidesRaiderIdentity = true;
+        public bool NeverTouchesStaffLaunchedRaids = true;
+        public List<SurfaceRaidDirectorRuleRow> Rules { get; } = new List<SurfaceRaidDirectorRuleRow>();
+        public string Status = "surface_raid_director_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class BenchInputTapeRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BenchInputTapeRulesPlan
+    {
+        public int TapeFormatVersion = 2;
+        public string ReplayEngineTag = "tacsim-engine-cc3-v1";
+        public int DefaultMaxMiB = 64;
+        public int MaxChunks = 8192;
+        public int MaxEvents = 250000;
+        public int MaxWitnesses = 4096;
+        public bool NeverFeedsRecordedMindOutputAsInput = true;
+        public bool TapeCursorExcludedFromStateHash = true;
+        public List<BenchInputTapeRuleRow> Rules { get; } = new List<BenchInputTapeRuleRow>();
+        public string Status = "bench_input_tape_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckCoreCommand = "+core";
     }
 }
