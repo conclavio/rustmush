@@ -1470,3 +1470,317 @@ export function buildAuthoringBacklogPlan(
     markdownPlan: mdLines.join("\n"),
   };
 }
+
+// =========================================================================
+// 12-Domain Catalog Coverage & Next-Wizard Gap Matrix (PR 262 / Engine #144)
+// =========================================================================
+
+export type StudioWizardCoverageDomain =
+  | "station"
+  | "corridor"
+  | "cast"
+  | "storefront"
+  | "quest"
+  | "unit"
+  | "look"
+  | "component"
+  | "mind"
+  | "region"
+  | "arena"
+  | "encounter";
+
+export type DomainCoverageStatus = "covered" | "thin" | "missing";
+
+export interface CatalogDomainCoverageRow {
+  domain: StudioWizardCoverageDomain;
+  label: string;
+  existingCount: number;
+  stagedCount: number;
+  totalCount: number;
+  targetMin: number;
+  status: DomainCoverageStatus;
+  domainScore: number;
+  nextAction: string;
+}
+
+export interface CatalogDomainCoverageReport {
+  totalDomains: number;
+  coveredDomainCount: number;
+  thinDomainCount: number;
+  missingDomainCount: number;
+  coverageScore: number;
+  coverageGrade: WorkspaceQualityGrade;
+  recommendedNextWizardDomain: StudioWizardCoverageDomain | "";
+  rows: CatalogDomainCoverageRow[];
+  summary: string;
+  markdownMatrix: string;
+}
+
+const DOMAIN_COVERAGE_SPECS: ReadonlyArray<{
+  domain: StudioWizardCoverageDomain;
+  label: string;
+  targetMin: number;
+}> = [
+  { domain: "station", label: "Stations & Hubs", targetMin: 2 },
+  { domain: "corridor", label: "Solar Corridor & Ports", targetMin: 2 },
+  { domain: "cast", label: "Station Cast Packs", targetMin: 2 },
+  { domain: "storefront", label: "Storefront Vendors", targetMin: 2 },
+  { domain: "quest", label: "Quest Packs", targetMin: 1 },
+  { domain: "unit", label: "Ships & Combat Units", targetMin: 4 },
+  { domain: "look", label: "Unit Pixel Looks", targetMin: 2 },
+  { domain: "component", label: "Components & Industry", targetMin: 2 },
+  { domain: "mind", label: "Mind Doctrine Triads", targetMin: 3 },
+  { domain: "region", label: "Region Biomes", targetMin: 1 },
+  { domain: "arena", label: "Tactical Arenas", targetMin: 1 },
+  { domain: "encounter", label: "Frontier Encounters", targetMin: 1 },
+];
+
+function docHasEntryKindHealth(doc: JsonValue | null | undefined, targetKind: string): boolean {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+  const entries = (doc as Record<string, unknown>).entries;
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) return false;
+  for (const raw of Object.values(entries as Record<string, unknown>)) {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      if ((raw as Record<string, unknown>).kind === targetKind) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Benchmark all 12 Content Studio Creation Wizard domains (`station`, `corridor`,
+ * `cast`, `storefront`, `quest`, `unit`, `look`, `component`, `mind`, `region`,
+ * `arena`, `encounter`) across live catalog assets + newly staged workspace packs,
+ * highlighting thin/missing domains and recommending the next Wizard action
+ * (PR 262 / Engine #144).
+ */
+export function auditCatalogDomainCoverage(
+  catalog: CatalogData | null,
+  stagedFiles: readonly StagedWorkspaceFile[] = [],
+): CatalogDomainCoverageReport {
+  const existingCounts: Record<StudioWizardCoverageDomain, number> = {
+    station: 0,
+    corridor: 0,
+    cast: 0,
+    storefront: 0,
+    quest: 0,
+    unit: 0,
+    look: 0,
+    component: 0,
+    mind: 0,
+    region: 0,
+    arena: 0,
+    encounter: 0,
+  };
+  const stagedCounts: Record<StudioWizardCoverageDomain, number> = {
+    station: 0,
+    corridor: 0,
+    cast: 0,
+    storefront: 0,
+    quest: 0,
+    unit: 0,
+    look: 0,
+    component: 0,
+    mind: 0,
+    region: 0,
+    arena: 0,
+    encounter: 0,
+  };
+
+  const catalogPackIds = new Set<string>();
+  const existingStationIds = new Set<string>();
+
+  if (catalog !== null) {
+    const stations = catalog.stations ?? [];
+    const ports = catalog.ports ?? [];
+    const npcs = catalog.npcs ?? [];
+    const units = catalog.units ?? [];
+    const looks = catalog.looks ?? [];
+    const packs = catalog.packs ?? [];
+
+    existingCounts.station = stations.length;
+    for (const s of stations) existingStationIds.add(s.pack_id);
+    existingCounts.corridor = ports.length;
+    existingCounts.storefront = ports.reduce((acc, p) => acc + (p.vendors?.length ?? 0), 0);
+    existingCounts.unit = units.length;
+    existingCounts.look = looks.length;
+
+    let castPackCount = 0;
+    for (const pk of packs) {
+      catalogPackIds.add(pk.id);
+      const rp = (pk.repo_path ?? "").replace(/\\/g, "/").trim().toLowerCase();
+      const pid = (pk.id ?? "").trim().toLowerCase();
+      const fam = (pk.family ?? "").trim().toLowerCase();
+      const kind = (pk.kind ?? "").trim().toLowerCase();
+
+      if (fam === "cast" || rp.startsWith("cast/") || pid.startsWith("tacsim.cast.")) {
+        castPackCount += 1;
+      }
+      if (fam === "quests" || rp.startsWith("quests/") || pid.includes("quest")) {
+        existingCounts.quest += 1;
+      }
+      if (
+        fam === "component" ||
+        fam === "components" ||
+        rp.startsWith("weapons/") ||
+        rp.startsWith("sensors/") ||
+        rp.startsWith("industry/") ||
+        rp.startsWith("space/") ||
+        rp.startsWith("components/")
+      ) {
+        existingCounts.component += 1;
+      }
+      if (
+        (rp.startsWith("minds/") && rp.endsWith(".manifest.json")) ||
+        (pid.startsWith("tacsim.mind.") && !pid.endsWith(".envelope") && !pid.endsWith(".script"))
+      ) {
+        existingCounts.mind += 1;
+      }
+      if (kind === "atlas_region" || rp.startsWith("atlas/region.") || pid.startsWith("region.")) {
+        existingCounts.region += 1;
+      }
+      if (kind === "arena" || rp.startsWith("arenas/") || pid.startsWith("tacsim.arena.")) {
+        existingCounts.arena += 1;
+      }
+      if (rp.startsWith("field/") || rp.includes("raiders") || pid.startsWith("tacsim.field.")) {
+        existingCounts.encounter += 1;
+      }
+    }
+
+    if (castPackCount === 0 && npcs.length > 0) {
+      const npcPacks = new Set<string>();
+      for (const n of npcs) {
+        if (n.pack_id) npcPacks.add(n.pack_id);
+      }
+      castPackCount = npcPacks.size;
+    }
+    existingCounts.cast = castPackCount;
+  }
+
+  for (const sf of stagedFiles ?? []) {
+    if (!sf) continue;
+    if (catalogPackIds.has(sf.id) || existingStationIds.has(sf.id)) continue;
+    const rp = (sf.repoPath ?? "").replace(/\\/g, "/").trim().toLowerCase();
+    const sid = (sf.id ?? "").trim().toLowerCase();
+
+    if (rp.startsWith("atlas/neighborhood.") || sid.startsWith("neighborhood.")) {
+      stagedCounts.station += 1;
+    } else if (rp.startsWith("atlas/region.") || sid.startsWith("region.")) {
+      stagedCounts.region += 1;
+    } else if (rp.startsWith("lane/") || sid.startsWith("tacsim.lane.")) {
+      stagedCounts.corridor += 1;
+    } else if (rp.startsWith("cast/") || sid.startsWith("tacsim.cast.")) {
+      stagedCounts.cast += 1;
+    } else if (rp.includes("storefront") || sid.includes("storefront")) {
+      stagedCounts.storefront += 1;
+    } else if (rp.startsWith("quests/") || sid.includes("quest")) {
+      stagedCounts.quest += 1;
+    } else if (rp.startsWith("looks/") || sid.startsWith("tacsim.look.")) {
+      stagedCounts.look += 1;
+    } else if (rp.startsWith("units/") || docHasEntryKindHealth(sf.currentDoc, "unit")) {
+      stagedCounts.unit += 1;
+    } else if (
+      (rp.startsWith("minds/") && rp.endsWith(".manifest.json")) ||
+      (sid.startsWith("tacsim.mind.") && !sid.endsWith(".envelope") && !sid.endsWith(".script"))
+    ) {
+      stagedCounts.mind += 1;
+    } else if (rp.startsWith("arenas/") || sid.startsWith("tacsim.arena.")) {
+      stagedCounts.arena += 1;
+    } else if (rp.startsWith("field/") || rp.includes("raiders") || sid.startsWith("tacsim.field.")) {
+      stagedCounts.encounter += 1;
+    } else if (
+      rp.startsWith("weapons/") ||
+      rp.startsWith("sensors/") ||
+      rp.startsWith("industry/") ||
+      rp.startsWith("space/") ||
+      rp.startsWith("components/")
+    ) {
+      stagedCounts.component += 1;
+    }
+  }
+
+  const rows: CatalogDomainCoverageRow[] = [];
+  let coveredDomainCount = 0;
+  let thinDomainCount = 0;
+  let missingDomainCount = 0;
+  let scoreSum = 0;
+  let firstMissing: StudioWizardCoverageDomain | "" = "";
+  let firstThin: StudioWizardCoverageDomain | "" = "";
+
+  for (const spec of DOMAIN_COVERAGE_SPECS) {
+    const existingCount = existingCounts[spec.domain];
+    const stagedCount = stagedCounts[spec.domain];
+    const totalCount = existingCount + stagedCount;
+    const status: DomainCoverageStatus =
+      totalCount >= spec.targetMin ? "covered" : totalCount > 0 ? "thin" : "missing";
+    const domainScore =
+      status === "covered"
+        ? 100
+        : status === "thin"
+          ? roundIntAwayHealth((totalCount * 100) / spec.targetMin)
+          : 0;
+    const nextAction =
+      status === "covered"
+        ? `Covered (${totalCount}/${spec.targetMin})`
+        : status === "thin"
+          ? `Expand via ${spec.domain} wizard (${totalCount}/${spec.targetMin})`
+          : `Create via ${spec.domain} wizard (0/${spec.targetMin})`;
+
+    if (status === "covered") coveredDomainCount += 1;
+    else if (status === "thin") {
+      thinDomainCount += 1;
+      if (!firstThin) firstThin = spec.domain;
+    } else {
+      missingDomainCount += 1;
+      if (!firstMissing) firstMissing = spec.domain;
+    }
+    scoreSum += domainScore;
+
+    rows.push({
+      domain: spec.domain,
+      label: spec.label,
+      existingCount,
+      stagedCount,
+      totalCount,
+      targetMin: spec.targetMin,
+      status,
+      domainScore,
+      nextAction,
+    });
+  }
+
+  const totalDomains = DOMAIN_COVERAGE_SPECS.length;
+  const coverageScore = roundIntAwayHealth(scoreSum / totalDomains);
+  const coverageGrade = qualityGradeForScore(coverageScore);
+  const recommendedNextWizardDomain: StudioWizardCoverageDomain | "" = firstMissing || firstThin;
+  const summary = `12-Domain Coverage Grade ${coverageGrade} (${coverageScore}%) · ${coveredDomainCount}/${totalDomains} covered · ${thinDomainCount} thin · ${missingDomainCount} missing${recommendedNextWizardDomain ? ` · Next: ${recommendedNextWizardDomain} wizard` : " · All 12 covered"}`;
+
+  const mdLines: string[] = [
+    "## 12-Domain Content Studio Catalog Coverage Matrix",
+    "",
+    `- **Score:** Grade ${coverageGrade} (${coverageScore}%) — ${coveredDomainCount}/${totalDomains} covered, ${thinDomainCount} thin, ${missingDomainCount} missing`,
+    `- **Recommended Next Wizard:** ${recommendedNextWizardDomain ? `\`${recommendedNextWizardDomain}\`` : "None (all 12 domains covered)"}`,
+    "",
+    "| Domain | Wizard | Existing | Staged | Target | Status | Score |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+  ];
+
+  for (const r of rows) {
+    mdLines.push(
+      `| ${r.label} | \`${r.domain}\` | ${r.existingCount} | +${r.stagedCount} | ${r.targetMin} | ${r.status} | ${r.domainScore}% |`,
+    );
+  }
+
+  return {
+    totalDomains,
+    coveredDomainCount,
+    thinDomainCount,
+    missingDomainCount,
+    coverageScore,
+    coverageGrade,
+    recommendedNextWizardDomain,
+    rows,
+    summary,
+    markdownMatrix: mdLines.join("\n"),
+  };
+}

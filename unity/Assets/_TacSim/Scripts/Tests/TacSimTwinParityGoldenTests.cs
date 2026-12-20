@@ -11097,6 +11097,59 @@ namespace TacSim.Tests
                 Assert.AreEqual(mdwSec.Str("expectedCombinedFleetGrade", ""), combinedFleet.Grade);
                 Assert.AreEqual(mdwSec.Int("expectedCombinedCoveredClasses", -1), combinedFleet.CoveredClassCount);
             }
+
+            // 12-Domain Catalog Coverage & Next-Wizard Gap Matrix (engine #144)
+            {
+                var cdcSec = fx["catalogDomainCoverageMatrix"];
+                void AssertCdcReport(JsonNode expCdc, StudioCatalogDomainCoverageReport actCdc)
+                {
+                    Assert.AreEqual(expCdc.Int("totalDomains", -1), actCdc.TotalDomains);
+                    Assert.AreEqual(expCdc.Int("coveredDomainCount", -1), actCdc.CoveredDomainCount);
+                    Assert.AreEqual(expCdc.Int("thinDomainCount", -1), actCdc.ThinDomainCount);
+                    Assert.AreEqual(expCdc.Int("missingDomainCount", -1), actCdc.MissingDomainCount);
+                    Assert.AreEqual(expCdc.Int("coverageScore", -1), actCdc.CoverageScore);
+                    Assert.AreEqual(expCdc.Str("coverageGrade", ""), actCdc.CoverageGrade);
+                    Assert.AreEqual(expCdc.Str("recommendedNextWizardDomain", ""), actCdc.RecommendedNextWizardDomain);
+                    Assert.AreEqual(expCdc.Str("summary", ""), actCdc.Summary);
+                    Assert.AreEqual(expCdc.Str("markdownMatrix", ""), actCdc.MarkdownMatrix);
+
+                    var expRows = expCdc["rows"].AsArray();
+                    Assert.AreEqual(expRows.Count, actCdc.Rows.Count);
+                    for (int ri = 0; ri < expRows.Count; ri++)
+                    {
+                        var er = expRows[ri];
+                        var ar = actCdc.Rows[ri];
+                        Assert.AreEqual(er.Str("domain", ""), ar.Domain);
+                        Assert.AreEqual(er.Str("label", ""), ar.Label);
+                        Assert.AreEqual(er.Int("existingCount", -1), ar.ExistingCount);
+                        Assert.AreEqual(er.Int("stagedCount", -1), ar.StagedCount);
+                        Assert.AreEqual(er.Int("totalCount", -1), ar.TotalCount);
+                        Assert.AreEqual(er.Int("targetMin", -1), ar.TargetMin);
+                        Assert.AreEqual(er.Str("status", ""), ar.Status);
+                        Assert.AreEqual(er.Int("domainScore", -1), ar.DomainScore);
+                        Assert.AreEqual(er.Str("nextAction", ""), ar.NextAction);
+                    }
+                }
+
+                var cdcWs = new ContentWorkspaceChangeSet();
+                var cdcStagedArr = cdcSec["partialStaged"].AsArray();
+                for (int si = 0; si < cdcStagedArr.Count; si++)
+                {
+                    var sn = cdcStagedArr[si];
+                    cdcWs.StageEdit(sn.Str("id", ""), sn.Str("repoPath", ""), null, sn["currentDoc"], null);
+                }
+
+                AssertCdcReport(
+                    cdcSec["expectedPartial"],
+                    TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(
+                        ContentStudioCatalog.Parse(cdcSec["partialCatalog"]),
+                        cdcWs));
+                AssertCdcReport(
+                    cdcSec["expectedComplete"],
+                    TacSimStudioHealthDashboardModel.AuditCatalogDomainCoverage(
+                        ContentStudioCatalog.Parse(cdcSec["completeCatalog"]),
+                        new ContentWorkspaceChangeSet()));
+            }
         }
     }
 }

@@ -1360,6 +1360,238 @@ namespace TacSim.UI
             plan.MarkdownPlan = sb.ToString();
             return plan;
         }
+
+        // =========================================================================
+        // 12-Domain Catalog Coverage & Next-Wizard Gap Matrix (PR 262 / Engine #144)
+        // =========================================================================
+
+        private static readonly (string domain, string label, int targetMin)[] DomainCoverageSpecs = new[]
+        {
+            ("station", "Stations & Hubs", 2),
+            ("corridor", "Solar Corridor & Ports", 2),
+            ("cast", "Station Cast Packs", 2),
+            ("storefront", "Storefront Vendors", 2),
+            ("quest", "Quest Packs", 1),
+            ("unit", "Ships & Combat Units", 4),
+            ("look", "Unit Pixel Looks", 2),
+            ("component", "Components & Industry", 2),
+            ("mind", "Mind Doctrine Triads", 3),
+            ("region", "Region Biomes", 1),
+            ("arena", "Tactical Arenas", 1),
+            ("encounter", "Frontier Encounters", 1),
+        };
+
+        private static int RoundIntAwayHealth(double val)
+        {
+            return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
+        }
+
+        private static bool DocHasEntryKindHealth(JsonNode doc, string targetKind)
+        {
+            if (doc == null || !doc.IsObject || !doc["entries"].IsObject) return false;
+            foreach (var kv in doc["entries"].AsObject())
+            {
+                if (kv.Value != null && kv.Value.IsObject &&
+                    string.Equals(kv.Value.Str("kind", string.Empty), targetKind, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        public static StudioCatalogDomainCoverageReport AuditCatalogDomainCoverage(
+            ContentStudioCatalog catalog,
+            ContentWorkspaceChangeSet workspace)
+        {
+            var existingCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var stagedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < DomainCoverageSpecs.Length; i++)
+            {
+                existingCounts[DomainCoverageSpecs[i].domain] = 0;
+                stagedCounts[DomainCoverageSpecs[i].domain] = 0;
+            }
+
+            var catalogPackIds = new HashSet<string>(StringComparer.Ordinal);
+            var existingStationIds = new HashSet<string>(StringComparer.Ordinal);
+
+            if (catalog != null)
+            {
+                existingCounts["station"] = catalog.Stations.Count;
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                    existingStationIds.Add(catalog.Stations[i].PackId);
+                existingCounts["corridor"] = catalog.Ports.Count;
+                int vendorSum = 0;
+                for (int i = 0; i < catalog.Ports.Count; i++)
+                    vendorSum += catalog.Ports[i].Vendors.Count;
+                existingCounts["storefront"] = vendorSum;
+                existingCounts["unit"] = catalog.Units.Count;
+                existingCounts["look"] = catalog.Looks.Count;
+
+                int castPackCount = 0;
+                for (int i = 0; i < catalog.Packs.Count; i++)
+                {
+                    var pk = catalog.Packs[i];
+                    catalogPackIds.Add(pk.Id);
+                    string rp = (pk.RepoPath ?? string.Empty).Replace('\\', '/').Trim().ToLowerInvariant();
+                    string pid = (pk.Id ?? string.Empty).Trim().ToLowerInvariant();
+                    string fam = (pk.Family ?? string.Empty).Trim().ToLowerInvariant();
+                    string kind = (pk.Kind ?? string.Empty).Trim().ToLowerInvariant();
+
+                    if (fam == "cast" || rp.StartsWith("cast/", StringComparison.Ordinal) || pid.StartsWith("tacsim.cast.", StringComparison.Ordinal))
+                        castPackCount++;
+                    if (fam == "quests" || rp.StartsWith("quests/", StringComparison.Ordinal) || pid.Contains("quest"))
+                        existingCounts["quest"]++;
+                    if (fam == "component" || fam == "components" ||
+                        rp.StartsWith("weapons/", StringComparison.Ordinal) ||
+                        rp.StartsWith("sensors/", StringComparison.Ordinal) ||
+                        rp.StartsWith("industry/", StringComparison.Ordinal) ||
+                        rp.StartsWith("space/", StringComparison.Ordinal) ||
+                        rp.StartsWith("components/", StringComparison.Ordinal))
+                        existingCounts["component"]++;
+                    if ((rp.StartsWith("minds/", StringComparison.Ordinal) && rp.EndsWith(".manifest.json", StringComparison.Ordinal)) ||
+                        (pid.StartsWith("tacsim.mind.", StringComparison.Ordinal) && !pid.EndsWith(".envelope", StringComparison.Ordinal) && !pid.EndsWith(".script", StringComparison.Ordinal)))
+                        existingCounts["mind"]++;
+                    if (kind == "atlas_region" || rp.StartsWith("atlas/region.", StringComparison.Ordinal) || pid.StartsWith("region.", StringComparison.Ordinal))
+                        existingCounts["region"]++;
+                    if (kind == "arena" || rp.StartsWith("arenas/", StringComparison.Ordinal) || pid.StartsWith("tacsim.arena.", StringComparison.Ordinal))
+                        existingCounts["arena"]++;
+                    if (rp.StartsWith("field/", StringComparison.Ordinal) || rp.Contains("raiders") || pid.StartsWith("tacsim.field.", StringComparison.Ordinal))
+                        existingCounts["encounter"]++;
+                }
+
+                if (castPackCount == 0 && catalog.Npcs.Count > 0)
+                {
+                    var npcPacks = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < catalog.Npcs.Count; i++)
+                        if (!string.IsNullOrEmpty(catalog.Npcs[i].PackId)) npcPacks.Add(catalog.Npcs[i].PackId);
+                    castPackCount = npcPacks.Count;
+                }
+                existingCounts["cast"] = castPackCount;
+            }
+
+            if (workspace != null)
+            {
+                var staged = workspace.GetAllFiles();
+                for (int i = 0; i < staged.Count; i++)
+                {
+                    var sf = staged[i];
+                    if (sf == null) continue;
+                    if (catalogPackIds.Contains(sf.Id) || existingStationIds.Contains(sf.Id)) continue;
+                    string rp = (sf.RepoPath ?? string.Empty).Replace('\\', '/').Trim().ToLowerInvariant();
+                    string sid = (sf.Id ?? string.Empty).Trim().ToLowerInvariant();
+
+                    if (rp.StartsWith("atlas/neighborhood.", StringComparison.Ordinal) || sid.StartsWith("neighborhood.", StringComparison.Ordinal))
+                        stagedCounts["station"]++;
+                    else if (rp.StartsWith("atlas/region.", StringComparison.Ordinal) || sid.StartsWith("region.", StringComparison.Ordinal))
+                        stagedCounts["region"]++;
+                    else if (rp.StartsWith("lane/", StringComparison.Ordinal) || sid.StartsWith("tacsim.lane.", StringComparison.Ordinal))
+                        stagedCounts["corridor"]++;
+                    else if (rp.StartsWith("cast/", StringComparison.Ordinal) || sid.StartsWith("tacsim.cast.", StringComparison.Ordinal))
+                        stagedCounts["cast"]++;
+                    else if (rp.Contains("storefront") || sid.Contains("storefront"))
+                        stagedCounts["storefront"]++;
+                    else if (rp.StartsWith("quests/", StringComparison.Ordinal) || sid.Contains("quest"))
+                        stagedCounts["quest"]++;
+                    else if (rp.StartsWith("looks/", StringComparison.Ordinal) || sid.StartsWith("tacsim.look.", StringComparison.Ordinal))
+                        stagedCounts["look"]++;
+                    else if (rp.StartsWith("units/", StringComparison.Ordinal) || DocHasEntryKindHealth(sf.CurrentDoc, "unit"))
+                        stagedCounts["unit"]++;
+                    else if ((rp.StartsWith("minds/", StringComparison.Ordinal) && rp.EndsWith(".manifest.json", StringComparison.Ordinal)) ||
+                             (sid.StartsWith("tacsim.mind.", StringComparison.Ordinal) && !sid.EndsWith(".envelope", StringComparison.Ordinal) && !sid.EndsWith(".script", StringComparison.Ordinal)))
+                        stagedCounts["mind"]++;
+                    else if (rp.StartsWith("arenas/", StringComparison.Ordinal) || sid.StartsWith("tacsim.arena.", StringComparison.Ordinal))
+                        stagedCounts["arena"]++;
+                    else if (rp.StartsWith("field/", StringComparison.Ordinal) || rp.Contains("raiders") || sid.StartsWith("tacsim.field.", StringComparison.Ordinal))
+                        stagedCounts["encounter"]++;
+                    else if (rp.StartsWith("weapons/", StringComparison.Ordinal) ||
+                             rp.StartsWith("sensors/", StringComparison.Ordinal) ||
+                             rp.StartsWith("industry/", StringComparison.Ordinal) ||
+                             rp.StartsWith("space/", StringComparison.Ordinal) ||
+                             rp.StartsWith("components/", StringComparison.Ordinal))
+                        stagedCounts["component"]++;
+                }
+            }
+
+            var rep = new StudioCatalogDomainCoverageReport
+            {
+                TotalDomains = DomainCoverageSpecs.Length,
+            };
+            int coveredCount = 0;
+            int thinCount = 0;
+            int missingCount = 0;
+            int scoreSum = 0;
+            string firstMissing = string.Empty;
+            string firstThin = string.Empty;
+
+            for (int i = 0; i < DomainCoverageSpecs.Length; i++)
+            {
+                var spec = DomainCoverageSpecs[i];
+                int ex = existingCounts[spec.domain];
+                int st = stagedCounts[spec.domain];
+                int tot = ex + st;
+                string status = tot >= spec.targetMin ? "covered" : tot > 0 ? "thin" : "missing";
+                int dScore = status == "covered"
+                    ? 100
+                    : status == "thin"
+                        ? RoundIntAwayHealth((tot * 100.0) / spec.targetMin)
+                        : 0;
+                string nextAction = status == "covered"
+                    ? $"Covered ({tot}/{spec.targetMin})"
+                    : status == "thin"
+                        ? $"Expand via {spec.domain} wizard ({tot}/{spec.targetMin})"
+                        : $"Create via {spec.domain} wizard (0/{spec.targetMin})";
+
+                if (status == "covered") coveredCount++;
+                else if (status == "thin")
+                {
+                    thinCount++;
+                    if (string.IsNullOrEmpty(firstThin)) firstThin = spec.domain;
+                }
+                else
+                {
+                    missingCount++;
+                    if (string.IsNullOrEmpty(firstMissing)) firstMissing = spec.domain;
+                }
+                scoreSum += dScore;
+
+                rep.Rows.Add(new StudioCatalogDomainCoverageRow
+                {
+                    Domain = spec.domain,
+                    Label = spec.label,
+                    ExistingCount = ex,
+                    StagedCount = st,
+                    TotalCount = tot,
+                    TargetMin = spec.targetMin,
+                    Status = status,
+                    DomainScore = dScore,
+                    NextAction = nextAction,
+                });
+            }
+
+            rep.CoveredDomainCount = coveredCount;
+            rep.ThinDomainCount = thinCount;
+            rep.MissingDomainCount = missingCount;
+            rep.CoverageScore = RoundIntAwayHealth((double)scoreSum / DomainCoverageSpecs.Length);
+            rep.CoverageGrade = QualityGradeForScore(rep.CoverageScore);
+            rep.RecommendedNextWizardDomain = !string.IsNullOrEmpty(firstMissing) ? firstMissing : firstThin;
+            string nextSuffix = !string.IsNullOrEmpty(rep.RecommendedNextWizardDomain)
+                ? $" · Next: {rep.RecommendedNextWizardDomain} wizard"
+                : " · All 12 covered";
+            rep.Summary = $"12-Domain Coverage Grade {rep.CoverageGrade} ({rep.CoverageScore}%) · {coveredCount}/{rep.TotalDomains} covered · {thinCount} thin · {missingCount} missing{nextSuffix}";
+
+            var sb = new StringBuilder();
+            sb.Append("## 12-Domain Content Studio Catalog Coverage Matrix\n\n");
+            sb.Append($"- **Score:** Grade {rep.CoverageGrade} ({rep.CoverageScore}%) — {coveredCount}/{rep.TotalDomains} covered, {thinCount} thin, {missingCount} missing\n");
+            sb.Append($"- **Recommended Next Wizard:** {(!string.IsNullOrEmpty(rep.RecommendedNextWizardDomain) ? $"`{rep.RecommendedNextWizardDomain}`" : "None (all 12 domains covered)")}\n\n");
+            sb.Append("| Domain | Wizard | Existing | Staged | Target | Status | Score |\n");
+            sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |");
+            for (int i = 0; i < rep.Rows.Count; i++)
+            {
+                var r = rep.Rows[i];
+                sb.Append($"\n| {r.Label} | `{r.Domain}` | {r.ExistingCount} | +{r.StagedCount} | {r.TargetMin} | {r.Status} | {r.DomainScore}% |");
+            }
+            rep.MarkdownMatrix = sb.ToString();
+            return rep;
+        }
     }
 
     public sealed class StudioLiveHotspot
@@ -1483,5 +1715,32 @@ namespace TacSim.UI
         public readonly List<StudioAuthoringBacklogItem> Items = new List<StudioAuthoringBacklogItem>();
         public string Summary = string.Empty;
         public string MarkdownPlan = string.Empty;
+    }
+
+    public sealed class StudioCatalogDomainCoverageRow
+    {
+        public string Domain = string.Empty;
+        public string Label = string.Empty;
+        public int ExistingCount;
+        public int StagedCount;
+        public int TotalCount;
+        public int TargetMin;
+        public string Status = "missing";
+        public int DomainScore;
+        public string NextAction = string.Empty;
+    }
+
+    public sealed class StudioCatalogDomainCoverageReport
+    {
+        public int TotalDomains = 12;
+        public int CoveredDomainCount;
+        public int ThinDomainCount;
+        public int MissingDomainCount;
+        public int CoverageScore;
+        public string CoverageGrade = "F";
+        public string RecommendedNextWizardDomain = string.Empty;
+        public readonly List<StudioCatalogDomainCoverageRow> Rows = new List<StudioCatalogDomainCoverageRow>();
+        public string Summary = string.Empty;
+        public string MarkdownMatrix = string.Empty;
     }
 }

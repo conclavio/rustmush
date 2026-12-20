@@ -13,10 +13,11 @@
     type AuditPillarFilter,
   } from "$lib/content/integrity-audit";
   import {
+    auditCatalogDomainCoverage,
     buildAuthoringBacklogPlan,
     buildLiveStudioCommandCenter,
     executeLiveStudioOneClickFix,
-    type AuthoringBacklogWizardDomain,
+    type StudioWizardCoverageDomain,
   } from "$lib/content/studio-health-dashboard";
 
   let {
@@ -33,7 +34,7 @@
       updates: Array<{ id: string; nextDoc: JsonValue }>,
       summary: string,
     ) => void;
-    onLaunchWizard?: (domain: Exclude<AuthoringBacklogWizardDomain, "">) => void;
+    onLaunchWizard?: (domain: StudioWizardCoverageDomain) => void;
   } = $props();
 
   let filter = $state<"all" | "error" | "warning" | "drift">("all");
@@ -45,6 +46,7 @@
   const driftSyncPlan = $derived(planLiveWorldDriftSync(report, stagedFiles));
   const commandCenter = $derived(buildLiveStudioCommandCenter(catalog, stagedFiles));
   const backlogPlan = $derived(buildAuthoringBacklogPlan(catalog, stagedFiles));
+  const domainCoverage = $derived(auditCatalogDomainCoverage(catalog, stagedFiles));
   const triageScorecard = $derived(commandCenter.scorecard);
   const dashboard = $derived(triageScorecard.dashboard);
 
@@ -112,6 +114,20 @@
       }
     }
     copyNotice = "Release Triage Scorecard generated (clipboard unavailable in headless mode).";
+  }
+
+  async function copyDomainCoverageMatrix(): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(domainCoverage.markdownMatrix);
+        copyNotice = "Copied 12-Domain Catalog Coverage Matrix Markdown to clipboard.";
+        return;
+      } catch {
+        copyNotice = "Clipboard write failed.";
+        return;
+      }
+    }
+    copyNotice = "12-Domain Catalog Coverage Matrix generated (clipboard unavailable in headless mode).";
   }
 </script>
 
@@ -253,6 +269,64 @@
       {/if}
     </div>
   {/if}
+
+  <div class="triage-box" data-testid="catalog-12domain-coverage">
+    <div class="audit-head">
+      <strong>{domainCoverage.summary}</strong>
+      <div class="pillar-actions">
+        {#if domainCoverage.recommendedNextWizardDomain && onLaunchWizard}
+          <button
+            type="button"
+            class="jump-btn priority-btn"
+            data-testid="launch-next-domain-wizard-btn"
+            onclick={() => {
+              if (domainCoverage.recommendedNextWizardDomain) {
+                onLaunchWizard(domainCoverage.recommendedNextWizardDomain);
+              }
+            }}
+          >
+            Launch {domainCoverage.recommendedNextWizardDomain} Wizard
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="jump-btn"
+          data-testid="copy-12domain-md-btn"
+          onclick={() => void copyDomainCoverageMatrix()}
+        >
+          Copy 12-Domain Matrix (.md)
+        </button>
+      </div>
+    </div>
+    <div class="triage-rows">
+      {#each domainCoverage.rows.filter((r) => r.status !== "covered").slice(0, 6) as row (row.domain)}
+        <div
+          class="audit-row"
+          class:is-error={row.status === "missing"}
+          data-testid={`domain-gap-${row.domain}`}
+        >
+          <div class="row-body">
+            <div class="row-meta">
+              <span class="sev-badge" class:err={row.status === "missing"}>{row.status}</span>
+              <strong>{row.label}</strong>
+              <span class="audit-sub">
+                {row.totalCount}/{row.targetMin} ({row.existingCount} catalog + {row.stagedCount} staged · {row.domainScore}%)
+              </span>
+            </div>
+          </div>
+          {#if onLaunchWizard}
+            <button
+              type="button"
+              class="jump-btn"
+              onclick={() => onLaunchWizard(row.domain)}
+            >
+              Open {row.domain} Wizard
+            </button>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  </div>
 
   {#if backlogPlan.totalItems > 0}
     <div class="triage-box" data-testid="studio-authoring-backlog">
