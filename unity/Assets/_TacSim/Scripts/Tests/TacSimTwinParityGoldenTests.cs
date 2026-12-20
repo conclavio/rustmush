@@ -10545,6 +10545,53 @@ namespace TacSim.Tests
                 AssertCccReport(cccSec["expectedGapped"], TacSimCastPackAuditModel.AuditCatalogCastCoverage(ContentStudioCatalog.Parse(cccSec["gappedCatalog"])));
                 AssertCccReport(cccSec["expectedHealthy"], TacSimCastPackAuditModel.AuditCatalogCastCoverage(ContentStudioCatalog.Parse(cccSec["healthyCatalog"])));
             }
+
+            // Visual Standalone Cast Pack Creation Wizard (engine #136)
+            {
+                var cpwSec = fx["castPackCreationWizard"];
+                var cpwCases = cpwSec["cases"].AsArray();
+                for (int ci = 0; ci < cpwCases.Count; ci++)
+                {
+                    var tc = cpwCases[ci];
+                    var exp = tc["expected"];
+                    var draft = TacSimContentWizardModel.BuildNewCastPackDraft(
+                        tc.Str("slug", ""),
+                        tc.Str("label", ""),
+                        tc.Str("archetype", "station_operations"),
+                        tc.Str("stationPackId", ""),
+                        tc.Str("primaryRoom", ""),
+                        tc.Str("secondaryRoom", ""));
+                    Assert.AreEqual(exp.Str("packId", ""), draft.Primary.Id);
+                    Assert.AreEqual(exp.Str("repoPath", ""), draft.Primary.RepoPath);
+                    Assert.AreEqual(exp.Str("summary", ""), draft.Summary);
+
+                    var gate = TacSimCastPackAuditModel.AnalyzeReleaseGate(draft.Primary.Doc, null);
+                    Assert.AreEqual(exp.Int("npcCount", -1), gate.NpcCount);
+                    Assert.AreEqual(exp.Int("lorePoolCount", -1), gate.LorePoolCount);
+                    Assert.AreEqual(exp.Str("releaseGrade", ""), gate.Grade);
+                    Assert.AreEqual(exp.Int("releaseScore", -1), gate.ReadinessScore);
+                    Assert.AreEqual(exp.Int("errorCount", -1), gate.ErrorCount);
+                    Assert.AreEqual(exp.Int("warningCount", -1), gate.WarningCount);
+                    Assert.AreEqual(exp.Str("loreTag", ""), gate.Audit.LoreCoverage[0].Tag);
+
+                    var actNpcIds = new List<string>();
+                    foreach (var kv in draft.Primary.Doc["entries"].AsObject())
+                    {
+                        if (kv.Key.StartsWith("npc.", StringComparison.Ordinal))
+                            actNpcIds.Add(kv.Key);
+                    }
+                    actNpcIds.Sort(StringComparer.Ordinal);
+                    var expNpcIds = exp["npcEntryIds"].AsArray();
+                    Assert.AreEqual(expNpcIds.Count, actNpcIds.Count);
+                    for (int ni = 0; ni < expNpcIds.Count; ni++)
+                        Assert.AreEqual(expNpcIds[ni].AsString(""), actNpcIds[ni]);
+
+                    var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                    Assert.AreEqual(exp.Str("previewGrade", ""), prev.Rollup.OverallGrade);
+                    Assert.AreEqual(exp.Int("previewScore", -1), prev.Rollup.OverallScore);
+                    Assert.AreEqual(exp.Bool("readyToStage", false), prev.ReadyToStage);
+                }
+            }
         }
     }
 }

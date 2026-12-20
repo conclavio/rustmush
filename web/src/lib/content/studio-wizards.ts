@@ -43,6 +43,7 @@ export type CorridorArchetype = "belt_trade_spur" | "outer_mining_loop" | "patro
 export type QuestPackArchetype = "station_onboarding" | "trade_delivery" | "branching_choice_arc";
 export type ArenaArchetype = "crossroads_skirmish" | "twin_ridge_assault" | "proving_duel_ground";
 export type EncounterArchetype = "frontier_skirmish" | "convoy_interdiction" | "heavy_raider_gauntlet";
+export type CastPackArchetype = "station_operations" | "trade_consortium" | "frontier_garrison";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -2213,6 +2214,298 @@ export function buildNewEncounterDraft(opts: {
     },
     companions: [],
     summary: `Generated ${arch} frontier raider table ${label} (${repoPath}, ${raiders.length} waves, ${totalHulls} hulls).`,
+  };
+}
+
+/**
+ * Generate a standalone Station Cast & Lore Pool pack (`cast/<slug>.json`) with
+ * 3 distinct station regulars (1 major + 2 minor), synced interface commands,
+ * distinct personas/speech styles/fallbacks, and 1 subscribed multi-fact Lore Pool
+ * scoring Grade A 100% across all Cast Release Gate & Workspace Quality auditors.
+ */
+export function buildNewCastPackDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: CastPackArchetype;
+  stationPackId?: string;
+  primaryRoom?: string;
+  secondaryRoom?: string;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "vesta_hub");
+  const label = opts.label.trim() || "Vesta Hub";
+  const arch: CastPackArchetype =
+    opts.archetype === "trade_consortium" || opts.archetype === "frontier_garrison"
+      ? opts.archetype
+      : "station_operations";
+  const stationPackId = opts.stationPackId?.trim() || "neighborhood.ceres_freeport";
+  const primaryRoom = opts.primaryRoom?.trim() || "room.c04_concourse";
+  const secondaryRoom = opts.secondaryRoom?.trim() || primaryRoom;
+
+  const packId = `tacsim.cast.${slug}`;
+  const repoPath = `cast/${slug}.json`;
+  const loreTag = `hub_${slug}`;
+  const loreEntryId = `lore.${slug}_briefing`;
+
+  interface CastMemberSpec {
+    suffix: string;
+    name: string;
+    tier: "major" | "minor";
+    room: string;
+    persona: string;
+    background: string;
+    speechStyle: string;
+    goals: string[];
+    knows: string[];
+    doesNotKnow: string[];
+    fallback: string[];
+    interfaces: string[];
+    commandRefs: string[];
+  }
+
+  let loreFacts: Array<{ tier: string; subject: string; fact: string }>;
+  let members: CastMemberSpec[];
+
+  if (arch === "trade_consortium") {
+    loreFacts = [
+      {
+        tier: "public",
+        subject: `${label} exchange ledger`,
+        fact: `${label} posts verified commodity asks and bids along the main gallery every shift change.`,
+      },
+      {
+        tier: "guarded",
+        subject: `${label} credit reserve`,
+        fact: `Consortium factors settle bulk ore lots in cleared credits once assay seals pass berth inspection.`,
+      },
+    ];
+    members = [
+      {
+        suffix: "factor",
+        name: `${label} Chief Factor`,
+        tier: "major",
+        room: primaryRoom,
+        persona: `Seasoned commodity broker coordinating spot bids, charter ledgers, and exchange terms at ${label}.`,
+        background: `Has balanced multi-port freight ledgers and consortium reserves across ${label} for years.`,
+        speechStyle: "Measured, exact, and anchored in tonnage and credit spreads.",
+        goals: ["Keep exchange quotes liquid and freight contracts settled cleanly."],
+        knows: [`${label} spot commodity prices, consortium terms, and active trade lanes.`],
+        doesNotKnow: ["Private competitor bids or off-ledger salvage deals."],
+        fallback: [`Quotes for ${label} are posted live on the board; bring manifests to the counter.`],
+        interfaces: ["quest", "help"],
+        commandRefs: ["+quest", "+market"],
+      },
+      {
+        suffix: "assayer",
+        name: `${label} Ore Assayer`,
+        tier: "minor",
+        room: secondaryRoom,
+        persona: `Methodical metallurgist testing belt ore purity, moisture content, and grade certificates at ${label}.`,
+        background: `Runs spectrographic benches beside the cargo locks to stamp incoming alloy lots.`,
+        speechStyle: "Dry, technical, and concise.",
+        goals: ["Certify cargo purity accurately before settlement."],
+        knows: [`${label} ore grading thresholds, smelter intakes, and sample queues.`],
+        doesNotKnow: ["Long-range fleet movements outside the trade corridor."],
+        fallback: ["Leave ore samples on the tray; purity stamps clear in order of arrival."],
+        interfaces: ["help"],
+        commandRefs: ["+market"],
+      },
+      {
+        suffix: "clerk",
+        name: `${label} Manifest Clerk`,
+        tier: "minor",
+        room: primaryRoom,
+        persona: `Quick-minded customs and cooperative registry clerk logging incoming freight bills at ${label}.`,
+        background: `Maintains cooperative member rolls and dockside bond clearances at ${label}.`,
+        speechStyle: "Crisp, polite, and organized.",
+        goals: ["Clear cooperative bills and berth chits without backlog."],
+        knows: [`${label} cooperative enrollment rules, tariffs, and manifest filings.`],
+        doesNotKnow: ["Unregistered cargo holds outside customs inspection."],
+        fallback: ["Keep your manifest number handy and I can stamp your clearance right away."],
+        interfaces: ["coop", "help"],
+        commandRefs: ["+coop"],
+      },
+    ];
+  } else if (arch === "frontier_garrison") {
+    loreFacts = [
+      {
+        tier: "public",
+        subject: `${label} watch standing orders`,
+        fact: `${label} garrison pickets monitor approach vectors and publish corridor hazard advisories every watch.`,
+      },
+      {
+        tier: "guarded",
+        subject: `${label} escort response`,
+        fact: `Armed patrol cutters deploy from ${label} whenever transponder squawks flag raider interdiction.`,
+      },
+    ];
+    members = [
+      {
+        suffix: "commander",
+        name: `${label} Watch Commander`,
+        tier: "major",
+        room: primaryRoom,
+        persona: `Disciplined tactical watch officer directing perimeter pickets and convoy advisories from ${label}.`,
+        background: `Has commanded frontier picket rotations and docking security at ${label} through several belt seasons.`,
+        speechStyle: "Clipped, steady, and focused on bearings and threat windows.",
+        goals: ["Keep approach corridors clear and coordinate escort readiness."],
+        knows: [`${label} patrol schedules, raider sighting logs, and defensive readiness.`],
+        doesNotKnow: ["Private merchant profit margins or civilian passenger itineraries."],
+        fallback: [`Watch board at ${label} is current; report any unscheduled burns immediately.`],
+        interfaces: ["quest", "help"],
+        commandRefs: ["+quest", "+ship"],
+      },
+      {
+        suffix: "warden",
+        name: `${label} Patrol Warden`,
+        tier: "minor",
+        room: secondaryRoom,
+        persona: `Alert dockside security warden inspecting hull transponders and ordnance locks at ${label}.`,
+        background: `Handles lock-side safety checks and cutter turnaround briefs for ${label}.`,
+        speechStyle: "Direct, vigilant, and plainspoken.",
+        goals: ["Verify safe weapon locks and clean departure clearances."],
+        knows: [`${label} airlock protocols, cutter refit bays, and berth safety codes.`],
+        doesNotKnow: ["Encrypted high-command fleet dispatches."],
+        fallback: ["Transponders stay active inside approach range; check the board for clearance slots."],
+        interfaces: ["help"],
+        commandRefs: ["+ship"],
+      },
+      {
+        suffix: "liaison",
+        name: `${label} Corridor Liaison`,
+        tier: "minor",
+        room: primaryRoom,
+        persona: `Resourceful civil-defense coordinator linking merchant cooperatives with ${label} escort briefings.`,
+        background: `Coordinates joint convoy registries and mutual-aid notices across ${label}.`,
+        speechStyle: "Calm, practical, and reassuring.",
+        goals: ["Enroll independent haulers into corridor watch advisories."],
+        knows: [`${label} cooperative watch schedules, escort sign-ups, and shelter drills.`],
+        doesNotKnow: ["Private syndicate drop points."],
+        fallback: ["Log your hull on the cooperative watch slate before undocking into outer lanes."],
+        interfaces: ["coop", "help"],
+        commandRefs: ["+coop"],
+      },
+    ];
+  } else {
+    loreFacts = [
+      {
+        tier: "public",
+        subject: `${label} berthing schedule`,
+        fact: `${label} rotates freighter berths on a strict four-hour window with priority for water and fuel carriers.`,
+      },
+      {
+        tier: "guarded",
+        subject: `${label} deck maintenance`,
+        fact: `Station crews inspect airlock seals and cargo gantry rails across ${label} prior to every heavy offload.`,
+      },
+    ];
+    members = [
+      {
+        suffix: "dockmaster",
+        name: `${label} Dockmaster`,
+        tier: "major",
+        room: primaryRoom,
+        persona: `Calm, exacting berthing officer keeping freighter arrivals and airlock clearances orderly at ${label}.`,
+        background: `Has overseen docking manifests, tug schedules, and berth traffic at ${label} for a decade.`,
+        speechStyle: "Crisp, practical, and attentive to mass and clearance timings.",
+        goals: ["Keep berths cycling smoothly and departure manifests accurate."],
+        knows: [`${label} berth traffic, deck layout, and corridor arrival windows.`],
+        doesNotKnow: ["Sealed military movement orders outside local traffic control."],
+        fallback: [`Berth slate for ${label} is open on my console; state your hull and lock number.`],
+        interfaces: ["quest", "help"],
+        commandRefs: ["+quest", "+ship"],
+      },
+      {
+        suffix: "dispatcher",
+        name: `${label} Berth Dispatcher`,
+        tier: "minor",
+        room: secondaryRoom,
+        persona: `Sharp-eyed cargo traffic coordinator routing freight carts and exchange deliveries around ${label}.`,
+        background: `Tracks spot board movements and dock-to-exchange transfers throughout ${label}.`,
+        speechStyle: "Brisk, numbers-focused, and matter-of-fact.",
+        goals: ["Route cargo manifests cleanly between airlocks and trade floors."],
+        knows: [`${label} cargo queues, exchange boards, and transfer delays.`],
+        doesNotKnow: ["Private broker credit lines."],
+        fallback: ["Check the live board for bay assignments; cargo bays clear in manifest order."],
+        interfaces: ["help"],
+        commandRefs: ["+market"],
+      },
+      {
+        suffix: "quartermaster",
+        name: `${label} Hull Quartermaster`,
+        tier: "minor",
+        room: primaryRoom,
+        persona: `Dependable maintenance lead organizing spare gaskets, tool loans, and cooperative yard slots at ${label}.`,
+        background: `Keeps repair lockers stocked and cooperative deck crews equipped at ${label}.`,
+        speechStyle: "Grounded, steady, and plain.",
+        goals: ["Keep station utilities pressurized and cooperative hulls serviced."],
+        knows: [`${label} repair bay bookings, cooperative dues, and spare part inventories.`],
+        doesNotKnow: ["Deep-belt exploration claims beyond registered charts."],
+        fallback: ["Sign the yard log for spare seals or cooperative workshop time."],
+        interfaces: ["coop", "help"],
+        commandRefs: ["+coop"],
+      },
+    ];
+  }
+
+  const entries: Record<string, JsonValue> = {
+    [loreEntryId]: {
+      kind: "lore",
+      def: {
+        tag: loreTag,
+        entries: loreFacts.map((f) => ({
+          tier: f.tier,
+          subject: f.subject,
+          fact: f.fact,
+        })),
+      },
+    },
+  };
+
+  for (const m of members) {
+    entries[`npc.${slug}_${m.suffix}`] = {
+      kind: "npc",
+      def: {
+        name: m.name,
+        tier: m.tier,
+        room_pack: stationPackId,
+        room: m.room,
+        tags: [loreTag],
+        profile: {
+          persona: m.persona,
+          background: m.background,
+          speech_style: m.speechStyle,
+          goals: m.goals,
+          knows: m.knows,
+          does_not_know: m.doesNotKnow,
+          fallback: m.fallback,
+          interfaces: m.interfaces,
+          command_refs: m.commandRefs,
+        },
+      },
+    };
+  }
+
+  const doc: JsonValue = {
+    manifest: {
+      id: packId,
+      version: 1,
+      kind: "campaign_seed",
+      digest: "0".repeat(64),
+      requires: [{ id: stationPackId, version: 1 }],
+    },
+    entries,
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath,
+      tab: "npcs",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${arch} cast pack ${label} (${repoPath}, ${members.length} cast members, 1 lore pool).`,
   };
 }
 

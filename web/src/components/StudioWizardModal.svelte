@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import {
     buildNewArenaDraft,
+    buildNewCastPackDraft,
     buildNewComponentDraft,
     buildNewCorridorDraft,
     buildNewEncounterDraft,
@@ -15,6 +16,7 @@
     previewWizardDraftQuality,
     sanitizeSlug,
     type ArenaArchetype,
+    type CastPackArchetype,
     type ComponentArchetype,
     type CorridorArchetype,
     type EncounterArchetype,
@@ -43,7 +45,8 @@
     | "corridor"
     | "quest"
     | "arena"
-    | "encounter";
+    | "encounter"
+    | "cast";
 
   interface GoodDraftRow {
     id: number;
@@ -123,6 +126,12 @@
   let encounterCarrierUnit = $state<string>("tacsim.unit.dray");
   let encounterPrimaryHullUnit = $state<string>("tacsim.unit.line_tank");
   let encounterHeavyHullUnit = $state<string>("tacsim.unit.heavy_mk1");
+
+  // Standalone Cast Pack fields
+  let castArchetype = $state<CastPackArchetype>("station_operations");
+  let castStationPackId = $state<string>("neighborhood.ceres_freeport");
+  let castPrimaryRoom = $state<string>("room.c04_concourse");
+  let castSecondaryRoom = $state<string>("room.c06_exchange");
 
   // Unit Look fields
   let lookUnitId = $state<string>("tacsim.unit.vanguard_tank");
@@ -245,7 +254,9 @@
                     ? "dust_basin"
                     : domain === "encounter"
                       ? "belt_raiders"
-                      : "custom_component",
+                      : domain === "cast"
+                        ? "vesta_hub"
+                        : "custom_component",
     );
     if (domain === "station") {
       const files = [
@@ -328,6 +339,15 @@
           id: `tacsim.field.${clean}`,
           repoPath: `field/${clean}.json`,
           exists: isExisting(`tacsim.field.${clean}`, `field/${clean}.json`),
+        },
+      ];
+    }
+    if (domain === "cast") {
+      return [
+        {
+          id: `tacsim.cast.${clean}`,
+          repoPath: `cast/${clean}.json`,
+          exists: isExisting(`tacsim.cast.${clean}`, `cast/${clean}.json`),
         },
       ];
     }
@@ -427,6 +447,15 @@
           carrierUnit: encounterCarrierUnit,
           primaryHullUnit: encounterPrimaryHullUnit,
           heavyHullUnit: encounterHeavyHullUnit,
+        });
+      } else if (domain === "cast") {
+        result = buildNewCastPackDraft({
+          slug,
+          label: title,
+          archetype: castArchetype,
+          stationPackId: castStationPackId,
+          primaryRoom: castPrimaryRoom,
+          secondaryRoom: castSecondaryRoom,
         });
       } else {
         result = buildNewComponentDraft({
@@ -569,6 +598,17 @@
       encounterHeavyHullUnit =
         firstHeavy?.unit_id ??
         (unitChoices.length > 0 ? encounterPrimaryHullUnit : "tacsim.unit.heavy_mk1");
+    } else if (next === "cast") {
+      const staffedPacks = new Set(npcChoices.map((n) => n.room_pack));
+      const targetStation =
+        stationChoices.find((s) => !staffedPacks.has(s.packId)) ?? stationChoices[0];
+      const stSlug = targetStation?.slug ?? "vesta_hub";
+      slug = stSlug;
+      title = targetStation?.name || "Vesta Hub";
+      castArchetype = "station_operations";
+      castStationPackId = targetStation?.packId ?? "neighborhood.ceres_freeport";
+      castPrimaryRoom = targetStation?.rooms[0]?.id ?? "room.c04_concourse";
+      castSecondaryRoom = targetStation?.rooms[1]?.id ?? castPrimaryRoom;
     } else {
       slug = "rail_75";
       title = "75 mm railgun";
@@ -678,6 +718,17 @@
           heavyHullUnit: encounterHeavyHullUnit,
         }),
       );
+    } else if (domain === "cast") {
+      onGenerate(
+        buildNewCastPackDraft({
+          slug,
+          label: title,
+          archetype: castArchetype,
+          stationPackId: castStationPackId,
+          primaryRoom: castPrimaryRoom,
+          secondaryRoom: castSecondaryRoom,
+        }),
+      );
     } else {
       onGenerate(
         buildNewComponentDraft({
@@ -768,6 +819,14 @@
       onclick={() => switchDomain("encounter")}
     >
       New Raider Encounters
+    </button>
+    <button
+      type="button"
+      class="pill"
+      class:active={domain === "cast"}
+      onclick={() => switchDomain("cast")}
+    >
+      New Cast Pack
     </button>
   </div>
 
@@ -1129,6 +1188,32 @@
           <option value={u.unit_id}>{u.label}</option>
         {/each}
       </datalist>
+    {:else if domain === "cast"}
+      <label class="field-label">
+        <span>Cast Pack Archetype</span>
+        <select bind:value={castArchetype}>
+          <option value="station_operations">Station Operations (Dockmaster + Dispatcher + Quartermaster)</option>
+          <option value="trade_consortium">Trade Consortium (Chief Factor + Ore Assayer + Manifest Clerk)</option>
+          <option value="frontier_garrison">Frontier Garrison (Watch Commander + Patrol Warden + Liaison)</option>
+        </select>
+      </label>
+      <label class="field-label">
+        <span>Target Station Pack ID</span>
+        <input type="text" list="wiz-cast-stations" bind:value={castStationPackId} />
+      </label>
+      <datalist id="wiz-cast-stations">
+        {#each stationChoices as st (st.packId)}
+          <option value={st.packId}>{st.name}</option>
+        {/each}
+      </datalist>
+      <label class="field-label">
+        <span>Primary Hub Room ID</span>
+        <input type="text" bind:value={castPrimaryRoom} />
+      </label>
+      <label class="field-label">
+        <span>Secondary Room ID</span>
+        <input type="text" bind:value={castSecondaryRoom} />
+      </label>
     {:else}
       <label class="field-label">
         <span>Component Kind</span>

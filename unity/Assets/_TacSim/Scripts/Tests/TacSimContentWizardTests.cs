@@ -384,5 +384,39 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, ready.TotalWarnings);
             }
         }
+
+        [Test]
+        public void BuildNewCastPackDraft_AllArchetypesScoreGradeA100AcrossCastReleaseGateAndPreview()
+        {
+            string[] archetypes = { "station_operations", "trade_consortium", "frontier_garrison" };
+            for (int i = 0; i < archetypes.Length; i++)
+            {
+                string arch = archetypes[i];
+                var draft = TacSimContentWizardModel.BuildNewCastPackDraft(
+                    "hub_" + arch,
+                    "Hub " + arch,
+                    arch,
+                    "neighborhood.ceres_freeport",
+                    "room.c04_concourse",
+                    "room.c06_exchange");
+                Assert.AreEqual("tacsim.cast.hub_" + arch, draft.Primary.Id);
+                Assert.AreEqual("cast/hub_" + arch + ".json", draft.Primary.RepoPath);
+                Assert.AreEqual(ContentStudioTab.Npcs, draft.Primary.Tab);
+
+                var gate = TacSimCastPackAuditModel.AnalyzeReleaseGate(draft.Primary.Doc, null);
+                Assert.IsTrue(gate.ReadyForRelease);
+                Assert.AreEqual("A", gate.Grade);
+                Assert.AreEqual(100, gate.ReadinessScore);
+                Assert.AreEqual(0, gate.ErrorCount);
+                Assert.AreEqual(0, gate.WarningCount);
+                Assert.AreEqual(3, gate.NpcCount);
+                Assert.AreEqual(1, gate.LorePoolCount);
+
+                var prev = TacSimContentWizardModel.PreviewDraftQuality(draft, null);
+                Assert.IsTrue(prev.ReadyToStage);
+                Assert.AreEqual("A", prev.Rollup.OverallGrade);
+                Assert.AreEqual(100, prev.Rollup.OverallScore);
+            }
+        }
     }
 }

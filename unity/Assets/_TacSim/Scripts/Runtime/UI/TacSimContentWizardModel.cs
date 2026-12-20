@@ -2089,6 +2089,251 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewCastPackDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "station_operations",
+            string rawStationPackId = null,
+            string rawPrimaryRoom = null,
+            string rawSecondaryRoom = null)
+        {
+            string slug = SanitizeSlug(rawSlug, "vesta_hub");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Vesta Hub" : rawLabel.Trim();
+            string arch = archetype == "trade_consortium" || archetype == "frontier_garrison"
+                ? archetype
+                : "station_operations";
+            string stationPackId = string.IsNullOrWhiteSpace(rawStationPackId)
+                ? "neighborhood.ceres_freeport"
+                : rawStationPackId.Trim();
+            string primaryRoom = string.IsNullOrWhiteSpace(rawPrimaryRoom)
+                ? "room.c04_concourse"
+                : rawPrimaryRoom.Trim();
+            string secondaryRoom = string.IsNullOrWhiteSpace(rawSecondaryRoom)
+                ? primaryRoom
+                : rawSecondaryRoom.Trim();
+
+            string packId = "tacsim.cast." + slug;
+            string repoPath = "cast/" + slug + ".json";
+            string loreTag = "hub_" + slug;
+            string loreEntryId = $"lore.{slug}_briefing";
+
+            var entries = JsonNode.NewObject();
+
+            void AddLore(params (string tier, string subject, string fact)[] facts)
+            {
+                var def = JsonNode.NewObject();
+                def["tag"] = JsonNode.FromString(loreTag);
+                var arr = JsonNode.NewArray();
+                for (int i = 0; i < facts.Length; i++)
+                {
+                    var f = JsonNode.NewObject();
+                    f["tier"] = JsonNode.FromString(facts[i].tier);
+                    f["subject"] = JsonNode.FromString(facts[i].subject);
+                    f["fact"] = JsonNode.FromString(facts[i].fact);
+                    arr.Add(f);
+                }
+                def["entries"] = arr;
+                entries[loreEntryId] = WrapEntry("lore", def);
+            }
+
+            void AddNpc(
+                string suffix,
+                string name,
+                string tier,
+                string room,
+                string persona,
+                string background,
+                string speechStyle,
+                string[] goals,
+                string[] knows,
+                string[] doesNotKnow,
+                string[] fallback,
+                string[] interfaces,
+                string[] commandRefs)
+            {
+                var prof = JsonNode.NewObject();
+                prof["persona"] = JsonNode.FromString(persona);
+                prof["background"] = JsonNode.FromString(background);
+                prof["speech_style"] = JsonNode.FromString(speechStyle);
+                prof["goals"] = MakeStringArray(goals);
+                prof["knows"] = MakeStringArray(knows);
+                prof["does_not_know"] = MakeStringArray(doesNotKnow);
+                prof["fallback"] = MakeStringArray(fallback);
+                prof["interfaces"] = MakeStringArray(interfaces);
+                prof["command_refs"] = MakeStringArray(commandRefs);
+
+                var def = JsonNode.NewObject();
+                def["name"] = JsonNode.FromString(name);
+                def["tier"] = JsonNode.FromString(tier);
+                def["room_pack"] = JsonNode.FromString(stationPackId);
+                def["room"] = JsonNode.FromString(room);
+                def["tags"] = MakeStringArray(new[] { loreTag });
+                def["profile"] = prof;
+
+                entries[$"npc.{slug}_{suffix}"] = WrapEntry("npc", def);
+            }
+
+            if (arch == "trade_consortium")
+            {
+                AddLore(
+                    ("public", $"{label} exchange ledger", $"{label} posts verified commodity asks and bids along the main gallery every shift change."),
+                    ("guarded", $"{label} credit reserve", "Consortium factors settle bulk ore lots in cleared credits once assay seals pass berth inspection."));
+                AddNpc(
+                    "factor",
+                    $"{label} Chief Factor",
+                    "major",
+                    primaryRoom,
+                    $"Seasoned commodity broker coordinating spot bids, charter ledgers, and exchange terms at {label}.",
+                    $"Has balanced multi-port freight ledgers and consortium reserves across {label} for years.",
+                    "Measured, exact, and anchored in tonnage and credit spreads.",
+                    new[] { "Keep exchange quotes liquid and freight contracts settled cleanly." },
+                    new[] { $"{label} spot commodity prices, consortium terms, and active trade lanes." },
+                    new[] { "Private competitor bids or off-ledger salvage deals." },
+                    new[] { $"Quotes for {label} are posted live on the board; bring manifests to the counter." },
+                    new[] { "quest", "help" },
+                    new[] { "+quest", "+market" });
+                AddNpc(
+                    "assayer",
+                    $"{label} Ore Assayer",
+                    "minor",
+                    secondaryRoom,
+                    $"Methodical metallurgist testing belt ore purity, moisture content, and grade certificates at {label}.",
+                    "Runs spectrographic benches beside the cargo locks to stamp incoming alloy lots.",
+                    "Dry, technical, and concise.",
+                    new[] { "Certify cargo purity accurately before settlement." },
+                    new[] { $"{label} ore grading thresholds, smelter intakes, and sample queues." },
+                    new[] { "Long-range fleet movements outside the trade corridor." },
+                    new[] { "Leave ore samples on the tray; purity stamps clear in order of arrival." },
+                    new[] { "help" },
+                    new[] { "+market" });
+                AddNpc(
+                    "clerk",
+                    $"{label} Manifest Clerk",
+                    "minor",
+                    primaryRoom,
+                    $"Quick-minded customs and cooperative registry clerk logging incoming freight bills at {label}.",
+                    $"Maintains cooperative member rolls and dockside bond clearances at {label}.",
+                    "Crisp, polite, and organized.",
+                    new[] { "Clear cooperative bills and berth chits without backlog." },
+                    new[] { $"{label} cooperative enrollment rules, tariffs, and manifest filings." },
+                    new[] { "Unregistered cargo holds outside customs inspection." },
+                    new[] { "Keep your manifest number handy and I can stamp your clearance right away." },
+                    new[] { "coop", "help" },
+                    new[] { "+coop" });
+            }
+            else if (arch == "frontier_garrison")
+            {
+                AddLore(
+                    ("public", $"{label} watch standing orders", $"{label} garrison pickets monitor approach vectors and publish corridor hazard advisories every watch."),
+                    ("guarded", $"{label} escort response", $"Armed patrol cutters deploy from {label} whenever transponder squawks flag raider interdiction."));
+                AddNpc(
+                    "commander",
+                    $"{label} Watch Commander",
+                    "major",
+                    primaryRoom,
+                    $"Disciplined tactical watch officer directing perimeter pickets and convoy advisories from {label}.",
+                    $"Has commanded frontier picket rotations and docking security at {label} through several belt seasons.",
+                    "Clipped, steady, and focused on bearings and threat windows.",
+                    new[] { "Keep approach corridors clear and coordinate escort readiness." },
+                    new[] { $"{label} patrol schedules, raider sighting logs, and defensive readiness." },
+                    new[] { "Private merchant profit margins or civilian passenger itineraries." },
+                    new[] { $"Watch board at {label} is current; report any unscheduled burns immediately." },
+                    new[] { "quest", "help" },
+                    new[] { "+quest", "+ship" });
+                AddNpc(
+                    "warden",
+                    $"{label} Patrol Warden",
+                    "minor",
+                    secondaryRoom,
+                    $"Alert dockside security warden inspecting hull transponders and ordnance locks at {label}.",
+                    $"Handles lock-side safety checks and cutter turnaround briefs for {label}.",
+                    "Direct, vigilant, and plainspoken.",
+                    new[] { "Verify safe weapon locks and clean departure clearances." },
+                    new[] { $"{label} airlock protocols, cutter refit bays, and berth safety codes." },
+                    new[] { "Encrypted high-command fleet dispatches." },
+                    new[] { "Transponders stay active inside approach range; check the board for clearance slots." },
+                    new[] { "help" },
+                    new[] { "+ship" });
+                AddNpc(
+                    "liaison",
+                    $"{label} Corridor Liaison",
+                    "minor",
+                    primaryRoom,
+                    $"Resourceful civil-defense coordinator linking merchant cooperatives with {label} escort briefings.",
+                    $"Coordinates joint convoy registries and mutual-aid notices across {label}.",
+                    "Calm, practical, and reassuring.",
+                    new[] { "Enroll independent haulers into corridor watch advisories." },
+                    new[] { $"{label} cooperative watch schedules, escort sign-ups, and shelter drills." },
+                    new[] { "Private syndicate drop points." },
+                    new[] { "Log your hull on the cooperative watch slate before undocking into outer lanes." },
+                    new[] { "coop", "help" },
+                    new[] { "+coop" });
+            }
+            else
+            {
+                AddLore(
+                    ("public", $"{label} berthing schedule", $"{label} rotates freighter berths on a strict four-hour window with priority for water and fuel carriers."),
+                    ("guarded", $"{label} deck maintenance", $"Station crews inspect airlock seals and cargo gantry rails across {label} prior to every heavy offload."));
+                AddNpc(
+                    "dockmaster",
+                    $"{label} Dockmaster",
+                    "major",
+                    primaryRoom,
+                    $"Calm, exacting berthing officer keeping freighter arrivals and airlock clearances orderly at {label}.",
+                    $"Has overseen docking manifests, tug schedules, and berth traffic at {label} for a decade.",
+                    "Crisp, practical, and attentive to mass and clearance timings.",
+                    new[] { "Keep berths cycling smoothly and departure manifests accurate." },
+                    new[] { $"{label} berth traffic, deck layout, and corridor arrival windows." },
+                    new[] { "Sealed military movement orders outside local traffic control." },
+                    new[] { $"Berth slate for {label} is open on my console; state your hull and lock number." },
+                    new[] { "quest", "help" },
+                    new[] { "+quest", "+ship" });
+                AddNpc(
+                    "dispatcher",
+                    $"{label} Berth Dispatcher",
+                    "minor",
+                    secondaryRoom,
+                    $"Sharp-eyed cargo traffic coordinator routing freight carts and exchange deliveries around {label}.",
+                    $"Tracks spot board movements and dock-to-exchange transfers throughout {label}.",
+                    "Brisk, numbers-focused, and matter-of-fact.",
+                    new[] { "Route cargo manifests cleanly between airlocks and trade floors." },
+                    new[] { $"{label} cargo queues, exchange boards, and transfer delays." },
+                    new[] { "Private broker credit lines." },
+                    new[] { "Check the live board for bay assignments; cargo bays clear in manifest order." },
+                    new[] { "help" },
+                    new[] { "+market" });
+                AddNpc(
+                    "quartermaster",
+                    $"{label} Hull Quartermaster",
+                    "minor",
+                    primaryRoom,
+                    $"Dependable maintenance lead organizing spare gaskets, tool loans, and cooperative yard slots at {label}.",
+                    $"Keeps repair lockers stocked and cooperative deck crews equipped at {label}.",
+                    "Grounded, steady, and plain.",
+                    new[] { "Keep station utilities pressurized and cooperative hulls serviced." },
+                    new[] { $"{label} repair bay bookings, cooperative dues, and spare part inventories." },
+                    new[] { "Deep-belt exploration claims beyond registered charts." },
+                    new[] { "Sign the yard log for spare seals or cooperative workshop time." },
+                    new[] { "coop", "help" },
+                    new[] { "+coop" });
+            }
+
+            var doc = BuildPackEnvelope(packId, "campaign_seed", entries, new[] { stationPackId });
+
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Npcs,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} cast pack {label} ({repoPath}, 3 cast members, 1 lore pool).",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();
