@@ -100,6 +100,16 @@ namespace TacSim.UI
                 case "+muster":
                 case "+build/status":
                 case "+build/show":
+                case "@account/list":
+                case "@account/show":
+                case "@econ/approvals":
+                case "@econ/history":
+                case "@hold/list":
+                case "@hold/show":
+                case "@obligation/list":
+                case "@obligation/show":
+                case "@contract/list":
+                case "@contract/show":
                     return true;
                 case "+haul":
                 case "+escort":

@@ -43,6 +43,7 @@ import {
   foldSailingOrderLines,
   foldSalvageDeskLines,
   foldSortieBoardLines,
+  foldTreasuryGovernanceLines,
   isValidHullDbref,
   SequentialBatchDispatcher,
 } from "../tacsim/economy";
@@ -217,6 +218,7 @@ export type PendingSysParserFamily =
   | "activeRoster"
   | "activeContracts"
   | "salvageDesk"
+  | "treasuryDesk"
   | "personalMarket"
   | "inventoryLots"
   | "marketDirectory"
@@ -308,6 +310,20 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+salvage" || head.startsWith("+salvage/")) {
     out.push("activeContracts");
     out.push("salvageDesk");
+  }
+  else if (
+    head === "@account" ||
+    head.startsWith("@account/") ||
+    head === "@econ" ||
+    head.startsWith("@econ/") ||
+    head === "@hold" ||
+    head.startsWith("@hold/") ||
+    head === "@obligation" ||
+    head.startsWith("@obligation/") ||
+    head === "@contract" ||
+    head.startsWith("@contract/")
+  ) {
+    out.push("treasuryDesk");
   }
   else if (head === "+bay" || head.startsWith("+bay/")) out.push("bayReport");
   else if (
@@ -411,6 +427,8 @@ export class TacsimPortStore {
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
   salvageDeskLines = $state<string[]>([]);
+  /** Wave OE: Latest `@account`, `@econ`, `@hold`, `@obligation`, & `@contract` governance lines. */
+  treasuryDeskLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
   batchReceiptSeq = $state(0);
@@ -702,6 +720,7 @@ export class TacsimPortStore {
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.salvageDeskLines = [];
+    this.treasuryDeskLines = [];
     this.personalMarketLines = [];
     this.inventoryLotsLines = [];
     this.marketDirectoryLines = [];
@@ -1177,6 +1196,14 @@ export class TacsimPortStore {
       if (salvage !== null) {
         this.salvageDeskLines = salvage;
         markConsumed(pSalvage);
+      }
+    }
+    const pTreasury = this.#pendingQueryEntry("treasuryDesk", now);
+    if (pTreasury) {
+      const treasury = foldTreasuryGovernanceLines(this.treasuryDeskLines, line);
+      if (treasury !== null) {
+        this.treasuryDeskLines = treasury;
+        markConsumed(pTreasury);
       }
     }
     const pPersonal = this.#pendingQueryEntry("personalMarket", now);

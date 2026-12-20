@@ -6355,6 +6355,475 @@ namespace TacSim.UI
             if (clean.Length != 1) return string.Empty;
             return confirm ? $"+claim/contest {clean} go" : $"+claim/contest {clean}";
         }
+
+        // ── Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance ──
+
+        private static readonly Regex RxTreasuryAccountRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+([A-Za-z0-9_.:-]+)\s+=\s+(.+?)\s+\[([^\]]+)\](\s+\(approval rule\))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryApprovalRow = new Regex(
+            @"^#(\d+)\s+[—-]\s+requested\s+by\s+(.+?),\s+(\d+)\s+approval\(s\)\s+so\s+far,\s+account\(s\)\s+(.+?)(?:\s+\(yours\))?(?:\s+\[approved\])?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryHoldRow = new Regex(
+            @"^#(\d+)\s+(#\d+|an\s+account)\s+(.+?)\s+\[(held|captured|released|expired)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryObligationRow = new Regex(
+            @"^#(\d+)\s+(#\d+|an\s+account)\s+(?:→|->)\s+(#\d+|an\s+account)\s+(.+?)\s+\[([^\]]+)\]$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryContractRow = new Regex(
+            @"^#(\d+)\s+""([^""]+)""\s+[—-]\s+(.+?)(?:\s+\((\d+)\s+part(?:y|ies)\))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryEmptyOrNotice = new Regex(
+            @"^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\)|\.\.\.\s+and\s+\d+\s+more\.)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryForPrincipal = new Regex(
+            @"^(?:#\d+|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryExpiresToken = new Regex(
+            @"^(?:ic:)?[1-9]\d*$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex RxTreasuryApprovalTagStrip = new Regex(
+            @"\s*\(yours\)|\s*\[approved\]",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// Converts player-entered whole/decimal credits to exact integer minor units (centicredits)
+        /// expected by `mush-economy::commands::parse_amount`.
+        /// </summary>
+        public static long CreditsToMinorInt(decimal credits)
+        {
+            if (credits <= 0m) return 0L;
+            return (long)Math.Round(credits * 100m, MidpointRounding.AwayFromZero);
+        }
+
+        private static string NormalizePositiveNumericId(string raw)
+        {
+            string digits = (raw ?? string.Empty).Trim().TrimStart('#');
+            if (string.IsNullOrEmpty(digits)) return string.Empty;
+            for (int i = 0; i < digits.Length; i++)
+            {
+                if (!char.IsDigit(digits[i])) return string.Empty;
+            }
+            return ulong.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong val) && val > 0UL
+                ? digits
+                : string.Empty;
+        }
+
+        public static string FormatAccountListCommand() => "@account/list";
+
+        public static string FormatAccountShowCommand(string accountId)
+        {
+            string id = NormalizePositiveNumericId(accountId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@account/show #{id}";
+        }
+
+        public static string FormatEconPayCommand(string fromAccountId, string toAccountId, decimal credits, string assetObjId = null)
+        {
+            string from = NormalizePositiveNumericId(fromAccountId);
+            string to = NormalizePositiveNumericId(toAccountId);
+            long minor = CreditsToMinorInt(credits);
+            if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || minor <= 0L)
+                return string.Empty;
+            string cmd = $"@econ/pay #{from}=#{to} {minor.ToString(CultureInfo.InvariantCulture)}";
+            string asset = NormalizePositiveNumericId(assetObjId);
+            if (!string.IsNullOrEmpty(asset))
+                cmd += $" asset=#{asset}";
+            return cmd;
+        }
+
+        public static string FormatEconHistoryCommand(string accountId, int count = 0)
+        {
+            string id = NormalizePositiveNumericId(accountId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            if (count > 0)
+            {
+                int clamped = Math.Max(1, Math.Min(20, count));
+                return $"@econ/history #{id} {clamped.ToString(CultureInfo.InvariantCulture)}";
+            }
+            return $"@econ/history #{id}";
+        }
+
+        public static string FormatEconApprovalsCommand() => "@econ/approvals";
+
+        public static string FormatEconApprovalDecisionCommand(string requestId, bool approve)
+        {
+            string id = NormalizePositiveNumericId(requestId);
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            return approve ? $"@econ/approve #{id}" : $"@econ/deny #{id}";
+        }
+
+        public static string FormatHoldListCommand(string accountId = null)
+        {
+            string id = NormalizePositiveNumericId(accountId);
+            return string.IsNullOrEmpty(id) ? "@hold/list" : $"@hold/list account=#{id}";
+        }
+
+        public static string FormatHoldShowCommand(string holdId)
+        {
+            string id = NormalizePositiveNumericId(holdId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@hold/show #{id}";
+        }
+
+        public static string FormatHoldPlaceCommand(
+            string accountId,
+            decimal credits,
+            string forPrincipal = null,
+            string expiresToken = null,
+            string reason = null)
+        {
+            string id = NormalizePositiveNumericId(accountId);
+            long minor = CreditsToMinorInt(credits);
+            if (string.IsNullOrEmpty(id) || minor <= 0L)
+                return string.Empty;
+            string cmd = $"@hold/place #{id}={minor.ToString(CultureInfo.InvariantCulture)}";
+            string fp = (forPrincipal ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(fp) && RxTreasuryForPrincipal.IsMatch(fp))
+                cmd += $" for={fp}";
+            string exp = (expiresToken ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(exp) && RxTreasuryExpiresToken.IsMatch(exp))
+                cmd += $" expires={exp}";
+            string cleanReason = Regex.Replace(reason ?? string.Empty, @"[\r\n]+", " ").Trim();
+            if (cleanReason.Length > 80) cleanReason = cleanReason.Substring(0, 80);
+            if (!string.IsNullOrEmpty(cleanReason))
+                cmd += $" {cleanReason}";
+            return cmd;
+        }
+
+        public static string FormatHoldReleaseCommand(string holdId)
+        {
+            string id = NormalizePositiveNumericId(holdId);
+            return string.IsNullOrEmpty(id) ? string.Empty : $"@hold/release #{id}";
+        }
+
+        public static string FormatHoldCaptureCommand(string holdId, string toAccountId, decimal credits)
+        {
+            string id = NormalizePositiveNumericId(holdId);
+            string to = NormalizePositiveNumericId(toAccountId);
+            long minor = CreditsToMinorInt(credits);
+            if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(to) || minor <= 0L)
+                return string.Empty;
+            return $"@hold/capture #{id}=#{to} {minor.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        public static string FormatObligationListCommand() => "@obligation/list";
+
+        public static string FormatObligationActionCommand(string obligationId, string action)
+        {
+            string id = NormalizePositiveNumericId(obligationId);
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            if (act != "show" && act != "cancel" && act != "advance" && act != "reinstate")
+                return string.Empty;
+            return $"@obligation/{act} #{id}";
+        }
+
+        public static string FormatContractListCommand() => "@contract/list";
+
+        public static string FormatContractActionCommand(string contractId, string action, int conditionIndex = 0)
+        {
+            string id = NormalizePositiveNumericId(contractId);
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            if (act == "agree_settle") return $"@contract/agree #{id}=settle";
+            if (act == "agree_refund") return $"@contract/agree #{id}=refund";
+            if (act == "attest")
+                return conditionIndex > 0 ? $"@contract/attest #{id}={conditionIndex.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
+            if (act != "show" && act != "accept" && act != "dispute" && act != "cancel")
+                return string.Empty;
+            return $"@contract/{act} #{id}";
+        }
+
+        public static bool IsTreasuryGovernanceLine(string rawLine)
+        {
+            string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+            return RxTreasuryAccountRow.IsMatch(s) ||
+                   RxTreasuryApprovalRow.IsMatch(s) ||
+                   RxTreasuryHoldRow.IsMatch(s) ||
+                   RxTreasuryObligationRow.IsMatch(s) ||
+                   RxTreasuryContractRow.IsMatch(s) ||
+                   RxTreasuryEmptyOrNotice.IsMatch(s);
+        }
+
+        public static ParsedTreasuryGovernanceDesk ParseTreasuryGovernanceLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedTreasuryGovernanceDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+
+            var acctMap = new Dictionary<string, ParsedTreasuryAccountRow>(StringComparer.Ordinal);
+            var acctOrder = new List<string>();
+            var apprMap = new Dictionary<string, ParsedTreasuryApprovalRow>(StringComparer.Ordinal);
+            var apprOrder = new List<string>();
+            var holdMap = new Dictionary<string, ParsedTreasuryHoldRow>(StringComparer.Ordinal);
+            var holdOrder = new List<string>();
+            var oblMap = new Dictionary<string, ParsedTreasuryObligationRow>(StringComparer.Ordinal);
+            var oblOrder = new List<string>();
+            var conMap = new Dictionary<string, ParsedTreasuryContractRow>(StringComparer.Ordinal);
+            var conOrder = new List<string>();
+            var notices = new List<string>();
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(block)) continue;
+                string[] parts = block.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int p = 0; p < parts.Length; p++)
+                {
+                    string s = parts[p].Trim();
+                    if (string.IsNullOrEmpty(s)) continue;
+
+                    if (string.Equals(s, "No accounts.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        acctMap.Clear();
+                        acctOrder.Clear();
+                        notices.Add(s);
+                        continue;
+                    }
+                    if (string.Equals(s, "No approval requests await you.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        apprMap.Clear();
+                        apprOrder.Clear();
+                        notices.Add(s);
+                        continue;
+                    }
+                    if (string.Equals(s, "No holds.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        holdMap.Clear();
+                        holdOrder.Clear();
+                        notices.Add(s);
+                        continue;
+                    }
+                    if (string.Equals(s, "No obligations.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        oblMap.Clear();
+                        oblOrder.Clear();
+                        notices.Add(s);
+                        continue;
+                    }
+                    if (string.Equals(s, "No contracts.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        conMap.Clear();
+                        conOrder.Clear();
+                        notices.Add(s);
+                        continue;
+                    }
+
+                    var mAcct = RxTreasuryAccountRow.Match(s);
+                    if (mAcct.Success)
+                    {
+                        string id = mAcct.Groups[1].Value;
+                        if (!acctMap.ContainsKey(id)) acctOrder.Add(id);
+                        acctMap[id] = new ParsedTreasuryAccountRow
+                        {
+                            Id = id,
+                            Name = mAcct.Groups[2].Value.Trim(),
+                            Instrument = mAcct.Groups[3].Value.Trim(),
+                            BalanceText = mAcct.Groups[4].Value.Trim(),
+                            Status = mAcct.Groups[5].Value.Trim(),
+                            HasApprovalRule = mAcct.Groups[6].Success,
+                            ShowCommand = $"@account/show #{id}",
+                            HistoryCommand = $"@econ/history #{id}",
+                            HoldsCommand = $"@hold/list account=#{id}"
+                        };
+                        continue;
+                    }
+
+                    var mAppr = RxTreasuryApprovalRow.Match(s);
+                    if (mAppr.Success)
+                    {
+                        string id = mAppr.Groups[1].Value;
+                        bool isYours = s.IndexOf("(yours)", StringComparison.OrdinalIgnoreCase) >= 0;
+                        bool alreadyApproved = s.IndexOf("[approved]", StringComparison.OrdinalIgnoreCase) >= 0;
+                        int.TryParse(mAppr.Groups[3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count);
+                        if (!apprMap.ContainsKey(id)) apprOrder.Add(id);
+                        apprMap[id] = new ParsedTreasuryApprovalRow
+                        {
+                            Id = id,
+                            Requester = mAppr.Groups[2].Value.Trim(),
+                            ApprovalCount = count,
+                            AccountsText = RxTreasuryApprovalTagStrip.Replace(mAppr.Groups[4].Value, string.Empty).Trim(),
+                            IsYours = isYours,
+                            AlreadyApproved = alreadyApproved,
+                            CanDecide = !isYours && !alreadyApproved,
+                            ApproveCommand = $"@econ/approve #{id}",
+                            DenyCommand = $"@econ/deny #{id}"
+                        };
+                        continue;
+                    }
+
+                    var mHold = RxTreasuryHoldRow.Match(s);
+                    if (mHold.Success)
+                    {
+                        string id = mHold.Groups[1].Value;
+                        string status = mHold.Groups[4].Value.Trim().ToLowerInvariant();
+                        if (!holdMap.ContainsKey(id)) holdOrder.Add(id);
+                        holdMap[id] = new ParsedTreasuryHoldRow
+                        {
+                            Id = id,
+                            AccountText = mHold.Groups[2].Value.Trim(),
+                            AmountText = mHold.Groups[3].Value.Trim(),
+                            Status = status,
+                            IsActive = status == "held",
+                            ShowCommand = $"@hold/show #{id}",
+                            ReleaseCommand = $"@hold/release #{id}"
+                        };
+                        continue;
+                    }
+
+                    var mObl = RxTreasuryObligationRow.Match(s);
+                    if (mObl.Success)
+                    {
+                        string id = mObl.Groups[1].Value;
+                        string status = mObl.Groups[5].Value.Trim();
+                        if (!oblMap.ContainsKey(id)) oblOrder.Add(id);
+                        oblMap[id] = new ParsedTreasuryObligationRow
+                        {
+                            Id = id,
+                            DebitAccount = mObl.Groups[2].Value.Trim(),
+                            CreditAccount = mObl.Groups[3].Value.Trim(),
+                            AmountText = mObl.Groups[4].Value.Trim(),
+                            Status = status,
+                            IsDelinquent = status.IndexOf("delinquent", StringComparison.OrdinalIgnoreCase) >= 0,
+                            ShowCommand = $"@obligation/show #{id}",
+                            AdvanceCommand = $"@obligation/advance #{id}",
+                            ReinstateCommand = $"@obligation/reinstate #{id}",
+                            CancelCommand = $"@obligation/cancel #{id}"
+                        };
+                        continue;
+                    }
+
+                    var mCon = RxTreasuryContractRow.Match(s);
+                    if (mCon.Success)
+                    {
+                        string id = mCon.Groups[1].Value;
+                        int? partyCount = null;
+                        if (mCon.Groups[4].Success && int.TryParse(mCon.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pc))
+                            partyCount = pc;
+                        if (!conMap.ContainsKey(id)) conOrder.Add(id);
+                        conMap[id] = new ParsedTreasuryContractRow
+                        {
+                            Id = id,
+                            Name = mCon.Groups[2].Value.Trim(),
+                            State = mCon.Groups[3].Value.Trim(),
+                            PartyCount = partyCount,
+                            IsNotice = !partyCount.HasValue,
+                            ShowCommand = $"@contract/show #{id}",
+                            AcceptCommand = $"@contract/accept #{id}",
+                            DisputeCommand = $"@contract/dispute #{id}",
+                            AgreeSettleCommand = $"@contract/agree #{id}=settle",
+                            AgreeRefundCommand = $"@contract/agree #{id}=refund",
+                            CancelCommand = $"@contract/cancel #{id}"
+                        };
+                        continue;
+                    }
+
+                    if (RxTreasuryEmptyOrNotice.IsMatch(s))
+                        notices.Add(s);
+                }
+            }
+
+            for (int i = 0; i < acctOrder.Count; i++) desk.Accounts.Add(acctMap[acctOrder[i]]);
+            for (int i = 0; i < apprOrder.Count; i++) desk.Approvals.Add(apprMap[apprOrder[i]]);
+            for (int i = 0; i < holdOrder.Count; i++) desk.Holds.Add(holdMap[holdOrder[i]]);
+            for (int i = 0; i < oblOrder.Count; i++) desk.Obligations.Add(oblMap[oblOrder[i]]);
+            for (int i = 0; i < conOrder.Count; i++) desk.Contracts.Add(conMap[conOrder[i]]);
+            int startNotice = Math.Max(0, notices.Count - 6);
+            for (int i = startNotice; i < notices.Count; i++) desk.StatusNotices.Add(notices[i]);
+            desk.LatestNotice = notices.Count > 0 ? notices[notices.Count - 1] : string.Empty;
+            desk.HasData = desk.Accounts.Count > 0 ||
+                           desk.Approvals.Count > 0 ||
+                           desk.Holds.Count > 0 ||
+                           desk.Obligations.Count > 0 ||
+                           desk.Contracts.Count > 0 ||
+                           !string.IsNullOrEmpty(desk.LatestNotice);
+            return desk;
+        }
+    }
+
+    public sealed class ParsedTreasuryAccountRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string Instrument = string.Empty;
+        public string BalanceText = string.Empty;
+        public string Status = string.Empty;
+        public bool HasApprovalRule;
+        public string ShowCommand = string.Empty;
+        public string HistoryCommand = string.Empty;
+        public string HoldsCommand = string.Empty;
+    }
+
+    public sealed class ParsedTreasuryApprovalRow
+    {
+        public string Id = string.Empty;
+        public string Requester = string.Empty;
+        public int ApprovalCount;
+        public string AccountsText = string.Empty;
+        public bool IsYours;
+        public bool AlreadyApproved;
+        public bool CanDecide;
+        public string ApproveCommand = string.Empty;
+        public string DenyCommand = string.Empty;
+    }
+
+    public sealed class ParsedTreasuryHoldRow
+    {
+        public string Id = string.Empty;
+        public string AccountText = string.Empty;
+        public string AmountText = string.Empty;
+        public string Status = string.Empty;
+        public bool IsActive;
+        public string ShowCommand = string.Empty;
+        public string ReleaseCommand = string.Empty;
+    }
+
+    public sealed class ParsedTreasuryObligationRow
+    {
+        public string Id = string.Empty;
+        public string DebitAccount = string.Empty;
+        public string CreditAccount = string.Empty;
+        public string AmountText = string.Empty;
+        public string Status = string.Empty;
+        public bool IsDelinquent;
+        public string ShowCommand = string.Empty;
+        public string AdvanceCommand = string.Empty;
+        public string ReinstateCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+    }
+
+    public sealed class ParsedTreasuryContractRow
+    {
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string State = string.Empty;
+        public int? PartyCount;
+        public bool IsNotice;
+        public string ShowCommand = string.Empty;
+        public string AcceptCommand = string.Empty;
+        public string DisputeCommand = string.Empty;
+        public string AgreeSettleCommand = string.Empty;
+        public string AgreeRefundCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+    }
+
+    public sealed class ParsedTreasuryGovernanceDesk
+    {
+        public bool HasData;
+        public string LatestNotice = string.Empty;
+        public List<ParsedTreasuryAccountRow> Accounts { get; } = new List<ParsedTreasuryAccountRow>();
+        public List<ParsedTreasuryApprovalRow> Approvals { get; } = new List<ParsedTreasuryApprovalRow>();
+        public List<ParsedTreasuryHoldRow> Holds { get; } = new List<ParsedTreasuryHoldRow>();
+        public List<ParsedTreasuryObligationRow> Obligations { get; } = new List<ParsedTreasuryObligationRow>();
+        public List<ParsedTreasuryContractRow> Contracts { get; } = new List<ParsedTreasuryContractRow>();
+        public List<string> StatusNotices { get; } = new List<string>();
     }
 
     public sealed class ParsedSalvageClaimRow

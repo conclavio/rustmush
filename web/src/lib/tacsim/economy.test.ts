@@ -17,16 +17,34 @@ import {
   auditIndustryOrder,
   buildArbitrageLoopCommands,
   computeDeclaredHaulBondMinor,
+  creditsToMinorInt,
   ESCORT_FIELD_SITES,
   evaluateAndRankJobBoardCards,
+  foldTreasuryGovernanceLines,
+  formatAccountListCommand,
+  formatAccountShowCommand,
+  formatContractActionCommand,
+  formatContractListCommand,
   formatCoreOfferCommand,
   formatCoreOfferWithdrawCommand,
   formatCoreSellCommand,
+  formatEconApprovalDecisionCommand,
+  formatEconApprovalsCommand,
+  formatEconHistoryCommand,
+  formatEconPayCommand,
   formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
   formatEscortPostCommand,
   formatHaulAcceptCommand,
   formatHaulPostCommand,
+  formatHoldCaptureCommand,
+  formatHoldListCommand,
+  formatHoldPlaceCommand,
+  formatHoldReleaseCommand,
+  formatHoldShowCommand,
+  formatObligationActionCommand,
+  formatObligationListCommand,
+  parseTreasuryGovernanceLines,
   formatInvCrystallizeCommand,
   formatInvDissolveCommand,
   formatInvLotInspectCommand,
@@ -1803,5 +1821,62 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         throttlePermille: 100,
       }),
     ).toBeNull();
+  });
+
+  it("Wave OE: formats minor-unit treasury transfers/holds/contracts and parses governance lists with 4-eyes enforcement", () => {
+    // Minor centicredit conversion matching `mush-economy::commands::parse_amount`
+    expect(creditsToMinorInt(250.5)).toBe(25050);
+    expect(creditsToMinorInt(0)).toBe(0);
+    expect(formatAccountListCommand()).toBe("@account/list");
+    expect(formatAccountShowCommand("#12")).toBe("@account/show #12");
+    expect(formatEconPayCommand("12", "#34", 250.5)).toBe("@econ/pay #12=#34 25050");
+    expect(formatEconPayCommand("#12", "34", 100, "#801")).toBe("@econ/pay #12=#34 10000 asset=#801");
+    expect(formatEconHistoryCommand("12", 25)).toBe("@econ/history #12 20");
+    expect(formatEconApprovalsCommand()).toBe("@econ/approvals");
+    expect(formatEconApprovalDecisionCommand("#7", true)).toBe("@econ/approve #7");
+    expect(formatEconApprovalDecisionCommand(7, false)).toBe("@econ/deny #7");
+    expect(formatHoldListCommand()).toBe("@hold/list");
+    expect(formatHoldListCommand("12")).toBe("@hold/list account=#12");
+    expect(formatHoldShowCommand("5")).toBe("@hold/show #5");
+    expect(formatHoldPlaceCommand("12", 500, "org:house_kestrel", "ic:86400", "dock retainer")).toBe(
+      "@hold/place #12=50000 for=org:house_kestrel expires=ic:86400 dock retainer",
+    );
+    expect(formatHoldReleaseCommand("5")).toBe("@hold/release #5");
+    expect(formatHoldCaptureCommand("5", "34", 250)).toBe("@hold/capture #5=#34 25000");
+    expect(formatObligationListCommand()).toBe("@obligation/list");
+    expect(formatObligationActionCommand("9", "reinstate")).toBe("@obligation/reinstate #9");
+    expect(formatContractListCommand()).toBe("@contract/list");
+    expect(formatContractActionCommand("14", "accept")).toBe("@contract/accept #14");
+    expect(formatContractActionCommand("14", "agree_settle")).toBe("@contract/agree #14=settle");
+    expect(formatContractActionCommand("14", "attest", 2)).toBe("@contract/attest #14=2");
+
+    // Parse exact server list outputs across all 5 governance lists
+    const rawLines = [
+      "#12 House Kestrel Treasury credits = 48500.00cr [Active] (approval rule)",
+      "#7 — requested by Maren, 1 approval(s) so far, account(s) #12",
+      "#8 — requested by Pilot, 0 approval(s) so far, account(s) #12 (yours)",
+      "#5 #12 500.00cr [held]",
+      "#9 #12 → #34 1200.00cr [Delinquent]",
+      '#14 "Ceres Alloy Supply" — Offered (2 parties)',
+    ];
+    let folded: string[] = [];
+    for (const line of rawLines) {
+      const next = foldTreasuryGovernanceLines(folded, line);
+      expect(next).not.toBeNull();
+      folded = next!;
+    }
+    const desk = parseTreasuryGovernanceLines(folded);
+    expect(desk.hasData).toBe(true);
+    expect(desk.accounts).toHaveLength(1);
+    expect(desk.accounts[0]?.hasApprovalRule).toBe(true);
+    expect(desk.accounts[0]?.historyCommand).toBe("@econ/history #12");
+    expect(desk.approvals).toHaveLength(2);
+    expect(desk.approvals[0]?.canDecide).toBe(true);
+    expect(desk.approvals[1]?.isYours).toBe(true);
+    expect(desk.approvals[1]?.canDecide).toBe(false);
+    expect(desk.holds[0]?.isActive).toBe(true);
+    expect(desk.obligations[0]?.isDelinquent).toBe(true);
+    expect(desk.contracts[0]?.name).toBe("Ceres Alloy Supply");
+    expect(desk.contracts[0]?.partyCount).toBe(2);
   });
 });

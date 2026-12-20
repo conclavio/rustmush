@@ -293,6 +293,34 @@ namespace TacSim.UI
         public string MarketDirectorySnapshot => _marketDirectoryText != null ? _marketDirectoryText.text : string.Empty;
         public int ParsedInventoryLotCount => LatestInventoryLots != null ? LatestInventoryLots.Lots.Count : 0;
         public int ParsedMarketVendorCount => LatestMarketDirectory != null ? LatestMarketDirectory.Vendors.Count : 0;
+        // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
+        private GameObject _treasuryDeskPanel;
+        private InputField _treasuryFromInput;
+        private InputField _treasuryToInput;
+        private InputField _treasuryAmountInput;
+        private InputField _treasuryAssetOrForInput;
+        private InputField _treasuryReasonInput;
+        private Button _treasuryPayBtn;
+        private Button _treasuryHoldBtn;
+        private readonly Dictionary<string, Button> _treasuryApprovalApproveBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryApprovalDenyBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryHoldReleaseBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryHoldCaptureBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryObligationReinstateBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryObligationAdvanceBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryObligationCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryContractAcceptBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryContractAttestBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryContractSettleBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Button> _treasuryContractCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
+        public ParsedTreasuryGovernanceDesk LatestTreasuryDesk { get; private set; } = new ParsedTreasuryGovernanceDesk();
+        public string TreasuryDeskSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsTreasuryDeskOpen => _treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf;
+        public int ParsedTreasuryAccountCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Accounts.Count : 0;
+        public int ParsedTreasuryApprovalCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Approvals.Count : 0;
+        public int ParsedTreasuryHoldCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Holds.Count : 0;
+        public int ParsedTreasuryObligationCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Obligations.Count : 0;
+        public int ParsedTreasuryContractCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Contracts.Count : 0;
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
@@ -1051,6 +1079,112 @@ namespace TacSim.UI
             UpdateHistoryVerticalLayout();
         }
 
+        public void SetTreasuryDeskOpen(bool open)
+        {
+            if (_treasuryDeskPanel == null) return;
+            _treasuryDeskPanel.SetActive(open);
+            UpdateHistoryVerticalLayout();
+        }
+
+        public void SetTreasuryComposerInputsForTests(
+            string fromAccount,
+            string toAccount,
+            string creditsText,
+            string assetOrFor = "",
+            string reason = "")
+        {
+            if (_treasuryFromInput != null) _treasuryFromInput.text = fromAccount ?? string.Empty;
+            if (_treasuryToInput != null) _treasuryToInput.text = toAccount ?? string.Empty;
+            if (_treasuryAmountInput != null) _treasuryAmountInput.text = creditsText ?? string.Empty;
+            if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = assetOrFor ?? string.Empty;
+            if (_treasuryReasonInput != null) _treasuryReasonInput.text = reason ?? string.Empty;
+        }
+
+        public bool TriggerTreasuryRefreshForTests(string section)
+        {
+            string s = (section ?? string.Empty).Trim().ToLowerInvariant();
+            string cmd = s switch
+            {
+                "accounts" => TacSimEconomyParsers.FormatAccountListCommand(),
+                "approvals" => TacSimEconomyParsers.FormatEconApprovalsCommand(),
+                "holds" => TacSimEconomyParsers.FormatHoldListCommand(),
+                "obligations" => TacSimEconomyParsers.FormatObligationListCommand(),
+                "contracts" => TacSimEconomyParsers.FormatContractListCommand(),
+                _ => string.Empty
+            };
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerTreasuryPayForTests()
+        {
+            if (_treasuryPayBtn == null) return false;
+            _treasuryPayBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool TriggerTreasuryPlaceHoldForTests()
+        {
+            if (_treasuryHoldBtn == null) return false;
+            _treasuryHoldBtn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickTreasuryApprovalButtonForTests(string requestId, bool approve)
+        {
+            var dict = approve ? _treasuryApprovalApproveBtns : _treasuryApprovalDenyBtns;
+            if (!dict.TryGetValue(requestId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickTreasuryHoldActionForTests(string holdId, bool capture)
+        {
+            var dict = capture ? _treasuryHoldCaptureBtns : _treasuryHoldReleaseBtns;
+            if (!dict.TryGetValue(holdId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickTreasuryObligationActionForTests(string obligationId, string action)
+        {
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            var dict = act == "reinstate"
+                ? _treasuryObligationReinstateBtns
+                : (act == "advance" ? _treasuryObligationAdvanceBtns : _treasuryObligationCancelBtns);
+            if (!dict.TryGetValue(obligationId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        public bool ClickTreasuryContractActionForTests(string contractId, string action)
+        {
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            Dictionary<string, Button> dict = act switch
+            {
+                "accept" => _treasuryContractAcceptBtns,
+                "attest" => _treasuryContractAttestBtns,
+                "settle" => _treasuryContractSettleBtns,
+                _ => _treasuryContractCancelBtns
+            };
+            if (!dict.TryGetValue(contractId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
+        private decimal ResolveTreasuryAmountCredits()
+        {
+            string raw = _treasuryAmountInput != null ? (_treasuryAmountInput.text ?? string.Empty).Trim() : string.Empty;
+            return decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) && val > 0m
+                ? val
+                : 0m;
+        }
+
         private ulong ResolveActiveBidVaultId()
         {
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
@@ -1684,7 +1818,12 @@ namespace TacSim.UI
             (_debtIdInput != null && _debtIdInput.isFocused) ||
             (_postTargetInput != null && _postTargetInput.isFocused) ||
             (_postPriceInput != null && _postPriceInput.isFocused) ||
-            (_postDaysInput != null && _postDaysInput.isFocused);
+            (_postDaysInput != null && _postDaysInput.isFocused) ||
+            (_treasuryFromInput != null && _treasuryFromInput.isFocused) ||
+            (_treasuryToInput != null && _treasuryToInput.isFocused) ||
+            (_treasuryAmountInput != null && _treasuryAmountInput.isFocused) ||
+            (_treasuryAssetOrForInput != null && _treasuryAssetOrForInput.isFocused) ||
+            (_treasuryReasonInput != null && _treasuryReasonInput.isFocused);
 
         public static bool IsValidHullDbref(string candidate)
         {
@@ -1817,6 +1956,25 @@ namespace TacSim.UI
             _armedDissolveLotId = string.Empty;
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
+            if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
+            LatestTreasuryDesk = new ParsedTreasuryGovernanceDesk();
+            TreasuryDeskSummarySnapshot = string.Empty;
+            _treasuryApprovalApproveBtns.Clear();
+            _treasuryApprovalDenyBtns.Clear();
+            _treasuryHoldReleaseBtns.Clear();
+            _treasuryHoldCaptureBtns.Clear();
+            _treasuryObligationReinstateBtns.Clear();
+            _treasuryObligationAdvanceBtns.Clear();
+            _treasuryObligationCancelBtns.Clear();
+            _treasuryContractAcceptBtns.Clear();
+            _treasuryContractAttestBtns.Clear();
+            _treasuryContractSettleBtns.Clear();
+            _treasuryContractCancelBtns.Clear();
+            if (_treasuryFromInput != null) _treasuryFromInput.text = string.Empty;
+            if (_treasuryToInput != null) _treasuryToInput.text = string.Empty;
+            if (_treasuryAmountInput != null) _treasuryAmountInput.text = "100";
+            if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = string.Empty;
+            if (_treasuryReasonInput != null) _treasuryReasonInput.text = string.Empty;
             if (_marketDirectoryCard != null) _marketDirectoryCard.SetActive(false);
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
@@ -1941,6 +2099,12 @@ namespace TacSim.UI
                 var rt = _lotInspectorPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 134f), new Vector2(0f, y));
                 y -= 138f;
+            }
+            if (_treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf)
+            {
+                var rt = _treasuryDeskPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
+                y -= 76f;
             }
             if (_marketDirectoryCard != null && _marketDirectoryCard.activeSelf)
             {
@@ -2804,6 +2968,12 @@ namespace TacSim.UI
             CreateButton(actRow, "Check Locker", new Color(0.18f, 0.42f, 0.36f), () => _emitCommand?.Invoke("+locker"));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
             CreateButton(actRow, "Debts", new Color(0.46f, 0.28f, 0.16f), () => _emitCommand?.Invoke("+debts"));
+            CreateButton(actRow, "Treasury", new Color(0.24f, 0.34f, 0.56f), () =>
+            {
+                bool open = !IsTreasuryDeskOpen;
+                SetTreasuryDeskOpen(open);
+                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAccountListCommand());
+            });
             _debtIdInput = CreateMiniInput(actRow, "Debt #", "1");
             CreateConfirmButton(
                 actRow,
@@ -3002,6 +3172,83 @@ namespace TacSim.UI
             var lotScrollPanel = BuildCardSection(_lotInspectorPanel.transform, "LotCardsScroll", -132f, -52f, out _lotCardsRoot);
             lotScrollPanel.SetActive(true);
             _lotInspectorPanel.SetActive(false);
+
+            // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
+            _treasuryDeskPanel = CreatePanel(HistoryTabBody.transform, "TreasuryGovernancePanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -234f), new Vector2(0f, -162f), new Color(0.05f, 0.11f, 0.20f, 0.96f));
+            var treasQueryRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryQueryRow", -32f, -4f);
+            CreateButton(treasQueryRow, "Accounts", new Color(0.18f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatAccountListCommand()));
+            CreateButton(treasQueryRow, "Approvals", new Color(0.44f, 0.32f, 0.14f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatEconApprovalsCommand()));
+            CreateButton(treasQueryRow, "Holds", new Color(0.20f, 0.42f, 0.44f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatHoldListCommand()));
+            CreateButton(treasQueryRow, "Obligations", new Color(0.36f, 0.28f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatObligationListCommand()));
+            CreateButton(treasQueryRow, "Contracts", new Color(0.16f, 0.44f, 0.36f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatContractListCommand()));
+
+            var treasActionRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryComposerRow", -66f, -36f);
+            _treasuryFromInput = CreateMiniInput(treasActionRow, "From #", string.Empty);
+            _treasuryToInput = CreateMiniInput(treasActionRow, "To #", string.Empty);
+            _treasuryAmountInput = CreateMiniInput(treasActionRow, "Credits", "100");
+            _treasuryAssetOrForInput = CreateMiniInput(treasActionRow, "Asset/For", string.Empty);
+            _treasuryReasonInput = CreateMiniInput(treasActionRow, "Reason", string.Empty);
+            _treasuryPayBtn = CreateConfirmButton(
+                treasActionRow,
+                "treasury_pay",
+                "Pay Acct",
+                "CONFIRM PAY",
+                new Color(0.16f, 0.50f, 0.36f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatEconPayCommand(
+                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
+                        _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
+                        ResolveTreasuryAmountCredits(),
+                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty);
+                    if (_historyOutputText != null)
+                    {
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter valid From #, To #, and credit amount (> 0) to pay.</color>"
+                            : $"<color=#FFCC66>Preview transfer: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM PAY.</color>";
+                    }
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatEconPayCommand(
+                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
+                        _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
+                        ResolveTreasuryAmountCredits(),
+                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _treasuryHoldBtn = CreateConfirmButton(
+                treasActionRow,
+                "treasury_hold_place",
+                "Place Hold",
+                "CONFIRM HOLD",
+                new Color(0.24f, 0.42f, 0.58f),
+                onFirstClickPreview: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatHoldPlaceCommand(
+                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
+                        ResolveTreasuryAmountCredits(),
+                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty,
+                        null,
+                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty);
+                    if (_historyOutputText != null)
+                    {
+                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                            ? "<color=#FF9966>Enter valid From # and credit amount (> 0) to place a hold.</color>"
+                            : $"<color=#FFCC66>Preview hold: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM HOLD.</color>";
+                    }
+                },
+                onConfirmed: () =>
+                {
+                    string cmd = TacSimEconomyParsers.FormatHoldPlaceCommand(
+                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
+                        ResolveTreasuryAmountCredits(),
+                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty,
+                        null,
+                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty);
+                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                });
+            _treasuryDeskPanel.SetActive(false);
 
             // Wave NX: Market Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`) card
             _marketDirectoryCard = CreatePanel(HistoryTabBody.transform, "MarketDirectoryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -216f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.21f, 0.96f));
@@ -3905,14 +4152,28 @@ namespace TacSim.UI
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             var debts = TacSimEconomyParsers.ParseDebtLines(echoLines, out bool settledEmpty);
             var personalDesk = TacSimEconomyParsers.ParsePersonalMarketLines(echoLines);
+            var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
             ParsedDebtCount = debts.Count;
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
             PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
+            LatestTreasuryDesk = treasuryDesk;
+            TreasuryDeskSummarySnapshot = string.Empty;
+            _treasuryApprovalApproveBtns.Clear();
+            _treasuryApprovalDenyBtns.Clear();
+            _treasuryHoldReleaseBtns.Clear();
+            _treasuryHoldCaptureBtns.Clear();
+            _treasuryObligationReinstateBtns.Clear();
+            _treasuryObligationAdvanceBtns.Clear();
+            _treasuryObligationCancelBtns.Clear();
+            _treasuryContractAcceptBtns.Clear();
+            _treasuryContractAttestBtns.Clear();
+            _treasuryContractSettleBtns.Clear();
+            _treasuryContractCancelBtns.Clear();
             bool hasNotice = !string.IsNullOrEmpty(personalDesk.Notice);
             int totalItems = debts.Count + personalDesk.Listings.Count + personalDesk.Quotes.Count;
             if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            if (totalItems == 0 && !settledEmpty && !hasNotice)
+            if (totalItems == 0 && !settledEmpty && !hasNotice && !treasuryDesk.HasData)
             {
                 UpdateHistoryVerticalLayout();
                 return;
@@ -4172,6 +4433,268 @@ namespace TacSim.UI
                         () => { if (!quoteShort) _emitCommand?.Invoke(aCmd); });
                     btn.interactable = !quoteShort;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
+                }
+            }
+
+            // Wave OE: Org Treasury Accounts, Four-Eyes Approvals, Escrow Holds, Obligations & Bilateral Contracts
+            if (treasuryDesk.HasData)
+            {
+                var tSummary = new List<string>();
+                if (treasuryDesk.Accounts.Count > 0) tSummary.Add($"Accounts: {treasuryDesk.Accounts.Count}");
+                if (treasuryDesk.Approvals.Count > 0) tSummary.Add($"Approvals: {treasuryDesk.Approvals.Count}");
+                if (treasuryDesk.Holds.Count > 0) tSummary.Add($"Holds: {treasuryDesk.Holds.Count}");
+                if (treasuryDesk.Obligations.Count > 0) tSummary.Add($"Obligations: {treasuryDesk.Obligations.Count}");
+                if (treasuryDesk.Contracts.Count > 0) tSummary.Add($"Contracts: {treasuryDesk.Contracts.Count}");
+                if (!string.IsNullOrEmpty(treasuryDesk.LatestNotice)) tSummary.Add(treasuryDesk.LatestNotice);
+                TreasuryDeskSummarySnapshot = string.Join(" | ", tSummary);
+
+                for (int i = 0; i < treasuryDesk.Accounts.Count; i++)
+                {
+                    var acct = treasuryDesk.Accounts[i];
+                    string aid = acct.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryAccountCard_{aid}", new Color(0.08f, 0.20f, 0.30f, 0.95f), 40f);
+                    string ruleTag = acct.HasApprovalRule ? " [4-EYES]" : string.Empty;
+                    var lbl = CreateText(card.transform,
+                        $"[ACCT #{aid}] {acct.Name} ({acct.Instrument}) = {acct.BalanceText} [{acct.Status}]{ruleTag}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
+                    var fromBtn = CreateButton(card.transform, "FROM", new Color(0.18f, 0.34f, 0.48f), () => { if (_treasuryFromInput != null) _treasuryFromInput.text = aid; });
+                    SetRect(fromBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-228f, -4f));
+                    var toBtn = CreateButton(card.transform, "TO", new Color(0.18f, 0.42f, 0.38f), () => { if (_treasuryToInput != null) _treasuryToInput.text = aid; });
+                    SetRect(toBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 4f), new Vector2(-180f, -4f));
+                    var showBtn = CreateButton(card.transform, "SHOW", new Color(0.16f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acct.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 4f), new Vector2(-122f, -4f));
+                    var histBtn = CreateButton(card.transform, "HIST", new Color(0.22f, 0.34f, 0.46f), () => _emitCommand?.Invoke(acct.HistoryCommand));
+                    SetRect(histBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-66f, -4f));
+                    var holdsBtn = CreateButton(card.transform, "HOLDS", new Color(0.20f, 0.38f, 0.42f), () => _emitCommand?.Invoke(acct.HoldsCommand));
+                    SetRect(holdsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-62f, 4f), new Vector2(-6f, -4f));
+                }
+
+                for (int i = 0; i < treasuryDesk.Approvals.Count; i++)
+                {
+                    var appr = treasuryDesk.Approvals[i];
+                    string rid = appr.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryApprovalCard_{rid}", new Color(0.28f, 0.20f, 0.08f, 0.95f), 40f);
+                    string guardTag = appr.IsYours ? " [YOURS]" : (appr.AlreadyApproved ? " [APPROVED]" : string.Empty);
+                    var lbl = CreateText(card.transform,
+                        $"[APPROVAL #{rid}] by {appr.Requester} · {appr.ApprovalCount} ok · accts {appr.AccountsText}{guardTag}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.78f));
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                    var appBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_approve_{rid}",
+                        appr.CanDecide ? "APPROVE" : (appr.IsYours ? "YOURS" : "SIGNED"),
+                        "CONFIRM OK",
+                        appr.CanDecide ? new Color(0.14f, 0.50f, 0.34f) : new Color(0.30f, 0.30f, 0.34f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM OK to approve treasury request #{rid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(appr.ApproveCommand));
+                    appBtn.interactable = appr.CanDecide;
+                    SetRect(appBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-98f, -4f));
+                    _treasuryApprovalApproveBtns[rid] = appBtn;
+
+                    var denyBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_deny_{rid}",
+                        "DENY",
+                        "CONFIRM DENY",
+                        appr.CanDecide ? new Color(0.56f, 0.20f, 0.20f) : new Color(0.30f, 0.30f, 0.34f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM DENY to reject treasury request #{rid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(appr.DenyCommand));
+                    denyBtn.interactable = appr.CanDecide;
+                    SetRect(denyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
+                    _treasuryApprovalDenyBtns[rid] = denyBtn;
+                }
+
+                for (int i = 0; i < treasuryDesk.Holds.Count; i++)
+                {
+                    var hold = treasuryDesk.Holds[i];
+                    string hid = hold.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryHoldCard_{hid}", hold.IsActive ? new Color(0.10f, 0.24f, 0.28f, 0.95f) : new Color(0.14f, 0.18f, 0.22f, 0.92f), 40f);
+                    var lbl = CreateText(card.transform,
+                        $"[HOLD #{hid}] {hold.AccountText} · {hold.AmountText} [{hold.Status.ToUpperInvariant()}]",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(hold.IsActive ? -246f : -72f, -2f));
+                    var showBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(hold.ShowCommand));
+                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(hold.IsActive ? -240f : -66f, 4f), new Vector2(hold.IsActive ? -184f : -6f, -4f));
+                    if (hold.IsActive)
+                    {
+                        var relBtn = CreateConfirmButton(
+                            card.transform,
+                            $"treasury_hold_release_{hid}",
+                            "RELEASE",
+                            "CONFIRM REL",
+                            new Color(0.46f, 0.30f, 0.14f),
+                            onFirstClickPreview: () =>
+                            {
+                                if (_historyOutputText != null)
+                                    _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM REL to release escrow hold #{hid}.</color>";
+                            },
+                            onConfirmed: () => _emitCommand?.Invoke(hold.ReleaseCommand));
+                        SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-94f, -4f));
+                        _treasuryHoldReleaseBtns[hid] = relBtn;
+
+                        var capBtn = CreateConfirmButton(
+                            card.transform,
+                            $"treasury_hold_capture_{hid}",
+                            "CAPTURE",
+                            "CONFIRM CAP",
+                            new Color(0.14f, 0.50f, 0.38f),
+                            onFirstClickPreview: () =>
+                            {
+                                string cmd = TacSimEconomyParsers.FormatHoldCaptureCommand(
+                                    hid,
+                                    _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
+                                    ResolveTreasuryAmountCredits());
+                                if (_historyOutputText != null)
+                                    _historyOutputText.text = string.IsNullOrEmpty(cmd)
+                                        ? "<color=#FF9966>Set To # and Credits in Treasury composer before capturing hold.</color>"
+                                        : $"<color=#FFCC66>Preview capture: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM CAP.</color>";
+                            },
+                            onConfirmed: () =>
+                            {
+                                string cmd = TacSimEconomyParsers.FormatHoldCaptureCommand(
+                                    hid,
+                                    _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
+                                    ResolveTreasuryAmountCredits());
+                                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                            });
+                        SetRect(capBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
+                        _treasuryHoldCaptureBtns[hid] = capBtn;
+                    }
+                }
+
+                for (int i = 0; i < treasuryDesk.Obligations.Count; i++)
+                {
+                    var obl = treasuryDesk.Obligations[i];
+                    string oid = obl.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryObligationCard_{oid}", obl.IsDelinquent ? new Color(0.32f, 0.12f, 0.14f, 0.95f) : new Color(0.16f, 0.16f, 0.28f, 0.95f), 40f);
+                    var lbl = CreateText(card.transform,
+                        $"[OBLIGATION #{oid}] {obl.DebitAccount} -> {obl.CreditAccount} · {obl.AmountText} [{obl.Status}]",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
+                    var infoBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(obl.ShowCommand));
+                    SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-228f, -4f));
+                    if (obl.IsDelinquent)
+                    {
+                        var reinBtn = CreateButton(card.transform, "REINSTATE", new Color(0.18f, 0.50f, 0.36f), () => _emitCommand?.Invoke(obl.ReinstateCommand));
+                        SetRect(reinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 4f), new Vector2(-148f, -4f));
+                        _treasuryObligationReinstateBtns[oid] = reinBtn;
+                    }
+                    var advBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_obl_adv_{oid}",
+                        "ADVANCE",
+                        "CONFIRM ADV",
+                        new Color(0.24f, 0.40f, 0.54f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ADV to advance obligation #{oid} now.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(obl.AdvanceCommand));
+                    SetRect(advBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-76f, -4f));
+                    _treasuryObligationAdvanceBtns[oid] = advBtn;
+
+                    var canBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_obl_can_{oid}",
+                        "CANCEL",
+                        "CONFIRM CAN",
+                        new Color(0.52f, 0.20f, 0.22f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel obligation #{oid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(obl.CancelCommand));
+                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 4f), new Vector2(-6f, -4f));
+                    _treasuryObligationCancelBtns[oid] = canBtn;
+                }
+
+                for (int i = 0; i < treasuryDesk.Contracts.Count; i++)
+                {
+                    var con = treasuryDesk.Contracts[i];
+                    string cid = con.Id;
+                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryContractCard_{cid}", new Color(0.08f, 0.24f, 0.22f, 0.95f), 40f);
+                    string pTag = con.PartyCount.HasValue ? $" ({con.PartyCount.Value}p)" : string.Empty;
+                    var lbl = CreateText(card.transform,
+                        $"[CONTRACT #{cid}] \"{con.Name}\" — {con.State}{pTag}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-316f, -2f));
+                    var infoBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(con.ShowCommand));
+                    SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-262f, -4f));
+                    var accBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_con_acc_{cid}",
+                        "ACCEPT",
+                        "CONFIRM ACC",
+                        new Color(0.14f, 0.50f, 0.36f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ACC to accept contract #{cid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(con.AcceptCommand));
+                    SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-258f, 4f), new Vector2(-198f, -4f));
+                    _treasuryContractAcceptBtns[cid] = accBtn;
+
+                    var attBtn = CreateButton(card.transform, "ATTEST #1", new Color(0.22f, 0.42f, 0.56f), () =>
+                    {
+                        string cmd = TacSimEconomyParsers.FormatContractActionCommand(cid, "attest", 1);
+                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                    });
+                    SetRect(attBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-194f, 4f), new Vector2(-130f, -4f));
+                    _treasuryContractAttestBtns[cid] = attBtn;
+
+                    var setBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_con_settle_{cid}",
+                        "SETTLE",
+                        "CONFIRM SET",
+                        new Color(0.20f, 0.46f, 0.40f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM SET to agree settlement on contract #{cid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(con.AgreeSettleCommand));
+                    SetRect(setBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-68f, -4f));
+                    _treasuryContractSettleBtns[cid] = setBtn;
+
+                    var canBtn = CreateConfirmButton(
+                        card.transform,
+                        $"treasury_con_can_{cid}",
+                        "CANCEL",
+                        "CONFIRM CAN",
+                        new Color(0.52f, 0.20f, 0.22f),
+                        onFirstClickPreview: () =>
+                        {
+                            if (_historyOutputText != null)
+                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel contract #{cid}.</color>";
+                        },
+                        onConfirmed: () => _emitCommand?.Invoke(con.CancelCommand));
+                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-64f, 4f), new Vector2(-6f, -4f));
+                    _treasuryContractCancelBtns[cid] = canBtn;
+                }
+
+                if (treasuryDesk.Accounts.Count == 0 &&
+                    treasuryDesk.Approvals.Count == 0 &&
+                    treasuryDesk.Holds.Count == 0 &&
+                    treasuryDesk.Obligations.Count == 0 &&
+                    treasuryDesk.Contracts.Count == 0 &&
+                    !string.IsNullOrEmpty(treasuryDesk.LatestNotice))
+                {
+                    var noteCard = CreateCardRow(_debtCardsRoot, "TreasuryNoticeCard", new Color(0.10f, 0.22f, 0.28f, 0.94f), 34f);
+                    var nLbl = CreateText(noteCard.transform, $"[TREASURY] {treasuryDesk.LatestNotice}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
+                    SetRect(nLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
             }
         }
