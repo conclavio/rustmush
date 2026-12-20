@@ -107,6 +107,7 @@ namespace TacSim.UI
         public TacSimEncounterStudioModel.StudioPicketEngagementSimReport LastPicketEngagementSim { get; private set; }
         public string PicketSimTargetKey { get; private set; } = "raider";
         public StudioEncounterAuditReport LastEncounterAudit { get; private set; }
+        public TacSimEncounterStudioModel.StudioEncounterSuiteReadinessReport LastEncounterSuiteReadiness { get; private set; }
         public StudioResolutionAnalysis LastResolutionAnalysis { get; private set; }
         public StudioAmmunitionAnalysis LastAmmunitionAnalysis { get; private set; }
         public StudioComputeCoreAnalysis LastComputeCoreAnalysis { get; private set; }
@@ -831,11 +832,13 @@ namespace TacSim.UI
             var audit = TacSimEncounterStudioModel.AuditRaiders(_doc, _catalog);
             var leadBudget = rep.Parties.Count > 0 ? TacSimEncounterStudioModel.EvaluateRaiderPartyBudget(rep.Parties[0], _catalog) : null;
             var curve = TacSimEncounterStudioModel.AnalyzeRaiderCampaignCurve(_doc, _catalog);
+            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "raiders_table", _catalog);
             LastRaidersReport = rep;
             LastRaiderBudget = leadBudget;
             LastRaiderCampaignCurve = curve;
             LastEncounterAudit = audit;
-            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade})";
+            LastEncounterSuiteReadiness = suiteReady;
+            _headerText.text = $"Frontier Raiders (Schema {rep.Schema}, {rep.Parties.Count} parties · Health {audit.EncounterScore}% · Curve {curve.CampaignCurveScore}% {curve.CurveGrade} · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
             _telemetryText.text = rep.Parties.Count > 0 && leadBudget != null
                 ? $"Lead Party: {rep.Parties[0].Label} ({rep.Parties[0].Organization}) @ {rep.Parties[0].Site} | Ramp: {rep.Parties[0].RampChebyshevDist}/4 | Threat Budget: {leadBudget.ThreatBudgetScore} ({leadBudget.DifficultyTier}, Armor {leadBudget.EstimatedTotalArmor}) | Curve Max Step: {curve.MaxStepRatio:0.##}x"
                 : "No frontier raider parties authored.";
@@ -856,9 +859,11 @@ namespace TacSim.UI
         {
             var rep = TacSimEncounterStudioModel.AnalyzeProvingScenarios(_doc);
             var audit = TacSimEncounterStudioModel.AuditProvingScenarios(_doc, _catalog);
+            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "proving_scenarios", _catalog);
             LastScenariosReport = rep;
             LastEncounterAudit = audit;
-            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}%)";
+            LastEncounterSuiteReadiness = suiteReady;
+            _headerText.text = $"Proving Ground Scenarios ({rep.Ground}, {rep.Scenarios.Count} scenarios · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
             _telemetryText.text = rep.Scenarios.Count > 0
                 ? $"Primary Scenario: {rep.Scenarios[0].Name} ({rep.Scenarios[0].Mode}) | Red {rep.Scenarios[0].RedCount} vs Blue {rep.Scenarios[0].BlueCount} | Range {rep.Scenarios[0].EngagementDistanceM} m"
                 : "No proving scenarios authored.";
@@ -879,10 +884,12 @@ namespace TacSim.UI
             var rep = TacSimEncounterStudioModel.AnalyzePicketCast(_doc);
             var audit = TacSimEncounterStudioModel.AuditPicketCast(_doc, _catalog);
             var sim = TacSimEncounterStudioModel.SimulatePicketEngagement(_doc, PicketSimTargetKey);
+            var suiteReady = TacSimEncounterStudioModel.AnalyzeEncounterSuiteReadiness(_doc, "picket_cast", _catalog);
             LastPicketReport = rep;
             LastPicketEngagementSim = sim;
             LastEncounterAudit = audit;
-            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}%)";
+            LastEncounterSuiteReadiness = suiteReady;
+            _headerText.text = $"Space Picket & Raider Cast ({rep.Actors.Count} hulls · Health {audit.EncounterScore}% · Suite Grade {suiteReady.Grade} {suiteReady.ReadinessScore}%)";
             string torpStr = sim.EntersTorpedoRange ? $"{sim.TimeToTorpedoS:0.#}s" : "none";
             string laserStr = sim.EntersLaserRange ? $"{sim.TimeToLaserS:0.#}s" : "none";
             string pdStr = sim.EntersPdRange ? $"{sim.TimeToPdS:0.#}s" : "none";
@@ -1813,6 +1820,23 @@ namespace TacSim.UI
             var res = TacSimBallisticsPowerModel.HealPack(_doc);
             if (res != null && res.Changed)
                 _onCommitDoc?.Invoke(res.Doc, $"Healed ballistics/power pack ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
+            return res;
+        }
+
+        public TacSimEncounterStudioModel.StudioEncounterSuiteHealResult TriggerHealEncounterSuite()
+        {
+            if (_doc == null) return null;
+            string suiteKind = _shape == ComponentDocShape.RaidersTable
+                ? "raiders_table"
+                : _shape == ComponentDocShape.ProvingScenarios
+                    ? "proving_scenarios"
+                    : _shape == ComponentDocShape.PicketCast
+                        ? "picket_cast"
+                        : "unknown";
+            if (suiteKind == "unknown") return null;
+            var res = TacSimEncounterStudioModel.HealEncounterSuite(_doc, suiteKind, _catalog);
+            if (res != null && res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, $"Healed {suiteKind} encounter suite ({res.TotalActions} action(s): Grade {res.BeforeReadiness.Grade} -> {res.AfterReadiness.Grade}).");
             return res;
         }
 

@@ -14,6 +14,7 @@
     addProvingScenarioFromPreset,
     addRaiderWaveFromPreset,
     alignPicketInterceptVector,
+    analyzeEncounterSuiteReadiness,
     analyzePicketCast,
     analyzeProvingScenarios,
     analyzeRaiderCampaignCurve,
@@ -26,6 +27,8 @@
     duplicateProvingScenario,
     duplicateRaiderParty,
     evaluateRaiderPartyBudget,
+    healEncounterSuite,
+    type EncounterSuiteKind,
     mutateRaiderUnits,
     mutateScenarioSpawn,
     removeProvingScenario,
@@ -90,6 +93,22 @@
   const picketSim = $derived(
     shape === "picket_cast" ? simulatePicketEngagement(documentJson, picketSimTarget) : null,
   );
+  const suiteKind = $derived<EncounterSuiteKind>(
+    shape === "raiders_table" || shape === "proving_scenarios" || shape === "picket_cast"
+      ? shape
+      : "unknown",
+  );
+  const suiteReadiness = $derived(
+    suiteKind !== "unknown"
+      ? analyzeEncounterSuiteReadiness(documentJson, suiteKind, catalog)
+      : null,
+  );
+
+  function handleHealEncounterSuite(): void {
+    if (suiteKind === "unknown") return;
+    const healed = healEncounterSuite(documentJson, suiteKind, catalog);
+    if (healed.changed) onChange(healed.doc);
+  }
 
   function handleRepairRaiders(): void {
     const res = repairRaidersEncounter(documentJson);
@@ -113,6 +132,38 @@
 </script>
 
 <div class="enc-studio">
+  {#if suiteReadiness}
+    <div
+      class="enc-audit"
+      class:warn={!suiteReadiness.readyForRelease}
+      data-testid="encounter-suite-readiness-bar"
+    >
+      <div class="card-head">
+        <span>
+          Encounter Suite Readiness:
+          <strong>Grade {suiteReadiness.grade} ({suiteReadiness.readinessScore}%)</strong>
+          · {suiteReadiness.itemCount} items · {suiteReadiness.totalErrors} err / {suiteReadiness.totalWarnings} warn
+          {#if suiteKind === "raiders_table"}
+            · Curve {suiteReadiness.campaignCurveScore}%
+          {:else if suiteKind === "proving_scenarios"}
+            · Modes {suiteReadiness.coveredModes.length}/2
+          {:else if suiteKind === "picket_cast" && suiteReadiness.picketEngagementVerdict}
+            · {suiteReadiness.picketEngagementVerdict}
+          {/if}
+        </span>
+        {#if suiteReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="fix-btn"
+            data-testid="encounter-suite-heal-btn"
+            onclick={handleHealEncounterSuite}
+          >
+            Heal Encounter Suite ({suiteReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
   {#if shape === "raiders_table" && raidersReport}
     <div class="enc-head">
       <h4>Frontier Raider Parties (<code>field/raiders.json</code> · Schema {raidersReport.schema})</h4>

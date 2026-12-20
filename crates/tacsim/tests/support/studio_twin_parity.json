@@ -3552,5 +3552,106 @@
       "plantMassAfter": 300,
       "secondRunChanged": false
     }
+  },
+  "encounterSuiteReadinessAndHealer": {
+    "raidersBefore": {
+      "suiteKind": "raiders_table",
+      "itemCount": 2,
+      "auditErrorCount": 6,
+      "auditWarningCount": 1,
+      "campaignCurveScore": 78,
+      "totalErrors": 7,
+      "totalWarnings": 1,
+      "autoFixableCount": 8,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "raidersAfter": {
+      "changed": true,
+      "repairedSchemaFields": 7,
+      "tunedCampaignParties": 2,
+      "synthesizedItems": 0,
+      "alignedVectorsAndDigests": 0,
+      "totalActions": 9,
+      "itemCountAfter": 2,
+      "campaignCurveScoreAfter": 100,
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "provingBefore": {
+      "suiteKind": "proving_scenarios",
+      "itemCount": 1,
+      "coveredModes": [
+        "skirmish"
+      ],
+      "missingModes": [
+        "hold"
+      ],
+      "auditErrorCount": 4,
+      "auditWarningCount": 0,
+      "totalErrors": 5,
+      "totalWarnings": 1,
+      "autoFixableCount": 6,
+      "readinessScore": 8,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "provingAfter": {
+      "changed": true,
+      "repairedSchemaFields": 5,
+      "tunedCampaignParties": 0,
+      "synthesizedItems": 1,
+      "alignedVectorsAndDigests": 0,
+      "totalActions": 6,
+      "itemCountAfter": 2,
+      "coveredModesAfter": [
+        "skirmish",
+        "hold"
+      ],
+      "missingModesAfter": [],
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    },
+    "picketBefore": {
+      "suiteKind": "picket_cast",
+      "itemCount": 2,
+      "picketEngagementVerdict": "laser_brawl",
+      "auditErrorCount": 3,
+      "auditWarningCount": 1,
+      "totalErrors": 3,
+      "totalWarnings": 2,
+      "autoFixableCount": 5,
+      "readinessScore": 34,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "picketAfter": {
+      "changed": true,
+      "repairedSchemaFields": 1,
+      "tunedCampaignParties": 0,
+      "synthesizedItems": 1,
+      "alignedVectorsAndDigests": 2,
+      "totalActions": 4,
+      "itemCountAfter": 2,
+      "picketEngagementVerdictAfter": "point_blank_merge",
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "secondRunChanged": false
+    }
   }
 }

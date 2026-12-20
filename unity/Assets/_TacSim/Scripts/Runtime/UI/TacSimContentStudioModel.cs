@@ -2735,7 +2735,11 @@ namespace TacSim.UI
                 return ComponentDocShape.CabTemplates;
             if (doc["raiders"].IsArray)
                 return ComponentDocShape.RaidersTable;
-            if (doc["scenarios"].IsArray && doc["chassis"].IsObject)
+            if (doc["scenarios"].IsArray
+                && (doc["chassis"].IsObject
+                    || doc["ground"].Kind == JsonKind.String
+                    || doc["format"].Kind == JsonKind.Int
+                    || doc["format"].Kind == JsonKind.Float))
                 return ComponentDocShape.ProvingScenarios;
             if (doc["corvette"].IsObject && doc["raider"].IsObject)
                 return ComponentDocShape.PicketCast;

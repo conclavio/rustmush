@@ -210,13 +210,17 @@ export function detectComponentDocShape(doc: JsonValue | null): ComponentDocShap
   if (Array.isArray(root.raiders)) {
     return "raiders_table";
   }
-  if (Array.isArray(root.scenarios) && root.chassis && typeof root.chassis === "object") {
+  if (
+    Array.isArray(root.scenarios) &&
+    ((root.chassis && typeof root.chassis === "object") ||
+      typeof root.ground === "string" ||
+      typeof root.format === "number")
+  ) {
     return "proving_scenarios";
   }
   if (
     root.corvette &&
     root.raider &&
-    root.interdictor &&
     typeof root.corvette === "object" &&
     typeof root.raider === "object"
   ) {
