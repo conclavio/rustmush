@@ -496,6 +496,8 @@
     buildSquadOrderSemanticsRulesAdvisor,
     buildTrialPhysicalMeterRulesAdvisor,
     buildSkyChartPanelRulesAdvisor,
+    buildFrozenQuestCatalogBoundsRulesAdvisor,
+    buildSpaceWeaponsMountsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3896,6 +3898,12 @@
   );
   const liveSkyChartPanelRules = $derived(
     buildSkyChartPanelRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFrozenQuestCatalogBoundsRules = $derived(
+    buildFrozenQuestCatalogBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSpaceWeaponsMountsRules = $derived(
+    buildSpaceWeaponsMountsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21007,6 +21015,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSkyChartPanelRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Frozen Authored Quest Catalog Bounds (128 Quests &amp; 12 Objective Kinds)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFrozenQuestCatalogBoundsRules.checkQuestCommand)}>
+                      Quest Log
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFrozenQuestCatalogBoundsRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFrozenQuestCatalogBoundsRules.checkPassageCommand)}>
+                      Passage Desk
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="frozen authored quest catalog bounds 128 quests 8 per npc 8 checkpoints 32 restarts rev 330 64 kib cap and 12 closed objective kinds rules">
+                  <div class="order-card-head">
+                    <strong>Quest Catalog Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFrozenQuestCatalogBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFrozenQuestCatalogBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>1:1 Wall-Time Space Combat Mounts, Laser Mode Floor &amp; PDC Envelope</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceWeaponsMountsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceWeaponsMountsRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceWeaponsMountsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="space combat weapons mounts 4 authored families 1 to 1 wall time dual mode laser anti bypass cycle 90 second torpedo cap and 500 ms pdc burst rules">
+                  <div class="order-card-head">
+                    <strong>Space Weapons Mounts</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSpaceWeaponsMountsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceWeaponsMountsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

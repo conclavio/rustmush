@@ -47778,3 +47778,145 @@ export function buildSkyChartPanelRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+// ── Wave VM (PR 200 MILESTONE): Frozen Authored Quest Catalog Bounds + 1:1 Wall-Time Space Combat Mounts Rules ──
+
+export interface FrozenQuestCatalogBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FrozenQuestCatalogBoundsRulesPlan {
+  schemaVersion: number;
+  maxQuests: number;
+  maxQuestsPerNpc: number;
+  maxCheckpoints: number;
+  maxRestarts: number;
+  maxRevision: number;
+  maxQuestCatalogBytes: number;
+  maxRecordBytes: number;
+  closedObjectiveKindsCount: number;
+  closedPrerequisiteVariantsCount: number;
+  rules: FrozenQuestCatalogBoundsRuleRow[];
+  status: "frozen_quest_catalog_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkQuestCommand: string;
+  checkMarketCommand: string;
+  checkPassageCommand: string;
+}
+
+export function buildFrozenQuestCatalogBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FrozenQuestCatalogBoundsRulesPlan {
+  const rules: FrozenQuestCatalogBoundsRuleRow[] = [
+    {
+      id: "frozen_quest_catalog_capacity_and_byte_caps",
+      label: "Frozen Quest Catalog Bounds (128 Quests, 8/NPC & 64 KiB Catalog Cap)",
+      valueText: "Schema v1 · 128 quests · 8 per NPC · 64 KiB catalog · 12 KiB def · 24 KiB record · 32 KiB index",
+      detail: "Authored quest catalogs are strictly bounded at 128 quests total (at most 8 per NPC) and 64 KiB (65,536 bytes) serialized, with per-item caps of 2,048 bytes detail, 12 KiB definition, 24 KiB player record, and 32 KiB index.",
+    },
+    {
+      id: "bounded_checkpoints_restarts_and_monotonic_revision_cap",
+      label: "8 Checkpoints, 32 Restarts & Exact 330 Max Revision Budget",
+      valueText: "Max 8 checkpoints · max 32 restarts · max revision (8+2)*(32+1) = 330",
+      detail: "Each quest allows at most 8 checkpoints and 32 restarts, deriving an exact monotonic revision ceiling of 330 so quest progress ledgers remain strictly bounded over arbitrary replay.",
+    },
+    {
+      id: "twelve_closed_objective_kinds_and_three_prerequisites",
+      label: "12 Closed Objective Kinds, 3 Prerequisites & Group/Path Branching",
+      valueText: "12 objectives (Trade, Mine, Refit, Survey, Passage, Co-op Enrollment, etc.) · 3 prereqs · QuestChoice",
+      detail: "Objectives draw strictly from 12 closed kinds (Observation, Co-op Enrollment, Survey Commission, Trade, Market Purchase, Market Sale, Ship Refit, Surface Mine, Passenger, Contact, Paid Passage, Survey) with 3 closed prerequisite types (Paid Passage, Open, Completed) and structured group/path choice branching.",
+    },
+  ];
+  return {
+    schemaVersion: 1,
+    maxQuests: 128,
+    maxQuestsPerNpc: 8,
+    maxCheckpoints: 8,
+    maxRestarts: 32,
+    maxRevision: 330,
+    maxQuestCatalogBytes: 65536,
+    maxRecordBytes: 24576,
+    closedObjectiveKindsCount: 12,
+    closedPrerequisiteVariantsCount: 3,
+    rules,
+    status: "frozen_quest_catalog_bounds_rules_ready",
+    statusLabel: "128 Quests (8/NPC) · 8 Checkpoints · 32 Restarts (Rev 330) · 64 KiB Cap · 12 Closed Objectives",
+    advisoryNote:
+      "Authored quest catalogs (schema v1) cap at 128 quests (8 per NPC) and 64 KiB (24 KiB per player record), bounding each quest to 8 checkpoints, 32 restarts (max revision 330), 3 prerequisite kinds, and 12 closed objective kinds.",
+    checkQuestCommand: "+quest",
+    checkMarketCommand: "+market",
+    checkPassageCommand: "+passage",
+  };
+}
+
+export interface SpaceWeaponsMountsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SpaceWeaponsMountsRulesPlan {
+  mountFamiliesCount: number;
+  laserModesCount: number;
+  defaultTorpedoMaxFlightMs: number;
+  defaultTorpedoIntegrity: number;
+  defaultPdcCooldownMs: number;
+  defaultPdcDamagePerBurst: number;
+  runsOnOneToOneWallTime: boolean;
+  laserSwitchPreservesOffenseCycleFloor: boolean;
+  rules: SpaceWeaponsMountsRuleRow[];
+  status: "space_weapons_mounts_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkBayShipCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildSpaceWeaponsMountsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SpaceWeaponsMountsRulesPlan {
+  const rules: SpaceWeaponsMountsRuleRow[] = [
+    {
+      id: "four_authored_space_mount_families_on_wall_time",
+      label: "4 Authored Space Mount Families on 1:1 Wall Time (Never Hardcoded)",
+      valueText: "Torpedo tubes · dual-mode laser turrets · unguided spinal railguns · auto PDC rotaries",
+      detail: "All local space bubble combat steps on 1:1 wall time across 4 authored mount families loaded strictly from space_mount rows and hull space_fit: guided torpedo tubes, instant-hit laser turrets, unguided spinal railguns immune to point defense, and automatic point-defense rotaries.",
+    },
+    {
+      id: "dual_mode_laser_diffraction_and_anti_bypass_cycle_persistence",
+      label: "Dual-Mode Laser Diffraction Falloff & Anti-Bypass Mode-Switch Cycle",
+      valueText: "D(R) = floor(D0 * R0^2 / (R0^2 + R^2)) · offense cycle runs behind defense switch",
+      detail: "Laser pulses attenuate with diffraction falloff D0 * R0^2 / (R0^2 + R^2) (zero past max range) and add hull heat per shot; switching to Defense keeps the remaining offense cycle ticking behind it so toggling modes can never cheat the firing floor.",
+    },
+    {
+      id: "torpedo_flight_cap_pdc_defaults_and_compact_magazine_accounting",
+      label: "90 s Torpedo Cap, Automatic PDC Bursts (500 ms / 50 dmg) & Compact Magazines",
+      valueText: "90,000 ms torpedo flight · 100 integrity · 500 ms PDC burst (50 dmg) · fired_since_full tracks max",
+      detail: "Guided torpedoes inherit launcher velocity with a 90,000 ms (90 s) flight cap and 100 default integrity, countered by automatic PDC bursts (500 ms cooldown, 50 damage/burst) or defense-mode lasers, while fired_since_full preserves magazine_max for mind reads while keeping idle saves compact.",
+    },
+  ];
+  return {
+    mountFamiliesCount: 4,
+    laserModesCount: 2,
+    defaultTorpedoMaxFlightMs: 90000,
+    defaultTorpedoIntegrity: 100,
+    defaultPdcCooldownMs: 500,
+    defaultPdcDamagePerBurst: 50,
+    runsOnOneToOneWallTime: true,
+    laserSwitchPreservesOffenseCycleFloor: true,
+    rules,
+    status: "space_weapons_mounts_rules_ready",
+    statusLabel: "4 Space Mount Families · 1:1 Wall Time · Dual-Mode Laser Anti-Bypass · 90 s Torpedo · 500 ms PDC",
+    advisoryNote:
+      "Local space bubbles run on 1:1 wall time with 4 authored mount families (torpedo tubes with 90 s flight cap & 100 integrity, dual-mode Offense/Defense lasers with diffraction falloff and persistent offense-cycle floor across switches, unguided spinal railguns, and automatic 500 ms / 50-dmg PDC rotaries).",
+    checkShipCommand: "+ship",
+    checkBayShipCommand: "+bay ship",
+    checkMindsCommand: "+minds",
+  };
+}
