@@ -307,6 +307,7 @@
     buildHouseMindProvingPlanner,
     buildHullArmorConsequenceMatrix,
     buildHullResaleReadinessAdvisor,
+    buildHullScrapAndStripRecoveryAdvisor,
     buildGovernedCoresAndHeavySlipwayAtlas,
     buildGroundFleetMobilityMatrix,
     buildGroundWeaponCycleAndHeatMatrix,
@@ -326,6 +327,7 @@
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
     buildMiningSiteTenureAtlas,
+    buildOrbitalClusterMatchAndClaimAdvisor,
     buildOuterSystemArbitragePlanner,
     buildOuterSystemBodiesAtlas,
     buildPicketAndProvingScenariosAdvisor,
@@ -2968,6 +2970,12 @@
   );
   const liveWorks28Recipes = $derived(
     buildWorks28RecipeCatalog(app.tacsim.trade),
+  );
+  const liveHullScrapAndStrip = $derived(
+    buildHullScrapAndStripRecoveryAdvisor(app.tacsim.trade),
+  );
+  const liveOrbitalClusterMatch = $derived(
+    buildOrbitalClusterMatchAndClaimAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -14511,6 +14519,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveWorks28Recipes.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Scrap, Part Strip &amp; Shop Bale Recovery Calculator</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullScrapAndStrip.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullScrapAndStrip.quoteBayCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullScrapAndStrip.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull scrap part strip and shop bale recovery calculator">
+                  <div class="order-card-head">
+                    <strong>Scrap &amp; Strip Recovery</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullScrapAndStrip.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullScrapAndStrip.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Orbital Asteroid Cluster Velocity-Match &amp; Claim-Jump Envelope</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrbitalClusterMatch.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrbitalClusterMatch.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrbitalClusterMatch.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="orbital asteroid cluster velocity-match and claim-jump envelope">
+                  <div class="order-card-head">
+                    <strong>Orbital Mining Envelope</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrbitalClusterMatch.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrbitalClusterMatch.advisoryNote}</p>
                 </div>
               </section>
             {/if}

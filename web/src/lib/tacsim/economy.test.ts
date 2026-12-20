@@ -227,9 +227,11 @@ import {
   buildGroundFleetMobilityMatrix,
   buildGroundWeaponCycleAndHeatMatrix,
   buildHouseMindEnvelopesCatalog,
+  buildHullScrapAndStripRecoveryAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
+  buildOrbitalClusterMatchAndClaimAdvisor,
   buildOuterSystemArbitragePlanner,
   buildOuterSystemBodiesAtlas,
   buildPicketAndProvingScenariosAdvisor,
@@ -6639,5 +6641,42 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(works.quoteAlloysCommand).toBe("+works/quote structural_alloys");
     expect(works.quoteTorpedoCommand).toBe("+works/quote torpedo");
     expect(works.quoteHaulerPlantCommand).toBe("+works/quote plant_hauler");
+  });
+
+  it("Wave RA: computes workshop scrap/strip payout caps and orbital cluster velocity-match and claim-jump rules", () => {
+    // 1. Hull Scrap & Part Strip Recovery Calculator
+    const scrap = buildHullScrapAndStripRecoveryAdvisor({});
+    expect(scrap.status).toBe("scrap_recovery_ready");
+    expect(scrap.intactPartUsedPermille).toBe(750);
+    expect(scrap.wornPartUsedPermille).toBe(400);
+    expect(scrap.structuralCeilingDivisor).toBe(5);
+    expect(scrap.structuralCeilingPct).toBe(20);
+    expect(scrap.scrapKgPerTonne).toBe(1000);
+    expect(scrap.scrapAlloyGrade).toBe(50);
+    expect(scrap.baleReturnHasCeiling).toBe(false);
+    expect(scrap.blocksHotPartFit).toBe(true);
+    expect(scrap.blocksUnderSaleStrip).toBe(true);
+    expect(scrap.rules).toHaveLength(5);
+    expect(scrap.checkBayCommand).toBe("+bay ship");
+    expect(scrap.quoteBayCommand).toBe("+bay/quote ship");
+    expect(scrap.checkSalvageCommand).toBe("+salvage");
+
+    // 2. Orbital Asteroid Cluster Velocity-Match & Claim-Jump Envelope
+    const orb = buildOrbitalClusterMatchAndClaimAdvisor({});
+    expect(orb.status).toBe("orbital_mining_envelope_ready");
+    expect(orb.clusterCount).toBe(4);
+    expect(orb.blocksPerCluster).toBe(3);
+    expect(orb.totalOrbitalBlocks).toBe(12);
+    expect(orb.maxMatchRangeM).toBe(2000);
+    expect(orb.maxMatchRelSpeedMmps).toBe(5000);
+    expect(orb.licenceFeeCr).toBe(2500);
+    expect(orb.claimTermIcDays).toBe(168);
+    expect(orb.contestWindowIcDays).toBe(30);
+    expect(orb.claimJumpHeatBloom).toBe(18);
+    expect(orb.maxCollectorDrones).toBe(4);
+    expect(orb.drayPHoldTonnes).toBe(86);
+    expect(orb.checkChartCommand).toBe("+chart");
+    expect(orb.checkShipCommand).toBe("+ship");
+    expect(orb.checkSurveyCommand).toBe("+survey");
   });
 });

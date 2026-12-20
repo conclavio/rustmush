@@ -25346,6 +25346,62 @@ namespace TacSim.UI
             plan.Categories.Add(new WorksRecipeCategoryRow { CategoryId = "cores", Label = "Core Modules", RecipeCount = 3, MinWorkUnits = 24, MaxWorkUnits = 96, Highlights = "module_doctrine (24 WU), module_line (48 WU), module_command (96 WU)." });
             return plan;
         }
+
+        // ── Wave RA: Hull Scrap & Part Strip Recovery Calculator + Orbital Cluster Velocity-Match & Claim-Jump Envelope ──
+
+        public static HullScrapAndStripPlan BuildHullScrapAndStripRecoveryAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullScrapAndStripPlan
+            {
+                IntactPartUsedPermille = 750,
+                WornPartUsedPermille = 400,
+                StructuralCeilingDivisor = 5,
+                StructuralCeilingPct = 20,
+                ScrapKgPerTonne = 1000,
+                ScrapAlloyGrade = 50,
+                BaleReturnHasCeiling = false,
+                BlocksHotPartFit = true,
+                BlocksUnderSaleStrip = true,
+                Status = "scrap_recovery_ready",
+                StatusLabel = "Parts 75% Intact / 40% Worn · Structure 20% Cap · Whole-Tonne Bale",
+                AdvisoryNote = "Workshop scrap pays 75% reference on intact parts and 40% on worn/jammed parts (less removal), while structural alloys cap at 1/5 (20%) of scrappable value and mint only in whole 1,000 kg grade-50 tonnes (sub-tonne fraction stays in shop bale). Use +bay/return to sell opened hull bales kg-for-kg at full reference (no 1/5 cap). Hot parts from vacated claims cannot be fitted, and listed hulls lock out strip/scrap.",
+                CheckBayCommand = "+bay ship",
+                QuoteBayCommand = "+bay/quote ship",
+                CheckSalvageCommand = "+salvage"
+            };
+
+            plan.Rules.Add(new ScrapRecoveryRuleRow { Id = "part_intact", Label = "Intact Part Buyback", PermilleOrValue = 750, Summary = "Surviving intact part pays 75% of catalog reference minus removal fee." });
+            plan.Rules.Add(new ScrapRecoveryRuleRow { Id = "part_worn", Label = "Worn / Jammed Part Buyback", PermilleOrValue = 400, Summary = "Grade-3 damaged or jammed part pays 40% of catalog reference minus removal." });
+            plan.Rules.Add(new ScrapRecoveryRuleRow { Id = "structure_cap", Label = "Structural Scrap Ceiling", PermilleOrValue = 200, Summary = "Structural alloy payout capped at min(yield_kg * alloy_ref / 1,000, scrappable / 5) = 20% max." });
+            plan.Rules.Add(new ScrapRecoveryRuleRow { Id = "whole_tonne", Label = "Whole-Tonne Shop Bale Rule", PermilleOrValue = 1000, Summary = "Mints whole 1,000 kg tonnes of grade-50 structural_alloys; sub-tonne remainder stays in shop bale; +bay/return buys bale at full reference (no 1/5 cap)." });
+            plan.Rules.Add(new ScrapRecoveryRuleRow { Id = "provenance_lock", Label = "Hot Parts & Under-Sale Lock", PermilleOrValue = 1, Summary = "Vacated-claim stripped parts become hot (refused by +bay/fit); listed hulls cannot be stripped or scrapped." });
+            return plan;
+        }
+
+        public static OrbitalClusterEnvelopePlan BuildOrbitalClusterMatchAndClaimAdvisor(TacSimTradeAndShipState trade)
+        {
+            return new OrbitalClusterEnvelopePlan
+            {
+                ClusterCount = 4,
+                BlocksPerCluster = 3,
+                TotalOrbitalBlocks = 12,
+                MaxMatchRangeM = 2000,
+                MaxMatchRelSpeedMmps = 5000,
+                LicenceFeeCr = 2500,
+                ClaimTermIcDays = 168,
+                ContestWindowIcDays = 30,
+                ClaimJumpHeatBloom = 18,
+                MaxCollectorDrones = 4,
+                DrayPHoldTonnes = 86,
+                DrayHoldTonnes = 100,
+                Status = "orbital_mining_envelope_ready",
+                StatusLabel = "Match <=2,000 m & <5.0 m/s · 4 Collector Drones · +18 Claim-Jump Bloom",
+                AdvisoryNote = "Orbital cluster mining spans 4 clusters x 3 blocks (A/B/C = 12 blocks): velocity matching requires <=2,000 m Euclidean range and <5.0 m/s (5,000 mm/s) relative speed. Freeport Registry license (2,500 cr / 168 d) governs 168 d claims (30 d contest window); extracting Pallas Syndicate-held blocks A/B raises +18 engineering heat bloom and flags claim-jump. Dray-P flies up to 4 concurrent collector drones into its 86 t hold.",
+                CheckChartCommand = "+chart",
+                CheckShipCommand = "+ship",
+                CheckSurveyCommand = "+survey"
+            };
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -30539,5 +30595,55 @@ namespace TacSim.UI
         public string QuoteAlloysCommand = "+works/quote structural_alloys";
         public string QuoteTorpedoCommand = "+works/quote torpedo";
         public string QuoteHaulerPlantCommand = "+works/quote plant_hauler";
+    }
+
+    public sealed class ScrapRecoveryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public int PermilleOrValue;
+        public string Summary = string.Empty;
+    }
+
+    public sealed class HullScrapAndStripPlan
+    {
+        public int IntactPartUsedPermille = 750;
+        public int WornPartUsedPermille = 400;
+        public int StructuralCeilingDivisor = 5;
+        public int StructuralCeilingPct = 20;
+        public int ScrapKgPerTonne = 1000;
+        public int ScrapAlloyGrade = 50;
+        public bool BaleReturnHasCeiling;
+        public bool BlocksHotPartFit = true;
+        public bool BlocksUnderSaleStrip = true;
+        public List<ScrapRecoveryRuleRow> Rules { get; } = new List<ScrapRecoveryRuleRow>();
+        public string Status = "scrap_recovery_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteBayCommand = "+bay/quote ship";
+        public string CheckSalvageCommand = "+salvage";
+    }
+
+    public sealed class OrbitalClusterEnvelopePlan
+    {
+        public int ClusterCount = 4;
+        public int BlocksPerCluster = 3;
+        public int TotalOrbitalBlocks = 12;
+        public int MaxMatchRangeM = 2000;
+        public int MaxMatchRelSpeedMmps = 5000;
+        public int LicenceFeeCr = 2500;
+        public int ClaimTermIcDays = 168;
+        public int ContestWindowIcDays = 30;
+        public int ClaimJumpHeatBloom = 18;
+        public int MaxCollectorDrones = 4;
+        public int DrayPHoldTonnes = 86;
+        public int DrayHoldTonnes = 100;
+        public string Status = "orbital_mining_envelope_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart";
+        public string CheckShipCommand = "+ship";
+        public string CheckSurveyCommand = "+survey";
     }
 }

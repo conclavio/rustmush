@@ -1239,6 +1239,15 @@ namespace TacSim.UI
         private Button _worksCatalogPlantBtn;
         public SpaceRcsAndMagazinePlan LatestSpaceRcsAndMagazines { get; private set; }
         public Works28RecipeCatalogPlan LatestWorks28Recipes { get; private set; }
+        // Wave RA: Hull Scrap & Part Strip Recovery Calculator + Orbital Cluster Velocity-Match & Claim-Jump Envelope
+        private Button _scrapYieldBayBtn;
+        private Button _scrapYieldQuoteBtn;
+        private Button _scrapYieldSalvageBtn;
+        private Button _clusterMatchChartBtn;
+        private Button _clusterMatchShipBtn;
+        private Button _clusterMatchSurveyBtn;
+        public HullScrapAndStripPlan LatestHullScrapAndStrip { get; private set; }
+        public OrbitalClusterEnvelopePlan LatestOrbitalClusterMatch { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2809,6 +2818,12 @@ namespace TacSim.UI
                 "works_cat_alloys" => _worksCatalogAlloysBtn,
                 "works_cat_torpedo" => _worksCatalogTorpedoBtn,
                 "works_cat_plant" => _worksCatalogPlantBtn,
+                "scrap_yield_bay" => _scrapYieldBayBtn,
+                "scrap_yield_quote" => _scrapYieldQuoteBtn,
+                "scrap_yield_salvage" => _scrapYieldSalvageBtn,
+                "cluster_match_chart" => _clusterMatchChartBtn,
+                "cluster_match_ship" => _clusterMatchShipBtn,
+                "cluster_match_survey" => _clusterMatchSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4648,6 +4663,14 @@ namespace TacSim.UI
             _worksCatalogAlloysBtn = null;
             _worksCatalogTorpedoBtn = null;
             _worksCatalogPlantBtn = null;
+            LatestHullScrapAndStrip = null;
+            LatestOrbitalClusterMatch = null;
+            _scrapYieldBayBtn = null;
+            _scrapYieldQuoteBtn = null;
+            _scrapYieldSalvageBtn = null;
+            _clusterMatchChartBtn = null;
+            _clusterMatchShipBtn = null;
+            _clusterMatchSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10014,6 +10037,14 @@ namespace TacSim.UI
             _worksCatalogAlloysBtn = null;
             _worksCatalogTorpedoBtn = null;
             _worksCatalogPlantBtn = null;
+            LatestHullScrapAndStrip = null;
+            LatestOrbitalClusterMatch = null;
+            _scrapYieldBayBtn = null;
+            _scrapYieldQuoteBtn = null;
+            _scrapYieldSalvageBtn = null;
+            _clusterMatchChartBtn = null;
+            _clusterMatchShipBtn = null;
+            _clusterMatchSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -14247,6 +14278,37 @@ namespace TacSim.UI
                 SetRect(_worksCatalogTorpedoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _worksCatalogPlantBtn = CreateButton(wctcQz.transform, "PLANT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wctPlantCmdQz));
                 SetRect(_worksCatalogPlantBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RA: Hull Scrap & Part Strip Recovery Calculator + Orbital Cluster Velocity-Match & Claim-Jump Envelope
+                LatestHullScrapAndStrip = TacSimEconomyParsers.BuildHullScrapAndStripRecoveryAdvisor(tradeForIndustry);
+                var hsrRa = LatestHullScrapAndStrip;
+                var hsrcRa = CreateCardRow(_industryOrderCardsRoot, "HullScrapStripCard", new Color(0.24f, 0.20f, 0.14f, 0.96f), 40f);
+                var hsrlRa = CreateText(hsrcRa.transform, $"[SCRAP & STRIP: {hsrRa.StatusLabel}] {hsrRa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hsrlRa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hsrBayCmdRa = hsrRa.CheckBayCommand;
+                string hsrQuoteCmdRa = hsrRa.QuoteBayCommand;
+                string hsrSalvageCmdRa = hsrRa.CheckSalvageCommand;
+                _scrapYieldBayBtn = CreateButton(hsrcRa.transform, "SHIP BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hsrBayCmdRa));
+                SetRect(_scrapYieldBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _scrapYieldQuoteBtn = CreateButton(hsrcRa.transform, "BAY QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hsrQuoteCmdRa));
+                SetRect(_scrapYieldQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _scrapYieldSalvageBtn = CreateButton(hsrcRa.transform, "SALVAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hsrSalvageCmdRa));
+                SetRect(_scrapYieldSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOrbitalClusterMatch = TacSimEconomyParsers.BuildOrbitalClusterMatchAndClaimAdvisor(tradeForIndustry);
+                var ocmRa = LatestOrbitalClusterMatch;
+                var ocmcRa = CreateCardRow(_industryOrderCardsRoot, "OrbitalClusterMatchCard", new Color(0.10f, 0.24f, 0.28f, 0.96f), 40f);
+                var ocmlRa = CreateText(ocmcRa.transform, $"[ORBITAL MINING: {ocmRa.StatusLabel}] {ocmRa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ocmlRa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ocmChartCmdRa = ocmRa.CheckChartCommand;
+                string ocmShipCmdRa = ocmRa.CheckShipCommand;
+                string ocmSurveyCmdRa = ocmRa.CheckSurveyCommand;
+                _clusterMatchChartBtn = CreateButton(ocmcRa.transform, "CHART", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ocmChartCmdRa));
+                SetRect(_clusterMatchChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _clusterMatchShipBtn = CreateButton(ocmcRa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ocmShipCmdRa));
+                SetRect(_clusterMatchShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _clusterMatchSurveyBtn = CreateButton(ocmcRa.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ocmSurveyCmdRa));
+                SetRect(_clusterMatchSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
