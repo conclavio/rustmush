@@ -1491,6 +1491,15 @@ namespace TacSim.UI
         private Button _voyageClearanceChartBtn;
         public SynodicReachBidPremiumPlan LatestSynodicReachBidPremium { get; private set; }
         public VoyageClearanceAndLaunchRulesPlan LatestVoyageClearanceAndLaunchRules { get; private set; }
+        // Wave SC (PR 112): Recovery House Abandoned-Wreck Sweep + Restored-Hull Resale & Anti-Spoof Rules
+        private Button _houseSweepSalvageBtn;
+        private Button _houseSweepChartBtn;
+        private Button _houseSweepBayBtn;
+        private Button _houseSaleSalvageBtn;
+        private Button _houseSaleBayBtn;
+        private Button _houseSaleMarketBtn;
+        public RecoveryHouseSweepRulesPlan LatestRecoveryHouseSweepRules { get; private set; }
+        public RecoveryHouseResaleRulesPlan LatestRecoveryHouseResaleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3229,6 +3238,12 @@ namespace TacSim.UI
                 "voyage_clearance_ship" => _voyageClearanceShipBtn,
                 "voyage_clearance_plan" => _voyageClearancePlanBtn,
                 "voyage_clearance_chart" => _voyageClearanceChartBtn,
+                "house_sweep_salvage" => _houseSweepSalvageBtn,
+                "house_sweep_chart" => _houseSweepChartBtn,
+                "house_sweep_bay" => _houseSweepBayBtn,
+                "house_sale_salvage" => _houseSaleSalvageBtn,
+                "house_sale_bay" => _houseSaleBayBtn,
+                "house_sale_market" => _houseSaleMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5292,6 +5307,14 @@ namespace TacSim.UI
             _voyageClearanceShipBtn = null;
             _voyageClearancePlanBtn = null;
             _voyageClearanceChartBtn = null;
+            LatestRecoveryHouseSweepRules = null;
+            LatestRecoveryHouseResaleRules = null;
+            _houseSweepSalvageBtn = null;
+            _houseSweepChartBtn = null;
+            _houseSweepBayBtn = null;
+            _houseSaleSalvageBtn = null;
+            _houseSaleBayBtn = null;
+            _houseSaleMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10882,6 +10905,14 @@ namespace TacSim.UI
             _voyageClearanceShipBtn = null;
             _voyageClearancePlanBtn = null;
             _voyageClearanceChartBtn = null;
+            LatestRecoveryHouseSweepRules = null;
+            LatestRecoveryHouseResaleRules = null;
+            _houseSweepSalvageBtn = null;
+            _houseSweepChartBtn = null;
+            _houseSweepBayBtn = null;
+            _houseSaleSalvageBtn = null;
+            _houseSaleBayBtn = null;
+            _houseSaleMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15983,6 +16014,37 @@ namespace TacSim.UI
                 SetRect(_voyageClearancePlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _voyageClearanceChartBtn = CreateButton(vclcSb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(vclChartCmdSb));
                 SetRect(_voyageClearanceChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SC (PR 112): Recovery House Abandoned-Wreck Sweep + Restored-Hull Resale & Anti-Spoof Rules
+                LatestRecoveryHouseSweepRules = TacSimEconomyParsers.BuildRecoveryHouseSweepRulesAdvisor(tradeForIndustry);
+                var rhsSc = LatestRecoveryHouseSweepRules;
+                var rhscSc = CreateCardRow(_industryOrderCardsRoot, "RecoveryHouseSweepCard", new Color(0.24f, 0.18f, 0.14f, 0.96f), 40f);
+                var rhslSc = CreateText(rhscSc.transform, $"[HOUSE SWEEP: {rhsSc.StatusLabel}] {rhsSc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rhslSc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rhsSalvageCmdSc = rhsSc.CheckSalvageCommand;
+                string rhsChartCmdSc = rhsSc.CheckGroundChartCommand;
+                string rhsBayCmdSc = rhsSc.CheckBayCommand;
+                _houseSweepSalvageBtn = CreateButton(rhscSc.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rhsSalvageCmdSc));
+                SetRect(_houseSweepSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _houseSweepChartBtn = CreateButton(rhscSc.transform, "GROUND CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhsChartCmdSc));
+                SetRect(_houseSweepChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _houseSweepBayBtn = CreateButton(rhscSc.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhsBayCmdSc));
+                SetRect(_houseSweepBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRecoveryHouseResaleRules = TacSimEconomyParsers.BuildRecoveryHouseResaleRulesAdvisor(tradeForIndustry);
+                var rhrSc = LatestRecoveryHouseResaleRules;
+                var rhrcSc = CreateCardRow(_industryOrderCardsRoot, "RecoveryHouseResaleCard", new Color(0.16f, 0.26f, 0.22f, 0.96f), 40f);
+                var rhrlSc = CreateText(rhrcSc.transform, $"[HOUSE RESALE: {rhrSc.StatusLabel}] {rhrSc.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rhrlSc.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rhrSalvageCmdSc = rhrSc.CheckSalvageCommand;
+                string rhrBayCmdSc = rhrSc.CheckBayCommand;
+                string rhrMarketCmdSc = rhrSc.CheckMarketCommand;
+                _houseSaleSalvageBtn = CreateButton(rhrcSc.transform, "SALVAGE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rhrSalvageCmdSc));
+                SetRect(_houseSaleSalvageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _houseSaleBayBtn = CreateButton(rhrcSc.transform, "SHIP BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhrBayCmdSc));
+                SetRect(_houseSaleBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _houseSaleMarketBtn = CreateButton(rhrcSc.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rhrMarketCmdSc));
+                SetRect(_houseSaleMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

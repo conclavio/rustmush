@@ -252,6 +252,8 @@ import {
   buildPortFacilityCapabilitiesAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
+  buildRecoveryHouseResaleRulesAdvisor,
+  buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
   buildRelayLossAndConcordReliefAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
@@ -7667,5 +7669,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(voy.checkShipCommand).toBe("+ship");
     expect(voy.checkShipPlanCommand).toBe("+ship/plan ceres");
     expect(voy.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave SC: computes recovery house wreck sweep thresholds and restored-hull resale rules", () => {
+    // 1. Recovery House Abandoned-Wreck Sweep & Restore-vs-Scrap Assessment
+    const sweep = buildRecoveryHouseSweepRulesAdvisor({});
+    expect(sweep.status).toBe("house_sweep_rules_ready");
+    expect(sweep.sweepDelayIcDays).toBe(56);
+    expect(sweep.claimConsentSilenceIcDays).toBe(28);
+    expect(sweep.claimRefusalCooldownIcDays).toBe(28);
+    expect(sweep.resaleMarginPermille).toBe(200);
+    expect(sweep.ownerlessWreckTitledBeforeTow).toBe(true);
+    expect(sweep.rules).toHaveLength(3);
+    expect(sweep.checkSalvageCommand).toBe("+salvage");
+    expect(sweep.checkGroundChartCommand).toBe("+chart/ground");
+    expect(sweep.checkBayCommand).toBe("+bay ship");
+
+    // 2. Recovery House Restored-Hull Resale & Anti-Spoof Contract Rules
+    const sale = buildRecoveryHouseResaleRulesAdvisor({});
+    expect(sale.status).toBe("house_resale_rules_ready");
+    expect(sale.saleWindowSecs).toBe(3600);
+    expect(sale.pricedAtDesignReference).toBe(true);
+    expect(sale.houseOfficersBlockedFromSelfBuy).toBe(true);
+    expect(sale.pendingMatchedByContractShapeNotName).toBe(true);
+    expect(sale.staysBerthedUntilStowed).toBe(true);
+    expect(sale.rules).toHaveLength(3);
+    expect(sale.checkSalvageCommand).toBe("+salvage");
+    expect(sale.checkBayCommand).toBe("+bay ship");
+    expect(sale.checkMarketCommand).toBe("+market");
   });
 });

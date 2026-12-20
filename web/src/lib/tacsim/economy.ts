@@ -36610,3 +36610,129 @@ export function buildVoyageClearanceAndLaunchRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+// ── Wave SC (PR 112): Recovery House Abandoned-Wreck Sweep + Restored-Hull Resale & Anti-Spoof Rules ──
+
+export interface HouseSweepRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RecoveryHouseSweepRulesPlan {
+  sweepDelayIcDays: number;
+  claimConsentSilenceIcDays: number;
+  claimRefusalCooldownIcDays: number;
+  resaleMarginPermille: number;
+  ownerlessWreckTitledBeforeTow: boolean;
+  rules: HouseSweepRuleRow[];
+  status: "house_sweep_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkGroundChartCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildRecoveryHouseSweepRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RecoveryHouseSweepRulesPlan {
+  const rules: HouseSweepRuleRow[] = [
+    {
+      id: "fifty_six_day_sweep_bar",
+      label: "56-IC-Day Abandoned Wreck Sweep & Claimed-Block Consent",
+      valueText: "56 IC days unclaimed · 28-day silence consent · 28-day refusal pass-over",
+      detail: "When idle, a recovery house sweeps wrecks left 56 IC days with no salvage claim or live retrieval; on a player's claimed block, registry notice grants consent by silence after 28 IC days while refusal skips the block for 28 IC days.",
+    },
+    {
+      id: "ownerless_vs_titled_tow",
+      label: "Ownerless Raid Wrecks Titled Pre-Tow vs Titled Salvage Claims",
+      valueText: "Ownerless titled to dispatcher pre-tow · titled enters +salvage/claim",
+      detail: "Ownerless wrecks (such as raid hulls) are titled directly to the dispatcher before towing as salvage of the unowned, whereas titled hulls enter house custody under the standard salvage claim window.",
+    },
+    {
+      id: "restore_vs_scrap_margin",
+      label: "200‰ Resale Margin Assessment — Restore for Sale vs Scrap",
+      valueText: "Kept if full restore quote < reference - 200‰ · else scrapped in workshop",
+      detail: "Back in the home workshop, a swept hull is restored for resale only if its full labor + parts quote sits below design reference price minus 200 permille (80% of ref); costlier or unbilled designs are scrapped instead.",
+    },
+  ];
+  return {
+    sweepDelayIcDays: 56,
+    claimConsentSilenceIcDays: 28,
+    claimRefusalCooldownIcDays: 28,
+    resaleMarginPermille: 200,
+    ownerlessWreckTitledBeforeTow: true,
+    rules,
+    status: "house_sweep_rules_ready",
+    statusLabel: "56-Day Wreck Sweep · 28-Day Claim Consent · Keep Under 80% Ref (-200‰) Else Scrap",
+    advisoryNote:
+      "Recovery houses sweep unclaimed wrecks left 56 IC days without a retrieval (on claimed player blocks, silence after 28 IC days consents and refusal passes over for 28 IC days). Ownerless wrecks are titled pre-tow while titled hulls follow salvage claim windows; at home, hulls whose restore quote beats reference less 200‰ are repaired for resale and all others are scrapped.",
+    checkSalvageCommand: "+salvage",
+    checkGroundChartCommand: "+chart/ground",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface HouseResaleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RecoveryHouseResaleRulesPlan {
+  saleWindowSecs: number;
+  pricedAtDesignReference: boolean;
+  houseOfficersBlockedFromSelfBuy: boolean;
+  pendingMatchedByContractShapeNotName: boolean;
+  staysBerthedUntilStowed: boolean;
+  rules: HouseResaleRuleRow[];
+  status: "house_resale_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSalvageCommand: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildRecoveryHouseResaleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RecoveryHouseResaleRulesPlan {
+  const rules: HouseResaleRuleRow[] = [
+    {
+      id: "live_reference_resale",
+      label: "Live Workshop Resale at Design Reference Price (1-Hour Expiry)",
+      valueText: "Reference price · 3,600 s refund bound · stays berthed until stowed",
+      detail: "Restored hulls titled to a recovery house and berthed in its workshop list live at design reference price via +salvage/forsale; +salvage/buy escrows funds (3,600 s refund window on title-check failure) and passes title at next settlement while the hull remains berthed until stowed.",
+    },
+    {
+      id: "self_dealing_refusal",
+      label: "Self-Dealing Guard Blocking Recovery House Officers",
+      valueText: "Officers acting for the recovery house cannot buy from it",
+      detail: "Anyone acting for the selling recovery house is refused from buying its restored stock directly, preventing insider self-dealing through the resale desk.",
+    },
+    {
+      id: "shape_matched_anti_spoof",
+      label: "Contract-Shape Pending Detection Blocks Name-Spoof Griefing",
+      valueText: "Matched by accepted title-transfer shape · never by free contract name",
+      detail: "Pending resale checks verify non-draft, non-terminal title-transfer contracts accepted by the house through port party caps rather than contract names, so a player's custom draft contract can never hide a hull from sale.",
+    },
+  ];
+  return {
+    saleWindowSecs: 3600,
+    pricedAtDesignReference: true,
+    houseOfficersBlockedFromSelfBuy: true,
+    pendingMatchedByContractShapeNotName: true,
+    staysBerthedUntilStowed: true,
+    rules,
+    status: "house_resale_rules_ready",
+    statusLabel: "Design Ref Price · 3,600 s Expiry · No Officer Self-Buy · Anti-Spoof Shape Match",
+    advisoryNote:
+      "Restored recovery-house hulls list dynamically from the workshop floor at design reference price (+salvage/forsale, +salvage/buy) under a 3,600 s escrow expiry bound, staying berthed after title settlement until stowed. Officers acting for the house cannot self-buy, and pending sales match strictly by accepted contract shape so custom drafts cannot spoof or hide listings.",
+    checkSalvageCommand: "+salvage",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
