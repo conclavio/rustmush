@@ -318,11 +318,13 @@
     buildGeologyLatticeAndClaimRulesAdvisor,
     buildHaulContractBondAndCustodyAdvisor,
     buildHeavyRecoveryFleetAdvisor,
+    buildMindAuthorRulesAndRetirementAdvisor,
     buildMindProcurementRankingAdvisor,
     buildOwnStockMillCadenceAdvisor,
     buildPassagePlannerPhysicsAdvisor,
     buildPortLawAndSecurityJurisdictionAdvisor,
     buildProspectingLicenseGraceAdvisor,
+    buildRegistryFineAndSeizureRulesAdvisor,
     buildRelayLossAndConcordReliefAdvisor,
     buildSailingOrdersQueueRulesAdvisor,
     buildSixDofDockingEnvelopeAdvisor,
@@ -3144,6 +3146,12 @@
   );
   const liveOrderWatchAttributionRules = $derived(
     buildOrderWatchAttributionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindAuthorRulesAndRetirement = $derived(
+    buildMindAuthorRulesAndRetirementAdvisor(app.tacsim.trade),
+  );
+  const liveRegistryFineAndSeizureRules = $derived(
+    buildRegistryFineAndSeizureRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -15743,6 +15751,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveOrderWatchAttributionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Profile Rule Authoring Grammar &amp; Retirement Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindAuthorRulesAndRetirement.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthorRulesAndRetirement.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindAuthorRulesAndRetirement.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind profile rule authoring grammar and retirement gate">
+                  <div class="order-card-head">
+                    <strong>Profile Grammar &amp; Roll Retire</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindAuthorRulesAndRetirement.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindAuthorRulesAndRetirement.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Registry Mind Fines &amp; In-Place Core Seizure / Forfeit</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRegistryFineAndSeizureRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRegistryFineAndSeizureRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRegistryFineAndSeizureRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="registry mind fines and in-place core seizure forfeit">
+                  <div class="order-card-head">
+                    <strong>Sanction Levy &amp; Disputed Core</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRegistryFineAndSeizureRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRegistryFineAndSeizureRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

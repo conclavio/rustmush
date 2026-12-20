@@ -1437,6 +1437,15 @@ namespace TacSim.UI
         private Button _orderWatchCrewBtn;
         public ArenaCatchupReportRulesPlan LatestArenaCatchupReportRules { get; private set; }
         public OrderWatchAttributionRulesPlan LatestOrderWatchAttributionRules { get; private set; }
+        // Wave RW (PR 106): Mind Profile Rule Authoring & Retirement + Registry Fines & In-Place Core Seizure
+        private Button _mindAuthorMindsBtn;
+        private Button _mindAuthorCoreBtn;
+        private Button _mindAuthorShipBtn;
+        private Button _registryFineCoreBtn;
+        private Button _registryFineMindsBtn;
+        private Button _registryFineShipBtn;
+        public MindAuthorRulesAndRetirementPlan LatestMindAuthorRulesAndRetirement { get; private set; }
+        public RegistryFineAndSeizureRulesPlan LatestRegistryFineAndSeizureRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3139,6 +3148,12 @@ namespace TacSim.UI
                 "order_watch_plans" => _orderWatchPlansBtn,
                 "order_watch_minds" => _orderWatchMindsBtn,
                 "order_watch_crew" => _orderWatchCrewBtn,
+                "mind_author_minds" => _mindAuthorMindsBtn,
+                "mind_author_core" => _mindAuthorCoreBtn,
+                "mind_author_ship" => _mindAuthorShipBtn,
+                "registry_fine_core" => _registryFineCoreBtn,
+                "registry_fine_minds" => _registryFineMindsBtn,
+                "registry_fine_ship" => _registryFineShipBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5154,6 +5169,14 @@ namespace TacSim.UI
             _orderWatchPlansBtn = null;
             _orderWatchMindsBtn = null;
             _orderWatchCrewBtn = null;
+            LatestMindAuthorRulesAndRetirement = null;
+            LatestRegistryFineAndSeizureRules = null;
+            _mindAuthorMindsBtn = null;
+            _mindAuthorCoreBtn = null;
+            _mindAuthorShipBtn = null;
+            _registryFineCoreBtn = null;
+            _registryFineMindsBtn = null;
+            _registryFineShipBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -10696,6 +10719,14 @@ namespace TacSim.UI
             _orderWatchPlansBtn = null;
             _orderWatchMindsBtn = null;
             _orderWatchCrewBtn = null;
+            LatestMindAuthorRulesAndRetirement = null;
+            LatestRegistryFineAndSeizureRules = null;
+            _mindAuthorMindsBtn = null;
+            _mindAuthorCoreBtn = null;
+            _mindAuthorShipBtn = null;
+            _registryFineCoreBtn = null;
+            _registryFineMindsBtn = null;
+            _registryFineShipBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -15611,6 +15642,37 @@ namespace TacSim.UI
                 SetRect(_orderWatchMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _orderWatchCrewBtn = CreateButton(owrcRv.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(owrCrewCmdRv));
                 SetRect(_orderWatchCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave RW (PR 106): Mind Profile Rule Authoring & Retirement + Registry Fines & In-Place Core Seizure
+                LatestMindAuthorRulesAndRetirement = TacSimEconomyParsers.BuildMindAuthorRulesAndRetirementAdvisor(tradeForIndustry);
+                var marRw = LatestMindAuthorRulesAndRetirement;
+                var marcRw = CreateCardRow(_industryOrderCardsRoot, "MindAuthorRulesCard", new Color(0.18f, 0.18f, 0.30f, 0.96f), 40f);
+                var marlRw = CreateText(marcRw.transform, $"[MIND AUTHORING: {marRw.StatusLabel}] {marRw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(marlRw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string marMindsCmdRw = marRw.CheckMindsCommand;
+                string marCoreCmdRw = marRw.CheckCoreCommand;
+                string marShipCmdRw = marRw.CheckShipCommand;
+                _mindAuthorMindsBtn = CreateButton(marcRw.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(marMindsCmdRw));
+                SetRect(_mindAuthorMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mindAuthorCoreBtn = CreateButton(marcRw.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(marCoreCmdRw));
+                SetRect(_mindAuthorCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mindAuthorShipBtn = CreateButton(marcRw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(marShipCmdRw));
+                SetRect(_mindAuthorShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestRegistryFineAndSeizureRules = TacSimEconomyParsers.BuildRegistryFineAndSeizureRulesAdvisor(tradeForIndustry);
+                var rfsRw = LatestRegistryFineAndSeizureRules;
+                var rfscRw = CreateCardRow(_industryOrderCardsRoot, "RegistryFineSeizureCard", new Color(0.28f, 0.14f, 0.16f, 0.96f), 40f);
+                var rfslRw = CreateText(rfscRw.transform, $"[REGISTRY SANCTIONS: {rfsRw.StatusLabel}] {rfsRw.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rfslRw.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rfsCoreCmdRw = rfsRw.CheckCoreCommand;
+                string rfsMindsCmdRw = rfsRw.CheckMindsCommand;
+                string rfsShipCmdRw = rfsRw.CheckShipCommand;
+                _registryFineCoreBtn = CreateButton(rfscRw.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rfsCoreCmdRw));
+                SetRect(_registryFineCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _registryFineMindsBtn = CreateButton(rfscRw.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsMindsCmdRw));
+                SetRect(_registryFineMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _registryFineShipBtn = CreateButton(rfscRw.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rfsShipCmdRw));
+                SetRect(_registryFineShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

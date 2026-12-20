@@ -26537,6 +26537,54 @@ namespace TacSim.UI
             plan.Rules.Add(new OrderWatchRuleRow { Id = "record_only_bounded_storage", Label = "Record-Only Attribution — Never Command Authority or Hash Input", ValueText = "Bounded unique squad/member pairs · zero public mind exposure", Detail = "Order watch records exist purely for snapshot recovery attribution with strict bounded pair ceilings (rejecting duplicates or overflow before allocation), never granting command authority or entering the combat state hash." });
             return plan;
         }
+
+        // ── Wave RW (PR 106): Mind Profile Rule Authoring & Retirement + Registry Fines & In-Place Core Seizure ──
+
+        public static MindAuthorRulesAndRetirementPlan BuildMindAuthorRulesAndRetirementAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindAuthorRulesAndRetirementPlan
+            {
+                MaxRuleAsciiBytes = 1024,
+                MaxRuleAndTerms = 4,
+                MaxHitWithinSecs = 300,
+                MaxHostilesThreshold = 24,
+                OrderKindCount = 7,
+                SymbolicAllUntilCheckout = true,
+                MarkedRetirementBlocksFallback = true,
+                Status = "mind_author_rules_ready",
+                StatusLabel = "1,024 ASCII Bytes · 1-4 Terms · 7 Order Kinds · Symbolic Checkout · Clean Retire",
+                AdvisoryNote = "Mind profile rules allow up to 1,024 ASCII bytes and 1-4 AND terms spanning native checks plus think predicates (hit within <=300 s, hostiles >=0..24, 7 order kinds). Action ALL stays symbolic until hull checkout (never valid in odds/rounds, no raw contact IDs), and marked Roll retirements never fall back to publication.",
+                CheckMindsCommand = "+minds",
+                CheckCoreCommand = "+core",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MindAuthorRuleRow { Id = "rule_grammar_bounds", Label = "Profile Rule Byte Ceiling, 1-to-4 Term Limit & Think Predicates", ValueText = "Max 1,024 ASCII bytes · 1..4 AND terms · hit <=300 s · hostiles >=0..24", Detail = "Authored mind profile rules enforce a 1,024-byte ASCII limit and 1 to 4 AND-conjunction terms combining native terms with think predicates (hit within up to 300 s / 300,000 ms, hostiles >= up to 24, and 7 order kinds)." });
+            plan.Rules.Add(new MindAuthorRuleRow { Id = "symbolic_all_and_checkout", Label = "Symbolic Action Operands Bound Only at Hull Checkout", ValueText = "Action ALL stays symbolic · no contact IDs · hardware bound at checkout", Detail = "Authored rows remain hardware-agnostic until checkout binds a specific hull's mounts: ALL is valid only as a fire action operand (refused in odds/rounds terms) and rows can never capture raw contact IDs." });
+            plan.Rules.Add(new MindAuthorRuleRow { Id = "marked_retirement_gate", Label = "Acknowledged Roll Retirement Without Lifecycle Fallback", ValueText = "Live connection binding check · marked refusal never falls back", Detail = "Retiring a filed mind submits an observed authoritative Roll retirement request checking live connection binding and queue capacity; a marked refusal never silently falls back to lifecycle publication." });
+            return plan;
+        }
+
+        public static RegistryFineAndSeizureRulesPlan BuildRegistryFineAndSeizureRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RegistryFineAndSeizureRulesPlan
+            {
+                MaxFineRecordBytes = 2048,
+                FinesProcessedPerTick = 32,
+                FineAttachesToInspectedHolder = true,
+                SeizureImpoundsCoreInPlace = true,
+                ForfeitTransfersTitleAfterHold = true,
+                Status = "registry_fine_seizure_ready",
+                StatusLabel = "Fine Locks to Inspected Holder · In-Place Disputed Impound · Forfeit After Hold",
+                AdvisoryNote = "Registry fines for ungoverned cores attach permanently to the hull title holder recorded at inspection (transferring title never dodges levy, and missing accounts are opened with debt; 32/tick). Seizure impounds ungoverned, gray, or heirloom cores in place as Disputed (sealing treats as no core), with forfeit transferring title to the Registry only after seizure_hold_ic_days.",
+                CheckCoreCommand = "+core",
+                CheckMindsCommand = "+minds",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new RegistryFineRuleRow { Id = "fine_follows_inspected_holder", Label = "Registry Fines Lock to the Title Holder Recorded at Inspection", ValueText = "Title transfer never dodges fine · opens levy account if none · 32/tick", Detail = "Registry fines for ungoverned cores attach to the title holder captured on the inspection record itself (2,048-byte cap, levied 32 per second tick); moving hull title afterward dodges nothing, and a holder without an account gets one opened at levy to carry the debt." });
+            plan.Rules.Add(new RegistryFineRuleRow { Id = "in_place_core_seizure", Label = "In-Place Core Impound on Ungoverned, Gray, or Heirloom Findings", ValueText = "Core stays fitted · title marked Disputed · seal treats hull as no core", Detail = "When grounded by the hull's newest inspection within seizure_inspection_max_age_ic_days, Registry seizure impounds the fitted core in place—marking its title Disputed so mind sealing treats the hull as carrying no usable core." });
+            plan.Rules.Add(new RegistryFineRuleRow { Id = "forfeit_after_hold_window", Label = "Hold Window Before Closed Registry Forfeit Title Transfer", ValueText = "Refused inside seizure_hold_ic_days · transfers title to Registry after hold", Detail = "Forfeiture is refused while a seized core remains inside its seizure_hold_ic_days grace period; once elapsed, the closed forfeit plan releases the dispute claim and transfers core title permanently to the Registry organization." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32939,5 +32987,55 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class MindAuthorRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindAuthorRulesAndRetirementPlan
+    {
+        public int MaxRuleAsciiBytes = 1024;
+        public int MaxRuleAndTerms = 4;
+        public int MaxHitWithinSecs = 300;
+        public int MaxHostilesThreshold = 24;
+        public int OrderKindCount = 7;
+        public bool SymbolicAllUntilCheckout = true;
+        public bool MarkedRetirementBlocksFallback = true;
+        public List<MindAuthorRuleRow> Rules { get; } = new List<MindAuthorRuleRow>();
+        public string Status = "mind_author_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoreCommand = "+core";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class RegistryFineRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RegistryFineAndSeizureRulesPlan
+    {
+        public int MaxFineRecordBytes = 2048;
+        public int FinesProcessedPerTick = 32;
+        public bool FineAttachesToInspectedHolder = true;
+        public bool SeizureImpoundsCoreInPlace = true;
+        public bool ForfeitTransfersTitleAfterHold = true;
+        public List<RegistryFineRuleRow> Rules { get; } = new List<RegistryFineRuleRow>();
+        public string Status = "registry_fine_seizure_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckMindsCommand = "+minds";
+        public string CheckShipCommand = "+ship";
     }
 }
