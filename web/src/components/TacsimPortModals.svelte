@@ -370,6 +370,8 @@
     buildRigBoardingConsoleRulesAdvisor,
     buildPartConditionEffectsRulesAdvisor,
     buildPortSecurityOffenseRulesAdvisor,
+    buildSiteAddressGeometryRulesAdvisor,
+    buildHorizonPyramidRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3392,6 +3394,12 @@
   );
   const livePortSecurityOffenseRules = $derived(
     buildPortSecurityOffenseRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteAddressGeometryRules = $derived(
+    buildSiteAddressGeometryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHorizonPyramidRules = $derived(
+    buildHorizonPyramidRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -17479,6 +17487,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortSecurityOffenseRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Site Grid Address Scaling &amp; Per-Axis Instrument Reach Geometry</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteAddressGeometryRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteAddressGeometryRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteAddressGeometryRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="site grid address scaling and instrument reach geometry">
+                  <div class="order-card-head">
+                    <strong>Site Address &amp; Instrument Reach</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteAddressGeometryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteAddressGeometryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Two-Level Terrain Horizon LOS Pyramid &amp; Zero Observer Cache</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHorizonPyramidRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHorizonPyramidRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHorizonPyramidRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="two level terrain horizon los pyramid and zero observer cache">
+                  <div class="order-card-head">
+                    <strong>Terrain Horizon LOS Pyramid</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHorizonPyramidRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHorizonPyramidRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -39834,3 +39834,135 @@ export function buildPortSecurityOffenseRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+// ── Wave TB (PR 137): Site Grid Address Scaling & Instrument Reach + Two-Level Terrain Horizon Pyramid ──
+
+export interface SiteAddressGeometryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SiteAddressGeometryRulesPlan {
+  cellsPerPocket: number;
+  cellsPerField: number;
+  blocksPerSide: number;
+  scanRadiusCells: number;
+  loudSoundingRadiusCells: number;
+  quietSoundingRadiusCells: number;
+  perAxisSquareReachIntegerExact: boolean;
+  rules: SiteAddressGeometryRuleRow[];
+  status: "site_address_geometry_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkTvCommand: string;
+  checkSurveyCommand: string;
+}
+
+export function buildSiteAddressGeometryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SiteAddressGeometryRulesPlan {
+  const rules: SiteAddressGeometryRuleRow[] = [
+    {
+      id: "cells_pockets_fields_and_blocks_scale",
+      label: "10 m Cells, 4-Cell Pockets (40 m), 32-Cell Fields (320 m) & 4x4 A–P Blocks",
+      valueText: "4 cells/pocket · 32 cells/field · 4x4 A–P blocks (256 pockets/block at 256, 1,024 at 512)",
+      detail: "Every surface site forms a 4x4 grid of blocks lettered A–P row-major from the north-west while keeping pockets at 4x4 cells (40 m) and fields at 32x32 cells (320 m): shipped 256-cell sites address 1..256 per block (C117, field C-NW), while wide 512-cell sites address 1..1,024 (C1024, field C-NW-SE).",
+    },
+    {
+      id: "per_axis_square_instrument_reach",
+      label: "Per-Axis Square Instrument Reach — Scan (48), Loud Sound (16) & Quiet Sound (8)",
+      valueText: "Scan 48 cells (own + 8 neighbor fields) · Loud 16 (64 pockets) · Quiet 8 (16 pockets)",
+      detail: "Instrument reach checks pocket and field centers within radius cells on both axes using exact doubled-integer math: a 48-cell scan reaches the stand field plus all 8 neighbors from any cell, a 16-cell loud sounding reads an exact 64-pocket field from center, and an 8-cell quiet sounding reads 16 pockets.",
+    },
+    {
+      id: "south_west_origin_and_integer_octants",
+      label: "South-West Integer Grid Origin & 2:5 Compass Octant Rule",
+      valueText: "Origin at SW (x east, y north) · pure integer 2:5 octants · zero floats or RNG",
+      detail: "All site geometry, ramp poses, and atlas raster coordinates share one south-west integer grid (x east, y north, 10 m per cell) with bearings quantized to 8 compass octants via an exact 2:5 integer slope rule.",
+    },
+  ];
+  return {
+    cellsPerPocket: 4,
+    cellsPerField: 32,
+    blocksPerSide: 4,
+    scanRadiusCells: 48,
+    loudSoundingRadiusCells: 16,
+    quietSoundingRadiusCells: 8,
+    perAxisSquareReachIntegerExact: true,
+    rules,
+    status: "site_address_geometry_rules_ready",
+    statusLabel: "4-Cell Pockets · 32-Cell Fields · 4x4 A–P Blocks · Scan 48 / Loud 16 / Quiet 8 Reach",
+    advisoryNote:
+      "Surface sites always divide into 4x4 A–P blocks over fixed 40 m (4-cell) pockets and 320 m (32-cell) fields (256 pockets/block on 256-cell sites, 1,024 on 512-cell sites). Exact per-axis square reach gives 48-cell scans (own + 8 neighbor fields), 16-cell loud soundings (64 pockets), and 8-cell quiet soundings (16 pockets).",
+    checkGroundChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkSurveyCommand: "+survey",
+  };
+}
+
+export interface HorizonPyramidRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface HorizonPyramidRulesPlan {
+  coarseBlockCells: number;
+  fineBlockCells: number;
+  maxLineCells: number;
+  shippedWindowIndexBytes: number;
+  noCrossObserverCacheTerrainOnly: boolean;
+  exactMatchToCellByCellWalk: boolean;
+  rules: HorizonPyramidRuleRow[];
+  status: "horizon_pyramid_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkGroundChartCommand: string;
+  checkSortiePlansCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildHorizonPyramidRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): HorizonPyramidRulesPlan {
+  const rules: HorizonPyramidRuleRow[] = [
+    {
+      id: "two_level_sixteen_and_four_cell_pyramid",
+      label: "2-Level Terrain Pyramid (16-Cell & 4-Cell Blocks) — 26,112 B on 256x256 Map",
+      valueText: "16-cell coarse / 4-cell fine blocks · 6 B/block (26,112 B total) · max 512-cell stack line",
+      detail: "Each ArenaTerrain builds an immutable two-level pyramid of 16-cell and 4-cell blocks storing min/max elevation plus Opaque/Partial flags (6 bytes/block, 26,112 bytes for a 256x256 field) and materializes sight lines up to 512 cells on stack with zero heap allocations.",
+    },
+    {
+      id: "monotone_clear_and_blocked_proofs",
+      label: "Exact Conservative Clear/Blocked Proofs — Identical to Cell-by-Cell Walk",
+      valueText: "Skips clear blocks unread · proves blocked on first interior cell · exact sight_only parity",
+      detail: "Because integer line height is monotone across each block run, blocks with zero opaque/partial cells below the run's minimum line height prove clear unread, while blocks entirely above the run's maximum line height stop at the first interior cell — guaranteeing exact bit parity with cell-by-cell sight walks.",
+    },
+    {
+      id: "directional_los_zero_cross_observer_cache",
+      label: "Directional Line of Sight — Zero Cross-Observer Result Caching",
+      valueText: "Pure terrain fold only · no lines, contacts, or observer answers cached · unhashed derived index",
+      detail: "The horizon index caches only immutable terrain cells and never stores observed lines, contacts, or viewer answers, preserving strict directional line-of-sight independence across all observers and leaving deterministic state hashes unchanged.",
+    },
+  ];
+  return {
+    coarseBlockCells: 16,
+    fineBlockCells: 4,
+    maxLineCells: 512,
+    shippedWindowIndexBytes: 26112,
+    noCrossObserverCacheTerrainOnly: true,
+    exactMatchToCellByCellWalk: true,
+    rules,
+    status: "horizon_pyramid_rules_ready",
+    statusLabel: "16 & 4-Cell Terrain Pyramid · 26.1 KB Index · Exact Walk Parity · Zero Observer Cache",
+    advisoryNote:
+      "Ground arena line-of-sight queries accelerate via an immutable 2-level terrain pyramid (16-cell coarse and 4-cell fine blocks, 26,112 bytes for a 256x256 window, 512-cell stack buffer) that proves open runs clear unread and opaque ridges blocked identically to full cell walks while caching zero cross-observer sightings.",
+    checkGroundChartCommand: "+chart/ground",
+    checkSortiePlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+  };
+}

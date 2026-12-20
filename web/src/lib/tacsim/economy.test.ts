@@ -295,6 +295,8 @@ import {
   buildRigBoardingConsoleRulesAdvisor,
   buildPartConditionEffectsRulesAdvisor,
   buildPortSecurityOffenseRulesAdvisor,
+  buildSiteAddressGeometryRulesAdvisor,
+  buildHorizonPyramidRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8468,5 +8470,36 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sec.checkSalvageCommand).toBe("+salvage");
     expect(sec.checkCreditCommand).toBe("+credit");
     expect(sec.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave TB: computes site grid address/reach geometry and two-level terrain horizon LOS pyramid", () => {
+    // 1. Site Grid Address Scaling & Per-Axis Instrument Reach Geometry
+    const addr = buildSiteAddressGeometryRulesAdvisor({});
+    expect(addr.status).toBe("site_address_geometry_rules_ready");
+    expect(addr.cellsPerPocket).toBe(4);
+    expect(addr.cellsPerField).toBe(32);
+    expect(addr.blocksPerSide).toBe(4);
+    expect(addr.scanRadiusCells).toBe(48);
+    expect(addr.loudSoundingRadiusCells).toBe(16);
+    expect(addr.quietSoundingRadiusCells).toBe(8);
+    expect(addr.perAxisSquareReachIntegerExact).toBe(true);
+    expect(addr.rules).toHaveLength(3);
+    expect(addr.checkGroundChartCommand).toBe("+chart/ground");
+    expect(addr.checkTvCommand).toBe("+tv");
+    expect(addr.checkSurveyCommand).toBe("+survey");
+
+    // 2. Two-Level Terrain Horizon LOS Pyramid & Zero Cross-Observer Cache
+    const hor = buildHorizonPyramidRulesAdvisor({});
+    expect(hor.status).toBe("horizon_pyramid_rules_ready");
+    expect(hor.coarseBlockCells).toBe(16);
+    expect(hor.fineBlockCells).toBe(4);
+    expect(hor.maxLineCells).toBe(512);
+    expect(hor.shippedWindowIndexBytes).toBe(26112);
+    expect(hor.noCrossObserverCacheTerrainOnly).toBe(true);
+    expect(hor.exactMatchToCellByCellWalk).toBe(true);
+    expect(hor.rules).toHaveLength(3);
+    expect(hor.checkGroundChartCommand).toBe("+chart/ground");
+    expect(hor.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(hor.checkMindsCommand).toBe("+minds");
   });
 });

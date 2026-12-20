@@ -1716,6 +1716,15 @@ namespace TacSim.UI
         private Button _portSecShipBtn;
         public PartConditionEffectsRulesPlan LatestPartConditionEffectsRules { get; private set; }
         public PortSecurityOffenseRulesPlan LatestPortSecurityOffenseRules { get; private set; }
+        // Wave TB (PR 137): Site Grid Address Scaling & Instrument Reach + Two-Level Terrain Horizon Pyramid
+        private Button _siteAddrChartBtn;
+        private Button _siteAddrTvBtn;
+        private Button _siteAddrSurveyBtn;
+        private Button _horPyrChartBtn;
+        private Button _horPyrPlansBtn;
+        private Button _horPyrMindsBtn;
+        public SiteAddressGeometryRulesPlan LatestSiteAddressGeometryRules { get; private set; }
+        public HorizonPyramidRulesPlan LatestHorizonPyramidRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3604,6 +3613,12 @@ namespace TacSim.UI
                 "port_sec_salvage" => _portSecSalvageBtn,
                 "port_sec_credit" => _portSecCreditBtn,
                 "port_sec_ship" => _portSecShipBtn,
+                "site_addr_chart" => _siteAddrChartBtn,
+                "site_addr_tv" => _siteAddrTvBtn,
+                "site_addr_survey" => _siteAddrSurveyBtn,
+                "hor_pyr_chart" => _horPyrChartBtn,
+                "hor_pyr_plans" => _horPyrPlansBtn,
+                "hor_pyr_minds" => _horPyrMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5867,6 +5882,14 @@ namespace TacSim.UI
             _portSecSalvageBtn = null;
             _portSecCreditBtn = null;
             _portSecShipBtn = null;
+            LatestSiteAddressGeometryRules = null;
+            LatestHorizonPyramidRules = null;
+            _siteAddrChartBtn = null;
+            _siteAddrTvBtn = null;
+            _siteAddrSurveyBtn = null;
+            _horPyrChartBtn = null;
+            _horPyrPlansBtn = null;
+            _horPyrMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11657,6 +11680,14 @@ namespace TacSim.UI
             _portSecSalvageBtn = null;
             _portSecCreditBtn = null;
             _portSecShipBtn = null;
+            LatestSiteAddressGeometryRules = null;
+            LatestHorizonPyramidRules = null;
+            _siteAddrChartBtn = null;
+            _siteAddrTvBtn = null;
+            _siteAddrSurveyBtn = null;
+            _horPyrChartBtn = null;
+            _horPyrPlansBtn = null;
+            _horPyrMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -17533,6 +17564,37 @@ namespace TacSim.UI
                 SetRect(_portSecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _portSecShipBtn = CreateButton(psocTa.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(psoShipCmdTa));
                 SetRect(_portSecShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave TB (PR 137): Site Grid Address Scaling & Instrument Reach + Two-Level Terrain Horizon Pyramid
+                LatestSiteAddressGeometryRules = TacSimEconomyParsers.BuildSiteAddressGeometryRulesAdvisor(tradeForIndustry);
+                var sagTb = LatestSiteAddressGeometryRules;
+                var sagcTb = CreateCardRow(_industryOrderCardsRoot, "SiteAddressGeometryCard", new Color(0.16f, 0.24f, 0.22f, 0.96f), 40f);
+                var saglTb = CreateText(sagcTb.transform, $"[SITE GRID: {sagTb.StatusLabel}] {sagTb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(saglTb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sagChartCmdTb = sagTb.CheckGroundChartCommand;
+                string sagTvCmdTb = sagTb.CheckTvCommand;
+                string sagSurveyCmdTb = sagTb.CheckSurveyCommand;
+                _siteAddrChartBtn = CreateButton(sagcTb.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sagChartCmdTb));
+                SetRect(_siteAddrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _siteAddrTvBtn = CreateButton(sagcTb.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sagTvCmdTb));
+                SetRect(_siteAddrTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _siteAddrSurveyBtn = CreateButton(sagcTb.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sagSurveyCmdTb));
+                SetRect(_siteAddrSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestHorizonPyramidRules = TacSimEconomyParsers.BuildHorizonPyramidRulesAdvisor(tradeForIndustry);
+                var hprTb = LatestHorizonPyramidRules;
+                var hprcTb = CreateCardRow(_industryOrderCardsRoot, "HorizonPyramidCard", new Color(0.18f, 0.20f, 0.26f, 0.96f), 40f);
+                var hprlTb = CreateText(hprcTb.transform, $"[HORIZON LOS: {hprTb.StatusLabel}] {hprTb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hprlTb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string hprChartCmdTb = hprTb.CheckGroundChartCommand;
+                string hprPlansCmdTb = hprTb.CheckSortiePlansCommand;
+                string hprMindsCmdTb = hprTb.CheckMindsCommand;
+                _horPyrChartBtn = CreateButton(hprcTb.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(hprChartCmdTb));
+                SetRect(_horPyrChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _horPyrPlansBtn = CreateButton(hprcTb.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hprPlansCmdTb));
+                SetRect(_horPyrPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _horPyrMindsBtn = CreateButton(hprcTb.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hprMindsCmdTb));
+                SetRect(_horPyrMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
