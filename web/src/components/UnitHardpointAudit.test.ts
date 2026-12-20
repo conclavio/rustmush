@@ -60,4 +60,41 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
       "Added 2 missing component pack(s) to manifest.requires.",
     );
   });
+
+  it("renders loadout readiness scorecard and repairs everything in one click via Optimize & Heal Loadout", async () => {
+    const onChange = vi.fn();
+    const onStatus = vi.fn();
+    const { getByRole, getByTestId } = render(ShipUnitStudio, {
+      props: {
+        documentJson: UNIT_WITH_ISSUES,
+        catalog: null,
+        onChange,
+        onStatus,
+      },
+    });
+
+    await fireEvent.click(getByRole("button", { name: /Hardpoints/i }));
+    const bar = getByTestId("unit-loadout-readiness-bar");
+    expect(bar.textContent).toContain("Loadout D · 50%");
+    expect(bar.textContent).toContain("EW: unprotected");
+
+    await fireEvent.click(getByTestId("unit-heal-loadout-btn"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledWith(
+      expect.stringContaining("Healed unit hardpoint loadout"),
+    );
+    const healedDoc = onChange.mock.calls[0]?.[0] as {
+      manifest: { requires: Array<{ id: string }> };
+      entries: {
+        "tacsim.unit.test_laser": {
+          def: { heat_max: number; heat_dissipation_per_s: number; components: unknown[] };
+        };
+      };
+    };
+    const healedDef = healedDoc.entries["tacsim.unit.test_laser"].def;
+    expect(healedDef.heat_max).toBe(60);
+    expect(healedDef.heat_dissipation_per_s).toBe(4);
+    expect(healedDef.components).toHaveLength(3);
+    expect(healedDoc.manifest.requires.map((r) => r.id)).toContain("tacsim.pack.plants");
+  });
 });

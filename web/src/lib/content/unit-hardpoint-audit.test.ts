@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeUnitHardpoints,
+  analyzeUnitLoadoutReadiness,
   autoTuneUnitThermalSink,
+  healUnitHardpointLoadout,
   syncUnitManifestRequires,
 } from "./unit-hardpoint-audit";
 
@@ -113,5 +115,56 @@ describe("unit-hardpoint-audit", () => {
 
     const nonUnit: JsonValue = { manifest: { id: "tacsim.pack.empty", version: 1 }, entries: {} };
     expect(autoTuneUnitThermalSink(nonUnit).updated).toBe(nonUnit);
+  });
+
+  it("heals duplicate ids, orphan sections, empty refs, essentials, 100% thermal sink, and manifest requires idempotently", () => {
+    const brokenShip: JsonValue = {
+      manifest: {
+        id: "tacsim.pack.hauler_rig",
+        version: 1,
+        kind: "rules_definition",
+        requires: [{ id: "tacsim.pack.missile_lr", version: 1 }],
+      },
+      entries: {
+        "tacsim.unit.hauler_rig": {
+          kind: "unit",
+          def: {
+            label: "Hauler Rig",
+            class: "hauler",
+            sections: [{ id: "hull", internals: 300, facets: [] }],
+            components: [
+              { id: "pdc_1", section: "hull", role: { kind: "weapon", weapon: "tacsim.weapon.laser_mk1" } },
+              { id: "pdc_1", section: "missing_bay", role: { kind: "core", core: "" } },
+              { id: "eccm", section: "hull", role: { kind: "sensor", sensor: "tacsim.sensor.eccm_mk1" } },
+            ],
+          },
+        },
+      },
+    };
+
+    const before = analyzeUnitLoadoutReadiness(brokenShip);
+    expect(before.isShip).toBe(true);
+    expect(before.ewProtectionTier).toBe("eccm_only");
+    expect(before.needsHealing).toBe(true);
+
+    const res = healUnitHardpointLoadout(brokenShip);
+    expect(res.healed).toBe(true);
+    expect(res.idsFixed).toBe(1);
+    expect(res.sectionsRebound).toBe(1);
+    expect(res.emptyRefsFixed).toBe(1);
+    // Ships skip ground primary sight and only add missing power plant.
+    expect(res.essentialsAdded).toBe(1);
+    expect(res.thermalSinkTuned).toBe(true);
+    expect(res.requiresRemoved).toBe(1);
+
+    const after = analyzeUnitLoadoutReadiness(res.doc);
+    expect(after.needsHealing).toBe(false);
+    expect(after.loadoutReadinessScore).toBe(100);
+    expect(after.loadoutReadinessGrade).toBe("A");
+    expect(after.audit.sustainableDutyPct).toBe(100);
+
+    const second = healUnitHardpointLoadout(res.doc);
+    expect(second.healed).toBe(false);
+    expect(second.doc).toBe(res.doc);
   });
 });

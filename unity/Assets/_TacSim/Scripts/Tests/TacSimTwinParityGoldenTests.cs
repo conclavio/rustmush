@@ -4322,6 +4322,83 @@ namespace TacSim.Tests
                 TacSimQuestIntegrityModel.HealPackIntegrity(qpHealedDoc, qpCat, qpPackId, out var qpHeal2);
                 Assert.AreEqual(expA.Bool("secondRunHealed", true), qpHeal2.Healed);
             }
+
+            // Unit Combat Hardpoint Loadout Readiness Auditor & 1-Click Optimizer/Healer (engine #73)
+            {
+                var hpSec = fx["unitHardpointLoadoutOptimizer"];
+                var dirtyLaserTank = JsonNode.Parse(@"{
+                    ""manifest"": {
+                        ""id"": ""tacsim.pack.golden_laser_tank"",
+                        ""version"": 1,
+                        ""kind"": ""rules_definition"",
+                        ""requires"": [{ ""id"": ""tacsim.pack.missile_lr"", ""version"": 1 }]
+                    },
+                    ""entries"": {
+                        ""tacsim.unit.golden_laser_tank"": {
+                            ""kind"": ""unit"",
+                            ""def"": {
+                                ""label"": ""Golden Laser Tank"",
+                                ""class"": ""armour"",
+                                ""sections"": [
+                                    { ""id"": ""hull"", ""internals"": 200, ""facets"": [] },
+                                    { ""id"": ""turret"", ""internals"": 150, ""facets"": [] }
+                                ],
+                                ""components"": [
+                                    { ""id"": ""main_beam"", ""section"": ""turret"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                    { ""id"": ""main_beam"", ""section"": ""ghost_pod"", ""role"": { ""kind"": ""weapon"", ""weapon"": ""tacsim.weapon.laser_mk1"" } },
+                                    { ""id"": ""aux_core"", ""section"": ""hull"", ""role"": { ""kind"": ""core"", ""core"": """" } },
+                                    { ""id"": ""ecm_suite"", ""section"": ""hull"", ""role"": { ""kind"": ""sensor"", ""sensor"": ""tacsim.sensor.ecm_mk1"" } }
+                                ]
+                            }
+                        }
+                    }
+                }");
+
+                var hpBefore = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(dirtyLaserTank);
+                var hpExpB = hpSec["beforeHeal"];
+                Assert.AreEqual(hpExpB.Int("componentCount", -1), hpBefore.ComponentCount);
+                Assert.AreEqual(hpExpB.Int("duplicateIdCount", -1), hpBefore.DuplicateIdCount);
+                Assert.AreEqual(hpExpB.Int("orphanSectionCount", -1), hpBefore.OrphanSectionCount);
+                Assert.AreEqual(hpExpB.Int("emptyRefCount", -1), hpBefore.EmptyRefCount);
+                Assert.AreEqual(hpExpB.Double("totalHeatPerS", -1), hpBefore.Audit.TotalHeatPerS, 0.01);
+                Assert.AreEqual(hpExpB.Long("salvoHeat", -1L), hpBefore.Audit.SalvoHeat);
+                Assert.AreEqual(hpExpB.Double("sustainedThermalMarginPerS", -999), hpBefore.SustainedThermalMarginPerS, 0.01);
+                Assert.AreEqual(hpExpB.Long("recommendedHeatMax", -1L), hpBefore.RecommendedHeatMax);
+                Assert.AreEqual(hpExpB.Long("recommendedDissipationPerS", -1L), hpBefore.RecommendedDissipationPerS);
+                Assert.AreEqual(hpExpB.Double("sensorSightCoveragePct", -1), hpBefore.SensorSightCoveragePct, 0.01);
+                Assert.AreEqual(hpExpB.Str("ewProtectionTier", ""), hpBefore.EwProtectionTier);
+                Assert.AreEqual(hpExpB.Int("missingRequiresCount", -1), hpBefore.Audit.MissingRequires.Count);
+                Assert.AreEqual(hpExpB.Int("unusedRequiresCount", -1), hpBefore.Audit.UnusedRequires.Count);
+                Assert.AreEqual(hpExpB.Int("loadoutReadinessScore", -1), hpBefore.LoadoutReadinessScore);
+                Assert.AreEqual(hpExpB.Str("loadoutReadinessGrade", ""), hpBefore.LoadoutReadinessGrade);
+
+                var hpHealedDoc = TacSimUnitHardpointAuditModel.HealLoadout(dirtyLaserTank, out var hpHeal);
+                var hpExpA = hpSec["afterHeal"];
+                Assert.IsTrue(hpHeal.Healed);
+                Assert.AreEqual(hpExpA.Int("idsFixed", -1), hpHeal.IdsFixed);
+                Assert.AreEqual(hpExpA.Int("sectionsRebound", -1), hpHeal.SectionsRebound);
+                Assert.AreEqual(hpExpA.Int("emptyRefsFixed", -1), hpHeal.EmptyRefsFixed);
+                Assert.AreEqual(hpExpA.Int("essentialsAdded", -1), hpHeal.EssentialsAdded);
+                Assert.AreEqual(hpExpA.Bool("thermalSinkTuned", false), hpHeal.ThermalSinkTuned);
+                Assert.AreEqual(hpExpA.Int("requiresAdded", -1), hpHeal.RequiresAdded);
+                Assert.AreEqual(hpExpA.Int("requiresRemoved", -1), hpHeal.RequiresRemoved);
+                Assert.AreEqual(hpExpA.Int("totalFixes", -1), hpHeal.TotalFixes);
+
+                var hpAfter = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(hpHealedDoc);
+                Assert.AreEqual(hpExpA.Int("componentCountAfter", -1), hpAfter.ComponentCount);
+                Assert.AreEqual(hpExpA.Long("heatMaxAfter", -1L), hpAfter.Audit.HeatMax);
+                Assert.AreEqual(hpExpA.Long("heatDissipationPerSAfter", -1L), hpAfter.Audit.HeatDissipationPerS);
+                Assert.AreEqual(hpExpA.Double("sustainedThermalMarginPerSAfter", -999), hpAfter.SustainedThermalMarginPerS, 0.01);
+                Assert.AreEqual(hpExpA.Int("sustainableDutyPctAfter", -1), hpAfter.Audit.SustainableDutyPct);
+                Assert.AreEqual(hpExpA.Double("sensorSightCoveragePctAfter", -1), hpAfter.SensorSightCoveragePct, 0.01);
+                Assert.AreEqual(hpExpA.Int("errorCountAfter", -1), hpAfter.Audit.ErrorCount);
+                Assert.AreEqual(hpExpA.Int("warningCountAfter", -1), hpAfter.Audit.WarningCount);
+                Assert.AreEqual(hpExpA.Int("loadoutReadinessScoreAfter", -1), hpAfter.LoadoutReadinessScore);
+                Assert.AreEqual(hpExpA.Str("loadoutReadinessGradeAfter", ""), hpAfter.LoadoutReadinessGrade);
+
+                TacSimUnitHardpointAuditModel.HealLoadout(hpHealedDoc, out var hpHeal2);
+                Assert.AreEqual(hpExpA.Bool("secondRunHealed", true), hpHeal2.Healed);
+            }
         }
     }
 }

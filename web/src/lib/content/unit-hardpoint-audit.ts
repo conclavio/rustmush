@@ -526,3 +526,363 @@ export function autoTuneUnitThermalSink(doc: JsonValue): {
     dissipationPerS: targetDiss,
   };
 }
+
+export type UnitLoadoutReadinessGrade = "A" | "B" | "C" | "D" | "F";
+export type UnitEwProtectionTier = "dual_ew" | "ecm_only" | "eccm_only" | "unprotected";
+
+export interface UnitLoadoutReadinessReport {
+  audit: UnitHardpointAuditReport;
+  isShip: boolean;
+  componentCount: number;
+  duplicateIdCount: number;
+  orphanSectionCount: number;
+  emptyRefCount: number;
+  sensorSightCoveragePct: number;
+  sustainedThermalMarginPerS: number;
+  recommendedHeatMax: number;
+  recommendedDissipationPerS: number;
+  ewProtectionTier: UnitEwProtectionTier;
+  loadoutReadinessScore: number;
+  loadoutReadinessGrade: UnitLoadoutReadinessGrade;
+  needsHealing: boolean;
+}
+
+export interface UnitHardpointLoadoutHealResult {
+  doc: JsonValue;
+  healed: boolean;
+  idsFixed: number;
+  sectionsRebound: number;
+  emptyRefsFixed: number;
+  essentialsAdded: number;
+  thermalSinkTuned: boolean;
+  requiresAdded: number;
+  requiresRemoved: number;
+  totalFixes: number;
+  scoreBefore: number;
+  scoreAfter: number;
+  summary: string;
+}
+
+function round1AwayHp(val: number): number {
+  const s = val * 10;
+  return (s >= 0 ? Math.floor(s + 0.5) : -Math.floor(-s + 0.5)) / 10;
+}
+
+function round2AwayHp(val: number): number {
+  const s = val * 100;
+  return (s >= 0 ? Math.floor(s + 0.5) : -Math.floor(-s + 0.5)) / 100;
+}
+
+/**
+ * Analyze full combat hardpoint loadout readiness: component integrity, sight-vs-weapon
+ * coverage, sustained thermal headroom, EW protection tier, and manifest parity (0–100, A–F).
+ */
+export function analyzeUnitLoadoutReadiness(
+  doc: JsonValue | null,
+): UnitLoadoutReadinessReport {
+  const audit = analyzeUnitHardpoints(doc);
+  let isShip = false;
+  let componentCount = 0;
+  if (doc && typeof doc === "object" && !Array.isArray(doc)) {
+    const def = findUnitDef(doc as Record<string, unknown>);
+    if (def) {
+      const unitClass = typeof def.class === "string" ? def.class : "";
+      const logistics = asRecord(def.logistics);
+      isShip =
+        unitClass === "hauler" ||
+        unitClass === "capital" ||
+        Boolean(logistics.drive);
+      componentCount = Array.isArray(def.components) ? def.components.length : 0;
+    }
+  }
+
+  let duplicateIdCount = 0;
+  let orphanSectionCount = 0;
+  let emptyRefCount = 0;
+  let hasThermalError = false;
+  let hasThermalWarn = false;
+  let missingPrimarySight = false;
+  let missingPowerPlant = false;
+
+  for (const f of audit.findings) {
+    if (f.code === "DUPLICATE_COMPONENT_ID") duplicateIdCount++;
+    else if (f.code === "ORPHAN_COMPONENT_SECTION") orphanSectionCount++;
+    else if (f.code === "EMPTY_COMPONENT_REF") emptyRefCount++;
+    else if (f.code === "MISSING_THERMAL_SINK") hasThermalError = true;
+    else if (f.code === "THERMAL_LOCKOUT_RISK") hasThermalWarn = true;
+    else if (f.code === "MISSING_PRIMARY_SIGHT") missingPrimarySight = true;
+    else if (f.code === "MISSING_POWER_PLANT") missingPowerPlant = true;
+  }
+
+  const sensorSightCoveragePct =
+    audit.maxWeaponRangeM > 0
+      ? Math.min(100, round1AwayHp((audit.maxSightRangeM / audit.maxWeaponRangeM) * 100))
+      : 100;
+  const sustainedThermalMarginPerS = round2AwayHp(
+    audit.heatDissipationPerS - audit.totalHeatPerS,
+  );
+  const recommendedHeatMax =
+    audit.totalHeatPerS > 0 ? Math.max(60, Math.round(audit.salvoHeat * 3)) : 0;
+  const recommendedDissipationPerS =
+    audit.totalHeatPerS > 0 ? Math.max(3, Math.ceil(audit.totalHeatPerS)) : 0;
+
+  const ewProtectionTier: UnitEwProtectionTier =
+    audit.hasEcm && audit.hasEccm
+      ? "dual_ew"
+      : audit.hasEcm
+        ? "ecm_only"
+        : audit.hasEccm
+          ? "eccm_only"
+          : "unprotected";
+
+  let penalty = 0;
+  penalty += Math.min(
+    35,
+    duplicateIdCount * 15 + orphanSectionCount * 15 + emptyRefCount * 15,
+  );
+  penalty += Math.min(
+    20,
+    audit.missingRequires.length * 10 + audit.unusedRequires.length * 4,
+  );
+  penalty += hasThermalError ? 20 : hasThermalWarn ? 10 : 0;
+  if (missingPrimarySight) penalty += 12;
+  if (missingPowerPlant) penalty += 10;
+
+  const loadoutReadinessScore = Math.max(0, Math.min(100, 100 - penalty));
+  const loadoutReadinessGrade: UnitLoadoutReadinessGrade =
+    loadoutReadinessScore >= 90
+      ? "A"
+      : loadoutReadinessScore >= 75
+        ? "B"
+        : loadoutReadinessScore >= 60
+          ? "C"
+          : loadoutReadinessScore >= 40
+            ? "D"
+            : "F";
+
+  const needsHealing = audit.errorCount > 0 || audit.warningCount > 0;
+
+  return {
+    audit,
+    isShip,
+    componentCount,
+    duplicateIdCount,
+    orphanSectionCount,
+    emptyRefCount,
+    sensorSightCoveragePct,
+    sustainedThermalMarginPerS,
+    recommendedHeatMax,
+    recommendedDissipationPerS,
+    ewProtectionTier,
+    loadoutReadinessScore,
+    loadoutReadinessGrade,
+    needsHealing,
+  };
+}
+
+/**
+ * 1-click idempotent Unit Hardpoint & Loadout Optimizer/Healer:
+ * deduplicates component IDs, rebinds orphan sections, fills empty component refs,
+ * installs missing primary sight & power plant, sizes thermal sink for 100% sustained fire,
+ * and synchronizes manifest.requires.
+ */
+export function healUnitHardpointLoadout(
+  doc: JsonValue,
+): UnitHardpointLoadoutHealResult {
+  const before = analyzeUnitLoadoutReadiness(doc);
+  if (!before.needsHealing || !doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return {
+      doc,
+      healed: false,
+      idsFixed: 0,
+      sectionsRebound: 0,
+      emptyRefsFixed: 0,
+      essentialsAdded: 0,
+      thermalSinkTuned: false,
+      requiresAdded: 0,
+      requiresRemoved: 0,
+      totalFixes: 0,
+      scoreBefore: before.loadoutReadinessScore,
+      scoreAfter: before.loadoutReadinessScore,
+      summary: "Unit hardpoints, thermal sink, and manifest requires are already optimal.",
+    };
+  }
+
+  const next = cloneDoc(doc);
+  const def = findUnitDef(next);
+  if (!def) {
+    return {
+      doc,
+      healed: false,
+      idsFixed: 0,
+      sectionsRebound: 0,
+      emptyRefsFixed: 0,
+      essentialsAdded: 0,
+      thermalSinkTuned: false,
+      requiresAdded: 0,
+      requiresRemoved: 0,
+      totalFixes: 0,
+      scoreBefore: before.loadoutReadinessScore,
+      scoreAfter: before.loadoutReadinessScore,
+      summary: "No unit definition found.",
+    };
+  }
+
+  const sectionOrder: string[] = [];
+  const sectionIds = new Set<string>();
+  for (const rawS of Array.isArray(def.sections) ? def.sections : []) {
+    const s = asRecord(rawS);
+    if (typeof s.id === "string" && s.id && !sectionIds.has(s.id)) {
+      sectionIds.add(s.id);
+      sectionOrder.push(s.id);
+    }
+  }
+  const primarySection =
+    ["hull", "torso", "center_torso", "chassis"].find((id) => sectionIds.has(id)) ??
+    sectionOrder[0] ??
+    "hull";
+  const mountSection = sectionIds.has("turret") ? "turret" : primarySection;
+
+  const comps: Record<string, unknown>[] = Array.isArray(def.components)
+    ? def.components.map((c) => asRecord(c))
+    : [];
+
+  let idsFixed = 0;
+  let sectionsRebound = 0;
+  let emptyRefsFixed = 0;
+  let essentialsAdded = 0;
+  let thermalSinkTuned = false;
+
+  // Step 1-3: Deduplicate IDs, rebind orphan sections, fill empty refs
+  const usedIds = new Set<string>();
+  const allocUniqueId = (base: string): string => {
+    const clean = base.trim() || "slot";
+    if (!usedIds.has(clean)) {
+      usedIds.add(clean);
+      return clean;
+    }
+    let idx = 2;
+    while (usedIds.has(`${clean}_${idx}`)) idx++;
+    const unique = `${clean}_${idx}`;
+    usedIds.add(unique);
+    return unique;
+  };
+
+  for (let i = 0; i < comps.length; i++) {
+    const c = comps[i]!;
+    const rawId = typeof c.id === "string" ? c.id.trim() : "";
+    const uniqueId = allocUniqueId(rawId || `slot_${i + 1}`);
+    if (uniqueId !== rawId) {
+      c.id = uniqueId;
+      idsFixed++;
+    }
+
+    const role = asRecord(c.role);
+    const kind = typeof role.kind === "string" ? role.kind : "";
+    const sec = typeof c.section === "string" ? c.section : "";
+    if (sectionIds.size > 0 && !sectionIds.has(sec)) {
+      c.section = kind === "weapon" || kind === "sensor" ? mountSection : primarySection;
+      sectionsRebound++;
+    }
+
+    if (kind === "weapon" && !(typeof role.weapon === "string" && role.weapon.trim())) {
+      role.weapon = "tacsim.weapon.cannon_105";
+      c.role = role;
+      emptyRefsFixed++;
+    } else if (kind === "sensor" && !(typeof role.sensor === "string" && role.sensor.trim())) {
+      role.sensor = "tacsim.sensor.visual_mk1";
+      c.role = role;
+      emptyRefsFixed++;
+    } else if (kind === "ecm" && !(typeof role.sensor === "string" && role.sensor.trim())) {
+      role.sensor = "tacsim.sensor.ecm_mk1";
+      c.role = role;
+      emptyRefsFixed++;
+    } else if (kind === "eccm" && !(typeof role.sensor === "string" && role.sensor.trim())) {
+      role.sensor = "tacsim.sensor.eccm_mk1";
+      c.role = role;
+      emptyRefsFixed++;
+    } else if (kind === "power" && !(typeof role.plant === "string" && role.plant.trim())) {
+      role.plant = "tacsim.plant.vehicle_mk1";
+      c.role = role;
+      emptyRefsFixed++;
+    } else if (kind === "core" && !(typeof role.core === "string" && role.core.trim())) {
+      role.core = "tacsim.core.line";
+      c.role = role;
+      emptyRefsFixed++;
+    }
+  }
+  def.components = comps;
+
+  // Step 4: Install missing essential primary sight & power plant
+  const midAudit = analyzeUnitHardpoints(next as JsonValue);
+  if (midAudit.weaponCount > 0 && !before.isShip && !midAudit.hasPrimarySight) {
+    comps.push({
+      id: allocUniqueId("sight_vis"),
+      section: mountSection,
+      role: { kind: "sensor", sensor: "tacsim.sensor.visual_mk1" },
+    });
+    essentialsAdded++;
+  }
+  if (comps.length > 0 && !midAudit.hasPowerPlant) {
+    comps.push({
+      id: allocUniqueId("power_plant"),
+      section: primarySection,
+      role: { kind: "power", plant: "tacsim.plant.vehicle_mk1" },
+    });
+    essentialsAdded++;
+  }
+  def.components = comps;
+
+  // Step 5: Size thermal sink for 100% sustained fire whenever thermal energy weapons have risk/missing sink
+  const preThermal = analyzeUnitLoadoutReadiness(next as JsonValue);
+  const thermalIssue = preThermal.audit.findings.some(
+    (f) => f.code === "MISSING_THERMAL_SINK" || f.code === "THERMAL_LOCKOUT_RISK",
+  );
+  if (thermalIssue && preThermal.audit.totalHeatPerS > 0) {
+    const curMax = preThermal.audit.heatMax;
+    const curDiss = preThermal.audit.heatDissipationPerS;
+    const nextMax = Math.max(curMax, preThermal.recommendedHeatMax);
+    const nextDiss = Math.max(curDiss, preThermal.recommendedDissipationPerS);
+    if (nextMax !== curMax || nextDiss !== curDiss) {
+      def.heat_max = nextMax;
+      def.heat_dissipation_per_s = nextDiss;
+      thermalSinkTuned = true;
+    }
+  }
+
+  // Step 6: Sync manifest.requires
+  const synced = syncUnitManifestRequires(next as JsonValue);
+  const finalDoc = synced.updated;
+  const requiresAdded = synced.addedCount;
+  const requiresRemoved = synced.removedCount;
+
+  const totalFixes =
+    idsFixed +
+    sectionsRebound +
+    emptyRefsFixed +
+    essentialsAdded +
+    (thermalSinkTuned ? 1 : 0) +
+    requiresAdded +
+    requiresRemoved;
+  const healed = totalFixes > 0;
+  const after = healed ? analyzeUnitLoadoutReadiness(finalDoc) : before;
+  const summary = healed
+    ? `Healed unit hardpoint loadout (${totalFixes} fix(es): ids ${idsFixed}, sections ${sectionsRebound}, refs ${emptyRefsFixed}, essentials +${essentialsAdded}, thermal ${thermalSinkTuned ? "tuned" : "ok"}, requires +${requiresAdded}/-${requiresRemoved}; score ${before.loadoutReadinessScore}% -> ${after.loadoutReadinessScore}%).`
+    : "Unit hardpoints, thermal sink, and manifest requires are already optimal.";
+
+  return {
+    doc: healed ? finalDoc : doc,
+    healed,
+    idsFixed,
+    sectionsRebound,
+    emptyRefsFixed,
+    essentialsAdded,
+    thermalSinkTuned,
+    requiresAdded,
+    requiresRemoved,
+    totalFixes,
+    scoreBefore: before.loadoutReadinessScore,
+    scoreAfter: after.loadoutReadinessScore,
+    summary,
+  };
+}

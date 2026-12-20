@@ -54,6 +54,7 @@ namespace TacSim.UI
         public TacSimUnitVulnerabilityModel.UnitSurvivabilityProfile LastSurvivabilityProfile { get; private set; }
         public StudioShipInteriorAuditReport LastInteriorAudit { get; private set; }
         public StudioUnitHardpointAuditReport LastHardpointAudit { get; private set; }
+        public TacSimUnitHardpointAuditModel.StudioUnitLoadoutReadinessReport LastLoadoutReadiness { get; private set; }
         public StudioShipLogisticsRailReport LastLogisticsRailAudit { get; private set; }
         public string MissionProfileId { get; private set; } = "inner_corridor";
         public TacSimShipLogisticsRailAuditModel.StudioShipMissionEnvelopeReport LastMissionEnvelope { get; private set; }
@@ -306,6 +307,14 @@ namespace TacSim.UI
             if (total > 0)
                 _onCommitDoc?.Invoke(updated, $"Synced manifest.requires (+{addedCount}/-{removedCount}).");
             return total;
+        }
+
+        public TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult TriggerHealHardpointLoadout()
+        {
+            if (_doc == null) return new TacSimUnitHardpointAuditModel.StudioUnitHardpointLoadoutHealResult();
+            var healed = TacSimUnitHardpointAuditModel.HealLoadout(_doc, out var res);
+            if (res.Healed) _onCommitDoc?.Invoke(healed, res.Summary);
+            return res;
         }
 
         public int TriggerRepairLogisticsRail()
@@ -616,8 +625,9 @@ namespace TacSim.UI
                 string endur = LastInteriorAudit.CrewEnduranceDays.HasValue ? $"{LastInteriorAudit.CrewEnduranceDays.Value:0.#}d" : "n/a";
                 sb.AppendLine($"Interior Audit: Readiness {LastInteriorAudit.ReadinessScore}% ({LastInteriorAudit.ReachableWalkableCount}/{LastInteriorAudit.WalkableRoomCount} reachable)  |  Endurance {endur}  |  Berths Sync: {(LastInteriorAudit.BerthsInSync ? "OK" : "DRIFT")}");
             }
-            LastHardpointAudit = TacSimUnitHardpointAuditModel.Analyze(_doc);
-            sb.AppendLine($"Hardpoints: Readiness {LastHardpointAudit.ReadinessScore}%  |  Heat {LastHardpointAudit.TotalHeatPerS:0.#}/{LastHardpointAudit.HeatDissipationPerS:0.#}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
+            LastLoadoutReadiness = TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(_doc);
+            LastHardpointAudit = LastLoadoutReadiness.Audit;
+            sb.AppendLine($"Hardpoints ({LastLoadoutReadiness.LoadoutReadinessGrade} {LastLoadoutReadiness.LoadoutReadinessScore}% · Readiness {LastHardpointAudit.ReadinessScore}%): Heat {LastHardpointAudit.TotalHeatPerS.ToString("0.#", CultureInfo.InvariantCulture)}/{LastHardpointAudit.HeatDissipationPerS.ToString("0.#", CultureInfo.InvariantCulture)}/s ({LastHardpointAudit.SustainableDutyPct}% duty)  |  EW {LastLoadoutReadiness.EwProtectionTier}  |  Missing Requires: {LastHardpointAudit.MissingRequires.Count}");
             LastLogisticsRailAudit = TacSimShipLogisticsRailAuditModel.Analyze(_doc);
             LastMissionEnvelope = TacSimShipLogisticsRailAuditModel.AnalyzeMissionEnvelope(_doc, MissionProfileId);
             if (LastLogisticsRailAudit.HasLogistics)
