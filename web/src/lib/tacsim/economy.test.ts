@@ -244,6 +244,7 @@ import {
   buildHullScrapAndStripRecoveryAdvisor,
   buildMindProcurementRankingAdvisor,
   buildOwnStockMillCadenceAdvisor,
+  buildPassagePlannerPhysicsAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
   buildRelayLossAndConcordReliefAdvisor,
@@ -252,6 +253,7 @@ import {
   buildSpaceBubbleAndWeaponsRulesAdvisor,
   buildSurfaceReadingFootingAdvisor,
   buildSurfaceTowAndSalvageCustodyAdvisor,
+  buildYardCommissionPipelineAdvisor,
   buildLineTankVariantRefitAdvisor,
   buildMasterGoodsDensityAndStowageTable,
   buildMiningSiteTenureAtlas,
@@ -7155,5 +7157,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(footing.checkGroundChartCommand).toBe("+chart/ground");
     expect(footing.checkSurveyCommand).toBe("+survey");
     expect(footing.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave RN: computes 9-step shipyard commission pipeline and interplanetary passage physics/throttle floors", () => {
+    // 1. Shipyard Hull Commission Pipeline & First-Load Magazine Rule
+    const comm = buildYardCommissionPipelineAdvisor({});
+    expect(comm.status).toBe("yard_commission_ready");
+    expect(comm.commissionStepCount).toBe(9);
+    expect(comm.builtMarkPrefix).toBe("SYB-");
+    expect(comm.builtShipDomainRowStart).toBe(16);
+    expect(comm.freshMagazinesStartEmpty).toBe(true);
+    expect(comm.beamChargeStartsFull).toBe(true);
+    expect(comm.stepsIdempotentOnRestart).toBe(true);
+    expect(comm.rigsStartWorkshopBerthed).toBe(true);
+    expect(comm.rules).toHaveLength(3);
+    expect(comm.checkYardQuoteCommand).toBe("+yard/quote dray");
+    expect(comm.checkBayCommand).toBe("+bay ship");
+    expect(comm.checkMarketCommand).toBe("+market");
+
+    // 2. Interplanetary Passage Physics, Throttle Floors & Solar Keep-Out
+    const pass = buildPassagePlannerPhysicsAdvisor({});
+    expect(pass.status).toBe("passage_physics_ready");
+    expect(pass.interceptPasses).toBe(5);
+    expect(pass.solarKeepOutAu).toBeCloseTo(0.3, 5);
+    expect(pass.minRouteThrottlePermille).toBe(250);
+    expect(pass.minExpeditionThrottlePermille).toBe(180);
+    expect(pass.defaultThrottlePermille).toBe(1000);
+    expect(pass.driveLawCount).toBe(2);
+    expect(pass.planFrozenAtBurn).toBe(true);
+    expect(pass.solarKeepOutClosesCorridor).toBe(false);
+    expect(pass.lighterHullFliesFasterOnFlip).toBe(true);
+    expect(pass.rules).toHaveLength(3);
+    expect(pass.checkShipCommand).toBe("+ship");
+    expect(pass.checkChartCommand).toBe("+chart");
+    expect(pass.checkShipPlanCommand).toBe("+ship/plan ceres");
   });
 });

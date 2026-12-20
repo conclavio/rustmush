@@ -34596,3 +34596,141 @@ export function buildSurfaceReadingFootingAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave RN: Shipyard Hull Commission Pipeline + Interplanetary Passage Planner Physics ──
+
+export interface YardCommissionRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface YardCommissionPipelinePlan {
+  commissionStepCount: number;
+  builtMarkPrefix: string;
+  builtShipDomainRowStart: number;
+  freshMagazinesStartEmpty: boolean;
+  beamChargeStartsFull: boolean;
+  stepsIdempotentOnRestart: boolean;
+  rigsStartWorkshopBerthed: boolean;
+  rules: YardCommissionRuleRow[];
+  status: "yard_commission_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardQuoteCommand: string;
+  checkBayCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildYardCommissionPipelineAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): YardCommissionPipelinePlan {
+  const rules: YardCommissionRuleRow[] = [
+    {
+      id: "nine_step_layup",
+      label: "9-Step Idempotent Layup & Registry Mark",
+      valueText: "Consuming -> Laying -> Placed -> Titled -> Vault -> Emptied -> Provenance -> Registered -> Berthed",
+      detail: "Collecting a delivered yard kit consumes the kit and part lots first, then steps through 9 idempotent port-tick stages with a fresh SYB- mark so restarts never leave half-built hulls.",
+    },
+    {
+      id: "empty_mags_full_beam",
+      label: "Empty Ammo Magazines vs Full Beam Cells",
+      valueText: "Magazines start at 0 rounds · beam cells start full",
+      detail: "Commissioning zeroes every munitions magazine (requiring an initial bay rearm from hold cargo), whereas beam capacitor charge is a unit cell and delivers fully charged.",
+    },
+    {
+      id: "ship_vs_rig_placement",
+      label: "Ship Berth Row vs Workshop-Berthed Rig",
+      valueText: "Ships dock at row 16+ · rigs place berthed in workshop",
+      detail: "Yard-built ships receive their own beneficiary hold vault and dock past the program's 8 berths (row 16+); built ground rigs place directly inside the port workshop locked to a yard berth.",
+    },
+  ];
+  return {
+    commissionStepCount: 9,
+    builtMarkPrefix: "SYB-",
+    builtShipDomainRowStart: 16,
+    freshMagazinesStartEmpty: true,
+    beamChargeStartsFull: true,
+    stepsIdempotentOnRestart: true,
+    rigsStartWorkshopBerthed: true,
+    rules,
+    status: "yard_commission_ready",
+    statusLabel: "9-Step Idempotent Layup (SYB-) · Ammo Mags Empty / Beam Full · Rigs in Workshop",
+    advisoryNote:
+      "Shipyard hull commissioning runs 9 idempotent steps after kit consumption (Consuming -> Laying -> Placed -> Titled -> Vault -> Emptied -> Provenance -> Registered -> Berthed) with fresh SYB- registry marks and zero half-hull risk. Built hulls deliver with empty ammo magazines (first load via bay rearm) while beam cells start full; ships dock at berth row 16+ and built rigs start berthed inside the workshop.",
+    checkYardQuoteCommand: "+yard/quote dray",
+    checkBayCommand: "+bay ship",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PassagePhysicsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PassagePlannerPhysicsPlan {
+  interceptPasses: number;
+  solarKeepOutAu: number;
+  minRouteThrottlePermille: number;
+  minExpeditionThrottlePermille: number;
+  defaultThrottlePermille: number;
+  driveLawCount: number;
+  planFrozenAtBurn: boolean;
+  solarKeepOutClosesCorridor: boolean;
+  lighterHullFliesFasterOnFlip: boolean;
+  rules: PassagePhysicsRuleRow[];
+  status: "passage_physics_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkShipPlanCommand: string;
+}
+
+export function buildPassagePlannerPhysicsAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PassagePlannerPhysicsPlan {
+  const rules: PassagePhysicsRuleRow[] = [
+    {
+      id: "intercept_and_keepout",
+      label: "5-Pass Orbital Intercept & 0.3 AU Solar Keep-Out",
+      valueText: "5 intercept passes · 0.3 AU solar detour (never closed)",
+      detail: "Each leg solves target intercept in 5 fixed-point passes; chords crossing within 0.3 AU of the Sun (inside Mercury's 0.39 AU orbit) arc around the keep-out zone as a distance cost rather than blocking the corridor.",
+    },
+    {
+      id: "flip_vs_coast_laws",
+      label: "Flip Brachistochrone vs Coast Drive Laws",
+      valueText: "Flip scales with load & sky · fuel rounds up to whole tonnes",
+      detail: "Thrust-limited Flip hulls fly t = 2*sqrt(d/a) (lighter holds accelerate faster and rocket-equation fuel shifts with planetary alignment), whereas Coast hulls fly fixed cruise speed with distance-free mass burn.",
+    },
+    {
+      id: "throttle_floors_frozen",
+      label: "25% Route / 18% Deep-Space Throttle Floors & Ticket Freeze",
+      valueText: "250 permille corridor · 180 permille expedition · frozen at burn",
+      detail: "Corridor passages throttle down to 25% (at most 2x full-thrust transit), while outer-system expeditions unlock 18% cruise so an 80 t Dray tank reaches Neptune (30.07 AU); every committed plan freezes on its burn ticket.",
+    },
+  ];
+  return {
+    interceptPasses: 5,
+    solarKeepOutAu: 0.3,
+    minRouteThrottlePermille: 250,
+    minExpeditionThrottlePermille: 180,
+    defaultThrottlePermille: 1000,
+    driveLawCount: 2,
+    planFrozenAtBurn: true,
+    solarKeepOutClosesCorridor: false,
+    lighterHullFliesFasterOnFlip: true,
+    rules,
+    status: "passage_physics_ready",
+    statusLabel: "5-Pass Intercept · 0.3 AU Solar Arc · 25% Corridor / 18% Deep-Space Floor",
+    advisoryNote:
+      "Passage planning solves each leg over 5 orbital intercept passes, curving chords inside 0.3 AU around the Sun as a fuel/time detour (never closing routes) and freezing the full plan at burn. Thrust-limited Flip drives fly faster when lighter and round rocket-equation burn up to whole tonnes; corridor throttle floors at 25% (250 permille) while outer-system expeditions unlock 18% (180 permille) for 80 t Dray Neptune range.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkShipPlanCommand: "+ship/plan ceres",
+  };
+}

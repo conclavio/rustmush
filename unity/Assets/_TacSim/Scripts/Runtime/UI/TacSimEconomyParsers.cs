@@ -26086,6 +26086,58 @@ namespace TacSim.UI
             plan.Footings.Add(new ReadingFootingRow { Footing = "rock", Sharpness = 2, R1Output = "Exact field word", Advice = "Bare rock gives exact per-family field words (sharpness 2); chart rows retain their sharpest recorded footing." });
             return plan;
         }
+
+        // ── Wave RN: Shipyard Hull Commission Pipeline + Interplanetary Passage Planner Physics ──
+
+        public static YardCommissionPipelinePlan BuildYardCommissionPipelineAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new YardCommissionPipelinePlan
+            {
+                CommissionStepCount = 9,
+                BuiltMarkPrefix = "SYB-",
+                BuiltShipDomainRowStart = 16,
+                FreshMagazinesStartEmpty = true,
+                BeamChargeStartsFull = true,
+                StepsIdempotentOnRestart = true,
+                RigsStartWorkshopBerthed = true,
+                Status = "yard_commission_ready",
+                StatusLabel = "9-Step Idempotent Layup (SYB-) · Ammo Mags Empty / Beam Full · Rigs in Workshop",
+                AdvisoryNote = "Shipyard hull commissioning runs 9 idempotent steps after kit consumption (Consuming -> Laying -> Placed -> Titled -> Vault -> Emptied -> Provenance -> Registered -> Berthed) with fresh SYB- registry marks and zero half-hull risk. Built hulls deliver with empty ammo magazines (first load via bay rearm) while beam cells start full; ships dock at berth row 16+ and built rigs start berthed inside the workshop.",
+                CheckYardQuoteCommand = "+yard/quote dray",
+                CheckBayCommand = "+bay ship",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new YardCommissionRuleRow { Id = "nine_step_layup", Label = "9-Step Idempotent Layup & Registry Mark", ValueText = "Consuming -> Laying -> Placed -> Titled -> Vault -> Emptied -> Provenance -> Registered -> Berthed", Detail = "Collecting a delivered yard kit consumes the kit and part lots first, then steps through 9 idempotent port-tick stages with a fresh SYB- mark so restarts never leave half-built hulls." });
+            plan.Rules.Add(new YardCommissionRuleRow { Id = "empty_mags_full_beam", Label = "Empty Ammo Magazines vs Full Beam Cells", ValueText = "Magazines start at 0 rounds · beam cells start full", Detail = "Commissioning zeroes every munitions magazine (requiring an initial bay rearm from hold cargo), whereas beam capacitor charge is a unit cell and delivers fully charged." });
+            plan.Rules.Add(new YardCommissionRuleRow { Id = "ship_vs_rig_placement", Label = "Ship Berth Row vs Workshop-Berthed Rig", ValueText = "Ships dock at row 16+ · rigs place berthed in workshop", Detail = "Yard-built ships receive their own beneficiary hold vault and dock past the program's 8 berths (row 16+); built ground rigs place directly inside the port workshop locked to a yard berth." });
+            return plan;
+        }
+
+        public static PassagePlannerPhysicsPlan BuildPassagePlannerPhysicsAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PassagePlannerPhysicsPlan
+            {
+                InterceptPasses = 5,
+                SolarKeepOutAu = 0.3f,
+                MinRouteThrottlePermille = 250,
+                MinExpeditionThrottlePermille = 180,
+                DefaultThrottlePermille = 1000,
+                DriveLawCount = 2,
+                PlanFrozenAtBurn = true,
+                SolarKeepOutClosesCorridor = false,
+                LighterHullFliesFasterOnFlip = true,
+                Status = "passage_physics_ready",
+                StatusLabel = "5-Pass Intercept · 0.3 AU Solar Arc · 25% Corridor / 18% Deep-Space Floor",
+                AdvisoryNote = "Passage planning solves each leg over 5 orbital intercept passes, curving chords inside 0.3 AU around the Sun as a fuel/time detour (never closing routes) and freezing the full plan at burn. Thrust-limited Flip drives fly faster when lighter and round rocket-equation burn up to whole tonnes; corridor throttle floors at 25% (250 permille) while outer-system expeditions unlock 18% (180 permille) for 80 t Dray Neptune range.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckShipPlanCommand = "+ship/plan ceres"
+            };
+            plan.Rules.Add(new PassagePhysicsRuleRow { Id = "intercept_and_keepout", Label = "5-Pass Orbital Intercept & 0.3 AU Solar Keep-Out", ValueText = "5 intercept passes · 0.3 AU solar detour (never closed)", Detail = "Each leg solves target intercept in 5 fixed-point passes; chords crossing within 0.3 AU of the Sun (inside Mercury's 0.39 AU orbit) arc around the keep-out zone as a distance cost rather than blocking the corridor." });
+            plan.Rules.Add(new PassagePhysicsRuleRow { Id = "flip_vs_coast_laws", Label = "Flip Brachistochrone vs Coast Drive Laws", ValueText = "Flip scales with load & sky · fuel rounds up to whole tonnes", Detail = "Thrust-limited Flip hulls fly t = 2*sqrt(d/a) (lighter holds accelerate faster and rocket-equation fuel shifts with planetary alignment), whereas Coast hulls fly fixed cruise speed with distance-free mass burn." });
+            plan.Rules.Add(new PassagePhysicsRuleRow { Id = "throttle_floors_frozen", Label = "25% Route / 18% Deep-Space Throttle Floors & Ticket Freeze", ValueText = "250 permille corridor · 180 permille expedition · frozen at burn", Detail = "Corridor passages throttle down to 25% (at most 2x full-thrust transit), while outer-system expeditions unlock 18% cruise so an 80 t Dray tank reaches Neptune (30.07 AU); every committed plan freezes on its burn ticket." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -32019,5 +32071,59 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSurveyCommand = "+survey";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class YardCommissionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class YardCommissionPipelinePlan
+    {
+        public int CommissionStepCount = 9;
+        public string BuiltMarkPrefix = "SYB-";
+        public int BuiltShipDomainRowStart = 16;
+        public bool FreshMagazinesStartEmpty = true;
+        public bool BeamChargeStartsFull = true;
+        public bool StepsIdempotentOnRestart = true;
+        public bool RigsStartWorkshopBerthed = true;
+        public List<YardCommissionRuleRow> Rules { get; } = new List<YardCommissionRuleRow>();
+        public string Status = "yard_commission_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardQuoteCommand = "+yard/quote dray";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class PassagePhysicsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PassagePlannerPhysicsPlan
+    {
+        public int InterceptPasses = 5;
+        public float SolarKeepOutAu = 0.3f;
+        public int MinRouteThrottlePermille = 250;
+        public int MinExpeditionThrottlePermille = 180;
+        public int DefaultThrottlePermille = 1000;
+        public int DriveLawCount = 2;
+        public bool PlanFrozenAtBurn = true;
+        public bool SolarKeepOutClosesCorridor;
+        public bool LighterHullFliesFasterOnFlip = true;
+        public List<PassagePhysicsRuleRow> Rules { get; } = new List<PassagePhysicsRuleRow>();
+        public string Status = "passage_physics_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckShipPlanCommand = "+ship/plan ceres";
     }
 }
