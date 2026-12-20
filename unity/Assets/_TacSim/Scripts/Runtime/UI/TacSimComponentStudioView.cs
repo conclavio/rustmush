@@ -53,6 +53,7 @@ namespace TacSim.UI
         public int ActiveBarCount { get; private set; }
         public StudioSupplyChainGraph LastSupplyChainGraph { get; private set; }
         public StudioSupplyChainBomReport LastSupplyChainBom { get; private set; }
+        public StudioSupplyChainResilienceReport LastSupplyChainResilience { get; private set; }
         public StudioIndustryAuditReport LastIndustryAudit { get; private set; }
         public TacSimIndustryAuditModel.StudioSupplyBottleneckReport LastSupplyBottlenecks { get; private set; }
         public TacSimIndustryAuditModel.StudioIndustryPackReadinessReport LastIndustryPackReadiness { get; private set; }
@@ -509,6 +510,7 @@ namespace TacSim.UI
                     LastIndustryPackReadiness = TacSimIndustryAuditModel.AnalyzePackReadiness(_doc, _catalog?.Goods);
                     LastIndustryAudit = LastIndustryPackReadiness.Audit;
                     LastSupplyChainGraph = LastIndustryPackReadiness.Supply;
+                    LastSupplyChainResilience = TacSimSupplyChainModel.AuditResilience(LastSupplyChainGraph);
                     LastSupplyBottlenecks = LastIndustryPackReadiness.Bottlenecks;
                 }
                 return;
@@ -673,6 +675,7 @@ namespace TacSim.UI
                 LastIndustryPackReadiness = indReadiness;
                 var supply = indReadiness.Supply;
                 LastSupplyChainGraph = supply;
+                LastSupplyChainResilience = TacSimSupplyChainModel.AuditResilience(supply);
                 string primaryOut = econ.Outputs.Count > 0 ? econ.Outputs[0].Commodity : string.Empty;
                 LastSupplyChainBom = !string.IsNullOrEmpty(primaryOut)
                     ? TacSimSupplyChainModel.ExpandBom(supply, primaryOut, 1.0)

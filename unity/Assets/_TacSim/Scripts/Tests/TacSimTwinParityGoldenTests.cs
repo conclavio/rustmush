@@ -9759,6 +9759,74 @@ namespace TacSim.Tests
                     TacSimFleetBalanceModel.BuildReport(ReadFleetUnits(fcSec["gappedUnits"]), null));
                 AssertFleetCoverage(fcSec["expectedGapped"], fcGapped);
             }
+
+            // Supply-Chain Resilience, Bottleneck Chokepoint & Circular-Craft Auditor (engine #124)
+            {
+                var scSec = fx["supplyChainResilienceAuditor"];
+                var scGoods = new List<StudioGoodEntry>();
+                var scGArr = scSec["goods"].AsArray();
+                for (int gi = 0; gi < scGArr.Count; gi++)
+                {
+                    var scGood = scGArr[gi];
+                    scGoods.Add(new StudioGoodEntry
+                    {
+                        Id = scGood.Str("id", ""),
+                        Label = scGood.Str("label", ""),
+                        Family = scGood.Str("family", ""),
+                        GoodClass = scGood.Str("class", ""),
+                        ReferenceMajor = scGood.Double("reference_major", 0.0),
+                    });
+                }
+
+                void AssertSupplyResilience(JsonNode expS, StudioSupplyChainResilienceReport actS)
+                {
+                    Assert.AreEqual(expS.Int("recipeCount", -1), actS.RecipeCount);
+                    Assert.AreEqual(expS.Int("rawCount", -1), actS.RawCount);
+                    Assert.AreEqual(expS.Int("intermediateCount", -1), actS.IntermediateCount);
+                    Assert.AreEqual(expS.Int("finishedCount", -1), actS.FinishedCount);
+                    Assert.AreEqual(expS.Int("totalEdgeCount", -1), actS.TotalEdgeCount);
+                    Assert.AreEqual(expS.Int("maxChainDepth", -1), actS.MaxChainDepth);
+                    Assert.AreEqual(expS.Str("deepestCommodityId", ""), actS.DeepestCommodityId);
+                    Assert.AreEqual(expS.Int("errorCount", -1), actS.ErrorCount);
+                    Assert.AreEqual(expS.Int("warnCount", -1), actS.WarnCount);
+                    Assert.AreEqual(expS.Int("resilienceScore", -1), actS.ResilienceScore);
+                    Assert.AreEqual(expS.Str("grade", ""), actS.Grade);
+                    Assert.AreEqual(expS.Bool("resilient", false), actS.Resilient);
+                    Assert.AreEqual(expS.Str("summary", ""), actS.Summary);
+
+                    void AssertStrArr(JsonNode arrNode, List<string> actList)
+                    {
+                        var a = arrNode.AsArray();
+                        Assert.AreEqual(a.Count, actList.Count);
+                        for (int idx = 0; idx < a.Count; idx++)
+                            Assert.AreEqual(a[idx].AsString(""), actList[idx]);
+                    }
+                    AssertStrArr(expS["cycleCommodityIds"], actS.CycleCommodityIds);
+                    AssertStrArr(expS["chokepointCommodityIds"], actS.ChokepointCommodityIds);
+                    AssertStrArr(expS["underwaterRecipeIds"], actS.UnderwaterRecipeIds);
+                    AssertStrArr(expS["zeroWorkRecipeIds"], actS.ZeroWorkRecipeIds);
+                    AssertStrArr(expS["runawayRecipeIds"], actS.RunawayRecipeIds);
+                    AssertStrArr(expS["unpricedCommodities"], actS.UnpricedCommodities);
+
+                    var expF = expS["findings"].AsArray();
+                    Assert.AreEqual(expF.Count, actS.Findings.Count);
+                    for (int fi = 0; fi < expF.Count; fi++)
+                    {
+                        Assert.AreEqual(expF[fi].Str("code", ""), actS.Findings[fi].Code);
+                        Assert.AreEqual(expF[fi].Str("severity", ""), actS.Findings[fi].Severity);
+                        Assert.AreEqual(expF[fi].Str("targetId", ""), actS.Findings[fi].TargetId);
+                        Assert.AreEqual(expF[fi].Str("message", ""), actS.Findings[fi].Message);
+                    }
+                }
+
+                var scHealthy = TacSimSupplyChainModel.AuditResilience(TacSimSupplyChainModel.Build(scSec["healthyDoc"], scGoods));
+                AssertSupplyResilience(scSec["expectedHealthy"], scHealthy);
+                Assert.AreEqual(scSec.Str("expectedHealthyMarkdown", ""), TacSimSupplyChainModel.FormatResilienceMarkdown(scHealthy));
+
+                var scFragile = TacSimSupplyChainModel.AuditResilience(TacSimSupplyChainModel.Build(scSec["fragileDoc"], scGoods));
+                AssertSupplyResilience(scSec["expectedFragile"], scFragile);
+                Assert.AreEqual(scSec.Str("expectedFragileMarkdown", ""), TacSimSupplyChainModel.FormatResilienceMarkdown(scFragile));
+            }
         }
     }
 }

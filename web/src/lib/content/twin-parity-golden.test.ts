@@ -350,8 +350,10 @@ import {
   executeLiveStudioOneClickFix,
 } from "./studio-health-dashboard";
 import {
+  auditSupplyChainResilience,
   buildSupplyChainGraph,
   expandSupplyChainBom,
+  formatSupplyChainResilienceMarkdown,
   rebalanceUnderwaterRecipes,
 } from "./supply-chain-graph";
 import {
@@ -10587,6 +10589,18 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const fcGapped = auditFleetRosterCoverage(buildFleetBalanceReport(fcSec.gappedUnits, null));
       expect(fcGapped).toEqual(fcSec.expectedGapped);
+    }
+
+    // Supply-Chain Resilience, Bottleneck Chokepoint & Circular-Craft Auditor (engine #124)
+    {
+      const scSec = FIXTURE.supplyChainResilienceAuditor;
+      const scHealthy = auditSupplyChainResilience(buildSupplyChainGraph(scSec.healthyDoc, scSec.goods));
+      expect(scHealthy).toEqual(scSec.expectedHealthy);
+      expect(formatSupplyChainResilienceMarkdown(scHealthy)).toBe(scSec.expectedHealthyMarkdown);
+
+      const scFragile = auditSupplyChainResilience(buildSupplyChainGraph(scSec.fragileDoc, scSec.goods));
+      expect(scFragile).toEqual(scSec.expectedFragile);
+      expect(formatSupplyChainResilienceMarkdown(scFragile)).toBe(scSec.expectedFragileMarkdown);
     }
   });
 });

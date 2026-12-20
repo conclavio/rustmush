@@ -420,6 +420,258 @@ namespace TacSim.UI
 
             return fixedRecipeIds.Count > 0 ? clone : doc;
         }
+
+        private static string GradeFromResilienceScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static StudioSupplyChainResilienceReport AuditResilience(
+            StudioSupplyChainGraph graph,
+            int maxHealthyMarginPct = 300,
+            int chokepointFanoutThreshold = 2)
+        {
+            var rep = new StudioSupplyChainResilienceReport();
+            if (graph == null)
+            {
+                rep.Summary = "Supply Chain A (100%) \u00b7 0 recipes \u00b7 depth 0 \u00b7 0 chokepoints \u00b7 0 cycles \u00b7 0e/0w";
+                rep.Resilient = true;
+                return rep;
+            }
+            int marginCap = Math.Max(50, Math.Min(1000, maxHealthyMarginPct));
+            int fanoutMin = Math.Max(2, Math.Min(10, chokepointFanoutThreshold));
+
+            int rawCount = 0;
+            int interCount = 0;
+            int finCount = 0;
+            var commById = new Dictionary<string, StudioSupplyCommodityNode>(StringComparer.Ordinal);
+            for (int i = 0; i < graph.Commodities.Count; i++)
+            {
+                var c = graph.Commodities[i];
+                commById[c.Id] = c;
+                if (c.Tier == StudioCommodityTier.Raw) rawCount++;
+                else if (c.Tier == StudioCommodityTier.Intermediate) interCount++;
+                else finCount++;
+            }
+
+            // Directed commodity dependency graph: output -> inputs
+            var deps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < graph.Recipes.Count; i++)
+            {
+                var rec = graph.Recipes[i];
+                for (int o = 0; o < rec.Outputs.Count; o++)
+                {
+                    var outLine = rec.Outputs[o];
+                    if (outLine.Units <= 0 || string.IsNullOrEmpty(outLine.Commodity)) continue;
+                    if (!deps.TryGetValue(outLine.Commodity, out var set))
+                    {
+                        set = new HashSet<string>(StringComparer.Ordinal);
+                        deps[outLine.Commodity] = set;
+                    }
+                    for (int inp = 0; inp < rec.Inputs.Count; inp++)
+                    {
+                        var inLine = rec.Inputs[inp];
+                        if (inLine.Units > 0 && !string.IsNullOrEmpty(inLine.Commodity))
+                            set.Add(inLine.Commodity);
+                    }
+                }
+            }
+
+            var depKeys = new List<string>(deps.Keys);
+            depKeys.Sort(StringComparer.Ordinal);
+            for (int di = 0; di < depKeys.Count; di++)
+            {
+                string start = depKeys[di];
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                var queue = new Queue<string>(deps[start]);
+                bool reachesSelf = false;
+                while (queue.Count > 0)
+                {
+                    string cur = queue.Dequeue();
+                    if (string.Equals(cur, start, StringComparison.Ordinal))
+                    {
+                        reachesSelf = true;
+                        break;
+                    }
+                    if (!visited.Add(cur)) continue;
+                    if (deps.TryGetValue(cur, out var nexts))
+                    {
+                        foreach (var nx in nexts)
+                            if (!visited.Contains(nx)) queue.Enqueue(nx);
+                    }
+                }
+                if (reachesSelf) rep.CycleCommodityIds.Add(start);
+            }
+
+            for (int i = 0; i < graph.Commodities.Count; i++)
+            {
+                var c = graph.Commodities[i];
+                if (c.ProducedBy.Count == 1 && c.ConsumedBy.Count >= fanoutMin)
+                    rep.ChokepointCommodityIds.Add(c.Id);
+            }
+            rep.ChokepointCommodityIds.Sort(StringComparer.Ordinal);
+
+            int maxDepth = 0;
+            string deepestId = string.Empty;
+            var producedComms = new List<StudioSupplyCommodityNode>();
+            for (int i = 0; i < graph.Commodities.Count; i++)
+                if (graph.Commodities[i].ProducedBy.Count > 0) producedComms.Add(graph.Commodities[i]);
+            producedComms.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            for (int i = 0; i < producedComms.Count; i++)
+            {
+                var bom = ExpandBom(graph, producedComms[i].Id, 1.0);
+                if (bom.ChainDepth > maxDepth)
+                {
+                    maxDepth = bom.ChainDepth;
+                    deepestId = producedComms[i].Id;
+                }
+            }
+
+            rep.UnderwaterRecipeIds.AddRange(graph.UnderwaterRecipeIds);
+            rep.UnderwaterRecipeIds.Sort(StringComparer.Ordinal);
+            rep.UnpricedCommodities.AddRange(graph.UnpricedCommodities);
+            rep.UnpricedCommodities.Sort(StringComparer.Ordinal);
+
+            var sortedRecipes = new List<StudioSupplyRecipeNode>(graph.Recipes);
+            sortedRecipes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            var recById = new Dictionary<string, StudioSupplyRecipeNode>(StringComparer.Ordinal);
+            for (int i = 0; i < sortedRecipes.Count; i++)
+            {
+                var rec = sortedRecipes[i];
+                recById[rec.Id] = rec;
+                if (rec.WorkUnits <= 0) rep.ZeroWorkRecipeIds.Add(rec.Id);
+                bool outputsKit = false;
+                for (int o = 0; o < rec.Outputs.Count; o++)
+                {
+                    if (rec.Outputs[o].Commodity.StartsWith("tacsim.hull_kit.", StringComparison.Ordinal))
+                    {
+                        outputsKit = true;
+                        break;
+                    }
+                }
+                if (!outputsKit && rec.InputCostCr > 0 && rec.OutputValueCr > 0 && rec.MarginPct > marginCap)
+                    rep.RunawayRecipeIds.Add(rec.Id);
+            }
+
+            for (int i = 0; i < rep.CycleCommodityIds.Count; i++)
+            {
+                string cid = rep.CycleCommodityIds[i];
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "CIRCULAR_CRAFT_CYCLE",
+                    Severity = "error",
+                    TargetId = cid,
+                    Message = $"Commodity '{cid}' participates in a circular crafting dependency cycle.",
+                });
+            }
+            for (int i = 0; i < rep.UnderwaterRecipeIds.Count; i++)
+            {
+                string rid = rep.UnderwaterRecipeIds[i];
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "UNDERWATER_RECIPE",
+                    Severity = "error",
+                    TargetId = rid,
+                    Message = $"Recipe '{rid}' produces negative gross margin (input cost exceeds output value).",
+                });
+            }
+            for (int i = 0; i < rep.ZeroWorkRecipeIds.Count; i++)
+            {
+                string rid = rep.ZeroWorkRecipeIds[i];
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "ZERO_WORK_RECIPE",
+                    Severity = "error",
+                    TargetId = rid,
+                    Message = $"Recipe '{rid}' has non-positive work units (instant zero-labor exploit risk).",
+                });
+            }
+            for (int i = 0; i < rep.ChokepointCommodityIds.Count; i++)
+            {
+                string cid = rep.ChokepointCommodityIds[i];
+                commById.TryGetValue(cid, out var node);
+                int fanout = node != null ? node.ConsumedBy.Count : fanoutMin;
+                string prod = node != null && node.ProducedBy.Count > 0 ? node.ProducedBy[0] : string.Empty;
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "SINGLE_SOURCE_CHOKEPOINT",
+                    Severity = "warn",
+                    TargetId = cid,
+                    Message = $"Intermediate '{cid}' feeds {fanout} downstream recipes via a single producer ('{prod}').",
+                });
+            }
+            for (int i = 0; i < rep.RunawayRecipeIds.Count; i++)
+            {
+                string rid = rep.RunawayRecipeIds[i];
+                double mp = recById.TryGetValue(rid, out var rec) ? rec.MarginPct : 0;
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "RUNAWAY_CRAFT_MARGIN",
+                    Severity = "warn",
+                    TargetId = rid,
+                    Message = $"Recipe '{rid}' exceeds {marginCap}% margin cap ({mp.ToString(System.Globalization.CultureInfo.InvariantCulture)}%).",
+                });
+            }
+            for (int i = 0; i < rep.UnpricedCommodities.Count; i++)
+            {
+                string cid = rep.UnpricedCommodities[i];
+                rep.Findings.Add(new StudioSupplyChainResilienceFinding
+                {
+                    Code = "UNPRICED_COMMODITY",
+                    Severity = "warn",
+                    TargetId = cid,
+                    Message = $"Commodity '{cid}' has no catalog reference price for BOM economics.",
+                });
+            }
+
+            int errCount = 0;
+            int warnCount = 0;
+            for (int i = 0; i < rep.Findings.Count; i++)
+            {
+                if (rep.Findings[i].Severity == "error") errCount++;
+                else warnCount++;
+            }
+
+            rep.RecipeCount = graph.Recipes.Count;
+            rep.RawCount = rawCount;
+            rep.IntermediateCount = interCount;
+            rep.FinishedCount = finCount;
+            rep.TotalEdgeCount = graph.EdgeCount;
+            rep.MaxChainDepth = maxDepth;
+            rep.DeepestCommodityId = deepestId;
+            rep.ErrorCount = errCount;
+            rep.WarnCount = warnCount;
+            rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 7));
+            rep.Grade = GradeFromResilienceScore(rep.ResilienceScore);
+            rep.Resilient = errCount == 0 && rep.CycleCommodityIds.Count == 0;
+            rep.Summary = $"Supply Chain {rep.Grade} ({rep.ResilienceScore}%) \u00b7 {rep.RecipeCount} recipes \u00b7 depth {rep.MaxChainDepth} \u00b7 {rep.ChokepointCommodityIds.Count} chokepoints \u00b7 {rep.CycleCommodityIds.Count} cycles \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
+            return rep;
+        }
+
+        public static string FormatResilienceMarkdown(StudioSupplyChainResilienceReport report)
+        {
+            if (report == null) return string.Empty;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("## Supply-Chain Resilience Audit\n\n");
+            sb.Append($"- **Score**: Grade {report.Grade} ({report.ResilienceScore}%) \u2014 {(report.Resilient ? "Resilient" : "Action Required")}\n");
+            string deepSuffix = !string.IsNullOrEmpty(report.DeepestCommodityId) ? $" ({report.DeepestCommodityId})" : string.Empty;
+            sb.Append($"- **Topology**: {report.RecipeCount} recipes, {report.RawCount} raw / {report.IntermediateCount} intermediate / {report.FinishedCount} finished commodities, max BOM depth {report.MaxChainDepth}{deepSuffix}\n");
+            sb.Append($"- **Diagnostics**: {report.ErrorCount} error(s), {report.WarnCount} warning(s) ({report.CycleCommodityIds.Count} cycles, {report.ChokepointCommodityIds.Count} chokepoints)\n");
+            if (report.Findings.Count > 0)
+            {
+                sb.Append("\n### Findings\n");
+                for (int i = 0; i < report.Findings.Count; i++)
+                {
+                    var f = report.Findings[i];
+                    sb.Append($"- **[{f.Severity}] {f.Code}** (`{f.TargetId}`): {f.Message}\n");
+                }
+            }
+            return sb.ToString().Replace("\r\n", "\n");
+        }
     }
 
     public sealed class StudioBomFeedstockLine
@@ -451,5 +703,37 @@ namespace TacSim.UI
         public double EndToEndMarginPct;
         public double TotalChainWorkUnits;
         public double EndToEndCrPerHour;
+    }
+
+    public sealed class StudioSupplyChainResilienceFinding
+    {
+        public string Code = string.Empty;
+        public string Severity = "warn";
+        public string TargetId = string.Empty;
+        public string Message = string.Empty;
+    }
+
+    public sealed class StudioSupplyChainResilienceReport
+    {
+        public int RecipeCount;
+        public int RawCount;
+        public int IntermediateCount;
+        public int FinishedCount;
+        public int TotalEdgeCount;
+        public int MaxChainDepth;
+        public string DeepestCommodityId = string.Empty;
+        public readonly List<string> CycleCommodityIds = new List<string>();
+        public readonly List<string> ChokepointCommodityIds = new List<string>();
+        public readonly List<string> UnderwaterRecipeIds = new List<string>();
+        public readonly List<string> ZeroWorkRecipeIds = new List<string>();
+        public readonly List<string> RunawayRecipeIds = new List<string>();
+        public readonly List<string> UnpricedCommodities = new List<string>();
+        public int ErrorCount;
+        public int WarnCount;
+        public int ResilienceScore = 100;
+        public string Grade = "A";
+        public bool Resilient;
+        public readonly List<StudioSupplyChainResilienceFinding> Findings = new List<StudioSupplyChainResilienceFinding>();
+        public string Summary = string.Empty;
     }
 }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildSupplyChainGraph } from "./supply-chain-graph";
+import {
+  auditSupplyChainResilience,
+  buildSupplyChainGraph,
+  formatSupplyChainResilienceMarkdown,
+} from "./supply-chain-graph";
 import type { GoodCatalogEntry } from "./store";
 
 const GOODS: GoodCatalogEntry[] = [
@@ -84,5 +88,20 @@ describe("supply-chain-graph", () => {
     const interOut = graph.edges.find((e) => e.kind === "output" && e.commodity === "carbon_ore");
     expect(interOut?.path.startsWith("M 294 ")).toBe(true);
     expect(interOut?.path.endsWith(" 169 " + interOut.path.split(" ").pop())).toBe(true);
+  });
+
+  it("detects circular craft cycles, underwater recipes, and formats LF resilience Markdown (PR 242)", () => {
+    const graph = buildSupplyChainGraph(RECIPE_PACK, GOODS);
+    const rep = auditSupplyChainResilience(graph);
+    expect(rep.resilient).toBe(false);
+    expect(rep.cycleCommodityIds).toEqual(["carbon_ore", "industrial_parts"]);
+    expect(rep.underwaterRecipeIds).toEqual(["bad_loss"]);
+    expect(rep.errorCount).toBe(3);
+
+    const md = formatSupplyChainResilienceMarkdown(rep);
+    expect(md).toContain("## Supply-Chain Resilience Audit");
+    expect(md).toContain("CIRCULAR_CRAFT_CYCLE");
+    expect(md).toContain("UNDERWATER_RECIPE");
+    expect(md.includes("\r\n")).toBe(false);
   });
 });
