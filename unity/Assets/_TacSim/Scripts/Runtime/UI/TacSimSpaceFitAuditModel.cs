@@ -503,5 +503,670 @@ namespace TacSim.UI
                 Verdict = leakers == 0 ? "clean_stop" : leakers < incoming ? "partial_leak" : "overwhelmed",
             };
         }
+
+        // =========================================================================
+        // Space Fit Fleet Readiness Scorecard & 1-Click 6-Stage Pack Healer (PR 201)
+        // =========================================================================
+
+        public const string CanonicalSpaceMountsPackId = "tacsim.pack.space_mounts";
+
+        public static readonly string[] CanonicalSpaceMountIds =
+        {
+            "tacsim.space_mount.rotary_pd",
+            "tacsim.space_mount.spinal_gun",
+            "tacsim.space_mount.spinal_gun_slow",
+            "tacsim.space_mount.turret_laser",
+            "tacsim.space_mount.turret_laser_short",
+            "tacsim.space_mount.twin_tubes",
+        };
+
+        public sealed class StudioSpaceFitPackReadinessReport
+        {
+            public bool IsSpaceFitPack;
+            public int FitCount;
+            public int WarshipCount;
+            public int HaulerCount;
+            public int UnscreenedCount;
+            public readonly List<string> UnscreenedFitIds = new List<string>();
+            public readonly List<string> UnbalancedRcsFitIds = new List<string>();
+            public int UnknownMountRefCount;
+            public readonly List<string> UnknownMountFitIds = new List<string>();
+            public readonly List<string> UnknownUnitRefFitIds = new List<string>();
+            public bool MissingSpaceMountsRequire;
+            public int EligibleShipUnitCount;
+            public int CoveredShipUnitCount;
+            public readonly List<string> UncoveredShipUnitIds = new List<string>();
+            public int FleetCoveragePct;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AutoFixableCount;
+            public int ReadinessScore;
+            public string Grade = "F";
+            public bool ReadyForRelease;
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioSpaceFitPackHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int RepairedMountRefs;
+            public int RepairedUnitRefs;
+            public int RepairedFitFields;
+            public int ScreenedHulls;
+            public int SynthesizedFits;
+            public int PinnedManifestRequires;
+            public int TotalActions;
+            public int ScoreBefore;
+            public int ScoreAfter;
+            public string GradeBefore = "F";
+            public string GradeAfter = "F";
+            public string Summary = string.Empty;
+        }
+
+        private static string GradeFromScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 80) return "B";
+            if (score >= 70) return "C";
+            if (score >= 60) return "D";
+            return "F";
+        }
+
+        public static bool IsSpaceFitEligibleShipUnit(StudioUnitCatalogEntry unit)
+        {
+            if (unit == null || !unit.IsShip) return false;
+            string id = (unit.UnitId ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id)) return false;
+            string cls = (unit.UnitClass ?? string.Empty).Trim().ToLowerInvariant();
+            if (cls == "station" || cls == "drone") return false;
+            if (id.IndexOf("lifter", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("station", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("drone", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("target", StringComparison.Ordinal) >= 0)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        private static bool DocHasSpaceMountsRequire(JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return false;
+            var reqs = doc["manifest"]["requires"].AsArray();
+            if (reqs == null) return false;
+            for (int i = 0; i < reqs.Count; i++)
+            {
+                if (reqs[i].IsObject && string.Equals(reqs[i].Str("id", string.Empty).Trim(), CanonicalSpaceMountsPackId, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private static string InferCanonicalSpaceMountRef(string mountId, string rawRef)
+        {
+            string hay = $"{mountId} {rawRef}".ToLowerInvariant();
+            if (hay.IndexOf("laser", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("beam", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("turret", StringComparison.Ordinal) >= 0)
+            {
+                return hay.IndexOf("short", StringComparison.Ordinal) >= 0
+                    ? "tacsim.space_mount.turret_laser_short"
+                    : "tacsim.space_mount.turret_laser";
+            }
+            if (hay.IndexOf("torp", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("tube", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("missile", StringComparison.Ordinal) >= 0)
+            {
+                return "tacsim.space_mount.twin_tubes";
+            }
+            if (hay.IndexOf("spinal", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("rail", StringComparison.Ordinal) >= 0 ||
+                hay.IndexOf("coil", StringComparison.Ordinal) >= 0)
+            {
+                return hay.IndexOf("slow", StringComparison.Ordinal) >= 0
+                    ? "tacsim.space_mount.spinal_gun_slow"
+                    : "tacsim.space_mount.spinal_gun";
+            }
+            return "tacsim.space_mount.rotary_pd";
+        }
+
+        private static string PickPresetForUnit(string unitId, string unitClass)
+        {
+            string id = (unitId ?? string.Empty).ToLowerInvariant();
+            string cls = (unitClass ?? string.Empty).ToLowerInvariant();
+            if (id.IndexOf("halcyon", StringComparison.Ordinal) >= 0 || id.IndexOf("cruiser", StringComparison.Ordinal) >= 0)
+                return "halcyon_cruiser";
+            if (id.IndexOf("raider", StringComparison.Ordinal) >= 0)
+                return "raider_heavy";
+            if (id.IndexOf("corvette", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("frigate", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("destroyer", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("escort", StringComparison.Ordinal) >= 0 ||
+                id.IndexOf("picket", StringComparison.Ordinal) >= 0 ||
+                cls == "capital")
+                return "corvette_escort";
+            return "dray_hauler";
+        }
+
+        private static string ResolveCanonicalShipUnitId(
+            string fitId,
+            HashSet<string> knownUnits,
+            List<string> sortedKnownUnits,
+            List<string> eligibleShipUnitIds)
+        {
+            const string prefix = "tacsim.space_fit.";
+            string suffix = fitId.StartsWith(prefix, StringComparison.Ordinal) ? fitId.Substring(prefix.Length) : fitId;
+            string lower = suffix.ToLowerInvariant();
+            if (knownUnits.Count > 0)
+            {
+                string direct = "tacsim.unit." + suffix;
+                if (knownUnits.Contains(direct)) return direct;
+                string[] keywords = { "halcyon", "raider", "corvette", "dray_p", "dray" };
+                for (int k = 0; k < keywords.Length; k++)
+                {
+                    string kw = keywords[k];
+                    if (lower.IndexOf(kw, StringComparison.Ordinal) < 0) continue;
+                    for (int i = 0; i < eligibleShipUnitIds.Count; i++)
+                        if (eligibleShipUnitIds[i].ToLowerInvariant().IndexOf(kw, StringComparison.Ordinal) >= 0)
+                            return eligibleShipUnitIds[i];
+                    for (int i = 0; i < sortedKnownUnits.Count; i++)
+                        if (sortedKnownUnits[i].ToLowerInvariant().IndexOf(kw, StringComparison.Ordinal) >= 0)
+                            return sortedKnownUnits[i];
+                }
+                if (eligibleShipUnitIds.Count > 0) return eligibleShipUnitIds[0];
+                return sortedKnownUnits[0];
+            }
+            if (lower.IndexOf("halcyon", StringComparison.Ordinal) >= 0) return "tacsim.unit.halcyon";
+            if (lower.IndexOf("raider", StringComparison.Ordinal) >= 0) return "tacsim.unit.raider_heavy";
+            if (lower.IndexOf("corvette", StringComparison.Ordinal) >= 0) return "tacsim.unit.corvette";
+            if (lower.IndexOf("dray_p", StringComparison.Ordinal) >= 0) return "tacsim.unit.dray_p";
+            return "tacsim.unit.dray";
+        }
+
+        private static string BuildEntrySlug(string unitId)
+        {
+            const string prefix = "tacsim.unit.";
+            string stripped = unitId.StartsWith(prefix, StringComparison.Ordinal) ? unitId.Substring(prefix.Length) : unitId;
+            var sb = new System.Text.StringBuilder(stripped.Length);
+            bool prevUnderscore = false;
+            for (int i = 0; i < stripped.Length; i++)
+            {
+                char ch = stripped[i];
+                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_';
+                if (ok)
+                {
+                    sb.Append(ch);
+                    prevUnderscore = ch == '_';
+                }
+                else if (!prevUnderscore)
+                {
+                    sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+            string cleaned = sb.ToString().Trim('_');
+            return string.IsNullOrEmpty(cleaned) ? "ship" : cleaned;
+        }
+
+        private static JsonNode BuildPresetDef(string presetId)
+        {
+            var dummy = JsonNode.NewObject();
+            var entries = JsonNode.NewObject();
+            var entry = JsonNode.NewObject();
+            entry["kind"] = JsonNode.FromString("space_fit");
+            entry["def"] = JsonNode.NewObject();
+            entries["_tmp"] = entry;
+            dummy["entries"] = entries;
+            var applied = ApplySpaceFitPreset(dummy, "_tmp", presetId);
+            return applied["entries"]["_tmp"]["def"].Clone();
+        }
+
+        public static StudioSpaceFitPackReadinessReport AnalyzePackReadiness(
+            JsonNode doc,
+            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
+            IReadOnlyList<string> knownMountIds = null)
+        {
+            var rep = new StudioSpaceFitPackReadinessReport();
+            var validMounts = new HashSet<string>(CanonicalSpaceMountIds, StringComparer.Ordinal);
+            if (knownMountIds != null)
+            {
+                for (int i = 0; i < knownMountIds.Count; i++)
+                {
+                    string m = (knownMountIds[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(m)) validMounts.Add(m);
+                }
+            }
+
+            var knownUnits = new HashSet<string>(StringComparer.Ordinal);
+            var eligibleMap = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            if (unitsCatalog != null)
+            {
+                for (int i = 0; i < unitsCatalog.Count; i++)
+                {
+                    var u = unitsCatalog[i];
+                    if (u == null) continue;
+                    string uid = (u.UnitId ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(uid)) continue;
+                    knownUnits.Add(uid);
+                    if (IsSpaceFitEligibleShipUnit(u) && !eligibleMap.ContainsKey(uid))
+                        eligibleMap[uid] = u;
+                }
+            }
+            var eligibleShipUnitIds = new List<string>(eligibleMap.Keys);
+            eligibleShipUnitIds.Sort(StringComparer.Ordinal);
+
+            bool hasManifest = doc != null && doc.IsObject && doc["manifest"].IsObject && doc["manifest"].AsObject().Count > 0;
+            string manifestId = hasManifest ? doc["manifest"].Str("id", string.Empty) : string.Empty;
+
+            var fitIds = new List<string>();
+            var entriesObj = doc != null && doc.IsObject && doc["entries"].IsObject ? doc["entries"].AsObject() : null;
+            if (entriesObj != null)
+            {
+                foreach (var kv in entriesObj)
+                {
+                    if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_fit")
+                        fitIds.Add(kv.Key);
+                }
+            }
+            fitIds.Sort(StringComparer.Ordinal);
+
+            var coveredUnits = new HashSet<string>(StringComparer.Ordinal);
+            bool usesCanonicalSpaceMounts = false;
+
+            for (int i = 0; i < fitIds.Count; i++)
+            {
+                string fitId = fitIds[i];
+                var def = entriesObj[fitId]["def"];
+                var fitRep = Analyze(def);
+
+                if (fitRep.ScreenRating == "warship") rep.WarshipCount++;
+                else if (fitRep.ScreenRating == "hauler") rep.HaulerCount++;
+                else
+                {
+                    rep.UnscreenedCount++;
+                    rep.UnscreenedFitIds.Add(fitId);
+                }
+                if (!fitRep.RcsBalanced) rep.UnbalancedRcsFitIds.Add(fitId);
+
+                for (int f = 0; f < fitRep.Findings.Count; f++)
+                {
+                    if (fitRep.Findings[f].Severity == "error") rep.TotalErrors++;
+                    else rep.TotalWarnings++;
+                }
+
+                string unitRef = def != null && def.IsObject ? def.Str("unit", string.Empty).Trim() : string.Empty;
+                if (string.IsNullOrEmpty(unitRef) || (knownUnits.Count > 0 && !knownUnits.Contains(unitRef)))
+                {
+                    rep.UnknownUnitRefFitIds.Add(fitId);
+                    rep.TotalErrors++;
+                }
+                else
+                {
+                    coveredUnits.Add(unitRef);
+                }
+
+                var mounts = def != null && def.IsObject ? def["mounts"].AsArray() : null;
+                bool fitHasUnknownMount = false;
+                if (mounts != null)
+                {
+                    for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
+                    {
+                        var m = mounts[mIdx];
+                        string mRef = m != null && m.IsObject ? m.Str("mount", string.Empty).Trim() : string.Empty;
+                        if (mRef.StartsWith("tacsim.space_mount.", StringComparison.Ordinal))
+                            usesCanonicalSpaceMounts = true;
+                        if (string.IsNullOrEmpty(mRef) || !validMounts.Contains(mRef))
+                        {
+                            rep.UnknownMountRefCount++;
+                            rep.TotalErrors++;
+                            fitHasUnknownMount = true;
+                        }
+                    }
+                }
+                if (fitHasUnknownMount) rep.UnknownMountFitIds.Add(fitId);
+            }
+
+            rep.EligibleShipUnitCount = eligibleShipUnitIds.Count;
+            for (int i = 0; i < eligibleShipUnitIds.Count; i++)
+            {
+                string uid = eligibleShipUnitIds[i];
+                if (coveredUnits.Contains(uid))
+                    rep.CoveredShipUnitCount++;
+                else
+                {
+                    rep.UncoveredShipUnitIds.Add(uid);
+                    rep.TotalWarnings++;
+                }
+            }
+
+            rep.MissingSpaceMountsRequire = hasManifest && usesCanonicalSpaceMounts && !DocHasSpaceMountsRequire(doc);
+            if (rep.MissingSpaceMountsRequire) rep.TotalWarnings++;
+
+            rep.FitCount = fitIds.Count;
+            rep.IsSpaceFitPack = rep.FitCount > 0 || manifestId.IndexOf("space_fit", StringComparison.Ordinal) >= 0;
+            rep.FleetCoveragePct = rep.EligibleShipUnitCount == 0
+                ? (rep.FitCount > 0 ? 100 : 0)
+                : RatioPct(rep.CoveredShipUnitCount, rep.EligibleShipUnitCount);
+
+            rep.ReadinessScore = rep.FitCount == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
+            rep.Grade = GradeFromScore(rep.ReadinessScore);
+            rep.ReadyForRelease = rep.FitCount > 0 && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
+            rep.AutoFixableCount = (rep.FitCount > 0 || rep.UncoveredShipUnitIds.Count > 0) ? (rep.TotalErrors + rep.TotalWarnings) : 0;
+
+            if (rep.FitCount == 0 && rep.UncoveredShipUnitIds.Count == 0)
+                rep.NextPriorityAction = "Add a space_fit entry or apply a hull loadout preset.";
+            else if (rep.FitCount == 0 && rep.UncoveredShipUnitIds.Count > 0)
+                rep.NextPriorityAction = $"Synthesize space fits for {rep.UncoveredShipUnitIds.Count} uncovered ship hull(s).";
+            else if (rep.UnknownMountRefCount > 0)
+                rep.NextPriorityAction = $"Repair {rep.UnknownMountRefCount} dangling space mount reference(s) across {rep.UnknownMountFitIds.Count} fit(s).";
+            else if (rep.UnknownUnitRefFitIds.Count > 0)
+                rep.NextPriorityAction = $"Rebind {rep.UnknownUnitRefFitIds.Count} space fit(s) targeting unknown hull unit(s).";
+            else if (rep.TotalErrors > 0)
+                rep.NextPriorityAction = $"Fix {rep.TotalErrors} space fit compliance error(s) (modes, magazines, mount IDs, or RCS).";
+            else if (rep.UnscreenedCount > 0)
+                rep.NextPriorityAction = $"Screen {rep.UnscreenedCount} unscreened hull(s) to at least 1.0 torp/salvo capacity.";
+            else if (rep.UnbalancedRcsFitIds.Count > 0)
+                rep.NextPriorityAction = $"Balance 6-DOF RCS damping ratios on {rep.UnbalancedRcsFitIds.Count} fit(s).";
+            else if (rep.UncoveredShipUnitIds.Count > 0)
+                rep.NextPriorityAction = $"Add canonical space fits for {rep.UncoveredShipUnitIds.Count} uncovered ship hull(s).";
+            else if (rep.MissingSpaceMountsRequire)
+                rep.NextPriorityAction = "Pin tacsim.pack.space_mounts in manifest.requires.";
+            else if (rep.TotalWarnings > 0)
+                rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} remaining space fit warning(s) (decoys or PDC magazines).";
+            else
+                rep.NextPriorityAction = $"All {rep.FitCount} space fit(s) pass Doc 49 salvo screen, RCS damping, and catalog checks.";
+
+            return rep;
+        }
+
+        public static StudioSpaceFitPackHealResult HealPack(
+            JsonNode doc,
+            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
+            IReadOnlyList<string> knownMountIds = null)
+        {
+            var before = AnalyzePackReadiness(doc, unitsCatalog, knownMountIds);
+            if (doc == null || !doc.IsObject)
+            {
+                return new StudioSpaceFitPackHealResult
+                {
+                    Doc = doc,
+                    Changed = false,
+                    ScoreBefore = before.ReadinessScore,
+                    ScoreAfter = before.ReadinessScore,
+                    GradeBefore = before.Grade,
+                    GradeAfter = before.Grade,
+                    Summary = "No space-fit document available to heal.",
+                };
+            }
+
+            var validMounts = new HashSet<string>(CanonicalSpaceMountIds, StringComparer.Ordinal);
+            if (knownMountIds != null)
+            {
+                for (int i = 0; i < knownMountIds.Count; i++)
+                {
+                    string m = (knownMountIds[i] ?? string.Empty).Trim();
+                    if (!string.IsNullOrEmpty(m)) validMounts.Add(m);
+                }
+            }
+
+            var knownUnits = new HashSet<string>(StringComparer.Ordinal);
+            var eligibleMap = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            if (unitsCatalog != null)
+            {
+                for (int i = 0; i < unitsCatalog.Count; i++)
+                {
+                    var u = unitsCatalog[i];
+                    if (u == null) continue;
+                    string uid = (u.UnitId ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(uid)) continue;
+                    knownUnits.Add(uid);
+                    if (IsSpaceFitEligibleShipUnit(u) && !eligibleMap.ContainsKey(uid))
+                        eligibleMap[uid] = u;
+                }
+            }
+            var sortedKnownUnits = new List<string>(knownUnits);
+            sortedKnownUnits.Sort(StringComparer.Ordinal);
+            var eligibleShipUnitIds = new List<string>(eligibleMap.Keys);
+            eligibleShipUnitIds.Sort(StringComparer.Ordinal);
+
+            var workingDoc = doc.Clone();
+            if (!workingDoc["entries"].IsObject) workingDoc["entries"] = JsonNode.NewObject();
+            var entriesObj = workingDoc["entries"].AsObject();
+
+            var existingFitIds = new List<string>();
+            foreach (var kv in entriesObj)
+            {
+                if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_fit")
+                    existingFitIds.Add(kv.Key);
+            }
+            existingFitIds.Sort(StringComparer.Ordinal);
+
+            int repairedMountRefs = 0;
+            int repairedUnitRefs = 0;
+            int repairedFitFields = 0;
+            int screenedHulls = 0;
+            int synthesizedFits = 0;
+            int pinnedManifestRequires = 0;
+
+            // Stage 1: Repair dangling mounts[*].mount refs
+            for (int i = 0; i < existingFitIds.Count; i++)
+            {
+                string fitId = existingFitIds[i];
+                var def = workingDoc["entries"][fitId]["def"];
+                if (def == null || !def.IsObject) continue;
+                var mounts = def["mounts"].AsArray();
+                if (mounts == null) continue;
+                for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
+                {
+                    var m = mounts[mIdx];
+                    if (!m.IsObject) continue;
+                    string mId = m.Str("id", string.Empty);
+                    string mRef = m.Str("mount", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(mRef) || !validMounts.Contains(mRef))
+                    {
+                        string canonical = InferCanonicalSpaceMountRef(mId, mRef);
+                        m["mount"] = JsonNode.FromString(canonical);
+                        if (canonical.IndexOf("laser", StringComparison.Ordinal) >= 0)
+                        {
+                            var modesArr = m["modes"].AsArray();
+                            bool hasDeclared = false;
+                            if (modesArr != null)
+                            {
+                                for (int k = 0; k < modesArr.Count; k++)
+                                    if (modesArr[k].Kind == JsonKind.String) { hasDeclared = true; break; }
+                            }
+                            if (!hasDeclared)
+                            {
+                                var modes = JsonNode.NewArray();
+                                modes.AsArray().Add(JsonNode.FromString("offence"));
+                                modes.AsArray().Add(JsonNode.FromString("defence"));
+                                m["modes"] = modes;
+                            }
+                            string curMode = m.Str("mode", string.Empty);
+                            if (curMode != "defence" && curMode != "offence")
+                                m["mode"] = JsonNode.FromString("defence");
+                        }
+                        repairedMountRefs++;
+                    }
+                }
+            }
+
+            // Stage 2: Repair empty or unknown def.unit refs
+            for (int i = 0; i < existingFitIds.Count; i++)
+            {
+                string fitId = existingFitIds[i];
+                var entry = workingDoc["entries"][fitId];
+                if (!entry["def"].IsObject) entry["def"] = JsonNode.NewObject();
+                var def = entry["def"];
+                string unitRef = def.Str("unit", string.Empty).Trim();
+                if (string.IsNullOrEmpty(unitRef) || (knownUnits.Count > 0 && !knownUnits.Contains(unitRef)))
+                {
+                    string resolved = ResolveCanonicalShipUnitId(fitId, knownUnits, sortedKnownUnits, eligibleShipUnitIds);
+                    def["unit"] = JsonNode.FromString(resolved);
+                    repairedUnitRefs++;
+                }
+            }
+
+            // Stage 3: Run RepairSpaceFit on every existing space_fit
+            for (int i = 0; i < existingFitIds.Count; i++)
+            {
+                string fitId = existingFitIds[i];
+                workingDoc = RepairSpaceFit(workingDoc, fitId, out int fixedCount);
+                repairedFitFields += fixedCount;
+            }
+
+            // Stage 4: Screen any UNSCREENED_HULL fits to >= 1.0 torp/salvo
+            string[] preferredPdcIds = { "pdc_dorsal", "pdc_ventral", "pdc_port", "pdc_stbd" };
+            for (int i = 0; i < existingFitIds.Count; i++)
+            {
+                string fitId = existingFitIds[i];
+                var def = workingDoc["entries"][fitId]["def"];
+                var fitRep = Analyze(def);
+                if (fitRep.ScreenRating != "unscreened") continue;
+
+                var flipped = FlipDualModeLaserPosture(workingDoc, fitId, "defence");
+                var flippedRep = Analyze(flipped["entries"][fitId]["def"]);
+                if (flippedRep.ScreenCapacity > fitRep.ScreenCapacity)
+                {
+                    workingDoc = flipped;
+                    def = workingDoc["entries"][fitId]["def"];
+                    fitRep = flippedRep;
+                }
+
+                if (!def["mounts"].IsArray) def["mounts"] = JsonNode.NewArray();
+                var mounts = def["mounts"].AsArray();
+                var seenIds = new HashSet<string>(StringComparer.Ordinal);
+                for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
+                {
+                    if (mounts[mIdx].IsObject)
+                    {
+                        string id = mounts[mIdx].Str("id", string.Empty);
+                        if (!string.IsNullOrEmpty(id)) seenIds.Add(id);
+                    }
+                }
+
+                while (fitRep.ScreenCapacity < 1.0)
+                {
+                    string nextId = null;
+                    for (int p = 0; p < preferredPdcIds.Length; p++)
+                    {
+                        if (!seenIds.Contains(preferredPdcIds[p]))
+                        {
+                            nextId = preferredPdcIds[p];
+                            break;
+                        }
+                    }
+                    if (nextId == null)
+                    {
+                        int idx = 1;
+                        while (seenIds.Contains($"pdc_{idx}")) idx++;
+                        nextId = $"pdc_{idx}";
+                    }
+                    seenIds.Add(nextId);
+                    mounts.Add(MakeMagMount(nextId, "tacsim.space_mount.rotary_pd", 2000));
+                    fitRep = Analyze(def);
+                }
+                screenedHulls++;
+            }
+
+            // Stage 5: Synthesize canonical space_fit entries for uncovered eligible ship hulls
+            var entriesForSynth = workingDoc["entries"].AsObject();
+            var coveredUnits = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var kv in entriesForSynth)
+            {
+                if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_fit")
+                {
+                    string unitRef = kv.Value["def"].IsObject ? kv.Value["def"].Str("unit", string.Empty).Trim() : string.Empty;
+                    if (!string.IsNullOrEmpty(unitRef)) coveredUnits.Add(unitRef);
+                }
+            }
+            for (int i = 0; i < eligibleShipUnitIds.Count; i++)
+            {
+                string uid = eligibleShipUnitIds[i];
+                if (coveredUnits.Contains(uid)) continue;
+                var u = eligibleMap[uid];
+                string presetId = PickPresetForUnit(uid, u.UnitClass);
+                var synthDef = BuildPresetDef(presetId);
+                synthDef["unit"] = JsonNode.FromString(uid);
+                string label = !string.IsNullOrWhiteSpace(u.Label) ? u.Label.Trim() : uid;
+                synthDef["label"] = JsonNode.FromString(label);
+
+                string baseId = "tacsim.space_fit." + BuildEntrySlug(uid);
+                string newId = baseId;
+                int suffix = 2;
+                while (entriesForSynth.ContainsKey(newId))
+                {
+                    newId = $"{baseId}_{suffix}";
+                    suffix++;
+                }
+                var newEntry = JsonNode.NewObject();
+                newEntry["kind"] = JsonNode.FromString("space_fit");
+                newEntry["def"] = synthDef;
+                workingDoc["entries"][newId] = newEntry;
+                coveredUnits.Add(uid);
+                synthesizedFits++;
+            }
+
+            // Stage 6: Pin tacsim.pack.space_mounts in manifest.requires if missing
+            if (workingDoc["manifest"].IsObject && workingDoc["manifest"].AsObject().Count > 0 && !DocHasSpaceMountsRequire(workingDoc))
+            {
+                bool usesCanonicalMounts = false;
+                foreach (var kv in workingDoc["entries"].AsObject())
+                {
+                    if (kv.Value == null || !kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "space_fit") continue;
+                    var mounts = kv.Value["def"].IsObject ? kv.Value["def"]["mounts"].AsArray() : null;
+                    if (mounts == null) continue;
+                    for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
+                    {
+                        string mRef = mounts[mIdx].IsObject ? mounts[mIdx].Str("mount", string.Empty).Trim() : string.Empty;
+                        if (mRef.StartsWith("tacsim.space_mount.", StringComparison.Ordinal))
+                        {
+                            usesCanonicalMounts = true;
+                            break;
+                        }
+                    }
+                    if (usesCanonicalMounts) break;
+                }
+                if (usesCanonicalMounts)
+                {
+                    if (!workingDoc["manifest"]["requires"].IsArray)
+                        workingDoc["manifest"]["requires"] = JsonNode.NewArray();
+                    var req = JsonNode.NewObject();
+                    req["id"] = JsonNode.FromString(CanonicalSpaceMountsPackId);
+                    req["version"] = JsonNode.FromLong(1L);
+                    workingDoc["manifest"]["requires"].AsArray().Add(req);
+                    pinnedManifestRequires = 1;
+                }
+            }
+
+            int totalActions = repairedMountRefs + repairedUnitRefs + repairedFitFields + screenedHulls + synthesizedFits + pinnedManifestRequires;
+            bool changed = totalActions > 0;
+            var outDoc = changed ? workingDoc : doc;
+            var after = AnalyzePackReadiness(outDoc, unitsCatalog, knownMountIds);
+            string summary = changed
+                ? $"Healed space fit fleet pack ({totalActions} action(s): {repairedMountRefs} mount ref(s), {repairedUnitRefs} unit ref(s), {repairedFitFields} fit field(s), {screenedHulls} screened hull(s), {synthesizedFits} synthesized fit(s), {pinnedManifestRequires} manifest pin(s); {before.ReadinessScore}% {before.Grade} -> {after.ReadinessScore}% {after.Grade})."
+                : $"Space fit fleet pack already clean ({after.ReadinessScore}% Grade {after.Grade}).";
+
+            return new StudioSpaceFitPackHealResult
+            {
+                Doc = outDoc,
+                Changed = changed,
+                RepairedMountRefs = repairedMountRefs,
+                RepairedUnitRefs = repairedUnitRefs,
+                RepairedFitFields = repairedFitFields,
+                ScreenedHulls = screenedHulls,
+                SynthesizedFits = synthesizedFits,
+                PinnedManifestRequires = pinnedManifestRequires,
+                TotalActions = totalActions,
+                ScoreBefore = before.ReadinessScore,
+                ScoreAfter = after.ReadinessScore,
+                GradeBefore = before.Grade,
+                GradeAfter = after.Grade,
+                Summary = summary,
+            };
+        }
     }
 }

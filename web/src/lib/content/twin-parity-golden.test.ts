@@ -224,7 +224,9 @@ import {
 } from "./space-mount-ballistics";
 import {
   analyzeSpaceFit,
+  analyzeSpaceFitPackReadiness,
   applySpaceFitPreset,
+  healSpaceFitPack,
   simulateSalvoInterception,
   type SpaceFitPresetId,
 } from "./space-fit-audit";
@@ -6504,6 +6506,133 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gwAfter.readyForRelease).toBe(gwSec.afterHeal.readyForReleaseAfter);
       expect(gwAfter.autoFixableCount).toBe(gwSec.afterHeal.autoFixableCountAfter);
       expect(healGroundWeaponPack(gwHeal.doc).changed).toBe(gwSec.afterHeal.secondRunChanged);
+    }
+
+    // Space Fit Fleet Readiness Scorecard & 1-Click 6-Stage Pack Healer (engine #83)
+    {
+      const sfSec = FIXTURE.spaceFitFleetReadinessAndPackHealer;
+      const sfUnits: UnitCatalogEntry[] = [
+        { pack_id: "tacsim.pack.dray", repo_path: "units/dray.json", unit_id: "tacsim.unit.dray", label: "Dray-class bulk hauler", class: "hauler", is_ship: true, total_armor: 500, total_internals: 1250, section_count: 3, weapon_count: 0, interior_room_count: 7, dry_mass_t: 240 },
+        { pack_id: "tacsim.pack.corvette", repo_path: "units/corvette.json", unit_id: "tacsim.unit.corvette", label: "Republic Customs corvette", class: "capital", is_ship: true, total_armor: 1200, total_internals: 1600, section_count: 4, weapon_count: 6, interior_room_count: 8, dry_mass_t: 450 },
+        { pack_id: "tacsim.pack.frigate_mk1", repo_path: "units/frigate_mk1.json", unit_id: "tacsim.unit.frigate_mk1", label: "Frontier Frigate Mk1", class: "capital", is_ship: true, total_armor: 1500, total_internals: 2000, section_count: 5, weapon_count: 6, interior_room_count: 9, dry_mass_t: 700 },
+        { pack_id: "tacsim.pack.tycho_lifter", repo_path: "units/tycho_lifter.json", unit_id: "tacsim.unit.tycho_lifter", label: "Tycho heavy lifter", class: "hauler", is_ship: true, total_armor: 500, total_internals: 1250, section_count: 3, weapon_count: 0, interior_room_count: 8, dry_mass_t: 600 },
+        { pack_id: "tacsim.pack.line_tank", repo_path: "units/line_tank.json", unit_id: "tacsim.unit.line_tank", label: "Line tank", class: "armour", is_ship: false, total_armor: 400, total_internals: 300, section_count: 3, weapon_count: 2, interior_room_count: 0, dry_mass_t: 52 },
+      ];
+      const sfDoc: JsonValue = {
+        manifest: {
+          id: "tacsim.pack.space_fits",
+          version: 1,
+          kind: "rules_definition",
+          requires: [],
+        },
+        entries: {
+          "tacsim.space_fit.corvette": {
+            kind: "space_fit",
+            def: {
+              label: "Broken Corvette",
+              unit: "tacsim.unit.ghost_hull",
+              decoys: 0,
+              rcs: {
+                trans_dv_mmps_per_frame: 40,
+                attitude_rate_mdeg_s_per_frame: 200,
+                roll_rate_mdeg_s_per_frame: 240,
+                damp_trans_mmps_per_frame: 4,
+                damp_attitude_mdeg_s_per_frame: 100,
+                damp_roll_mdeg_s_per_frame: 120,
+              },
+              mounts: [
+                { id: "laser_1", mount: "tacsim.space_mount.old_beam", modes: ["offence", "defence"], mode: "offence" },
+                { id: "torp_bow", mount: "tacsim.space_mount.twin_tubes", magazine: 0 },
+                { id: "rail_spinal", mount: "tacsim.space_mount.spinal_gun", magazine: 24 },
+              ],
+            },
+          },
+          "tacsim.space_fit.dray": {
+            kind: "space_fit",
+            def: {
+              label: "Dray bulk hauler",
+              unit: "tacsim.unit.dray",
+              decoys: 4,
+              rcs: {
+                trans_dv_mmps_per_frame: 30,
+                attitude_rate_mdeg_s_per_frame: 180,
+                roll_rate_mdeg_s_per_frame: 240,
+                damp_trans_mmps_per_frame: 15,
+                damp_attitude_mdeg_s_per_frame: 90,
+                damp_roll_mdeg_s_per_frame: 120,
+              },
+              mounts: [
+                { id: "pdc_dorsal", mount: "tacsim.space_mount.legacy_pd", magazine: 2000 },
+              ],
+            },
+          },
+        },
+      };
+
+      const sfBefore = analyzeSpaceFitPackReadiness(sfDoc, sfUnits);
+      expect(sfBefore.isSpaceFitPack).toBe(sfSec.beforeHeal.isSpaceFitPack);
+      expect(sfBefore.fitCount).toBe(sfSec.beforeHeal.fitCount);
+      expect(sfBefore.warshipCount).toBe(sfSec.beforeHeal.warshipCount);
+      expect(sfBefore.haulerCount).toBe(sfSec.beforeHeal.haulerCount);
+      expect(sfBefore.unscreenedCount).toBe(sfSec.beforeHeal.unscreenedCount);
+      expect(sfBefore.unscreenedFitIds).toEqual(sfSec.beforeHeal.unscreenedFitIds);
+      expect(sfBefore.unbalancedRcsFitIds).toEqual(sfSec.beforeHeal.unbalancedRcsFitIds);
+      expect(sfBefore.unknownMountRefCount).toBe(sfSec.beforeHeal.unknownMountRefCount);
+      expect(sfBefore.unknownMountFitIds).toEqual(sfSec.beforeHeal.unknownMountFitIds);
+      expect(sfBefore.unknownUnitRefFitIds).toEqual(sfSec.beforeHeal.unknownUnitRefFitIds);
+      expect(sfBefore.missingSpaceMountsRequire).toBe(sfSec.beforeHeal.missingSpaceMountsRequire);
+      expect(sfBefore.eligibleShipUnitCount).toBe(sfSec.beforeHeal.eligibleShipUnitCount);
+      expect(sfBefore.coveredShipUnitCount).toBe(sfSec.beforeHeal.coveredShipUnitCount);
+      expect(sfBefore.uncoveredShipUnitIds).toEqual(sfSec.beforeHeal.uncoveredShipUnitIds);
+      expect(sfBefore.fleetCoveragePct).toBe(sfSec.beforeHeal.fleetCoveragePct);
+      expect(sfBefore.totalErrors).toBe(sfSec.beforeHeal.totalErrors);
+      expect(sfBefore.totalWarnings).toBe(sfSec.beforeHeal.totalWarnings);
+      expect(sfBefore.autoFixableCount).toBe(sfSec.beforeHeal.autoFixableCount);
+      expect(sfBefore.readinessScore).toBe(sfSec.beforeHeal.readinessScore);
+      expect(sfBefore.grade).toBe(sfSec.beforeHeal.grade);
+      expect(sfBefore.readyForRelease).toBe(sfSec.beforeHeal.readyForRelease);
+
+      const sfHeal = healSpaceFitPack(sfDoc, sfUnits);
+      expect(sfHeal.changed).toBe(sfSec.afterHeal.changed);
+      expect(sfHeal.repairedMountRefs).toBe(sfSec.afterHeal.repairedMountRefs);
+      expect(sfHeal.repairedUnitRefs).toBe(sfSec.afterHeal.repairedUnitRefs);
+      expect(sfHeal.repairedFitFields).toBe(sfSec.afterHeal.repairedFitFields);
+      expect(sfHeal.screenedHulls).toBe(sfSec.afterHeal.screenedHulls);
+      expect(sfHeal.synthesizedFits).toBe(sfSec.afterHeal.synthesizedFits);
+      expect(sfHeal.pinnedManifestRequires).toBe(sfSec.afterHeal.pinnedManifestRequires);
+      expect(sfHeal.totalActions).toBe(sfSec.afterHeal.totalActions);
+
+      const sfEntries = (sfHeal.doc as {
+        entries: {
+          "tacsim.space_fit.corvette": { def: { unit: string; mounts: Array<{ mode?: string }> } };
+          "tacsim.space_fit.dray": { def: { mounts: Array<{ id: string }> } };
+          "tacsim.space_fit.frigate_mk1": { def: { label: string } };
+        };
+      }).entries;
+      expect(sfEntries["tacsim.space_fit.corvette"].def.unit).toBe(sfSec.afterHeal.corvetteUnitAfter);
+      expect(sfEntries["tacsim.space_fit.corvette"].def.mounts[0]!.mode).toBe(
+        sfSec.afterHeal.corvetteLaserModeAfter,
+      );
+      expect(sfEntries["tacsim.space_fit.dray"].def.mounts.length).toBe(
+        sfSec.afterHeal.drayMountCountAfter,
+      );
+      expect(sfEntries["tacsim.space_fit.frigate_mk1"].def.label).toBe(
+        sfSec.afterHeal.frigateLabelAfter,
+      );
+
+      const sfAfter = analyzeSpaceFitPackReadiness(sfHeal.doc, sfUnits);
+      expect(sfAfter.fitCount).toBe(sfSec.afterHeal.fitCountAfter);
+      expect(sfAfter.warshipCount).toBe(sfSec.afterHeal.warshipCountAfter);
+      expect(sfAfter.haulerCount).toBe(sfSec.afterHeal.haulerCountAfter);
+      expect(sfAfter.unscreenedCount).toBe(sfSec.afterHeal.unscreenedCountAfter);
+      expect(sfAfter.fleetCoveragePct).toBe(sfSec.afterHeal.fleetCoveragePctAfter);
+      expect(sfAfter.totalErrors).toBe(sfSec.afterHeal.totalErrorsAfter);
+      expect(sfAfter.totalWarnings).toBe(sfSec.afterHeal.totalWarningsAfter);
+      expect(sfAfter.readinessScore).toBe(sfSec.afterHeal.readinessScoreAfter);
+      expect(sfAfter.grade).toBe(sfSec.afterHeal.gradeAfter);
+      expect(sfAfter.readyForRelease).toBe(sfSec.afterHeal.readyForReleaseAfter);
+      expect(sfAfter.autoFixableCount).toBe(sfSec.afterHeal.autoFixableCountAfter);
+      expect(healSpaceFitPack(sfHeal.doc, sfUnits).changed).toBe(sfSec.afterHeal.secondRunChanged);
     }
   });
 });

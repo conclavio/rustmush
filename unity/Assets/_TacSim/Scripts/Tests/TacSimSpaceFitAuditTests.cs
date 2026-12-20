@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -130,6 +132,73 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.RcsBalanced);
             Assert.AreEqual(0, rep.Findings.Count);
             Assert.AreEqual(100, rep.ReadinessScore);
+        }
+
+        [Test]
+        public void SpaceFitPackReadinessAndSixStageHealerWireThroughComponentStudioView()
+        {
+            var emptyPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                ""entries"": {}
+            }");
+            var catalog = new ContentStudioCatalog();
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.dray", Label = "Dray", UnitClass = "hauler", IsShip = true });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.cruiser_mk2", Label = "Cruiser Mk2", UnitClass = "capital", IsShip = true });
+            catalog.Units.Add(new StudioUnitCatalogEntry { UnitId = "tacsim.unit.tycho_lifter", Label = "Tycho Lifter", UnitClass = "hauler", IsShip = true });
+
+            var emptyRep = TacSimSpaceFitAuditModel.AnalyzePackReadiness(emptyPack, catalog.Units);
+            Assert.AreEqual(0, emptyRep.FitCount);
+            Assert.AreEqual(0, emptyRep.ReadinessScore);
+            Assert.AreEqual("F", emptyRep.Grade);
+            Assert.AreEqual(2, emptyRep.UncoveredShipUnitIds.Count);
+
+            var synthHeal = TacSimSpaceFitAuditModel.HealPack(emptyPack, catalog.Units);
+            Assert.IsTrue(synthHeal.Changed);
+            Assert.AreEqual(2, synthHeal.SynthesizedFits);
+            Assert.AreEqual(1, synthHeal.PinnedManifestRequires);
+            Assert.AreEqual(100, synthHeal.ScoreAfter);
+            Assert.AreEqual("A", synthHeal.GradeAfter);
+            Assert.IsFalse(TacSimSpaceFitAuditModel.HealPack(synthHeal.Doc, catalog.Units).Changed);
+
+            var brokenPack = JsonNode.Parse(@"{
+                ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
+                ""entries"": {
+                    ""tacsim.space_fit.dray"": {
+                        ""kind"": ""space_fit"",
+                        ""def"": {
+                            ""label"": ""Dray"",
+                            ""unit"": ""tacsim.unit.dray"",
+                            ""decoys"": 0,
+                            ""mounts"": [
+                                { ""id"": ""pdc_1"", ""mount"": ""tacsim.space_mount.legacy_pd"", ""magazine"": 0 }
+                            ]
+                        }
+                    }
+                }
+            }");
+
+            var parent = new GameObject("SpaceFitViewTest");
+            JsonNode committed = null;
+            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            view.Refresh(brokenPack, "tacsim.space_fit.dray", catalog);
+
+            Assert.IsNotNull(view.LastSpaceFitPackReadiness);
+            Assert.AreEqual(61, view.LastSpaceFitPackReadiness.ReadinessScore);
+            Assert.AreEqual("D", view.LastSpaceFitPackReadiness.Grade);
+            Assert.Greater(view.LastSpaceFitPackReadiness.AutoFixableCount, 0);
+            StringAssert.Contains("Fleet Readiness: Grade D", view.TelemetryText);
+
+            var viewHeal = view.TriggerHealSpaceFitPack();
+            Assert.IsNotNull(viewHeal);
+            Assert.IsTrue(viewHeal.Changed);
+            Assert.IsNotNull(committed);
+            Assert.AreEqual(100, viewHeal.ScoreAfter);
+            Assert.AreEqual("A", viewHeal.GradeAfter);
+
+            view.Refresh(committed, "tacsim.space_fit.dray", catalog);
+            Assert.AreEqual(100, view.LastSpaceFitPackReadiness.ReadinessScore);
+            Assert.IsTrue(view.LastSpaceFitPackReadiness.ReadyForRelease);
+            Assert.AreEqual(0, view.LastSpaceFitPackReadiness.AutoFixableCount);
         }
     }
 }

@@ -2,6 +2,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "$lib/proto";
+import { analyzeSpaceFitPackReadiness } from "$lib/content/space-fit-audit";
 import CatalogStudio from "./CatalogStudio.svelte";
 
 const SPACE_FIT_DOC: JsonValue = {
@@ -33,9 +34,9 @@ const SPACE_FIT_DOC: JsonValue = {
 };
 
 describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
-  it("flags unbalanced RCS damping, balances to 50%, and upgrades hauler screen via laser posture flip", async () => {
+  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and heals fleet pack in one click", async () => {
     const onChange = vi.fn();
-    const { getByRole, getByText } = render(CatalogStudio, {
+    const { getByRole, getByTestId, getByText } = render(CatalogStudio, {
       props: {
         documentJson: SPACE_FIT_DOC,
         catalog: null,
@@ -45,11 +46,20 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
 
     expect(getByText(/Salvo Screen: Hauler Screen/i)).toBeTruthy();
     expect(getByText(/RCS_DAMPING_UNBALANCED/i)).toBeTruthy();
+    expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet Readiness Grade/i);
 
     await fireEvent.click(getByRole("button", { name: /Balance RCS Damping/i }));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(getByRole("button", { name: /Flip Laser to Defense/i }));
     expect(onChange).toHaveBeenCalledTimes(2);
+
+    await fireEvent.click(getByTestId("space-fit-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(3);
+    const healedDoc = onChange.mock.calls[2]![0] as JsonValue;
+    const after = analyzeSpaceFitPackReadiness(healedDoc);
+    expect(after.readinessScore).toBe(100);
+    expect(after.grade).toBe("A");
+    expect(after.readyForRelease).toBe(true);
   });
 });

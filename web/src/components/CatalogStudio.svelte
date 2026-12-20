@@ -63,9 +63,11 @@
   import {
     SPACE_FIT_PRESETS,
     analyzeSpaceFit,
+    analyzeSpaceFitPackReadiness,
     applySpaceFitPreset,
     balanceSpaceFitRcsDamping,
     flipDualModeLaserPosture,
+    healSpaceFitPack,
     repairSpaceFit,
     simulateSalvoInterception,
   } from "$lib/content/space-fit-audit";
@@ -1969,6 +1971,10 @@
             </div>
 
             {#if documentJson}
+              {@const spaceFitPackReadiness = analyzeSpaceFitPackReadiness(
+                documentJson,
+                unitsCatalog,
+              )}
               {@const fitAudit = analyzeSpaceFit(def as JsonValue)}
               {@const salvoSim = simulateSalvoInterception(
                 def as JsonValue,
@@ -1976,6 +1982,36 @@
                 salvoSimUseDecoy,
               )}
               <div class="calc-box" aria-label="Space fit salvo screen and RCS damping audit">
+                {#if spaceFitPackReadiness.isSpaceFitPack}
+                  <div class="calc-head" data-testid="space-fit-pack-readiness-bar">
+                    <span>
+                      <strong>
+                        Fleet Readiness Grade {spaceFitPackReadiness.grade} ({spaceFitPackReadiness.readinessScore}%)
+                      </strong>
+                      · {spaceFitPackReadiness.fitCount} fit(s) ({spaceFitPackReadiness.warshipCount} warship / {spaceFitPackReadiness.haulerCount} hauler{#if spaceFitPackReadiness.unscreenedCount > 0} / {spaceFitPackReadiness.unscreenedCount} unscreened{/if}) · Fleet coverage {spaceFitPackReadiness.fleetCoveragePct}%
+                      {#if spaceFitPackReadiness.unknownMountRefCount > 0}
+                        · {spaceFitPackReadiness.unknownMountRefCount} dangling mount(s)
+                      {/if}
+                      {#if spaceFitPackReadiness.missingSpaceMountsRequire}
+                        · Missing requires: tacsim.pack.space_mounts
+                      {/if}
+                    </span>
+                    {#if spaceFitPackReadiness.autoFixableCount > 0}
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        data-testid="space-fit-heal-pack-btn"
+                        onclick={() => {
+                          if (!documentJson) return;
+                          const res = healSpaceFitPack(documentJson, unitsCatalog);
+                          if (res.changed) onChange(res.doc);
+                        }}
+                      >
+                        Heal Fleet Fits ({spaceFitPackReadiness.autoFixableCount})
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="calc-head">
                   <strong>
                     Salvo Screen: {fitAudit.screenRating === "warship" ? "Warship Screen" : fitAudit.screenRating === "hauler" ? "Hauler Screen" : "Unscreened"} ({fitAudit.screenCapacity} torp/salvo) · Readiness {fitAudit.readinessScore}%
