@@ -293,10 +293,12 @@
     buildMiningRigCyclePlanner,
     buildMiningYieldAdvisor,
     buildMunitionsRestockPlan,
+    buildNetWorthAllocationAdvisor,
     buildOptimalCargoMixPlan,
     buildOreHaulPipelinePlan,
     buildPersonalOrderBookAdvisor,
     buildRecipeProcurementPlan,
+    buildRefitCashflowSequencer,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
     buildSupplyChainBottleneckAdvisor,
@@ -624,6 +626,7 @@
   let armedJourneyCommitConfirm = $state<boolean>(false);
   let armedClaimRenewCommitKey = $state<string | null>(null);
   let armedLoopAutopilotQueueConfirm = $state<boolean>(false);
+  let armedRefitCashflowBatchConfirm = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -2600,6 +2603,34 @@
     }
     armedLoopAutopilotQueueConfirm = false;
     dispatchPacedBatch(liveLoopAutopilotSequence.commands, () => runQuery("+ship/orders"));
+  }
+  const liveNetWorthAllocation = $derived(
+    buildNetWorthAllocationAdvisor(
+      app.tacsim.trade,
+      liveCargoLiquidation,
+      liveLockerEconomics,
+      livePersonalOrderBook,
+      liveDebtSolvency,
+      liveTreasuryLiquidity,
+      liveCoopBuyoutForecast,
+    ),
+  );
+  const liveRefitCashflowSequence = $derived(
+    buildRefitCashflowSequencer(
+      parsedBayReport,
+      app.tacsim.trade.creditsMinor ?? 0,
+      app.tacsim.trade.hullId || "ship",
+    ),
+  );
+  function triggerArmedRefitCashflowBatch(): void {
+    const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
+    if (!cmd) return;
+    if (!armedRefitCashflowBatchConfirm) {
+      armedRefitCashflowBatchConfirm = true;
+      return;
+    }
+    armedRefitCashflowBatchConfirm = false;
+    onCmd(cmd);
   }
   $effect(() => {
     // Review B-181: Disarm 2-click Clear Plan whenever modal leaves Sailing or plan mutates/refreshes.
@@ -11897,6 +11928,76 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveLoopAutopilotSequence.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Portfolio Net Worth &amp; Capital Allocation</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkDebtsCommand)}>
+                      Debts
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkLockerCommand)}>
+                      Locker
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkMineCommand)}>
+                      Listings
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkAccountsCommand)}>
+                      Treasury
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="portfolio net worth and capital allocation ledger">
+                  <div class="order-card-head">
+                    <strong>Net Worth: {formatMinorCreditsCompact(liveNetWorthAllocation.netWorthMinor)}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveNetWorthAllocation.status === "balanced" ? "ok" : liveNetWorthAllocation.status === "empty" ? "neutral" : "warn"}
+                    >
+                      {liveNetWorthAllocation.statusLabel}
+                    </span>
+                    <span class="muted">
+                      Cash {formatMinorCreditsCompact(liveNetWorthAllocation.liquidCashMinor)} · Hold {formatMinorCreditsCompact(liveNetWorthAllocation.holdCargoMinor)} · Locker {formatMinorCreditsCompact(liveNetWorthAllocation.lockerCargoMinor)} · Book {formatMinorCreditsCompact(liveNetWorthAllocation.personalBookMinor)} · Debt {formatMinorCreditsCompact(liveNetWorthAllocation.liabilitiesMinor)}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNetWorthAllocation.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Repair &amp; Refit Cashflow Sequencer</h4>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitCashflowSequence.inspectBayCommand)}>
+                      Inspect Bay
+                    </button>
+                    {#if liveRefitCashflowSequence.maxAffordableOrderCommand}
+                      <button
+                        type="button"
+                        class={armedRefitCashflowBatchConfirm ? "sellbtn sm" : "buybtn sm"}
+                        onclick={triggerArmedRefitCashflowBatch}
+                      >
+                        {armedRefitCashflowBatchConfirm
+                          ? `Confirm Order (${liveRefitCashflowSequence.affordableJobCount})`
+                          : `Order Funded (${liveRefitCashflowSequence.affordableJobCount})`}
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay repair and refit cashflow sequencer">
+                  <div class="order-card-head">
+                    <strong>Repair Budget ({liveRefitCashflowSequence.affordableJobCount}/{liveRefitCashflowSequence.totalJobCount})</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveRefitCashflowSequence.status === "all_funded" ? "ok" : liveRefitCashflowSequence.status === "no_quotes" ? "neutral" : "warn"}
+                    >
+                      {liveRefitCashflowSequence.statusLabel}
+                    </span>
+                    {#if liveRefitCashflowSequence.totalJobCount > 0}
+                      <span class="muted">
+                        Funded {formatMinorCreditsCompact(liveRefitCashflowSequence.affordableBatchCostMinor)} / Total {formatMinorCreditsCompact(liveRefitCashflowSequence.totalSequenceCostMinor)} · Left {formatMinorCreditsCompact(liveRefitCashflowSequence.remainingCashAfterAffordableMinor)}
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitCashflowSequence.advisoryNote}</p>
                 </div>
               </section>
             {/if}

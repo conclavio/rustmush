@@ -861,6 +861,15 @@ namespace TacSim.UI
         private Button _loopAutopilotQueueAllBtn;
         public ClaimWorkFloorReservePlan LatestClaimWorkFloorReserve { get; private set; }
         public LoopAutopilotSequencePlan LatestLoopAutopilotSequence { get; private set; }
+        // Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer
+        private Button _netWorthDebtsBtn;
+        private Button _netWorthLockerBtn;
+        private Button _netWorthMineBtn;
+        private Button _netWorthAccountsBtn;
+        private Button _refitCashflowBayBtn;
+        private Button _refitCashflowOrderBatchBtn;
+        public NetWorthAllocationPlan LatestNetWorthAllocation { get; private set; }
+        public RefitCashflowSequencePlan LatestRefitCashflowSequence { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2182,6 +2191,12 @@ namespace TacSim.UI
                 "loop_autopilot_orders" => _loopAutopilotOrdersBtn,
                 "loop_autopilot_resume" => _loopAutopilotResumeBtn,
                 "loop_autopilot_queue" => _loopAutopilotQueueAllBtn,
+                "net_worth_debts" => _netWorthDebtsBtn,
+                "net_worth_locker" => _netWorthLockerBtn,
+                "net_worth_mine" => _netWorthMineBtn,
+                "net_worth_accounts" => _netWorthAccountsBtn,
+                "refit_cashflow_bay" => _refitCashflowBayBtn,
+                "refit_cashflow_order" => _refitCashflowOrderBatchBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3686,6 +3701,14 @@ namespace TacSim.UI
             _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
+            LatestNetWorthAllocation = null;
+            LatestRefitCashflowSequence = null;
+            _netWorthDebtsBtn = null;
+            _netWorthLockerBtn = null;
+            _netWorthMineBtn = null;
+            _netWorthAccountsBtn = null;
+            _refitCashflowBayBtn = null;
+            _refitCashflowOrderBatchBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8755,6 +8778,12 @@ namespace TacSim.UI
             _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
+            _netWorthDebtsBtn = null;
+            _netWorthLockerBtn = null;
+            _netWorthMineBtn = null;
+            _netWorthAccountsBtn = null;
+            _refitCashflowBayBtn = null;
+            _refitCashflowOrderBatchBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -11595,6 +11624,52 @@ namespace TacSim.UI
                             for (int bi = 0; bi < batchCmds.Count; bi++) _emitCommand?.Invoke(batchCmds[bi]);
                         });
                     SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                }
+
+                // Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer
+                LatestNetWorthAllocation = TacSimEconomyParsers.BuildNetWorthAllocationAdvisor(
+                    tradeForIndustry,
+                    LatestCargoLiquidation,
+                    LatestLockerEconomics,
+                    LatestPersonalOrderBook,
+                    LatestDebtSolvency,
+                    LatestTreasuryLiquidity,
+                    LatestCoopBuyoutForecast);
+                var nwa = LatestNetWorthAllocation;
+                var nwac = CreateCardRow(_industryOrderCardsRoot, "NetWorthAllocationCard", nwa.Status == "balanced" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (nwa.Status == "empty" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var nwal = CreateText(nwac.transform, $"[NET WORTH: {nwa.StatusLabel}] Cash {TacSimEconomyParsers.FormatMinorCreditsCompact(nwa.LiquidCashMinor)} · Hold {TacSimEconomyParsers.FormatMinorCreditsCompact(nwa.HoldCargoMinor)} · Locker {TacSimEconomyParsers.FormatMinorCreditsCompact(nwa.LockerCargoMinor)} · Debt {TacSimEconomyParsers.FormatMinorCreditsCompact(nwa.LiabilitiesMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(nwal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-316f, -2f));
+                string nwDebtsCmd = nwa.CheckDebtsCommand;
+                string nwLockerCmd = nwa.CheckLockerCommand;
+                string nwMineCmd = nwa.CheckMineCommand;
+                string nwAccCmd = nwa.CheckAccountsCommand;
+                _netWorthDebtsBtn = CreateButton(nwac.transform, "DEBTS", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwDebtsCmd));
+                SetRect(_netWorthDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-238f, -4f));
+                _netWorthLockerBtn = CreateButton(nwac.transform, "LOCKER", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwLockerCmd));
+                SetRect(_netWorthLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-232f, 4f), new Vector2(-160f, -4f));
+                _netWorthMineBtn = CreateButton(nwac.transform, "BOOK", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwMineCmd));
+                SetRect(_netWorthMineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-86f, -4f));
+                _netWorthAccountsBtn = CreateButton(nwac.transform, "ACCTS", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwAccCmd));
+                SetRect(_netWorthAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 4f), new Vector2(-6f, -4f));
+
+                LatestRefitCashflowSequence = TacSimEconomyParsers.BuildRefitCashflowSequencer(
+                    bay.HasReport ? bay : null,
+                    tradeForIndustry.CreditsMinor,
+                    refitHull);
+                var rcs = LatestRefitCashflowSequence;
+                var rcsc = CreateCardRow(_industryOrderCardsRoot, "RefitCashflowSequencerCard", rcs.Status == "all_funded" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (rcs.Status == "no_quotes" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
+                var rcsl = CreateText(rcsc.transform, $"[REFIT BUDGET: {rcs.StatusLabel}] Funded {TacSimEconomyParsers.FormatMinorCreditsCompact(rcs.AffordableBatchCostMinor)}/{TacSimEconomyParsers.FormatMinorCreditsCompact(rcs.TotalSequenceCostMinor)} · Left {TacSimEconomyParsers.FormatMinorCreditsCompact(rcs.RemainingCashAfterAffordableMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rcsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
+                string rcsBayCmd = rcs.InspectBayCommand;
+                _refitCashflowBayBtn = CreateButton(rcsc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rcsBayCmd));
+                SetRect(_refitCashflowBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-242f, 4f), new Vector2(-170f, -4f));
+                if (!string.IsNullOrEmpty(rcs.MaxAffordableOrderCommand))
+                {
+                    string rcsOrdCmd = rcs.MaxAffordableOrderCommand;
+                    _refitCashflowOrderBatchBtn = CreateConfirmButton(rcsc.transform, "refit_cashflow_order", $"ORDER ({rcs.AffordableJobCount})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
+                        () => NotifyIndustryConfirm(rcsOrdCmd),
+                        () => _emitCommand?.Invoke(rcsOrdCmd));
+                    SetRect(_refitCashflowOrderBatchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-164f, 4f), new Vector2(-6f, -4f));
                 }
             }
 

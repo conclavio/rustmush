@@ -207,7 +207,9 @@ import {
   buildLoopAutopilotSequencer,
   buildMindLicenseEconomicsAdvisor,
   buildMiningRigCyclePlanner,
+  buildNetWorthAllocationAdvisor,
   buildPersonalOrderBookAdvisor,
+  buildRefitCashflowSequencer,
   buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
@@ -4409,5 +4411,88 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seqHeld.status).toBe("plan_held");
     expect(seqHeld.canQueueAll).toBe(false);
     expect(seqHeld.resumePlanCommand).toBe("+ship/order resume");
+  });
+
+  it("Wave PJ: computes full net-worth capital allocation without double-counting locker and sequences priority bay repairs by cashflow", () => {
+    const nw = buildNetWorthAllocationAdvisor(
+      { creditsMinor: 500_000 }, // 5,000cr cash
+      { totalLocalValueMinor: 900_000, totalBestStrategyValueMinor: 1_000_000, totalUnrealizedUpliftMinor: 100_000, rows: [] }, // 9,000cr hold+locker combined
+      {
+        isOpen: true, massKg: 6000, massLimitKg: 20000, volumeL: 8000, volumeLimitL: 40000,
+        utilizationPct: 30, bindingConstraint: "Mass", startedTonnes: 6, dailyRentMinor: 600,
+        arrearsMinor: 0, totalLockerValueMinor: 600_000, lockerUnrealizedUpliftMinor: 0,
+        monthlyRentDragPct: 3, breakEvenHoldDays: null, status: "healthy", statusLabel: "Healthy",
+        advisoryNote: "", checkLockerCommand: "+locker", openLockerCommand: null, checkDebtsCommand: null,
+      },
+      {
+        listingCount: 1, undercutCount: 1, openQuoteCount: 0,
+        totalAskInventoryMinor: 400_000, totalEscrowedBidMinor: 100_000, slotSummary: "1/6",
+        refreshMineCommand: "+market/mine", refreshOrdersCommand: "+market/orders",
+        rows: [
+          {
+            listingId: "77", side: "ask", goodId: "metals", itemName: "Metals", quantity: 20,
+            unitPriceMinor: 20_000, totalExposureMinor: 400_000, bestCompetitorMinor: 19_000,
+            gapMinor: 1_000, suggestedPriceMinor: 18_900, status: "undercut", statusLabel: "Undercut",
+            withdrawCommand: "+market/withdraw 77", depthCommand: "+market/depth tacsim:metals",
+          },
+        ],
+      },
+      {
+        debtCount: 1, delinquentCount: 0, totalDebtMinor: 100_000, delinquentTotalMinor: 0,
+        lockerArrearsMinor: 0, totalObligationsMinor: 100_000, creditsMinor: 500_000,
+        canClearDelinquentNow: true, canClearAllNow: true, shortfallToDebtFreeMinor: 0,
+        postClearanceCashMinor: 400_000, tripsToDebtFree: 0, estIcDaysToDebtFree: 0,
+        status: "clearable_now", statusLabel: "Clearable", priorityDebt: null, orderedDebts: [],
+        refreshDebtsCommand: "+debts",
+      },
+      {
+        accountCount: 1, totalTreasuryBalanceMinor: 200_000, activeHoldCount: 0,
+        totalHeldCapitalMinor: 0, freeLiquidCapitalMinor: 200_000, actionableApprovalCount: 0,
+        delinquentObligationCount: 0, openContractCount: 0, status: "liquid", statusLabel: "Liquid",
+        advisoryNote: "", refreshAccountsCommand: "@account/list", refreshApprovalsCommand: "@econ/approvals",
+        refreshObligationsCommand: "@econ/obligations", priorityActionLabel: null,
+        priorityActionCommand: null, priorityRequiresConfirm: false,
+      },
+      null,
+    );
+    // holdCargo = 900k - 600k = 300k (no double-counting!)
+    // gross = 500k cash + 300k hold + 600k locker + 500k book + 200k treasury = 2,100,000
+    expect(nw.holdCargoMinor).toBe(300_000);
+    expect(nw.lockerCargoMinor).toBe(600_000);
+    expect(nw.grossAssetsMinor).toBe(2_100_000);
+    expect(nw.netWorthMinor).toBe(2_000_000); // 2,100k - 100k debt
+    expect(nw.idleCapitalMinor).toBe(1_000_000); // 600k locker + 400k undercut ask
+    expect(nw.idleCapitalPct).toBe(48); // round(1000/2100*100) = 48% >= 40%
+    expect(nw.status).toBe("capital_trapped");
+
+    // Bay repair cashflow sequencer: flight-critical first, skips missing-part jobs, caps at cash limit
+    const bay = parseBayLines([
+      "Phoenix (#77) stands in a workshop.",
+      "Condition: damaged.",
+      "hull  damaged  60/100",
+      "rebuild hull  400.00cr  2h00",
+      "mend drive  300.00cr  1h30",
+      "rearm autocannon  250.00cr  0h30",
+      "replace radar  500.00cr  1h00",
+      "No radar in the workshop's stores.",
+      "mend paint  150.00cr  0h30",
+    ]);
+    // Cash 800.00cr (80,000 minor):
+    // Priority order:
+    //  1. mend drive (Flight Critical, 300cr) -> cum 300cr (FUNDED)
+    //  2. rebuild hull (Flight Critical, 400cr) -> cum 700cr (FUNDED)
+    //  3. rearm autocannon (Combat/Sensors, 250cr) -> cum 950cr > 800cr (CASH BREAK!)
+    //  4. replace radar (Combat/Sensors, 500cr, BLOCKED by missing store part)
+    //  5. mend paint (Utility, 150cr) -> cum 850cr > 800cr (UNFUNDED)
+    const seq = buildRefitCashflowSequencer(bay, 80_000, "#77");
+    expect(seq.totalJobCount).toBe(5);
+    expect(seq.affordableJobCount).toBe(2);
+    expect(seq.blockedByPartCount).toBe(1);
+    expect(seq.unaffordableJobCount).toBe(2);
+    expect(seq.affordableBatchCostMinor).toBe(70_000);
+    expect(seq.remainingCashAfterAffordableMinor).toBe(10_000);
+    expect(seq.status).toBe("partial_funded");
+    expect(seq.firstLiquidityBreakJob).toContain("autocannon");
+    expect(seq.maxAffordableOrderCommand).toBe("+bay/order #77=drive,hull");
   });
 });

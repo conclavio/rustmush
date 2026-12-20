@@ -20158,3 +20158,333 @@ export function buildLoopAutopilotSequencer(
     firstOrderCommand: commands[0] ?? null,
   };
 }
+
+// ── Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer ──
+
+export type NetWorthAllocationStatus =
+  | "distressed"
+  | "capital_trapped"
+  | "cash_heavy"
+  | "balanced"
+  | "empty";
+
+export interface NetWorthAllocationPlan {
+  liquidCashMinor: number;
+  holdCargoMinor: number;
+  lockerCargoMinor: number;
+  personalBookMinor: number;
+  treasuryFreeMinor: number;
+  grossAssetsMinor: number;
+  liabilitiesMinor: number;
+  coopBuyoutLiabilityMinor: number;
+  netWorthMinor: number;
+  idleCapitalMinor: number;
+  liquidityPct: number;
+  idleCapitalPct: number;
+  debtToAssetsPct: number;
+  status: NetWorthAllocationStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  checkDebtsCommand: string;
+  checkLockerCommand: string;
+  checkMineCommand: string;
+  checkAccountsCommand: string;
+}
+
+export function buildNetWorthAllocationAdvisor(
+  trade: TradeAnalyzerSnapshotLike | null | undefined,
+  cargoLiquidation?: CargoLiquidationPlan | null,
+  lockerEcon?: LockerEconomicsAdvisor | null,
+  personalBook?: PersonalOrderBookAdvisorPlan | null,
+  debtSolvency?: DebtSolvencyPlan | null,
+  treasuryLiq?: TreasuryLiquidityAdvisorPlan | null,
+  coopBuyout?: CoopBuyoutForecast | null,
+): NetWorthAllocationPlan {
+  const liquidCashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const lockerCargoMinor = Math.max(0, Math.trunc(lockerEcon?.totalLockerValueMinor ?? 0));
+  const totalInvMinor = Math.max(
+    lockerCargoMinor,
+    Math.trunc(cargoLiquidation?.totalLocalValueMinor ?? 0),
+  );
+  const holdCargoMinor = Math.max(0, totalInvMinor - lockerCargoMinor);
+  const personalBookMinor = Math.max(
+    0,
+    Math.trunc(
+      (personalBook?.totalAskInventoryMinor ?? 0) + (personalBook?.totalEscrowedBidMinor ?? 0),
+    ),
+  );
+  const treasuryFreeMinor = Math.max(0, Math.trunc(treasuryLiq?.freeLiquidCapitalMinor ?? 0));
+  const grossAssetsMinor =
+    liquidCashMinor + holdCargoMinor + lockerCargoMinor + personalBookMinor + treasuryFreeMinor;
+
+  const liabilitiesMinor = Math.max(
+    0,
+    Math.trunc(debtSolvency?.totalObligationsMinor ?? lockerEcon?.arrearsMinor ?? 0),
+  );
+  const coopBuyoutLiabilityMinor =
+    coopBuyout && coopBuyout.hasCharter && coopBuyout.charterStatus === "in_force"
+      ? Math.max(0, Math.trunc(coopBuyout.buyoutMinor))
+      : 0;
+  const netWorthMinor = grossAssetsMinor - liabilitiesMinor;
+
+  let undercutExposureMinor = 0;
+  for (const row of personalBook?.rows ?? []) {
+    if (row.status === "undercut" || row.status === "outbid") {
+      undercutExposureMinor += Math.max(0, Math.trunc(row.totalExposureMinor));
+    }
+  }
+  const idleCapitalMinor = lockerCargoMinor + undercutExposureMinor;
+
+  const liquidityPct =
+    grossAssetsMinor > 0
+      ? Math.round(((liquidCashMinor + treasuryFreeMinor) * 100) / grossAssetsMinor)
+      : 0;
+  const idleCapitalPct =
+    grossAssetsMinor > 0 ? Math.round((idleCapitalMinor * 100) / grossAssetsMinor) : 0;
+  const debtToAssetsPct =
+    grossAssetsMinor > 0
+      ? Math.round((liabilitiesMinor * 100) / grossAssetsMinor)
+      : liabilitiesMinor > 0
+        ? 100
+        : 0;
+
+  let status: NetWorthAllocationStatus = "empty";
+  let statusLabel = "No Assets";
+  let advisoryNote = "Dock or refresh exchange, locker, and treasury feeds to compute your full balance sheet.";
+
+  if ((debtSolvency && debtSolvency.delinquentCount > 0) || liabilitiesMinor > liquidCashMinor) {
+    status = "distressed";
+    statusLabel = "Liquidity Stress";
+    advisoryNote = `Immediate obligations (${formatMinorCreditsCompact(liabilitiesMinor)}) strain liquid cash (${formatMinorCreditsCompact(liquidCashMinor)}) — liquidate hold/locker stock or pay delinquent debts.`;
+  } else if (grossAssetsMinor > 0 && idleCapitalPct >= 40) {
+    status = "capital_trapped";
+    statusLabel = `${idleCapitalPct}% Idle Capital`;
+    advisoryNote = `${formatMinorCreditsCompact(idleCapitalMinor)} sits idle in port locker or undercut listings (${idleCapitalPct}% of assets) — reprice or haul it into active loops.`;
+  } else if (grossAssetsMinor > 0 && liquidityPct >= 80) {
+    status = "cash_heavy";
+    statusLabel = `${liquidityPct}% Liquid Cash`;
+    advisoryNote = `${formatMinorCreditsCompact(liquidCashMinor + treasuryFreeMinor)} sits in cash (${liquidityPct}% of assets) — deploy working capital into high-spread trade loops or ore refining.`;
+  } else if (grossAssetsMinor > 0) {
+    status = "balanced";
+    statusLabel = `Net ${formatMinorCreditsCompact(netWorthMinor)}`;
+    advisoryNote = `Balanced capital: ${liquidityPct}% liquid, ${idleCapitalPct}% idle, ${debtToAssetsPct}% debt-to-assets${coopBuyoutLiabilityMinor > 0 ? ` (Co-op buyout ${formatMinorCreditsCompact(coopBuyoutLiabilityMinor)})` : ""}.`;
+  }
+
+  return {
+    liquidCashMinor,
+    holdCargoMinor,
+    lockerCargoMinor,
+    personalBookMinor,
+    treasuryFreeMinor,
+    grossAssetsMinor,
+    liabilitiesMinor,
+    coopBuyoutLiabilityMinor,
+    netWorthMinor,
+    idleCapitalMinor,
+    liquidityPct,
+    idleCapitalPct,
+    debtToAssetsPct,
+    status,
+    statusLabel,
+    advisoryNote,
+    checkDebtsCommand: "+debts",
+    checkLockerCommand: "+locker",
+    checkMineCommand: "+market/mine",
+    checkAccountsCommand: "@account/list",
+  };
+}
+
+export type RefitCashflowTier = "flight_critical" | "combat_sensors" | "utility";
+
+export interface RefitCashflowStep {
+  orderToken: string;
+  description: string;
+  kind: string;
+  tier: RefitCashflowTier;
+  tierLabel: string;
+  jobCostMinor: number;
+  minutes: number;
+  cumulativeCostMinor: number;
+  cashAfterMinor: number;
+  fundedByCash: boolean;
+  blockedByPart: boolean;
+  missingPartNotice: string | null;
+  singleOrderCommand: string | null;
+}
+
+export type RefitCashflowStatus =
+  | "all_funded"
+  | "partial_funded"
+  | "parts_blocked"
+  | "cash_blocked"
+  | "no_quotes";
+
+export interface RefitCashflowSequencePlan {
+  hullRef: string;
+  steps: RefitCashflowStep[];
+  totalJobCount: number;
+  affordableJobCount: number;
+  blockedByPartCount: number;
+  unaffordableJobCount: number;
+  totalSequenceCostMinor: number;
+  affordableBatchCostMinor: number;
+  cashMinor: number;
+  remainingCashAfterAffordableMinor: number;
+  totalShortfallMinor: number;
+  firstLiquidityBreakJob: string | null;
+  status: RefitCashflowStatus;
+  statusLabel: string;
+  advisoryNote: string;
+  inspectBayCommand: string;
+  maxAffordableOrderCommand: string | null;
+}
+
+function classifyRefitCashflowTier(j: ParsedBayQuotedJob): {
+  tier: RefitCashflowTier;
+  rank: number;
+  label: string;
+} {
+  const k = (j.kind || "").toLowerCase();
+  const hay = `${j.target} ${j.description}`;
+  if (k === "rebuild" || k === "armor" || BAY_FLIGHT_CRITICAL_RE.test(hay)) {
+    return { tier: "flight_critical", rank: 0, label: "Flight Critical" };
+  }
+  if (
+    k === "unjam" ||
+    k === "rearm" ||
+    k === "recharge" ||
+    BAY_COMBAT_READY_RE.test(hay)
+  ) {
+    return { tier: "combat_sensors", rank: 1, label: "Combat/Sensors" };
+  }
+  return { tier: "utility", rank: 2, label: "Utility" };
+}
+
+export function buildRefitCashflowSequencer(
+  bayReport: ParsedBayReport | null | undefined,
+  creditsMinor: number,
+  fallbackHullRef?: string | null,
+): RefitCashflowSequencePlan {
+  const hullRef = (bayReport?.hullRef || fallbackHullRef || "ship").trim() || "ship";
+  const cashMinor = Math.max(0, Math.trunc(creditsMinor || 0));
+  const rawJobs = bayReport?.quotedJobs ?? [];
+
+  const decorated = rawJobs.map((j) => {
+    const t = classifyRefitCashflowTier(j);
+    const cost =
+      parseBayQuoteCreditsMinor(j.costText) +
+      (j.storePartCostText ? parseBayQuoteCreditsMinor(j.storePartCostText) : 0);
+    const mins = parseBayQuoteMinutes(j.hoursText);
+    const blocked = Boolean(j.storePartUnavailable);
+    return { job: j, tier: t.tier, rank: t.rank, tierLabel: t.label, cost, mins, blocked };
+  });
+
+  // Sort: Flight Critical -> Combat/Sensors -> Utility; unblocked before part-blocked; cheapest first
+  decorated.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
+    if (a.cost !== b.cost) return a.cost - b.cost;
+    return a.job.orderToken.localeCompare(b.job.orderToken);
+  });
+
+  const steps: RefitCashflowStep[] = [];
+  const affordableTokens: string[] = [];
+  let runningAffordableSpend = 0;
+  let totalSequenceCostMinor = 0;
+  let affordableJobCount = 0;
+  let blockedByPartCount = 0;
+  let unaffordableJobCount = 0;
+  let firstLiquidityBreakJob: string | null = null;
+
+  for (const d of decorated) {
+    totalSequenceCostMinor += d.cost;
+    let fundedByCash = false;
+    let cumulativeForRow = runningAffordableSpend + d.cost;
+
+    if (d.blocked) {
+      blockedByPartCount += 1;
+      fundedByCash = runningAffordableSpend + d.cost <= cashMinor;
+    } else if (runningAffordableSpend + d.cost <= cashMinor) {
+      runningAffordableSpend += d.cost;
+      cumulativeForRow = runningAffordableSpend;
+      fundedByCash = true;
+      affordableJobCount += 1;
+      if (d.job.orderToken && !affordableTokens.includes(d.job.orderToken)) {
+        affordableTokens.push(d.job.orderToken);
+      }
+    } else {
+      unaffordableJobCount += 1;
+      if (!firstLiquidityBreakJob) firstLiquidityBreakJob = d.job.description;
+    }
+
+    steps.push({
+      orderToken: d.job.orderToken,
+      description: d.job.description,
+      kind: d.job.kind,
+      tier: d.tier,
+      tierLabel: d.tierLabel,
+      jobCostMinor: d.cost,
+      minutes: d.mins,
+      cumulativeCostMinor: cumulativeForRow,
+      cashAfterMinor: cashMinor - cumulativeForRow,
+      fundedByCash,
+      blockedByPart: d.blocked,
+      missingPartNotice: d.job.storePartUnavailable ?? null,
+      singleOrderCommand:
+        !d.blocked && d.job.orderToken
+          ? buildBaySelectiveOrderCommand(hullRef, [d.job.orderToken])
+          : null,
+    });
+  }
+
+  const totalJobCount = steps.length;
+  const affordableBatchCostMinor = runningAffordableSpend;
+  const remainingCashAfterAffordableMinor = Math.max(0, cashMinor - affordableBatchCostMinor);
+  const totalShortfallMinor = Math.max(0, totalSequenceCostMinor - cashMinor);
+  const maxAffordableOrderCommand =
+    affordableTokens.length > 0 ? buildBaySelectiveOrderCommand(hullRef, affordableTokens) : null;
+
+  let status: RefitCashflowStatus = "no_quotes";
+  let statusLabel = "No Quoted Repairs";
+  let advisoryNote = `Run +bay ${hullRef} in a workshop or carrier bay to sequence repair jobs against cashflow.`;
+
+  if (totalJobCount > 0) {
+    if (affordableJobCount === totalJobCount) {
+      status = "all_funded";
+      statusLabel = `All ${totalJobCount} Funded`;
+      advisoryNote = `All ${totalJobCount} quoted repair job(s) (${formatMinorCreditsCompact(affordableBatchCostMinor)}) fit inside liquid cash with ${formatMinorCreditsCompact(remainingCashAfterAffordableMinor)} left over.`;
+    } else if (affordableJobCount > 0) {
+      status = "partial_funded";
+      statusLabel = `Fund ${affordableJobCount}/${totalJobCount} Now`;
+      advisoryNote = `Execute top ${affordableJobCount} priority repair(s) now (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} blocked by missing workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
+    } else if (blockedByPartCount === totalJobCount) {
+      status = "parts_blocked";
+      statusLabel = "Missing Parts";
+      advisoryNote = `All ${totalJobCount} quoted repair job(s) require parts missing from workshop stores — source spares first.`;
+    } else {
+      status = "cash_blocked";
+      statusLabel = `Short ${formatMinorCreditsCompact(totalShortfallMinor)}`;
+      advisoryNote = `Cash (${formatMinorCreditsCompact(cashMinor)}) cannot cover even the highest-priority repair${firstLiquidityBreakJob ? ` ("${firstLiquidityBreakJob}")` : ""} — short ${formatMinorCreditsCompact(totalShortfallMinor)} overall.`;
+    }
+  }
+
+  return {
+    hullRef,
+    steps,
+    totalJobCount,
+    affordableJobCount,
+    blockedByPartCount,
+    unaffordableJobCount,
+    totalSequenceCostMinor,
+    affordableBatchCostMinor,
+    cashMinor,
+    remainingCashAfterAffordableMinor,
+    totalShortfallMinor,
+    firstLiquidityBreakJob,
+    status,
+    statusLabel,
+    advisoryNote,
+    inspectBayCommand: `+bay ${hullRef}`,
+    maxAffordableOrderCommand,
+  };
+}

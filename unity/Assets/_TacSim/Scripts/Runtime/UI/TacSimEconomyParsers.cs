@@ -17347,6 +17347,265 @@ namespace TacSim.UI
 
             return plan;
         }
+
+        // ── Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer ──
+
+        public static NetWorthAllocationPlan BuildNetWorthAllocationAdvisor(
+            TacSimTradeAndShipState trade,
+            CargoLiquidationPlan cargoLiquidation = null,
+            LockerEconomicsAdvisor lockerEcon = null,
+            PersonalOrderBookAdvisorPlan personalBook = null,
+            DebtSolvencyPlan debtSolvency = null,
+            TreasuryLiquidityAdvisorPlan treasuryLiq = null,
+            CoopBuyoutForecast coopBuyout = null)
+        {
+            long liquidCash = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            long lockerCargo = lockerEcon != null ? Math.Max(0L, lockerEcon.TotalLockerValueMinor) : 0L;
+            long totalInv = Math.Max(lockerCargo, cargoLiquidation != null ? cargoLiquidation.TotalLocalValueMinor : 0L);
+            long holdCargo = Math.Max(0L, totalInv - lockerCargo);
+            long personalBookMinor = personalBook != null
+                ? Math.Max(0L, personalBook.TotalAskInventoryMinor + personalBook.TotalEscrowedBidMinor)
+                : 0L;
+            long treasuryFree = treasuryLiq != null ? Math.Max(0L, treasuryLiq.FreeLiquidCapitalMinor) : 0L;
+            long grossAssets = liquidCash + holdCargo + lockerCargo + personalBookMinor + treasuryFree;
+
+            long liabilities = debtSolvency != null
+                ? Math.Max(0L, debtSolvency.TotalObligationsMinor)
+                : (lockerEcon != null ? Math.Max(0L, lockerEcon.ArrearsMinor) : 0L);
+            long coopBuyoutLiab = (coopBuyout != null && coopBuyout.HasCharter && coopBuyout.CharterStatus == "in_force")
+                ? Math.Max(0L, coopBuyout.BuyoutMinor)
+                : 0L;
+            long netWorth = grossAssets - liabilities;
+
+            long undercutExposure = 0L;
+            if (personalBook != null && personalBook.Rows != null)
+            {
+                for (int i = 0; i < personalBook.Rows.Count; i++)
+                {
+                    var r = personalBook.Rows[i];
+                    if (r.Status == "undercut" || r.Status == "outbid")
+                        undercutExposure += Math.Max(0L, r.TotalExposureMinor);
+                }
+            }
+            long idleCapital = lockerCargo + undercutExposure;
+
+            int liquidityPct = grossAssets > 0L
+                ? TacSimTradeAndShipState.RoundHalfUpInt(((liquidCash + treasuryFree) * 100.0) / grossAssets)
+                : 0;
+            int idlePct = grossAssets > 0L
+                ? TacSimTradeAndShipState.RoundHalfUpInt((idleCapital * 100.0) / grossAssets)
+                : 0;
+            int debtPct = grossAssets > 0L
+                ? TacSimTradeAndShipState.RoundHalfUpInt((liabilities * 100.0) / grossAssets)
+                : (liabilities > 0L ? 100 : 0);
+
+            string status = "empty";
+            string statusLabel = "No Assets";
+            string note = "Dock or refresh exchange, locker, and treasury feeds to compute your full balance sheet.";
+
+            if ((debtSolvency != null && debtSolvency.DelinquentCount > 0) || liabilities > liquidCash)
+            {
+                status = "distressed";
+                statusLabel = "Liquidity Stress";
+                note = $"Immediate obligations ({FormatMinorCreditsCompact(liabilities)}) strain liquid cash ({FormatMinorCreditsCompact(liquidCash)}) — liquidate hold/locker stock or pay delinquent debts.";
+            }
+            else if (grossAssets > 0L && idlePct >= 40)
+            {
+                status = "capital_trapped";
+                statusLabel = $"{idlePct}% Idle Capital";
+                note = $"{FormatMinorCreditsCompact(idleCapital)} sits idle in port locker or undercut listings ({idlePct}% of assets) — reprice or haul it into active loops.";
+            }
+            else if (grossAssets > 0L && liquidityPct >= 80)
+            {
+                status = "cash_heavy";
+                statusLabel = $"{liquidityPct}% Liquid Cash";
+                note = $"{FormatMinorCreditsCompact(liquidCash + treasuryFree)} sits in cash ({liquidityPct}% of assets) — deploy working capital into high-spread trade loops or ore refining.";
+            }
+            else if (grossAssets > 0L)
+            {
+                status = "balanced";
+                statusLabel = $"Net {FormatMinorCreditsCompact(netWorth)}";
+                string coopSuffix = coopBuyoutLiab > 0L ? $" (Co-op buyout {FormatMinorCreditsCompact(coopBuyoutLiab)})" : string.Empty;
+                note = $"Balanced capital: {liquidityPct}% liquid, {idlePct}% idle, {debtPct}% debt-to-assets{coopSuffix}.";
+            }
+
+            return new NetWorthAllocationPlan
+            {
+                LiquidCashMinor = liquidCash,
+                HoldCargoMinor = holdCargo,
+                LockerCargoMinor = lockerCargo,
+                PersonalBookMinor = personalBookMinor,
+                TreasuryFreeMinor = treasuryFree,
+                GrossAssetsMinor = grossAssets,
+                LiabilitiesMinor = liabilities,
+                CoopBuyoutLiabilityMinor = coopBuyoutLiab,
+                NetWorthMinor = netWorth,
+                IdleCapitalMinor = idleCapital,
+                LiquidityPct = liquidityPct,
+                IdleCapitalPct = idlePct,
+                DebtToAssetsPct = debtPct,
+                Status = status,
+                StatusLabel = statusLabel,
+                AdvisoryNote = note
+            };
+        }
+
+        private static (string Tier, int Rank, string Label) ClassifyRefitCashflowTier(ParsedBayQuotedJob job)
+        {
+            string k = (job.Kind ?? string.Empty).ToLowerInvariant();
+            string hay = $"{job.Target} {job.Description}";
+            if (k == "rebuild" || k == "armor" || RxBayFlightCritical.IsMatch(hay))
+                return ("flight_critical", 0, "Flight Critical");
+            if (k == "unjam" || k == "rearm" || k == "recharge" || RxBayCombatReady.IsMatch(hay))
+                return ("combat_sensors", 1, "Combat/Sensors");
+            return ("utility", 2, "Utility");
+        }
+
+        public static RefitCashflowSequencePlan BuildRefitCashflowSequencer(
+            ParsedBayReport bayReport,
+            long creditsMinor,
+            string fallbackHullRef = "ship")
+        {
+            string hullRef = (bayReport != null && !string.IsNullOrWhiteSpace(bayReport.HullRef))
+                ? bayReport.HullRef.Trim()
+                : (!string.IsNullOrWhiteSpace(fallbackHullRef) ? fallbackHullRef.Trim() : "ship");
+            long cash = Math.Max(0L, creditsMinor);
+            var plan = new RefitCashflowSequencePlan
+            {
+                HullRef = hullRef,
+                CashMinor = cash,
+                InspectBayCommand = $"+bay {hullRef}"
+            };
+
+            var decorated = new List<(ParsedBayQuotedJob Job, string Tier, int Rank, string Label, long Cost, int Mins, bool Blocked)>();
+            if (bayReport != null && bayReport.QuotedJobs != null)
+            {
+                for (int i = 0; i < bayReport.QuotedJobs.Count; i++)
+                {
+                    var j = bayReport.QuotedJobs[i];
+                    var t = ClassifyRefitCashflowTier(j);
+                    long cost = ParseBayQuoteCreditsMinor(j.CostText) +
+                        (!string.IsNullOrEmpty(j.StorePartCostText) ? ParseBayQuoteCreditsMinor(j.StorePartCostText) : 0L);
+                    int mins = ParseBayQuoteMinutes(j.HoursText);
+                    bool blocked = !string.IsNullOrEmpty(j.StorePartUnavailable);
+                    decorated.Add((j, t.Tier, t.Rank, t.Label, cost, mins, blocked));
+                }
+            }
+
+            decorated.Sort((a, b) =>
+            {
+                int cmp = a.Rank.CompareTo(b.Rank);
+                if (cmp != 0) return cmp;
+                if (a.Blocked != b.Blocked) return a.Blocked ? 1 : -1;
+                cmp = a.Cost.CompareTo(b.Cost);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.Job.OrderToken, b.Job.OrderToken);
+            });
+
+            var affordableTokens = new List<string>();
+            long runningSpend = 0L;
+            long totalSeqCost = 0L;
+            int affordCnt = 0;
+            int blockedCnt = 0;
+            int unaffordCnt = 0;
+            string firstBreak = string.Empty;
+
+            for (int i = 0; i < decorated.Count; i++)
+            {
+                var d = decorated[i];
+                totalSeqCost += d.Cost;
+                bool funded = false;
+                long cumForRow = runningSpend + d.Cost;
+
+                if (d.Blocked)
+                {
+                    blockedCnt++;
+                    funded = runningSpend + d.Cost <= cash;
+                }
+                else if (runningSpend + d.Cost <= cash)
+                {
+                    runningSpend += d.Cost;
+                    cumForRow = runningSpend;
+                    funded = true;
+                    affordCnt++;
+                    if (!string.IsNullOrEmpty(d.Job.OrderToken) && !affordableTokens.Contains(d.Job.OrderToken))
+                        affordableTokens.Add(d.Job.OrderToken);
+                }
+                else
+                {
+                    unaffordCnt++;
+                    if (string.IsNullOrEmpty(firstBreak)) firstBreak = d.Job.Description ?? string.Empty;
+                }
+
+                plan.Steps.Add(new RefitCashflowStep
+                {
+                    OrderToken = d.Job.OrderToken ?? string.Empty,
+                    Description = d.Job.Description ?? string.Empty,
+                    Kind = d.Job.Kind ?? string.Empty,
+                    Tier = d.Tier,
+                    TierLabel = d.Label,
+                    JobCostMinor = d.Cost,
+                    Minutes = d.Mins,
+                    CumulativeCostMinor = cumForRow,
+                    CashAfterMinor = cash - cumForRow,
+                    FundedByCash = funded,
+                    BlockedByPart = d.Blocked,
+                    MissingPartNotice = d.Job.StorePartUnavailable ?? string.Empty,
+                    SingleOrderCommand = (!d.Blocked && !string.IsNullOrEmpty(d.Job.OrderToken))
+                        ? BuildBaySelectiveOrderCommand(hullRef, new[] { d.Job.OrderToken })
+                        : string.Empty
+                });
+            }
+
+            plan.TotalJobCount = plan.Steps.Count;
+            plan.AffordableJobCount = affordCnt;
+            plan.BlockedByPartCount = blockedCnt;
+            plan.UnaffordableJobCount = unaffordCnt;
+            plan.TotalSequenceCostMinor = totalSeqCost;
+            plan.AffordableBatchCostMinor = runningSpend;
+            plan.RemainingCashAfterAffordableMinor = Math.Max(0L, cash - runningSpend);
+            plan.TotalShortfallMinor = Math.Max(0L, totalSeqCost - cash);
+            plan.FirstLiquidityBreakJob = firstBreak;
+            plan.MaxAffordableOrderCommand = affordableTokens.Count > 0
+                ? BuildBaySelectiveOrderCommand(hullRef, affordableTokens)
+                : string.Empty;
+
+            if (plan.TotalJobCount == 0)
+            {
+                plan.Status = "no_quotes";
+                plan.StatusLabel = "No Quoted Repairs";
+                plan.AdvisoryNote = $"Run +bay {hullRef} in a workshop or carrier bay to sequence repair jobs against cashflow.";
+            }
+            else if (affordCnt == plan.TotalJobCount)
+            {
+                plan.Status = "all_funded";
+                plan.StatusLabel = $"All {plan.TotalJobCount} Funded";
+                plan.AdvisoryNote = $"All {plan.TotalJobCount} quoted repair job(s) ({FormatMinorCreditsCompact(runningSpend)}) fit inside liquid cash with {FormatMinorCreditsCompact(plan.RemainingCashAfterAffordableMinor)} left over.";
+            }
+            else if (affordCnt > 0)
+            {
+                plan.Status = "partial_funded";
+                plan.StatusLabel = $"Fund {affordCnt}/{plan.TotalJobCount} Now";
+                string blkPart = blockedCnt > 0 ? $"; {blockedCnt} blocked by missing workshop part" : string.Empty;
+                string brkPart = !string.IsNullOrEmpty(firstBreak) ? $"; cash breaks at \"{firstBreak}\"" : string.Empty;
+                plan.AdvisoryNote = $"Execute top {affordCnt} priority repair(s) now ({FormatMinorCreditsCompact(runningSpend)}){blkPart}{brkPart}.";
+            }
+            else if (blockedCnt == plan.TotalJobCount)
+            {
+                plan.Status = "parts_blocked";
+                plan.StatusLabel = "Missing Parts";
+                plan.AdvisoryNote = $"All {plan.TotalJobCount} quoted repair job(s) require parts missing from workshop stores — source spares first.";
+            }
+            else
+            {
+                plan.Status = "cash_blocked";
+                plan.StatusLabel = $"Short {FormatMinorCreditsCompact(plan.TotalShortfallMinor)}";
+                string brkPart = !string.IsNullOrEmpty(firstBreak) ? $" (\"{firstBreak}\")" : string.Empty;
+                plan.AdvisoryNote = $"Cash ({FormatMinorCreditsCompact(cash)}) cannot cover even the highest-priority repair{brkPart} — short {FormatMinorCreditsCompact(plan.TotalShortfallMinor)} overall.";
+            }
+
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -19521,5 +19780,69 @@ namespace TacSim.UI
         public string RefreshOrdersCommand = "+ship/orders";
         public string ResumePlanCommand = string.Empty;
         public string FirstOrderCommand = string.Empty;
+    }
+
+    // Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer DTOs
+
+    public sealed class NetWorthAllocationPlan
+    {
+        public long LiquidCashMinor;
+        public long HoldCargoMinor;
+        public long LockerCargoMinor;
+        public long PersonalBookMinor;
+        public long TreasuryFreeMinor;
+        public long GrossAssetsMinor;
+        public long LiabilitiesMinor;
+        public long CoopBuyoutLiabilityMinor;
+        public long NetWorthMinor;
+        public long IdleCapitalMinor;
+        public int LiquidityPct;
+        public int IdleCapitalPct;
+        public int DebtToAssetsPct;
+        public string Status = "empty";
+        public string StatusLabel = "No Assets";
+        public string AdvisoryNote = string.Empty;
+        public string CheckDebtsCommand = "+debts";
+        public string CheckLockerCommand = "+locker";
+        public string CheckMineCommand = "+market/mine";
+        public string CheckAccountsCommand = "@account/list";
+    }
+
+    public sealed class RefitCashflowStep
+    {
+        public string OrderToken = string.Empty;
+        public string Description = string.Empty;
+        public string Kind = string.Empty;
+        public string Tier = string.Empty;
+        public string TierLabel = string.Empty;
+        public long JobCostMinor;
+        public int Minutes;
+        public long CumulativeCostMinor;
+        public long CashAfterMinor;
+        public bool FundedByCash;
+        public bool BlockedByPart;
+        public string MissingPartNotice = string.Empty;
+        public string SingleOrderCommand = string.Empty;
+    }
+
+    public sealed class RefitCashflowSequencePlan
+    {
+        public string HullRef = "ship";
+        public List<RefitCashflowStep> Steps { get; } = new List<RefitCashflowStep>();
+        public int TotalJobCount;
+        public int AffordableJobCount;
+        public int BlockedByPartCount;
+        public int UnaffordableJobCount;
+        public long TotalSequenceCostMinor;
+        public long AffordableBatchCostMinor;
+        public long CashMinor;
+        public long RemainingCashAfterAffordableMinor;
+        public long TotalShortfallMinor;
+        public string FirstLiquidityBreakJob = string.Empty;
+        public string Status = "no_quotes";
+        public string StatusLabel = "No Quoted Repairs";
+        public string AdvisoryNote = string.Empty;
+        public string InspectBayCommand = "+bay ship";
+        public string MaxAffordableOrderCommand = string.Empty;
     }
 }
