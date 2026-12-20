@@ -285,6 +285,7 @@
     buildCorridorPassengerDirectoryAdvisor,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
+    buildDirectFireBallisticsCalculator,
     buildDrayPBayPairingPlanner,
     buildFacilityWorkOrderRouter,
     buildFieldRepairBalePlanner,
@@ -313,6 +314,7 @@
     buildMarketMakerSpreadAdvisor,
     buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
+    buildSensorEcmConcealmentCalculator,
     buildMiningYieldAdvisor,
     buildModuleCraftVsBuyAdvisor,
     buildMunitionsRestockPlan,
@@ -2824,6 +2826,12 @@
   );
   const liveHullArmorConsequence = $derived(
     buildHullArmorConsequenceMatrix(app.tacsim.trade),
+  );
+  const liveSensorEcmConcealment = $derived(
+    buildSensorEcmConcealmentCalculator(app.tacsim.trade),
+  );
+  const liveDirectFireBallistics = $derived(
+    buildDirectFireBallisticsCalculator(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -13503,6 +13511,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullArmorConsequence.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Sensor Concealment &amp; ECM/ECCM Detection Range Calculator</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEcmConcealment.quoteThermalSightCommand)}>
+                      Quote Thermal
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEcmConcealment.quoteEccmPodCommand)}>
+                      Quote ECCM
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEcmConcealment.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sensor concealment and ecm eccm detection range calculator">
+                  <div class="order-card-head">
+                    <strong>Sensor &amp; EW Range Matrix</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSensorEcmConcealment.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSensorEcmConcealment.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Direct-Fire Ballistics Hit-Probability &amp; Range-Band Calculator</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveDirectFireBallistics.checkBayCommand)}>
+                      Check Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDirectFireBallistics.quoteCannonMountCommand)}>
+                      Quote 105mm
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveDirectFireBallistics.quoteMissileRackCommand)}>
+                      Quote LR Rack
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="direct-fire ballistics hit-probability and range-band calculator">
+                  <div class="order-card-head">
+                    <strong>Direct-Fire Hit Curve</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveDirectFireBallistics.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveDirectFireBallistics.advisoryNote}</p>
                 </div>
               </section>
             {/if}

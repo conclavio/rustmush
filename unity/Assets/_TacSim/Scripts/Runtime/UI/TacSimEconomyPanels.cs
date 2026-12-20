@@ -1077,6 +1077,15 @@ namespace TacSim.UI
         private Button _armorMatrixCoreBtn;
         public DrayPBayPairingPlan LatestDrayPBayPairings { get; private set; }
         public HullArmorConsequencePlan LatestHullArmorConsequence { get; private set; }
+        // Wave QI: Sensor Concealment & ECM/ECCM Detection Range Calculator + Direct-Fire Ballistics Hit-Probability Calculator
+        private Button _sensorEcmThermalBtn;
+        private Button _sensorEcmFilterBtn;
+        private Button _sensorEcmBayBtn;
+        private Button _ballisticsBayBtn;
+        private Button _ballisticsCannonBtn;
+        private Button _ballisticsMissileBtn;
+        public SensorEcmConcealmentPlan LatestSensorEcmConcealment { get; private set; }
+        public DirectFireBallisticsPlan LatestDirectFireBallistics { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -2539,6 +2548,12 @@ namespace TacSim.UI
                 "armor_matrix_bay" => _armorMatrixBayBtn,
                 "armor_matrix_quote" => _armorMatrixQuoteBtn,
                 "armor_matrix_core" => _armorMatrixCoreBtn,
+                "sensor_ecm_thermal" => _sensorEcmThermalBtn,
+                "sensor_ecm_filter" => _sensorEcmFilterBtn,
+                "sensor_ecm_bay" => _sensorEcmBayBtn,
+                "ballistics_bay" => _ballisticsBayBtn,
+                "ballistics_cannon" => _ballisticsCannonBtn,
+                "ballistics_missile" => _ballisticsMissileBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -4234,6 +4249,14 @@ namespace TacSim.UI
             _armorMatrixBayBtn = null;
             _armorMatrixQuoteBtn = null;
             _armorMatrixCoreBtn = null;
+            LatestSensorEcmConcealment = null;
+            LatestDirectFireBallistics = null;
+            _sensorEcmThermalBtn = null;
+            _sensorEcmFilterBtn = null;
+            _sensorEcmBayBtn = null;
+            _ballisticsBayBtn = null;
+            _ballisticsCannonBtn = null;
+            _ballisticsMissileBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -9456,6 +9479,14 @@ namespace TacSim.UI
             _armorMatrixBayBtn = null;
             _armorMatrixQuoteBtn = null;
             _armorMatrixCoreBtn = null;
+            LatestSensorEcmConcealment = null;
+            LatestDirectFireBallistics = null;
+            _sensorEcmThermalBtn = null;
+            _sensorEcmFilterBtn = null;
+            _sensorEcmBayBtn = null;
+            _ballisticsBayBtn = null;
+            _ballisticsCannonBtn = null;
+            _ballisticsMissileBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -13131,6 +13162,37 @@ namespace TacSim.UI
                 SetRect(_armorMatrixQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _armorMatrixCoreBtn = CreateButton(hacc.transform, "CORES", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hacCoreCmd));
                 SetRect(_armorMatrixCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave QI: Sensor Concealment & ECM/ECCM Detection Range Calculator + Direct-Fire Ballistics Hit-Probability Calculator
+                LatestSensorEcmConcealment = TacSimEconomyParsers.BuildSensorEcmConcealmentCalculator(tradeForIndustry);
+                var sec = LatestSensorEcmConcealment;
+                var secc = CreateCardRow(_industryOrderCardsRoot, "SensorEcmConcealmentCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var secl = CreateText(secc.transform, $"[SENSORS/EW: {sec.StatusLabel}] {sec.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(secl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string secThmCmd = sec.QuoteThermalSightCommand;
+                string secEccmCmd = sec.QuoteEccmPodCommand;
+                string secBayCmd = sec.CheckBayCommand;
+                _sensorEcmThermalBtn = CreateButton(secc.transform, "THERMAL", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(secThmCmd));
+                SetRect(_sensorEcmThermalBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _sensorEcmFilterBtn = CreateButton(secc.transform, "ECCM", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(secEccmCmd));
+                SetRect(_sensorEcmFilterBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _sensorEcmBayBtn = CreateButton(secc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(secBayCmd));
+                SetRect(_sensorEcmBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestDirectFireBallistics = TacSimEconomyParsers.BuildDirectFireBallisticsCalculator(tradeForIndustry);
+                var dfb = LatestDirectFireBallistics;
+                var dfbc = CreateCardRow(_industryOrderCardsRoot, "DirectFireBallisticsCard", new Color(0.08f, 0.26f, 0.24f, 0.96f), 40f);
+                var dfbl = CreateText(dfbc.transform, $"[BALLISTICS: {dfb.StatusLabel}] {dfb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dfbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dfbBayCmd = dfb.CheckBayCommand;
+                string dfbCannonCmd = dfb.QuoteCannonMountCommand;
+                string dfbMissileCmd = dfb.QuoteMissileRackCommand;
+                _ballisticsBayBtn = CreateButton(dfbc.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dfbBayCmd));
+                SetRect(_ballisticsBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _ballisticsCannonBtn = CreateButton(dfbc.transform, "105MM", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dfbCannonCmd));
+                SetRect(_ballisticsCannonBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _ballisticsMissileBtn = CreateButton(dfbc.transform, "LR RACK", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dfbMissileCmd));
+                SetRect(_ballisticsMissileBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

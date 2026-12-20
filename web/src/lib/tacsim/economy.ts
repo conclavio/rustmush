@@ -28968,3 +28968,368 @@ export function buildHullArmorConsequenceMatrix(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave QI: Sensor Concealment & ECM/ECCM Detection Range Calculator + Direct-Fire Ballistics Hit-Probability & Range-Band Calculator ──
+
+export interface SensorTerrainConcealmentRow {
+  terrainClass: string;
+  label: string;
+  visualMovingPermille: number;
+  visualStoppedPermille: number;
+  visualStoppedMeters: number;
+  thermalMovingPermille: number;
+  thermalStoppedPermille: number;
+  thermalStoppedMeters: number;
+  thermalAdvantageMeters: number;
+}
+
+export interface SensorEcmBubbleScenarioRow {
+  id: string;
+  label: string;
+  ecmBubbles: number;
+  eccmEquipped: boolean;
+  effectiveSignaturePermille: number;
+  visualGroundStoppedMeters: number;
+  visualAttenuationBudget: number;
+  seesThroughLightWoods: boolean;
+}
+
+export interface SensorEcmConcealmentPlan {
+  visualMaxRangeMeters: number;
+  visualMaxAttenuation: number;
+  visualClassifyMs: number;
+  visualShareRangeMeters: number;
+  thermalMaxRangeMeters: number;
+  thermalMaxAttenuation: number;
+  thermalClassifyMs: number;
+  thermalShareRangeMeters: number;
+  ecmRadiusMeters: number;
+  ecmAttenuationCost: number;
+  ecmSignaturePermille: number;
+  eccmAttenuationRecovery: number;
+  eccmSignatureRecoveryPermille: number;
+  heavyWoodsThermalAdvantageMeters: number;
+  terrainRows: SensorTerrainConcealmentRow[];
+  ecmScenarios: SensorEcmBubbleScenarioRow[];
+  status: "sensor_ew_matrix_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  quoteThermalSightCommand: string;
+  quoteEccmPodCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildSensorEcmConcealmentCalculator(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): SensorEcmConcealmentPlan {
+  const visualMaxRangeMeters = 600; // 60 cells @ 1,000 cm
+  const thermalMaxRangeMeters = 450; // 45 cells @ 1,000 cm
+  const visualMaxAttenuation = 40;
+  const thermalMaxAttenuation = 30;
+  const lightWoodsOpacity = 25;
+
+  const rawTerrain: ReadonlyArray<{
+    terrainClass: string;
+    label: string;
+    visMov: number;
+    visStop: number;
+    thmMov: number;
+    thmStop: number;
+  }> = [
+    { terrainClass: "road", label: "Road", visMov: 1000, visStop: 1000, thmMov: 1000, thmStop: 1000 },
+    { terrainClass: "ground", label: "Open Ground", visMov: 1000, visStop: 900, thmMov: 1000, thmStop: 980 },
+    { terrainClass: "grass", label: "Grass", visMov: 1000, visStop: 800, thmMov: 1000, thmStop: 960 },
+    { terrainClass: "rubble", label: "Rubble", visMov: 950, visStop: 700, thmMov: 1000, thmStop: 950 },
+    { terrainClass: "woods_light", label: "Light Woods", visMov: 900, visStop: 650, thmMov: 960, thmStop: 920 },
+    { terrainClass: "woods_heavy", label: "Heavy Woods", visMov: 800, visStop: 500, thmMov: 920, thmStop: 880 },
+  ];
+
+  const terrainRows: SensorTerrainConcealmentRow[] = rawTerrain.map((t) => {
+    const visualStoppedMeters = Math.floor((visualMaxRangeMeters * t.visStop) / 1000);
+    const thermalStoppedMeters = Math.floor((thermalMaxRangeMeters * t.thmStop) / 1000);
+    return {
+      terrainClass: t.terrainClass,
+      label: t.label,
+      visualMovingPermille: t.visMov,
+      visualStoppedPermille: t.visStop,
+      visualStoppedMeters,
+      thermalMovingPermille: t.thmMov,
+      thermalStoppedPermille: t.thmStop,
+      thermalStoppedMeters,
+      thermalAdvantageMeters: thermalStoppedMeters - visualStoppedMeters,
+    };
+  });
+
+  const openGroundVisualStoppedMeters = 540; // 600 m * 900‰
+  const ecmSig = 150;
+  const ecmAttenCost = 25;
+  const eccmSigRec = 75;
+  const eccmAttenRec = 25;
+  const twoPodSig = Math.floor((ecmSig * ecmSig) / 1000); // 22‰
+
+  const scenarioDefs: ReadonlyArray<{
+    id: string;
+    label: string;
+    ecmBubbles: number;
+    eccmEquipped: boolean;
+    sigPermille: number;
+  }> = [
+    { id: "clear", label: "Clear Open Ground", ecmBubbles: 0, eccmEquipped: false, sigPermille: 1000 },
+    { id: "ecm_1", label: "Inside 1 Mk1 ECM Pod (60m)", ecmBubbles: 1, eccmEquipped: false, sigPermille: ecmSig },
+    { id: "ecm_1_eccm", label: "1 ECM Pod + Mk1 ECCM Filter", ecmBubbles: 1, eccmEquipped: true, sigPermille: ecmSig + eccmSigRec },
+    { id: "ecm_2", label: "Inside 2 Stacked ECM Pods", ecmBubbles: 2, eccmEquipped: false, sigPermille: twoPodSig },
+    { id: "ecm_2_eccm", label: "2 Stacked ECM Pods + Mk1 ECCM", ecmBubbles: 2, eccmEquipped: true, sigPermille: twoPodSig + eccmSigRec },
+  ];
+
+  const ecmScenarios: SensorEcmBubbleScenarioRow[] = scenarioDefs.map((s) => {
+    const netAttenLoss = Math.max(0, s.ecmBubbles * ecmAttenCost - (s.eccmEquipped ? eccmAttenRec : 0));
+    const visualAttenuationBudget = Math.max(0, visualMaxAttenuation - netAttenLoss);
+    return {
+      id: s.id,
+      label: s.label,
+      ecmBubbles: s.ecmBubbles,
+      eccmEquipped: s.eccmEquipped,
+      effectiveSignaturePermille: s.sigPermille,
+      visualGroundStoppedMeters: Math.floor((openGroundVisualStoppedMeters * s.sigPermille) / 1000),
+      visualAttenuationBudget,
+      seesThroughLightWoods: visualAttenuationBudget >= lightWoodsOpacity,
+    };
+  });
+
+  const heavyWoodsRow = terrainRows[terrainRows.length - 1]!;
+
+  return {
+    visualMaxRangeMeters,
+    visualMaxAttenuation,
+    visualClassifyMs: 3000,
+    visualShareRangeMeters: 300,
+    thermalMaxRangeMeters,
+    thermalMaxAttenuation,
+    thermalClassifyMs: 5000,
+    thermalShareRangeMeters: 300,
+    ecmRadiusMeters: 60,
+    ecmAttenuationCost: ecmAttenCost,
+    ecmSignaturePermille: ecmSig,
+    eccmAttenuationRecovery: eccmAttenRec,
+    eccmSignatureRecoveryPermille: eccmSigRec,
+    heavyWoodsThermalAdvantageMeters: heavyWoodsRow.thermalAdvantageMeters,
+    terrainRows,
+    ecmScenarios,
+    status: "sensor_ew_matrix_ready",
+    statusLabel: `Thermal +${heavyWoodsRow.thermalAdvantageMeters}m Woods · ECM 540->81m`,
+    advisoryNote: `Mk1 visual reaches 600m (40 atten, 3s classify) but drops to 300m in heavy woods; Mk1 thermal (450m, 5s) cuts through woods at 396m (+${heavyWoodsRow.thermalAdvantageMeters}m) and 414m light woods (+24m). One 60m Mk1 ECM pod (150‰ sig, 25 atten) collapses 540m open-ground sight to 81m and blinds light-woods LOS; Mk1 ECCM (+75‰ additive, +25 atten) recovers 121m in 1 pod and 52m vs 11m in 2 stacked pods.`,
+    quoteThermalSightCommand: "+works/quote sight_thermal",
+    quoteEccmPodCommand: "+works/quote pod_eccm",
+    checkBayCommand: "+bay ship",
+  };
+}
+
+export interface DirectFireWeaponBallisticsRow {
+  weaponId: string;
+  label: string;
+  delivery: "direct" | "beam";
+  innerMaxRangeMeters: number;
+  innerDispersionMrad: number;
+  outerMaxRangeMeters: number;
+  outerDispersionMrad: number;
+  cycleMs: number;
+  burstRounds: number;
+  muzzleSpeedMs: number;
+  heatPerShot: number;
+  hitPermilleAt500m: number;
+  hitPermilleAt1000m: number;
+  hitPermilleAt2000m: number;
+  flightTimeSecAt1000mTenths: number;
+  tacticalNote: string;
+}
+
+export interface DirectFireBallisticsPlan {
+  referenceTargetLabel: string;
+  referenceTargetWidthCm: number;
+  pMinPermille: number;
+  pMaxPermille: number;
+  shooterSpeedWeight: number;
+  targetLateralWeight: number;
+  gunneryWeight: number;
+  sensorConditionWeight: number;
+  rows: DirectFireWeaponBallisticsRow[];
+  status: "ballistics_table_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkBayCommand: string;
+  quoteCannonMountCommand: string;
+  quoteMissileRackCommand: string;
+}
+
+const STOCK_HIT_CURVE: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [250, 50],
+  [500, 150],
+  [1000, 350],
+  [2000, 600],
+  [4000, 820],
+  [8000, 940],
+  [16000, 980],
+];
+
+export function evaluateResolutionHitPermille(
+  targetWidthCm: number,
+  rangeMeters: number,
+  dispersionMrad: number,
+): number {
+  if (targetWidthCm <= 0 || rangeMeters <= 0 || dispersionMrad <= 0) return 0;
+  // x = angular_size_mrad * 1000 / dispersion_mrad = (targetWidthCm * 10_000) / (rangeMeters * dispersionMrad)
+  const x = Math.floor((targetWidthCm * 10_000) / (rangeMeters * dispersionMrad));
+  let raw = 980;
+  if (x <= 0) {
+    raw = 0;
+  } else {
+    for (let i = 1; i < STOCK_HIT_CURVE.length; i++) {
+      const [x0, y0] = STOCK_HIT_CURVE[i - 1]!;
+      const [x1, y1] = STOCK_HIT_CURVE[i]!;
+      if (x <= x1) {
+        raw = y0 + Math.trunc(((x - x0) * (y1 - y0)) / (x1 - x0));
+        break;
+      }
+    }
+  }
+  return Math.max(10, Math.min(950, raw));
+}
+
+export function buildDirectFireBallisticsCalculator(
+  _trade: TradeAnalyzerSnapshotLike | null | undefined,
+): DirectFireBallisticsPlan {
+  const targetWidthCm = 350; // stock line tank front
+
+  const weaponDefs: ReadonlyArray<{
+    weaponId: string;
+    label: string;
+    delivery: "direct" | "beam";
+    innerMaxM: number;
+    innerDisp: number;
+    outerMaxM: number;
+    outerDisp: number;
+    cycleMs: number;
+    burstRounds: number;
+    muzzleSpeedMs: number;
+    heatPerShot: number;
+    tacticalNote: string;
+  }> = [
+    {
+      weaponId: "cannon_105",
+      label: "105 mm Cannon",
+      delivery: "direct",
+      innerMaxM: 1500,
+      innerDisp: 3,
+      outerMaxM: 3000,
+      outerDisp: 6,
+      cycleMs: 15_000,
+      burstRounds: 1,
+      muzzleSpeedMs: 1000,
+      heatPerShot: 0,
+      tacticalNote: "Main duel gun: 3 mrad <=1.5km (39.1% at 1km) drops to 6.6% at 2km; 24-rd load = 6m fire.",
+    },
+    {
+      weaponId: "laser_mk1",
+      label: "Mk1 Pulse Laser",
+      delivery: "beam",
+      innerMaxM: 1200,
+      innerDisp: 2,
+      outerMaxM: 2400,
+      outerDisp: 5,
+      cycleMs: 5_000,
+      burstRounds: 1,
+      muzzleSpeedMs: 0,
+      heatPerShot: 20,
+      tacticalNote: "Instant beam (2 mrad <=1.2km, 53.7% at 1km); 20 heat/pulse against 60 cap; 20% vs armor / 100% internals.",
+    },
+    {
+      weaponId: "missile_lr",
+      label: "Long-Range Missile Rack",
+      delivery: "direct",
+      innerMaxM: 600,
+      innerDisp: 12,
+      outerMaxM: 3000,
+      outerDisp: 2,
+      cycleMs: 30_000,
+      burstRounds: 1,
+      muzzleSpeedMs: 250,
+      heatPerShot: 0,
+      tacticalNote: "Inverted band: 12 mrad <=600m (18.3%) jumps to 2 mrad shared-plot (53.7% at 1km, 30.0% at 2km); moving targets dodge 250m/s.",
+    },
+    {
+      weaponId: "autocannon_30",
+      label: "30 mm Autocannon",
+      delivery: "direct",
+      innerMaxM: 1000,
+      innerDisp: 4,
+      outerMaxM: 2000,
+      outerDisp: 8,
+      cycleMs: 10_000,
+      burstRounds: 3,
+      muzzleSpeedMs: 1050,
+      heatPerShot: 0,
+      tacticalNote: "3-rd burst every 10s (independent per-round draws; 30.0%/rd at 1km); 120-rd load = 40 pulls.",
+    },
+    {
+      weaponId: "mg_coax",
+      label: "Coaxial Machine Gun",
+      delivery: "direct",
+      innerMaxM: 600,
+      innerDisp: 8,
+      outerMaxM: 1200,
+      outerDisp: 16,
+      cycleMs: 5_000,
+      burstRounds: 10,
+      muzzleSpeedMs: 850,
+      heatPerShot: 0,
+      tacticalNote: "10-rd burst every 5s (30.0%/rd at 500m, 4.3% at 1km, max 1.2km); 600-rd belt = 60 bursts.",
+    },
+  ];
+
+  const evalAt = (
+    w: (typeof weaponDefs)[number],
+    rangeM: number,
+  ): number => {
+    if (rangeM > w.outerMaxM) return 0;
+    const disp = rangeM <= w.innerMaxM ? w.innerDisp : w.outerDisp;
+    return evaluateResolutionHitPermille(targetWidthCm, rangeM, disp);
+  };
+
+  const rows: DirectFireWeaponBallisticsRow[] = weaponDefs.map((w) => ({
+    weaponId: w.weaponId,
+    label: w.label,
+    delivery: w.delivery,
+    innerMaxRangeMeters: w.innerMaxM,
+    innerDispersionMrad: w.innerDisp,
+    outerMaxRangeMeters: w.outerMaxM,
+    outerDispersionMrad: w.outerDisp,
+    cycleMs: w.cycleMs,
+    burstRounds: w.burstRounds,
+    muzzleSpeedMs: w.muzzleSpeedMs,
+    heatPerShot: w.heatPerShot,
+    hitPermilleAt500m: evalAt(w, 500),
+    hitPermilleAt1000m: evalAt(w, 1000),
+    hitPermilleAt2000m: evalAt(w, 2000),
+    flightTimeSecAt1000mTenths: w.muzzleSpeedMs > 0 ? Math.round((1000 * 10) / w.muzzleSpeedMs) : 0,
+    tacticalNote: w.tacticalNote,
+  }));
+
+  return {
+    referenceTargetLabel: "Line Tank Front (350 cm)",
+    referenceTargetWidthCm: targetWidthCm,
+    pMinPermille: 10,
+    pMaxPermille: 950,
+    shooterSpeedWeight: 1000,
+    targetLateralWeight: 800,
+    gunneryWeight: 1000,
+    sensorConditionWeight: 500,
+    rows,
+    status: "ballistics_table_ready",
+    statusLabel: `${rows.length} Weapons · 105mm 39.1% / LR 53.7% @1km`,
+    advisoryNote: "Stock hit curve (clamped 1%–95%) vs 350 cm tank front: 105mm lands 39.1% at 1km (6.6% at 2km); pulse laser lands 53.7% instantly at 1km; missile rack inverts bands — 18.3% inside 600m (12 mrad) jumping nearly 3x to 53.7% at 1km & 30.0% at 2km on shared plots (4.0s flight at 1km, hits stopped targets). Error weights: shooter 1000, lateral 800, gunnery 1000, sensor 500.",
+    checkBayCommand: "+bay ship",
+    quoteCannonMountCommand: "+works/quote mount_105",
+    quoteMissileRackCommand: "+works/quote rack_lr",
+  };
+}

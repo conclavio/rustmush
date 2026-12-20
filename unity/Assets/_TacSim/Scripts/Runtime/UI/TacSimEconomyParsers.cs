@@ -23892,6 +23892,197 @@ namespace TacSim.UI
             plan.AdvisoryNote = "Critical repair triage: Scout & Line Tank turret loss DESTROYS their governed core, while Mk1 Heavy's Class III core sits under 700-armor hull (turret kill only degrades). Biped Mk1/Mk2 heads (150/170 front, 80/90 int) trigger instant destroy_unit — patch heads first! Dray rear (60) exposes drive (disable_motion).";
             return plan;
         }
+
+        // ── Wave QI: Sensor Concealment & ECM/ECCM Detection Range Calculator + Direct-Fire Ballistics Hit-Probability & Range-Band Calculator ──
+
+        private static readonly (int X, int Y)[] StockHitCurve = new[]
+        {
+            (0, 0),
+            (250, 50),
+            (500, 150),
+            (1000, 350),
+            (2000, 600),
+            (4000, 820),
+            (8000, 940),
+            (16000, 980)
+        };
+
+        public static int EvaluateResolutionHitPermille(int targetWidthCm, int rangeMeters, int dispersionMrad)
+        {
+            if (targetWidthCm <= 0 || rangeMeters <= 0 || dispersionMrad <= 0) return 0;
+            long x = ((long)targetWidthCm * 10000L) / ((long)rangeMeters * dispersionMrad);
+            int raw = 980;
+            if (x <= 0)
+            {
+                raw = 0;
+            }
+            else
+            {
+                for (int i = 1; i < StockHitCurve.Length; i++)
+                {
+                    int x0 = StockHitCurve[i - 1].X;
+                    int y0 = StockHitCurve[i - 1].Y;
+                    int x1 = StockHitCurve[i].X;
+                    int y1 = StockHitCurve[i].Y;
+                    if (x <= x1)
+                    {
+                        raw = y0 + (int)(((x - x0) * (y1 - y0)) / (x1 - x0));
+                        break;
+                    }
+                }
+            }
+            if (raw < 10) return 10;
+            if (raw > 950) return 950;
+            return raw;
+        }
+
+        public static SensorEcmConcealmentPlan BuildSensorEcmConcealmentCalculator(TacSimTradeAndShipState trade)
+        {
+            const int visualMaxM = 600;
+            const int thermalMaxM = 450;
+            const int visualMaxAtten = 40;
+            const int lightWoodsOpacity = 25;
+            const int openGroundVisM = 540;
+            const int ecmSig = 150;
+            const int ecmAttenCost = 25;
+            const int eccmSigRec = 75;
+            const int eccmAttenRec = 25;
+            int twoPodSig = (ecmSig * ecmSig) / 1000; // 22
+
+            var plan = new SensorEcmConcealmentPlan
+            {
+                VisualMaxRangeMeters = visualMaxM,
+                VisualMaxAttenuation = visualMaxAtten,
+                VisualClassifyMs = 3000,
+                VisualShareRangeMeters = 300,
+                ThermalMaxRangeMeters = thermalMaxM,
+                ThermalMaxAttenuation = 30,
+                ThermalClassifyMs = 5000,
+                ThermalShareRangeMeters = 300,
+                EcmRadiusMeters = 60,
+                EcmAttenuationCost = ecmAttenCost,
+                EcmSignaturePermille = ecmSig,
+                EccmAttenuationRecovery = eccmAttenRec,
+                EccmSignatureRecoveryPermille = eccmSigRec,
+                Status = "sensor_ew_matrix_ready",
+                QuoteThermalSightCommand = "+works/quote sight_thermal",
+                QuoteEccmPodCommand = "+works/quote pod_eccm",
+                CheckBayCommand = "+bay ship"
+            };
+
+            void AddTerrain(string cls, string lbl, int vm, int vs, int tm, int ts)
+            {
+                int vStopM = (visualMaxM * vs) / 1000;
+                int tStopM = (thermalMaxM * ts) / 1000;
+                plan.TerrainRows.Add(new SensorTerrainConcealmentRow
+                {
+                    TerrainClass = cls,
+                    Label = lbl,
+                    VisualMovingPermille = vm,
+                    VisualStoppedPermille = vs,
+                    VisualStoppedMeters = vStopM,
+                    ThermalMovingPermille = tm,
+                    ThermalStoppedPermille = ts,
+                    ThermalStoppedMeters = tStopM,
+                    ThermalAdvantageMeters = tStopM - vStopM
+                });
+            }
+
+            AddTerrain("road", "Road", 1000, 1000, 1000, 1000);
+            AddTerrain("ground", "Open Ground", 1000, 900, 1000, 980);
+            AddTerrain("grass", "Grass", 1000, 800, 1000, 960);
+            AddTerrain("rubble", "Rubble", 950, 700, 1000, 950);
+            AddTerrain("woods_light", "Light Woods", 900, 650, 960, 920);
+            AddTerrain("woods_heavy", "Heavy Woods", 800, 500, 920, 880);
+
+            void AddScenario(string id, string lbl, int bubbles, bool eccm, int sig)
+            {
+                int netLoss = Math.Max(0, bubbles * ecmAttenCost - (eccm ? eccmAttenRec : 0));
+                int budget = Math.Max(0, visualMaxAtten - netLoss);
+                plan.EcmScenarios.Add(new SensorEcmBubbleScenarioRow
+                {
+                    Id = id,
+                    Label = lbl,
+                    EcmBubbles = bubbles,
+                    EccmEquipped = eccm,
+                    EffectiveSignaturePermille = sig,
+                    VisualGroundStoppedMeters = (openGroundVisM * sig) / 1000,
+                    VisualAttenuationBudget = budget,
+                    SeesThroughLightWoods = budget >= lightWoodsOpacity
+                });
+            }
+
+            AddScenario("clear", "Clear Open Ground", 0, false, 1000);
+            AddScenario("ecm_1", "Inside 1 Mk1 ECM Pod (60m)", 1, false, ecmSig);
+            AddScenario("ecm_1_eccm", "1 ECM Pod + Mk1 ECCM Filter", 1, true, ecmSig + eccmSigRec);
+            AddScenario("ecm_2", "Inside 2 Stacked ECM Pods", 2, false, twoPodSig);
+            AddScenario("ecm_2_eccm", "2 Stacked ECM Pods + Mk1 ECCM", 2, true, twoPodSig + eccmSigRec);
+
+            int heavyAdv = plan.TerrainRows[plan.TerrainRows.Count - 1].ThermalAdvantageMeters;
+            plan.HeavyWoodsThermalAdvantageMeters = heavyAdv;
+            plan.StatusLabel = $"Thermal +{heavyAdv}m Woods · ECM 540->81m";
+            plan.AdvisoryNote = $"Mk1 visual reaches 600m (40 atten, 3s classify) but drops to 300m in heavy woods; Mk1 thermal (450m, 5s) cuts through woods at 396m (+{heavyAdv}m) and 414m light woods (+24m). One 60m Mk1 ECM pod (150‰ sig, 25 atten) collapses 540m open-ground sight to 81m and blinds light-woods LOS; Mk1 ECCM (+75‰ additive, +25 atten) recovers 121m in 1 pod and 52m vs 11m in 2 stacked pods.";
+            return plan;
+        }
+
+        public static DirectFireBallisticsPlan BuildDirectFireBallisticsCalculator(TacSimTradeAndShipState trade)
+        {
+            const int targetWidthCm = 350;
+            var plan = new DirectFireBallisticsPlan
+            {
+                ReferenceTargetLabel = "Line Tank Front (350 cm)",
+                ReferenceTargetWidthCm = targetWidthCm,
+                PMinPermille = 10,
+                PMaxPermille = 950,
+                ShooterSpeedWeight = 1000,
+                TargetLateralWeight = 800,
+                GunneryWeight = 1000,
+                SensorConditionWeight = 500,
+                Status = "ballistics_table_ready",
+                CheckBayCommand = "+bay ship",
+                QuoteCannonMountCommand = "+works/quote mount_105",
+                QuoteMissileRackCommand = "+works/quote rack_lr"
+            };
+
+            void AddWeapon(string id, string lbl, string deliv, int inM, int inDisp, int outM, int outDisp, int cycleMs, int burst, int speedMs, int heat, string note)
+            {
+                int EvalAt(int rangeM)
+                {
+                    if (rangeM > outM) return 0;
+                    int disp = rangeM <= inM ? inDisp : outDisp;
+                    return EvaluateResolutionHitPermille(targetWidthCm, rangeM, disp);
+                }
+                plan.Rows.Add(new DirectFireWeaponBallisticsRow
+                {
+                    WeaponId = id,
+                    Label = lbl,
+                    Delivery = deliv,
+                    InnerMaxRangeMeters = inM,
+                    InnerDispersionMrad = inDisp,
+                    OuterMaxRangeMeters = outM,
+                    OuterDispersionMrad = outDisp,
+                    CycleMs = cycleMs,
+                    BurstRounds = burst,
+                    MuzzleSpeedMs = speedMs,
+                    HeatPerShot = heat,
+                    HitPermilleAt500m = EvalAt(500),
+                    HitPermilleAt1000m = EvalAt(1000),
+                    HitPermilleAt2000m = EvalAt(2000),
+                    FlightTimeSecAt1000mTenths = speedMs > 0 ? (int)Math.Round((1000.0 * 10.0) / speedMs) : 0,
+                    TacticalNote = note
+                });
+            }
+
+            AddWeapon("cannon_105", "105 mm Cannon", "direct", 1500, 3, 3000, 6, 15000, 1, 1000, 0, "Main duel gun: 3 mrad <=1.5km (39.1% at 1km) drops to 6.6% at 2km; 24-rd load = 6m fire.");
+            AddWeapon("laser_mk1", "Mk1 Pulse Laser", "beam", 1200, 2, 2400, 5, 5000, 1, 0, 20, "Instant beam (2 mrad <=1.2km, 53.7% at 1km); 20 heat/pulse against 60 cap; 20% vs armor / 100% internals.");
+            AddWeapon("missile_lr", "Long-Range Missile Rack", "direct", 600, 12, 3000, 2, 30000, 1, 250, 0, "Inverted band: 12 mrad <=600m (18.3%) jumps to 2 mrad shared-plot (53.7% at 1km, 30.0% at 2km); moving targets dodge 250m/s.");
+            AddWeapon("autocannon_30", "30 mm Autocannon", "direct", 1000, 4, 2000, 8, 10000, 3, 1050, 0, "3-rd burst every 10s (independent per-round draws; 30.0%/rd at 1km); 120-rd load = 40 pulls.");
+            AddWeapon("mg_coax", "Coaxial Machine Gun", "direct", 600, 8, 1200, 16, 5000, 10, 850, 0, "10-rd burst every 5s (30.0%/rd at 500m, 4.3% at 1km, max 1.2km); 600-rd belt = 60 bursts.");
+
+            plan.StatusLabel = $"{plan.Rows.Count} Weapons · 105mm 39.1% / LR 53.7% @1km";
+            plan.AdvisoryNote = "Stock hit curve (clamped 1%–95%) vs 350 cm tank front: 105mm lands 39.1% at 1km (6.6% at 2km); pulse laser lands 53.7% instantly at 1km; missile rack inverts bands — 18.3% inside 600m (12 mrad) jumping nearly 3x to 53.7% at 1km & 30.0% at 2km on shared plots (4.0s flight at 1km, hits stopped targets). Error weights: shooter 1000, lateral 800, gunnery 1000, sensor 500.";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -27837,5 +28028,96 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string QuoteBayCommand = "+bay/quote ship";
         public string CheckCoreCommand = "+core";
+    }
+
+    // Wave QI: Sensor Concealment & ECM/ECCM Detection Range Calculator + Direct-Fire Ballistics Hit-Probability & Range-Band Calculator DTOs
+    public sealed class SensorTerrainConcealmentRow
+    {
+        public string TerrainClass = string.Empty;
+        public string Label = string.Empty;
+        public int VisualMovingPermille;
+        public int VisualStoppedPermille;
+        public int VisualStoppedMeters;
+        public int ThermalMovingPermille;
+        public int ThermalStoppedPermille;
+        public int ThermalStoppedMeters;
+        public int ThermalAdvantageMeters;
+    }
+
+    public sealed class SensorEcmBubbleScenarioRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public int EcmBubbles;
+        public bool EccmEquipped;
+        public int EffectiveSignaturePermille;
+        public int VisualGroundStoppedMeters;
+        public int VisualAttenuationBudget;
+        public bool SeesThroughLightWoods;
+    }
+
+    public sealed class SensorEcmConcealmentPlan
+    {
+        public int VisualMaxRangeMeters = 600;
+        public int VisualMaxAttenuation = 40;
+        public int VisualClassifyMs = 3000;
+        public int VisualShareRangeMeters = 300;
+        public int ThermalMaxRangeMeters = 450;
+        public int ThermalMaxAttenuation = 30;
+        public int ThermalClassifyMs = 5000;
+        public int ThermalShareRangeMeters = 300;
+        public int EcmRadiusMeters = 60;
+        public int EcmAttenuationCost = 25;
+        public int EcmSignaturePermille = 150;
+        public int EccmAttenuationRecovery = 25;
+        public int EccmSignatureRecoveryPermille = 75;
+        public int HeavyWoodsThermalAdvantageMeters;
+        public List<SensorTerrainConcealmentRow> TerrainRows { get; } = new List<SensorTerrainConcealmentRow>();
+        public List<SensorEcmBubbleScenarioRow> EcmScenarios { get; } = new List<SensorEcmBubbleScenarioRow>();
+        public string Status = "sensor_ew_matrix_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string QuoteThermalSightCommand = "+works/quote sight_thermal";
+        public string QuoteEccmPodCommand = "+works/quote pod_eccm";
+        public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class DirectFireWeaponBallisticsRow
+    {
+        public string WeaponId = string.Empty;
+        public string Label = string.Empty;
+        public string Delivery = "direct";
+        public int InnerMaxRangeMeters;
+        public int InnerDispersionMrad;
+        public int OuterMaxRangeMeters;
+        public int OuterDispersionMrad;
+        public int CycleMs;
+        public int BurstRounds;
+        public int MuzzleSpeedMs;
+        public int HeatPerShot;
+        public int HitPermilleAt500m;
+        public int HitPermilleAt1000m;
+        public int HitPermilleAt2000m;
+        public int FlightTimeSecAt1000mTenths;
+        public string TacticalNote = string.Empty;
+    }
+
+    public sealed class DirectFireBallisticsPlan
+    {
+        public string ReferenceTargetLabel = string.Empty;
+        public int ReferenceTargetWidthCm = 350;
+        public int PMinPermille = 10;
+        public int PMaxPermille = 950;
+        public int ShooterSpeedWeight = 1000;
+        public int TargetLateralWeight = 800;
+        public int GunneryWeight = 1000;
+        public int SensorConditionWeight = 500;
+        public List<DirectFireWeaponBallisticsRow> Rows { get; } = new List<DirectFireWeaponBallisticsRow>();
+        public string Status = "ballistics_table_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayCommand = "+bay ship";
+        public string QuoteCannonMountCommand = "+works/quote mount_105";
+        public string QuoteMissileRackCommand = "+works/quote rack_lr";
     }
 }
