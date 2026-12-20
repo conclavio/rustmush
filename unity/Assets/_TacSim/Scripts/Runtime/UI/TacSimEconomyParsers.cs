@@ -24797,6 +24797,76 @@ namespace TacSim.UI
             plan.Lines.Add(new PortMillLineRow { PortId = "titan", OrgId = "titan_concession", InputGood = "ice_ore", AuxGood = null, OutputGood = "volatiles", RatioIn = 5, RatioOut = 2, DailyInputCapacity = 40, StockFloorUnits = 0 });
             return plan;
         }
+
+        // ── Wave QS: Six-Port Institutional Liquidity & Buyer Solvency Atlas + Six-Port Signatory & Desk NPC Directory ──
+
+        public static PortOrgLiquidityPlan BuildPortOrgLiquidityAtlas(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+            bool isShallow = localPortId == "stickney" || localPortId == "isidis";
+
+            var plan = new PortOrgLiquidityPlan
+            {
+                LocalPortId = localPortId,
+                TotalOrgCount = 29,
+                TotalSystemCapitalMajor = 16570000L,
+                CeresLiquiditySharePct = 54,
+                DeepestSingleBuyerOrgId = "freeport_exchange",
+                DeepestSingleBuyerCapitalMajor = 4000000L,
+                Status = isShallow ? "shallow_buyer_warning" : "deep_liquidity_port",
+                StatusLabel = isShallow
+                    ? "Shallow Port Cash · Watch Yards 50k / Customs 20k Caps"
+                    : "29 Orgs · 16.57M System Liquidity (Ceres 54% / Deimos 21%)",
+                AdvisoryNote = isShallow
+                    ? "Liquidity caution at Stickney/Isidis: Kasei holds 600k for metals/volatiles, but Stickney Yards starts at 50k (+50k raise) and Republic Customs at 20k (200t propellant cap). Split large weapon/plant buyback sales or sell heavy parts at Ceres (9.0M liquidity)."
+                    : "29 chartered orgs hold 16.57M cr starting market liquidity: Ceres 9.0M (54%: Exchange 4.0M, Co-op 3.1M, Works 1.0M), Deimos 3.45M (Syrtis Bonded 3.1M), Luna 1.50M (Habitat 1.0M; watch Crisium 50k), Titan 1.45M (Selk Townships 1.35M), Stickney 720k, Isidis 450k.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "ceres", Label = "Ceres Freeport", OrgCount = 10, TotalCapitalMajor = 9000000L, LeadBuyerOrgId = "freeport_exchange", LeadBuyerCapitalMajor = 4000000L, LiquidityWarning = null, IsCurrentPort = localPortId == "ceres" });
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "deimos", Label = "Voltaire Anchorage (Deimos)", OrgCount = 3, TotalCapitalMajor = 3450000L, LeadBuyerOrgId = "syrtis_bonded", LeadBuyerCapitalMajor = 3100000L, LiquidityWarning = null, IsCurrentPort = localPortId == "deimos" });
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "luna", Label = "Aitken Highport (Luna)", OrgCount = 6, TotalCapitalMajor = 1500000L, LeadBuyerOrgId = "habitat_board", LeadBuyerCapitalMajor = 1000000L, LiquidityWarning = "Crisium Instruments holds 50k cash — check funding before selling bulk strategic_ore.", IsCurrentPort = localPortId == "luna" });
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "titan", Label = "Ligeia Terminal (Titan)", OrgCount = 3, TotalCapitalMajor = 1450000L, LeadBuyerOrgId = "selk_townships", LeadBuyerCapitalMajor = 1350000L, LiquidityWarning = null, IsCurrentPort = localPortId == "titan" });
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "stickney", Label = "Stickney Yards (Phobos)", OrgCount = 4, TotalCapitalMajor = 720000L, LeadBuyerOrgId = "kasei", LeadBuyerCapitalMajor = 600000L, LiquidityWarning = "Stickney Yards starts at 50k (+50k raise) and Republic Customs at 20k — split large hardware/propellant sales.", IsCurrentPort = localPortId == "stickney" });
+            plan.Ports.Add(new PortLiquidityAtlasRow { PortId = "isidis", Label = "Isidis Concession (Mars)", OrgCount = 3, TotalCapitalMajor = 450000L, LeadBuyerOrgId = "isidis_tank_farm", LeadBuyerCapitalMajor = 300000L, LiquidityWarning = "Isidis Tank Farm holds 300k for propellant bids only (no retail market).", IsCurrentPort = localPortId == "isidis" });
+            return plan;
+        }
+
+        public static SixPortCastDirectoryPlan BuildSixPortCastDirectory(TacSimTradeAndShipState trade)
+        {
+            string localPortId = NormalizeCorridorHubId(
+                !string.IsNullOrWhiteSpace(trade?.ActiveVenue) ? trade.ActiveVenue :
+                (!string.IsNullOrWhiteSpace(trade?.ShipDockedPort) ? trade.ShipDockedPort : "ceres"));
+            if (string.IsNullOrEmpty(localPortId)) localPortId = "ceres";
+
+            var plan = new SixPortCastDirectoryPlan
+            {
+                LocalPortId = localPortId,
+                TotalNamedNpcs = 54,
+                Status = "cast_directory_ready",
+                CheckVendorsCommand = "+market/vendors",
+                CheckQuestCommand = "+quest",
+                CheckPassageCommand = "+passage"
+            };
+
+            plan.Ports.Add(new PortCastDeskRow { PortId = "ceres", Label = "Ceres Freeport", NpcCount = 13, ExchangeContacts = "Rosalind Qureshi-Mbeki (Occator), Margit Søndergaard-Achebe (Exchange)", ReceivingContacts = "Nkem Halvorsen (Clearing), Corin Mbatha (Tycho)", SupplyAndDockContacts = "Dov Akintola (Chandlery)", LoungeAndRegistryContacts = "Ilse Oduya-Brandt & Matthias Kalu (Registry), Yusra \"Ma\" Petrossian (Slack Line)", IsCurrentPort = localPortId == "ceres" });
+            plan.Ports.Add(new PortCastDeskRow { PortId = "stickney", Label = "Stickney Yards (Phobos)", NpcCount = 9, ExchangeContacts = "Wren Castillo-Haugen (Service / Yards)", ReceivingContacts = "Jonas Achterberg-Nkemelu (Kasei Receiving)", SupplyAndDockContacts = "Hanne Okonkwo-Steyn (Commissary), Pavla Adeyinka-Rusk (Harbormaster), Teodora Ilunga-Brandt (Customs)", LoungeAndRegistryContacts = "Dmitri \"Mitya\" Abubakar-Lange (Shift Board)", IsCurrentPort = localPortId == "stickney" });
+            plan.Ports.Add(new PortCastDeskRow { PortId = "luna", Label = "Aitken Highport (Luna)", NpcCount = 13, ExchangeContacts = "Lorcan Mwangi-Eriksen (Cabeus), Anneliese Okafor-Thistlewood (Crisium)", ReceivingContacts = "Thandiwe Albrecht-Sato (Habitat Receiving), Mireille Devereux-Anand (Clearing)", SupplyAndDockContacts = "Imogen Batista-Okeke (Chandlery), Aurelio Kowalczyk-Amadi (Dockmaster)", LoungeAndRegistryContacts = "Maren Ferro-Wainwright & Kwabena Holt-Iversen (Registry), Ngozi Rasmussen-Oto (Cold Trap)", IsCurrentPort = localPortId == "luna" });
+            plan.Ports.Add(new PortCastDeskRow { PortId = "deimos", Label = "Voltaire Anchorage (Deimos)", NpcCount = 9, ExchangeContacts = "Emeka Strand-Villanueva (Syrtis Bonded Exchange)", ReceivingContacts = "Caspian Abiodun-Fleck (Strategic Reserve Receiving)", SupplyAndDockContacts = "Aurek Szabo-Mensah (Harbormaster), Femi Rautio-Grant (Customs)", LoungeAndRegistryContacts = "Marisol Kettunen-Ade & Wilhelmina Tsai-Barros (Long Straw Lounge)", IsCurrentPort = localPortId == "deimos" });
+            plan.Ports.Add(new PortCastDeskRow { PortId = "titan", Label = "Ligeia Terminal (Titan)", NpcCount = 8, ExchangeContacts = "Ysolde Marangoni-Teague (Titan Concession Exchange)", ReceivingContacts = "Saoirse Tupou-Lindahl (Selk Townships Receiving)", SupplyAndDockContacts = "Barnabas Oyelowo-Krauss (Commissary), Kenji Abara-Vos (Dockmaster)", LoungeAndRegistryContacts = "Noor Adichie-Brun (Arrivals), Ottoline Quayle-Ibekwe (Ninety-Four Lounge)", IsCurrentPort = localPortId == "titan" });
+            plan.Ports.Add(new PortCastDeskRow { PortId = "isidis", Label = "Isidis Concession (Mars)", NpcCount = 2, ExchangeContacts = "Beatrix Oyelaran (Concession Factor)", ReceivingContacts = "Ilse Achterberg-Mensah (Occator Tank Farm)", SupplyAndDockContacts = "Factor landing field only (no commissary)", LoungeAndRegistryContacts = "Concession outpost (2 resident officials)", IsCurrentPort = localPortId == "isidis" });
+
+            var cur = plan.Ports.Find(p => p.IsCurrentPort) ?? plan.Ports[0];
+            plan.CurrentPortEntry = cur;
+            plan.StatusLabel = $"{cur.Label} ({cur.NpcCount} NPCs) · 54 System-Wide";
+            plan.AdvisoryNote = $"{cur.Label} key desks ({cur.NpcCount} of 54 named port staff): Exchange — {cur.ExchangeContacts}; Receiving — {cur.ReceivingContacts}; Supply/Dock — {cur.SupplyAndDockContacts}; Lounge/Registry — {cur.LoungeAndRegistryContacts}.";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -29465,5 +29535,61 @@ namespace TacSim.UI
         public string CheckVendorsCommand = "+market/vendors";
         public string QuoteMetalsCommand = "+works/quote metals";
         public string QuoteAlloysCommand = "+works/quote structural_alloys";
+    }
+
+    // Wave QS: Six-Port Institutional Liquidity & Buyer Solvency Atlas + Six-Port Signatory & Desk NPC Directory DTOs
+    public sealed class PortLiquidityAtlasRow
+    {
+        public string PortId = string.Empty;
+        public string Label = string.Empty;
+        public int OrgCount;
+        public long TotalCapitalMajor;
+        public string LeadBuyerOrgId = string.Empty;
+        public long LeadBuyerCapitalMajor;
+        public string LiquidityWarning;
+        public bool IsCurrentPort;
+    }
+
+    public sealed class PortOrgLiquidityPlan
+    {
+        public string LocalPortId = string.Empty;
+        public int TotalOrgCount = 29;
+        public long TotalSystemCapitalMajor = 16570000L;
+        public int CeresLiquiditySharePct = 54;
+        public string DeepestSingleBuyerOrgId = "freeport_exchange";
+        public long DeepestSingleBuyerCapitalMajor = 4000000L;
+        public List<PortLiquidityAtlasRow> Ports { get; } = new List<PortLiquidityAtlasRow>();
+        public string Status = "deep_liquidity_port";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class PortCastDeskRow
+    {
+        public string PortId = string.Empty;
+        public string Label = string.Empty;
+        public int NpcCount;
+        public string ExchangeContacts = string.Empty;
+        public string ReceivingContacts = string.Empty;
+        public string SupplyAndDockContacts = string.Empty;
+        public string LoungeAndRegistryContacts = string.Empty;
+        public bool IsCurrentPort;
+    }
+
+    public sealed class SixPortCastDirectoryPlan
+    {
+        public string LocalPortId = string.Empty;
+        public int TotalNamedNpcs = 54;
+        public PortCastDeskRow CurrentPortEntry;
+        public List<PortCastDeskRow> Ports { get; } = new List<PortCastDeskRow>();
+        public string Status = "cast_directory_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckQuestCommand = "+quest";
+        public string CheckPassageCommand = "+passage";
     }
 }
