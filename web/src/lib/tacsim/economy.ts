@@ -36218,3 +36218,133 @@ export function buildKirkwoodPicketTriadRulesAdvisor(
     checkStrategicOreCommand: "+market/depth tacsim:strategic_ore",
   };
 }
+
+// ── Wave RZ (PR 109): Works & Yard Order Contracts + Port Facility Ownership & Heavy Yard Capabilities ──
+
+export interface WorksOrderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface WorksOrderContractRulesPlan {
+  maxOpenContractsPerActor: number;
+  maxBillLines: number;
+  maxMoveLots: number;
+  storageGraceIcDays: number;
+  cancelCutoffPct: number;
+  bookingFeeSlotDays: number;
+  supportsBatchDeliverAll: boolean;
+  rules: WorksOrderRuleRow[];
+  status: "works_contract_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildWorksOrderContractRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): WorksOrderContractRulesPlan {
+  const rules: WorksOrderRuleRow[] = [
+    {
+      id: "escrow_limits_and_delivery",
+      label: "16 Open Contract Cap, 10 Bill Lines & Batch Delivery/Buy",
+      valueText: "Max 16 open contracts · 10 bill lines · 32 lots/move · =all & /buy",
+      detail: "Each actor may hold up to 16 open works/yard escrow contracts at once (up to 10 bill input lines and 32 lots per move), delivering from a docked hold via =all/comma batches or buying shortfall straight into escrow with +works/buy.",
+    },
+    {
+      id: "booking_fee_and_cancel_cutoff",
+      label: "1 Slot-Day Booking Fee & 50% Work-Unit Cancellation Cutoff",
+      valueText: "1 slot-day booking fee · cancel refused past 50% work or completion",
+      detail: "Booking holds a 1 slot-day booking fee (forfeit on cancel); requester-only cancellation returns the entire bill to your hold before half the work units elapse (forfeiting booking + elapsed work fee) and is refused past 50%.",
+    },
+    {
+      id: "storage_grace_and_forfeiture",
+      label: "28-IC-Day Uncollected Storage Grace & Facility Seizure",
+      valueText: "28 IC days free · then 1 slot-day/day until dry -> seized to stores",
+      detail: "Finished output auto-delivers into escrow with 28 IC days of free storage; after grace, 1 slot-day per day is billed until the payer account runs dry, at which point the facility seizes uncollected goods into its own stores.",
+    },
+  ];
+  return {
+    maxOpenContractsPerActor: 16,
+    maxBillLines: 10,
+    maxMoveLots: 32,
+    storageGraceIcDays: 28,
+    cancelCutoffPct: 50,
+    bookingFeeSlotDays: 1,
+    supportsBatchDeliverAll: true,
+    rules,
+    status: "works_contract_ready",
+    statusLabel: "Max 16 Contracts · 10 Bill Lines · 50% Cancel Cutoff · 28-Day Storage Grace",
+    advisoryNote:
+      "Works and yard orders cap at 16 open contracts per actor (10 bill lines, 32 lots/move), supporting =all batch delivery and direct +works/buy into escrow. Booking holds a 1 slot-day fee, cancellation is refused past 50% work (returning the bill before cutoff minus booking/elapsed fees), and uncollected output accrues 1 slot-day/day storage after 28 IC days before facility seizure.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PortFacilityCapRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortFacilityCapabilitiesPlan {
+  facilityBlockTypesCount: number;
+  refineryBookableSlots: number;
+  ceresBuildsLightHullsOnly: boolean;
+  stickneyHoldsHeavyYardCapability: boolean;
+  ownerHeldSalePreservesBuyerTerms: boolean;
+  rules: PortFacilityCapRuleRow[];
+  status: "yard_plant_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkWorksCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPortFacilityCapabilitiesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortFacilityCapabilitiesPlan {
+  const rules: PortFacilityCapRuleRow[] = [
+    {
+      id: "ceres_light_vs_stickney_heavy",
+      label: "Ceres Light Slipway vs Stickney Heavy Yard Capability",
+      valueText: "Ceres: light hulls only · Stickney: heavy + all hulls & +yard/fund",
+      detail: "Ceres holds tacsim.yard for light hulls (Dray, Dray-P, prospector, escort, tender, wrecker), while Stickney adds tacsim.yard.heavy to build every heavy hull and supports organization treasury funding via +yard/fund.",
+    },
+    {
+      id: "owner_only_refinery_mill",
+      label: "Owner-Only Refinery Smelt Slot Driven by Stock-Clerk Mills",
+      valueText: "3 titled blocks (refinery/works/yard) · 1 owner-only refinery slot",
+      detail: "Each port's refinery, works, and yard rooms open as titled assets; the refinery holds 1 owner-only smelt slot never publicly booked—refining runs on the vendor's refine mill row during stock clerk ticks.",
+    },
+    {
+      id: "owner_held_facility_sale",
+      label: "Owner-Held Facility Sales Preserve Buyer Terms & Growth",
+      valueText: "Buyer terms persist across lane updates · capabilities may grow only",
+      detail: "Once a port facility is sold via market asset sale into owner-held hands, buyer ownership and custom terms stay preserved across re-terms; lane updates can widen capability sets in place without dropping existing ones.",
+    },
+  ];
+  return {
+    facilityBlockTypesCount: 3,
+    refineryBookableSlots: 1,
+    ceresBuildsLightHullsOnly: true,
+    stickneyHoldsHeavyYardCapability: true,
+    ownerHeldSalePreservesBuyerTerms: true,
+    rules,
+    status: "yard_plant_ready",
+    statusLabel: "3 Titled Blocks · Ceres Light / Stickney Heavy Yard · Owner-Held Terms Persist",
+    advisoryNote:
+      "Port refineries, works, and yards open as titled industrial assets (3 block types): refineries run 1 owner-only smelt slot via vendor refine mills, Ceres's yard builds light hulls only while Stickney holds tacsim.yard.heavy for all hulls and +yard/fund, and sold owner-held facilities preserve buyer terms across lane updates.",
+    checkYardCommand: "+yard",
+    checkWorksCommand: "+works",
+    checkShipCommand: "+ship",
+  };
+}
