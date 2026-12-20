@@ -243,11 +243,13 @@ import {
   buildGeologyLatticeAndClaimRulesAdvisor,
   buildHaulContractBondAndCustodyAdvisor,
   buildHullScrapAndStripRecoveryAdvisor,
+  buildMindAuthorRulesAndRetirementAdvisor,
   buildMindProcurementRankingAdvisor,
   buildOwnStockMillCadenceAdvisor,
   buildPassagePlannerPhysicsAdvisor,
   buildPortLawAndSecurityJurisdictionAdvisor,
   buildProspectingLicenseGraceAdvisor,
+  buildRegistryFineAndSeizureRulesAdvisor,
   buildRelayLossAndConcordReliefAdvisor,
   buildSailingOrdersQueueRulesAdvisor,
   buildSixDofDockingEnvelopeAdvisor,
@@ -7462,5 +7464,35 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(watch.checkPlansCommand).toBe("+sortie/plans");
     expect(watch.checkMindsCommand).toBe("+minds");
     expect(watch.checkCrewCommand).toBe("+sortie/crew");
+  });
+
+  it("Wave RW: computes mind profile rule authoring bounds and Registry fine / in-place core seizure terms", () => {
+    // 1. Mind Profile Rule Authoring Grammar & Retirement Gate
+    const auth = buildMindAuthorRulesAndRetirementAdvisor({});
+    expect(auth.status).toBe("mind_author_rules_ready");
+    expect(auth.maxRuleAsciiBytes).toBe(1024);
+    expect(auth.maxRuleAndTerms).toBe(4);
+    expect(auth.maxHitWithinSecs).toBe(300);
+    expect(auth.maxHostilesThreshold).toBe(24);
+    expect(auth.orderKindCount).toBe(7);
+    expect(auth.symbolicAllUntilCheckout).toBe(true);
+    expect(auth.markedRetirementBlocksFallback).toBe(true);
+    expect(auth.rules).toHaveLength(3);
+    expect(auth.checkMindsCommand).toBe("+minds");
+    expect(auth.checkCoreCommand).toBe("+core");
+    expect(auth.checkShipCommand).toBe("+ship");
+
+    // 2. Registry Mind Fines & In-Place Core Seizure / Forfeit Rules
+    const fine = buildRegistryFineAndSeizureRulesAdvisor({});
+    expect(fine.status).toBe("registry_fine_seizure_ready");
+    expect(fine.maxFineRecordBytes).toBe(2048);
+    expect(fine.finesProcessedPerTick).toBe(32);
+    expect(fine.fineAttachesToInspectedHolder).toBe(true);
+    expect(fine.seizureImpoundsCoreInPlace).toBe(true);
+    expect(fine.forfeitTransfersTitleAfterHold).toBe(true);
+    expect(fine.rules).toHaveLength(3);
+    expect(fine.checkCoreCommand).toBe("+core");
+    expect(fine.checkMindsCommand).toBe("+minds");
+    expect(fine.checkShipCommand).toBe("+ship");
   });
 });

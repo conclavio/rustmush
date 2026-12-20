@@ -35804,3 +35804,133 @@ export function buildOrderWatchAttributionRulesAdvisor(
     checkCrewCommand: "+sortie/crew",
   };
 }
+
+// ── Wave RW (PR 106): Mind Profile Rule Authoring & Retirement + Registry Fines & In-Place Core Seizure ──
+
+export interface MindAuthorRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindAuthorRulesAndRetirementPlan {
+  maxRuleAsciiBytes: number;
+  maxRuleAndTerms: number;
+  maxHitWithinSecs: number;
+  maxHostilesThreshold: number;
+  orderKindCount: number;
+  symbolicAllUntilCheckout: boolean;
+  markedRetirementBlocksFallback: boolean;
+  rules: MindAuthorRuleRow[];
+  status: "mind_author_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMindAuthorRulesAndRetirementAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindAuthorRulesAndRetirementPlan {
+  const rules: MindAuthorRuleRow[] = [
+    {
+      id: "rule_grammar_bounds",
+      label: "Profile Rule Byte Ceiling, 1-to-4 Term Limit & Think Predicates",
+      valueText: "Max 1,024 ASCII bytes · 1..4 AND terms · hit <=300 s · hostiles >=0..24",
+      detail: "Authored mind profile rules enforce a 1,024-byte ASCII limit and 1 to 4 AND-conjunction terms combining native terms with think predicates (hit within up to 300 s / 300,000 ms, hostiles >= up to 24, and 7 order kinds).",
+    },
+    {
+      id: "symbolic_all_and_checkout",
+      label: "Symbolic Action Operands Bound Only at Hull Checkout",
+      valueText: "Action ALL stays symbolic · no contact IDs · hardware bound at checkout",
+      detail: "Authored rows remain hardware-agnostic until checkout binds a specific hull's mounts: ALL is valid only as a fire action operand (refused in odds/rounds terms) and rows can never capture raw contact IDs.",
+    },
+    {
+      id: "marked_retirement_gate",
+      label: "Acknowledged Roll Retirement Without Lifecycle Fallback",
+      valueText: "Live connection binding check · marked refusal never falls back",
+      detail: "Retiring a filed mind submits an observed authoritative Roll retirement request checking live connection binding and queue capacity; a marked refusal never silently falls back to lifecycle publication.",
+    },
+  ];
+  return {
+    maxRuleAsciiBytes: 1024,
+    maxRuleAndTerms: 4,
+    maxHitWithinSecs: 300,
+    maxHostilesThreshold: 24,
+    orderKindCount: 7,
+    symbolicAllUntilCheckout: true,
+    markedRetirementBlocksFallback: true,
+    rules,
+    status: "mind_author_rules_ready",
+    statusLabel: "1,024 ASCII Bytes · 1-4 Terms · 7 Order Kinds · Symbolic Checkout · Clean Retire",
+    advisoryNote:
+      "Mind profile rules allow up to 1,024 ASCII bytes and 1-4 AND terms spanning native checks plus think predicates (hit within <=300 s, hostiles >=0..24, 7 order kinds). Action ALL stays symbolic until hull checkout (never valid in odds/rounds, no raw contact IDs), and marked Roll retirements never fall back to publication.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface RegistryFineRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RegistryFineAndSeizureRulesPlan {
+  maxFineRecordBytes: number;
+  finesProcessedPerTick: number;
+  fineAttachesToInspectedHolder: boolean;
+  seizureImpoundsCoreInPlace: boolean;
+  forfeitTransfersTitleAfterHold: boolean;
+  rules: RegistryFineRuleRow[];
+  status: "registry_fine_seizure_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkMindsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildRegistryFineAndSeizureRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RegistryFineAndSeizureRulesPlan {
+  const rules: RegistryFineRuleRow[] = [
+    {
+      id: "fine_follows_inspected_holder",
+      label: "Registry Fines Lock to the Title Holder Recorded at Inspection",
+      valueText: "Title transfer never dodges fine · opens levy account if none · 32/tick",
+      detail: "Registry fines for ungoverned cores attach to the title holder captured on the inspection record itself (2,048-byte cap, levied 32 per second tick); moving hull title afterward dodges nothing, and a holder without an account gets one opened at levy to carry the debt.",
+    },
+    {
+      id: "in_place_core_seizure",
+      label: "In-Place Core Impound on Ungoverned, Gray, or Heirloom Findings",
+      valueText: "Core stays fitted · title marked Disputed · seal treats hull as no core",
+      detail: "When grounded by the hull's newest inspection within seizure_inspection_max_age_ic_days, Registry seizure impounds the fitted core in place—marking its title Disputed so mind sealing treats the hull as carrying no usable core.",
+    },
+    {
+      id: "forfeit_after_hold_window",
+      label: "Hold Window Before Closed Registry Forfeit Title Transfer",
+      valueText: "Refused inside seizure_hold_ic_days · transfers title to Registry after hold",
+      detail: "Forfeiture is refused while a seized core remains inside its seizure_hold_ic_days grace period; once elapsed, the closed forfeit plan releases the dispute claim and transfers core title permanently to the Registry organization.",
+    },
+  ];
+  return {
+    maxFineRecordBytes: 2048,
+    finesProcessedPerTick: 32,
+    fineAttachesToInspectedHolder: true,
+    seizureImpoundsCoreInPlace: true,
+    forfeitTransfersTitleAfterHold: true,
+    rules,
+    status: "registry_fine_seizure_ready",
+    statusLabel: "Fine Locks to Inspected Holder · In-Place Disputed Impound · Forfeit After Hold",
+    advisoryNote:
+      "Registry fines for ungoverned cores attach permanently to the hull title holder recorded at inspection (transferring title never dodges levy, and missing accounts are opened with debt; 32/tick). Seizure impounds ungoverned, gray, or heirloom cores in place as Disputed (sealing treats as no core), with forfeit transferring title to the Registry only after seizure_hold_ic_days.",
+    checkCoreCommand: "+core",
+    checkMindsCommand: "+minds",
+    checkShipCommand: "+ship",
+  };
+}
