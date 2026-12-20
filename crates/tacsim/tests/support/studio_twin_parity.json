@@ -3477,5 +3477,80 @@
       ],
       "secondRunChanged": false
     }
+  },
+  "ballisticsPowerPackReadinessAndHealer": {
+    "beforeHeal": {
+      "isBallisticsPowerPack": true,
+      "resolutionCount": 1,
+      "ammunitionCount": 1,
+      "coreCount": 1,
+      "plantCount": 1,
+      "totalEntries": 4,
+      "coveredCoreClasses": [],
+      "missingCoreClasses": [
+        "I",
+        "II",
+        "III"
+      ],
+      "hasGovernedCore": false,
+      "hasUngovernedCore": false,
+      "coveredPlantTiers": [],
+      "missingPlantTiers": [
+        "Light / Drone",
+        "Armored Vehicle",
+        "Biped / Walker",
+        "Station / Aux",
+        "Orbital Hauler",
+        "Capital Ship"
+      ],
+      "totalErrors": 9,
+      "totalWarnings": 17,
+      "autoFixableCount": 26,
+      "readinessScore": 0,
+      "grade": "F",
+      "readyForRelease": false
+    },
+    "afterHeal": {
+      "changed": true,
+      "repairedResolutions": 4,
+      "repairedAmmunition": 3,
+      "repairedCores": 3,
+      "synthesizedCores": 3,
+      "repairedPlants": 5,
+      "synthesizedPlants": 5,
+      "totalActions": 23,
+      "resolutionCountAfter": 1,
+      "ammunitionCountAfter": 1,
+      "coreCountAfter": 4,
+      "plantCountAfter": 6,
+      "totalEntriesAfter": 12,
+      "coveredCoreClassesAfter": [
+        "I",
+        "II",
+        "III"
+      ],
+      "hasGovernedCoreAfter": true,
+      "hasUngovernedCoreAfter": true,
+      "coveredPlantTiersAfter": [
+        "Light / Drone",
+        "Armored Vehicle",
+        "Biped / Walker",
+        "Station / Aux",
+        "Orbital Hauler",
+        "Capital Ship"
+      ],
+      "totalErrorsAfter": 0,
+      "totalWarningsAfter": 0,
+      "autoFixableCountAfter": 0,
+      "readinessScoreAfter": 100,
+      "gradeAfter": "A",
+      "readyForReleaseAfter": true,
+      "pMaxAfter": 810,
+      "beamDamageAfter": 25,
+      "beamLoadAfter": 100,
+      "coreClassAfter": "I",
+      "plantMassAfter": 300,
+      "secondRunChanged": false
+    }
   }
 }

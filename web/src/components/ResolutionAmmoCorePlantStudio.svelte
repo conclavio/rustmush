@@ -1,12 +1,14 @@
 <script lang="ts">
   // Visual Direct-Fire Resolution Curve, Ammunition Breach Matrix, Compute Core
   // Capabilities, and Power Plant Lifecycle editors (Content Studio PR 25).
+  import type { JsonValue } from "$lib/proto";
   import {
     AMMUNITION_PRESETS,
     COMPUTE_CORE_PRESETS,
     POWER_PLANT_PRESETS,
     RESOLUTION_CURVE_PRESETS,
     analyzeAmmunition,
+    analyzeBallisticsPowerPackReadiness,
     analyzeComputeCore,
     analyzePowerPlant,
     analyzeResolution,
@@ -16,6 +18,7 @@
     buildResolutionPresetPatch,
     evaluateReferenceEngagements,
     evaluateResolutionShot,
+    healBallisticsPowerPack,
     normalizePowerPlant,
     normalizeResolutionCurve,
     type AmmunitionPresetId,
@@ -27,11 +30,15 @@
   let {
     kind,
     def,
+    documentJson = null,
     onPatch,
+    onChangeDoc,
   }: {
     kind: string;
     def: Record<string, unknown>;
+    documentJson?: JsonValue | null;
     onPatch: (patch: Record<string, unknown>) => void;
+    onChangeDoc?: (next: JsonValue) => void;
   } = $props();
 
   let probeWidthCm = $state<number>(350);
@@ -46,6 +53,15 @@
   const ammo = $derived(kind === "ammunition" ? analyzeAmmunition(def) : null);
   const core = $derived(kind === "core" ? analyzeComputeCore(def) : null);
   const plant = $derived(kind === "plant" ? analyzePowerPlant(def) : null);
+  const packReadiness = $derived(
+    documentJson ? analyzeBallisticsPowerPackReadiness(documentJson) : null,
+  );
+
+  function handleHealPack(): void {
+    if (!documentJson || !onChangeDoc) return;
+    const healed = healBallisticsPowerPack(documentJson);
+    if (healed.changed) onChangeDoc(healed.doc);
+  }
 
   function updateKnot(idx: number, field: 0 | 1, val: number): void {
     if (!resolution) return;
@@ -117,6 +133,41 @@
     onPatch(buildResolutionPresetPatch(presetId));
   }
 </script>
+
+{#if packReadiness && packReadiness.isBallisticsPowerPack}
+  <div class="bp-card" data-testid="ballistics-power-readiness-bar">
+    <div class="bp-head">
+      <strong>
+        Pack Readiness: Grade {packReadiness.grade} ({packReadiness.readinessScore}%)
+      </strong>
+      <div class="bp-pills">
+        <span class="bp-pill">
+          {packReadiness.totalEntries} entries · {packReadiness.totalErrors} err / {packReadiness.totalWarnings} warn
+        </span>
+        {#if packReadiness.coreCount > 0}
+          <span class="bp-pill">
+            Cores: {packReadiness.coveredCoreClasses.length}/3 classes
+          </span>
+        {/if}
+        {#if packReadiness.plantCount > 0}
+          <span class="bp-pill">
+            Plants: {packReadiness.coveredPlantTiers.length}/6 tiers
+          </span>
+        {/if}
+        {#if onChangeDoc && packReadiness.autoFixableCount > 0}
+          <button
+            type="button"
+            class="bp-fix-btn"
+            data-testid="ballistics-power-heal-btn"
+            onclick={handleHealPack}
+          >
+            Heal Pack ({packReadiness.autoFixableCount})
+          </button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if kind === "resolution" && resolution && shotProbe}
   {@const maxX = Math.max(2000, ...resolution.knots.map((k) => k.x))}

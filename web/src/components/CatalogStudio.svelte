@@ -1034,7 +1034,9 @@
             <ResolutionAmmoCorePlantStudio
               kind="ammunition"
               {def}
+              {documentJson}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+              onChangeDoc={onChange}
             />
           {:else if activeRuleEntry.kind === "sensor"}
             {@const profile = computeSensorProfile(def as JsonValue)}
@@ -1399,7 +1401,9 @@
             <ResolutionAmmoCorePlantStudio
               kind="core"
               {def}
+              {documentJson}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+              onChangeDoc={onChange}
             />
           {:else if activeRuleEntry.kind === "plant"}
             <div class="field-grid">
@@ -1439,7 +1443,9 @@
             <ResolutionAmmoCorePlantStudio
               kind="plant"
               {def}
+              {documentJson}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+              onChangeDoc={onChange}
             />
           {:else if activeRuleEntry.kind === "space_mount"}
             {@const mountSummary = parseSpaceMountSummary(def as JsonValue)}
@@ -3169,7 +3175,9 @@
             <ResolutionAmmoCorePlantStudio
               kind="resolution"
               {def}
+              {documentJson}
               onPatch={(patch) => patchRuleDef(activeRuleEntry.id, patch)}
+              onChangeDoc={onChange}
             />
           {:else if activeRuleEntry.kind === "arena" && documentJson}
             <ArenaStudio

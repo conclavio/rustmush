@@ -1,10 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { JsonValue } from "../proto";
 import {
   analyzeAmmunition,
+  analyzeBallisticsPowerPackReadiness,
   analyzeComputeCore,
   analyzePowerPlant,
   analyzeResolution,
   evaluateResolutionShot,
+  healBallisticsPowerPack,
 } from "./ballistics-power-studio";
 
 describe("ballistics-power-studio", () => {
@@ -85,5 +90,39 @@ describe("ballistics-power-studio", () => {
       states: ["off", "starting", "online", "online"],
     });
     expect(dupPlant.warnings.some((w) => w.includes("duplicate"))).toBe(true);
+  });
+
+  it("scores all 8 shipped resolution, ammunition, cores, and plants packs 100% Grade A and heals empty packs", () => {
+    const relPaths = [
+      "resolution.json",
+      "ammunition/ap_30.json",
+      "ammunition/ball_762.json",
+      "ammunition/he_105.json",
+      "ammunition/laser_charge.json",
+      "ammunition/missile_round.json",
+      "cores/cores.json",
+      "plants/plants.json",
+    ];
+    for (const rel of relPaths) {
+      const full = path.resolve(process.cwd(), "..", "crates", "tacsim", "content", rel);
+      const doc = JSON.parse(readFileSync(full, "utf8")) as JsonValue;
+      const ready = analyzeBallisticsPowerPackReadiness(doc);
+      expect(ready.readinessScore, rel).toBe(100);
+      expect(ready.grade, rel).toBe("A");
+      expect(ready.readyForRelease, rel).toBe(true);
+      expect(ready.autoFixableCount, rel).toBe(0);
+      expect(healBallisticsPowerPack(doc).changed, rel).toBe(false);
+    }
+
+    const emptyDoc: JsonValue = {
+      manifest: { id: "tacsim.pack.empty_bp", version: 1, kind: "rules_definition" },
+      entries: {},
+    };
+    const emptyHeal = healBallisticsPowerPack(emptyDoc);
+    expect(emptyHeal.changed).toBe(true);
+    expect(emptyHeal.afterReadiness.readinessScore).toBe(100);
+    expect(emptyHeal.afterReadiness.grade).toBe("A");
+    expect(emptyHeal.afterReadiness.readyForRelease).toBe(true);
+    expect(healBallisticsPowerPack(emptyHeal.doc).changed).toBe(false);
   });
 });
