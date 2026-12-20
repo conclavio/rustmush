@@ -99,6 +99,33 @@ export interface SpaceFireSnapshot {
   callsign?: string | null;
   cockpitContacts?: SpaceCockpitContactRow[];
   canopyBodies?: SpaceCanopyBody[];
+  /** Wave NZ: Live reaction mass / coolant reserve in kilograms from `space.cockpit.propellant_kg`. */
+  propellantKg?: number | null;
+  /** Wave NZ: Active subsystem critical damage slugs (`radiator`, `drive`, `pdc`, `sensor`). */
+  crits?: string[];
+  /** Wave NZ: Remaining ECM decoy canisters from `space.cockpit.decoys_remaining`. */
+  decoysRemaining?: number | null;
+  /** Wave NZ: Remaining active ECM decoy burn time in milliseconds (`space.cockpit.active_decoy_ms`). */
+  activeDecoyMs?: number;
+}
+
+export interface SpaceSubsystemCritItem {
+  slug: string;
+  label: string;
+  repairCommand: string;
+}
+
+export interface SpaceEngineeringState {
+  crits: SpaceSubsystemCritItem[];
+  propellantKg: number | null;
+  decoysRemaining: number | null;
+  activeDecoySec: number;
+  canRepair: boolean;
+  repairDisabledReason: string | null;
+  canCoolant: boolean;
+  coolantDisabledReason: string | null;
+  canDecoy: boolean;
+  decoyDisabledReason: string | null;
 }
 
 export interface SpaceProgradeAlignment {
@@ -118,7 +145,15 @@ export interface SpaceShipVitals {
 }
 
 export interface SpaceCombatAlertItem {
-  id: "hull_critical" | "heat_critical" | "mounts_down" | "mounts_hot" | "mounts_dry" | "mounts_low" | "low_dv";
+  id:
+    | "hull_critical"
+    | "subsystem_crit"
+    | "heat_critical"
+    | "mounts_down"
+    | "mounts_hot"
+    | "mounts_dry"
+    | "mounts_low"
+    | "low_dv";
   severity: "danger" | "warn";
   label: string;
   detail: string;
@@ -211,15 +246,32 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       detail: `${snap.hullPct}% integrity`,
     });
   }
+  const activeCrits = snap.crits ?? [];
+  if (activeCrits.length > 0) {
+    const firstSlug = activeCrits[0]!;
+    const critLabels = activeCrits.slice(0, 3).map(formatSubsystemCritLabel);
+    alerts.push({
+      id: "subsystem_crit",
+      severity: "danger",
+      label: activeCrits.length === 1 ? "Subsystem Crit" : `${activeCrits.length} Subsystem Crits`,
+      detail: critLabels.join(", "),
+      actionLabel: `Repair ${formatSubsystemCritLabel(firstSlug)}`,
+      actionCommand: formatSubsystemRepairCommand(firstSlug),
+    });
+  }
   if (snap.heatPermille !== null && snap.heatPermille >= 850) {
     const heatPct = Math.round(snap.heatPermille / 10);
+    const canVentCoolant =
+      snap.thrustPermille <= 0 &&
+      typeof snap.propellantKg === "number" &&
+      snap.propellantKg >= 250;
     alerts.push({
       id: "heat_critical",
       severity: snap.heatPermille >= 950 ? "danger" : "warn",
       label: "Thermal Overload",
       detail: `${heatPct}% heat`,
-      actionLabel: "Cut Thrust (0%)",
-      actionCommand: "+helm/thrust 0",
+      actionLabel: canVentCoolant ? "Vent Coolant" : "Cut Thrust (0%)",
+      actionCommand: canVentCoolant ? "+helm/coolant" : "+helm/thrust 0",
     });
   }
   const downMounts = snap.mounts.filter((m) => m.state === "down").map((m) => m.id);
@@ -336,6 +388,102 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     callsign: null,
     cockpitContacts: [],
     canopyBodies: [],
+    propellantKg: null,
+    crits: [],
+    decoysRemaining: null,
+    activeDecoyMs: 0,
+  };
+}
+
+/** Wave NZ: Human-readable label for a canonical `space.cockpit.crits[]` slug. */
+export function formatSubsystemCritLabel(slug: string): string {
+  switch (slug.trim().toLowerCase()) {
+    case "radiator":
+      return "Radiator";
+    case "drive":
+      return "Main Drive";
+    case "pdc":
+      return "Point Defense";
+    case "sensor":
+      return "Sensors";
+    default: {
+      const clean = slug.trim();
+      return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "Subsystem";
+    }
+  }
+}
+
+/** Wave NZ: Format `+helm/repair <slug>` for underway damage-control recovery. */
+export function formatSubsystemRepairCommand(slug: string): string {
+  const clean = slug.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  return clean ? `+helm/repair ${clean}` : "+helm/repair";
+}
+
+/**
+ * Wave NZ: Evaluates underway Space Engineering & Countermeasures controls
+ * (`+helm/repair`, `+helm/coolant`, `+tac/decoy`) against live `space.cockpit`
+ * telemetry, hull state, docking lock, and bridge station permissions.
+ */
+export function evaluateSpaceEngineeringState(
+  snap: SpaceFireSnapshot,
+  opts: { hullWrecked?: boolean; dockingActive?: boolean; seat?: string | null } = {},
+): SpaceEngineeringState {
+  const wrecked = opts.hullWrecked ?? isSpaceHullDisabled(snap);
+  const docking = opts.dockingActive === true;
+  const seat = opts.seat ?? null;
+  const propellantKg = snap.propellantKg ?? null;
+  const decoysRemaining = snap.decoysRemaining ?? null;
+  const activeDecoyMs = Math.max(0, Math.trunc(snap.activeDecoyMs ?? 0));
+  const activeDecoySec = activeDecoyMs > 0 ? Math.ceil(activeDecoyMs / 1000) : 0;
+
+  const crits: SpaceSubsystemCritItem[] = (snap.crits ?? [])
+    .map((raw) => raw.trim().toLowerCase())
+    .filter(Boolean)
+    .map((slug) => ({
+      slug,
+      label: formatSubsystemCritLabel(slug),
+      repairCommand: formatSubsystemRepairCommand(slug),
+    }));
+
+  const hasDcSeat = spaceSeatHasChannel(seat, "damage_control");
+  const hasMoveSeat = spaceSeatHasChannel(seat, "movement");
+  const hasFireOrSensorsSeat =
+    spaceSeatHasChannel(seat, "fire") || spaceSeatHasChannel(seat, "sensors");
+
+  let repairDisabledReason: string | null = null;
+  if (wrecked) repairDisabledReason = "Hull wrecked — underway damage control offline";
+  else if (docking) repairDisabledReason = "Unavailable during 6-DOF docking approach";
+  else if (!hasDcSeat) repairDisabledReason = "Requires Command or Engineering bridge station";
+
+  let coolantDisabledReason: string | null = null;
+  if (wrecked) coolantDisabledReason = "Hull wrecked — coolant valves offline";
+  else if (docking) coolantDisabledReason = "Unavailable during 6-DOF docking approach";
+  else if (!hasDcSeat && !hasMoveSeat)
+    coolantDisabledReason = "Requires Command, Engineering, or Helm bridge station";
+  else if (snap.heatPermille === null || snap.heatPermille <= 0)
+    coolantDisabledReason = "Thermal load already at 0% — blowdown not needed";
+  else if (propellantKg !== null && propellantKg < 250)
+    coolantDisabledReason = `Insufficient propellant reserve (${propellantKg} kg left; needs 250 kg)`;
+
+  let decoyDisabledReason: string | null = null;
+  if (wrecked) decoyDisabledReason = "Hull wrecked — ECM launchers offline";
+  else if (docking) decoyDisabledReason = "Unavailable during 6-DOF docking approach";
+  else if (!hasFireOrSensorsSeat)
+    decoyDisabledReason = "Requires Command, Tactical, or EW bridge station";
+  else if (decoysRemaining === null || decoysRemaining <= 0)
+    decoyDisabledReason = "No ECM decoy canisters remaining";
+
+  return {
+    crits,
+    propellantKg,
+    decoysRemaining,
+    activeDecoySec,
+    canRepair: repairDisabledReason === null && crits.length > 0,
+    repairDisabledReason,
+    canCoolant: coolantDisabledReason === null,
+    coolantDisabledReason,
+    canDecoy: decoyDisabledReason === null,
+    decoyDisabledReason,
   };
 }
 
@@ -458,6 +606,29 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["callsign"] === "string" && root["callsign"].trim().length > 0
       ? root["callsign"].trim()
       : null;
+  const propellantKg =
+    typeof root["propellant_kg"] === "number" && Number.isFinite(root["propellant_kg"])
+      ? Math.max(0, Math.round(root["propellant_kg"]))
+      : null;
+  const crits: string[] = [];
+  if (Array.isArray(root["crits"])) {
+    const seenCrits = new Set<string>();
+    for (const item of root["crits"]) {
+      if (typeof item !== "string") continue;
+      const slug = item.trim().toLowerCase();
+      if (!slug || seenCrits.has(slug)) continue;
+      seenCrits.add(slug);
+      crits.push(slug);
+    }
+  }
+  const decoysRemaining =
+    typeof root["decoys_remaining"] === "number" && Number.isFinite(root["decoys_remaining"])
+      ? Math.max(0, Math.trunc(root["decoys_remaining"]))
+      : null;
+  const activeDecoyMs =
+    typeof root["active_decoy_ms"] === "number" && Number.isFinite(root["active_decoy_ms"])
+      ? Math.max(0, Math.trunc(root["active_decoy_ms"]))
+      : 0;
 
   let mining: SpaceMiningState | null = null;
   const miningObj = asObj(root["mining"]);
@@ -644,6 +815,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       callsign,
       cockpitContacts,
       canopyBodies,
+      propellantKg,
+      crits,
+      decoysRemaining,
+      activeDecoyMs,
     };
   }
 
@@ -724,6 +899,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     callsign,
     cockpitContacts,
     canopyBodies,
+    propellantKg,
+    crits,
+    decoysRemaining,
+    activeDecoyMs,
   };
 }
 

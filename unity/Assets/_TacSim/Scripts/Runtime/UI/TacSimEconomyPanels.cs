@@ -415,6 +415,10 @@ namespace TacSim.UI
         public int ParsedIndustryOrderCount { get; private set; }
         public ParsedBayReport LatestBayReport { get; private set; } = new ParsedBayReport();
         public ParsedCoreDesk LatestCoreDesk { get; private set; } = new ParsedCoreDesk();
+        public string CoreDeskSummarySnapshot { get; private set; } = string.Empty;
+        private InputField _coreOfferTargetInput;
+        private InputField _coreOfferBuyerInput;
+        private InputField _coreOfferPriceInput;
         public ParsedSortieBoard LatestSortieBoard { get; private set; } = new ParsedSortieBoard();
         public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
@@ -1223,6 +1227,36 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(coreId)) return false;
             string id = coreId.Trim().TrimStart('#');
             _emitCommand?.Invoke(confirm ? $"+core/accept #{id}=go" : $"+core/accept #{id}");
+            return true;
+        }
+
+        public bool TriggerCoreSellForTests(string coreRef, bool confirm = true)
+        {
+            string cmd = TacSimEconomyParsers.FormatCoreSellCommand(coreRef, confirm);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerCoreOfferForTests(string targetRef, string buyer, decimal priceCredits)
+        {
+            string cmd = TacSimEconomyParsers.FormatCoreOfferCommand(targetRef, buyer, priceCredits);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerCoreWithdrawOfferForTests(string targetRef)
+        {
+            string cmd = TacSimEconomyParsers.FormatCoreOfferWithdrawCommand(targetRef);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _emitCommand?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerEndUserApplyForTests(bool confirm = false)
+        {
+            _emitCommand?.Invoke(confirm ? "+enduser/apply go" : "+enduser/apply");
             return true;
         }
 
@@ -3083,6 +3117,7 @@ namespace TacSim.UI
                 onConfirmed: () => _emitCommand?.Invoke($"+bay/order {ResolveBayTarget()}=all"));
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
+            CreateButton(topRow, "End-User", new Color(0.34f, 0.22f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
             CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () => _emitCommand?.Invoke("@facility/list"));
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
@@ -4666,9 +4701,11 @@ namespace TacSim.UI
                     RebuildIndustryCatalogCards(tradeForIndustry);
             }
 
-            // Wave J: Governed Core Shop cards (catalogue tiers, cores in hand, private offers)
+            // Wave J + Wave NZ: Governed Core Shop cards (catalogue tiers, Class III end-user gate, fixed buy-back =go, private offer composer & withdraw)
+            CoreDeskSummarySnapshot = string.Empty;
             if (core.HasData)
             {
+                var coreSb = new List<string>();
                 string hull = ResolveBayTarget();
                 var shopCard = CreateCardRow(_industryOrderCardsRoot, "CoreShopHeaderCard", new Color(0.14f, 0.14f, 0.30f, 0.94f), 44f);
                 string statusText = !string.IsNullOrEmpty(core.CounterStatus)
@@ -4676,6 +4713,7 @@ namespace TacSim.UI
                     : (!string.IsNullOrEmpty(core.BuyPreviewClass)
                         ? $"Quote Class {core.BuyPreviewClass}: {core.BuyPreviewPrice} ({core.BuyPreviewHours} IC hrs)"
                         : (string.IsNullOrEmpty(core.ShopName) ? "Governed Core Counter" : $"{core.ShopName} — {core.ShopLocation}"));
+                coreSb.Add(statusText);
                 var shLbl = CreateText(shopCard.transform, $"[CORE SHOP]\n{statusText}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(shLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
                 var c1 = CreateButton(shopCard.transform, "CLASS I", new Color(0.20f, 0.38f, 0.56f), () => _emitCommand?.Invoke("+core/buy I"));
@@ -4685,13 +4723,73 @@ namespace TacSim.UI
                 var c3 = CreateButton(shopCard.transform, "CLASS III", new Color(0.38f, 0.24f, 0.52f), () => _emitCommand?.Invoke("+core/buy III"));
                 SetRect(c3.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-8f, -5f));
 
+                // Wave NZ: Class III End-User Registry gate card (+enduser/show, +enduser/apply [go])
+                bool euReg = core.EndUserStatus != null && core.EndUserStatus.State == EndUserStandingState.Registered;
+                bool euSusp = core.EndUserStatus != null && core.EndUserStatus.State == EndUserStandingState.Suspended;
+                Color euBg = euReg
+                    ? new Color(0.08f, 0.28f, 0.20f, 0.94f)
+                    : (euSusp ? new Color(0.38f, 0.14f, 0.14f, 0.94f) : new Color(0.18f, 0.14f, 0.30f, 0.94f));
+                string euText = core.EndUserStatus != null && !string.IsNullOrEmpty(core.EndUserStatus.DetailText)
+                    ? $"[END-USER] {core.EndUserStatus.DetailText}"
+                    : "[END-USER] Class III Command Cores require one-time Registry registration.";
+                coreSb.Add(euText);
+                var euCard = CreateCardRow(_industryOrderCardsRoot, "CoreEndUserCard", euBg, 38f);
+                var euLbl = CreateText(euCard.transform, euText, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(euLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-204f, -2f));
+                var euChk = CreateButton(euCard.transform, "CHECK", new Color(0.22f, 0.32f, 0.46f), () => _emitCommand?.Invoke("+enduser/show"));
+                SetRect(euChk.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 5f), new Vector2(-128f, -5f));
+                if (!euReg && !euSusp)
+                {
+                    var euRegBtn = CreateConfirmButton(
+                        euCard.transform,
+                        "core_enduser_apply",
+                        "REGISTER III",
+                        "CONFIRM REG",
+                        new Color(0.38f, 0.22f, 0.54f),
+                        onFirstClickPreview: () => _emitCommand?.Invoke("+enduser/apply"),
+                        onConfirmed: () => _emitCommand?.Invoke("+enduser/apply go"));
+                    SetRect(euRegBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 5f), new Vector2(-8f, -5f));
+                }
+
+                // Wave NZ: Live buy-back sell quote confirmation banner (+core/sell #<id>=go)
+                if (core.SellQuote != null && !string.IsNullOrEmpty(core.SellQuote.CoreId))
+                {
+                    string sqId = core.SellQuote.CoreId;
+                    string sqCmd = core.SellQuote.ConfirmCommand;
+                    string sqText = $"[BUY-BACK QUOTE] Core #{sqId}: {core.SellQuote.PriceText}";
+                    coreSb.Add(sqText);
+                    var sqCard = CreateCardRow(_industryOrderCardsRoot, $"CoreSellQuote_{sqId}", new Color(0.32f, 0.22f, 0.10f, 0.95f), 40f);
+                    var sqLbl = CreateText(sqCard.transform, sqText, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.78f));
+                    SetRect(sqLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
+                    var sqBtn = CreateConfirmButton(
+                        sqCard.transform,
+                        $"core_sell_quote_{sqId}",
+                        "SELL CORE",
+                        "CONFIRM SELL",
+                        new Color(0.56f, 0.26f, 0.14f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm($"Confirm buy-back of Core #{sqId} for {core.SellQuote.PriceText}"),
+                        onConfirmed: () => _emitCommand?.Invoke(sqCmd));
+                    SetRect(sqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 5f), new Vector2(-8f, -5f));
+                }
+
+                if (!string.IsNullOrEmpty(core.OfferStatusNotice))
+                {
+                    coreSb.Add(core.OfferStatusNotice);
+                    var onCard = CreateCardRow(_industryOrderCardsRoot, "CoreOfferNoticeCard", new Color(0.10f, 0.26f, 0.34f, 0.94f), 34f);
+                    var onLbl = CreateText(onCard.transform, $"[OFFER] {core.OfferStatusNotice}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 1f));
+                    SetRect(onLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+
                 for (int c = 0; c < core.CoresInHand.Count; c++)
                 {
                     var item = core.CoresInHand[c];
                     string coreRef = item.CoreRef;
+                    string sellQuoteCmd = TacSimEconomyParsers.FormatCoreSellCommand(coreRef, false);
+                    string sellConfirmCmd = TacSimEconomyParsers.FormatCoreSellCommand(coreRef, true);
+                    coreSb.Add($"Hand {coreRef} (Class {item.CoreClass})");
                     var hc = CreateCardRow(_industryOrderCardsRoot, $"CoreHand_{c}", new Color(0.08f, 0.28f, 0.22f, 0.94f), 42f);
                     var hl = CreateText(hc.transform, $"[CLASS {item.CoreClass} CORE] {item.Label} (in hand -> {hull})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-198f, -2f));
+                    SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-264f, -2f));
                     var fitBtn = CreateConfirmButton(
                         hc.transform,
                         $"core_fit_{coreRef}_{hull}",
@@ -4700,38 +4798,92 @@ namespace TacSim.UI
                         new Color(0.14f, 0.48f, 0.36f),
                         onFirstClickPreview: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull}"),
                         onConfirmed: () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull} go"));
-                    SetRect(fitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 5f), new Vector2(-98f, -5f));
+                    SetRect(fitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-258f, 5f), new Vector2(-174f, -5f));
                     var sellBtn = CreateConfirmButton(
                         hc.transform,
                         $"core_sell_{coreRef}",
                         "SELL",
                         "CONFIRM SELL",
                         new Color(0.46f, 0.28f, 0.14f),
-                        onFirstClickPreview: () => NotifyIndustryConfirm($"Sell core {coreRef}"),
-                        onConfirmed: () => _emitCommand?.Invoke($"+core/sell {coreRef}"));
-                    SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
+                        onFirstClickPreview: () => _emitCommand?.Invoke(sellQuoteCmd),
+                        onConfirmed: () => _emitCommand?.Invoke(sellConfirmCmd));
+                    SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 5f), new Vector2(-82f, -5f));
+                    var offerFillBtn = CreateButton(hc.transform, "OFFER", new Color(0.22f, 0.34f, 0.52f), () =>
+                    {
+                        if (_coreOfferTargetInput != null) _coreOfferTargetInput.text = coreRef;
+                    });
+                    SetRect(offerFillBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-76f, 5f), new Vector2(-8f, -5f));
                 }
+
+                // Wave NZ: Private Core / Cored-Hull Resale Offer Composer (+core/offer <ref>=<buyer> price=<minor>)
+                var offerRowCard = CreateCardRow(_industryOrderCardsRoot, "CoreOfferComposerCard", new Color(0.10f, 0.16f, 0.28f, 0.94f), 40f);
+                var offerHlg = offerRowCard.AddComponent<HorizontalLayoutGroup>();
+                offerHlg.spacing = 4f;
+                offerHlg.padding = new RectOffset(6, 6, 4, 4);
+                offerHlg.childControlWidth = true;
+                offerHlg.childControlHeight = true;
+                offerHlg.childForceExpandWidth = true;
+                string prevTarget = _coreOfferTargetInput != null ? _coreOfferTargetInput.text : (core.CoresInHand.Count > 0 ? core.CoresInHand[0].CoreRef : hull);
+                string prevBuyer = _coreOfferBuyerInput != null ? _coreOfferBuyerInput.text : string.Empty;
+                string prevPrice = _coreOfferPriceInput != null ? _coreOfferPriceInput.text : string.Empty;
+                _coreOfferTargetInput = CreateMiniInput(offerRowCard.transform, "#core/#hull", prevTarget);
+                _coreOfferBuyerInput = CreateMiniInput(offerRowCard.transform, "Buyer", prevBuyer);
+                _coreOfferPriceInput = CreateMiniInput(offerRowCard.transform, "Price cr", prevPrice);
+                CreateConfirmButton(
+                    offerRowCard.transform,
+                    "core_offer_post",
+                    "POST OFFER",
+                    "CONFIRM OFFER",
+                    new Color(0.16f, 0.44f, 0.54f),
+                    onFirstClickPreview: () => NotifyIndustryConfirm("Post 28d private core offer (3% venue + 1% Registry cut)"),
+                    onConfirmed: () =>
+                    {
+                        string tgt = _coreOfferTargetInput != null && !string.IsNullOrWhiteSpace(_coreOfferTargetInput.text)
+                            ? _coreOfferTargetInput.text.Trim()
+                            : ResolveBayTarget();
+                        string buyer = _coreOfferBuyerInput != null ? _coreOfferBuyerInput.text.Trim() : string.Empty;
+                        string rawCr = _coreOfferPriceInput != null ? _coreOfferPriceInput.text.Trim() : string.Empty;
+                        if (decimal.TryParse(rawCr, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out decimal cr) && cr > 0m)
+                        {
+                            string cmd = TacSimEconomyParsers.FormatCoreOfferCommand(tgt, buyer, cr);
+                            if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                        }
+                    });
 
                 for (int o = 0; o < core.Offers.Count; o++)
                 {
                     var off = core.Offers[o];
                     string acceptCmd = off.AcceptCommand;
+                    string withdrawCmd = !string.IsNullOrEmpty(off.WithdrawCommand)
+                        ? off.WithdrawCommand
+                        : TacSimEconomyParsers.FormatCoreOfferWithdrawCommand(off.CoreId);
                     string offerId = off.CoreId;
+                    coreSb.Add($"Offer #{offerId} {off.Seller}->{off.Buyer} {off.PriceText}");
                     var oc = CreateCardRow(_industryOrderCardsRoot, $"CoreOffer_{offerId}", new Color(0.12f, 0.20f, 0.32f, 0.94f), 42f);
                     var ol = CreateText(oc.transform,
                         $"[CORE OFFER #{offerId}] {off.Seller} -> {off.Buyer} · {off.PriceText} ({off.DaysLeft}d left)",
                         11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
+                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
                     var accBtn = CreateConfirmButton(
                         oc.transform,
                         $"core_accept_{offerId}",
                         "ACCEPT",
                         "CONFIRM BUY",
                         new Color(0.14f, 0.48f, 0.36f),
-                        onFirstClickPreview: () => NotifyIndustryConfirm($"Accept core offer #{offerId}"),
+                        onFirstClickPreview: () => _emitCommand?.Invoke(off.InspectCommand),
                         onConfirmed: () => _emitCommand?.Invoke(acceptCmd));
-                    SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 5f), new Vector2(-8f, -5f));
+                    SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-108f, -5f));
+                    var wdBtn = CreateConfirmButton(
+                        oc.transform,
+                        $"core_withdraw_{offerId}",
+                        "WITHDRAW",
+                        "CONFIRM WD",
+                        new Color(0.50f, 0.22f, 0.16f),
+                        onFirstClickPreview: () => NotifyIndustryConfirm($"Withdraw private offer on Core #{offerId}"),
+                        onConfirmed: () => _emitCommand?.Invoke(withdrawCmd));
+                    SetRect(wdBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 5f), new Vector2(-8f, -5f));
                 }
+                CoreDeskSummarySnapshot = string.Join(" | ", coreSb);
             }
 
             _firstOrderDeliverCmd = string.Empty;

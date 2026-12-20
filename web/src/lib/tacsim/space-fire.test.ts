@@ -33,6 +33,7 @@ import {
   evaluateSpaceCombatAlerts,
   evaluateSpaceEmconAdvisory,
   evaluateSpaceEngagementSolution,
+  evaluateSpaceEngineeringState,
   evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
@@ -42,6 +43,8 @@ import {
   formatClosureEtaBadge,
   formatSpaceEngagementReport,
   formatSpaceMiningTelemetryBadge,
+  formatSubsystemCritLabel,
+  formatSubsystemRepairCommand,
   formatContactBurnBadge,
   formatHeldLockSummary,
   formatMountAtLockEffect,
@@ -2878,5 +2881,77 @@ describe("space-fire combat tactics", () => {
     });
     expect(bubbleFrame.hasFireBlock).toBe(true);
     expect(isSpaceHullDisabled(bubbleFrame)).toBe(false);
+  });
+
+  it("Wave NZ: decodes space engineering telemetry (crits, propellant_kg, decoys) and enforces bridge-seat & reserve guards", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 72,
+      disabled: false,
+      hull_status: "operational",
+      heat_permille: 880,
+      thrust_permille: 0,
+      delta_v_mps: 240,
+      propellant_kg: 600,
+      crits: ["radiator", "pdc", "radiator"],
+      decoys_remaining: 2,
+      active_decoy_ms: 9500,
+      pdc_mode: "AUTO",
+      fire: { mounts: [], lock_id: null },
+    });
+
+    expect(snap.propellantKg).toBe(600);
+    expect(snap.crits).toEqual(["radiator", "pdc"]);
+    expect(snap.decoysRemaining).toBe(2);
+    expect(snap.activeDecoyMs).toBe(9500);
+    expect(formatSubsystemCritLabel("pdc")).toBe("Point Defense");
+    expect(formatSubsystemRepairCommand("pdc")).toBe("+helm/repair pdc");
+
+    // Alerts prioritize subsystem crits with direct repair action and coolant blowdown when stopped & hot.
+    const alerts = evaluateSpaceCombatAlerts(snap);
+    const critAlert = alerts.find((a) => a.id === "subsystem_crit");
+    expect(critAlert?.actionCommand).toBe("+helm/repair radiator");
+    expect(critAlert?.detail).toBe("Radiator, Point Defense");
+    const heatAlert = alerts.find((a) => a.id === "heat_critical");
+    expect(heatAlert?.actionCommand).toBe("+helm/coolant");
+
+    // Bridge seat gating: Engineering repairs + vents coolant, cannot launch decoys; EW launches decoys, cannot repair or vent.
+    const engState = evaluateSpaceEngineeringState(snap, { seat: "engineering" });
+    expect(engState.canRepair).toBe(true);
+    expect(engState.canCoolant).toBe(true);
+    expect(engState.canDecoy).toBe(false);
+    expect(engState.activeDecoySec).toBe(10);
+
+    const ewState = evaluateSpaceEngineeringState(snap, { seat: "ew" });
+    expect(ewState.canRepair).toBe(false);
+    expect(ewState.canCoolant).toBe(false);
+    expect(ewState.canDecoy).toBe(true);
+
+    const helmState = evaluateSpaceEngineeringState(snap, { seat: "helm" });
+    expect(helmState.canRepair).toBe(false);
+    expect(helmState.canCoolant).toBe(true);
+    expect(helmState.canDecoy).toBe(false);
+
+    // Low propellant (<250 kg) & 0 decoys disable coolant & decoy even on Command seat.
+    const drySnap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 80,
+      heat_permille: 700,
+      propellant_kg: 180,
+      decoys_remaining: 0,
+      active_decoy_ms: 0,
+      crits: ["sensor"],
+    });
+    const dryCmd = evaluateSpaceEngineeringState(drySnap, { seat: "command" });
+    expect(dryCmd.canRepair).toBe(true);
+    expect(dryCmd.canCoolant).toBe(false);
+    expect(dryCmd.coolantDisabledReason).toContain("180 kg");
+    expect(dryCmd.canDecoy).toBe(false);
+
+    // Docking or wrecked locks all three engineering controls.
+    const dockedCmd = evaluateSpaceEngineeringState(snap, { seat: "command", dockingActive: true });
+    expect(dockedCmd.canRepair).toBe(false);
+    expect(dockedCmd.canCoolant).toBe(false);
+    expect(dockedCmd.canDecoy).toBe(false);
   });
 });

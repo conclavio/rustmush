@@ -17,6 +17,9 @@ import {
   auditIndustryOrder,
   buildArbitrageLoopCommands,
   evaluateAndRankJobBoardCards,
+  formatCoreOfferCommand,
+  formatCoreOfferWithdrawCommand,
+  formatCoreSellCommand,
   formatEscortPostCommand,
   formatHaulPostCommand,
   formatInvCrystallizeCommand,
@@ -1476,5 +1479,65 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatMarketJobsCommand("haul", "")).toBe("+market/jobs haul");
     expect(formatMarketQuoteCommand(42, 5, true)).toBe("+market/quote 42=5 remote");
     expect(formatMarketQuoteCommand(42, null, true)).toBe("+market/quote 42 remote");
+  });
+
+  it("Wave NZ: formats governed core buy-back (=go), private offers (centicredits), withdraw, and parses end-user/sell/offer lifecycle", () => {
+    expect(formatCoreSellCommand("#512", false)).toBe("+core/sell #512");
+    expect(formatCoreSellCommand("#512", true)).toBe("+core/sell #512=go");
+    expect(formatCoreOfferCommand("#512", "Maren", 12500.5)).toBe("+core/offer #512=Maren price=1250050");
+    expect(formatCoreOfferCommand("#42", "Maren", 0)).toBe("");
+    expect(formatCoreOfferWithdrawCommand("512")).toBe("+core/offer #512=withdraw");
+    expect(formatCoreOfferWithdrawCommand("#512")).toBe("+core/offer #512=withdraw");
+
+    let coreLines: string[] = [];
+    for (const raw of [
+      "The Fitting Shop stands at Stickney Yards.",
+      "In your hands: Core #512, a governed Class II core.",
+      "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.",
+      "The fitting shop pays 4200.00cr for core #512 and takes its title. To sell it, type: +core/sell #512=go",
+      "Core #512: Pilot to Maren, 5500.00cr; 28 days left to accept it.",
+    ]) {
+      coreLines = foldCoreLines(coreLines, raw) ?? coreLines;
+    }
+    const parsed = parseCoreLines(coreLines);
+    expect(parsed.hasData).toBe(true);
+    expect(parsed.endUserStatus?.state).toBe("unlisted");
+    expect(parsed.endUserStatus?.feeText).toBe("2500.00cr");
+    expect(parsed.sellQuote).toEqual({
+      coreId: "512",
+      priceText: "4200.00cr",
+      confirmCommand: "+core/sell #512=go",
+    });
+    expect(parsed.offers).toHaveLength(1);
+    expect(parsed.offers[0]?.withdrawCommand).toBe("+core/offer #512=withdraw");
+
+    // Registration preview -> registered -> offer withdrawal -> buy-back submission updates state cleanly.
+    coreLines =
+      foldCoreLines(
+        coreLines,
+        "The Registry registers you as a Class III end user for 2500.00cr, once. To register, type: +enduser/apply go",
+      ) ?? coreLines;
+    expect(parseCoreLines(coreLines).endUserStatus?.state).toBe("preview");
+
+    coreLines =
+      foldCoreLines(
+        coreLines,
+        "The Registry lists you as a Class III end user: 2500.00cr paid, account #901.",
+      ) ?? coreLines;
+    const regParsed = parseCoreLines(coreLines);
+    expect(regParsed.endUserStatus?.state).toBe("registered");
+    expect(regParsed.endUserStatus?.accountId).toBe("901");
+
+    coreLines =
+      foldCoreLines(coreLines, "Your offer of core #512 is withdrawn.") ?? coreLines;
+    const afterWd = parseCoreLines(coreLines);
+    expect(afterWd.offers).toHaveLength(0);
+    expect(afterWd.offerStatusNotice).toContain("withdrawn");
+
+    coreLines =
+      foldCoreLines(coreLines, "You hand core #512 across the counter.") ?? coreLines;
+    const afterSell = parseCoreLines(coreLines);
+    expect(afterSell.coresInHand).toHaveLength(0);
+    expect(afterSell.sellQuote).toBeNull();
   });
 });

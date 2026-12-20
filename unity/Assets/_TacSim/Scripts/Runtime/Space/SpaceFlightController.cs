@@ -215,6 +215,13 @@ namespace TacSim.Space
         public int HeatPermille { get; private set; }
         public bool HasDeltaV { get; private set; }
         public int DeltaVMps { get; private set; }
+        public bool HasPropellantKg { get; private set; }
+        public int PropellantKg { get; private set; }
+        public bool HasDecoysRemaining { get; private set; }
+        public int DecoysRemaining { get; private set; }
+        public int ActiveDecoyMs { get; private set; }
+        private readonly List<string> _activeSubsystemCrits = new List<string>();
+        public IReadOnlyList<string> ActiveSubsystemCrits => _activeSubsystemCrits;
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
@@ -2161,6 +2168,12 @@ namespace TacSim.Space
             HeatPermille = 0;
             HasDeltaV = false;
             DeltaVMps = 0;
+            HasPropellantKg = false;
+            PropellantKg = 0;
+            HasDecoysRemaining = false;
+            DecoysRemaining = 0;
+            ActiveDecoyMs = 0;
+            _activeSubsystemCrits.Clear();
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
@@ -3593,6 +3606,10 @@ namespace TacSim.Space
                              cockpit.ContainsKey("hull_status") ||
                              cockpit.ContainsKey("heat_permille") ||
                              cockpit.ContainsKey("delta_v_mps") ||
+                             cockpit.ContainsKey("propellant_kg") ||
+                             cockpit.ContainsKey("crits") ||
+                             cockpit.ContainsKey("decoys_remaining") ||
+                             cockpit.ContainsKey("active_decoy_ms") ||
                              cockpit.ContainsKey("pdc_mode");
             HasHullVitals = hasVitals;
             if (hasVitals)
@@ -3603,12 +3620,46 @@ namespace TacSim.Space
                 HeatPermille = Mathf.Clamp(cockpit.Int("heat_permille", HeatPermille), 0, 1000);
                 HasDeltaV = cockpit.ContainsKey("delta_v_mps");
                 DeltaVMps = Math.Max(0, cockpit.Int("delta_v_mps", DeltaVMps));
+                if (cockpit.ContainsKey("propellant_kg") && !cockpit["propellant_kg"].IsNull)
+                {
+                    HasPropellantKg = true;
+                    PropellantKg = Math.Max(0, cockpit.Int("propellant_kg", PropellantKg));
+                }
+                else
+                {
+                    HasPropellantKg = false;
+                    PropellantKg = 0;
+                }
+                if (cockpit.ContainsKey("decoys_remaining") && !cockpit["decoys_remaining"].IsNull)
+                {
+                    HasDecoysRemaining = true;
+                    DecoysRemaining = Math.Max(0, cockpit.Int("decoys_remaining", DecoysRemaining));
+                }
+                else
+                {
+                    HasDecoysRemaining = false;
+                    DecoysRemaining = 0;
+                }
+                ActiveDecoyMs = cockpit.ContainsKey("active_decoy_ms") && !cockpit["active_decoy_ms"].IsNull
+                    ? Math.Max(0, cockpit.Int("active_decoy_ms", 0))
+                    : 0;
+                _activeSubsystemCrits.Clear();
+                var critsArr = cockpit["crits"].AsArray();
+                if (critsArr != null)
+                {
+                    for (int ci = 0; ci < critsArr.Count; ci++)
+                    {
+                        string slug = (critsArr[ci]?.AsString() ?? string.Empty).Trim().ToLowerInvariant();
+                        if (!string.IsNullOrEmpty(slug) && !_activeSubsystemCrits.Contains(slug))
+                            _activeSubsystemCrits.Add(slug);
+                    }
+                }
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
                 if (pdcRaw == "AUTO")
                     PdcModeLabel = "AUTO";
                 else if (pdcRaw == "MAN" || pdcRaw == "MANUAL")
                     PdcModeLabel = "MAN";
-                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950;
+                bool vitalsCrit = IsHullWrecked || HullIntegrityPct < 30 || HeatPermille >= 950 || _activeSubsystemCrits.Count > 0;
                 if (vitalsCrit && !_wasSpaceVitalsCritical)
                     OnSpaceCriticalAlarm?.Invoke("vitals_critical");
                 _wasSpaceVitalsCritical = vitalsCrit;

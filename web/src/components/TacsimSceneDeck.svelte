@@ -65,6 +65,7 @@
     evaluateSpaceCombatAlerts,
     evaluateSpaceEmconAdvisory,
     evaluateSpaceEngagementSolution,
+    evaluateSpaceEngineeringState,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
     evaluateOrbitalDroneBayGuard,
@@ -1691,6 +1692,13 @@
     ),
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
+  const spaceEngineering = $derived(
+    evaluateSpaceEngineeringState(app.tacsim.spaceFire, {
+      hullWrecked: spaceHullWrecked,
+      dockingActive,
+      seat: app.tacsim.spaceBridgeSeat,
+    }),
+  );
   const spaceBurnEndurance = $derived(
     evaluateSpaceBurnEndurance(
       app.picture?.spaceHolotankData,
@@ -3576,6 +3584,54 @@
                       onclick={() => onCmd("+helm/thrust 0")}>Cool (0%)</button
                     >
                   {/if}
+                {/if}
+                {#if spaceVitals && spaceVitals.heatPct !== null && (spaceVitals.heatPct >= 40 || spaceEngineering.propellantKg !== null)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:danger={!spaceHullWrecked && spaceVitals.heatPct >= 80 && spaceEngineering.canCoolant}
+                    aria-label="emergency coolant blowdown"
+                    disabled={!spaceEngineering.canCoolant}
+                    title={spaceEngineering.coolantDisabledReason ??
+                      "Emergency coolant blowdown: dump 450‰ heat for 250 kg propellant (+helm/coolant)"}
+                    onclick={() => {
+                      if (spaceEngineering.canCoolant) onCmd("+helm/coolant");
+                    }}
+                    >Vent Coolant{spaceEngineering.propellantKg !== null
+                      ? ` (${spaceEngineering.propellantKg} kg)`
+                      : ""}</button
+                  >
+                {/if}
+                {#each spaceEngineering.crits as crit (crit.slug)}
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    aria-label={`repair ${crit.label.toLowerCase()} critical damage`}
+                    disabled={!spaceEngineering.canRepair}
+                    title={spaceEngineering.repairDisabledReason ??
+                      `Underway damage-control repair (${crit.repairCommand})`}
+                    onclick={() => {
+                      if (spaceEngineering.canRepair) onCmd(crit.repairCommand);
+                    }}>Repair {crit.label}</button
+                  >
+                {/each}
+                {#if spaceEngineering.decoysRemaining !== null || spaceEngineering.activeDecoySec > 0}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={!spaceHullWrecked && spaceEngineering.activeDecoySec > 0}
+                    aria-pressed={!spaceHullWrecked && spaceEngineering.activeDecoySec > 0}
+                    aria-label="deploy ecm decoy canister"
+                    disabled={!spaceEngineering.canDecoy}
+                    title={spaceEngineering.decoyDisabledReason ??
+                      "Deploy active thermal/radar ECM decoy canister for 15s (+tac/decoy)"}
+                    onclick={() => {
+                      if (spaceEngineering.canDecoy) sendTacCmd("+tac/decoy");
+                    }}
+                    >{spaceEngineering.activeDecoySec > 0
+                      ? `Decoy ${spaceEngineering.activeDecoySec}s (${spaceEngineering.decoysRemaining ?? 0})`
+                      : `Decoy (${spaceEngineering.decoysRemaining ?? 0})`}</button
+                  >
                 {/if}
                 {#if spaceVitals && spaceVitals.deltaVMps !== null}
                   <span class="sv-pill" class:warn={spaceVitals.lowDeltaV}
