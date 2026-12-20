@@ -602,5 +602,688 @@ namespace TacSim.UI
             result.ScoreAfter = after.OpsReadinessScore;
             return current;
         }
+
+        // -------------------------------------------------------------------
+        // Unified Cast & NPC Pack Release Gate Scorecard & 1-Click 5-Stage Healer
+        // (Content Studio PR 221 — Engine #103)
+        // -------------------------------------------------------------------
+
+        public sealed class StudioCastReleaseGatePillar
+        {
+            public string Id = string.Empty;
+            public string Label = string.Empty;
+            public int Weight;
+            public int Score = 100;
+            public int ErrorCount;
+            public int WarningCount;
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioCastReleaseGateFinding
+        {
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string Pillar = string.Empty;
+            public string EntryId = string.Empty;
+            public bool AutoFixable;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioCastReleaseGateReport
+        {
+            public int NpcCount;
+            public int EnabledCount;
+            public int LorePoolCount;
+            public int ReadinessScore = 100;
+            public string Grade = "A";
+            public bool ReadyForRelease = true;
+            public int ErrorCount;
+            public int WarningCount;
+            public int AutoFixableCount;
+            public StudioCastPackAuditReport Audit = new StudioCastPackAuditReport();
+            public StudioCastTokenAndLoreBudgetReport Budget = new StudioCastTokenAndLoreBudgetReport();
+            public readonly List<StudioCastReleaseGatePillar> Pillars = new List<StudioCastReleaseGatePillar>();
+            public readonly List<StudioCastReleaseGateFinding> Findings = new List<StudioCastReleaseGateFinding>();
+            public string NextPriorityAction = string.Empty;
+        }
+
+        public sealed class StudioCastPackFullHealResult
+        {
+            public JsonNode Doc;
+            public bool Changed;
+            public int PlacementRepaired;
+            public int ProfilesEnriched;
+            public int LorePoolsSeeded;
+            public int HygieneActions;
+            public int TotalActions;
+            public StudioCastReleaseGateReport BeforeReadiness;
+            public StudioCastReleaseGateReport AfterReadiness;
+            public string Summary = string.Empty;
+        }
+
+        private static readonly string[] CastAnchorRoomHints =
+        {
+            "concourse", "slack", "bar", "gallery", "arrivals", "exchange", "plaza", "commons",
+        };
+
+        private static int PillarRank(string id)
+        {
+            switch (id)
+            {
+                case "placement_schema": return 0;
+                case "profile_dialogue": return 1;
+                case "lore_interfaces": return 2;
+                case "token_ops": return 3;
+                default: return 4;
+            }
+        }
+
+        private static string GradeForCastScore(int score)
+        {
+            if (score >= 90) return "A";
+            if (score >= 75) return "B";
+            if (score >= 60) return "C";
+            if (score >= 40) return "D";
+            return "F";
+        }
+
+        private static string HumanizeCastSlug(string rawId)
+        {
+            string stripped = rawId != null && rawId.StartsWith("npc.", StringComparison.Ordinal)
+                ? rawId.Substring(4)
+                : (rawId ?? string.Empty);
+            var rawParts = stripped.Split(new[] { '_', '-', '.' }, StringSplitOptions.RemoveEmptyEntries);
+            var parts = new List<string>();
+            for (int i = 0; i < rawParts.Length; i++)
+            {
+                string p = rawParts[i].Trim();
+                if (p.Length == 0) continue;
+                parts.Add(char.ToUpperInvariant(p[0]) + (p.Length > 1 ? p.Substring(1) : string.Empty));
+            }
+            return parts.Count > 0 ? string.Join(" ", parts) : "Station Resident";
+        }
+
+        private static string PickBestCastAnchorRoom(List<string> rooms)
+        {
+            if (rooms == null || rooms.Count == 0) return "room.c04_concourse";
+            for (int h = 0; h < CastAnchorRoomHints.Length; h++)
+            {
+                string hint = CastAnchorRoomHints[h];
+                for (int r = 0; r < rooms.Count; r++)
+                {
+                    if (rooms[r].ToLowerInvariant().Contains(hint)) return rooms[r];
+                }
+            }
+            return rooms[0];
+        }
+
+        public static StudioCastReleaseGateReport AnalyzeReleaseGate(
+            JsonNode doc,
+            ContentStudioCatalog catalog = null,
+            long dailyTokenCap = DefaultDailyTokenCap)
+        {
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(doc);
+            var pools = TacSimContentStudioModel.ExtractLorePools(doc);
+            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+            pools.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+
+            var audit = Audit(doc, catalog);
+            var budget = AnalyzeTokenAndLoreBudget(doc, catalog, dailyTokenCap);
+
+            bool hasAnyCatalogRoom = false;
+            if (catalog != null && catalog.Stations != null)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    if (catalog.Stations[i] != null && catalog.Stations[i].Rooms.Count > 0)
+                    {
+                        hasAnyCatalogRoom = true;
+                        break;
+                    }
+                }
+            }
+
+            var findings = new List<StudioCastReleaseGateFinding>();
+
+            if (npcs.Count == 0)
+            {
+                findings.Add(new StudioCastReleaseGateFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_CAST_PACK",
+                    Pillar = "placement_schema",
+                    EntryId = "pack",
+                    AutoFixable = false,
+                    Message = "Cast pack contains no NPC entries.",
+                });
+            }
+
+            var npcById = new Dictionary<string, StudioNpcModel>(StringComparer.Ordinal);
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                npcById[npc.EntryId] = npc;
+                if (string.IsNullOrWhiteSpace(npc.Name))
+                {
+                    findings.Add(new StudioCastReleaseGateFinding
+                    {
+                        Severity = "error",
+                        Code = "BLANK_NPC_NAME",
+                        Pillar = "placement_schema",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"Cast entry '{npc.EntryId}' has a blank display name.",
+                    });
+                }
+            }
+
+            var poolById = new Dictionary<string, StudioLorePoolModel>(StringComparer.Ordinal);
+            for (int i = 0; i < pools.Count; i++)
+            {
+                var pool = pools[i];
+                poolById[pool.EntryId] = pool;
+                string trimmedTag = (pool.Tag ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmedTag))
+                {
+                    findings.Add(new StudioCastReleaseGateFinding
+                    {
+                        Severity = "error",
+                        Code = "BLANK_LORE_TAG",
+                        Pillar = "placement_schema",
+                        EntryId = pool.EntryId,
+                        AutoFixable = true,
+                        Message = $"Lore pool '{pool.EntryId}' has a blank tag.",
+                    });
+                }
+                if (pool.Entries.Count == 0)
+                {
+                    string displayTag = string.IsNullOrEmpty(trimmedTag) ? pool.EntryId : trimmedTag;
+                    findings.Add(new StudioCastReleaseGateFinding
+                    {
+                        Severity = "warning",
+                        Code = "EMPTY_LORE_POOL",
+                        Pillar = "lore_interfaces",
+                        EntryId = pool.EntryId,
+                        AutoFixable = true,
+                        Message = $"Lore pool '#{displayTag}' has zero authored facts.",
+                    });
+                }
+            }
+
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
+                if (((npc.Persona ?? string.Empty).Trim()).Length < 12)
+                {
+                    findings.Add(new StudioCastReleaseGateFinding
+                    {
+                        Severity = "warning",
+                        Code = "THIN_NPC_PERSONA",
+                        Pillar = "profile_dialogue",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"{label} has a missing or overly brief persona (< 12 chars).",
+                    });
+                }
+                if (string.IsNullOrWhiteSpace(npc.SpeechStyle))
+                {
+                    findings.Add(new StudioCastReleaseGateFinding
+                    {
+                        Severity = "warning",
+                        Code = "MISSING_SPEECH_STYLE",
+                        Pillar = "profile_dialogue",
+                        EntryId = npc.EntryId,
+                        AutoFixable = true,
+                        Message = $"{label} has no speech_style guidance.",
+                    });
+                }
+            }
+
+            for (int i = 0; i < audit.Findings.Count; i++)
+            {
+                var f = audit.Findings[i];
+                npcById.TryGetValue(f.EntryId, out var npc);
+                string npcLabel = npc != null ? npc.Name : f.EntryId;
+                switch (f.Code)
+                {
+                    case "BROKEN_CAST_STATION":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "placement_schema",
+                            EntryId = f.EntryId,
+                            AutoFixable = hasAnyCatalogRoom,
+                            Message = npc != null
+                                ? $"{npcLabel} references unknown station '{npc.RoomPack}'."
+                                : f.Message,
+                        });
+                        break;
+                    case "BROKEN_CAST_ROOM":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "placement_schema",
+                            EntryId = f.EntryId,
+                            AutoFixable = hasAnyCatalogRoom,
+                            Message = npc != null
+                                ? $"{npcLabel} references missing room '{npc.Room}' on {npc.RoomPack}."
+                                : f.Message,
+                        });
+                        break;
+                    case "INVALID_CREW_TERMS":
+                    case "INVALID_PASSENGER_TERMS":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "placement_schema",
+                            EntryId = f.EntryId,
+                            AutoFixable = false,
+                            Message = f.Message,
+                        });
+                        break;
+                    case "MISSING_FALLBACK":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "profile_dialogue",
+                            EntryId = f.EntryId,
+                            AutoFixable = true,
+                            Message = $"{npcLabel} has no offline fallback lines.",
+                        });
+                        break;
+                    case "DUPLICATE_PERSONA":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "profile_dialogue",
+                            EntryId = f.EntryId,
+                            AutoFixable = true,
+                            Message = f.Message,
+                        });
+                        break;
+                    case "TOO_MANY_COMMAND_REFS":
+                    case "DANGLING_LORE_TAG":
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "lore_interfaces",
+                            EntryId = f.EntryId,
+                            AutoFixable = true,
+                            Message = f.Message,
+                        });
+                        break;
+                    case "MISSING_COMMAND_REF":
+                    {
+                        var missingCmds = npc != null ? MissingCommandsFor(npc) : new List<string>();
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "lore_interfaces",
+                            EntryId = f.EntryId,
+                            AutoFixable = npc != null && npc.CommandRefs.Count < MaxProfileCommandRefs,
+                            Message = missingCmds.Count > 0
+                                ? $"{npcLabel} missing command ref(s): {string.Join(", ", missingCmds)}."
+                                : f.Message,
+                        });
+                        break;
+                    }
+                    case "ORPHAN_LORE_POOL":
+                    {
+                        poolById.TryGetValue(f.EntryId, out var pool);
+                        string tag = pool != null ? (pool.Tag ?? string.Empty).Trim() : f.EntryId;
+                        findings.Add(new StudioCastReleaseGateFinding
+                        {
+                            Severity = f.Severity,
+                            Code = f.Code,
+                            Pillar = "lore_interfaces",
+                            EntryId = f.EntryId,
+                            AutoFixable = npcs.Count > 0,
+                            Message = $"Lore pool '#{tag}' has zero subscribed cast members.",
+                        });
+                        break;
+                    }
+                }
+            }
+
+            long reducibleTotal = 0L;
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                if (!npcs[i].Enabled) continue;
+                long cur = npcs[i].DailyTokens.HasValue ? npcs[i].DailyTokens.Value : DefaultTokensForTier(npcs[i].Tier);
+                reducibleTotal += Math.Max(0L, cur - FloorTokensForTier(npcs[i].Tier));
+            }
+            if (budget.IsOverBudget)
+            {
+                findings.Add(new StudioCastReleaseGateFinding
+                {
+                    Severity = "warning",
+                    Code = "OVER_DAILY_TOKEN_BUDGET",
+                    Pillar = "token_ops",
+                    EntryId = "pack",
+                    AutoFixable = reducibleTotal > 0L,
+                    Message = $"Daily token budget ({budget.TotalDailyTokens}/{budget.DailyTokenCap}) exceeds cap by {budget.OverBudgetTokens} tokens.",
+                });
+            }
+
+            findings.Sort((a, b) =>
+            {
+                int sev = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sev != 0) return sev;
+                int pr = PillarRank(a.Pillar).CompareTo(PillarRank(b.Pillar));
+                if (pr != 0) return pr;
+                int c = string.CompareOrdinal(a.Code, b.Code);
+                if (c != 0) return c;
+                int e = string.CompareOrdinal(a.EntryId, b.EntryId);
+                if (e != 0) return e;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            int c1e = 0, c1w = 0, c2e = 0, c2w = 0, c3e = 0, c3w = 0, c4e = 0, c4w = 0;
+            int totalErrors = 0, totalWarnings = 0, totalAutoFix = 0;
+            for (int i = 0; i < findings.Count; i++)
+            {
+                var f = findings[i];
+                bool isErr = f.Severity == "error";
+                if (isErr) totalErrors++; else totalWarnings++;
+                if (f.AutoFixable) totalAutoFix++;
+                switch (f.Pillar)
+                {
+                    case "placement_schema": if (isErr) c1e++; else c1w++; break;
+                    case "profile_dialogue": if (isErr) c2e++; else c2w++; break;
+                    case "lore_interfaces": if (isErr) c3e++; else c3w++; break;
+                    case "token_ops": if (isErr) c4e++; else c4w++; break;
+                }
+            }
+
+            int p1Score = Math.Max(0, 100 - c1e * 25 - c1w * 10);
+            int p2Score = Math.Max(0, 100 - c2e * 20 - c2w * 8);
+            int p3Score = Math.Max(0, 100 - c3e * 25 - c3w * 7);
+            int p4Score = budget.IsOverBudget
+                ? Math.Max(0, 100 - Math.Min(60, Math.Max(15, (int)Math.Round((budget.OverBudgetTokens / (double)budget.DailyTokenCap) * 80.0, MidpointRounding.AwayFromZero))))
+                : 100;
+
+            int rawWeighted = (int)Math.Round((p1Score * 30 + p2Score * 25 + p3Score * 25 + p4Score * 20) / 100.0, MidpointRounding.AwayFromZero);
+            int readinessScore = totalErrors > 0 ? Math.Min(rawWeighted, 74) : rawWeighted;
+            string grade = GradeForCastScore(readinessScore);
+            bool readyForRelease = totalErrors == 0 && readinessScore >= 80;
+
+            var rep = new StudioCastReleaseGateReport
+            {
+                NpcCount = npcs.Count,
+                EnabledCount = audit.EnabledCount,
+                LorePoolCount = pools.Count,
+                ReadinessScore = readinessScore,
+                Grade = grade,
+                ReadyForRelease = readyForRelease,
+                ErrorCount = totalErrors,
+                WarningCount = totalWarnings,
+                AutoFixableCount = totalAutoFix,
+                Audit = audit,
+                Budget = budget,
+                NextPriorityAction = findings.Count > 0
+                    ? findings[0].Message
+                    : "Cast pack meets all placement, profile, lore, and token-budget release gates.",
+            };
+
+            string fbPct = budget.FallbackCoveragePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            string lorePct = budget.LoreCoveragePct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            string utilPct = budget.BudgetUtilizationPct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+            rep.Pillars.Add(new StudioCastReleaseGatePillar
+            {
+                Id = "placement_schema",
+                Label = "Placement & Schema",
+                Weight = 30,
+                Score = p1Score,
+                ErrorCount = c1e,
+                WarningCount = c1w,
+                Summary = (c1e == 0 && c1w == 0)
+                    ? $"{npcs.Count} cast member(s) cleanly placed"
+                    : $"{c1e} placement/schema error(s)",
+            });
+            rep.Pillars.Add(new StudioCastReleaseGatePillar
+            {
+                Id = "profile_dialogue",
+                Label = "Profile & Voice",
+                Weight = 25,
+                Score = p2Score,
+                ErrorCount = c2e,
+                WarningCount = c2w,
+                Summary = c2w == 0
+                    ? $"Fallbacks {fbPct}% · distinct personas"
+                    : $"{c2w} profile/fallback warning(s)",
+            });
+            rep.Pillars.Add(new StudioCastReleaseGatePillar
+            {
+                Id = "lore_interfaces",
+                Label = "Lore & Interfaces",
+                Weight = 25,
+                Score = p3Score,
+                ErrorCount = c3e,
+                WarningCount = c3w,
+                Summary = (c3e == 0 && c3w == 0)
+                    ? $"Lore {lorePct}% · commands synced"
+                    : $"{c3e} command err · {c3w} lore/cmd warn",
+            });
+            rep.Pillars.Add(new StudioCastReleaseGatePillar
+            {
+                Id = "token_ops",
+                Label = "LLM Token Ops",
+                Weight = 20,
+                Score = p4Score,
+                ErrorCount = c4e,
+                WarningCount = c4w,
+                Summary = $"{budget.TotalDailyTokens}/{budget.DailyTokenCap} tok/day ({utilPct}%)",
+            });
+            rep.Findings.AddRange(findings);
+            return rep;
+        }
+
+        public static StudioCastPackFullHealResult HealPackFull(
+            JsonNode doc,
+            ContentStudioCatalog catalog = null,
+            long dailyTokenCap = DefaultDailyTokenCap)
+        {
+            var before = AnalyzeReleaseGate(doc, catalog, dailyTokenCap);
+            var cloned = doc != null ? doc.Clone() : JsonNode.NewObject();
+            if (before.AutoFixableCount == 0 || doc == null || !doc.IsObject)
+            {
+                return new StudioCastPackFullHealResult
+                {
+                    Doc = cloned,
+                    Changed = false,
+                    BeforeReadiness = before,
+                    AfterReadiness = before,
+                    Summary = "Cast pack already satisfies all auto-fixable release gates.",
+                };
+            }
+
+            var workingDoc = cloned;
+            var npcs = TacSimContentStudioModel.ExtractNpcModels(workingDoc);
+            var pools = TacSimContentStudioModel.ExtractLorePools(workingDoc);
+            npcs.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+            pools.Sort((a, b) => string.CompareOrdinal(a.EntryId, b.EntryId));
+
+            var stationRoomsByPack = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var stationPackIds = new List<string>();
+            if (catalog != null && catalog.Stations != null)
+            {
+                for (int i = 0; i < catalog.Stations.Count; i++)
+                {
+                    var st = catalog.Stations[i];
+                    if (st == null || string.IsNullOrEmpty(st.PackId) || st.Rooms.Count == 0) continue;
+                    var list = new List<string>(st.Rooms.Count);
+                    for (int r = 0; r < st.Rooms.Count; r++) list.Add(st.Rooms[r].Id);
+                    stationRoomsByPack[st.PackId] = list;
+                    stationPackIds.Add(st.PackId);
+                }
+            }
+            stationPackIds.Sort(StringComparer.Ordinal);
+            string fallbackStationPackId = stationPackIds.Count > 0 ? stationPackIds[0] : string.Empty;
+
+            int placementRepaired = 0;
+            int profilesEnriched = 0;
+            int lorePoolsSeeded = 0;
+            var dirtyNpcIds = new HashSet<string>(StringComparer.Ordinal);
+
+            var entriesObj = workingDoc["entries"] != null && workingDoc["entries"].IsObject
+                ? workingDoc["entries"].AsObject()
+                : null;
+            if (entriesObj != null)
+            {
+                for (int i = 0; i < pools.Count; i++)
+                {
+                    var pool = pools[i];
+                    if (!entriesObj.TryGetValue(pool.EntryId, out var entryNode) || entryNode == null || !entryNode.IsObject) continue;
+                    var defNode = entryNode["def"];
+                    if (defNode == null || !defNode.IsObject) continue;
+                    var defObj = defNode.AsObject();
+
+                    if (string.IsNullOrWhiteSpace(pool.Tag))
+                    {
+                        string derived = (pool.EntryId.StartsWith("lore.", StringComparison.Ordinal)
+                            ? pool.EntryId.Substring(5)
+                            : pool.EntryId).Trim();
+                        if (string.IsNullOrEmpty(derived)) derived = "station_lore";
+                        defObj["tag"] = JsonNode.FromString(derived);
+                        pool.Tag = derived;
+                        placementRepaired++;
+                    }
+
+                    if (pool.Entries.Count == 0)
+                    {
+                        string tagLabel = HumanizeCastSlug(pool.Tag);
+                        var factObj = JsonNode.NewObject();
+                        var factDict = factObj.AsObject();
+                        factDict["tier"] = JsonNode.FromString("public");
+                        factDict["subject"] = JsonNode.FromString($"{tagLabel} overview");
+                        factDict["fact"] = JsonNode.FromString($"Publicly posted corridor briefing covering {pool.Tag} operations and standing notices.");
+                        var arr = JsonNode.NewArray();
+                        arr.AsArray().Add(factObj);
+                        defObj["entries"] = arr;
+                        pool.Entries.Add(new StudioLoreFact
+                        {
+                            Tier = "public",
+                            Subject = $"{tagLabel} overview",
+                            Fact = $"Publicly posted corridor briefing covering {pool.Tag} operations and standing notices.",
+                            Source = string.Empty,
+                        });
+                        lorePoolsSeeded++;
+                    }
+                }
+            }
+
+            var seenPersonas = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                var npc = npcs[i];
+                if (string.IsNullOrWhiteSpace(npc.Name))
+                {
+                    npc.Name = HumanizeCastSlug(npc.EntryId);
+                    dirtyNpcIds.Add(npc.EntryId);
+                    placementRepaired++;
+                }
+
+                if (!string.IsNullOrEmpty(fallbackStationPackId))
+                {
+                    string roomNorm = !string.IsNullOrEmpty(npc.RoomPack) && npc.Room.StartsWith(npc.RoomPack + ".", StringComparison.Ordinal)
+                        ? npc.Room.Substring(npc.RoomPack.Length + 1)
+                        : npc.Room;
+                    if (!stationRoomsByPack.TryGetValue(npc.RoomPack, out var rooms))
+                    {
+                        npc.RoomPack = fallbackStationPackId;
+                        npc.Room = PickBestCastAnchorRoom(stationRoomsByPack[fallbackStationPackId]);
+                        dirtyNpcIds.Add(npc.EntryId);
+                        placementRepaired++;
+                    }
+                    else if (!rooms.Contains(npc.Room) && !rooms.Contains(roomNorm))
+                    {
+                        npc.Room = PickBestCastAnchorRoom(rooms);
+                        dirtyNpcIds.Add(npc.EntryId);
+                        placementRepaired++;
+                    }
+                }
+
+                if (((npc.Persona ?? string.Empty).Trim()).Length < 12)
+                {
+                    string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
+                    string roleDesc = npc.Role == "crew"
+                        ? "belt-rated working hand"
+                        : npc.Role == "passenger"
+                            ? "corridor traveler waiting on transit"
+                            : "station regular keeping the watch";
+                    string roomRef = string.IsNullOrEmpty(npc.Room) ? "the concourse" : npc.Room;
+                    npc.Persona = $"{label} is a practical {roleDesc} stationed around {roomRef}.";
+                    dirtyNpcIds.Add(npc.EntryId);
+                    profilesEnriched++;
+                }
+
+                string normPersona = (npc.Persona ?? string.Empty).Trim().ToLowerInvariant();
+                if (normPersona.Length >= 20 && seenPersonas.Contains(normPersona))
+                {
+                    string label = string.IsNullOrWhiteSpace(npc.Name) ? npc.EntryId : npc.Name.Trim();
+                    string roomLabel = string.IsNullOrEmpty(npc.Room) ? npc.EntryId : npc.Room;
+                    string candidate = $"{(npc.Persona ?? string.Empty).Trim()} Keeps shift watch near {roomLabel} ({label}).";
+                    while (seenPersonas.Contains(candidate.Trim().ToLowerInvariant()))
+                    {
+                        candidate = $"{candidate} ({npc.EntryId})";
+                    }
+                    npc.Persona = candidate;
+                    dirtyNpcIds.Add(npc.EntryId);
+                    profilesEnriched++;
+                }
+                string finalNorm = (npc.Persona ?? string.Empty).Trim().ToLowerInvariant();
+                if (finalNorm.Length >= 20) seenPersonas.Add(finalNorm);
+
+                if (string.IsNullOrWhiteSpace(npc.SpeechStyle))
+                {
+                    npc.SpeechStyle = "Plain, direct, and grounded in working 2350 corridor trade.";
+                    dirtyNpcIds.Add(npc.EntryId);
+                    profilesEnriched++;
+                }
+            }
+
+            for (int i = 0; i < npcs.Count; i++)
+            {
+                if (dirtyNpcIds.Contains(npcs[i].EntryId))
+                    workingDoc = TacSimContentStudioModel.ApplyNpcModelToDoc(workingDoc, npcs[i]);
+            }
+
+            workingDoc = HealPackHygieneAndBudget(workingDoc, catalog, out var hygieneRes, dailyTokenCap);
+            int hygieneActions =
+                hygieneRes.CommandsFixed +
+                hygieneRes.FallbacksAdded +
+                hygieneRes.OrphanPoolsBound +
+                hygieneRes.DanglingTagsPruned +
+                hygieneRes.TokenBudgetsScaled;
+
+            int totalActions = placementRepaired + profilesEnriched + lorePoolsSeeded + hygieneActions;
+            bool changed = totalActions > 0;
+            var after = changed ? AnalyzeReleaseGate(workingDoc, catalog, dailyTokenCap) : before;
+
+            return new StudioCastPackFullHealResult
+            {
+                Doc = workingDoc,
+                Changed = changed,
+                PlacementRepaired = placementRepaired,
+                ProfilesEnriched = profilesEnriched,
+                LorePoolsSeeded = lorePoolsSeeded,
+                HygieneActions = hygieneActions,
+                TotalActions = totalActions,
+                BeforeReadiness = before,
+                AfterReadiness = after,
+                Summary = changed
+                    ? $"Healed cast pack ({totalActions} action(s): Grade {before.Grade} {before.ReadinessScore}% -> Grade {after.Grade} {after.ReadinessScore}%)."
+                    : "Cast pack already satisfies all auto-fixable release gates.",
+            };
+        }
     }
 }

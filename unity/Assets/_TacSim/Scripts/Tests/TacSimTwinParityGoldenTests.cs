@@ -7944,6 +7944,191 @@ namespace TacSim.Tests
                 }
                 Assert.AreEqual(w28AExp.Bool("secondRunHealed", true), TacSimWorkspaceQualityRollupModel.HealStagedPacks(w28NextFiles, null).Healed);
             }
+
+            // Cast & NPC Pack Release Gate + 30-Domain Workspace Quality Rollup (engine #103)
+            {
+                var crgSec = fx["castReleaseGateAnd30DomainRollup"];
+                var crgCat = ContentStudioCatalog.Empty();
+                var crgSt = new StudioStationEntry { PackId = "neighborhood.ceres_freeport", Version = 4, LatchedVersion = 4 };
+                crgSt.Rooms.Add(new StudioRoomEntry { Id = "room.c01_berth_gallery", Name = "Berth Gallery", Zone = "public" });
+                crgSt.Rooms.Add(new StudioRoomEntry { Id = "room.c04_concourse", Name = "Concourse", Zone = "public" });
+                crgSt.Rooms.Add(new StudioRoomEntry { Id = "room.c15_maintenance", Name = "Maintenance", Zone = "restricted" });
+                crgCat.Stations.Add(crgSt);
+
+                var crgCastDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.cast.ceres_broken"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""lore.blank_tag"": { ""kind"": ""lore"", ""def"": { ""tag"": """", ""entries"": [] } },
+                        ""lore.orphan_pool"": {
+                            ""kind"": ""lore"",
+                            ""def"": { ""tag"": ""orphan_pool"", ""entries"": [{ ""tier"": ""public"", ""subject"": ""Notice"", ""fact"": ""Standing berth tariff."", ""source"": """" }] }
+                        },
+                        ""npc.alpha"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": """",
+                                ""room_pack"": ""neighborhood.unknown_port"",
+                                ""room"": ""room.void"",
+                                ""tier"": ""major"",
+                                ""tags"": [""ghost_tag""],
+                                ""profile"": {
+                                    ""persona"": ""Short"",
+                                    ""speech_style"": """",
+                                    ""daily_tokens"": 2600,
+                                    ""interfaces"": [""quest"", ""coop""],
+                                    ""command_refs"": [""+a"", ""+b"", ""+c"", ""+d"", ""+e"", ""+f"", ""+g"", ""+h"", ""+i""],
+                                    ""fallback"": []
+                                }
+                            }
+                        },
+                        ""npc.beta"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Beta Clerk"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.missing_bay"",
+                                ""tier"": ""minor"",
+                                ""tags"": [""orphan_pool""],
+                                ""profile"": {
+                                    ""persona"": ""Registry clerk who stamps shipping manifests with crisp precision."",
+                                    ""speech_style"": ""Clipped."",
+                                    ""daily_tokens"": 1800,
+                                    ""interfaces"": [""hire""],
+                                    ""command_refs"": [],
+                                    ""fallback"": [""Stand by.""]
+                                }
+                            }
+                        },
+                        ""npc.gamma"": {
+                            ""kind"": ""npc"",
+                            ""def"": {
+                                ""name"": ""Gamma Clerk"",
+                                ""room_pack"": ""neighborhood.ceres_freeport"",
+                                ""room"": ""room.c04_concourse"",
+                                ""tier"": ""minor"",
+                                ""tags"": [],
+                                ""profile"": {
+                                    ""persona"": ""Registry clerk who stamps shipping manifests with crisp precision."",
+                                    ""speech_style"": ""Dry."",
+                                    ""daily_tokens"": 1800,
+                                    ""interfaces"": [],
+                                    ""command_refs"": [],
+                                    ""fallback"": []
+                                }
+                            }
+                        }
+                    }
+                }");
+
+                var crgRelayDoc = JsonNode.Parse(@"{
+                    ""manifest"": { ""id"": ""tacsim.relay.broken"", ""version"": 1, ""kind"": ""campaign_seed"" },
+                    ""entries"": {
+                        ""network"": {
+                            ""kind"": ""relay_network"",
+                            ""def"": {
+                                ""operator"": ""Freeport Relay"",
+                                ""nodes"": {
+                                    ""ceres"": {
+                                        ""label"": ""Ceres Node"",
+                                        ""place"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.deleted_anchor"" },
+                                        ""coverage"": [
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c04_concourse"" },
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c04_concourse"" },
+                                            { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.ghost_room"" }
+                                        ]
+                                    }
+                                },
+                                ""links"": []
+                            }
+                        }
+                    }
+                }");
+
+                var crgGbExp = crgSec["gateBefore"];
+                var crgGb = TacSimCastPackAuditModel.AnalyzeReleaseGate(crgCastDoc, crgCat, 3000L);
+                Assert.AreEqual(crgGbExp.Int("readinessScore", -1), crgGb.ReadinessScore);
+                Assert.AreEqual(crgGbExp.Str("grade", ""), crgGb.Grade);
+                Assert.AreEqual(crgGbExp.Bool("readyForRelease", true), crgGb.ReadyForRelease);
+                Assert.AreEqual(crgGbExp.Int("errorCount", -1), crgGb.ErrorCount);
+                Assert.AreEqual(crgGbExp.Int("warningCount", -1), crgGb.WarningCount);
+                Assert.AreEqual(crgGbExp.Int("autoFixableCount", -1), crgGb.AutoFixableCount);
+                var crgExpPillars = crgGbExp["pillarScores"].AsArray();
+                Assert.AreEqual(crgExpPillars.Count, crgGb.Pillars.Count);
+                for (int crgPi = 0; crgPi < crgExpPillars.Count; crgPi++)
+                    Assert.AreEqual(crgExpPillars[crgPi].AsInt(-1), crgGb.Pillars[crgPi].Score);
+                Assert.AreEqual(crgGbExp.Str("nextPriorityAction", ""), crgGb.NextPriorityAction);
+
+                var crgGaExp = crgSec["gateAfter"];
+                var crgGh = TacSimCastPackAuditModel.HealPackFull(crgCastDoc, crgCat, 3000L);
+                Assert.AreEqual(crgGaExp.Bool("changed", false), crgGh.Changed);
+                Assert.AreEqual(crgGaExp.Int("placementRepaired", -1), crgGh.PlacementRepaired);
+                Assert.AreEqual(crgGaExp.Int("profilesEnriched", -1), crgGh.ProfilesEnriched);
+                Assert.AreEqual(crgGaExp.Int("lorePoolsSeeded", -1), crgGh.LorePoolsSeeded);
+                Assert.AreEqual(crgGaExp.Int("hygieneActions", -1), crgGh.HygieneActions);
+                Assert.AreEqual(crgGaExp.Int("totalActions", -1), crgGh.TotalActions);
+                Assert.AreEqual(crgGaExp.Int("readinessScoreAfter", -1), crgGh.AfterReadiness.ReadinessScore);
+                Assert.AreEqual(crgGaExp.Str("gradeAfter", ""), crgGh.AfterReadiness.Grade);
+                Assert.AreEqual(crgGaExp.Bool("readyForReleaseAfter", false), crgGh.AfterReadiness.ReadyForRelease);
+                Assert.AreEqual(crgGaExp.Int("errorCountAfter", -1), crgGh.AfterReadiness.ErrorCount);
+                Assert.AreEqual(crgGaExp.Int("warningCountAfter", -1), crgGh.AfterReadiness.WarningCount);
+                Assert.AreEqual(crgGaExp.Int("autoFixableCountAfter", -1), crgGh.AfterReadiness.AutoFixableCount);
+                Assert.AreEqual(crgGaExp.Bool("secondRunChanged", true), TacSimCastPackAuditModel.HealPackFull(crgGh.Doc, crgCat, 3000L).Changed);
+
+                var crgStaged = new List<StagedContentFile>
+                {
+                    new StagedContentFile { Id = "tacsim.cast.ceres_broken", RepoPath = "crates/tacsim/content/cast/ceres_broken.json", CurrentDoc = crgCastDoc },
+                    new StagedContentFile { Id = "tacsim.relay.broken", RepoPath = "crates/tacsim/content/relays/luna_ceres.json", CurrentDoc = crgRelayDoc },
+                };
+                var crgRbExp = crgSec["rollupBefore"];
+                var crgRb = TacSimWorkspaceQualityRollupModel.AnalyzeRollup(crgStaged, crgCat);
+                Assert.AreEqual(crgRbExp.Int("totalFiles", -1), crgRb.TotalFiles);
+                Assert.AreEqual(crgRbExp.Int("auditedFiles", -1), crgRb.AuditedFiles);
+                Assert.AreEqual(crgRbExp.Int("blockedFiles", -1), crgRb.BlockedFiles);
+                Assert.AreEqual(crgRbExp.Int("passingFiles", -1), crgRb.PassingFiles);
+                Assert.AreEqual(crgRbExp.Int("totalErrors", -1), crgRb.TotalErrors);
+                Assert.AreEqual(crgRbExp.Int("totalWarnings", -1), crgRb.TotalWarnings);
+                Assert.AreEqual(crgRbExp.Int("totalAutoFixable", -1), crgRb.TotalAutoFixable);
+                Assert.AreEqual(crgRbExp.Int("overallScore", -1), crgRb.OverallScore);
+                Assert.AreEqual(crgRbExp.Str("overallGrade", ""), crgRb.OverallGrade);
+                Assert.AreEqual(crgRbExp.Bool("readyForRelease", true), crgRb.ReadyForRelease);
+                var crgExpDoms = crgRbExp["domains"].AsArray();
+                Assert.AreEqual(crgExpDoms.Count, crgRb.Rows.Count);
+                for (int crgDi = 0; crgDi < crgExpDoms.Count; crgDi++)
+                    Assert.AreEqual(crgExpDoms[crgDi].AsString(""), $"{crgRb.Rows[crgDi].Id}:{crgRb.Rows[crgDi].Domain}:{crgRb.Rows[crgDi].ReadinessScore}");
+
+                var crgRaExp = crgSec["rollupAfter"];
+                var crgRh = TacSimWorkspaceQualityRollupModel.HealStagedPacks(crgStaged, crgCat);
+                Assert.AreEqual(crgRaExp.Bool("healed", false), crgRh.Healed);
+                Assert.AreEqual(crgRaExp.Int("healedFilesCount", -1), crgRh.HealedFilesCount);
+                Assert.AreEqual(crgRaExp.Int("totalActions", -1), crgRh.TotalActions);
+                Assert.AreEqual(crgRaExp.Int("scoreBefore", -1), crgRh.ScoreBefore);
+                Assert.AreEqual(crgRaExp.Int("scoreAfter", -1), crgRh.ScoreAfter);
+                Assert.AreEqual(crgRaExp.Str("gradeBefore", ""), crgRh.GradeBefore);
+                Assert.AreEqual(crgRaExp.Str("gradeAfter", ""), crgRh.GradeAfter);
+                Assert.AreEqual(crgRaExp.Int("blockedFilesAfter", -1), crgRh.ReportAfter.BlockedFiles);
+                Assert.AreEqual(crgRaExp.Int("passingFilesAfter", -1), crgRh.ReportAfter.PassingFiles);
+                Assert.AreEqual(crgRaExp.Int("totalErrorsAfter", -1), crgRh.ReportAfter.TotalErrors);
+                Assert.AreEqual(crgRaExp.Int("totalWarningsAfter", -1), crgRh.ReportAfter.TotalWarnings);
+                Assert.AreEqual(crgRaExp.Int("overallScoreAfter", -1), crgRh.ReportAfter.OverallScore);
+                Assert.AreEqual(crgRaExp.Str("overallGradeAfter", ""), crgRh.ReportAfter.OverallGrade);
+                Assert.AreEqual(crgRaExp.Bool("readyForReleaseAfter", false), crgRh.ReportAfter.ReadyForRelease);
+
+                var crgNextMap = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+                for (int crgMi = 0; crgMi < crgRh.HealedFiles.Count; crgMi++)
+                    crgNextMap[crgRh.HealedFiles[crgMi].Id] = crgRh.HealedFiles[crgMi].NextDoc;
+                var crgNextFiles = new List<StagedContentFile>(crgStaged.Count);
+                for (int crgFi = 0; crgFi < crgStaged.Count; crgFi++)
+                {
+                    var f = crgStaged[crgFi];
+                    crgNextFiles.Add(new StagedContentFile
+                    {
+                        Id = f.Id,
+                        RepoPath = f.RepoPath,
+                        CurrentDoc = crgNextMap.TryGetValue(f.Id, out var nd) ? nd : f.CurrentDoc,
+                    });
+                }
+                Assert.AreEqual(crgRaExp.Bool("secondRunHealed", true), TacSimWorkspaceQualityRollupModel.HealStagedPacks(crgNextFiles, crgCat).Healed);
+            }
         }
     }
 }

@@ -32,7 +32,9 @@ import {
 } from "./ballistics-power-studio";
 import { previewBatchBundle, previewBatchMacro } from "./batch-rebalance";
 import {
+  analyzeCastPackReleaseGate,
   analyzeCastTokenAndLoreBudget,
+  healCastPackFull,
   healCastPackHygieneAndBudget,
 } from "./cast-pack-audit";
 import {
@@ -9132,6 +9134,179 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         currentDoc: w28Updated.get(f.id) ?? f.currentDoc,
       }));
       expect(healWorkspaceStagedPacks(w28Next, null).healed).toBe(w28Sec.after.secondRunHealed);
+    }
+
+    // Cast & NPC Pack Release Gate + 30-Domain Workspace Quality Rollup (engine #103)
+    {
+      const crgSec = FIXTURE.castReleaseGateAnd30DomainRollup;
+      const crgCat = emptyCatalog();
+      crgCat.stations.push({
+        pack_id: "neighborhood.ceres_freeport",
+        version: 4,
+        latched_version: 4,
+        rooms: [
+          { id: "room.c01_berth_gallery", name: "Berth Gallery", zone: "public", tags: [], details: [] },
+          { id: "room.c04_concourse", name: "Concourse", zone: "public", tags: [], details: [] },
+          { id: "room.c15_maintenance", name: "Maintenance", zone: "restricted", tags: [], details: [] },
+        ],
+      });
+
+      const crgCastDoc: JsonValue = {
+        manifest: { id: "tacsim.cast.ceres_broken", version: 1, kind: "campaign_seed" },
+        entries: {
+          "lore.blank_tag": { kind: "lore", def: { tag: "", entries: [] } },
+          "lore.orphan_pool": {
+            kind: "lore",
+            def: {
+              tag: "orphan_pool",
+              entries: [{ tier: "public", subject: "Notice", fact: "Standing berth tariff.", source: "" }],
+            },
+          },
+          "npc.alpha": {
+            kind: "npc",
+            def: {
+              name: "",
+              room_pack: "neighborhood.unknown_port",
+              room: "room.void",
+              tier: "major",
+              tags: ["ghost_tag"],
+              profile: {
+                persona: "Short",
+                speech_style: "",
+                daily_tokens: 2600,
+                interfaces: ["quest", "coop"],
+                command_refs: ["+a", "+b", "+c", "+d", "+e", "+f", "+g", "+h", "+i"],
+                fallback: [],
+              },
+            },
+          },
+          "npc.beta": {
+            kind: "npc",
+            def: {
+              name: "Beta Clerk",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.missing_bay",
+              tier: "minor",
+              tags: ["orphan_pool"],
+              profile: {
+                persona: "Registry clerk who stamps shipping manifests with crisp precision.",
+                speech_style: "Clipped.",
+                daily_tokens: 1800,
+                interfaces: ["hire"],
+                command_refs: [],
+                fallback: ["Stand by."],
+              },
+            },
+          },
+          "npc.gamma": {
+            kind: "npc",
+            def: {
+              name: "Gamma Clerk",
+              room_pack: "neighborhood.ceres_freeport",
+              room: "room.c04_concourse",
+              tier: "minor",
+              tags: [],
+              profile: {
+                persona: "Registry clerk who stamps shipping manifests with crisp precision.",
+                speech_style: "Dry.",
+                daily_tokens: 1800,
+                interfaces: [],
+                command_refs: [],
+                fallback: [],
+              },
+            },
+          },
+        },
+      };
+
+      const crgRelayDoc: JsonValue = {
+        manifest: { id: "tacsim.relay.broken", version: 1, kind: "campaign_seed" },
+        entries: {
+          network: {
+            kind: "relay_network",
+            def: {
+              operator: "Freeport Relay",
+              nodes: {
+                ceres: {
+                  label: "Ceres Node",
+                  place: { pack: "neighborhood.ceres_freeport", entry: "room.deleted_anchor" },
+                  coverage: [
+                    { pack: "neighborhood.ceres_freeport", entry: "room.c04_concourse" },
+                    { pack: "neighborhood.ceres_freeport", entry: "room.c04_concourse" },
+                    { pack: "neighborhood.ceres_freeport", entry: "room.ghost_room" },
+                  ],
+                },
+              },
+              links: [],
+            },
+          },
+        },
+      };
+
+      const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat, 3000);
+      expect(crgGb.readinessScore).toBe(crgSec.gateBefore.readinessScore);
+      expect(crgGb.grade).toBe(crgSec.gateBefore.grade);
+      expect(crgGb.readyForRelease).toBe(crgSec.gateBefore.readyForRelease);
+      expect(crgGb.errorCount).toBe(crgSec.gateBefore.errorCount);
+      expect(crgGb.warningCount).toBe(crgSec.gateBefore.warningCount);
+      expect(crgGb.autoFixableCount).toBe(crgSec.gateBefore.autoFixableCount);
+      expect(crgGb.pillars.map((p) => p.score)).toEqual(crgSec.gateBefore.pillarScores);
+      expect(crgGb.nextPriorityAction).toBe(crgSec.gateBefore.nextPriorityAction);
+
+      const crgGh = healCastPackFull(crgCastDoc, crgCat, 3000);
+      expect(crgGh.changed).toBe(crgSec.gateAfter.changed);
+      expect(crgGh.placementRepaired).toBe(crgSec.gateAfter.placementRepaired);
+      expect(crgGh.profilesEnriched).toBe(crgSec.gateAfter.profilesEnriched);
+      expect(crgGh.lorePoolsSeeded).toBe(crgSec.gateAfter.lorePoolsSeeded);
+      expect(crgGh.hygieneActions).toBe(crgSec.gateAfter.hygieneActions);
+      expect(crgGh.totalActions).toBe(crgSec.gateAfter.totalActions);
+      expect(crgGh.afterReadiness.readinessScore).toBe(crgSec.gateAfter.readinessScoreAfter);
+      expect(crgGh.afterReadiness.grade).toBe(crgSec.gateAfter.gradeAfter);
+      expect(crgGh.afterReadiness.readyForRelease).toBe(crgSec.gateAfter.readyForReleaseAfter);
+      expect(crgGh.afterReadiness.errorCount).toBe(crgSec.gateAfter.errorCountAfter);
+      expect(crgGh.afterReadiness.warningCount).toBe(crgSec.gateAfter.warningCountAfter);
+      expect(crgGh.afterReadiness.autoFixableCount).toBe(crgSec.gateAfter.autoFixableCountAfter);
+      expect(healCastPackFull(crgGh.doc, crgCat, 3000).changed).toBe(crgSec.gateAfter.secondRunChanged);
+
+      const crgStaged: WorkspaceQualityFileInput[] = [
+        { id: "tacsim.cast.ceres_broken", repoPath: "crates/tacsim/content/cast/ceres_broken.json", currentDoc: crgCastDoc },
+        { id: "tacsim.relay.broken", repoPath: "crates/tacsim/content/relays/luna_ceres.json", currentDoc: crgRelayDoc },
+      ];
+      const crgRb = analyzeWorkspaceQualityRollup(crgStaged, crgCat);
+      expect(crgRb.totalFiles).toBe(crgSec.rollupBefore.totalFiles);
+      expect(crgRb.auditedFiles).toBe(crgSec.rollupBefore.auditedFiles);
+      expect(crgRb.blockedFiles).toBe(crgSec.rollupBefore.blockedFiles);
+      expect(crgRb.passingFiles).toBe(crgSec.rollupBefore.passingFiles);
+      expect(crgRb.totalErrors).toBe(crgSec.rollupBefore.totalErrors);
+      expect(crgRb.totalWarnings).toBe(crgSec.rollupBefore.totalWarnings);
+      expect(crgRb.totalAutoFixable).toBe(crgSec.rollupBefore.totalAutoFixable);
+      expect(crgRb.overallScore).toBe(crgSec.rollupBefore.overallScore);
+      expect(crgRb.overallGrade).toBe(crgSec.rollupBefore.overallGrade);
+      expect(crgRb.readyForRelease).toBe(crgSec.rollupBefore.readyForRelease);
+      expect(crgRb.rows.map((r) => `${r.id}:${r.domain}:${r.readinessScore}`)).toEqual(crgSec.rollupBefore.domains);
+
+      const crgRh = healWorkspaceStagedPacks(crgStaged, crgCat);
+      expect(crgRh.healed).toBe(crgSec.rollupAfter.healed);
+      expect(crgRh.healedFilesCount).toBe(crgSec.rollupAfter.healedFilesCount);
+      expect(crgRh.totalActions).toBe(crgSec.rollupAfter.totalActions);
+      expect(crgRh.scoreBefore).toBe(crgSec.rollupAfter.scoreBefore);
+      expect(crgRh.scoreAfter).toBe(crgSec.rollupAfter.scoreAfter);
+      expect(crgRh.gradeBefore).toBe(crgSec.rollupAfter.gradeBefore);
+      expect(crgRh.gradeAfter).toBe(crgSec.rollupAfter.gradeAfter);
+      expect(crgRh.reportAfter.blockedFiles).toBe(crgSec.rollupAfter.blockedFilesAfter);
+      expect(crgRh.reportAfter.passingFiles).toBe(crgSec.rollupAfter.passingFilesAfter);
+      expect(crgRh.reportAfter.totalErrors).toBe(crgSec.rollupAfter.totalErrorsAfter);
+      expect(crgRh.reportAfter.totalWarnings).toBe(crgSec.rollupAfter.totalWarningsAfter);
+      expect(crgRh.reportAfter.overallScore).toBe(crgSec.rollupAfter.overallScoreAfter);
+      expect(crgRh.reportAfter.overallGrade).toBe(crgSec.rollupAfter.overallGradeAfter);
+      expect(crgRh.reportAfter.readyForRelease).toBe(crgSec.rollupAfter.readyForReleaseAfter);
+
+      const crgUpd = new Map(crgRh.healedFiles.map((f) => [f.id, f.nextDoc]));
+      const crgNext = crgStaged.map((f) => ({
+        ...f,
+        currentDoc: crgUpd.get(f.id) ?? f.currentDoc,
+      }));
+      expect(healWorkspaceStagedPacks(crgNext, crgCat).healed).toBe(crgSec.rollupAfter.secondRunHealed);
     }
   });
 });

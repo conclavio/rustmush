@@ -3,6 +3,8 @@
 import type { JsonValue } from "../proto";
 import {
   applyNpcModelToDoc,
+  extractLorePools,
+  extractNpcModels,
   type LorePoolEditorModel,
   type NpcEditorModel,
 } from "./npc-editor";
@@ -709,5 +711,672 @@ export function healCastPackHygieneAndBudget(
     tokenBudgetsScaled,
     scoreBefore: before.opsReadinessScore,
     scoreAfter: after.opsReadinessScore,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified Cast & NPC Pack Release Gate Scorecard & 1-Click 5-Stage Full Healer
+// (Content Studio PR 221 — Engine #103)
+// ---------------------------------------------------------------------------
+
+export type CastReleaseGatePillarId =
+  | "placement_schema"
+  | "profile_dialogue"
+  | "lore_interfaces"
+  | "token_ops";
+
+export interface CastReleaseGatePillar {
+  id: CastReleaseGatePillarId;
+  label: string;
+  weight: number;
+  score: number;
+  errorCount: number;
+  warningCount: number;
+  summary: string;
+}
+
+export interface CastReleaseGateFinding {
+  severity: "error" | "warning";
+  code: string;
+  pillar: CastReleaseGatePillarId;
+  entryId: string;
+  autoFixable: boolean;
+  message: string;
+}
+
+export interface CastReleaseGateReport {
+  npcCount: number;
+  enabledCount: number;
+  lorePoolCount: number;
+  readinessScore: number;
+  grade: CastOpsReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+  autoFixableCount: number;
+  audit: CastPackAuditReport;
+  budget: CastTokenAndLoreBudgetReport;
+  pillars: CastReleaseGatePillar[];
+  findings: CastReleaseGateFinding[];
+  nextPriorityAction: string;
+}
+
+export interface CastPackFullHealResult {
+  doc: JsonValue;
+  changed: boolean;
+  placementRepaired: number;
+  profilesEnriched: number;
+  lorePoolsSeeded: number;
+  hygieneActions: number;
+  totalActions: number;
+  beforeReadiness: CastReleaseGateReport;
+  afterReadiness: CastReleaseGateReport;
+  summary: string;
+}
+
+const CAST_ANCHOR_ROOM_HINTS = [
+  "concourse",
+  "slack",
+  "bar",
+  "gallery",
+  "arrivals",
+  "exchange",
+  "plaza",
+  "commons",
+] as const;
+
+function pillarRankCast(id: CastReleaseGatePillarId): number {
+  switch (id) {
+    case "placement_schema":
+      return 0;
+    case "profile_dialogue":
+      return 1;
+    case "lore_interfaces":
+      return 2;
+    case "token_ops":
+      return 3;
+  }
+}
+
+function gradeForCastScore(score: number): CastOpsReadinessGrade {
+  if (score >= 90) return "A";
+  if (score >= 75) return "B";
+  if (score >= 60) return "C";
+  if (score >= 40) return "D";
+  return "F";
+}
+
+function humanizeCastSlug(rawId: string): string {
+  const stripped = rawId.startsWith("npc.") ? rawId.slice(4) : rawId;
+  const parts = stripped
+    .split(/[_\-.]+/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  if (parts.length === 0) return "Station Resident";
+  return parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join(" ");
+}
+
+function pickBestCastAnchorRoom(rooms: readonly string[]): string {
+  for (const hint of CAST_ANCHOR_ROOM_HINTS) {
+    const match = rooms.find((r) => r.toLowerCase().includes(hint));
+    if (match) return match;
+  }
+  return rooms[0] ?? "room.c04_concourse";
+}
+
+function buildSortedCastModels(doc: JsonValue | null): {
+  npcs: NpcEditorModel[];
+  lorePools: LorePoolEditorModel[];
+} {
+  const npcs = extractNpcModels(doc).sort((a, b) => compareOrdinalCast(a.entryId, b.entryId));
+  const lorePools = extractLorePools(doc).sort((a, b) => compareOrdinalCast(a.entryId, b.entryId));
+  return { npcs, lorePools };
+}
+
+/**
+ * Evaluate a Cast & NPC pack against all 4 unified release-gate pillars:
+ * Placement & Schema (30%), Profile & Dialogue (25%), Lore & Interfaces (25%),
+ * and LLM Token Budget Ops (20%).
+ */
+export function analyzeCastPackReleaseGate(
+  doc: JsonValue | null,
+  catalog: CatalogData | null = null,
+  dailyTokenCap = DEFAULT_CAST_DAILY_TOKEN_CAP,
+): CastReleaseGateReport {
+  const { npcs, lorePools } = buildSortedCastModels(doc);
+  const audit = auditCastPack(npcs, lorePools, catalog);
+  const budget = analyzeCastTokenAndLoreBudget(npcs, lorePools, catalog, dailyTokenCap);
+
+  const hasAnyCatalogRoom =
+    catalog !== null && catalog.stations.some((st) => st.rooms.length > 0);
+
+  const findings: CastReleaseGateFinding[] = [];
+
+  // Pillar 1: Placement & Schema Integrity
+  if (npcs.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_CAST_PACK",
+      pillar: "placement_schema",
+      entryId: "pack",
+      autoFixable: false,
+      message: "Cast pack contains no NPC entries.",
+    });
+  }
+  for (const npc of npcs) {
+    if (!npc.name.trim()) {
+      findings.push({
+        severity: "error",
+        code: "BLANK_NPC_NAME",
+        pillar: "placement_schema",
+        entryId: npc.entryId,
+        autoFixable: true,
+        message: `Cast entry '${npc.entryId}' has a blank display name.`,
+      });
+    }
+  }
+  for (const pool of lorePools) {
+    if (!pool.tag.trim()) {
+      findings.push({
+        severity: "error",
+        code: "BLANK_LORE_TAG",
+        pillar: "placement_schema",
+        entryId: pool.entryId,
+        autoFixable: true,
+        message: `Lore pool '${pool.entryId}' has a blank tag.`,
+      });
+    }
+    if (pool.entries.length === 0) {
+      findings.push({
+        severity: "warning",
+        code: "EMPTY_LORE_POOL",
+        pillar: "lore_interfaces",
+        entryId: pool.entryId,
+        autoFixable: true,
+        message: `Lore pool '#${pool.tag.trim() || pool.entryId}' has zero authored facts.`,
+      });
+    }
+  }
+
+  // Pillar 2: Profile & Dialogue Readiness (supplemental checks)
+  for (const npc of npcs) {
+    const label = npc.name.trim() || npc.entryId;
+    if (npc.persona.trim().length < 12) {
+      findings.push({
+        severity: "warning",
+        code: "THIN_NPC_PERSONA",
+        pillar: "profile_dialogue",
+        entryId: npc.entryId,
+        autoFixable: true,
+        message: `${label} has a missing or overly brief persona (< 12 chars).`,
+      });
+    }
+    if (!npc.speechStyle.trim()) {
+      findings.push({
+        severity: "warning",
+        code: "MISSING_SPEECH_STYLE",
+        pillar: "profile_dialogue",
+        entryId: npc.entryId,
+        autoFixable: true,
+        message: `${label} has no speech_style guidance.`,
+      });
+    }
+  }
+
+  const npcById = new Map<string, NpcEditorModel>(npcs.map((n) => [n.entryId, n]));
+  const poolById = new Map<string, LorePoolEditorModel>(lorePools.map((p) => [p.entryId, p]));
+
+  // Map core audit findings into release-gate pillars with canonical parity wording
+  for (const f of audit.findings) {
+    const npc = npcById.get(f.entryId);
+    const npcLabel = npc ? npc.name : f.entryId;
+    switch (f.code) {
+      case "BROKEN_CAST_STATION":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "placement_schema",
+          entryId: f.entryId,
+          autoFixable: hasAnyCatalogRoom,
+          message: npc
+            ? `${npcLabel} references unknown station '${npc.roomPack}'.`
+            : f.message,
+        });
+        break;
+      case "BROKEN_CAST_ROOM":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "placement_schema",
+          entryId: f.entryId,
+          autoFixable: hasAnyCatalogRoom,
+          message: npc
+            ? `${npcLabel} references missing room '${npc.room}' on ${npc.roomPack}.`
+            : f.message,
+        });
+        break;
+      case "INVALID_CREW_TERMS":
+      case "INVALID_PASSENGER_TERMS":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "placement_schema",
+          entryId: f.entryId,
+          autoFixable: false,
+          message: f.message,
+        });
+        break;
+      case "MISSING_FALLBACK":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "profile_dialogue",
+          entryId: f.entryId,
+          autoFixable: true,
+          message: `${npcLabel} has no offline fallback lines.`,
+        });
+        break;
+      case "DUPLICATE_PERSONA":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "profile_dialogue",
+          entryId: f.entryId,
+          autoFixable: true,
+          message: f.message,
+        });
+        break;
+      case "TOO_MANY_COMMAND_REFS":
+      case "DANGLING_LORE_TAG":
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "lore_interfaces",
+          entryId: f.entryId,
+          autoFixable: true,
+          message: f.message,
+        });
+        break;
+      case "MISSING_COMMAND_REF": {
+        const missingCmds = npc ? missingCommandsFor(npc) : [];
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "lore_interfaces",
+          entryId: f.entryId,
+          autoFixable: npc ? npc.commandRefs.length < MAX_PROFILE_COMMAND_REFS : false,
+          message:
+            missingCmds.length > 0
+              ? `${npcLabel} missing command ref(s): ${missingCmds.join(", ")}.`
+              : f.message,
+        });
+        break;
+      }
+      case "ORPHAN_LORE_POOL": {
+        const pool = poolById.get(f.entryId);
+        const tag = pool ? pool.tag.trim() : f.entryId;
+        findings.push({
+          severity: f.severity,
+          code: f.code,
+          pillar: "lore_interfaces",
+          entryId: f.entryId,
+          autoFixable: npcs.length > 0,
+          message: `Lore pool '#${tag}' has zero subscribed cast members.`,
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // Pillar 4: LLM Token Budget Ops
+  let reducibleTotal = 0;
+  for (const npc of npcs) {
+    if (!npc.enabled) continue;
+    const cur = npc.dailyTokens ?? defaultTokensForTier(npc.tier);
+    reducibleTotal += Math.max(0, cur - floorTokensForTier(npc.tier));
+  }
+  if (budget.isOverBudget) {
+    findings.push({
+      severity: "warning",
+      code: "OVER_DAILY_TOKEN_BUDGET",
+      pillar: "token_ops",
+      entryId: "pack",
+      autoFixable: reducibleTotal > 0,
+      message: `Daily token budget (${budget.totalDailyTokens}/${budget.dailyTokenCap}) exceeds cap by ${budget.overBudgetTokens} tokens.`,
+    });
+  }
+
+  findings.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      pillarRankCast(a.pillar) - pillarRankCast(b.pillar) ||
+      compareOrdinalCast(a.code, b.code) ||
+      compareOrdinalCast(a.entryId, b.entryId) ||
+      compareOrdinalCast(a.message, b.message),
+  );
+
+  const countFor = (pillar: CastReleaseGatePillarId) => {
+    let e = 0;
+    let w = 0;
+    for (const f of findings) {
+      if (f.pillar !== pillar) continue;
+      if (f.severity === "error") e += 1;
+      else w += 1;
+    }
+    return { e, w };
+  };
+
+  const c1 = countFor("placement_schema");
+  const c2 = countFor("profile_dialogue");
+  const c3 = countFor("lore_interfaces");
+  const c4 = countFor("token_ops");
+
+  const p1Score = Math.max(0, 100 - c1.e * 25 - c1.w * 10);
+  const p2Score = Math.max(0, 100 - c2.e * 20 - c2.w * 8);
+  const p3Score = Math.max(0, 100 - c3.e * 25 - c3.w * 7);
+  const p4Score = budget.isOverBudget
+    ? Math.max(
+        0,
+        100 -
+          Math.min(
+            60,
+            Math.max(15, roundAwayFromZeroCast((budget.overBudgetTokens / budget.dailyTokenCap) * 80)),
+          ),
+      )
+    : 100;
+
+  const pillars: CastReleaseGatePillar[] = [
+    {
+      id: "placement_schema",
+      label: "Placement & Schema",
+      weight: 30,
+      score: p1Score,
+      errorCount: c1.e,
+      warningCount: c1.w,
+      summary:
+        c1.e === 0 && c1.w === 0
+          ? `${npcs.length} cast member(s) cleanly placed`
+          : `${c1.e} placement/schema error(s)`,
+    },
+    {
+      id: "profile_dialogue",
+      label: "Profile & Voice",
+      weight: 25,
+      score: p2Score,
+      errorCount: c2.e,
+      warningCount: c2.w,
+      summary:
+        c2.w === 0
+          ? `Fallbacks ${budget.fallbackCoveragePct}% · distinct personas`
+          : `${c2.w} profile/fallback warning(s)`,
+    },
+    {
+      id: "lore_interfaces",
+      label: "Lore & Interfaces",
+      weight: 25,
+      score: p3Score,
+      errorCount: c3.e,
+      warningCount: c3.w,
+      summary:
+        c3.e === 0 && c3.w === 0
+          ? `Lore ${budget.loreCoveragePct}% · commands synced`
+          : `${c3.e} command err · ${c3.w} lore/cmd warn`,
+    },
+    {
+      id: "token_ops",
+      label: "LLM Token Ops",
+      weight: 20,
+      score: p4Score,
+      errorCount: c4.e,
+      warningCount: c4.w,
+      summary: `${budget.totalDailyTokens}/${budget.dailyTokenCap} tok/day (${budget.budgetUtilizationPct}%)`,
+    },
+  ];
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity === "warning").length;
+  const autoFixableCount = findings.filter((f) => f.autoFixable).length;
+
+  const rawWeighted = roundAwayFromZeroCast(
+    (p1Score * 30 + p2Score * 25 + p3Score * 25 + p4Score * 20) / 100,
+  );
+  const readinessScore = errorCount > 0 ? Math.min(rawWeighted, 74) : rawWeighted;
+  const grade = gradeForCastScore(readinessScore);
+  const readyForRelease = errorCount === 0 && readinessScore >= 80;
+  const nextPriorityAction =
+    findings.length > 0
+      ? findings[0]!.message
+      : "Cast pack meets all placement, profile, lore, and token-budget release gates.";
+
+  return {
+    npcCount: npcs.length,
+    enabledCount: audit.enabledCount,
+    lorePoolCount: lorePools.length,
+    readinessScore,
+    grade,
+    readyForRelease,
+    errorCount,
+    warningCount,
+    autoFixableCount,
+    audit,
+    budget,
+    pillars,
+    findings,
+    nextPriorityAction,
+  };
+}
+
+/**
+ * 1-Click 5-Stage Full Cast & NPC Pack Healer:
+ * 1) Repairs blank NPC names, blank lore tags, and broken station/room placements
+ * 2) Enriches thin/missing personas, missing speech styles, and disambiguates duplicate personas
+ * 3) Seeds empty lore pools with a starter public briefing
+ * 4) Runs command parity/cap, fallback synthesis, lore tag hygiene, orphan binding, and token budget scaling
+ * 5) Re-verifies all 4 release-gate pillars (strictly idempotent on pass 2)
+ */
+export function healCastPackFull(
+  doc: JsonValue,
+  catalog: CatalogData | null = null,
+  dailyTokenCap = DEFAULT_CAST_DAILY_TOKEN_CAP,
+): CastPackFullHealResult {
+  const beforeReadiness = analyzeCastPackReleaseGate(doc, catalog, dailyTokenCap);
+  const cloned = JSON.parse(JSON.stringify(doc)) as JsonValue;
+  if (
+    beforeReadiness.autoFixableCount === 0 ||
+    !cloned ||
+    typeof cloned !== "object" ||
+    Array.isArray(cloned)
+  ) {
+    return {
+      doc: cloned,
+      changed: false,
+      placementRepaired: 0,
+      profilesEnriched: 0,
+      lorePoolsSeeded: 0,
+      hygieneActions: 0,
+      totalActions: 0,
+      beforeReadiness,
+      afterReadiness: beforeReadiness,
+      summary: "Cast pack already satisfies all auto-fixable release gates.",
+    };
+  }
+
+  let workingDoc: JsonValue = cloned;
+  const { npcs, lorePools } = buildSortedCastModels(workingDoc);
+
+  const stationRoomsByPack = new Map<string, string[]>();
+  const stationPackIds: string[] = [];
+  if (catalog) {
+    for (const st of catalog.stations) {
+      if (!st.pack_id || st.rooms.length === 0) continue;
+      stationRoomsByPack.set(
+        st.pack_id,
+        st.rooms.map((r) => r.id),
+      );
+      stationPackIds.push(st.pack_id);
+    }
+  }
+  stationPackIds.sort(compareOrdinalCast);
+  const fallbackStationPackId = stationPackIds[0] ?? "";
+
+  let placementRepaired = 0;
+  let profilesEnriched = 0;
+  let lorePoolsSeeded = 0;
+  const dirtyNpcIds = new Set<string>();
+
+  // Stage 1a & Stage 3: Repair blank lore tags and seed empty lore pools
+  const entriesObj =
+    workingDoc &&
+    typeof workingDoc === "object" &&
+    !Array.isArray(workingDoc) &&
+    workingDoc.entries &&
+    typeof workingDoc.entries === "object" &&
+    !Array.isArray(workingDoc.entries)
+      ? (workingDoc.entries as Record<string, Record<string, unknown>>)
+      : null;
+
+  if (entriesObj) {
+    for (const pool of lorePools) {
+      const entryObj = entriesObj[pool.entryId];
+      const defObj =
+        entryObj && typeof entryObj.def === "object" && entryObj.def && !Array.isArray(entryObj.def)
+          ? (entryObj.def as Record<string, unknown>)
+          : null;
+      if (!defObj) continue;
+
+      if (!pool.tag.trim()) {
+        const derived =
+          (pool.entryId.startsWith("lore.") ? pool.entryId.slice(5) : pool.entryId).trim() ||
+          "station_lore";
+        defObj.tag = derived;
+        pool.tag = derived;
+        placementRepaired += 1;
+      }
+
+      if (pool.entries.length === 0) {
+        const tagLabel = humanizeCastSlug(pool.tag);
+        const seededFact = {
+          tier: "public",
+          subject: `${tagLabel} overview`,
+          fact: `Publicly posted corridor briefing covering ${pool.tag} operations and standing notices.`,
+        };
+        defObj.entries = [seededFact];
+        pool.entries = [{ tier: "public", subject: seededFact.subject, fact: seededFact.fact, source: "" }];
+        lorePoolsSeeded += 1;
+      }
+    }
+  }
+
+  // Stage 1b & Stage 2: Repair NPC names, broken room/station placements, thin/duplicate personas & speech_style
+  const seenPersonas = new Set<string>();
+  for (const npc of npcs) {
+    if (!npc.name.trim()) {
+      npc.name = humanizeCastSlug(npc.entryId);
+      dirtyNpcIds.add(npc.entryId);
+      placementRepaired += 1;
+    }
+
+    if (fallbackStationPackId) {
+      const rooms = stationRoomsByPack.get(npc.roomPack);
+      const roomNorm =
+        npc.roomPack && npc.room.startsWith(`${npc.roomPack}.`)
+          ? npc.room.slice(npc.roomPack.length + 1)
+          : npc.room;
+      if (!rooms) {
+        npc.roomPack = fallbackStationPackId;
+        npc.room = pickBestCastAnchorRoom(stationRoomsByPack.get(fallbackStationPackId)!);
+        dirtyNpcIds.add(npc.entryId);
+        placementRepaired += 1;
+      } else if (!rooms.includes(npc.room) && !rooms.includes(roomNorm)) {
+        npc.room = pickBestCastAnchorRoom(rooms);
+        dirtyNpcIds.add(npc.entryId);
+        placementRepaired += 1;
+      }
+    }
+
+    if (npc.persona.trim().length < 12) {
+      const label = npc.name.trim() || npc.entryId;
+      const roleDesc =
+        npc.role === "crew"
+          ? "belt-rated working hand"
+          : npc.role === "passenger"
+            ? "corridor traveler waiting on transit"
+            : "station regular keeping the watch";
+      npc.persona = `${label} is a practical ${roleDesc} stationed around ${npc.room || "the concourse"}.`;
+      dirtyNpcIds.add(npc.entryId);
+      profilesEnriched += 1;
+    }
+
+    const normPersona = npc.persona.trim().toLowerCase();
+    if (normPersona.length >= 20 && seenPersonas.has(normPersona)) {
+      const label = npc.name.trim() || npc.entryId;
+      const roomLabel = npc.room || npc.entryId;
+      let candidate = `${npc.persona.trim()} Keeps shift watch near ${roomLabel} (${label}).`;
+      while (seenPersonas.has(candidate.trim().toLowerCase())) {
+        candidate = `${candidate} (${npc.entryId})`;
+      }
+      npc.persona = candidate;
+      dirtyNpcIds.add(npc.entryId);
+      profilesEnriched += 1;
+    }
+    const finalNorm = npc.persona.trim().toLowerCase();
+    if (finalNorm.length >= 20) seenPersonas.add(finalNorm);
+
+    if (!npc.speechStyle.trim()) {
+      npc.speechStyle = "Plain, direct, and grounded in working 2350 corridor trade.";
+      dirtyNpcIds.add(npc.entryId);
+      profilesEnriched += 1;
+    }
+  }
+
+  for (const npc of npcs) {
+    if (dirtyNpcIds.has(npc.entryId)) {
+      workingDoc = applyNpcModelToDoc(workingDoc, npc);
+    }
+  }
+
+  // Stage 4: Run hygiene & daily token budget healer
+  const afterStages = buildSortedCastModels(workingDoc);
+  const hygieneRes = healCastPackHygieneAndBudget(
+    workingDoc,
+    afterStages.npcs,
+    afterStages.lorePools,
+    catalog,
+    dailyTokenCap,
+  );
+  if (hygieneRes.healed) {
+    workingDoc = hygieneRes.doc;
+  }
+  const hygieneActions =
+    hygieneRes.commandsFixed +
+    hygieneRes.fallbacksAdded +
+    hygieneRes.orphanPoolsBound +
+    hygieneRes.danglingTagsPruned +
+    hygieneRes.tokenBudgetsScaled;
+
+  // Stage 5: Re-score release gate
+  const totalActions = placementRepaired + profilesEnriched + lorePoolsSeeded + hygieneActions;
+  const changed = totalActions > 0;
+  const afterReadiness = changed
+    ? analyzeCastPackReleaseGate(workingDoc, catalog, dailyTokenCap)
+    : beforeReadiness;
+
+  const summary = changed
+    ? `Healed cast pack (${totalActions} action(s): Grade ${beforeReadiness.grade} ${beforeReadiness.readinessScore}% -> Grade ${afterReadiness.grade} ${afterReadiness.readinessScore}%).`
+    : "Cast pack already satisfies all auto-fixable release gates.";
+
+  return {
+    doc: workingDoc,
+    changed,
+    placementRepaired,
+    profilesEnriched,
+    lorePoolsSeeded,
+    hygieneActions,
+    totalActions,
+    beforeReadiness,
+    afterReadiness,
+    summary,
   };
 }

@@ -53,6 +53,7 @@ namespace TacSim.UI
         public StudioCastPackAuditReport LastCastPackAudit { get; private set; }
         public long CastDailyTokenCap { get; private set; } = TacSimCastPackAuditModel.DefaultDailyTokenCap;
         public TacSimCastPackAuditModel.StudioCastTokenAndLoreBudgetReport LastCastBudgetReport { get; private set; }
+        public TacSimCastPackAuditModel.StudioCastReleaseGateReport LastCastReleaseGate { get; private set; }
         public StudioCharterContractAuditReport LastCharterContractAudit { get; private set; }
         public StudioCharterCoverageYieldReport LastCharterCoverageYield { get; private set; }
         public TacSimCharterContractAuditModel.StudioCharterPackReadinessReport LastCharterPackReadiness { get; private set; }
@@ -254,6 +255,15 @@ namespace TacSim.UI
         {
             CastDailyTokenCap = Math.Max(1000L, cap);
             if (_doc != null && _mode == ContentStudioTab.Npcs) RenderNpcNetwork();
+        }
+
+        public TacSimCastPackAuditModel.StudioCastPackFullHealResult TriggerHealCastPackFull()
+        {
+            if (_doc == null || !_doc.IsObject) return null;
+            var res = TacSimCastPackAuditModel.HealPackFull(_doc, _catalog, CastDailyTokenCap);
+            if (res.Changed)
+                _onCommitDoc?.Invoke(res.Doc, res.Summary);
+            return res;
         }
 
         public TacSimCastPackAuditModel.StudioCastPackHealResult TriggerHealCastPackHygiene()
@@ -563,12 +573,13 @@ namespace TacSim.UI
         {
             var npcs = TacSimContentStudioModel.ExtractNpcModels(_doc);
             var net = TacSimQuestNpcGraphModel.BuildNpcNetworkSummary(npcs, _catalog);
-            LastCastPackAudit = TacSimCastPackAuditModel.Audit(_doc, _catalog);
-            LastCastBudgetReport = TacSimCastPackAuditModel.AnalyzeTokenAndLoreBudget(_doc, _catalog, CastDailyTokenCap);
+            LastCastReleaseGate = TacSimCastPackAuditModel.AnalyzeReleaseGate(_doc, _catalog, CastDailyTokenCap);
+            LastCastPackAudit = LastCastReleaseGate.Audit;
+            LastCastBudgetReport = LastCastReleaseGate.Budget;
             var active = FindNpc(npcs, _selectedEntryId);
             if (active != null) _selectedEntryId = active.EntryId;
 
-            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessGrade} {LastCastBudgetReport.OpsReadinessScore}%)";
+            _headerText.text = $"Station Roster & Shared Lore-Pool Network  ({npcs.Count} NPCs · Gate {LastCastReleaseGate.Grade} {LastCastReleaseGate.ReadinessScore}% {(LastCastReleaseGate.ReadyForRelease ? "Ready" : "Blocked")} · Health {LastCastPackAudit.PackScore}% · Ops {LastCastBudgetReport.OpsReadinessGrade} {LastCastBudgetReport.OpsReadinessScore}%)";
             var tel = new StringBuilder();
             tel.AppendLine($"Rooms: {net.Clusters.Count}  |  Code-bound: {net.CodeBoundCount}  |  Shared Lore Tags: {net.LoreTagCounts.Count} ({net.TotalLoreLinks} links)");
             tel.AppendLine($"Token Budget: {LastCastBudgetReport.TotalDailyTokens}/{LastCastBudgetReport.DailyTokenCap} tok/day ({LastCastBudgetReport.BudgetUtilizationPct.ToString("0.#", CultureInfo.InvariantCulture)}%)  |  Fallbacks: {LastCastBudgetReport.FallbackCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%  |  Lore Coverage: {LastCastBudgetReport.LoreCoveragePct.ToString("0.#", CultureInfo.InvariantCulture)}%");

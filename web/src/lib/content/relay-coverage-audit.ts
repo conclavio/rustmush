@@ -898,3 +898,55 @@ export function healRelayNetworkCoverage(
     summary: `Healed relay network coverage (${totalFixes} fix(es): ${parts.join(", ")}) — readiness ${before.readinessScore}% -> ${after.readinessScore}%.`,
   };
 }
+
+/** Locate the first deterministic `relay_network` entry in a pack document. */
+export function extractRelayNetworkEntry(
+  doc: JsonValue | null,
+): { entryId: string; def: Record<string, unknown> } | null {
+  const root = asRecord(doc);
+  const entries = asRecord(root?.entries);
+  if (!entries) return null;
+  for (const key of Object.keys(entries).sort(cmpOrdinal)) {
+    const entry = asRecord(entries[key]);
+    if (entry && entry.kind === "relay_network") {
+      const def = asRecord(entry.def);
+      if (def) return { entryId: key, def };
+    }
+  }
+  return null;
+}
+
+/** Document-level wrapper matching Unity `TacSimRelayCoverageAuditModel.HealCoverage`. */
+export function healRelayNetworkPack(
+  doc: JsonValue,
+  stationsCatalog: ReadonlyArray<StationCatalogEntry> = [],
+): { doc: JsonValue; result: RelayCoverageHealResult } {
+  const found = extractRelayNetworkEntry(doc);
+  if (!found) {
+    return {
+      doc,
+      result: {
+        def: doc,
+        healed: false,
+        orphanPlacesRepaired: 0,
+        hostPlacesAdded: 0,
+        orphansRemoved: 0,
+        duplicatesRemoved: 0,
+        splitConflictsResolved: 0,
+        deadZonesFilled: 0,
+        emptyOrMalformedRemoved: 0,
+        totalFixes: 0,
+        scoreBefore: 100,
+        scoreAfter: 100,
+        summary: "No relay_network entry found in document.",
+      },
+    };
+  }
+  const res = healRelayNetworkCoverage(found.def, stationsCatalog);
+  if (!res.healed) return { doc, result: res };
+  const clonedDoc = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+  const entries = asRecord(clonedDoc.entries);
+  const entry = entries ? asRecord(entries[found.entryId]) : null;
+  if (entry) entry.def = res.def;
+  return { doc: clonedDoc as JsonValue, result: res };
+}
