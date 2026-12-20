@@ -10927,5 +10927,127 @@
         }
       }
     ]
+  },
+  "questPackCreationWizard": {
+    "cases": [
+      {
+        "name": "station_onboarding",
+        "opts": {
+          "slug": "freeport_dispatch",
+          "label": "Freeport Dispatch",
+          "archetype": "station_onboarding",
+          "stationPackId": "neighborhood.ceres_freeport",
+          "roomEntry": "room.c07_exchange",
+          "giverNpc": "npc.petrossian",
+          "giverNpcPack": "neighborhood.ceres_freeport",
+          "destination": "ceres"
+        },
+        "expected": {
+          "id": "tacsim.quests.freeport_dispatch",
+          "repoPath": "quests/freeport_dispatch.json",
+          "summary": "Generated station_onboarding quest pack Freeport Dispatch (quests/freeport_dispatch.json, 2 quests).",
+          "questCount": 2,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "auditPackScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "choiceGroupCount": 0,
+          "allChoiceGroupsBalanced": true,
+          "rootQuestCount": 1,
+          "chainedQuestCount": 1,
+          "choiceQuestCount": 0,
+          "totalCheckpoints": 2,
+          "distinctObjectiveKinds": [
+            "coop_enrolment",
+            "observation"
+          ],
+          "campaignReadinessScore": 100,
+          "campaignReadinessGrade": "A",
+          "needsHealing": false
+        }
+      },
+      {
+        "name": "trade_delivery_stickney_flip",
+        "opts": {
+          "slug": "stickney_freight",
+          "label": "Stickney Freight",
+          "archetype": "trade_delivery",
+          "stationPackId": "neighborhood.stickney_yards",
+          "roomEntry": "room.s01_exchange",
+          "giverNpc": "npc.sato",
+          "giverNpcPack": "neighborhood.stickney_yards",
+          "destination": "stickney"
+        },
+        "expected": {
+          "id": "tacsim.quests.stickney_freight",
+          "repoPath": "quests/stickney_freight.json",
+          "summary": "Generated trade_delivery quest pack Stickney Freight (quests/stickney_freight.json, 2 quests).",
+          "questCount": 2,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "auditPackScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "choiceGroupCount": 0,
+          "allChoiceGroupsBalanced": true,
+          "rootQuestCount": 1,
+          "chainedQuestCount": 1,
+          "choiceQuestCount": 0,
+          "totalCheckpoints": 3,
+          "distinctObjectiveKinds": [
+            "survey",
+            "trade"
+          ],
+          "campaignReadinessScore": 100,
+          "campaignReadinessGrade": "A",
+          "needsHealing": false
+        }
+      },
+      {
+        "name": "branching_choice_arc",
+        "opts": {
+          "slug": "belt_fork_arc",
+          "label": "Belt Fork Arc",
+          "archetype": "branching_choice_arc",
+          "stationPackId": "neighborhood.ceres_freeport",
+          "roomEntry": "room.c07_exchange",
+          "giverNpc": "npc.petrossian",
+          "giverNpcPack": "neighborhood.ceres_freeport",
+          "destination": "ceres"
+        },
+        "expected": {
+          "id": "tacsim.quests.belt_fork_arc",
+          "repoPath": "quests/belt_fork_arc.json",
+          "summary": "Generated branching_choice_arc quest pack Belt Fork Arc (quests/belt_fork_arc.json, 3 quests).",
+          "questCount": 3,
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "auditPackScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "choiceGroupCount": 1,
+          "allChoiceGroupsBalanced": true,
+          "rootQuestCount": 1,
+          "chainedQuestCount": 2,
+          "choiceQuestCount": 2,
+          "totalCheckpoints": 4,
+          "distinctObjectiveKinds": [
+            "observation",
+            "survey",
+            "trade"
+          ],
+          "campaignReadinessScore": 100,
+          "campaignReadinessGrade": "A",
+          "needsHealing": false
+        }
+      }
+    ]
   }
 }

@@ -759,6 +759,27 @@ namespace TacSim.UI
                 includeMiningSite));
         }
 
+        public void CreateNewQuestPackFromWizard(
+            string slug = "freeport_dispatch",
+            string label = "Freeport Dispatch",
+            string archetype = "station_onboarding",
+            string stationPackId = null,
+            string roomEntry = null,
+            string giverNpc = null,
+            string giverNpcPack = null,
+            string destination = null)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewQuestPackDraft(
+                slug,
+                label,
+                archetype,
+                stationPackId,
+                roomEntry,
+                giverNpc,
+                giverNpcPack,
+                destination));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",

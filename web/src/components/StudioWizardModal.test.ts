@@ -268,4 +268,28 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.repoPath).toBe("lane/vesta_pallas_spur.json");
     expect(res.primary.id).toBe("tacsim.lane.vesta_pallas_spur");
   });
+
+  it("switches to New Quest Pack domain, displays Grade A 100% pre-stage preview, and stages quests pack (PR 238)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Quest Pack" }));
+    expect(screen.getByLabelText("Quest Arc Archetype")).toBeTruthy();
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Quest Arc Archetype"), {
+      target: { value: "branching_choice_arc" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("quests");
+    expect(res.primary.repoPath).toBe("quests/freeport_dispatch.json");
+    expect(res.primary.id).toBe("tacsim.quests.freeport_dispatch");
+    expect(res.summary).toContain("3 quests");
+  });
 });

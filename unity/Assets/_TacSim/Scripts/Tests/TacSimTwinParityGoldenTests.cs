@@ -9474,6 +9474,56 @@ namespace TacSim.Tests
                     Assert.AreEqual(cwExp.Str("arbitrageSummary", ""), cwArb.Summary);
                 }
             }
+
+            // Visual Quest Pack & Multi-Step Mission Chain Creation Wizard (engine #120)
+            {
+                var qwSec = fx["questPackCreationWizard"];
+                var qwCases = qwSec["cases"].AsArray();
+                for (int qwIdx = 0; qwIdx < qwCases.Count; qwIdx++)
+                {
+                    var qwCase = qwCases[qwIdx];
+                    var qwOpts = qwCase["opts"];
+                    var qwExp = qwCase["expected"];
+                    var qwDraft = TacSimContentWizardModel.BuildNewQuestPackDraft(
+                        qwOpts.Str("slug", ""),
+                        qwOpts.Str("label", ""),
+                        qwOpts.Str("archetype", "station_onboarding"),
+                        qwOpts.Str("stationPackId", ""),
+                        qwOpts.Str("roomEntry", ""),
+                        qwOpts.Str("giverNpc", ""),
+                        qwOpts.Str("giverNpcPack", ""),
+                        qwOpts.Str("destination", ""));
+                    var qwPrev = TacSimContentWizardModel.PreviewDraftQuality(qwDraft, null);
+                    var qwQuests = TacSimContentStudioModel.ExtractQuestModels(qwDraft.Primary.Doc);
+                    var qwAudit = TacSimQuestIntegrityModel.AuditPack(qwQuests, null, qwDraft.Primary.Id);
+                    var qwCamp = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(qwQuests, null, qwDraft.Primary.Id);
+
+                    Assert.AreEqual(qwExp.Str("id", ""), qwDraft.Primary.Id);
+                    Assert.AreEqual(qwExp.Str("repoPath", ""), qwDraft.Primary.RepoPath);
+                    Assert.AreEqual(qwExp.Str("summary", ""), qwDraft.Summary);
+                    Assert.AreEqual(qwExp.Int("questCount", -1), qwQuests.Count);
+                    Assert.AreEqual(qwExp.Bool("previewReadyToStage", false), qwPrev.ReadyToStage);
+                    Assert.AreEqual(qwExp.Int("previewOverallScore", -1), qwPrev.Rollup.OverallScore);
+                    Assert.AreEqual(qwExp.Str("previewOverallGrade", ""), qwPrev.Rollup.OverallGrade);
+                    Assert.AreEqual(qwExp.Str("previewSummary", ""), qwPrev.Summary);
+                    Assert.AreEqual(qwExp.Int("auditPackScore", -1), qwAudit.PackScore);
+                    Assert.AreEqual(qwExp.Int("auditErrorCount", -1), qwAudit.ErrorCount);
+                    Assert.AreEqual(qwExp.Int("auditWarningCount", -1), qwAudit.WarningCount);
+                    Assert.AreEqual(qwExp.Int("choiceGroupCount", -1), qwAudit.ChoiceGroups.Count);
+                    Assert.AreEqual(qwExp.Bool("allChoiceGroupsBalanced", false), qwAudit.ChoiceGroups.TrueForAll(g => g.Balanced));
+                    Assert.AreEqual(qwExp.Int("rootQuestCount", -1), qwCamp.RootQuestCount);
+                    Assert.AreEqual(qwExp.Int("chainedQuestCount", -1), qwCamp.ChainedQuestCount);
+                    Assert.AreEqual(qwExp.Int("choiceQuestCount", -1), qwCamp.ChoiceQuestCount);
+                    Assert.AreEqual(qwExp.Int("totalCheckpoints", -1), qwCamp.TotalCheckpoints);
+                    var qwExpKinds = qwExp["distinctObjectiveKinds"].AsArray();
+                    Assert.AreEqual(qwExpKinds.Count, qwCamp.DistinctObjectiveKinds.Count);
+                    for (int qwKi = 0; qwKi < qwExpKinds.Count; qwKi++)
+                        Assert.AreEqual(qwExpKinds[qwKi].AsString(""), qwCamp.DistinctObjectiveKinds[qwKi]);
+                    Assert.AreEqual(qwExp.Int("campaignReadinessScore", -1), qwCamp.CampaignReadinessScore);
+                    Assert.AreEqual(qwExp.Str("campaignReadinessGrade", ""), qwCamp.CampaignReadinessGrade);
+                    Assert.AreEqual(qwExp.Bool("needsHealing", true), qwCamp.NeedsHealing);
+                }
+            }
         }
     }
 }
