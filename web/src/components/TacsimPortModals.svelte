@@ -444,6 +444,8 @@
     buildRelayFoundryBlanksRulesAdvisor,
     buildFieldCarrierAdmissionRulesAdvisor,
     buildFieldCrewCustodyExtractionRulesAdvisor,
+    buildFieldNpcOrdersLapseRulesAdvisor,
+    buildFieldDemotionStandingVoidRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3688,6 +3690,12 @@
   );
   const liveFieldCrewCustodyExtractionRules = $derived(
     buildFieldCrewCustodyExtractionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldNpcOrdersLapseRules = $derived(
+    buildFieldNpcOrdersLapseRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldDemotionStandingVoidRules = $derived(
+    buildFieldDemotionStandingVoidRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19551,6 +19559,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldCrewCustodyExtractionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field NPC Order Execution, Fire-Lease Gate &amp; Absent-Leader Lapse</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldNpcOrdersLapseRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldNpcOrdersLapseRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldNpcOrdersLapseRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field npc orders own frame contact rekey fire channel k6 lease hold fire durable absent leader lapse and concentrate revert rules">
+                  <div class="order-card-head">
+                    <strong>NPC Field Orders &amp; Lapse</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldNpcOrdersLapseRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldNpcOrdersLapseRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Demotion Standing Cap &amp; Friendly-Fire Void Windows</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldDemotionStandingVoidRules.checkCoopCommand)}>
+                      Co-op Board
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldDemotionStandingVoidRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldDemotionStandingVoidRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field demotion standing minus one per round cap minus ten per pair friendly fire void 600s next command and 28 ic day absent wait rules">
+                  <div class="order-card-head">
+                    <strong>Demotion Standing &amp; Friendly Void</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldDemotionStandingVoidRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldDemotionStandingVoidRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

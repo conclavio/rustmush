@@ -44488,3 +44488,127 @@ export function buildFieldCrewCustodyExtractionRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface FieldNpcOrdersLapseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldNpcOrdersLapseRulesPlan {
+  enforcesFireChannelLeaseHoldFireGate: boolean;
+  repliesReadRecipientOwnFrameNeverObjectiveTruth: boolean;
+  pressingOrdersLapseDurablyWhenLeaderGone: boolean;
+  concentrateRevertsToPriorOrderOnTargetLoss: boolean;
+  lapsedUnitStandsStillAndAnswersOnlyIfHit: boolean;
+  rules: FieldNpcOrdersLapseRuleRow[];
+  status: "field_npc_orders_lapse_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildFieldNpcOrdersLapseRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldNpcOrdersLapseRulesPlan {
+  const rules: FieldNpcOrdersLapseRuleRow[] = [
+    {
+      id: "recipient_own_frame_rekey_and_wilco_negative_replies",
+      label: "Observer-Local Contact Re-Keying & Frame-Based Wilco / Negative Replies",
+      valueText: "Sealed mind executes delivered orders · target re-keyed in NPC's own frame · lost contact -> Negative",
+      detail: "Hired NPCs stay seated while their sealed mind flies delivered orders; leader contact designators re-key strictly into the recipient's own classified frame (answering Negative rather than guessing on lost contacts or non-field directives).",
+    },
+    {
+      id: "fire_channel_k6_lease_enforces_hold_fire_when_unleased",
+      label: "Fire-Channel K6 Lease Gate Forces Hold-Fire Whenever Unleased",
+      valueText: "may_fire checks fire channel lease on firing consoles · unleased operator forces hold_fire = true",
+      detail: "Every field order offered for a hired NPC at a firing console checks Sim's K6 fire-channel lease; without an active fire lease held by that operator, the host enforces hold_fire on the offered directive automatically.",
+    },
+    {
+      id: "absent_leader_durable_lapse_and_concentrate_fallback",
+      label: "Durable Absent-Leader Lapse on Pressing Orders & Concentrate Target Reversion",
+      valueText: "Engage / Advance / Concentrate lapse when issuer gone · unit halts (answers only if hit) · Concentrate reverts on loss",
+      detail: "When a player leader is recorded gone from the field, Engage, Advance, and Concentrate orders lapse durably across restarts—halting the NPC in place (answering fire only if struck and preserving hold_fire)—while Concentrate reverts to the prior order once its target is destroyed or lost.",
+    },
+  ];
+  return {
+    enforcesFireChannelLeaseHoldFireGate: true,
+    repliesReadRecipientOwnFrameNeverObjectiveTruth: true,
+    pressingOrdersLapseDurablyWhenLeaderGone: true,
+    concentrateRevertsToPriorOrderOnTargetLoss: true,
+    lapsedUnitStandsStillAndAnswersOnlyIfHit: true,
+    rules,
+    status: "field_npc_orders_lapse_rules_ready",
+    statusLabel: "Own-Frame Re-Key · Fire-Lease Hold-Fire Gate · Durable Absent-Leader Lapse · Concentrate Revert",
+    advisoryNote:
+      "Hired NPCs execute delivered field orders through their sealed mind using strictly their own sensor frame for contact re-keying and replies, force hold_fire without an active fire-channel lease, durably lapse pressing orders (Engage/Advance/Concentrate) if the issuing leader leaves the field, and revert Concentrate on target loss.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface FieldDemotionStandingVoidRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface FieldDemotionStandingVoidRulesPlan {
+  standingPerRoundDelta: number;
+  standingPerPairFieldCap: number;
+  connectedVoidWindowIcSeconds: number;
+  absentLeaderVoidWindowIcDays: number;
+  privateMarkAndVoidFieldWriteZeroStanding: boolean;
+  rules: FieldDemotionStandingVoidRuleRow[];
+  status: "field_demotion_standing_void_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildFieldDemotionStandingVoidRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): FieldDemotionStandingVoidRulesPlan {
+  const rules: FieldDemotionStandingVoidRuleRow[] = [
+    {
+      id: "impact_tally_minus_one_per_round_capped_minus_ten_per_pair",
+      label: "Arriving Rounds Cost -1 Standing Each, Capped at -10 Per Party Pair Per Field",
+      valueText: "STANDING_PER_ROUND = -1 · STANDING_FIELD_CAP = -10 · hit or miss · private marks & void ends = 0",
+      detail: "At field demotion, each arriving cross-party impact event (hit or miss) moves shooter principals' standing with victims' open factions by -1, bounded at -10 per pair per field; intra-party fire, private marks, and voided fields write zero standing.",
+    },
+    {
+      id: "friendly_fire_void_ten_ic_minute_or_next_command_window",
+      label: "Friendly-Fire Void Window: 10 IC Minutes (600 s) or Leader's Next Command",
+      valueText: "VOID_WINDOW_IC_S = 600 s or prev_input after offer · director raids auto-void in demotion batch",
+      detail: "When fire struck a standing friend, the shooter leader is offered a friendly-fire void canceling open changes until 600 IC seconds elapse or their next command arrives (whichever comes first), while director raids auto-void friendly fire atomically at demotion.",
+    },
+    {
+      id: "absent_player_leader_twenty_eight_ic_day_deferred_void_grant",
+      label: "Disconnected Leader Void Grant Waits Up to 28 IC Days Until Reconnect",
+      valueText: "VOID_ABSENT_IC_S = 28 IC days · 10-minute / next-command window starts on reconnect · NPCs excluded",
+      detail: "If a player leader is disconnected or linkdead at demotion, the friendly-fire void grant stays open up to 28 IC days, starting the 10-minute or next-command decision window upon reconnect (NPC leaders are never waited for).",
+    },
+  ];
+  return {
+    standingPerRoundDelta: -1,
+    standingPerPairFieldCap: -10,
+    connectedVoidWindowIcSeconds: 600,
+    absentLeaderVoidWindowIcDays: 28,
+    privateMarkAndVoidFieldWriteZeroStanding: true,
+    rules,
+    status: "field_demotion_standing_void_rules_ready",
+    statusLabel: "-1/Round (Cap -10/Pair) · 600 s / Next-Cmd Friendly Void · 28 IC-Day Offline Wait · 0 on Void End",
+    advisoryNote:
+      "Field demotion applies -1 standing per cross-party arriving round capped at -10 per pair per field (zero for private marks or voided fields), offering connected leaders a 600 IC-second or next-command friendly-fire void—or deferring up to 28 IC days until reconnect for offline player leaders.",
+    checkCoopCommand: "+coop",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
