@@ -390,6 +390,8 @@
     buildStaffObserverFeedRulesAdvisor,
     buildDetachmentCommandFenceRulesAdvisor,
     buildMatchLedgerStreamRulesAdvisor,
+    buildRigMindClaimArmRulesAdvisor,
+    buildStaffSurfaceRecoveryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3472,6 +3474,12 @@
   );
   const liveMatchLedgerStreamRules = $derived(
     buildMatchLedgerStreamRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRigMindClaimArmRules = $derived(
+    buildRigMindClaimArmRulesAdvisor(app.tacsim.trade),
+  );
+  const liveStaffSurfaceRecoveryRules = $derived(
+    buildStaffSurfaceRecoveryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -18039,6 +18047,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchLedgerStreamRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Rig Mind-Claim Arm &amp; Stale-Open Withdrawal</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRigMindClaimArmRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigMindClaimArmRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRigMindClaimArmRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface rig mind claim arm tickets and stale open release rules">
+                  <div class="order-card-head">
+                    <strong>Rig Mind-Claim Arm &amp; Stale-Open Release</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRigMindClaimArmRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigMindClaimArmRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Staff Surface Recovery Fence &amp; Second-Carrier Home</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveStaffSurfaceRecoveryRules.checkTvCommand)}>
+                      Rig Fleet
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStaffSurfaceRecoveryRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveStaffSurfaceRecoveryRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="staff surface recovery operations ordinal fence and second carrier home rules">
+                  <div class="order-card-head">
+                    <strong>Staff Surface Recovery &amp; Ordinal Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveStaffSurfaceRecoveryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveStaffSurfaceRecoveryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

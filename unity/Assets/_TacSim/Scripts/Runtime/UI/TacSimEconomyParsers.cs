@@ -28451,6 +28451,51 @@ namespace TacSim.UI
             plan.Rules.Add(new MatchLedgerStreamRuleRow { Id = "unflushed_overflow_void_and_thirty_five_stable_kinds", Label = "Unflushed-Chunk Overflow = Only Void Bound & 35 Stable EventKind Words", ValueText = "Past 50% unflushed logs lagged · past 100% voids match · 35 stable EventKind words", Detail = "Only exceeding ledger.max_unflushed_chunks (logging lagged past halfway) stops a match as Void to protect server memory when egress stalls; all 35 EventKind words stay wire-stable across additions." });
             return plan;
         }
+
+        // Wave TL (PR 147): Surface Rig Mind-Claim Arm & Stale-Open Release + Staff Surface Recovery Fence
+        public static RigMindClaimArmRulesPlan BuildRigMindClaimArmRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RigMindClaimArmRulesPlan
+            {
+                OneActPerPrincipalPerFire = true,
+                TicketsRamOnlyRebootReOwesFromRecord = true,
+                OpenTicketKeyedByEpochInstantNotRig = true,
+                CloseTicketKeyedByOpenCommitToken = true,
+                ReleaseStaleRunsAtEveryFireStart = true,
+                Status = "rig_mind_claim_arm_rules_ready",
+                StatusLabel = "Per-Claim Tickets (launch_ic / CommitToken) · Stale-Open Withdrawal · Ephemeral Arm",
+                AdvisoryNote = "Surface rig mind claims drive Opening and Closing transitions through ephemeral per-claim tickets keyed by launch_ic and open CommitToken (never by rig alone), one act per operator per fire. Every fire starts with release_stale to withdraw abandoned or refused Opens so future launches never deadlock, and reboots re-owe every pending transition straight from RigRecord.claim.",
+                CheckTvCommand = "+tv",
+                CheckMindsCommand = "+minds",
+                CheckGroundChartCommand = "+chart/ground"
+            };
+            plan.Rules.Add(new RigMindClaimArmRuleRow { Id = "per_claim_epoch_and_token_tickets", Label = "Per-Claim Epoch & Commit-Token Tickets — Never Keyed by Rig Alone", ValueText = "Open keyed by launch_ic · Close keyed by open CommitToken · landed Close visited once more", Detail = "Each rig mind-claim ticket is bound to its exact claim—Opens by epoch launch_ic and Closes by the open CommitToken—with landed Closes acknowledged on one extra visit so a rig's second sortie never resubmits a spent Close or holds a license seat until restart." });
+            plan.Rules.Add(new RigMindClaimArmRuleRow { Id = "release_stale_withdraws_abandoned_opens", Label = "Start-of-Fire Stale-Open Withdrawal Prevents Operator Mind-Launch Deadlock", ValueText = "release_stale runs first every fire · acknowledges landed or withdraws abandoned Open", Detail = "Every surface tick fire starts by releasing Open tickets whose rig cursor is no longer Opening at that epoch instant, withdrawing permanently refused or canceled Opens from the host inbox so the operator's next mind launch is never blocked until reboot." });
+            plan.Rules.Add(new RigMindClaimArmRuleRow { Id = "ram_only_arm_and_one_act_per_principal", Label = "Ephemeral Arm Observed Through Claim Book — One Act per Principal per Fire", ValueText = "Zero durable arm state · reboot re-owes from RigRecord.claim · Fire::as_principal", Detail = "The claim arm persists nothing on disk (a reboot re-owes every Opening or Closing cursor straight from RigRecord.claim), checks claim-book truth rather than request IDs, and submits at most one transition per operator principal per fire." });
+            return plan;
+        }
+
+        public static StaffSurfaceRecoveryRulesPlan BuildStaffSurfaceRecoveryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new StaffSurfaceRecoveryRulesPlan
+            {
+                OperationKindsCount = 3,
+                MaxRecoveriesPerSurfaceFire = 4,
+                NeverRewritesLeaseOrMintsOre = true,
+                ForcedHomeTwoStepOrdinalFenced = true,
+                SecondCarrierRecoveryKeepsLeaseIntact = true,
+                Status = "staff_surface_recovery_rules_ready",
+                StatusLabel = "3 Ops (close/home/unload) · Max 4/Fire · Ordinal-Fenced Home · Zero Lease/Ore Mutation",
+                AdvisoryNote = "Attributed staff surface recovery supports 3 operations (close, home, unload) capped at 4 visits per surface fire and never rewrites leases, refunds deposits, mints ore, or clears replay markers. Forced homes commit durable ordinal-fenced intent across restarts, and second-carrier recovery keeps the original lease intact while sending one abandonment notice.",
+                CheckTvCommand = "+tv",
+                CheckBayCommand = "+bay ship",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new StaffSurfaceRecoveryRuleRow { Id = "three_staff_operations_and_four_per_fire_cap", Label = "3 Attributed Recovery Operations & 4-Recovery Cap per Surface Fire", ValueText = "close / home / unload · max 4 recoveries per surface fire · separate from player acts", Detail = "Staff surface recovery offers three attributed operations—close (cancel work in place), home (return rig to bay keeping hopper), and unload (move hopper to assigned hold)—capped at 4 recoveries per surface tick fire under a separate action namespace." });
+            plan.Rules.Add(new StaffSurfaceRecoveryRuleRow { Id = "two_step_ordinal_fenced_home_restart_safe", Label = "Two-Step Ordinal-Fenced Forced Home & Strict No-Mutation Guarantees", ValueText = "Durable intent + ordinal-bound tick completion · never alters leases, deposits, ore, or markers", Detail = "A forced home persists its destination intent first and completes on a second ordinal-fenced tick act so a server restart mid-recovery is harmless; recovery never rewrites a lease, refunds a deposit, mints ore, or clears inventory replay markers." });
+            plan.Rules.Add(new StaffSurfaceRecoveryRuleRow { Id = "second_carrier_recovery_and_one_time_abandonment_notice", Label = "Second-Carrier Abandoned-Rig Home & One-Time Owner Abandonment Notice", ValueText = "Second carrier bay via into · original lease untouched · owner told exactly once", Detail = "Recovering an abandoned rig into a second carrier's bay fences on that recoverer's berth while leaving the original assigned hull and lease untouched, closing the abandoned epoch on arrival and notifying the owner exactly once." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -36911,5 +36956,53 @@ namespace TacSim.UI
         public string CheckSortiePlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class RigMindClaimArmRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RigMindClaimArmRulesPlan
+    {
+        public bool OneActPerPrincipalPerFire = true;
+        public bool TicketsRamOnlyRebootReOwesFromRecord = true;
+        public bool OpenTicketKeyedByEpochInstantNotRig = true;
+        public bool CloseTicketKeyedByOpenCommitToken = true;
+        public bool ReleaseStaleRunsAtEveryFireStart = true;
+        public List<RigMindClaimArmRuleRow> Rules { get; } = new List<RigMindClaimArmRuleRow>();
+        public string Status = "rig_mind_claim_arm_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckMindsCommand = "+minds";
+        public string CheckGroundChartCommand = "+chart/ground";
+    }
+
+    public sealed class StaffSurfaceRecoveryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class StaffSurfaceRecoveryRulesPlan
+    {
+        public int OperationKindsCount = 3;
+        public int MaxRecoveriesPerSurfaceFire = 4;
+        public bool NeverRewritesLeaseOrMintsOre = true;
+        public bool ForcedHomeTwoStepOrdinalFenced = true;
+        public bool SecondCarrierRecoveryKeepsLeaseIntact = true;
+        public List<StaffSurfaceRecoveryRuleRow> Rules { get; } = new List<StaffSurfaceRecoveryRuleRow>();
+        public string Status = "staff_surface_recovery_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

@@ -315,6 +315,8 @@ import {
   buildStaffObserverFeedRulesAdvisor,
   buildDetachmentCommandFenceRulesAdvisor,
   buildMatchLedgerStreamRulesAdvisor,
+  buildRigMindClaimArmRulesAdvisor,
+  buildStaffSurfaceRecoveryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -8782,5 +8784,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ldg.checkSortiePlansCommand).toBe("+sortie/plans");
     expect(ldg.checkMindsCommand).toBe("+minds");
     expect(ldg.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave TL: computes rig mind-claim arm stale-open rules and staff surface recovery fences", () => {
+    // 1. Surface Rig Mind-Claim Arm & Stale-Open Withdrawal
+    const clm = buildRigMindClaimArmRulesAdvisor({});
+    expect(clm.status).toBe("rig_mind_claim_arm_rules_ready");
+    expect(clm.oneActPerPrincipalPerFire).toBe(true);
+    expect(clm.ticketsRamOnlyRebootReOwesFromRecord).toBe(true);
+    expect(clm.openTicketKeyedByEpochInstantNotRig).toBe(true);
+    expect(clm.closeTicketKeyedByOpenCommitToken).toBe(true);
+    expect(clm.releaseStaleRunsAtEveryFireStart).toBe(true);
+    expect(clm.rules).toHaveLength(3);
+    expect(clm.checkTvCommand).toBe("+tv");
+    expect(clm.checkMindsCommand).toBe("+minds");
+    expect(clm.checkGroundChartCommand).toBe("+chart/ground");
+
+    // 2. Staff Surface Recovery Fence & Second-Carrier Home
+    const rec = buildStaffSurfaceRecoveryRulesAdvisor({});
+    expect(rec.status).toBe("staff_surface_recovery_rules_ready");
+    expect(rec.operationKindsCount).toBe(3);
+    expect(rec.maxRecoveriesPerSurfaceFire).toBe(4);
+    expect(rec.neverRewritesLeaseOrMintsOre).toBe(true);
+    expect(rec.forcedHomeTwoStepOrdinalFenced).toBe(true);
+    expect(rec.secondCarrierRecoveryKeepsLeaseIntact).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkTvCommand).toBe("+tv");
+    expect(rec.checkBayCommand).toBe("+bay ship");
+    expect(rec.checkSalvageCommand).toBe("+salvage");
   });
 });
