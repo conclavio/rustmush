@@ -1572,6 +1572,15 @@ namespace TacSim.UI
         private Button _rigExcurCrewBtn;
         public RigMindDispatchRulesPlan LatestRigMindDispatchRules { get; private set; }
         public RigExcursionRulesPlan LatestRigExcursionRules { get; private set; }
+        // Wave SL (PR 121): Kirkwood Transit Duty Valuation & Grace + Surface Site Opening Plan & Spoil Heaps
+        private Button _transitDutyPlanBtn;
+        private Button _transitDutyChartBtn;
+        private Button _transitDutyMarketBtn;
+        private Button _siteOpenChartBtn;
+        private Button _siteOpenTvBtn;
+        private Button _siteOpenSurveyBtn;
+        public KirkwoodTransitDutyRulesPlan LatestKirkwoodTransitDutyRules { get; private set; }
+        public SiteOpeningSpoilRulesPlan LatestSiteOpeningSpoilRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -3364,6 +3373,12 @@ namespace TacSim.UI
                 "rig_excur_tv" => _rigExcurTvBtn,
                 "rig_excur_chart" => _rigExcurChartBtn,
                 "rig_excur_crew" => _rigExcurCrewBtn,
+                "transit_duty_plan" => _transitDutyPlanBtn,
+                "transit_duty_chart" => _transitDutyChartBtn,
+                "transit_duty_market" => _transitDutyMarketBtn,
+                "site_open_chart" => _siteOpenChartBtn,
+                "site_open_tv" => _siteOpenTvBtn,
+                "site_open_survey" => _siteOpenSurveyBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -5499,6 +5514,14 @@ namespace TacSim.UI
             _rigExcurTvBtn = null;
             _rigExcurChartBtn = null;
             _rigExcurCrewBtn = null;
+            LatestKirkwoodTransitDutyRules = null;
+            LatestSiteOpeningSpoilRules = null;
+            _transitDutyPlanBtn = null;
+            _transitDutyChartBtn = null;
+            _transitDutyMarketBtn = null;
+            _siteOpenChartBtn = null;
+            _siteOpenTvBtn = null;
+            _siteOpenSurveyBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -11161,6 +11184,14 @@ namespace TacSim.UI
             _rigExcurTvBtn = null;
             _rigExcurChartBtn = null;
             _rigExcurCrewBtn = null;
+            LatestKirkwoodTransitDutyRules = null;
+            LatestSiteOpeningSpoilRules = null;
+            _transitDutyPlanBtn = null;
+            _transitDutyChartBtn = null;
+            _transitDutyMarketBtn = null;
+            _siteOpenChartBtn = null;
+            _siteOpenTvBtn = null;
+            _siteOpenSurveyBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -16541,6 +16572,37 @@ namespace TacSim.UI
                 SetRect(_rigExcurChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _rigExcurCrewBtn = CreateButton(rexcSk.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rexCrewCmdSk));
                 SetRect(_rigExcurCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave SL (PR 121): Kirkwood Transit Duty Valuation & Grace + Surface Site Opening Plan & Spoil Heaps
+                LatestKirkwoodTransitDutyRules = TacSimEconomyParsers.BuildKirkwoodTransitDutyRulesAdvisor(tradeForIndustry);
+                var ktdSl = LatestKirkwoodTransitDutyRules;
+                var ktdcSl = CreateCardRow(_industryOrderCardsRoot, "KirkwoodTransitDutyCard", new Color(0.24f, 0.20f, 0.16f, 0.96f), 40f);
+                var ktdlSl = CreateText(ktdcSl.transform, $"[TRANSIT DUTY: {ktdSl.StatusLabel}] {ktdSl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ktdlSl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ktdPlanCmdSl = ktdSl.CheckShipPlanCommand;
+                string ktdChartCmdSl = ktdSl.CheckChartCommand;
+                string ktdMarketCmdSl = ktdSl.CheckMarketCommand;
+                _transitDutyPlanBtn = CreateButton(ktdcSl.transform, "PLAN CERES", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ktdPlanCmdSl));
+                SetRect(_transitDutyPlanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _transitDutyChartBtn = CreateButton(ktdcSl.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ktdChartCmdSl));
+                SetRect(_transitDutyChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _transitDutyMarketBtn = CreateButton(ktdcSl.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ktdMarketCmdSl));
+                SetRect(_transitDutyMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestSiteOpeningSpoilRules = TacSimEconomyParsers.BuildSiteOpeningSpoilRulesAdvisor(tradeForIndustry);
+                var sosSl = LatestSiteOpeningSpoilRules;
+                var soscSl = CreateCardRow(_industryOrderCardsRoot, "SiteOpeningSpoilCard", new Color(0.16f, 0.24f, 0.24f, 0.96f), 40f);
+                var soslSl = CreateText(soscSl.transform, $"[SITE OPENING: {sosSl.StatusLabel}] {sosSl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(soslSl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string sosChartCmdSl = sosSl.CheckGroundChartCommand;
+                string sosTvCmdSl = sosSl.CheckTvCommand;
+                string sosSurveyCmdSl = sosSl.CheckSurveyCommand;
+                _siteOpenChartBtn = CreateButton(soscSl.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(sosChartCmdSl));
+                SetRect(_siteOpenChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _siteOpenTvBtn = CreateButton(soscSl.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sosTvCmdSl));
+                SetRect(_siteOpenTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _siteOpenSurveyBtn = CreateButton(soscSl.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(sosSurveyCmdSl));
+                SetRect(_siteOpenSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

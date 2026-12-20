@@ -338,6 +338,8 @@
     buildPicketCustomsRulingRulesAdvisor,
     buildRigMindDispatchRulesAdvisor,
     buildRigExcursionRulesAdvisor,
+    buildKirkwoodTransitDutyRulesAdvisor,
+    buildSiteOpeningSpoilRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3264,6 +3266,12 @@
   );
   const liveRigExcursionRules = $derived(
     buildRigExcursionRulesAdvisor(app.tacsim.trade),
+  );
+  const liveKirkwoodTransitDutyRules = $derived(
+    buildKirkwoodTransitDutyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteOpeningSpoilRules = $derived(
+    buildSiteOpeningSpoilRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -16583,6 +16591,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRigExcursionRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Kirkwood Transit Duty Valuation, Pinned Terms &amp; 28-Day Grace</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveKirkwoodTransitDutyRules.checkShipPlanCommand)}>
+                      Plan Ceres
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKirkwoodTransitDutyRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveKirkwoodTransitDutyRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="kirkwood transit duty valuation pinned terms and grace debt">
+                  <div class="order-card-head">
+                    <strong>Kirkwood Transit Duty Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveKirkwoodTransitDutyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveKirkwoodTransitDutyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Surface Site Opening Plan, 4 Ore Families &amp; Worked-Share Spoil</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteOpeningSpoilRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteOpeningSpoilRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteOpeningSpoilRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="surface site opening plan four ore families and worked share spoil">
+                  <div class="order-card-head">
+                    <strong>Site Deposits &amp; Spoil Heaps</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteOpeningSpoilRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteOpeningSpoilRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
