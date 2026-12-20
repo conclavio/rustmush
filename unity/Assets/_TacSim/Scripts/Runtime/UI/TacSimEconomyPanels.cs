@@ -755,6 +755,17 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _salvageHullBuyBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public FacilityWorkOrderRouterPlan LatestFacilityWorkOrderRouter { get; private set; }
         public SalvagePortfolioAdvisorPlan LatestSalvagePortfolioAdvisor { get; private set; }
+        // Wave PA: 3-Port Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Signal
+        private readonly Dictionary<string, Button> _triLoopQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _triLoopPlotBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _triLoopRulesBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Button> _histScanBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        private Button _histSignalRefreshBtn;
+        private Button _histSignalDepthBtn;
+        private Button _histSignalBuyDipBtn;
+        private Button _histSignalSellPeakBtn;
+        public List<TriangleTradeLoopRow> LatestTriangleTradeLoops { get; private set; } = new List<TriangleTradeLoopRow>();
+        public HistoryPriceSignalPlan LatestHistoryPriceSignal { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -1998,6 +2009,14 @@ namespace TacSim.UI
                 "salvage_claim_box" => _salvageClaimBoxBtns.TryGetValue(k, out var scb) ? scb : null,
                 "salvage_hull_preview" => _salvageHullPreviewBtns.TryGetValue(k, out var shp) ? shp : null,
                 "salvage_hull_buy" => _salvageHullBuyBtns.TryGetValue(k, out var shb) ? shb : null,
+                "tri_quote" => _triLoopQuoteBtns.TryGetValue(k, out var tlq) ? tlq : null,
+                "tri_plot" => _triLoopPlotBtns.TryGetValue(k, out var tlp) ? tlp : null,
+                "tri_rules" => _triLoopRulesBtns.TryGetValue(k, out var tlr) ? tlr : null,
+                "hist_scan" => _histScanBtns.TryGetValue(k, out var hsc) ? hsc : null,
+                "hist_refresh" => _histSignalRefreshBtn,
+                "hist_depth" => _histSignalDepthBtn,
+                "hist_buy_dip" => _histSignalBuyDipBtn,
+                "hist_sell_peak" => _histSignalSellPeakBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -3405,6 +3424,16 @@ namespace TacSim.UI
             _salvageClaimBoxBtns.Clear();
             _salvageHullPreviewBtns.Clear();
             _salvageHullBuyBtns.Clear();
+            LatestTriangleTradeLoops = new List<TriangleTradeLoopRow>();
+            LatestHistoryPriceSignal = null;
+            _triLoopQuoteBtns.Clear();
+            _triLoopPlotBtns.Clear();
+            _triLoopRulesBtns.Clear();
+            _histScanBtns.Clear();
+            _histSignalRefreshBtn = null;
+            _histSignalDepthBtn = null;
+            _histSignalBuyDipBtn = null;
+            _histSignalSellPeakBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -8395,6 +8424,14 @@ namespace TacSim.UI
             _salvageClaimBoxBtns.Clear();
             _salvageHullPreviewBtns.Clear();
             _salvageHullBuyBtns.Clear();
+            _triLoopQuoteBtns.Clear();
+            _triLoopPlotBtns.Clear();
+            _triLoopRulesBtns.Clear();
+            _histScanBtns.Clear();
+            _histSignalRefreshBtn = null;
+            _histSignalDepthBtn = null;
+            _histSignalBuyDipBtn = null;
+            _histSignalSellPeakBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -10600,6 +10637,91 @@ namespace TacSim.UI
                         () => _emitCommand?.Invoke(buyCmd));
                     SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 3f), new Vector2(-6f, -3f));
                     _salvageHullBuyBtns[hRef] = buyBtn;
+                }
+
+                // Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Signal
+                LatestTriangleTradeLoops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(tradeForIndustry, parsedCoop, _circuitCrewCount, 4);
+                for (int ti = 0; ti < LatestTriangleTradeLoops.Count; ti++)
+                {
+                    var tri = LatestTriangleTradeLoops[ti];
+                    string tid = tri.Id;
+                    string l2Txt = tri.Leg2 != null ? $" -> {tri.Leg2.ItemLabel}" : string.Empty;
+                    string l3Txt = tri.Leg3 != null ? $" -> {tri.Leg3.ItemLabel}" : string.Empty;
+                    var tc = CreateCardRow(_industryOrderCardsRoot, $"TriangleLoopCard_{tid}", tri.NetTakeHomeMinor > 0L ? new Color(0.08f, 0.26f, 0.26f, 0.96f) : new Color(0.24f, 0.16f, 0.16f, 0.96f), 42f);
+                    var tl = CreateText(tc.transform,
+                        $"[TRIANGLE {tri.LoadedLegsCount}/3 · {(tri.NetTakeHomeMinor >= 0L ? "+" : string.Empty)}{TacSimEconomyParsers.FormatMinorCreditsCompact(tri.NetTakeHomeMinor)} · {tri.TotalIcDays}d] {tri.RouteLabel}: {tri.Leg1.ItemLabel}{l2Txt}{l3Txt}",
+                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(tl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
+                    if (!string.IsNullOrEmpty(tri.Leg1QuoteCommand))
+                    {
+                        string tqCmd = tri.Leg1QuoteCommand;
+                        var tqBtn = CreateButton(tc.transform, $"L1 Qx{tri.Leg1.RecommendedQty}", new Color(0.20f, 0.40f, 0.54f), () => _emitCommand?.Invoke(tqCmd));
+                        SetRect(tqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-186f, -4f));
+                        _triLoopQuoteBtns[tid] = tqBtn;
+                    }
+                    if (!string.IsNullOrEmpty(tri.Leg1CorridorRulesCommand))
+                    {
+                        string trCmd = tri.Leg1CorridorRulesCommand;
+                        var trBtn = CreateButton(tc.transform, "RULES", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(trCmd));
+                        SetRect(trBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-102f, -4f));
+                        _triLoopRulesBtns[tid] = trBtn;
+                    }
+                    if (!string.IsNullOrEmpty(tri.Leg1PlotCommand))
+                    {
+                        string tpCmd = tri.Leg1PlotCommand;
+                        var tpBtn = CreateButton(tc.transform, "PLOT", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(tpCmd));
+                        SetRect(tpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
+                        _triLoopPlotBtns[tid] = tpBtn;
+                    }
+                }
+
+                LatestHistoryPriceSignal = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(LatestHistory, tradeForIndustry);
+                var hsp = LatestHistoryPriceSignal;
+                var hsc = CreateCardRow(_industryOrderCardsRoot, "HistoryPriceSignalCard", (hsp.Verdict == "buy_dip" || hsp.Verdict == "sell_peak") ? new Color(0.08f, 0.28f, 0.22f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
+                var hsl = CreateText(hsc.transform, $"[HISTORY SIGNAL: {hsp.VerdictLabel}] {hsp.GoodLabel} · {hsp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(hsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-340f, -2f));
+                if (!string.IsNullOrEmpty(hsp.RefreshHistoryCommand))
+                {
+                    string hRefCmd = hsp.RefreshHistoryCommand;
+                    _histSignalRefreshBtn = CreateButton(hsc.transform, "HIST", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(hRefCmd));
+                    SetRect(_histSignalRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-334f, 4f), new Vector2(-268f, -4f));
+                }
+                if (!string.IsNullOrEmpty(hsp.DepthCommand))
+                {
+                    string hDepCmd = hsp.DepthCommand;
+                    _histSignalDepthBtn = CreateButton(hsc.transform, "DEPTH", new Color(0.22f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hDepCmd));
+                    SetRect(_histSignalDepthBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-262f, 4f), new Vector2(-190f, -4f));
+                }
+                if (!string.IsNullOrEmpty(hsp.BuyDipQuoteCommand))
+                {
+                    string hBuyCmd = hsp.BuyDipQuoteCommand;
+                    _histSignalBuyDipBtn = CreateButton(hsc.transform, $"BUY x{hsp.RecommendedBuyQty}", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(hBuyCmd));
+                    SetRect(_histSignalBuyDipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 4f), new Vector2(-102f, -4f));
+                }
+                if (!string.IsNullOrEmpty(hsp.SellPeakCommand))
+                {
+                    string hSellCmd = hsp.SellPeakCommand;
+                    _histSignalSellPeakBtn = CreateConfirmButton(hsc.transform, $"hist_sell_peak_{hsp.GoodId}", $"SELL x{hsp.RecommendedSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
+                        () => NotifyIndustryConfirm(hSellCmd),
+                        () => _emitCommand?.Invoke(hSellCmd));
+                    SetRect(_histSignalSellPeakBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
+                }
+                if (hsp.QuickScanGoods.Count > 0)
+                {
+                    var qRow = CreateCardRow(_industryOrderCardsRoot, "HistoryQuickScanRow", new Color(0.10f, 0.16f, 0.24f, 0.94f), 30f);
+                    var qh = qRow.AddComponent<HorizontalLayoutGroup>();
+                    qh.spacing = 4f;
+                    qh.padding = new RectOffset(6, 6, 3, 3);
+                    qh.childControlWidth = true;
+                    qh.childControlHeight = true;
+                    qh.childForceExpandWidth = true;
+                    for (int qi = 0; qi < hsp.QuickScanGoods.Count; qi++)
+                    {
+                        var qg = hsp.QuickScanGoods[qi];
+                        string qCmd = qg.HistoryCommand;
+                        var qBtn = CreateButton(qRow.transform, $"SCAN {qg.Label.ToUpperInvariant()}", new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(qCmd));
+                        _histScanBtns[qg.GoodId] = qBtn;
+                    }
                 }
             }
 

@@ -193,6 +193,8 @@ import {
   parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
   buildBayTriagePlan,
+  buildHistoryPriceSignalAdvisor,
+  buildTriangleTradeLoopPlan,
   rankCorridorTradeOpportunities,
   formatAccountListCommand,
   formatAccountShowCommand,
@@ -3727,5 +3729,96 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayDeal?.affordableNow).toBe(true);
     expect(salvage.refreshClaimsCommand).toBe("+salvage");
     expect(salvage.refreshForSaleCommand).toBe("+salvage/forsale");
+  });
+
+  it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
+    const trade = {
+      venueId: "ceres",
+      portName: "Ceres Freeport",
+      creditsMinor: 5_000_000, // 50,000cr
+      asks: [
+        { listingId: 1601, goodId: "metals", itemName: "Metals", quantity: 80, unitPriceMinor: 15_000, funded: true },
+        { listingId: 1602, goodId: "propellant", itemName: "Propellant", quantity: 200, unitPriceMinor: 4_000, funded: true },
+        { listingId: 1603, goodId: "provisions", itemName: "Provisions", quantity: 200, unitPriceMinor: 1_000, funded: true },
+      ],
+      bids: [
+        { listingId: 1610, goodId: "instrument_boards", itemName: "Instrument Boards", quantity: 50, unitPriceMinor: 120_000, funded: true },
+      ],
+      stowage: {
+        cargoKg: 0,
+        cargoMaxKg: 100_000,
+        cargoL: 0,
+        cargoMaxL: 120_000,
+        cargoLines: [{ good: "instrument_boards", qty: 10 }],
+      },
+      marketBulletins: {
+        byGood: {
+          // Leg 1: Ceres -> Stickney (metals 150cr -> 260cr = +110cr/t)
+          metals: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 26_000, bidQty: 80, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          // Leg 2: Stickney -> Luna (structural_alloys 350cr -> 500cr = +150cr/t)
+          structural_alloys: [
+            { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: null, bidQty: 0, bestAskMinor: 35_000, askQty: 60, isCurrentPort: false },
+            { venue: "luna", portId: "luna", portName: "Luna Aitken", bestBidMinor: 50_000, bidQty: 60, bestAskMinor: null, askQty: 0, isCurrentPort: false },
+          ],
+          // Leg 3: Luna -> Ceres (instrument_boards 800cr -> 1,200cr local bid = +400cr/t)
+          instrument_boards: [
+            { venue: "luna", portId: "luna", portName: "Luna Aitken", bestBidMinor: null, bidQty: 0, bestAskMinor: 80_000, askQty: 40, isCurrentPort: false },
+          ],
+        },
+      },
+    };
+
+    const coop = parseCoopStatementLines([
+      "Statement: the Phoenix (CR-77), First Captain program.",
+      "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
+      "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
+      "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
+      "Charter: in force.",
+    ]);
+
+    const loops = buildTriangleTradeLoopPlan(trade, coop, 1, 4);
+    expect(loops.length).toBeGreaterThanOrEqual(1);
+    const best = loops[0]!;
+    expect(best.portBId).toBe("stickney");
+    expect(best.portCId).toBe("luna");
+    expect(best.loadedLegsCount).toBe(3);
+    expect(best.leg1.goodId).toBe("metals");
+    expect(best.leg2?.goodId).toBe("structural_alloys");
+    expect(best.leg3?.goodId).toBe("instrument_boards");
+    expect(best.coopSharePermille).toBe(250);
+    expect(best.coopShareDeductionMinor).toBeGreaterThan(0);
+    expect(best.netTakeHomeMinor).toBeGreaterThan(0);
+    expect(best.leg1QuoteCommand).toBe("+market/quote 1601=80");
+    expect(best.leg1PlotCommand).toBe("+ship/plan stickney");
+    expect(best.leg1CorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
+
+    // 24w Mean-Reversion Signal: Buy Dip when live Metals ask (150cr) is 25% below 200cr avg
+    const dipHistory = parseMarketHistoryLines([
+      "House prices of Metals here, by IC week, newest first (3):",
+      "  this IC week: ask 190.00 cr, bid 170.00 cr",
+      "  last IC week: ask 200.00 cr, bid 180.00 cr",
+      "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr",
+    ]);
+    const dipSig = buildHistoryPriceSignalAdvisor(dipHistory, trade);
+    expect(dipSig.hasHistory).toBe(true);
+    expect(dipSig.verdict).toBe("buy_dip");
+    expect(dipSig.liveAskVsAvgPct).toBe(-25);
+    expect(dipSig.buyDipQuoteCommand).toBe("+market/quote 1601=10");
+    expect(dipSig.depthCommand).toBe("+market/depth tacsim:metals");
+
+    // 24w Mean-Reversion Signal: Sell Peak when live Instrument Boards bid (1,200cr) is +20% above 1,000cr avg & 10 stowed!
+    const peakHistory = parseMarketHistoryLines([
+      "House prices of Instrument Boards here, by IC week, newest first (3):",
+      "  this IC week: ask 1050.00 cr, bid 1000.00 cr",
+      "  last IC week: ask 1040.00 cr, bid 990.00 cr",
+      "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr",
+    ]);
+    const peakSig = buildHistoryPriceSignalAdvisor(peakHistory, trade);
+    expect(peakSig.verdict).toBe("sell_peak");
+    expect(peakSig.liveBidVsAvgPct).toBe(20);
+    expect(peakSig.stowedQty).toBe(10);
+    expect(peakSig.sellPeakCommand).toBe("+market/sell 1610=10");
   });
 });

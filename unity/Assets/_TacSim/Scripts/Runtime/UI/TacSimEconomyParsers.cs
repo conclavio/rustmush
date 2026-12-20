@@ -14839,6 +14839,498 @@ namespace TacSim.UI
             plan.BestDealHullRef = plan.ForSaleDeals.Count > 0 ? plan.ForSaleDeals[0].HullRef : string.Empty;
             return plan;
         }
+
+        // ── Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Advisor ──
+
+        private sealed class PortAskQuoteEntry
+        {
+            public long AskMinor;
+            public int AskQty;
+            public ulong? ListingId;
+            public string Label;
+        }
+
+        private sealed class PortBidQuoteEntry
+        {
+            public long BidMinor;
+            public int BidQty;
+        }
+
+        private static RoundTripCircuitLeg PickBestTriangleLeg(
+            string fromPortId,
+            string fromPortName,
+            string toPortId,
+            string toPortName,
+            Dictionary<string, Dictionary<string, PortAskQuoteEntry>> asksByPort,
+            Dictionary<string, Dictionary<string, PortBidQuoteEntry>> bidsByPort,
+            int massTonnes,
+            long volLiters,
+            long creditsMinor)
+        {
+            if (!asksByPort.TryGetValue(fromPortId, out var fromAsks) ||
+                !bidsByPort.TryGetValue(toPortId, out var toBids))
+                return null;
+
+            RoundTripCircuitLeg best = null;
+            foreach (var kv in fromAsks)
+            {
+                string slug = kv.Key;
+                if (slug == "propellant" || slug == "provisions") continue;
+                var ask = kv.Value;
+                if (!toBids.TryGetValue(slug, out var bid) || bid.BidMinor <= ask.AskMinor) continue;
+
+                long unitMargin = bid.BidMinor - ask.AskMinor;
+                int bookCap = Math.Min(ask.AskQty, bid.BidQty > 0 ? bid.BidQty : ask.AskQty);
+                var clamped = ClampCircuitLegQuantity(slug, ask.AskMinor, bookCap, massTonnes, volLiters, creditsMinor);
+                long legGross = unitMargin * clamped.Qty;
+
+                if (best == null || legGross > best.LegGrossProfitMinor)
+                {
+                    best = new RoundTripCircuitLeg
+                    {
+                        GoodId = slug,
+                        ItemLabel = ask.Label,
+                        BuyPortName = fromPortName,
+                        SellPortName = toPortName,
+                        BuyUnitMinor = ask.AskMinor,
+                        SellUnitMinor = bid.BidMinor,
+                        UnitMarginMinor = unitMargin,
+                        RecommendedQty = clamped.Qty,
+                        LimitReason = clamped.Reason,
+                        VolumePerUnitL = clamped.VolL,
+                        LegGrossProfitMinor = legGross,
+                        BuyListingId = ask.ListingId,
+                        MarketQuoteCommand = ask.ListingId.HasValue ? $"+market/quote {ask.ListingId.Value}={clamped.Qty}" : string.Empty
+                    };
+                }
+            }
+            return best;
+        }
+
+        public static List<TriangleTradeLoopRow> BuildTriangleTradeLoopPlan(
+            TacSimTradeAndShipState trade,
+            ParsedCoopStatement coop = null,
+            int crewCount = 1,
+            int maxRows = 4)
+        {
+            var loops = new List<TriangleTradeLoopRow>();
+            if (trade?.BulletinByGood == null || trade.BulletinByGood.Count == 0) return loops;
+
+            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.ShipDockedPort);
+            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
+            string originPortName = !string.IsNullOrEmpty(trade.ShipDockedPort)
+                ? trade.ShipDockedPort
+                : (PreflightDestLabels.TryGetValue(originHub, out string olbl) ? olbl : originHub);
+
+            long creditsMinor = Math.Max(0L, trade.CreditsMinor);
+            int safeCrew = Math.Max(1, Math.Min(16, crewCount));
+
+            long maxKg = trade.HoldMassLimitKg > 0L
+                ? trade.HoldMassLimitKg
+                : (trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = trade.HoldMassKg > 0L ? trade.HoldMassKg : trade.HoldMassTonnes * 1000L;
+            int freeMassTonnes = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+            int fullMassTonnes = Math.Max(1, (int)(Math.Max(1000L, maxKg) / 1000L));
+
+            long maxVolL = trade.HoldVolumeLimitL > 0L
+                ? trade.HoldVolumeLimitL
+                : (trade.HoldVolumeLimitM3 > 0f ? (long)Math.Round(trade.HoldVolumeLimitM3 * 1000f) : 120000L);
+            long usedVolL = trade.HoldVolumeL > 0L ? trade.HoldVolumeL : (long)Math.Round(trade.HoldVolumeM3 * 1000f);
+            long freeVolLiters = Math.Max(1000L, maxVolL - usedVolL);
+            long fullVolLiters = Math.Max(1000L, maxVolL);
+
+            long propAskUnit = LowestLocalAskForGood(trade, "propellant") ?? DefaultPropellantUnitMinor;
+            long provAskUnit = LowestLocalAskForGood(trade, "provisions") ?? DefaultProvisionsUnitMinor;
+            int activeSharePermille = (coop != null && coop.HasStatement && coop.CharterStatus == "in_force" && coop.SharePermille > 0)
+                ? coop.SharePermille
+                : 0;
+
+            var asksByPort = new Dictionary<string, Dictionary<string, PortAskQuoteEntry>>(StringComparer.OrdinalIgnoreCase);
+            var bidsByPort = new Dictionary<string, Dictionary<string, PortBidQuoteEntry>>(StringComparer.OrdinalIgnoreCase);
+            var portNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { originHub, originPortName } };
+
+            void SetAsk(string portId, string slug, PortAskQuoteEntry entry)
+            {
+                if (!asksByPort.TryGetValue(portId, out var m))
+                {
+                    m = new Dictionary<string, PortAskQuoteEntry>(StringComparer.OrdinalIgnoreCase);
+                    asksByPort[portId] = m;
+                }
+                if (!m.TryGetValue(slug, out var prev) || entry.AskMinor < prev.AskMinor ||
+                    (entry.AskMinor == prev.AskMinor && entry.ListingId.HasValue && !prev.ListingId.HasValue))
+                {
+                    m[slug] = entry;
+                }
+            }
+            void SetBid(string portId, string slug, PortBidQuoteEntry entry)
+            {
+                if (!bidsByPort.TryGetValue(portId, out var m))
+                {
+                    m = new Dictionary<string, PortBidQuoteEntry>(StringComparer.OrdinalIgnoreCase);
+                    bidsByPort[portId] = m;
+                }
+                if (!m.TryGetValue(slug, out var prev) || entry.BidMinor > prev.BidMinor)
+                {
+                    m[slug] = entry;
+                }
+            }
+
+            if (trade.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
+                    if (!row.IsWantedBid)
+                    {
+                        SetAsk(originHub, slug, new PortAskQuoteEntry
+                        {
+                            AskMinor = row.UnitPriceMinor,
+                            AskQty = row.Quantity,
+                            ListingId = row.ListingId > 0UL ? (ulong?)row.ListingId : null,
+                            Label = label
+                        });
+                    }
+                    else if (row.IsFunded)
+                    {
+                        SetBid(originHub, slug, new PortBidQuoteEntry
+                        {
+                            BidMinor = row.UnitPriceMinor,
+                            BidQty = row.Quantity
+                        });
+                    }
+                }
+            }
+
+            foreach (var kv in trade.BulletinByGood)
+            {
+                string slug = NormalizeGoodSlug(kv.Key);
+                if (string.IsNullOrEmpty(slug) || kv.Value == null) continue;
+                string label = slug.Replace('_', ' ');
+                for (int i = 0; i < kv.Value.Count; i++)
+                {
+                    var q = kv.Value[i];
+                    if (q == null) continue;
+                    string pHub = q.IsCurrentPort
+                        ? originHub
+                        : NormalizeCorridorHubId(!string.IsNullOrEmpty(q.PortId) ? q.PortId : (!string.IsNullOrEmpty(q.Venue) ? q.Venue : q.PortName));
+                    if (string.IsNullOrEmpty(pHub)) continue;
+                    string pName = !string.IsNullOrEmpty(q.PortName)
+                        ? q.PortName
+                        : (PreflightDestLabels.TryGetValue(pHub, out string plbl) ? plbl : pHub);
+                    if (!portNames.ContainsKey(pHub)) portNames[pHub] = pName;
+
+                    if (q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L)
+                    {
+                        SetAsk(pHub, slug, new PortAskQuoteEntry
+                        {
+                            AskMinor = q.BestAskMinor.Value,
+                            AskQty = Math.Max(1, q.AskQuantity > 0 ? q.AskQuantity : 50),
+                            ListingId = null,
+                            Label = label
+                        });
+                    }
+                    if (q.BestBidMinor.HasValue && q.BestBidMinor.Value > 0L)
+                    {
+                        SetBid(pHub, slug, new PortBidQuoteEntry
+                        {
+                            BidMinor = q.BestBidMinor.Value,
+                            BidQty = Math.Max(1, q.BidQuantity > 0 ? q.BidQuantity : 50)
+                        });
+                    }
+                }
+            }
+
+            var remoteHubs = new List<string>();
+            foreach (var pKey in portNames.Keys)
+            {
+                if (!string.Equals(pKey, originHub, StringComparison.OrdinalIgnoreCase))
+                    remoteHubs.Add(pKey);
+            }
+
+            for (int bi = 0; bi < remoteHubs.Count; bi++)
+            {
+                string portB = remoteHubs[bi];
+                string portBName = portNames[portB];
+                var leg1 = PickBestTriangleLeg(
+                    originHub, originPortName, portB, portBName,
+                    asksByPort, bidsByPort, freeMassTonnes, freeVolLiters, creditsMinor);
+                if (leg1 == null) continue;
+
+                for (int ci = 0; ci < remoteHubs.Count; ci++)
+                {
+                    if (ci == bi) continue;
+                    string portC = remoteHubs[ci];
+                    string portCName = portNames[portC];
+
+                    long cashAfter1 = creditsMinor > 0L ? creditsMinor + leg1.LegGrossProfitMinor : 0L;
+                    var leg2 = PickBestTriangleLeg(
+                        portB, portBName, portC, portCName,
+                        asksByPort, bidsByPort, fullMassTonnes, fullVolLiters, cashAfter1);
+                    long cashAfter2 = creditsMinor > 0L ? cashAfter1 + (leg2 != null ? leg2.LegGrossProfitMinor : 0L) : 0L;
+                    var leg3 = PickBestTriangleLeg(
+                        portC, portCName, originHub, originPortName,
+                        asksByPort, bidsByPort, fullMassTonnes, fullVolLiters, cashAfter2);
+
+                    int loadedLegs = 1 + (leg2 != null ? 1 : 0) + (leg3 != null ? 1 : 0);
+                    if (loadedLegs < 2) continue;
+
+                    var p1 = EstimateRoundTripFlightProfile(originHub, portB);
+                    var p2 = EstimateRoundTripFlightProfile(portB, portC);
+                    var p3 = EstimateRoundTripFlightProfile(portC, originHub);
+                    int totalDays =
+                        Math.Max(1, (int)Math.Round(p1.RoundTripDays / 2.0, MidpointRounding.AwayFromZero)) +
+                        Math.Max(1, (int)Math.Round(p2.RoundTripDays / 2.0, MidpointRounding.AwayFromZero)) +
+                        Math.Max(1, (int)Math.Round(p3.RoundTripDays / 2.0, MidpointRounding.AwayFromZero));
+                    int totalProp =
+                        Math.Max(1, (int)Math.Round(p1.PropTonnes / 2.0, MidpointRounding.AwayFromZero)) +
+                        Math.Max(1, (int)Math.Round(p2.PropTonnes / 2.0, MidpointRounding.AwayFromZero)) +
+                        Math.Max(1, (int)Math.Round(p3.PropTonnes / 2.0, MidpointRounding.AwayFromZero));
+                    int totalProv = totalDays * safeCrew;
+                    long opCost = totalProp * propAskUnit + totalProv * provAskUnit;
+
+                    long grossProfit = leg1.LegGrossProfitMinor +
+                                       (leg2 != null ? leg2.LegGrossProfitMinor : 0L) +
+                                       (leg3 != null ? leg3.LegGrossProfitMinor : 0L);
+                    long shareDed = (activeSharePermille > 0 && grossProfit > 0L)
+                        ? (long)Math.Round(grossProfit * activeSharePermille / 1000.0, MidpointRounding.AwayFromZero)
+                        : 0L;
+                    long netProfit = grossProfit - opCost - shareDed;
+                    long netPerDay = (long)Math.Round((double)netProfit / Math.Max(1, totalDays), MidpointRounding.AwayFromZero);
+
+                    var risk1 = ResolveCorridorRisk(originHub, portB);
+                    loops.Add(new TriangleTradeLoopRow
+                    {
+                        Id = $"{originHub}_{portB}_{portC}",
+                        OriginPortId = originHub,
+                        OriginPortName = originPortName,
+                        PortBId = portB,
+                        PortBName = portBName,
+                        PortCId = portC,
+                        PortCName = portCName,
+                        RouteLabel = $"{originPortName} -> {portBName} -> {portCName} -> {originPortName}",
+                        Leg1 = leg1,
+                        Leg2 = leg2,
+                        Leg3 = leg3,
+                        LoadedLegsCount = loadedLegs,
+                        TotalIcDays = totalDays,
+                        EstPropellantTonnes = totalProp,
+                        EstProvisionsCrewDays = totalProv,
+                        OperatingCostMinor = opCost,
+                        GrossLoopProfitMinor = grossProfit,
+                        CoopSharePermille = activeSharePermille,
+                        CoopShareDeductionMinor = shareDed,
+                        NetTakeHomeMinor = netProfit,
+                        NetMinorPerIcDay = netPerDay,
+                        Leg1QuoteCommand = leg1.MarketQuoteCommand,
+                        Leg1PlotCommand = CorridorVenueWordSet.Contains(portB) ? $"+ship/plan {portB}" : string.Empty,
+                        Leg1CorridorRulesCommand = !string.IsNullOrEmpty(risk1.CorridorId) ? $"@corridor/rules {risk1.CorridorId}" : string.Empty
+                    });
+                }
+            }
+
+            loops.Sort((a, b) =>
+            {
+                int dCmp = b.NetMinorPerIcDay.CompareTo(a.NetMinorPerIcDay);
+                return dCmp != 0 ? dCmp : b.NetTakeHomeMinor.CompareTo(a.NetTakeHomeMinor);
+            });
+            int lim = Math.Max(1, maxRows);
+            if (loops.Count > lim) loops.RemoveRange(lim, loops.Count - lim);
+            return loops;
+        }
+
+        public static HistoryPriceSignalPlan BuildHistoryPriceSignalAdvisor(
+            ParsedPriceHistorySummary history,
+            TacSimTradeAndShipState trade)
+        {
+            var plan = new HistoryPriceSignalPlan();
+            var seenScan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddScan(string slug, string label)
+            {
+                if (string.IsNullOrEmpty(slug) || !seenScan.Add(slug) || slug == "propellant" || slug == "provisions") return;
+                plan.QuickScanGoods.Add(new HistoryQuickScanGood
+                {
+                    GoodId = slug,
+                    Label = !string.IsNullOrEmpty(label) ? label : slug.Replace('_', ' '),
+                    HistoryCommand = $"+market/history tacsim:{slug}"
+                });
+            }
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count && plan.QuickScanGoods.Count < 4; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                    string sl = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                    AddScan(sl, row.ItemName);
+                }
+            }
+            string[] fallbackGoods = { "metals", "volatiles", "structural_alloys", "industrial_parts" };
+            for (int i = 0; i < fallbackGoods.Length && plan.QuickScanGoods.Count < 4; i++)
+                AddScan(fallbackGoods[i], fallbackGoods[i].Replace('_', ' '));
+
+            if (history == null || string.IsNullOrWhiteSpace(history.GoodLabel) || history.RowsNewestFirst.Count < 2)
+            {
+                plan.HasHistory = false;
+                plan.GoodLabel = "No History Loaded";
+                plan.SampledWeeks = history != null ? history.RowsNewestFirst.Count : 0;
+                plan.Verdict = "no_history";
+                plan.VerdictLabel = "Load History";
+                plan.AdvisoryNote = "Pick a commodity below to compare live local prices against its 24-week house average.";
+                plan.RefreshHistoryCommand = plan.QuickScanGoods.Count > 0 ? plan.QuickScanGoods[0].HistoryCommand : "+market/history tacsim:metals";
+                return plan;
+            }
+
+            string goodLabel = history.GoodLabel.Trim();
+            string goodId = NormalizeGoodSlug(goodLabel);
+            var stowed = CollectStowedQuantities(trade);
+            stowed.TryGetValue(goodId, out int stowedQty);
+
+            long? liveAskMinor = null;
+            ulong? liveAskListingId = null;
+            int liveAskQty = 0;
+            long? liveBidMinor = null;
+            ulong? liveBidListingId = null;
+            int liveBidQty = 0;
+            if (trade?.Listings != null)
+            {
+                for (int i = 0; i < trade.Listings.Count; i++)
+                {
+                    var row = trade.Listings[i];
+                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != goodId) continue;
+                    if (!row.IsWantedBid)
+                    {
+                        if (!liveAskMinor.HasValue || row.UnitPriceMinor < liveAskMinor.Value)
+                        {
+                            liveAskMinor = row.UnitPriceMinor;
+                            liveAskListingId = row.ListingId > 0UL ? (ulong?)row.ListingId : null;
+                            liveAskQty = row.Quantity;
+                        }
+                    }
+                    else if (row.IsFunded)
+                    {
+                        if (!liveBidMinor.HasValue || row.UnitPriceMinor > liveBidMinor.Value)
+                        {
+                            liveBidMinor = row.UnitPriceMinor;
+                            liveBidListingId = row.ListingId > 0UL ? (ulong?)row.ListingId : null;
+                            liveBidQty = row.Quantity;
+                        }
+                    }
+                }
+            }
+
+            long? askAvgMinor = (history.AskAverageMajor.HasValue && history.AskAverageMajor.Value > 0.0)
+                ? (long?)Math.Round(history.AskAverageMajor.Value * 100.0, MidpointRounding.AwayFromZero)
+                : null;
+            long? bidAvgMinor = (history.BidAverageMajor.HasValue && history.BidAverageMajor.Value > 0.0)
+                ? (long?)Math.Round(history.BidAverageMajor.Value * 100.0, MidpointRounding.AwayFromZero)
+                : null;
+
+            long? refAskMinor = liveAskMinor ?? (history.RowsNewestFirst[0].AskMajor.HasValue
+                ? (long?)Math.Round(history.RowsNewestFirst[0].AskMajor.Value * 100.0, MidpointRounding.AwayFromZero)
+                : null);
+            long? refBidMinor = liveBidMinor ?? (history.RowsNewestFirst[0].BidMajor.HasValue
+                ? (long?)Math.Round(history.RowsNewestFirst[0].BidMajor.Value * 100.0, MidpointRounding.AwayFromZero)
+                : null);
+
+            int? askVsAvgPct = (refAskMinor.HasValue && askAvgMinor.HasValue && askAvgMinor.Value > 0L)
+                ? (int?)Math.Round((refAskMinor.Value - askAvgMinor.Value) * 100.0 / askAvgMinor.Value, MidpointRounding.AwayFromZero)
+                : null;
+            int? bidVsAvgPct = (refBidMinor.HasValue && bidAvgMinor.HasValue && bidAvgMinor.Value > 0L)
+                ? (int?)Math.Round((refBidMinor.Value - bidAvgMinor.Value) * 100.0 / bidAvgMinor.Value, MidpointRounding.AwayFromZero)
+                : null;
+
+            double minAsk = double.MaxValue;
+            double maxAsk = double.MinValue;
+            int askCount = 0;
+            for (int i = 0; i < history.RowsNewestFirst.Count; i++)
+            {
+                var am = history.RowsNewestFirst[i].AskMajor;
+                if (am.HasValue)
+                {
+                    if (am.Value < minAsk) minAsk = am.Value;
+                    if (am.Value > maxAsk) maxAsk = am.Value;
+                    askCount++;
+                }
+            }
+            int? bandPct = null;
+            if (askCount >= 2 && refAskMinor.HasValue)
+            {
+                double minM = minAsk * 100.0;
+                double maxM = maxAsk * 100.0;
+                bandPct = maxM > minM
+                    ? Math.Max(0, Math.Min(100, (int)Math.Round((refAskMinor.Value - minM) * 100.0 / (maxM - minM))))
+                    : 50;
+            }
+
+            long maxKg = (trade != null && trade.HoldMassLimitKg > 0L)
+                ? trade.HoldMassLimitKg
+                : (trade != null && trade.HoldMassLimitTonnes > 0 ? trade.HoldMassLimitTonnes * 1000L : 100000L);
+            long usedKg = (trade != null && trade.HoldMassKg > 0L)
+                ? trade.HoldMassKg
+                : (trade != null ? trade.HoldMassTonnes * 1000L : 0L);
+            int freeMassT = Math.Max(1, (int)(Math.Max(1000L, maxKg - usedKg) / 1000L));
+            long creditsMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
+            int affordableBuy = (liveAskMinor.HasValue && liveAskMinor.Value > 0L && creditsMinor > 0L)
+                ? (int)Math.Min(int.MaxValue, creditsMinor / liveAskMinor.Value)
+                : liveAskQty;
+            int recBuyQty = (liveAskListingId.HasValue && liveAskQty > 0)
+                ? Math.Max(1, Math.Min(10, Math.Min(liveAskQty, Math.Min(freeMassT, Math.Max(1, affordableBuy)))))
+                : 0;
+            int recSellQty = (liveBidListingId.HasValue && liveBidQty > 0 && stowedQty > 0)
+                ? Math.Min(stowedQty, liveBidQty)
+                : 0;
+
+            bool isBuyDip = askVsAvgPct.HasValue && askVsAvgPct.Value <= -10;
+            bool isSellPeak = bidVsAvgPct.HasValue && bidVsAvgPct.Value >= 10;
+
+            string verdict = "fair_band";
+            string verdictLabel = "Fair Band";
+            string note = $"{goodLabel} is trading within +/-10% of its {history.RowsNewestFirst.Count}w house average.";
+            if (isSellPeak && (stowedQty > 0 || !isBuyDip || Math.Abs(bidVsAvgPct.Value) > Math.Abs(askVsAvgPct.Value)))
+            {
+                verdict = "sell_peak";
+                verdictLabel = $"Sell Peak (+{bidVsAvgPct.Value}%)";
+                note = recSellQty > 0
+                    ? $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — strong window to offload {recSellQty} stowed unit(s)."
+                    : $"Live bid sits +{bidVsAvgPct.Value}% above {history.RowsNewestFirst.Count}w avg — bring stock here to lock in elevated bids.";
+            }
+            else if (isBuyDip)
+            {
+                verdict = "buy_dip";
+                verdictLabel = $"Buy Dip ({askVsAvgPct.Value}%)";
+                note = recBuyQty > 0
+                    ? $"Live ask sits {askVsAvgPct.Value}% below {history.RowsNewestFirst.Count}w avg — accumulate up to {recBuyQty} unit(s) for mean reversion."
+                    : $"Ask sits {askVsAvgPct.Value}% below {history.RowsNewestFirst.Count}w avg — check local depth to accumulate cheaply.";
+            }
+
+            plan.HasHistory = true;
+            plan.GoodId = goodId;
+            plan.GoodLabel = goodLabel;
+            plan.SampledWeeks = history.RowsNewestFirst.Count;
+            plan.AskAvgMinor = askAvgMinor;
+            plan.BidAvgMinor = bidAvgMinor;
+            plan.LiveAskMinor = liveAskMinor;
+            plan.LiveBidMinor = liveBidMinor;
+            plan.LiveAskVsAvgPct = askVsAvgPct;
+            plan.LiveBidVsAvgPct = bidVsAvgPct;
+            plan.AskBandPositionPct = bandPct;
+            plan.StowedQty = stowedQty;
+            plan.Verdict = verdict;
+            plan.VerdictLabel = verdictLabel;
+            plan.AdvisoryNote = note;
+            plan.RecommendedBuyQty = recBuyQty;
+            plan.BuyDipQuoteCommand = (liveAskListingId.HasValue && recBuyQty > 0) ? $"+market/quote {liveAskListingId.Value}={recBuyQty}" : string.Empty;
+            plan.RecommendedSellQty = recSellQty;
+            plan.SellPeakCommand = (liveBidListingId.HasValue && recSellQty > 0) ? $"+market/sell {liveBidListingId.Value}={recSellQty}" : string.Empty;
+            plan.DepthCommand = $"+market/depth tacsim:{goodId}";
+            plan.RefreshHistoryCommand = $"+market/history tacsim:{goodId}";
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -16206,6 +16698,67 @@ namespace TacSim.UI
         public string RefreshForSaleCommand = "+salvage/forsale";
         public List<SalvageClaimActionRow> Claims { get; } = new List<SalvageClaimActionRow>();
         public List<RestoredHullDealRow> ForSaleDeals { get; } = new List<RestoredHullDealRow>();
+    }
+
+    public sealed class TriangleTradeLoopRow
+    {
+        public string Id = string.Empty;
+        public string OriginPortId = string.Empty;
+        public string OriginPortName = string.Empty;
+        public string PortBId = string.Empty;
+        public string PortBName = string.Empty;
+        public string PortCId = string.Empty;
+        public string PortCName = string.Empty;
+        public string RouteLabel = string.Empty;
+        public RoundTripCircuitLeg Leg1;
+        public RoundTripCircuitLeg Leg2;
+        public RoundTripCircuitLeg Leg3;
+        public int LoadedLegsCount;
+        public int TotalIcDays;
+        public int EstPropellantTonnes;
+        public int EstProvisionsCrewDays;
+        public long OperatingCostMinor;
+        public long GrossLoopProfitMinor;
+        public int CoopSharePermille;
+        public long CoopShareDeductionMinor;
+        public long NetTakeHomeMinor;
+        public long NetMinorPerIcDay;
+        public string Leg1QuoteCommand = string.Empty;
+        public string Leg1PlotCommand = string.Empty;
+        public string Leg1CorridorRulesCommand = string.Empty;
+    }
+
+    public sealed class HistoryQuickScanGood
+    {
+        public string GoodId = string.Empty;
+        public string Label = string.Empty;
+        public string HistoryCommand = string.Empty;
+    }
+
+    public sealed class HistoryPriceSignalPlan
+    {
+        public bool HasHistory;
+        public string GoodId = string.Empty;
+        public string GoodLabel = string.Empty;
+        public int SampledWeeks;
+        public long? AskAvgMinor;
+        public long? BidAvgMinor;
+        public long? LiveAskMinor;
+        public long? LiveBidMinor;
+        public int? LiveAskVsAvgPct;
+        public int? LiveBidVsAvgPct;
+        public int? AskBandPositionPct;
+        public int StowedQty;
+        public string Verdict = "no_history";
+        public string VerdictLabel = "Load History";
+        public string AdvisoryNote = string.Empty;
+        public int RecommendedBuyQty;
+        public string BuyDipQuoteCommand = string.Empty;
+        public int RecommendedSellQty;
+        public string SellPeakCommand = string.Empty;
+        public string DepthCommand = string.Empty;
+        public string RefreshHistoryCommand = string.Empty;
+        public List<HistoryQuickScanGood> QuickScanGoods { get; } = new List<HistoryQuickScanGood>();
     }
 
     public sealed class ParsedOreDepositRow

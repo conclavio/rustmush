@@ -274,6 +274,7 @@
     buildCoopBuyoutForecast,
     buildDebtSolvencyPlan,
     buildFacilityWorkOrderRouter,
+    buildHistoryPriceSignalAdvisor,
     buildIndustryQueueTracker,
     buildJobAndTradeStackPlan,
     buildLockerEconomicsAdvisor,
@@ -285,6 +286,7 @@
     buildRecipeProcurementPlan,
     buildRoundTripCircuitPlan,
     buildSalvagePortfolioAdvisor,
+    buildTriangleTradeLoopPlan,
     buildVoyagePreflightChecklist,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
@@ -592,6 +594,7 @@
   // Wave OZ: Facility Capacity Router & Salvage Restored Hull Deal Advisor
   let armedFacilityWoPriority = $state<boolean>(false);
   let armedRestoredHullBuyRef = $state<string | null>(null);
+  let armedHistorySellPeak = $state<boolean>(false);
   let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let armedManualDebtPayId = $state<string | null>(null);
@@ -1527,6 +1530,26 @@
   const liveSalvageAdvisor = $derived(
     buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
   );
+  const liveTriangleTradeLoops = $derived(
+    buildTriangleTradeLoopPlan(
+      app.tacsim.trade,
+      parsedCoopStatement,
+      1 + (parsedActiveRoster.crew?.length ?? 0),
+      4,
+    ),
+  );
+  const liveHistoryPriceSignal = $derived(
+    buildHistoryPriceSignalAdvisor(parsedHistory, app.tacsim.trade),
+  );
+  function triggerArmedHistorySellPeak(cmd: string | null): void {
+    if (!cmd) return;
+    if (!armedHistorySellPeak) {
+      armedHistorySellPeak = true;
+      return;
+    }
+    armedHistorySellPeak = false;
+    onCmd(cmd);
+  }
   function triggerArmedFacilityWoPriority(cmd: string | null, requiresConfirm: boolean): void {
     if (!cmd) return;
     if (requiresConfirm && !armedFacilityWoPriority) {
@@ -10679,6 +10702,129 @@
                       {/each}
                     </div>
                   {/if}
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>3-Port Triangle Trade Loop Finder</h4>
+                  <span class="muted">Closed A → B → C → A circuits net of 3-leg fuel, provisions &amp; Co-op share</span>
+                </div>
+                {#if liveTriangleTradeLoops.length === 0}
+                  <p class="muted empty">
+                    Need published asks &amp; bids across at least 3 ports to compute multi-hop triangle loops.
+                  </p>
+                {:else}
+                  <div class="order-cards">
+                    {#each liveTriangleTradeLoops as tri (`tri-${tri.id}`)}
+                      <div class="order-card" aria-label={`triangle loop ${tri.routeLabel}`}>
+                        <div class="order-card-head">
+                          <strong>{tri.routeLabel}</strong>
+                          <span class="badge" data-tone={tri.netTakeHomeMinor > 0 ? "ok" : "warn"}>
+                            Net {tri.netTakeHomeMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(tri.netTakeHomeMinor)} ({formatMinorCreditsCompact(tri.netMinorPerIcDay)}/d)
+                          </span>
+                          <span class="muted">
+                            {tri.loadedLegsCount}/3 loaded · {tri.totalIcDays}d · Fuel/Stores -{formatMinorCreditsCompact(tri.operatingCostMinor)}
+                            {#if tri.coopShareDeductionMinor > 0}
+                              {" "}· Share -{formatMinorCreditsCompact(tri.coopShareDeductionMinor)}
+                            {/if}
+                          </span>
+                        </div>
+                        <div class="muted" style="margin-top: 0.2rem; font-size: 0.78rem;">
+                          Leg 1: {tri.leg1.recommendedQty}t {tri.leg1.itemLabel} (+{formatMinorCreditsCompact(tri.leg1.legGrossProfitMinor)})
+                          {#if tri.leg2}
+                            {" "}· Leg 2: {tri.leg2.recommendedQty}t {tri.leg2.itemLabel} (+{formatMinorCreditsCompact(tri.leg2.legGrossProfitMinor)})
+                          {/if}
+                          {#if tri.leg3}
+                            {" "}· Leg 3: {tri.leg3.recommendedQty}t {tri.leg3.itemLabel} (+{formatMinorCreditsCompact(tri.leg3.legGrossProfitMinor)})
+                          {/if}
+                        </div>
+                        <div class="act-row" style="margin-top: 0.3rem;">
+                          {#if tri.leg1QuoteCommand}
+                            <button type="button" class="buybtn sm" onclick={() => runQuery(tri.leg1QuoteCommand!)}>
+                              Quote Leg 1 ({tri.leg1.recommendedQty}t)
+                            </button>
+                          {/if}
+                          {#if tri.leg1CorridorRulesCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(tri.leg1CorridorRulesCommand!)}>
+                              Leg 1 Rules
+                            </button>
+                          {/if}
+                          {#if tri.leg1PlotCommand}
+                            <button type="button" class="ghost sm" onclick={() => runQuery(tri.leg1PlotCommand!)}>
+                              Plot to {tri.portBName}
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>24-Week Mean-Reversion Price Signal</h4>
+                  <div class="act-row">
+                    {#each liveHistoryPriceSignal.quickScanGoods as qg (`hscan-${qg.goodId}`)}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(qg.historyCommand)}>
+                        Scan {qg.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="order-card" aria-label="price history mean reversion advisor">
+                  <div class="order-card-head">
+                    <strong>{liveHistoryPriceSignal.goodLabel}</strong>
+                    <span
+                      class="badge"
+                      data-tone={liveHistoryPriceSignal.verdict === "buy_dip" || liveHistoryPriceSignal.verdict === "sell_peak" ? "ok" : "neutral"}
+                    >
+                      {liveHistoryPriceSignal.verdictLabel}
+                    </span>
+                    {#if liveHistoryPriceSignal.hasHistory}
+                      <span class="muted">
+                        {liveHistoryPriceSignal.sampledWeeks}w series
+                        {#if liveHistoryPriceSignal.askAvgMinor !== null}
+                          {" "}· Ask Avg {formatMinorCreditsCompact(liveHistoryPriceSignal.askAvgMinor)}
+                        {/if}
+                        {#if liveHistoryPriceSignal.bidAvgMinor !== null}
+                          {" "}· Bid Avg {formatMinorCreditsCompact(liveHistoryPriceSignal.bidAvgMinor)}
+                        {/if}
+                        {#if liveHistoryPriceSignal.askBandPositionPct !== null}
+                          {" "}· Band {liveHistoryPriceSignal.askBandPositionPct}%
+                        {/if}
+                        {#if liveHistoryPriceSignal.stowedQty > 0}
+                          {" "}· Stowed {liveHistoryPriceSignal.stowedQty}
+                        {/if}
+                      </span>
+                    {/if}
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHistoryPriceSignal.advisoryNote}</p>
+                  <div class="act-row" style="margin-top: 0.35rem;">
+                    {#if liveHistoryPriceSignal.refreshHistoryCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveHistoryPriceSignal.refreshHistoryCommand!)}>
+                        Refresh History
+                      </button>
+                    {/if}
+                    {#if liveHistoryPriceSignal.depthCommand}
+                      <button type="button" class="ghost sm" onclick={() => runQuery(liveHistoryPriceSignal.depthCommand!)}>
+                        Order Depth
+                      </button>
+                    {/if}
+                    {#if liveHistoryPriceSignal.buyDipQuoteCommand}
+                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveHistoryPriceSignal.buyDipQuoteCommand!)}>
+                        Quote Buy Dip x{liveHistoryPriceSignal.recommendedBuyQty}
+                      </button>
+                    {/if}
+                    {#if liveHistoryPriceSignal.sellPeakCommand}
+                      <button
+                        type="button"
+                        class={armedHistorySellPeak ? "sellbtn sm" : "buybtn sm"}
+                        onclick={() => triggerArmedHistorySellPeak(liveHistoryPriceSignal.sellPeakCommand)}
+                      >
+                        {armedHistorySellPeak
+                          ? `Confirm Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`
+                          : `Sell Peak x${liveHistoryPriceSignal.recommendedSellQty}`}
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               </section>
             {/if}
