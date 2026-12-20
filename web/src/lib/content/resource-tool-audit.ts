@@ -850,3 +850,258 @@ export function stampResourcePreset(
   clone.resources = list;
   return { doc: clone as unknown as JsonValue, createdId, createdCode };
 }
+
+export const MINING_BENCHMARK_DISTANCES_KM: readonly number[] = [1.0, 2.5, 5.0];
+export const MINING_BENCHMARK_RICHNESS: readonly MiningRichness[] = ["lean", "fair", "rich"];
+
+export interface MiningBenchmarkCell {
+  siteDistanceKm: number;
+  richness: MiningRichness;
+  reachable: boolean;
+  sortiesPerShift: number;
+  totalTonnes: number;
+  tonnesPerHour: number;
+  grossRevenueCr: number;
+  limitingFactor: "range" | "battery" | "hopper";
+}
+
+export interface MiningPresetBenchmarkRow {
+  presetId: string;
+  label: string;
+  reachableCellCount: number;
+  avgTonnesPerHour: number;
+  avgShiftRevenueCr: number;
+  peakShiftRevenueCr: number;
+}
+
+export interface MiningToolBenchmarkReport {
+  roleKind: "drill" | "battery" | "scanner" | "unknown";
+  shiftHours: number;
+  hopperCapT: number;
+  orePriceCrPerT: number;
+  cells: MiningBenchmarkCell[];
+  reachableCellCount: number;
+  avgTonnesPerHour: number;
+  avgShiftRevenueCr: number;
+  peakShiftRevenueCr: number;
+  bestCellLabel: string;
+  rangeLimitedCount: number;
+  batteryLimitedCount: number;
+  hopperLimitedCount: number;
+  dominantBottleneck: "range" | "battery" | "hopper";
+  presetBenchmarks: MiningPresetBenchmarkRow[];
+  bestPresetId: string;
+  bestPresetAvgRevenueCr: number;
+  revenueDeltaVsBestPresetCr: number;
+  currentRank: number;
+  benchmarkScore: number;
+  efficiencyGrade: "A" | "B" | "C" | "D";
+}
+
+function evaluateNineCellEnvelope(
+  doc: JsonValue | null,
+  shiftHours: number,
+  hopperCapT: number,
+  orePriceCrPerT: number,
+): {
+  cells: MiningBenchmarkCell[];
+  reachableCellCount: number;
+  avgTonnesPerHour: number;
+  avgShiftRevenueCr: number;
+  peakShiftRevenueCr: number;
+  bestCellLabel: string;
+  rangeLimitedCount: number;
+  batteryLimitedCount: number;
+  hopperLimitedCount: number;
+  dominantBottleneck: "range" | "battery" | "hopper";
+} {
+  const cells: MiningBenchmarkCell[] = [];
+  let reachableCellCount = 0;
+  let totalTonnesSum = 0;
+  let totalRevenueSum = 0;
+  let peakShiftRevenueCr = 0;
+  let bestCellLabel = "";
+  let rangeLimitedCount = 0;
+  let batteryLimitedCount = 0;
+  let hopperLimitedCount = 0;
+
+  for (const distKm of MINING_BENCHMARK_DISTANCES_KM) {
+    for (const richness of MINING_BENCHMARK_RICHNESS) {
+      const sim = simulateMiningShift(doc, {
+        shiftHours,
+        siteDistanceKm: distKm,
+        richness,
+        hopperCapT,
+        orePriceCrPerT,
+      });
+      if (sim.reachable) reachableCellCount += 1;
+      totalTonnesSum += sim.totalTonnes;
+      totalRevenueSum += sim.grossRevenueCr;
+      if (sim.grossRevenueCr > peakShiftRevenueCr) {
+        peakShiftRevenueCr = sim.grossRevenueCr;
+        bestCellLabel = `${distKm}km ${richness}`;
+      }
+      if (sim.limitingFactor === "range") rangeLimitedCount += 1;
+      else if (sim.limitingFactor === "battery") batteryLimitedCount += 1;
+      else hopperLimitedCount += 1;
+
+      cells.push({
+        siteDistanceKm: distKm,
+        richness,
+        reachable: sim.reachable,
+        sortiesPerShift: sim.sortiesPerShift,
+        totalTonnes: sim.totalTonnes,
+        tonnesPerHour: sim.tonnesPerHour,
+        grossRevenueCr: sim.grossRevenueCr,
+        limitingFactor: sim.limitingFactor,
+      });
+    }
+  }
+
+  const avgTonnesPerHour =
+    roundAwayFromZero((totalTonnesSum / (cells.length * shiftHours)) * 10) / 10;
+  const avgShiftRevenueCr = roundAwayFromZero(totalRevenueSum / cells.length);
+  const dominantBottleneck: "range" | "battery" | "hopper" =
+    rangeLimitedCount >= batteryLimitedCount && rangeLimitedCount >= hopperLimitedCount
+      ? "range"
+      : batteryLimitedCount >= hopperLimitedCount
+        ? "battery"
+        : "hopper";
+
+  return {
+    cells,
+    reachableCellCount,
+    avgTonnesPerHour,
+    avgShiftRevenueCr,
+    peakShiftRevenueCr,
+    bestCellLabel,
+    rangeLimitedCount,
+    batteryLimitedCount,
+    hopperLimitedCount,
+    dominantBottleneck,
+  };
+}
+
+/**
+ * Benchmark a mining tool across the 9-cell (1/2.5/5 km × lean/fair/rich) operational
+ * field envelope and rank it head-to-head against all canonical same-role presets.
+ */
+export function benchmarkMiningToolMatrix(
+  doc: JsonValue | null,
+  opts: {
+    shiftHours?: number;
+    hopperCapT?: number;
+    orePriceCrPerT?: number;
+  } = {},
+): MiningToolBenchmarkReport {
+  const shiftHours = Math.max(1, Math.min(24, Math.round(opts.shiftHours ?? 8)));
+  const hopperCapT = Math.max(2, Math.min(100, Math.round(opts.hopperCapT ?? 12)));
+  const orePriceCrPerT = Math.max(1, Math.min(10000, Math.round(opts.orePriceCrPerT ?? 70)));
+  const roleKind = analyzeToolSortie(doc).roleKind;
+
+  const env = evaluateNineCellEnvelope(doc, shiftHours, hopperCapT, orePriceCrPerT);
+
+  const presetBenchmarks: MiningPresetBenchmarkRow[] = MINING_TOOL_PRESETS.filter(
+    (p) => p.roleKind === roleKind,
+  ).map((preset) => {
+    const syntheticDoc: JsonValue = {
+      version: 1,
+      id: preset.id,
+      label: preset.label,
+      role: { [preset.roleKind]: preset.params as JsonValue },
+    };
+    const pEnv = evaluateNineCellEnvelope(syntheticDoc, shiftHours, hopperCapT, orePriceCrPerT);
+    return {
+      presetId: preset.id,
+      label: preset.label,
+      reachableCellCount: pEnv.reachableCellCount,
+      avgTonnesPerHour: pEnv.avgTonnesPerHour,
+      avgShiftRevenueCr: pEnv.avgShiftRevenueCr,
+      peakShiftRevenueCr: pEnv.peakShiftRevenueCr,
+    };
+  });
+
+  presetBenchmarks.sort(
+    (a, b) =>
+      b.avgShiftRevenueCr - a.avgShiftRevenueCr ||
+      b.reachableCellCount - a.reachableCellCount ||
+      (a.presetId < b.presetId ? -1 : a.presetId > b.presetId ? 1 : 0),
+  );
+
+  const bestPresetId = presetBenchmarks[0]?.presetId ?? "";
+  const bestPresetAvgRevenueCr = presetBenchmarks[0]?.avgShiftRevenueCr ?? 0;
+  const revenueDeltaVsBestPresetCr = env.avgShiftRevenueCr - bestPresetAvgRevenueCr;
+  let currentRank = 1;
+  for (const pb of presetBenchmarks) {
+    if (pb.avgShiftRevenueCr > env.avgShiftRevenueCr) currentRank += 1;
+  }
+
+  let benchmarkScore: number;
+  if (bestPresetAvgRevenueCr <= 0) {
+    benchmarkScore = env.reachableCellCount > 0 ? 100 : 0;
+  } else {
+    const revPct = Math.min(
+      100,
+      roundAwayFromZero((env.avgShiftRevenueCr / bestPresetAvgRevenueCr) * 100),
+    );
+    const reachPct = roundAwayFromZero((env.reachableCellCount / env.cells.length) * 100);
+    benchmarkScore = Math.max(0, Math.min(100, roundAwayFromZero(revPct * 0.7 + reachPct * 0.3)));
+  }
+
+  const efficiencyGrade: "A" | "B" | "C" | "D" =
+    benchmarkScore >= 90
+      ? "A"
+      : benchmarkScore >= 75
+        ? "B"
+        : benchmarkScore >= 55
+          ? "C"
+          : "D";
+
+  return {
+    roleKind,
+    shiftHours,
+    hopperCapT,
+    orePriceCrPerT,
+    cells: env.cells,
+    reachableCellCount: env.reachableCellCount,
+    avgTonnesPerHour: env.avgTonnesPerHour,
+    avgShiftRevenueCr: env.avgShiftRevenueCr,
+    peakShiftRevenueCr: env.peakShiftRevenueCr,
+    bestCellLabel: env.bestCellLabel,
+    rangeLimitedCount: env.rangeLimitedCount,
+    batteryLimitedCount: env.batteryLimitedCount,
+    hopperLimitedCount: env.hopperLimitedCount,
+    dominantBottleneck: env.dominantBottleneck,
+    presetBenchmarks,
+    bestPresetId,
+    bestPresetAvgRevenueCr,
+    revenueDeltaVsBestPresetCr,
+    currentRank,
+    benchmarkScore,
+    efficiencyGrade,
+  };
+}
+
+/**
+ * 1-click optimal preset applicator: upgrades an underperforming mining tool to the
+ * top-ranked canonical preset for its role while leaving equal or stronger custom tools untouched.
+ */
+export function applyOptimalMiningPreset(
+  doc: JsonValue,
+  opts: {
+    shiftHours?: number;
+    hopperCapT?: number;
+    orePriceCrPerT?: number;
+  } = {},
+): { doc: JsonValue; appliedPresetId: string; expectedGainCr: number } {
+  const report = benchmarkMiningToolMatrix(doc, opts);
+  if (!report.bestPresetId || report.revenueDeltaVsBestPresetCr >= 0) {
+    return { doc, appliedPresetId: "", expectedGainCr: 0 };
+  }
+  const nextDoc = applyMiningToolPreset(doc, report.bestPresetId);
+  return {
+    doc: nextDoc,
+    appliedPresetId: report.bestPresetId,
+    expectedGainCr: -report.revenueDeltaVsBestPresetCr,
+  };
+}

@@ -733,5 +733,248 @@ namespace TacSim.UI
             list.Add(row);
             return next;
         }
+
+        public static readonly double[] MiningBenchmarkDistancesKm = { 1.0, 2.5, 5.0 };
+        public static readonly string[] MiningBenchmarkRichness = { "lean", "fair", "rich" };
+
+        public sealed class StudioMiningBenchmarkCell
+        {
+            public double SiteDistanceKm;
+            public string Richness = "fair";
+            public bool Reachable;
+            public int SortiesPerShift;
+            public int TotalTonnes;
+            public double TonnesPerHour;
+            public int GrossRevenueCr;
+            public string LimitingFactor = "hopper";
+        }
+
+        public sealed class StudioMiningPresetBenchmarkRow
+        {
+            public string PresetId = string.Empty;
+            public string Label = string.Empty;
+            public int ReachableCellCount;
+            public double AvgTonnesPerHour;
+            public int AvgShiftRevenueCr;
+            public int PeakShiftRevenueCr;
+        }
+
+        public sealed class StudioMiningToolBenchmarkReport
+        {
+            public string RoleKind = "unknown";
+            public int ShiftHours = 8;
+            public int HopperCapT = 12;
+            public int OrePriceCrPerT = 70;
+            public readonly List<StudioMiningBenchmarkCell> Cells = new List<StudioMiningBenchmarkCell>();
+            public int ReachableCellCount;
+            public double AvgTonnesPerHour;
+            public int AvgShiftRevenueCr;
+            public int PeakShiftRevenueCr;
+            public string BestCellLabel = string.Empty;
+            public int RangeLimitedCount;
+            public int BatteryLimitedCount;
+            public int HopperLimitedCount;
+            public string DominantBottleneck = "hopper";
+            public readonly List<StudioMiningPresetBenchmarkRow> PresetBenchmarks = new List<StudioMiningPresetBenchmarkRow>();
+            public string BestPresetId = string.Empty;
+            public int BestPresetAvgRevenueCr;
+            public int RevenueDeltaVsBestPresetCr;
+            public int CurrentRank = 1;
+            public int BenchmarkScore = 100;
+            public string EfficiencyGrade = "A";
+        }
+
+        private static readonly (string id, string roleKind, string label)[] ToolPresetRegistry =
+        {
+            ("drill_mk1_core", "drill", "Mk1 Core Drill"),
+            ("drill_fast_auger", "drill", "Fast Regolith Auger"),
+            ("drill_deep_bore", "drill", "Deep-Rock Bore"),
+            ("battery_mk1_pack", "battery", "Mk1 Rig Pack (100k)"),
+            ("battery_rapid_bay", "battery", "Rapid-Charge Pack (80k)"),
+            ("battery_long_haul", "battery", "Deep-Range Pack (160k)"),
+            ("scanner_mk1_mast", "scanner", "Mk1 Survey Mast"),
+            ("scanner_wide_sweep", "scanner", "Wide-Sweep Mast"),
+            ("scanner_quiet_probe", "scanner", "Stealth Core Probe"),
+        };
+
+        private static void EvaluateNineCellEnvelope(
+            JsonNode doc,
+            int shiftHours,
+            int hopperCapT,
+            int orePriceCrPerT,
+            List<StudioMiningBenchmarkCell> cells,
+            out int reachableCount,
+            out double avgTph,
+            out int avgRevCr,
+            out int peakRevCr,
+            out string bestLabel,
+            out int rangeLim,
+            out int batLim,
+            out int hopLim,
+            out string dominant)
+        {
+            reachableCount = 0;
+            int totalTonnesSum = 0;
+            int totalRevSum = 0;
+            peakRevCr = 0;
+            bestLabel = string.Empty;
+            rangeLim = 0;
+            batLim = 0;
+            hopLim = 0;
+
+            for (int d = 0; d < MiningBenchmarkDistancesKm.Length; d++)
+            {
+                double dist = MiningBenchmarkDistancesKm[d];
+                for (int r = 0; r < MiningBenchmarkRichness.Length; r++)
+                {
+                    string rich = MiningBenchmarkRichness[r];
+                    var sim = SimulateMiningShift(doc, shiftHours, dist, rich, hopperCapT, orePriceCrPerT);
+                    if (sim.Reachable) reachableCount++;
+                    totalTonnesSum += sim.TotalTonnes;
+                    totalRevSum += sim.GrossRevenueCr;
+                    if (sim.GrossRevenueCr > peakRevCr)
+                    {
+                        peakRevCr = sim.GrossRevenueCr;
+                        bestLabel = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.#}km {1}", dist, rich);
+                    }
+                    if (sim.LimitingFactor == "range") rangeLim++;
+                    else if (sim.LimitingFactor == "battery") batLim++;
+                    else hopLim++;
+
+                    cells?.Add(new StudioMiningBenchmarkCell
+                    {
+                        SiteDistanceKm = dist,
+                        Richness = rich,
+                        Reachable = sim.Reachable,
+                        SortiesPerShift = sim.SortiesPerShift,
+                        TotalTonnes = sim.TotalTonnes,
+                        TonnesPerHour = sim.TonnesPerHour,
+                        GrossRevenueCr = sim.GrossRevenueCr,
+                        LimitingFactor = sim.LimitingFactor,
+                    });
+                }
+            }
+
+            const int cellCount = 9;
+            avgTph = Math.Round(totalTonnesSum / (double)(cellCount * shiftHours), 1, MidpointRounding.AwayFromZero);
+            avgRevCr = (int)Math.Round(totalRevSum / (double)cellCount, MidpointRounding.AwayFromZero);
+            dominant = (rangeLim >= batLim && rangeLim >= hopLim)
+                ? "range"
+                : batLim >= hopLim ? "battery" : "hopper";
+        }
+
+        public static StudioMiningToolBenchmarkReport BenchmarkMiningToolMatrix(
+            JsonNode doc,
+            int shiftHours = 8,
+            int hopperCapT = 12,
+            int orePriceCrPerT = 70)
+        {
+            int clampedShift = Math.Max(1, Math.Min(24, shiftHours));
+            int clampedHopper = Math.Max(2, Math.Min(100, hopperCapT));
+            int clampedPrice = Math.Max(1, Math.Min(10000, orePriceCrPerT));
+            string roleKind = AnalyzeToolSortie(doc).RoleKind;
+
+            var rep = new StudioMiningToolBenchmarkReport
+            {
+                RoleKind = roleKind,
+                ShiftHours = clampedShift,
+                HopperCapT = clampedHopper,
+                OrePriceCrPerT = clampedPrice,
+            };
+
+            EvaluateNineCellEnvelope(
+                doc, clampedShift, clampedHopper, clampedPrice, rep.Cells,
+                out rep.ReachableCellCount, out rep.AvgTonnesPerHour, out rep.AvgShiftRevenueCr,
+                out rep.PeakShiftRevenueCr, out rep.BestCellLabel,
+                out rep.RangeLimitedCount, out rep.BatteryLimitedCount, out rep.HopperLimitedCount,
+                out rep.DominantBottleneck);
+
+            var seed = JsonNode.NewObject();
+            seed["version"] = JsonNode.FromLong(1);
+            seed["id"] = JsonNode.FromString("preset");
+            seed["label"] = JsonNode.FromString("Preset");
+            seed["role"] = JsonNode.NewObject();
+
+            for (int i = 0; i < ToolPresetRegistry.Length; i++)
+            {
+                var p = ToolPresetRegistry[i];
+                if (!string.Equals(p.roleKind, roleKind, StringComparison.Ordinal)) continue;
+                var presetDoc = ApplyMiningToolPreset(seed, p.id);
+                EvaluateNineCellEnvelope(
+                    presetDoc, clampedShift, clampedHopper, clampedPrice, null,
+                    out int pReach, out double pTph, out int pAvgRev, out int pPeakRev, out _,
+                    out _, out _, out _, out _);
+                rep.PresetBenchmarks.Add(new StudioMiningPresetBenchmarkRow
+                {
+                    PresetId = p.id,
+                    Label = p.label,
+                    ReachableCellCount = pReach,
+                    AvgTonnesPerHour = pTph,
+                    AvgShiftRevenueCr = pAvgRev,
+                    PeakShiftRevenueCr = pPeakRev,
+                });
+            }
+
+            rep.PresetBenchmarks.Sort((a, b) =>
+            {
+                int cmp = b.AvgShiftRevenueCr.CompareTo(a.AvgShiftRevenueCr);
+                if (cmp != 0) return cmp;
+                cmp = b.ReachableCellCount.CompareTo(a.ReachableCellCount);
+                if (cmp != 0) return cmp;
+                return string.CompareOrdinal(a.PresetId, b.PresetId);
+            });
+
+            if (rep.PresetBenchmarks.Count > 0)
+            {
+                rep.BestPresetId = rep.PresetBenchmarks[0].PresetId;
+                rep.BestPresetAvgRevenueCr = rep.PresetBenchmarks[0].AvgShiftRevenueCr;
+            }
+            rep.RevenueDeltaVsBestPresetCr = rep.AvgShiftRevenueCr - rep.BestPresetAvgRevenueCr;
+
+            int rank = 1;
+            for (int i = 0; i < rep.PresetBenchmarks.Count; i++)
+            {
+                if (rep.PresetBenchmarks[i].AvgShiftRevenueCr > rep.AvgShiftRevenueCr) rank++;
+            }
+            rep.CurrentRank = rank;
+
+            if (rep.BestPresetAvgRevenueCr <= 0)
+            {
+                rep.BenchmarkScore = rep.ReachableCellCount > 0 ? 100 : 0;
+            }
+            else
+            {
+                int revPct = Math.Min(100, (int)Math.Round(rep.AvgShiftRevenueCr * 100.0 / rep.BestPresetAvgRevenueCr, MidpointRounding.AwayFromZero));
+                int reachPct = (int)Math.Round(rep.ReachableCellCount * 100.0 / rep.Cells.Count, MidpointRounding.AwayFromZero);
+                rep.BenchmarkScore = Math.Max(0, Math.Min(100, (int)Math.Round(revPct * 0.7 + reachPct * 0.3, MidpointRounding.AwayFromZero)));
+            }
+
+            rep.EfficiencyGrade = rep.BenchmarkScore >= 90
+                ? "A"
+                : rep.BenchmarkScore >= 75
+                    ? "B"
+                    : rep.BenchmarkScore >= 55
+                        ? "C"
+                        : "D";
+            return rep;
+        }
+
+        public static JsonNode ApplyOptimalMiningPreset(
+            JsonNode doc,
+            out string appliedPresetId,
+            out int expectedGainCr,
+            int shiftHours = 8,
+            int hopperCapT = 12,
+            int orePriceCrPerT = 70)
+        {
+            appliedPresetId = string.Empty;
+            expectedGainCr = 0;
+            if (doc == null || !doc.IsObject) return doc;
+            var rep = BenchmarkMiningToolMatrix(doc, shiftHours, hopperCapT, orePriceCrPerT);
+            if (string.IsNullOrEmpty(rep.BestPresetId) || rep.RevenueDeltaVsBestPresetCr >= 0) return doc;
+            appliedPresetId = rep.BestPresetId;
+            expectedGainCr = -rep.RevenueDeltaVsBestPresetCr;
+            return ApplyMiningToolPreset(doc, rep.BestPresetId);
+        }
     }
 }

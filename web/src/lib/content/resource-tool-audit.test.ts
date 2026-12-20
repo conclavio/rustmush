@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   analyzeToolSortie,
+  applyOptimalMiningPreset,
   auditResourceTable,
+  benchmarkMiningToolMatrix,
   normalizeResourceCodes,
   normalizeToolSortieParams,
 } from "./resource-tool-audit";
@@ -152,5 +154,39 @@ describe("analyzeToolSortie & normalizeToolSortieParams", () => {
     const { doc: fixedScan, fixedCount: sFix } = normalizeToolSortieParams(badScan);
     expect(sFix).toBe(3);
     expect(analyzeToolSortie(fixedScan).scanSideM).toBe(90);
+  });
+
+  it("benchmarks mining tools across the 9-cell field envelope and applies optimal same-role preset", () => {
+    const slowDrill: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.slow_drill",
+      label: "Worn Drill",
+      role: { drill: { cycle_s: 3600, rock_factor: 2, energy_cu: 4000, yield_t: { lean: 1, fair: 1, rich: 2 } } },
+    };
+    const smallBat: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.short_battery",
+      label: "Short Cell",
+      role: { battery: { capacity_cu: 16000, bay_recharge_cu_per_ic_hour: 25000, drive_cu_per_nominal_cell: 20, reserve_permille: 100 } },
+    };
+    const drillBefore = benchmarkMiningToolMatrix(slowDrill, { shiftHours: 8 });
+    const drillOpt = applyOptimalMiningPreset(slowDrill, { shiftHours: 8 });
+    const drillAfter = benchmarkMiningToolMatrix(drillOpt.doc, { shiftHours: 8 });
+    const drillSecond = applyOptimalMiningPreset(drillOpt.doc, { shiftHours: 8 });
+
+    const batBefore = benchmarkMiningToolMatrix(smallBat, { shiftHours: 8 });
+    const batOpt = applyOptimalMiningPreset(smallBat, { shiftHours: 8 });
+    const batAfter = benchmarkMiningToolMatrix(batOpt.doc, { shiftHours: 8 });
+
+    expect(drillBefore.cells).toHaveLength(9);
+    expect(drillOpt.appliedPresetId).toBeTruthy();
+    expect(drillAfter.currentRank).toBe(1);
+    expect(drillSecond.appliedPresetId).toBe("");
+    expect(batBefore.dominantBottleneck).toBe("range");
+    expect(batAfter.reachableCellCount).toBe(9);
+    expect(drillOpt.appliedPresetId).toBe("drill_fast_auger");
+    expect(batOpt.appliedPresetId).toBe("battery_rapid_bay");
+    expect(drillAfter.benchmarkScore).toBe(100);
+    expect(batAfter.benchmarkScore).toBe(100);
   });
 });

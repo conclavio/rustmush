@@ -154,7 +154,9 @@ import {
 import {
   analyzeToolSortie,
   applyMiningToolPreset,
+  applyOptimalMiningPreset,
   auditResourceTable,
+  benchmarkMiningToolMatrix,
   simulateMiningShift,
   stampResourcePreset,
   type MiningRichness,
@@ -3789,5 +3791,76 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(rr.winRateSpreadPct).toBe(umSec.groundTournament.winRateSpreadPct);
     expect(rr.metaBalanceScore).toBe(umSec.groundTournament.metaBalanceScore);
     expect(rr.metaGrade).toBe(umSec.groundTournament.metaGrade);
+
+    // Mining Tool 9-Cell Field Envelope Benchmark & Same-Role Preset Ranker (engine #61)
+    const mbSec = FIXTURE.miningToolBenchmarkAndPresetRanker;
+    const mbDrillDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.slow_drill",
+      label: "Worn Drill",
+      role: { drill: { cycle_s: 3600, rock_factor: 2, energy_cu: 4000, yield_t: { lean: 1, fair: 1, rich: 2 } } },
+    };
+    const mbBatDoc: JsonValue = {
+      version: 1,
+      id: "tacsim.tool.short_battery",
+      label: "Short Cell",
+      role: { battery: { capacity_cu: 16000, bay_recharge_cu_per_ic_hour: 25000, drive_cu_per_nominal_cell: 20, reserve_permille: 100 } },
+    };
+    const mbDrillB = benchmarkMiningToolMatrix(mbDrillDoc, { shiftHours: 8 });
+    expect(mbDrillB.reachableCellCount).toBe(mbSec.drillBefore.reachableCellCount);
+    expect(mbDrillB.avgTonnesPerHour).toBe(mbSec.drillBefore.avgTonnesPerHour);
+    expect(mbDrillB.avgShiftRevenueCr).toBe(mbSec.drillBefore.avgShiftRevenueCr);
+    expect(mbDrillB.peakShiftRevenueCr).toBe(mbSec.drillBefore.peakShiftRevenueCr);
+    expect(mbDrillB.bestCellLabel).toBe(mbSec.drillBefore.bestCellLabel);
+    expect(mbDrillB.dominantBottleneck).toBe(mbSec.drillBefore.dominantBottleneck);
+    expect(mbDrillB.presetBenchmarks.map((p) => p.presetId)).toEqual(mbSec.drillBefore.presetOrder);
+    expect(mbDrillB.presetBenchmarks.map((p) => p.avgShiftRevenueCr)).toEqual(mbSec.drillBefore.presetAvgRevenues);
+    expect(mbDrillB.bestPresetId).toBe(mbSec.drillBefore.bestPresetId);
+    expect(mbDrillB.revenueDeltaVsBestPresetCr).toBe(mbSec.drillBefore.revenueDeltaVsBestPresetCr);
+    expect(mbDrillB.currentRank).toBe(mbSec.drillBefore.currentRank);
+    expect(mbDrillB.benchmarkScore).toBe(mbSec.drillBefore.benchmarkScore);
+    expect(mbDrillB.efficiencyGrade).toBe(mbSec.drillBefore.efficiencyGrade);
+
+    const mbDrillOpt = applyOptimalMiningPreset(mbDrillDoc, { shiftHours: 8 });
+    expect(mbDrillOpt.appliedPresetId).toBe(mbSec.drillAfter.appliedPresetId);
+    expect(mbDrillOpt.expectedGainCr).toBe(mbSec.drillAfter.expectedGainCr);
+    expect(applyOptimalMiningPreset(mbDrillOpt.doc, { shiftHours: 8 }).appliedPresetId).toBe("");
+    const mbDrillA = benchmarkMiningToolMatrix(mbDrillOpt.doc, { shiftHours: 8 });
+    expect(mbDrillA.avgTonnesPerHour).toBe(mbSec.drillAfter.avgTonnesPerHour);
+    expect(mbDrillA.avgShiftRevenueCr).toBe(mbSec.drillAfter.avgShiftRevenueCr);
+    expect(mbDrillA.peakShiftRevenueCr).toBe(mbSec.drillAfter.peakShiftRevenueCr);
+    expect(mbDrillA.currentRank).toBe(mbSec.drillAfter.currentRank);
+    expect(mbDrillA.benchmarkScore).toBe(mbSec.drillAfter.benchmarkScore);
+    expect(mbDrillA.efficiencyGrade).toBe(mbSec.drillAfter.efficiencyGrade);
+
+    const mbBatB = benchmarkMiningToolMatrix(mbBatDoc, { shiftHours: 8 });
+    expect(mbBatB.reachableCellCount).toBe(mbSec.batteryBefore.reachableCellCount);
+    expect(mbBatB.avgTonnesPerHour).toBe(mbSec.batteryBefore.avgTonnesPerHour);
+    expect(mbBatB.avgShiftRevenueCr).toBe(mbSec.batteryBefore.avgShiftRevenueCr);
+    expect(mbBatB.peakShiftRevenueCr).toBe(mbSec.batteryBefore.peakShiftRevenueCr);
+    expect(mbBatB.rangeLimitedCount).toBe(mbSec.batteryBefore.rangeLimitedCount);
+    expect(mbBatB.batteryLimitedCount).toBe(mbSec.batteryBefore.batteryLimitedCount);
+    expect(mbBatB.dominantBottleneck).toBe(mbSec.batteryBefore.dominantBottleneck);
+    expect(mbBatB.presetBenchmarks.map((p) => p.presetId)).toEqual(mbSec.batteryBefore.presetOrder);
+    expect(mbBatB.presetBenchmarks.map((p) => p.avgShiftRevenueCr)).toEqual(mbSec.batteryBefore.presetAvgRevenues);
+    expect(mbBatB.bestPresetId).toBe(mbSec.batteryBefore.bestPresetId);
+    expect(mbBatB.revenueDeltaVsBestPresetCr).toBe(mbSec.batteryBefore.revenueDeltaVsBestPresetCr);
+    expect(mbBatB.currentRank).toBe(mbSec.batteryBefore.currentRank);
+    expect(mbBatB.benchmarkScore).toBe(mbSec.batteryBefore.benchmarkScore);
+    expect(mbBatB.efficiencyGrade).toBe(mbSec.batteryBefore.efficiencyGrade);
+
+    const mbBatOpt = applyOptimalMiningPreset(mbBatDoc, { shiftHours: 8 });
+    expect(mbBatOpt.appliedPresetId).toBe(mbSec.batteryAfter.appliedPresetId);
+    expect(mbBatOpt.expectedGainCr).toBe(mbSec.batteryAfter.expectedGainCr);
+    const mbBatA = benchmarkMiningToolMatrix(mbBatOpt.doc, { shiftHours: 8 });
+    expect(mbBatA.reachableCellCount).toBe(mbSec.batteryAfter.reachableCellCount);
+    expect(mbBatA.avgTonnesPerHour).toBe(mbSec.batteryAfter.avgTonnesPerHour);
+    expect(mbBatA.avgShiftRevenueCr).toBe(mbSec.batteryAfter.avgShiftRevenueCr);
+    expect(mbBatA.peakShiftRevenueCr).toBe(mbSec.batteryAfter.peakShiftRevenueCr);
+    expect(mbBatA.bestCellLabel).toBe(mbSec.batteryAfter.bestCellLabel);
+    expect(mbBatA.dominantBottleneck).toBe(mbSec.batteryAfter.dominantBottleneck);
+    expect(mbBatA.currentRank).toBe(mbSec.batteryAfter.currentRank);
+    expect(mbBatA.benchmarkScore).toBe(mbSec.batteryAfter.benchmarkScore);
+    expect(mbBatA.efficiencyGrade).toBe(mbSec.batteryAfter.efficiencyGrade);
   });
 });

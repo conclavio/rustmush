@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using UnityEngine;
 
 namespace TacSim.Tests
 {
@@ -93,6 +94,36 @@ namespace TacSim.Tests
             var fixedNegScan = TacSimResourceToolAuditModel.NormalizeToolSortieParams(negScan, out int nsFix);
             Assert.That(nsFix, Is.EqualTo(3));
             Assert.That(TacSimResourceToolAuditModel.AnalyzeToolSortie(fixedNegScan).ScanSideM, Is.EqualTo(90));
+        }
+
+        [Test]
+        public void ComponentView_MiningToolBenchmarkAndOptimalPreset_WorksEndToEnd()
+        {
+            var host = new GameObject("MiningBenchViewHost");
+            try
+            {
+                JsonNode committed = null;
+                var view = new TacSimComponentStudioView(host.transform, null, (doc, _) => committed = doc);
+                var drillDoc = JsonNode.Parse(@"{ ""version"": 1, ""id"": ""tacsim.tool.slow_drill"", ""label"": ""Worn Drill"", ""role"": { ""drill"": { ""cycle_s"": 3600, ""rock_factor"": 2, ""energy_cu"": 4000, ""yield_t"": { ""lean"": 1, ""fair"": 1, ""rich"": 2 } } } }");
+
+                view.Refresh(drillDoc, "tacsim.tool.slow_drill", ContentStudioCatalog.Empty());
+                Assert.IsNotNull(view.LastMiningToolBenchmark);
+                Assert.AreEqual(38, view.LastMiningToolBenchmark.BenchmarkScore);
+                Assert.AreEqual("D", view.LastMiningToolBenchmark.EfficiencyGrade);
+                Assert.AreEqual(4, view.LastMiningToolBenchmark.CurrentRank);
+
+                Assert.AreEqual("drill_fast_auger", view.TriggerApplyOptimalMiningPreset());
+                Assert.IsNotNull(committed);
+                view.Refresh(committed, "tacsim.tool.slow_drill", ContentStudioCatalog.Empty());
+                Assert.AreEqual(100, view.LastMiningToolBenchmark.BenchmarkScore);
+                Assert.AreEqual("A", view.LastMiningToolBenchmark.EfficiencyGrade);
+                Assert.AreEqual(1, view.LastMiningToolBenchmark.CurrentRank);
+                Assert.AreEqual(string.Empty, view.TriggerApplyOptimalMiningPreset());
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
         }
     }
 }

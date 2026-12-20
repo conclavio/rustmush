@@ -78,6 +78,7 @@ namespace TacSim.UI
         public StudioResourceTableAuditReport LastResourceAudit { get; private set; }
         public StudioToolSortieReport LastToolSortieAudit { get; private set; }
         public TacSimResourceToolAuditModel.StudioMiningShiftReport LastMiningShift { get; private set; }
+        public TacSimResourceToolAuditModel.StudioMiningToolBenchmarkReport LastMiningToolBenchmark { get; private set; }
         public int MiningShiftHours { get; private set; } = 8;
         public double MiningShiftDistanceKm { get; private set; } = 2.0;
         public string MiningShiftRichness { get; private set; } = "fair";
@@ -1471,8 +1472,10 @@ namespace TacSim.UI
             var sortie = TacSimResourceToolAuditModel.AnalyzeToolSortie(_doc);
             var shift = TacSimResourceToolAuditModel.SimulateMiningShift(
                 _doc, MiningShiftHours, MiningShiftDistanceKm, MiningShiftRichness);
+            var bench = TacSimResourceToolAuditModel.BenchmarkMiningToolMatrix(_doc, MiningShiftHours);
             LastToolSortieAudit = sortie;
             LastMiningShift = shift;
+            LastMiningToolBenchmark = bench;
             _headerText.text = $"Mining Tool: {_doc.Str("label", _doc.Str("id", "tool"))}  [{summary.RoleKind}]";
             string extra = sortie.RoleKind == "battery"
                 ? $"\nSortie: {sortie.RegolithRangeKm:0.#} km regolith ({sortie.OutAndBackRadiusKm:0.#} km radius) | {sortie.DrillCyclesBeforeReserve} drill cycles | {sortie.FullRechargeHours:0.#}h recharge"
@@ -1484,7 +1487,8 @@ namespace TacSim.UI
             string shiftLine = shift.Reachable
                 ? $"\nShift ({shift.ShiftHours}h @ {shift.SiteDistanceKm:0.#}km {shift.Richness}): {shift.TotalTonnes}t ({shift.TonnesPerHour:0.#} t/hr, {shift.SortiesPerShift} sorties, limit {shift.LimitingFactor}, {shift.GrossRevenueCr} cr)"
                 : $"\nShift ({shift.SiteDistanceKm:0.#}km): Out of range ({shift.TransitCu} cu > {shift.UsableCu} cu usable)";
-            _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine;
+            string benchLine = $"\n9-Cell Benchmark: {bench.BenchmarkScore}% ({bench.EfficiencyGrade}, Rank #{bench.CurrentRank}) | Avg {bench.AvgShiftRevenueCr} cr ({bench.AvgTonnesPerHour:0.#} t/hr, {bench.ReachableCellCount}/9 reach, bottleneck {bench.DominantBottleneck})";
+            _telemetryText.text = string.Join("\n", summary.Highlights) + extra + shiftLine + benchLine;
             _chartTitleText.text = "MINING TOOL PERFORMANCE METRICS";
             for (int i = 0; i < summary.Highlights.Count && i < MaxBars - 1; i++)
                 bars.Add(($"Metric {i + 1}", 0.72f, summary.Highlights[i], new Color(0.28f, 0.74f, 0.68f)));
@@ -1514,6 +1518,16 @@ namespace TacSim.UI
             if (ReferenceEquals(next, _doc)) return false;
             _onCommitDoc?.Invoke(next, $"Applied mining tool preset '{presetId}'.");
             return true;
+        }
+
+        public string TriggerApplyOptimalMiningPreset()
+        {
+            if (_doc == null || _shape != ComponentDocShape.ToolDef) return string.Empty;
+            var next = TacSimResourceToolAuditModel.ApplyOptimalMiningPreset(
+                _doc, out string appliedPresetId, out int gainCr, MiningShiftHours);
+            if (!string.IsNullOrEmpty(appliedPresetId))
+                _onCommitDoc?.Invoke(next, $"Upgraded mining tool to optimal preset '{appliedPresetId}' (+{gainCr} cr/shift avg).");
+            return appliedPresetId;
         }
 
         private void RenderResourceTable(List<(string label, float pct, string value, Color color)> bars)
