@@ -33302,6 +33302,52 @@ namespace TacSim.UI
             plan.Rules.Add(new IndustryWorkOrderCadenceRuleRow { Id = "pinned_recipe_digest_causal_order_id_and_deterministic_holder_key", Label = "Pinned Recipe Digest, Causal WorkOrderId & Deterministic Holder Key", ValueText = "wo#{16-hex} derived from causal request hash · Retired recipes fail closed · Deterministic wo_holder", Detail = "Drafting pins the recipe digest from RecipeAuthority (failing closed on retired versions) and derives both wo#{16-hex} and its reservation holder key deterministically from causal input so retries never mint duplicate orders." });
             return plan;
         }
+
+        public static MarketPersonalSellerRulesPlan BuildMarketPersonalSellerRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketPersonalSellerRulesPlan
+            {
+                MaxListingsPerSeller = 32,
+                MaxStoreListings = 1024,
+                MaxListingQuantity = 100000,
+                DefaultListingTtlRealSecs = 1209600,
+                DefaultListingTtlIcDays = 336,
+                BidEscrowsFullTotalAtPostingAndReceivesIntoVaultOnly = true,
+                StandingAcceptanceTradesWhileAbsentAndRevokesOnWithdraw = true,
+                Status = "market_personal_seller_escrow_rules_ready",
+                StatusLabel = "32/Seller Cap · 14d (336 IC d) TTL · Full Bid Escrow · Offline Standing Acceptance",
+                AdvisoryNote = "Personal sellers may hold up to 32 active listings (1,024 store cap, 100,000 max qty, 14 real-day / 336 IC-day TTL), with asks locking exact lots, bids escrowing full value into vault-only delivery, private offers hidden from third parties, and standing acceptance settling while away.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MarketPersonalSellerRuleRow { Id = "thirty_two_listing_seller_cap_14_real_day_ttl_and_lot_hold_asks", Label = "32 Listings/Seller (1,024 Store Cap), 14 Real-Day TTL & Exact-Lot Asks", ValueText = "Up to 32 personal listings (100,000 max qty) · 14 real days (336 IC days) · Lot hold has no 7-day cap", Detail = "Any principal with an account and tradable endpoint may hold up to 32 active listings inside the 1,024-listing store cap for a 14 real-day (336 IC-day) default window; asks hold one exact lot with no separate 7-IC-day reservation cutoff." });
+            plan.Rules.Add(new MarketPersonalSellerRuleRow { Id = "bid_escrows_full_value_vault_only_receipt_and_private_offer_hiding", Label = "Full Bid Escrow, Vault-Only Bulk Delivery & Hidden Private Offers", ValueText = "Bids escrow price x qty at posting · Bulk bids deliver to vaults (never ship holds) · Private offers hidden", Detail = "Personal bids escrow full price times quantity at posting, limit sellers to one active bid per good per venue, deliver bulk purchases into vaults rather than governed ship holds, and hide private offers from everyone except seller, counterparty, and staff." });
+            plan.Rules.Add(new MarketPersonalSellerRuleRow { Id = "standing_acceptance_settles_while_away_and_revokes_on_withdrawal", Label = "Standing Acceptance Trades While Away & Revokes Immediately on Withdraw", ValueText = "ListingAcceptance verifies id, revision, price, qty & bid escrow · Withdrawal deletes listing & revokes", Detail = "Posting a listing grants advance standing acceptance so buyers can settle while the seller is offline under exact listing terms and bid escrow; withdrawing immediately deletes the listing, releases the hold, and revokes standing acceptance." });
+            return plan;
+        }
+
+        public static IndustryDepositCustodyRulesPlan BuildIndustryDepositCustodyRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryDepositCustodyRulesPlan
+            {
+                VaultsPerOreDeposit = 1,
+                ClaimsAnyWorldObject = false,
+                RefusesPhysicalObjectMovesIntoAndOutOfSeam = true,
+                StatelessBackingValidPreventsBootOrderDrift = true,
+                ContentsAlwaysEmptySomeNeverNone = true,
+                Status = "industry_ore_deposit_custody_rules_ready",
+                StatusLabel = "1 Registered Vault/Deposit · Quantity-Only Seams · Stateless Boot Validation",
+                AdvisoryNote = "Each ore body maps to 1 registered industry vault holding pool quantity rather than physical objects, refusing crate move_into/move_out while answering backing_valid, contents, and holds statelessly with Some to avoid economy boot-order drift.",
+                CheckSurveyCommand = "+survey",
+                CheckChartCommand = "+chart/ground",
+                CheckWorksCommand = "+works"
+            };
+            plan.Rules.Add(new IndustryDepositCustodyRuleRow { Id = "one_registered_vault_per_ore_deposit_enables_single_bundle_extraction", Label = "One Registered Vault Per Ore Deposit Enables Single-Bundle Extraction", ValueText = "CustodyRef::Registered { provider: industry, id: deposit } · Unextracted ore lives as a standard pool", Detail = "Each ore body is backed by one provider-registered inventory endpoint with no single world object, allowing unextracted ore reserves to live in standard inventory pools for single-bundle extraction." });
+            plan.Rules.Add(new IndustryDepositCustodyRuleRow { Id = "ore_seam_holds_quantity_not_objects_and_refuses_crate_moves", Label = "Ore Seams Hold Quantity Only & Refuse Physical Crate/Object Moves", ValueText = "move_into & move_out refuse ('an ore body holds quantity, not objects') · claims() always false", Detail = "Physical objects and crates cannot be placed into or moved out of an ore seam; IndustryCustodyProvider claims zero world objects so it never contests physical custody providers." });
+            plan.Rules.Add(new IndustryDepositCustodyRuleRow { Id = "stateless_some_answers_prevent_boot_order_fail_closed_drift", Label = "Stateless Some Answers Prevent Economy Boot-Order Fail-Closed Drift", ValueText = "backing_valid, contents (empty) & holds (false) return Some without reading industry state on boot", Detail = "Because economy boot inspects endpoints before industry loads, IndustryCustodyProvider validates well-formed industry backings statelessly and returns Some(empty)/Some(false) rather than None so valid ore deposits never quarantine on boot." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47030,5 +47076,55 @@ namespace TacSim.UI
         public string CheckWorksCommand = "+works";
         public string CheckYardCommand = "+yard";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class MarketPersonalSellerRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketPersonalSellerRulesPlan
+    {
+        public int MaxListingsPerSeller = 32;
+        public int MaxStoreListings = 1024;
+        public int MaxListingQuantity = 100000;
+        public int DefaultListingTtlRealSecs = 1209600;
+        public int DefaultListingTtlIcDays = 336;
+        public bool BidEscrowsFullTotalAtPostingAndReceivesIntoVaultOnly = true;
+        public bool StandingAcceptanceTradesWhileAbsentAndRevokesOnWithdraw = true;
+        public List<MarketPersonalSellerRuleRow> Rules { get; } = new List<MarketPersonalSellerRuleRow>();
+        public string Status = "market_personal_seller_escrow_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class IndustryDepositCustodyRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryDepositCustodyRulesPlan
+    {
+        public int VaultsPerOreDeposit = 1;
+        public bool ClaimsAnyWorldObject = false;
+        public bool RefusesPhysicalObjectMovesIntoAndOutOfSeam = true;
+        public bool StatelessBackingValidPreventsBootOrderDrift = true;
+        public bool ContentsAlwaysEmptySomeNeverNone = true;
+        public List<IndustryDepositCustodyRuleRow> Rules { get; } = new List<IndustryDepositCustodyRuleRow>();
+        public string Status = "industry_ore_deposit_custody_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckWorksCommand = "+works";
     }
 }

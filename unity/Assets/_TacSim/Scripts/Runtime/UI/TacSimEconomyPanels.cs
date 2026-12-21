@@ -2760,6 +2760,15 @@ namespace TacSim.UI
         private Button _indWkoBayBtn;
         public MarketExchangeFeesRulesPlan LatestMarketExchangeFeesRules { get; private set; }
         public IndustryWorkOrderCadenceRulesPlan LatestIndustryWorkOrderCadenceRules { get; private set; }
+        // Wave XN (PR 253): Personal Seller Escrow & Standing Acceptance + Ore Deposit Custody Seam
+        private Button _mktSlrMarketBtn;
+        private Button _mktSlrVendorsBtn;
+        private Button _mktSlrShipBtn;
+        private Button _indCusSurveyBtn;
+        private Button _indCusChartBtn;
+        private Button _indCusWorksBtn;
+        public MarketPersonalSellerRulesPlan LatestMarketPersonalSellerRules { get; private set; }
+        public IndustryDepositCustodyRulesPlan LatestIndustryDepositCustodyRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5344,6 +5353,12 @@ namespace TacSim.UI
                 "ind_wko_works" => _indWkoWorksBtn,
                 "ind_wko_yard" => _indWkoYardBtn,
                 "ind_wko_bay" => _indWkoBayBtn,
+                "mkt_slr_market" => _mktSlrMarketBtn,
+                "mkt_slr_vendors" => _mktSlrVendorsBtn,
+                "mkt_slr_ship" => _mktSlrShipBtn,
+                "ind_cus_survey" => _indCusSurveyBtn,
+                "ind_cus_chart" => _indCusChartBtn,
+                "ind_cus_works" => _indCusWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8535,6 +8550,14 @@ namespace TacSim.UI
             _indWkoWorksBtn = null;
             _indWkoYardBtn = null;
             _indWkoBayBtn = null;
+            LatestMarketPersonalSellerRules = null;
+            LatestIndustryDepositCustodyRules = null;
+            _mktSlrMarketBtn = null;
+            _mktSlrVendorsBtn = null;
+            _mktSlrShipBtn = null;
+            _indCusSurveyBtn = null;
+            _indCusChartBtn = null;
+            _indCusWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15253,6 +15276,14 @@ namespace TacSim.UI
             _indWkoWorksBtn = null;
             _indWkoYardBtn = null;
             _indWkoBayBtn = null;
+            LatestMarketPersonalSellerRules = null;
+            LatestIndustryDepositCustodyRules = null;
+            _mktSlrMarketBtn = null;
+            _mktSlrVendorsBtn = null;
+            _mktSlrShipBtn = null;
+            _indCusSurveyBtn = null;
+            _indCusChartBtn = null;
+            _indCusWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24707,6 +24738,36 @@ namespace TacSim.UI
                 SetRect(_indWkoYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _indWkoBayBtn = CreateButton(wkocXm.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wkoBayCmdXm));
                 SetRect(_indWkoBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMarketPersonalSellerRules = TacSimEconomyParsers.BuildMarketPersonalSellerRulesAdvisor(tradeForIndustry);
+                var slrXn = LatestMarketPersonalSellerRules;
+                var slrcXn = CreateCardRow(_industryOrderCardsRoot, "MarketPersonalSellerRulesCard", new Color(0.24f, 0.23f, 0.22f, 0.96f), 40f);
+                var slrlXn = CreateText(slrcXn.transform, $"[PERSONAL SELLER: {slrXn.StatusLabel}] {slrXn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(slrlXn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string slrMarketCmdXn = slrXn.CheckMarketCommand;
+                string slrVendorsCmdXn = slrXn.CheckVendorsCommand;
+                string slrShipCmdXn = slrXn.CheckShipCommand;
+                _mktSlrMarketBtn = CreateButton(slrcXn.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(slrMarketCmdXn));
+                SetRect(_mktSlrMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mktSlrVendorsBtn = CreateButton(slrcXn.transform, "VENDORS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slrVendorsCmdXn));
+                SetRect(_mktSlrVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mktSlrShipBtn = CreateButton(slrcXn.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slrShipCmdXn));
+                SetRect(_mktSlrShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryDepositCustodyRules = TacSimEconomyParsers.BuildIndustryDepositCustodyRulesAdvisor(tradeForIndustry);
+                var cusXn = LatestIndustryDepositCustodyRules;
+                var cuscXn = CreateCardRow(_industryOrderCardsRoot, "IndustryDepositCustodyRulesCard", new Color(0.22f, 0.25f, 0.22f, 0.96f), 40f);
+                var cuslXn = CreateText(cuscXn.transform, $"[DEPOSIT CUSTODY: {cusXn.StatusLabel}] {cusXn.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cuslXn.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cusSurveyCmdXn = cusXn.CheckSurveyCommand;
+                string cusChartCmdXn = cusXn.CheckChartCommand;
+                string cusWorksCmdXn = cusXn.CheckWorksCommand;
+                _indCusSurveyBtn = CreateButton(cuscXn.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cusSurveyCmdXn));
+                SetRect(_indCusSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indCusChartBtn = CreateButton(cuscXn.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cusChartCmdXn));
+                SetRect(_indCusChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indCusWorksBtn = CreateButton(cuscXn.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cusWorksCmdXn));
+                SetRect(_indCusWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

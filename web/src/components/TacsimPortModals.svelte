@@ -602,6 +602,8 @@
     buildTacticsContactLifecycleRulesAdvisor,
     buildMarketExchangeFeesRulesAdvisor,
     buildIndustryWorkOrderCadenceRulesAdvisor,
+    buildMarketPersonalSellerRulesAdvisor,
+    buildIndustryDepositCustodyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4320,6 +4322,12 @@
   );
   const liveIndustryWorkOrderCadenceRules = $derived(
     buildIndustryWorkOrderCadenceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketPersonalSellerRules = $derived(
+    buildMarketPersonalSellerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryDepositCustodyRules = $derived(
+    buildIndustryDepositCustodyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23975,6 +23983,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryWorkOrderCadenceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Personal Seller Listings, Bid Escrow &amp; Standing Acceptance (32/Seller)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketPersonalSellerRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPersonalSellerRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPersonalSellerRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="personal seller listings 32 per seller cap 14 real day ttl full bid escrow vault only delivery private offer hiding and standing acceptance rules">
+                  <div class="order-card-head">
+                    <strong>Personal Seller Escrow</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketPersonalSellerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPersonalSellerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ore Deposit Registered Custody (Quantity-Only Seam &amp; Boot Safety)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryDepositCustodyRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryDepositCustodyRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryDepositCustodyRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ore deposit registered custody quantity only seam refuses crate moves and stateless boot order validation rules">
+                  <div class="order-card-head">
+                    <strong>Deposit Custody Seam</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryDepositCustodyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryDepositCustodyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

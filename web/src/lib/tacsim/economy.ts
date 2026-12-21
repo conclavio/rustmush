@@ -54718,3 +54718,131 @@ export function buildIndustryWorkOrderCadenceRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface MarketPersonalSellerRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketPersonalSellerRulesPlan {
+  maxListingsPerSeller: number;
+  maxStoreListings: number;
+  maxListingQuantity: number;
+  defaultListingTtlRealSecs: number;
+  defaultListingTtlIcDays: number;
+  bidEscrowsFullTotalAtPostingAndReceivesIntoVaultOnly: boolean;
+  standingAcceptanceTradesWhileAbsentAndRevokesOnWithdraw: boolean;
+  rules: MarketPersonalSellerRuleRow[];
+  status: "market_personal_seller_escrow_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMarketPersonalSellerRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketPersonalSellerRulesPlan {
+  const rules: MarketPersonalSellerRuleRow[] = [
+    {
+      id: "thirty_two_listing_seller_cap_14_real_day_ttl_and_lot_hold_asks",
+      label: "32 Listings/Seller (1,024 Store Cap), 14 Real-Day TTL & Exact-Lot Asks",
+      valueText: "Up to 32 personal listings (100,000 max qty) · 14 real days (336 IC days) · Lot hold has no 7-day cap",
+      detail: "Any principal with an account and tradable endpoint may hold up to 32 active listings inside the 1,024-listing store cap for a 14 real-day (336 IC-day) default window; asks hold one exact lot with no separate 7-IC-day reservation cutoff.",
+    },
+    {
+      id: "bid_escrows_full_value_vault_only_receipt_and_private_offer_hiding",
+      label: "Full Bid Escrow, Vault-Only Bulk Delivery & Hidden Private Offers",
+      valueText: "Bids escrow price x qty at posting · Bulk bids deliver to vaults (never ship holds) · Private offers hidden",
+      detail: "Personal bids escrow full price times quantity at posting, limit sellers to one active bid per good per venue, deliver bulk purchases into vaults rather than governed ship holds, and hide private offers from everyone except seller, counterparty, and staff.",
+    },
+    {
+      id: "standing_acceptance_settles_while_away_and_revokes_on_withdrawal",
+      label: "Standing Acceptance Trades While Away & Revokes Immediately on Withdraw",
+      valueText: "ListingAcceptance verifies id, revision, price, qty & bid escrow · Withdrawal deletes listing & revokes",
+      detail: "Posting a listing grants advance standing acceptance so buyers can settle while the seller is offline under exact listing terms and bid escrow; withdrawing immediately deletes the listing, releases the hold, and revokes standing acceptance.",
+    },
+  ];
+  return {
+    maxListingsPerSeller: 32,
+    maxStoreListings: 1024,
+    maxListingQuantity: 100000,
+    defaultListingTtlRealSecs: 1209600,
+    defaultListingTtlIcDays: 336,
+    bidEscrowsFullTotalAtPostingAndReceivesIntoVaultOnly: true,
+    standingAcceptanceTradesWhileAbsentAndRevokesOnWithdraw: true,
+    rules,
+    status: "market_personal_seller_escrow_rules_ready",
+    statusLabel: "32/Seller Cap · 14d (336 IC d) TTL · Full Bid Escrow · Offline Standing Acceptance",
+    advisoryNote:
+      "Personal sellers may hold up to 32 active listings (1,024 store cap, 100,000 max qty, 14 real-day / 336 IC-day TTL), with asks locking exact lots, bids escrowing full value into vault-only delivery, private offers hidden from third parties, and standing acceptance settling while away.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface IndustryDepositCustodyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryDepositCustodyRulesPlan {
+  vaultsPerOreDeposit: number;
+  claimsAnyWorldObject: boolean;
+  refusesPhysicalObjectMovesIntoAndOutOfSeam: boolean;
+  statelessBackingValidPreventsBootOrderDrift: boolean;
+  contentsAlwaysEmptySomeNeverNone: boolean;
+  rules: IndustryDepositCustodyRuleRow[];
+  status: "industry_ore_deposit_custody_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkChartCommand: string;
+  checkWorksCommand: string;
+}
+
+export function buildIndustryDepositCustodyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryDepositCustodyRulesPlan {
+  const rules: IndustryDepositCustodyRuleRow[] = [
+    {
+      id: "one_registered_vault_per_ore_deposit_enables_single_bundle_extraction",
+      label: "One Registered Vault Per Ore Deposit Enables Single-Bundle Extraction",
+      valueText: "CustodyRef::Registered { provider: industry, id: deposit } · Unextracted ore lives as a standard pool",
+      detail: "Each ore body is backed by one provider-registered inventory endpoint with no single world object, allowing unextracted ore reserves to live in standard inventory pools for single-bundle extraction.",
+    },
+    {
+      id: "ore_seam_holds_quantity_not_objects_and_refuses_crate_moves",
+      label: "Ore Seams Hold Quantity Only & Refuse Physical Crate/Object Moves",
+      valueText: "move_into & move_out refuse ('an ore body holds quantity, not objects') · claims() always false",
+      detail: "Physical objects and crates cannot be placed into or moved out of an ore seam; IndustryCustodyProvider claims zero world objects so it never contests physical custody providers.",
+    },
+    {
+      id: "stateless_some_answers_prevent_boot_order_fail_closed_drift",
+      label: "Stateless Some Answers Prevent Economy Boot-Order Fail-Closed Drift",
+      valueText: "backing_valid, contents (empty) & holds (false) return Some without reading industry state on boot",
+      detail: "Because economy boot inspects endpoints before industry loads, IndustryCustodyProvider validates well-formed industry backings statelessly and returns Some(empty)/Some(false) rather than None so valid ore deposits never quarantine on boot.",
+    },
+  ];
+  return {
+    vaultsPerOreDeposit: 1,
+    claimsAnyWorldObject: false,
+    refusesPhysicalObjectMovesIntoAndOutOfSeam: true,
+    statelessBackingValidPreventsBootOrderDrift: true,
+    contentsAlwaysEmptySomeNeverNone: true,
+    rules,
+    status: "industry_ore_deposit_custody_rules_ready",
+    statusLabel: "1 Registered Vault/Deposit · Quantity-Only Seams · Stateless Boot Validation",
+    advisoryNote:
+      "Each ore body maps to 1 registered industry vault holding pool quantity rather than physical objects, refusing crate move_into/move_out while answering backing_valid, contents, and holds statelessly with Some to avoid economy boot-order drift.",
+    checkSurveyCommand: "+survey",
+    checkChartCommand: "+chart/ground",
+    checkWorksCommand: "+works",
+  };
+}
