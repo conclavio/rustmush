@@ -63520,3 +63520,129 @@ export function buildRollDependentParentRightsRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface OrgMutationPlanRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgMutationPlanRulesPlan {
+  mutationOpsCount: number;
+  entityKeyKindsCount: number;
+  orgErrorKindsCount: number;
+  maxCharterBytes: number;
+  atomicCloneValidateThenApplyRefuseNotClamp: boolean;
+  rootScopeCannotBeRetiredEver: boolean;
+  rules: OrgMutationPlanRuleRow[];
+  status: "org_mutation_plan_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildOrgMutationPlanRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgMutationPlanRulesPlan {
+  const rules: OrgMutationPlanRuleRow[] = [
+    {
+      id: "fourteen_op_atomic_clone_validate_then_apply_refuse_not_clamp",
+      label: "14-Op Atomic Clone-Validate-Apply Plan With Zero Partial Mutation",
+      valueText: "14 OrgMutationOp arms · Refuse-not-clamp · Caller pre-allocates IDs",
+      detail: "Every OrgMutationPlan validates all 14 closed op variants against a state clone and either commits whole or refuses whole with zero mutation, never minting IDs inside apply.",
+    },
+    {
+      id: "six_entity_expected_revision_staleness_guard_and_charter_cas",
+      label: "Six-Entity ExpectedRevision Staleness Guard & 4,096-Byte Charter CAS",
+      valueText: "6 EntityKey targets (Org, Scope, Role, Grant, Policy, Membership) · Charter <= 4,096 B",
+      detail: "Optimistic ExpectedRevision guards check pre-image revisions across 6 entity types before any op executes, while ReviseCharter checks an expected old value and bounds charters at 4,096 bytes.",
+    },
+    {
+      id: "root_scope_permanently_live_and_non_root_retirement_preserves_records",
+      label: "Root Scope Never Retires; Non-Root Retirement Preserves Historical IDs",
+      valueText: "RetireScope refuses root · Non-root keeps IDs · 7 OrgError arms including DelegationWiden",
+      detail: "Retiring a non-root scope ends new bindings and authority without deleting historical records, root scopes can never be retired, and any delegation failing to strictly narrow its source returns DelegationWiden.",
+    },
+  ];
+  return {
+    mutationOpsCount: 14,
+    entityKeyKindsCount: 6,
+    orgErrorKindsCount: 7,
+    maxCharterBytes: 4096,
+    atomicCloneValidateThenApplyRefuseNotClamp: true,
+    rootScopeCannotBeRetiredEver: true,
+    rules,
+    status: "org_mutation_plan_rules_ready",
+    statusLabel: "14 Ops · 6 Revision Guards · 4,096 B Charter CAS · Atomic Clone Apply · Root Never Retires",
+    advisoryNote:
+      "Org mutation plans validate 14 closed ops atomically against a clone (refuse-not-clamp) with 6 ExpectedRevision staleness targets, 4,096-byte charter CAS, strict delegation narrowing, and unretirable root scopes.",
+    checkCoopCommand: "+coop",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface OrgBootPolarityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgBootPolarityRulesPlan {
+  containerPrefixesCount: number;
+  leafPrefixesCount: number;
+  corruptContainerFailsBootNeverOrphansLeaves: boolean;
+  deadGrantorDropsDelegationOnBoot: boolean;
+  allocatorFlooredPastMaxParsedIncludingOrphans: boolean;
+  rules: OrgBootPolarityRuleRow[];
+  status: "org_boot_polarity_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildOrgBootPolarityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgBootPolarityRulesPlan {
+  const rules: OrgBootPolarityRuleRow[] = [
+    {
+      id: "container_vs_leaf_effect_based_polarity_prevents_destructive_orphan_purges",
+      label: "Container Vs Leaf Boot Polarity Stops Corrupt Orgs From Purging Leaves",
+      valueText: "2 containers (org:, scope:) fail boot · 5 leaves (role, grant, delegation, policy, member) scrub",
+      detail: "Corrupt org or scope container records fail boot outright so a damaged container never classifies valid memberships, grants, and policies as orphans to delete, while corrupt or orphaned leaf records drop loudly.",
+    },
+    {
+      id: "boot_liveness_scrub_kills_dead_grantor_delegations_and_strips_dead_policy_rules",
+      label: "Boot Liveness Scrub Kills Dead-Grantor Delegations & Strips Dead Policy Rules",
+      valueText: "Non-GOING check on grantees, grantors, policy owners & subject rules",
+      detail: "Boot reconciles against live non-GOING objects so grants to dead grantees, delegations whose grantor died, and dead-owned policies drop cleanly while policy rules naming dead subjects strip and re-persist.",
+    },
+    {
+      id: "monotonic_allocator_floor_counts_kept_and_dropped_parsed_ids",
+      label: "Monotonic Allocator Floor Covers All Parsed IDs Including Dropped Orphans",
+      valueText: "Floored at max parsed ID + 1 · Audit ledger rehydrated from KV chunks",
+      detail: "After restoring the audit ledger from KV chunks, every org entity allocator floors at one past the maximum parsed ID across both kept and dropped records so purged IDs are never re-minted.",
+    },
+  ];
+  return {
+    containerPrefixesCount: 2,
+    leafPrefixesCount: 5,
+    corruptContainerFailsBootNeverOrphansLeaves: true,
+    deadGrantorDropsDelegationOnBoot: true,
+    allocatorFlooredPastMaxParsedIncludingOrphans: true,
+    rules,
+    status: "org_boot_polarity_rules_ready",
+    statusLabel: "2 Fail-Boot Containers · 5 Scrubbed Leaves · Dead-Grantor Drop · Monotonic Floor",
+    advisoryNote:
+      "Org boot enforces effect-based polarity: corrupt org/scope containers fail boot rather than destructively purging leaves, dead grantors drop delegations on load, and allocators floor past every parsed ID including dropped orphans.",
+    checkCoopCommand: "+coop",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
