@@ -43866,3 +43866,129 @@ export function buildPortMedicalFacilityRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface ArenaRuntimeFloorsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaRuntimeFloorsRulesPlan {
+  maxManualRuleSlots: number;
+  ungovernedCardsFloorLiftsToZeroWhileRomHoldsFloor: boolean;
+  wreckedHullsNeverPermittedNonMindManualOnly: boolean;
+  renewalBoundaryStrictlyHalfOpenNoStaleTruth: boolean;
+  samplePeriodMustMatchLiveCoreCadence: boolean;
+  rules: ArenaRuntimeFloorsRuleRow[];
+  status: "arena_runtime_floors_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoreCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildArenaRuntimeFloorsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaRuntimeFloorsRulesPlan {
+  const rules: ArenaRuntimeFloorsRuleRow[] = [
+    {
+      id: "separate_card_and_rom_compact_floors_with_staging_catalog",
+      label: "Separate Card & ROM Compact Floors — Staging Catalog Discarded on Refusal",
+      valueText: "Ungoverned core lifts cards_floor to 0 · fallback ROM stays held to rom_floor at CoreClass::Zero",
+      detail: "prepare_profile_runtime_with_floors verifies immutable cards against cards_floor (lifted to 0 on ungoverned cores) while keeping fallback ROM strictly bound to the captured rom_floor at CoreClass::Zero; caller-owned staging CardCatalog mutations are discarded atomically on any refusal.",
+    },
+    {
+      id: "six_slot_override_mask_wreck_block_and_non_mind_manual_gate",
+      label: "6-Slot Manual Override Mask, Wreck Block & Non-Mind Manual-Only Execution",
+      valueText: "Max 6 slots (overridden & (1 << index)) · wrecked hulls fire nothing · pilots run manual slots only",
+      detail: "runtime_permits blocks every trigger on wrecked hulls, tracks manual overrides with a 6-slot bitmask, restricts non-Mind controllers to manual slots alone, and restores captured bindings on handback without carrying over pilot arming or degraded-core slots.",
+    },
+    {
+      id: "half_open_renewal_deferral_and_live_core_cadence_lease",
+      label: "Strictly Half-Open Renewal Boundary & Live-Core Cadence Lease Check",
+      valueText: "pending.lands_ms == t_ms defers triggers (zero stale truth) · sample period must equal live core think_ms",
+      detail: "rule_evaluation_deferred suppresses ordinary native triggers at the exact millisecond a scheduled think lands—never granting stale truth—while land_rule_sample rejects samples whose period mismatches the live core cadence and schedules expiry as an arena event.",
+    },
+  ];
+  return {
+    maxManualRuleSlots: 6,
+    ungovernedCardsFloorLiftsToZeroWhileRomHoldsFloor: true,
+    wreckedHullsNeverPermittedNonMindManualOnly: true,
+    renewalBoundaryStrictlyHalfOpenNoStaleTruth: true,
+    samplePeriodMustMatchLiveCoreCadence: true,
+    rules,
+    status: "arena_runtime_floors_rules_ready",
+    statusLabel: "Separate Card/ROM Floors · 6-Slot Mask · Wreck/Manual Gate · Half-Open Renewal · Live Cadence Lease",
+    advisoryNote:
+      "Arena profile runtimes enforce separate card and ROM Compact floors (lifting only cards_floor to 0 on ungoverned cores while holding ROM at CoreClass::Zero), block wrecked hulls, limit non-Mind controllers to 6 manual override slots, and hold renewal boundaries strictly half-open with live-core cadence lease verification.",
+    checkMindsCommand: "+minds",
+    checkCoreCommand: "+core",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface UnderwritingPolicyChainRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface UnderwritingPolicyChainRulesPlan {
+  policyMaxBytes: number;
+  terminalMaxBytes: number;
+  receiptMaxBytes: number;
+  exposureAndHullMaxBytes: number;
+  monotonePerHullSequenceRetainedAfterRelease: boolean;
+  closeProofRecheckedAndImmutableWindowEvaluated: boolean;
+  rules: UnderwritingPolicyChainRuleRow[];
+  status: "underwriting_policy_chain_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildUnderwritingPolicyChainRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): UnderwritingPolicyChainRulesPlan {
+  const rules: UnderwritingPolicyChainRuleRow[] = [
+    {
+      id: "five_family_record_byte_bounds",
+      label: "Strict Per-Record Canonical Byte Limits Across All 5 Coverage Families",
+      valueText: "Policy 81,920 B · Terminal 16,384 B · Receipt 8,192 B · Exposure 4,096 B · Hull 4,096 B",
+      detail: "Underwriting validates canonical JSON sizes on decode and write across all five state families—80 KiB for Policy, 16 KiB for Terminal, 8 KiB for Receipt, and 4 KiB each for Exposure, HullHead, and CloseProof.",
+    },
+    {
+      id: "monotone_per_hull_policy_chain_and_quote_digest_pinning",
+      label: "Monotone Per-Hull Policy Chain Pinned to Quote Digest & Retained Forever",
+      valueText: "sequence >= 1 · previous null iff sequence == 1 · tacsim.coverage.policy.v1 digest · permanent history",
+      detail: "Each hull maintains a strictly monotone policy chain whose sequence starts at 1 (null previous only on sequence 1), binds exact quote_digest and protocol actions, and remains permanently retained even after terminal release.",
+    },
+    {
+      id: "audited_close_proof_recheck_and_immutable_window_loss_evaluation",
+      label: "Audited CloseProof Host Recheck & Immutable Accepted Time/Zone Evaluation",
+      valueText: "recheck(world) on capture & cold recovery · fields never authorize payout · [starts_at, ends_at) zone check",
+      detail: "CloseProof captures audited opaque host readback verified via recheck(world) and re-joined at cold recovery (decoded fields alone supply zero payout authority), evaluating covered loss strictly against immutable accepted time and zone so later clock resets or delayed claims cannot alter coverage.",
+    },
+  ];
+  return {
+    policyMaxBytes: 81920,
+    terminalMaxBytes: 16384,
+    receiptMaxBytes: 8192,
+    exposureAndHullMaxBytes: 4096,
+    monotonePerHullSequenceRetainedAfterRelease: true,
+    closeProofRecheckedAndImmutableWindowEvaluated: true,
+    rules,
+    status: "underwriting_policy_chain_rules_ready",
+    statusLabel: "80/16/8/4 KiB Bounds · Monotone Hull Chain · Permanent History · Audited CloseProof Recheck",
+    advisoryNote:
+      "Underwriting policies enforce strict canonical byte bounds (81,920 B policy, 16,384 B terminal, 8,192 B receipt, 4,096 B exposure/hull), maintain a permanently retained monotone per-hull sequence pinned to quote digests, and evaluate loss strictly from host-rechecked CloseProof against immutable accepted time and zone.",
+    checkShipCommand: "+ship",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+  };
+}

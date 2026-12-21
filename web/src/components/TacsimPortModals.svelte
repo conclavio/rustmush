@@ -434,6 +434,8 @@
     buildIcCorridorReturnRulesAdvisor,
     buildCrewDischargeSettlementRulesAdvisor,
     buildPortMedicalFacilityRulesAdvisor,
+    buildArenaRuntimeFloorsRulesAdvisor,
+    buildUnderwritingPolicyChainRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3648,6 +3650,12 @@
   );
   const livePortMedicalFacilityRules = $derived(
     buildPortMedicalFacilityRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaRuntimeFloorsRules = $derived(
+    buildArenaRuntimeFloorsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveUnderwritingPolicyChainRules = $derived(
+    buildUnderwritingPolicyChainRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19271,6 +19279,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{livePortMedicalFacilityRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Runtime Separate Card/ROM Floors &amp; Deferred Renewal</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaRuntimeFloorsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaRuntimeFloorsRules.checkCoreCommand)}>
+                      Cores
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaRuntimeFloorsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena runtime separate card and rom compact floors six slot override mask wreck block and half open renewal deferral rules">
+                  <div class="order-card-head">
+                    <strong>Arena Runtime Floors &amp; Renewal</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaRuntimeFloorsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaRuntimeFloorsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Underwriting Policy Chain, Byte Bounds &amp; Audited CloseProof</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveUnderwritingPolicyChainRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPolicyChainRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveUnderwritingPolicyChainRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="underwriting policy chain five family byte bounds monotone sequence permanent retention and audited closeproof recheck rules">
+                  <div class="order-card-head">
+                    <strong>Underwriting Policy Chain &amp; CloseProof</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveUnderwritingPolicyChainRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveUnderwritingPolicyChainRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
