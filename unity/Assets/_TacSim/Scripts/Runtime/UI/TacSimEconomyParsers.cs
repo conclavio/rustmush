@@ -31277,6 +31277,57 @@ namespace TacSim.UI
             plan.Rules.Add(new HullLogisticsInteriorBoundsRuleRow { Id = "tender_reach_and_three_recovery_tow_couplings", Label = "Tender Service Reach (100 m, stow.bulk) & 3 Recovery Tow Profiles", ValueText = "Max 10,000 cm (100 m) tender reach · max 1,000,000 t tow cap · Standard (2x), RecoveryOptimized (3x), Heavy (2x)", Detail = "Field tenders store munitions/alloys/fittings in a stow.bulk compartment with up to 10,000 cm (100 m) service reach, while towing uses 3 closed RecoveryProfile couplings (Standard 2x, RecoveryOptimized 3x, Heavy 2x optimized speed) or an explicit tow_cap_t up to 1,000,000 t." });
             return plan;
         }
+
+        public static AuthoredUnitSpecSchemasRulesPlan BuildAuthoredUnitSpecSchemasRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new AuthoredUnitSpecSchemasRulesPlan
+            {
+                GroundLocomotionSchemasCount = 3,
+                MaxStowageVolumeLiters = 1000000000,
+                CoreClassMaxOrdinal = 3,
+                DefaultComponentJamPermille = 50,
+                DefaultComponentDamagePermille = 100,
+                SingleBindMintGuaranteesCatalogAgreement = true,
+                Status = "authored_unit_spec_schemas_rules_ready",
+                StatusLabel = "Single-Bind M32 Refs · 3 Mobility Schemas · Core Cell 0–3 · Default 5% Jam / 10% Damage Odds",
+                AdvisoryNote = "Authored UnitSpecs bind once into M32 anatomy and TacSim rules blobs (1B L stowage cap), align tracked/legged/wheeled mobility to atlas locomotions, mount live core_class cells (0–3), and default survivable section hits to 50‰ (5%) part jam and 100‰ (10%) part damage odds.",
+                CheckBayShipCommand = "+bay ship",
+                CheckCoreCommand = "+core",
+                CheckSortiePlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new AuthoredUnitSpecSchemasRuleRow { Id = "single_bind_m32_anatomy_and_opaque_tacsim_rules_schemas", Label = "Single-Source bind() Minting & M32 Anatomy vs TacSim Rules Separation", ValueText = "UnitCatalog & registry descriptors share exact bind() refs · max 1,000,000,000 L stowage", Detail = "One bind() function mints every DefinitionRef for both UnitCatalog and Registrar::definition so they can never diverge, storing sections, facets, armor/internals cells, and components in M32 while keeping TacSim-specific silhouettes and rules in opaque RulesValue blobs (stowage capped at 1,000,000,000 liters)." });
+            plan.Rules.Add(new AuthoredUnitSpecSchemasRuleRow { Id = "three_ground_locomotion_schemas_and_core_class_cell", Label = "3 Atlas-Aligned Ground Mobility Schemas & Live core_class Cell (0–3)", ValueText = "tracked · legged · wheeled · tacsim.core capability + core_class cell (0..=3; absent core = Class 0)", Detail = "Ground chassis declare 3 distinct mobility schemas (tracked, legged, wheeled) keyed identically to atlas BASE_LOCOMOTIONS, while core components install the tacsim.core capability and live core_class cell (0–3; a hull with no core component runs Class 0 ROM)." });
+            plan.Rules.Add(new AuthoredUnitSpecSchemasRuleRow { Id = "default_survivable_component_hit_jam_and_damage_odds", Label = "Default Survivable Hit Component Odds (5% Jam / 10% Damage)", ValueText = "50 permille (1-in-20) jam chance · 100 permille (1-in-10) damage chance on struck section", Detail = "For any unit that does not author custom component hit tables, each survivable hit against a section rolls a 50-permille (5%) chance to jam a part in that section and a 100-permille (10%) chance to damage one." });
+            return plan;
+        }
+
+        public static HullMassBudgetPartitionRulesPlan BuildHullMassBudgetPartitionRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HullMassBudgetPartitionRulesPlan
+            {
+                AssemblyLossPermille = 30,
+                ScrapRecoveryPermille = 600,
+                YardWorkUnitMinor = 6875,
+                YardMarginPermille = 250,
+                CoreClassIKg = 150,
+                CoreClassIIKg = 250,
+                CoreClassIIIKg = 500,
+                ArmorVehicleHaulerStructureSharePermille = 750,
+                WalkerStructureSharePermille = 700,
+                DroneStructureSharePermille = 650,
+                RepairsRoundUpScrapRoundsDown = true,
+                Status = "hull_mass_budget_partition_rules_ready",
+                StatusLabel = "Parts+Core(150/250/500kg)+Structure(75/70/65%) · 3% Loss · 60% Scrap · 68.75cr/WU + 25% Margin",
+                AdvisoryNote = "Every buildable design partitions dry mass into parts, core (150/250/500 kg), structural alloys (75% Armor/Vehicle/Hauler, 70% Walker, 65% Drone), and fittings: repairs round UP, scrap recovers 60% rounded DOWN, and yard builds add 3% assembly loss at 68.75 cr/WU + 25% margin.",
+                CheckYardCommand = "+yard",
+                CheckWorksCommand = "+works",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new HullMassBudgetPartitionRuleRow { Id = "complete_dry_mass_partition_and_core_weights_by_class", Label = "Complete Dry-Mass Partition (Parts + Core + Structure + Fittings) & Core Masses", ValueText = "dry_mass = parts + core + structure + fittings · Core I=150 kg, II=250 kg, III=500 kg (ROM 0 kg)", Detail = "At catalog build, every buildable hull partitions dry mass cleanly into fitted parts, core mass (0 / 150 / 250 / 500 kg for Class 0 / I / II / III), structural alloys, and industrial-parts fittings spread over armor and internal points (never heat cells)." });
+            plan.Rules.Add(new HullMassBudgetPartitionRuleRow { Id = "class_structure_shares_and_unpartitioned_capital_station_hulls", Label = "Class Structure Shares (75% Armor/Vehicle/Hauler, 70% Walker, 65% Drone)", ValueText = "750‰ Armor/Vehicle/Hauler · 700‰ Walker · 650‰ Drone · Capital & Station unpartitioned", Detail = "Remainder mass splits into structural alloys vs industrial fittings by hull class—75% structure for Armor, Vehicle, and Hauler designs, 70% for Walkers, and 65% for Drones—while Capital hulls and Stations remain unpartitioned." });
+            plan.Rules.Add(new HullMassBudgetPartitionRuleRow { Id = "build_loss_scrap_recovery_rounding_and_yard_margin_basis", Label = "3% Assembly Loss, 60% Scrap Recovery, Conservative Rounding & 25% Yard Margin", ValueText = "30‰ (3%) build loss · 600‰ (60%) scrap alloys · repair rounds UP, scrap rounds DOWN · 68.75 cr/WU + 25% margin", Detail = "Yard bills add 30 permille (3%) assembly loss rounded up to whole tonnes with a 68.75 cr (6,875 minor) work-unit basis and 250 permille (25%) margin; repairs always round alloy/fitting draws UP while scrap and site remains recover 600 permille (60%) of structure rounded DOWN." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -42804,5 +42855,60 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckBayShipCommand = "+bay ship";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class AuthoredUnitSpecSchemasRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class AuthoredUnitSpecSchemasRulesPlan
+    {
+        public int GroundLocomotionSchemasCount = 3;
+        public int MaxStowageVolumeLiters = 1000000000;
+        public int CoreClassMaxOrdinal = 3;
+        public int DefaultComponentJamPermille = 50;
+        public int DefaultComponentDamagePermille = 100;
+        public bool SingleBindMintGuaranteesCatalogAgreement = true;
+        public List<AuthoredUnitSpecSchemasRuleRow> Rules { get; } = new List<AuthoredUnitSpecSchemasRuleRow>();
+        public string Status = "authored_unit_spec_schemas_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckBayShipCommand = "+bay ship";
+        public string CheckCoreCommand = "+core";
+        public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class HullMassBudgetPartitionRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HullMassBudgetPartitionRulesPlan
+    {
+        public int AssemblyLossPermille = 30;
+        public int ScrapRecoveryPermille = 600;
+        public int YardWorkUnitMinor = 6875;
+        public int YardMarginPermille = 250;
+        public int CoreClassIKg = 150;
+        public int CoreClassIIKg = 250;
+        public int CoreClassIIIKg = 500;
+        public int ArmorVehicleHaulerStructureSharePermille = 750;
+        public int WalkerStructureSharePermille = 700;
+        public int DroneStructureSharePermille = 650;
+        public bool RepairsRoundUpScrapRoundsDown = true;
+        public List<HullMassBudgetPartitionRuleRow> Rules { get; } = new List<HullMassBudgetPartitionRuleRow>();
+        public string Status = "hull_mass_budget_partition_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckYardCommand = "+yard";
+        public string CheckWorksCommand = "+works";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

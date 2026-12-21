@@ -514,6 +514,8 @@
     buildWorkshopTariffScheduleRulesAdvisor,
     buildTenCommodityFamiliesRulesAdvisor,
     buildHullLogisticsInteriorBoundsRulesAdvisor,
+    buildAuthoredUnitSpecSchemasRulesAdvisor,
+    buildHullMassBudgetPartitionRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3968,6 +3970,12 @@
   );
   const liveHullLogisticsInteriorBoundsRules = $derived(
     buildHullLogisticsInteriorBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthoredUnitSpecSchemasRules = $derived(
+    buildAuthoredUnitSpecSchemasRulesAdvisor(app.tacsim.trade),
+  );
+  const liveHullMassBudgetPartitionRules = $derived(
+    buildHullMassBudgetPartitionRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21511,6 +21519,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHullLogisticsInteriorBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored UnitSpec Schemas, 3 Mobility Modes &amp; Default Hit Odds</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthoredUnitSpecSchemasRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredUnitSpecSchemasRules.checkCoreCommand)}>
+                      Core Fitting
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredUnitSpecSchemasRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authored unit spec schemas single bind m32 refs 3 ground mobility modes core class cell 0 to 3 and default 5 percent jam 10 percent damage odds rules">
+                  <div class="order-card-head">
+                    <strong>UnitSpec Schemas</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthoredUnitSpecSchemasRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredUnitSpecSchemasRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hull Dry-Mass Partition, 3% Build Loss, 60% Scrap &amp; 25% Yard Margin</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullMassBudgetPartitionRules.checkYardCommand)}>
+                      Shipyard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullMassBudgetPartitionRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullMassBudgetPartitionRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hull mass budget partition parts core structure fittings 3 percent build loss 60 percent scrap recovery conservative rounding and 25 percent yard margin rules">
+                  <div class="order-card-head">
+                    <strong>Hull Mass Budget</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveHullMassBudgetPartitionRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullMassBudgetPartitionRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
