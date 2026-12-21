@@ -35033,6 +35033,55 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsSensorPolicyIngressRuleRow { Id = "strict_16_intent_per_arm_and_4096_byte_wire_caps_refuse_without_truncation", Label = "16-Intent Per-Arm & 4 KiB Wire Ceilings Refuse Excess Without Truncation", ValueText = "Max 16 intents/arm (<= 256/pass asserted) · Max 4,096B arm payload · Max 8,192B SensorJob", Detail = "Per-arm submissions admit up to 16 observation intents inside the 4,096B wire limit (compile-time bounded by the 256/pass cap), reporting remaining work cleanly instead of silently truncating or double-submitting." });
             return plan;
         }
+
+        public static EconomyManagedHousePurchaseRulesPlan BuildEconomyManagedHousePurchaseRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedHousePurchaseRulesPlan
+            {
+                Namespace = "market.mind.house.v1",
+                MaxPayouts = 3,
+                RequestsCarryFactsNotAuthority = true,
+                PrivateHouseOutputWrappersPreventSubstitution = true,
+                RegistersNoActionAndPublishesNoEntitlement = true,
+                Status = "economy_managed_house_purchase_rules_ready",
+                StatusLabel = "Max 3 Payouts · market.mind.house.v1 · Fact-Only Requests · Typed House Wrappers",
+                AdvisoryNote = "Organization-issued original house mind purchases cap payouts at 3 recipients under market.mind.house.v1, carry facts only for an explicitly granted Economy owner (registering zero standalone actions), and wrap receipts in private House output types.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyManagedHousePurchaseRuleRow { Id = "closed_three_recipient_organization_house_purchase_payout_cap", Label = "Organization-Issued Original House Purchase Caps Payouts at 3 Recipients", ValueText = "Namespace market.mind.house.v1 · Max 3 payout recipients · Explicit Economy owner required", Detail = "Organization-issued original house mind purchases settle under market.mind.house.v1 across at most 3 payout recipients, requiring an explicitly granted Economy owner participant to prepare ledger images." });
+            plan.Rules.Add(new EconomyManagedHousePurchaseRuleRow { Id = "fact_only_house_requests_register_zero_actions_and_publish_no_entitlement", Label = "Fact-Only House Requests Register Zero Actions & Publish Zero Entitlements", ValueText = "Requests carry facts not authority · Paired Economy preparation builds real ledger writes", Detail = "HousePurchase and HouseTerminal requests carry structured facts with zero standalone authority, registering no action and publishing no entitlement until prepared through Economy's verified funding and terminal lanes." });
+            plan.Rules.Add(new EconomyManagedHousePurchaseRuleRow { Id = "private_house_funding_and_terminal_wrappers_prevent_cross_flow_acceptance", Label = "Private House Output Wrappers Prevent Cross-Flow Receipt Substitution", ValueText = "HouseFundingOutput & HouseTerminalOutput · Bound to CommitToken, ContractId, HoldId & journal_seq", Detail = "Private newtype wrappers keep house funding and terminal receipts strictly separate from personal original-purchase outputs while exposing verified operation, contract, hold, transaction, and journal sequence proofs." });
+            return plan;
+        }
+
+        public static EconomyMindRenewalTwinRulesPlan BuildEconomyMindRenewalTwinRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyMindRenewalTwinRulesPlan
+            {
+                PersonalNamespace = "market.mind.renewal.v1",
+                IssuerFamiliesCount = 2,
+                ActionsPerIssuerCount = 6,
+                AttemptKindsCount = 4,
+                DefaultRenewalOfferIcSeconds = 2419200,
+                MaxRenewalOfferIcSeconds = 2419200,
+                MaxRenewalOfferBytes = 8192,
+                MaxRenewalReceiptBytes = 1024,
+                RetryPreservesOriginalOfferLineage = true,
+                DefaultCompositionGrantsNoRenewalAction = true,
+                Status = "economy_mind_renewal_twin_rules_ready",
+                StatusLabel = "2 Issuers · 6 Actions · 28 IC-Day Offer (2,419,200s) · 8 KiB Offer / 1 KiB Receipt · 4 Attempts",
+                AdvisoryNote = "Mind license renewals share one twin owner across Personal and House issuers (6 actions, 4 attempt modes, lineage-locked retries, paid parent title tracking), enforcing a 28 IC-day (2,419,200s) offer window with 8,192B offer and 1,024B receipt ceilings.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyMindRenewalTwinRuleRow { Id = "shared_renewal_twin_governs_personal_and_house_issuers_across_six_actions", Label = "Shared Renewal Twin Governs Personal & House Issuers Across 6 Actions", ValueText = "2 issuers (Personal, House) · 6 actions (draft, close, fund, settle, refund, service close)", Detail = "One sealed renewal owner serves both Personal (market.mind.renewal.v1, zero org scope) and House mind license renewals across 6 version-1 market actions while default composition grants no renewal action without paired audits." });
+            plan.Rules.Add(new EconomyMindRenewalTwinRuleRow { Id = "twenty_eight_ic_day_offer_floor_with_8_kib_offer_and_1_kib_receipt_caps", Label = "28 IC-Day Offer Window With 8 KiB Offer & 1 KiB Receipt Byte Caps", ValueText = "2,419,200s (28 IC days) default & max offer · Max 8,192B offer · Max 1,024B receipt", Detail = "Every renewal offer grants at least 28 IC days (2,419,200 IC seconds) so absent players have response room, capping plain offer payloads at 8,192 bytes before parse and renewal receipts at 1,024 bytes." });
+            plan.Rules.Add(new EconomyMindRenewalTwinRuleRow { Id = "four_attempt_kinds_preserve_lineage_on_retry_and_track_royalty_parent_titles", Label = "4 Attempt Modes Preserve Retry Lineage & Track Paid Royalty Parent Titles", ValueText = "4 attempts (Automatic, BuyerRetry, HolderAutomatic, HolderRetry) · Lineage locked across retries", Detail = "Read-only attempt identities span automatic and retry renewals for both original buyers and resale holders, requiring retries to keep predecessor lineage intact and binding every paid royalty parent charter title." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -50632,5 +50681,58 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckChartCommand = "+chart";
         public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class EconomyManagedHousePurchaseRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedHousePurchaseRulesPlan
+    {
+        public string Namespace = "market.mind.house.v1";
+        public int MaxPayouts = 3;
+        public bool RequestsCarryFactsNotAuthority = true;
+        public bool PrivateHouseOutputWrappersPreventSubstitution = true;
+        public bool RegistersNoActionAndPublishesNoEntitlement = true;
+        public List<EconomyManagedHousePurchaseRuleRow> Rules { get; } = new List<EconomyManagedHousePurchaseRuleRow>();
+        public string Status = "economy_managed_house_purchase_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyMindRenewalTwinRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyMindRenewalTwinRulesPlan
+    {
+        public string PersonalNamespace = "market.mind.renewal.v1";
+        public int IssuerFamiliesCount = 2;
+        public int ActionsPerIssuerCount = 6;
+        public int AttemptKindsCount = 4;
+        public int DefaultRenewalOfferIcSeconds = 2419200;
+        public int MaxRenewalOfferIcSeconds = 2419200;
+        public int MaxRenewalOfferBytes = 8192;
+        public int MaxRenewalReceiptBytes = 1024;
+        public bool RetryPreservesOriginalOfferLineage = true;
+        public bool DefaultCompositionGrantsNoRenewalAction = true;
+        public List<EconomyMindRenewalTwinRuleRow> Rules { get; } = new List<EconomyMindRenewalTwinRuleRow>();
+        public string Status = "economy_mind_renewal_twin_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
     }
 }

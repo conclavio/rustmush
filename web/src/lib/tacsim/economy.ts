@@ -59440,3 +59440,137 @@ export function buildTacticsSensorPolicyIngressRulesAdvisor(
     checkSortiePlansCommand: "+sortie/plans",
   };
 }
+
+export interface EconomyManagedHousePurchaseRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyManagedHousePurchaseRulesPlan {
+  namespace: string;
+  maxPayouts: number;
+  requestsCarryFactsNotAuthority: boolean;
+  privateHouseOutputWrappersPreventSubstitution: boolean;
+  registersNoActionAndPublishesNoEntitlement: boolean;
+  rules: EconomyManagedHousePurchaseRuleRow[];
+  status: "economy_managed_house_purchase_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyManagedHousePurchaseRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyManagedHousePurchaseRulesPlan {
+  const rules: EconomyManagedHousePurchaseRuleRow[] = [
+    {
+      id: "closed_three_recipient_organization_house_purchase_payout_cap",
+      label: "Organization-Issued Original House Purchase Caps Payouts at 3 Recipients",
+      valueText: "Namespace market.mind.house.v1 · Max 3 payout recipients · Explicit Economy owner required",
+      detail: "Organization-issued original house mind purchases settle under market.mind.house.v1 across at most 3 payout recipients, requiring an explicitly granted Economy owner participant to prepare ledger images.",
+    },
+    {
+      id: "fact_only_house_requests_register_zero_actions_and_publish_no_entitlement",
+      label: "Fact-Only House Requests Register Zero Actions & Publish Zero Entitlements",
+      valueText: "Requests carry facts not authority · Paired Economy preparation builds real ledger writes",
+      detail: "HousePurchase and HouseTerminal requests carry structured facts with zero standalone authority, registering no action and publishing no entitlement until prepared through Economy's verified funding and terminal lanes.",
+    },
+    {
+      id: "private_house_funding_and_terminal_wrappers_prevent_cross_flow_acceptance",
+      label: "Private House Output Wrappers Prevent Cross-Flow Receipt Substitution",
+      valueText: "HouseFundingOutput & HouseTerminalOutput · Bound to CommitToken, ContractId, HoldId & journal_seq",
+      detail: "Private newtype wrappers keep house funding and terminal receipts strictly separate from personal original-purchase outputs while exposing verified operation, contract, hold, transaction, and journal sequence proofs.",
+    },
+  ];
+  return {
+    namespace: "market.mind.house.v1",
+    maxPayouts: 3,
+    requestsCarryFactsNotAuthority: true,
+    privateHouseOutputWrappersPreventSubstitution: true,
+    registersNoActionAndPublishesNoEntitlement: true,
+    rules,
+    status: "economy_managed_house_purchase_rules_ready",
+    statusLabel: "Max 3 Payouts · market.mind.house.v1 · Fact-Only Requests · Typed House Wrappers",
+    advisoryNote:
+      "Organization-issued original house mind purchases cap payouts at 3 recipients under market.mind.house.v1, carry facts only for an explicitly granted Economy owner (registering zero standalone actions), and wrap receipts in private House output types.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}
+
+export interface EconomyMindRenewalTwinRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyMindRenewalTwinRulesPlan {
+  personalNamespace: string;
+  issuerFamiliesCount: number;
+  actionsPerIssuerCount: number;
+  attemptKindsCount: number;
+  defaultRenewalOfferIcSeconds: number;
+  maxRenewalOfferIcSeconds: number;
+  maxRenewalOfferBytes: number;
+  maxRenewalReceiptBytes: number;
+  retryPreservesOriginalOfferLineage: boolean;
+  defaultCompositionGrantsNoRenewalAction: boolean;
+  rules: EconomyMindRenewalTwinRuleRow[];
+  status: "economy_mind_renewal_twin_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyMindRenewalTwinRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyMindRenewalTwinRulesPlan {
+  const rules: EconomyMindRenewalTwinRuleRow[] = [
+    {
+      id: "shared_renewal_twin_governs_personal_and_house_issuers_across_six_actions",
+      label: "Shared Renewal Twin Governs Personal & House Issuers Across 6 Actions",
+      valueText: "2 issuers (Personal, House) · 6 actions (draft, close, fund, settle, refund, service close)",
+      detail: "One sealed renewal owner serves both Personal (market.mind.renewal.v1, zero org scope) and House mind license renewals across 6 version-1 market actions while default composition grants no renewal action without paired audits.",
+    },
+    {
+      id: "twenty_eight_ic_day_offer_floor_with_8_kib_offer_and_1_kib_receipt_caps",
+      label: "28 IC-Day Offer Window With 8 KiB Offer & 1 KiB Receipt Byte Caps",
+      valueText: "2,419,200s (28 IC days) default & max offer · Max 8,192B offer · Max 1,024B receipt",
+      detail: "Every renewal offer grants at least 28 IC days (2,419,200 IC seconds) so absent players have response room, capping plain offer payloads at 8,192 bytes before parse and renewal receipts at 1,024 bytes.",
+    },
+    {
+      id: "four_attempt_kinds_preserve_lineage_on_retry_and_track_royalty_parent_titles",
+      label: "4 Attempt Modes Preserve Retry Lineage & Track Paid Royalty Parent Titles",
+      valueText: "4 attempts (Automatic, BuyerRetry, HolderAutomatic, HolderRetry) · Lineage locked across retries",
+      detail: "Read-only attempt identities span automatic and retry renewals for both original buyers and resale holders, requiring retries to keep predecessor lineage intact and binding every paid royalty parent charter title.",
+    },
+  ];
+  return {
+    personalNamespace: "market.mind.renewal.v1",
+    issuerFamiliesCount: 2,
+    actionsPerIssuerCount: 6,
+    attemptKindsCount: 4,
+    defaultRenewalOfferIcSeconds: 2419200,
+    maxRenewalOfferIcSeconds: 2419200,
+    maxRenewalOfferBytes: 8192,
+    maxRenewalReceiptBytes: 1024,
+    retryPreservesOriginalOfferLineage: true,
+    defaultCompositionGrantsNoRenewalAction: true,
+    rules,
+    status: "economy_mind_renewal_twin_rules_ready",
+    statusLabel: "2 Issuers · 6 Actions · 28 IC-Day Offer (2,419,200s) · 8 KiB Offer / 1 KiB Receipt · 4 Attempts",
+    advisoryNote:
+      "Mind license renewals share one twin owner across Personal and House issuers (6 actions, 4 attempt modes, lineage-locked retries, paid parent title tracking), enforcing a 28 IC-day (2,419,200s) offer window with 8,192B offer and 1,024B receipt ceilings.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
