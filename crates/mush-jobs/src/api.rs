@@ -296,6 +296,39 @@ pub fn get_staff_note<'w>(w: &'w World, owner: ObjId, category: &str) -> Option<
     st.notes.get(&(owner, true, canon_category(category)))
 }
 
+/// Read all tickets opened by or assigned to `actor`, in sequential id order.
+///
+/// Enforces actor-only ticket visibility: never returns tickets opened by and
+/// assigned to other actors, and never discloses staff-only queue entries that
+/// `actor` does not own or hold assignment on.
+#[must_use]
+pub fn jobs_for_actor(w: &World, actor: ObjId, include_closed: bool) -> Vec<&Job> {
+    let Some(st) = w.module_state::<JobsState>() else {
+        return Vec::new();
+    };
+    st.jobs
+        .values()
+        .filter(|job| job.opener == actor || job.assignee == Some(actor))
+        .filter(|job| include_closed || !job.status.is_terminal())
+        .collect()
+}
+
+/// Read all player-visible (non-staff-only) notes on `owner`, in category order.
+///
+/// Staff-only notes are strictly excluded so callers can safely expose this
+/// view to the character themselves.
+#[must_use]
+pub fn public_notes_for(w: &World, owner: ObjId) -> Vec<&Note> {
+    let Some(st) = w.module_state::<JobsState>() else {
+        return Vec::new();
+    };
+    st.notes
+        .range((owner, false, SmolStr::default())..)
+        .take_while(|((o, staff_only, _), _)| *o == owner && !*staff_only)
+        .map(|(_, note)| note)
+        .collect()
+}
+
 /// The registered queue spec for `name` (case-insensitive), if any.
 #[must_use]
 pub(crate) fn queue_spec<'r>(reg: &'r Registry, name: &str) -> Option<&'r mush_core::JobQueueSpec> {
