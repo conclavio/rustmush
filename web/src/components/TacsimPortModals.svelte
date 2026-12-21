@@ -594,6 +594,8 @@
     buildPortSeizedGoodsRulesAdvisor,
     buildRigBayBoardingRulesAdvisor,
     buildMarketPriceHistoryRulesAdvisor,
+    buildIndustryFacilityCostRulesAdvisor,
+    buildTacticsComponentRefitRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4288,6 +4290,12 @@
   );
   const liveMarketPriceHistoryRules = $derived(
     buildMarketPriceHistoryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryFacilityCostRules = $derived(
+    buildIndustryFacilityCostRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsComponentRefitRules = $derived(
+    buildTacticsComponentRefitRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23751,6 +23759,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPriceHistoryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Facility Cost Model &amp; Slot-Hour Fee Floor (3,600 IC s Work Unit)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryFacilityCostRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryFacilityCostRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryFacilityCostRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="integer facility cost model 3600 ic second work unit 24 slot hours per day whole credit margin floor and house mill exclusion rules">
+                  <div class="order-card-head">
+                    <strong>Facility Cost Floor</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryFacilityCostRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryFacilityCostRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Prepared Component Refit Participant (64 Roots &amp; Opaque RefitPatch)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsComponentRefitRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsComponentRefitRules.checkQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsComponentRefitRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics component refit participant 64 registered roots single mount 1 out 1 in revision fencing and opaque refit patch rules">
+                  <div class="order-card-head">
+                    <strong>Prepared Component Refit</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsComponentRefitRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsComponentRefitRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

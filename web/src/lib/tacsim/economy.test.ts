@@ -519,6 +519,8 @@ import {
   buildPortSeizedGoodsRulesAdvisor,
   buildRigBayBoardingRulesAdvisor,
   buildMarketPriceHistoryRulesAdvisor,
+  buildIndustryFacilityCostRulesAdvisor,
+  buildTacticsComponentRefitRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12004,5 +12006,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hst.checkMarketCommand).toBe("+market");
     expect(hst.checkVendorsCommand).toBe("+market/vendors");
     expect(hst.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave XJ: exposes integer facility cost model (3,600 IC s work unit, 24 slot-hr/day, 5x margin cap) and component refit participant (64 roots, 1 out/1 in, opaque patch) rules", () => {
+    // 1. Integer Facility Cost Model & Slot-Hour Fee Floor
+    const cst = buildIndustryFacilityCostRulesAdvisor({});
+    expect(cst.status).toBe("industry_facility_cost_model_rules_ready");
+    expect(cst.minorPerCredit).toBe(100);
+    expect(cst.secsPerWorkUnit).toBe(3600);
+    expect(cst.workUnitsPerDay).toBe(24);
+    expect(cst.daysPerYear).toBe(365);
+    expect(cst.maxCapitalMajor).toBe(10000000000);
+    expect(cst.maxLifetimeYears).toBe(200);
+    expect(cst.maxStaff).toBe(10000);
+    expect(cst.maxWageMajor).toBe(100000);
+    expect(cst.maxMarginPermille).toBe(5000);
+    expect(cst.billsByWorkUnitNeverWholeSlotDay).toBe(true);
+    expect(cst.millsExcludedFromCostModel).toBe(true);
+    expect(cst.rules).toHaveLength(3);
+    expect(cst.checkWorksCommand).toBe("+works");
+    expect(cst.checkYardCommand).toBe("+yard");
+    expect(cst.checkMarketCommand).toBe("+market");
+
+    // 2. Tactics Prepared Component Refit Participant
+    const rft = buildTacticsComponentRefitRulesAdvisor({});
+    expect(rft.status).toBe("tactics_component_refit_participant_rules_ready");
+    expect(rft.maxRefitRoots).toBe(64);
+    expect(rft.maxComponentsOutPerRefit).toBe(1);
+    expect(rft.maxComponentsInPerRefit).toBe(1);
+    expect(rft.maxMountsPerRefit).toBe(1);
+    expect(rft.separateParticipantFromCoreReplacement).toBe(true);
+    expect(rft.policyCannotSupplyWritableUnitImage).toBe(true);
+    expect(rft.rules).toHaveLength(3);
+    expect(rft.checkBayCommand).toBe("+bay ship");
+    expect(rft.checkQuoteCommand).toBe("+bay/quote ship");
+    expect(rft.checkWorksCommand).toBe("+works");
   });
 });

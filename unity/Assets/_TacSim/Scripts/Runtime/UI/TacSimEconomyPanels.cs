@@ -2724,6 +2724,15 @@ namespace TacSim.UI
         private Button _mktHstChartBtn;
         public RigBayBoardingRulesPlan LatestRigBayBoardingRules { get; private set; }
         public MarketPriceHistoryRulesPlan LatestMarketPriceHistoryRules { get; private set; }
+        // Wave XJ (PR 249): Integer Facility Cost Model & Slot-Hour Fee Floor + Tactics Component Refit Participant
+        private Button _indCstWorksBtn;
+        private Button _indCstYardBtn;
+        private Button _indCstMarketBtn;
+        private Button _tacRftBayBtn;
+        private Button _tacRftQuoteBtn;
+        private Button _tacRftWorksBtn;
+        public IndustryFacilityCostRulesPlan LatestIndustryFacilityCostRules { get; private set; }
+        public TacticsComponentRefitRulesPlan LatestTacticsComponentRefitRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5284,6 +5293,12 @@ namespace TacSim.UI
                 "mkt_hst_market" => _mktHstMarketBtn,
                 "mkt_hst_vendors" => _mktHstVendorsBtn,
                 "mkt_hst_chart" => _mktHstChartBtn,
+                "ind_cst_works" => _indCstWorksBtn,
+                "ind_cst_yard" => _indCstYardBtn,
+                "ind_cst_market" => _indCstMarketBtn,
+                "tac_rft_bay" => _tacRftBayBtn,
+                "tac_rft_quote" => _tacRftQuoteBtn,
+                "tac_rft_works" => _tacRftWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8443,6 +8458,14 @@ namespace TacSim.UI
             _mktHstMarketBtn = null;
             _mktHstVendorsBtn = null;
             _mktHstChartBtn = null;
+            LatestIndustryFacilityCostRules = null;
+            LatestTacticsComponentRefitRules = null;
+            _indCstWorksBtn = null;
+            _indCstYardBtn = null;
+            _indCstMarketBtn = null;
+            _tacRftBayBtn = null;
+            _tacRftQuoteBtn = null;
+            _tacRftWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15129,6 +15152,14 @@ namespace TacSim.UI
             _mktHstMarketBtn = null;
             _mktHstVendorsBtn = null;
             _mktHstChartBtn = null;
+            LatestIndustryFacilityCostRules = null;
+            LatestTacticsComponentRefitRules = null;
+            _indCstWorksBtn = null;
+            _indCstYardBtn = null;
+            _indCstMarketBtn = null;
+            _tacRftBayBtn = null;
+            _tacRftQuoteBtn = null;
+            _tacRftWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24463,6 +24494,36 @@ namespace TacSim.UI
                 SetRect(_mktHstVendorsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mktHstChartBtn = CreateButton(hstcXi.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(hstChartCmdXi));
                 SetRect(_mktHstChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryFacilityCostRules = TacSimEconomyParsers.BuildIndustryFacilityCostRulesAdvisor(tradeForIndustry);
+                var cstXj = LatestIndustryFacilityCostRules;
+                var cstcXj = CreateCardRow(_industryOrderCardsRoot, "IndustryFacilityCostRulesCard", new Color(0.22f, 0.25f, 0.24f, 0.96f), 40f);
+                var cstlXj = CreateText(cstcXj.transform, $"[FACILITY COST: {cstXj.StatusLabel}] {cstXj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cstlXj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cstWorksCmdXj = cstXj.CheckWorksCommand;
+                string cstYardCmdXj = cstXj.CheckYardCommand;
+                string cstMarketCmdXj = cstXj.CheckMarketCommand;
+                _indCstWorksBtn = CreateButton(cstcXj.transform, "WORKS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cstWorksCmdXj));
+                SetRect(_indCstWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indCstYardBtn = CreateButton(cstcXj.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstYardCmdXj));
+                SetRect(_indCstYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indCstMarketBtn = CreateButton(cstcXj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstMarketCmdXj));
+                SetRect(_indCstMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsComponentRefitRules = TacSimEconomyParsers.BuildTacticsComponentRefitRulesAdvisor(tradeForIndustry);
+                var rftXj = LatestTacticsComponentRefitRules;
+                var rftcXj = CreateCardRow(_industryOrderCardsRoot, "TacticsComponentRefitRulesCard", new Color(0.24f, 0.22f, 0.28f, 0.96f), 40f);
+                var rftlXj = CreateText(rftcXj.transform, $"[COMPONENT REFIT: {rftXj.StatusLabel}] {rftXj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(rftlXj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string rftBayCmdXj = rftXj.CheckBayCommand;
+                string rftQuoteCmdXj = rftXj.CheckQuoteCommand;
+                string rftWorksCmdXj = rftXj.CheckWorksCommand;
+                _tacRftBayBtn = CreateButton(rftcXj.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(rftBayCmdXj));
+                SetRect(_tacRftBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacRftQuoteBtn = CreateButton(rftcXj.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftQuoteCmdXj));
+                SetRect(_tacRftQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacRftWorksBtn = CreateButton(rftcXj.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(rftWorksCmdXj));
+                SetRect(_tacRftWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
