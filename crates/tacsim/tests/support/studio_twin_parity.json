@@ -12907,5 +12907,119 @@
       }
     },
     "expectedRebalance2Changed": false
+  },
+  "frontierRaiderEncounterWizard": {
+    "cases": [
+      {
+        "name": "frontierSkirmishDefault",
+        "opts": {
+          "slug": "ahuna_skirmish",
+          "label": "Ahuna Skirmish",
+          "archetype": "frontier_skirmish"
+        },
+        "expected": {
+          "id": "tacsim.field.ahuna_skirmish",
+          "repoPath": "field/ahuna_skirmish.json",
+          "summary": "Generated frontier_skirmish frontier raider table Ahuna Skirmish (field/ahuna_skirmish.json, 2 waves, 5 hulls).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "schema": 5,
+          "partyCount": 2,
+          "totalHulls": 5,
+          "allRampsValid": true,
+          "auditScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "waveCount": 2,
+          "minBudgetScore": 835,
+          "maxBudgetScore": 1426,
+          "maxStepRatio": 1.71,
+          "campaignCurveScore": 100,
+          "curveGrade": "A",
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      },
+      {
+        "name": "convoyInterdictionCustomSite",
+        "opts": {
+          "slug": "urvara_corsairs",
+          "label": "Urvara Corsairs",
+          "archetype": "convoy_interdiction",
+          "sitePortId": "urvara_port"
+        },
+        "expected": {
+          "id": "tacsim.field.urvara_corsairs",
+          "repoPath": "field/urvara_corsairs.json",
+          "summary": "Generated convoy_interdiction frontier raider table Urvara Corsairs (field/urvara_corsairs.json, 3 waves, 9 hulls).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "schema": 5,
+          "partyCount": 3,
+          "totalHulls": 9,
+          "allRampsValid": true,
+          "auditScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "waveCount": 3,
+          "minBudgetScore": 864,
+          "maxBudgetScore": 2478,
+          "maxStepRatio": 1.74,
+          "campaignCurveScore": 100,
+          "curveGrade": "A",
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      },
+      {
+        "name": "heavyRaiderGauntlet",
+        "opts": {
+          "slug": "vesta_gauntlet",
+          "label": "Vesta Gauntlet",
+          "archetype": "heavy_raider_gauntlet",
+          "sitePortId": "ahuna_port",
+          "carrierUnit": "tacsim.unit.dray",
+          "primaryHullUnit": "tacsim.unit.line_tank",
+          "heavyHullUnit": "tacsim.unit.heavy_mk1"
+        },
+        "expected": {
+          "id": "tacsim.field.vesta_gauntlet",
+          "repoPath": "field/vesta_gauntlet.json",
+          "summary": "Generated heavy_raider_gauntlet frontier raider table Vesta Gauntlet (field/vesta_gauntlet.json, 3 waves, 13 hulls).",
+          "previewReadyToStage": true,
+          "previewOverallScore": 100,
+          "previewOverallGrade": "A",
+          "previewSummary": "Quality A 100% (1/1 audited, 0 err, 0 warn) · Refs A 100%",
+          "schema": 5,
+          "partyCount": 3,
+          "totalHulls": 13,
+          "allRampsValid": true,
+          "auditScore": 100,
+          "auditErrorCount": 0,
+          "auditWarningCount": 0,
+          "waveCount": 3,
+          "minBudgetScore": 1382,
+          "maxBudgetScore": 4788,
+          "maxStepRatio": 1.93,
+          "campaignCurveScore": 100,
+          "curveGrade": "A",
+          "readinessScore": 100,
+          "readinessGrade": "A",
+          "readyForRelease": true,
+          "totalErrors": 0,
+          "totalWarnings": 0
+        }
+      }
+    ]
   }
 }

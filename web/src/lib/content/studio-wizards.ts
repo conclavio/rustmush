@@ -42,6 +42,7 @@ export type ComponentArchetype = "weapon" | "sensor_ecm" | "space_mount" | "reci
 export type CorridorArchetype = "belt_trade_spur" | "outer_mining_loop" | "patrol_escort_lane";
 export type QuestPackArchetype = "station_onboarding" | "trade_delivery" | "branching_choice_arc";
 export type ArenaArchetype = "crossroads_skirmish" | "twin_ridge_assault" | "proving_duel_ground";
+export type EncounterArchetype = "frontier_skirmish" | "convoy_interdiction" | "heavy_raider_gauntlet";
 
 export interface WizardGeneratedFile {
   id: string;
@@ -1950,6 +1951,268 @@ export function buildNewArenaDraft(opts: {
     },
     companions: [],
     summary: `Generated ${arch} tactical arena ${label} (${repoPath}, ${cols}x${rows}, ${redOffsets.length}v${redOffsets.length}).`,
+  };
+}
+
+/**
+ * Generate a Schema-5 Frontier Raider Encounter table (`field/<slug>.json`) with
+ * valid carrier ramp reach, monotonically escalating director threat gates, heavy-wave
+ * cooldown respite, and bounded resolve scoring Grade A 100% across all Encounter
+ * auditors, campaign curve checks, and pre-stage workspace gates.
+ */
+export function buildNewEncounterDraft(opts: {
+  slug: string;
+  label: string;
+  archetype: EncounterArchetype;
+  sitePortId?: string;
+  carrierUnit?: string;
+  primaryHullUnit?: string;
+  heavyHullUnit?: string;
+}): WizardResult {
+  const slug = sanitizeSlug(opts.slug, "belt_raiders");
+  const label = opts.label.trim() || "Belt Raiders";
+  const arch: EncounterArchetype =
+    opts.archetype === "convoy_interdiction" || opts.archetype === "heavy_raider_gauntlet"
+      ? opts.archetype
+      : "frontier_skirmish";
+  const sitePortId = opts.sitePortId?.trim() || "ahuna_port";
+  const carrierUnit = opts.carrierUnit?.trim() || "tacsim.unit.dray";
+  const primaryHullUnit = opts.primaryHullUnit?.trim() || "tacsim.unit.line_tank";
+  const heavyHullUnit = opts.heavyHullUnit?.trim() || "tacsim.unit.heavy_mk1";
+
+  const packId = `tacsim.field.${slug}`;
+  const repoPath = `field/${slug}.json`;
+
+  interface WaveSpec {
+    suffix: string;
+    waveLabel: string;
+    leader: string;
+    organization: string;
+    resolvePermille: number;
+    carrierName: string;
+    cell: [number, number];
+    ramp: [number, number];
+    headingMdeg: number;
+    hulls: Array<{ unit: string; name: string }>;
+    presenceFlights: number;
+    oreKg: number;
+    cooldownIcS: number;
+  }
+
+  let waves: WaveSpec[];
+  if (arch === "convoy_interdiction") {
+    waves = [
+      {
+        suffix: "picket",
+        waveLabel: `${label} Picket`,
+        leader: "Dario Kest",
+        organization: `${label} Corsairs`,
+        resolvePermille: 500,
+        carrierName: `${label} Cutter`,
+        cell: [24, -6],
+        ramp: [27, -6],
+        headingMdeg: 90000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Picket One` },
+          { unit: primaryHullUnit, name: `${label} Picket Two` },
+        ],
+        presenceFlights: 2,
+        oreKg: 800,
+        cooldownIcS: 28800,
+      },
+      {
+        suffix: "ambush",
+        waveLabel: `${label} Ambush`,
+        leader: "Maren Voss",
+        organization: `${label} Corsairs`,
+        resolvePermille: 650,
+        carrierName: `${label} Lander`,
+        cell: [-28, 10],
+        ramp: [-25, 10],
+        headingMdeg: 90000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Ambush One` },
+          { unit: primaryHullUnit, name: `${label} Ambush Two` },
+          { unit: primaryHullUnit, name: `${label} Ambush Three` },
+        ],
+        presenceFlights: 3,
+        oreKg: 1500,
+        cooldownIcS: 36000,
+      },
+      {
+        suffix: "interdictor",
+        waveLabel: `${label} Interdictors`,
+        leader: "Sora Lind",
+        organization: `${label} Corsairs`,
+        resolvePermille: 750,
+        carrierName: `${label} Heavy Barge`,
+        cell: [38, 16],
+        ramp: [41, 16],
+        headingMdeg: 270000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Escort One` },
+          { unit: primaryHullUnit, name: `${label} Escort Two` },
+          { unit: primaryHullUnit, name: `${label} Escort Three` },
+          { unit: heavyHullUnit, name: `${label} Hammer` },
+        ],
+        presenceFlights: 4,
+        oreKg: 2400,
+        cooldownIcS: 43200,
+      },
+    ];
+  } else if (arch === "heavy_raider_gauntlet") {
+    waves = [
+      {
+        suffix: "vanguard",
+        waveLabel: `${label} Vanguard`,
+        leader: "Renn Taro",
+        organization: `${label} Bastion`,
+        resolvePermille: 600,
+        carrierName: `${label} Vanguard Barge`,
+        cell: [28, -8],
+        ramp: [31, -8],
+        headingMdeg: 90000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Vanguard One` },
+          { unit: primaryHullUnit, name: `${label} Vanguard Two` },
+          { unit: primaryHullUnit, name: `${label} Vanguard Three` },
+        ],
+        presenceFlights: 3,
+        oreKg: 1000,
+        cooldownIcS: 28800,
+      },
+      {
+        suffix: "breach",
+        waveLabel: `${label} Breach Column`,
+        leader: "Kira Solis",
+        organization: `${label} Bastion`,
+        resolvePermille: 750,
+        carrierName: `${label} Breach Barge`,
+        cell: [36, 10],
+        ramp: [39, 10],
+        headingMdeg: 270000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Breach One` },
+          { unit: primaryHullUnit, name: `${label} Breach Two` },
+          { unit: primaryHullUnit, name: `${label} Breach Three` },
+          { unit: heavyHullUnit, name: `${label} Anvil` },
+        ],
+        presenceFlights: 4,
+        oreKg: 2000,
+        cooldownIcS: 43200,
+      },
+      {
+        suffix: "siege",
+        waveLabel: `${label} Siege Line`,
+        leader: "Vex Korin",
+        organization: `${label} Bastion`,
+        resolvePermille: 900,
+        carrierName: `${label} Siege Barge`,
+        cell: [42, -14],
+        ramp: [39, -14],
+        headingMdeg: 270000,
+        hulls: [
+          { unit: heavyHullUnit, name: `${label} Siege One` },
+          { unit: heavyHullUnit, name: `${label} Siege Two` },
+          { unit: heavyHullUnit, name: `${label} Siege Three` },
+          { unit: primaryHullUnit, name: `${label} Escort One` },
+          { unit: primaryHullUnit, name: `${label} Escort Two` },
+          { unit: primaryHullUnit, name: `${label} Escort Three` },
+        ],
+        presenceFlights: 5,
+        oreKg: 3200,
+        cooldownIcS: 57600,
+      },
+    ];
+  } else {
+    waves = [
+      {
+        suffix: "scouts",
+        waveLabel: `${label} Scouts`,
+        leader: "Varga Kest",
+        organization: `${label} Outriders`,
+        resolvePermille: 450,
+        carrierName: `${label} Skiff`,
+        cell: [26, -4],
+        ramp: [29, -4],
+        headingMdeg: 90000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Scout One` },
+          { unit: primaryHullUnit, name: `${label} Scout Two` },
+        ],
+        presenceFlights: 2,
+        oreKg: 600,
+        cooldownIcS: 28800,
+      },
+      {
+        suffix: "line",
+        waveLabel: `${label} Raiders`,
+        leader: "Oda Marrin",
+        organization: `${label} Syndicate`,
+        resolvePermille: 650,
+        carrierName: `${label} Barge`,
+        cell: [36, 12],
+        ramp: [39, 12],
+        headingMdeg: 270000,
+        hulls: [
+          { unit: primaryHullUnit, name: `${label} Raider One` },
+          { unit: primaryHullUnit, name: `${label} Raider Two` },
+          { unit: primaryHullUnit, name: `${label} Raider Three` },
+        ],
+        presenceFlights: 3,
+        oreKg: 1200,
+        cooldownIcS: 43200,
+      },
+    ];
+  }
+
+  let totalHulls = 0;
+  const raiders = waves.map((w) => {
+    totalHulls += w.hulls.length;
+    return {
+      id: `tacsim.raider.${slug}_${w.suffix}`,
+      label: w.waveLabel,
+      leader: w.leader,
+      organization: w.organization,
+      resolve_permille: w.resolvePermille,
+      site: sitePortId,
+      carrier: {
+        unit: carrierUnit,
+        name: w.carrierName,
+        cell: [w.cell[0], w.cell[1]],
+        heading_mdeg: w.headingMdeg,
+        ramp: [w.ramp[0], w.ramp[1]],
+      },
+      units: w.hulls.map((h) => ({
+        unit: h.unit,
+        name: h.name,
+        heading_mdeg: w.headingMdeg,
+      })),
+      director: {
+        presence_flights: w.presenceFlights,
+        ore_kg: w.oreKg,
+        cooldown_ic_s: w.cooldownIcS,
+        threat: w.hulls.length,
+      },
+    };
+  });
+
+  const doc: JsonValue = {
+    schema: 5,
+    brief: `${label} frontier raider encounter table (${arch}, ${raiders.length} escalating waves targeting ${sitePortId}) created via Content Studio Encounter Wizard.`,
+    raiders,
+  };
+
+  return {
+    primary: {
+      id: packId,
+      repoPath,
+      tab: "components",
+      doc,
+      registrationSnippet: newPackRegistrationSnippet(packId, repoPath),
+    },
+    companions: [],
+    summary: `Generated ${arch} frontier raider table ${label} (${repoPath}, ${raiders.length} waves, ${totalHulls} hulls).`,
   };
 }
 

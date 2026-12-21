@@ -1951,6 +1951,144 @@ namespace TacSim.UI
             };
         }
 
+        public static WizardResult BuildNewEncounterDraft(
+            string rawSlug,
+            string rawLabel,
+            string archetype = "frontier_skirmish",
+            string rawSitePortId = null,
+            string rawCarrierUnit = null,
+            string rawPrimaryHullUnit = null,
+            string rawHeavyHullUnit = null)
+        {
+            string slug = SanitizeSlug(rawSlug, "belt_raiders");
+            string label = string.IsNullOrWhiteSpace(rawLabel) ? "Belt Raiders" : rawLabel.Trim();
+            string arch = archetype == "convoy_interdiction" || archetype == "heavy_raider_gauntlet"
+                ? archetype
+                : "frontier_skirmish";
+            string sitePortId = string.IsNullOrWhiteSpace(rawSitePortId) ? "ahuna_port" : rawSitePortId.Trim();
+            string carrierUnit = string.IsNullOrWhiteSpace(rawCarrierUnit) ? "tacsim.unit.dray" : rawCarrierUnit.Trim();
+            string primaryHullUnit = string.IsNullOrWhiteSpace(rawPrimaryHullUnit) ? "tacsim.unit.line_tank" : rawPrimaryHullUnit.Trim();
+            string heavyHullUnit = string.IsNullOrWhiteSpace(rawHeavyHullUnit) ? "tacsim.unit.heavy_mk1" : rawHeavyHullUnit.Trim();
+
+            string packId = "tacsim.field." + slug;
+            string repoPath = "field/" + slug + ".json";
+
+            var raiders = JsonNode.NewArray();
+            int totalHulls = 0;
+
+            void AddWave(
+                string suffix,
+                string waveLabel,
+                string leader,
+                string org,
+                int resolvePermille,
+                string carrierName,
+                int cellX, int cellY,
+                int rampX, int rampY,
+                int headingMdeg,
+                (string unit, string name)[] hulls,
+                int presenceFlights,
+                int oreKg,
+                int cooldownIcS)
+            {
+                totalHulls += hulls.Length;
+                var party = JsonNode.NewObject();
+                party["id"] = JsonNode.FromString($"tacsim.raider.{slug}_{suffix}");
+                party["label"] = JsonNode.FromString(waveLabel);
+                party["leader"] = JsonNode.FromString(leader);
+                party["organization"] = JsonNode.FromString(org);
+                party["resolve_permille"] = JsonNode.FromLong(resolvePermille);
+                party["site"] = JsonNode.FromString(sitePortId);
+
+                var carrier = JsonNode.NewObject();
+                carrier["unit"] = JsonNode.FromString(carrierUnit);
+                carrier["name"] = JsonNode.FromString(carrierName);
+                var cellArr = JsonNode.NewArray();
+                cellArr.Add(JsonNode.FromLong(cellX));
+                cellArr.Add(JsonNode.FromLong(cellY));
+                carrier["cell"] = cellArr;
+                carrier["heading_mdeg"] = JsonNode.FromLong(headingMdeg);
+                var rampArr = JsonNode.NewArray();
+                rampArr.Add(JsonNode.FromLong(rampX));
+                rampArr.Add(JsonNode.FromLong(rampY));
+                carrier["ramp"] = rampArr;
+                party["carrier"] = carrier;
+
+                var unitsArr = JsonNode.NewArray();
+                for (int i = 0; i < hulls.Length; i++)
+                {
+                    var u = JsonNode.NewObject();
+                    u["unit"] = JsonNode.FromString(hulls[i].unit);
+                    u["name"] = JsonNode.FromString(hulls[i].name);
+                    u["heading_mdeg"] = JsonNode.FromLong(headingMdeg);
+                    unitsArr.Add(u);
+                }
+                party["units"] = unitsArr;
+
+                var dir = JsonNode.NewObject();
+                dir["presence_flights"] = JsonNode.FromLong(presenceFlights);
+                dir["ore_kg"] = JsonNode.FromLong(oreKg);
+                dir["cooldown_ic_s"] = JsonNode.FromLong(cooldownIcS);
+                dir["threat"] = JsonNode.FromLong(hulls.Length);
+                party["director"] = dir;
+
+                raiders.Add(party);
+            }
+
+            if (arch == "convoy_interdiction")
+            {
+                AddWave("picket", label + " Picket", "Dario Kest", label + " Corsairs", 500, label + " Cutter", 24, -6, 27, -6, 90000,
+                    new[] { (primaryHullUnit, label + " Picket One"), (primaryHullUnit, label + " Picket Two") },
+                    2, 800, 28800);
+                AddWave("ambush", label + " Ambush", "Maren Voss", label + " Corsairs", 650, label + " Lander", -28, 10, -25, 10, 90000,
+                    new[] { (primaryHullUnit, label + " Ambush One"), (primaryHullUnit, label + " Ambush Two"), (primaryHullUnit, label + " Ambush Three") },
+                    3, 1500, 36000);
+                AddWave("interdictor", label + " Interdictors", "Sora Lind", label + " Corsairs", 750, label + " Heavy Barge", 38, 16, 41, 16, 270000,
+                    new[] { (primaryHullUnit, label + " Escort One"), (primaryHullUnit, label + " Escort Two"), (primaryHullUnit, label + " Escort Three"), (heavyHullUnit, label + " Hammer") },
+                    4, 2400, 43200);
+            }
+            else if (arch == "heavy_raider_gauntlet")
+            {
+                AddWave("vanguard", label + " Vanguard", "Renn Taro", label + " Bastion", 600, label + " Vanguard Barge", 28, -8, 31, -8, 90000,
+                    new[] { (primaryHullUnit, label + " Vanguard One"), (primaryHullUnit, label + " Vanguard Two"), (primaryHullUnit, label + " Vanguard Three") },
+                    3, 1000, 28800);
+                AddWave("breach", label + " Breach Column", "Kira Solis", label + " Bastion", 750, label + " Breach Barge", 36, 10, 39, 10, 270000,
+                    new[] { (primaryHullUnit, label + " Breach One"), (primaryHullUnit, label + " Breach Two"), (primaryHullUnit, label + " Breach Three"), (heavyHullUnit, label + " Anvil") },
+                    4, 2000, 43200);
+                AddWave("siege", label + " Siege Line", "Vex Korin", label + " Bastion", 900, label + " Siege Barge", 42, -14, 39, -14, 270000,
+                    new[] { (heavyHullUnit, label + " Siege One"), (heavyHullUnit, label + " Siege Two"), (heavyHullUnit, label + " Siege Three"), (primaryHullUnit, label + " Escort One"), (primaryHullUnit, label + " Escort Two"), (primaryHullUnit, label + " Escort Three") },
+                    5, 3200, 57600);
+            }
+            else
+            {
+                AddWave("scouts", label + " Scouts", "Varga Kest", label + " Outriders", 450, label + " Skiff", 26, -4, 29, -4, 90000,
+                    new[] { (primaryHullUnit, label + " Scout One"), (primaryHullUnit, label + " Scout Two") },
+                    2, 600, 28800);
+                AddWave("line", label + " Raiders", "Oda Marrin", label + " Syndicate", 650, label + " Barge", 36, 12, 39, 12, 270000,
+                    new[] { (primaryHullUnit, label + " Raider One"), (primaryHullUnit, label + " Raider Two"), (primaryHullUnit, label + " Raider Three") },
+                    3, 1200, 43200);
+            }
+
+            int waveCount = raiders.AsArray().Count;
+            var doc = JsonNode.NewObject();
+            doc["schema"] = JsonNode.FromLong(5);
+            doc["brief"] = JsonNode.FromString($"{label} frontier raider encounter table ({arch}, {waveCount} escalating waves targeting {sitePortId}) created via Content Studio Encounter Wizard.");
+            doc["raiders"] = raiders;
+
+            return new WizardResult
+            {
+                Primary = new WizardGeneratedFile
+                {
+                    Id = packId,
+                    RepoPath = repoPath,
+                    Tab = ContentStudioTab.Components,
+                    Doc = doc,
+                    RegistrationSnippet = TacSimContentStudioModel.NewPackRegistrationSnippet(packId, repoPath),
+                },
+                Summary = $"Generated {arch} frontier raider table {label} ({repoPath}, {waveCount} waves, {totalHulls} hulls).",
+            };
+        }
+
         private static JsonNode MakeInteriorExit(string from, string to, string[] names)
         {
             var e = JsonNode.NewObject();

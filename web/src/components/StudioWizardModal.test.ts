@@ -316,4 +316,31 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.primary.id).toBe("tacsim.pack.dust_basin");
     expect(res.summary).toContain("6v6");
   });
+
+  it("switches to New Raider Encounters domain, auto-populates live catalog port/units for Grade A 100% preview, and stages raiders pack (PR 245)", async () => {
+    const onGenerate = vi.fn();
+    render(StudioWizardModal, {
+      onGenerate,
+      onClose: vi.fn(),
+      catalog: sampleCatalog(),
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Raider Encounters" }));
+    expect(screen.getByLabelText("Encounter Archetype")).toBeTruthy();
+    expect((screen.getByLabelText("Target Frontier Port ID") as HTMLInputElement).value).toBe("phobos_port");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.change(screen.getByLabelText("Encounter Archetype"), {
+      target: { value: "heavy_raider_gauntlet" },
+    });
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+    const res = onGenerate.mock.calls[0]![0];
+    expect(res.primary.tab).toBe("components");
+    expect(res.primary.repoPath).toBe("field/belt_raiders.json");
+    expect(res.primary.id).toBe("tacsim.field.belt_raiders");
+    expect(res.summary).toContain("3 waves, 13 hulls");
+  });
 });

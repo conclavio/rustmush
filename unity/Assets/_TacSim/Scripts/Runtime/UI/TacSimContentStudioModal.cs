@@ -852,6 +852,25 @@ namespace TacSim.UI
                 holdSeconds));
         }
 
+        public void CreateNewEncounterFromWizard(
+            string slug = "belt_raiders",
+            string label = "Belt Raiders",
+            string archetype = "frontier_skirmish",
+            string sitePortId = null,
+            string carrierUnit = null,
+            string primaryHullUnit = null,
+            string heavyHullUnit = null)
+        {
+            ApplyWizardResult(TacSimContentWizardModel.BuildNewEncounterDraft(
+                slug,
+                label,
+                archetype,
+                sitePortId,
+                carrierUnit,
+                primaryHullUnit,
+                heavyHullUnit));
+        }
+
         public void CreateNewLookFromWizard(
             string slug = "vanguard_tank",
             string label = "Vanguard Tank",

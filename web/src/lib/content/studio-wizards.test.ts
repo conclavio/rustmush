@@ -3,6 +3,7 @@ import {
   buildNewArenaDraft,
   buildNewComponentDraft,
   buildNewCorridorDraft,
+  buildNewEncounterDraft,
   buildNewLookDraft,
   buildNewQuestPackDraft,
   buildNewStationDraft,
@@ -12,11 +13,18 @@ import {
   type ArenaArchetype,
   type ComponentArchetype,
   type CorridorArchetype,
+  type EncounterArchetype,
   type QuestPackArchetype,
   type StationArchetype,
   type UnitArchetype,
 } from "./studio-wizards";
 import { analyzeArenaReadiness } from "./arena-route-audit";
+import {
+  analyzeEncounterSuiteReadiness,
+  analyzeRaiderCampaignCurve,
+  analyzeRaidersDoc,
+  auditRaidersEncounter,
+} from "./encounter-studio";
 import { extractQuestModels } from "./quest-editor";
 import { analyzeQuestPackCampaignReadiness, auditQuestPack } from "./quest-integrity-audit";
 import { auditCorridorArbitrageStability } from "./corridor-arbitrage";
@@ -418,6 +426,50 @@ describe("studio-wizards", () => {
       expect(readiness.readinessScore).toBe(100);
       expect(readiness.routeHealthScore).toBe(100);
       expect(readiness.matchFairnessScore).toBe(100);
+      expect(readiness.totalErrors).toBe(0);
+      expect(readiness.totalWarnings).toBe(0);
+    }
+  });
+
+  it("generates Schema-5 Frontier Raider encounter packs scoring Grade A 100% across audit, campaign curve, readiness, and pre-stage gates (PR 245)", () => {
+    const archetypes: EncounterArchetype[] = [
+      "frontier_skirmish",
+      "convoy_interdiction",
+      "heavy_raider_gauntlet",
+    ];
+    for (const archetype of archetypes) {
+      const draft = buildNewEncounterDraft({
+        slug: `raids_${archetype}`,
+        label: `Raids ${archetype}`,
+        archetype,
+      });
+      expect(draft.primary.id).toBe(`tacsim.field.raids_${archetype}`);
+      expect(draft.primary.repoPath).toBe(`field/raids_${archetype}.json`);
+      expect(draft.primary.tab).toBe("components");
+
+      const preview = previewWizardDraftQuality(draft, null);
+      expect(preview.readyToStage).toBe(true);
+      expect(preview.rollup.overallGrade).toBe("A");
+      expect(preview.rollup.overallScore).toBe(100);
+
+      const parsed = analyzeRaidersDoc(draft.primary.doc);
+      expect(parsed.schema).toBe(5);
+      expect(parsed.parties.every((p) => p.rampValid)).toBe(true);
+
+      const audit = auditRaidersEncounter(draft.primary.doc, null);
+      expect(audit.encounterScore).toBe(100);
+      expect(audit.errorCount).toBe(0);
+      expect(audit.warningCount).toBe(0);
+
+      const curve = analyzeRaiderCampaignCurve(draft.primary.doc, null);
+      expect(curve.campaignCurveScore).toBe(100);
+      expect(curve.curveGrade).toBe("A");
+      expect(curve.maxStepRatio).toBeLessThanOrEqual(2.2);
+
+      const readiness = analyzeEncounterSuiteReadiness(draft.primary.doc, "raiders_table", null);
+      expect(readiness.readyForRelease).toBe(true);
+      expect(readiness.grade).toBe("A");
+      expect(readiness.readinessScore).toBe(100);
       expect(readiness.totalErrors).toBe(0);
       expect(readiness.totalWarnings).toBe(0);
     }
