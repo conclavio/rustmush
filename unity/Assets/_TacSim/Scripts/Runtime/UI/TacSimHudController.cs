@@ -7759,6 +7759,11 @@ namespace TacSim.UI
                 return false;
             string gCode = row.GoodCode ?? string.Empty;
             string iName = row.ItemName ?? string.Empty;
+            if (gCode.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                gCode.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                iName.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                iName.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
             if (!refit.CargoEmpty)
             {
                 if (!string.IsNullOrEmpty(gCode) && _boundTradeState.GetHoldCommodityQuantity(gCode) > 0)

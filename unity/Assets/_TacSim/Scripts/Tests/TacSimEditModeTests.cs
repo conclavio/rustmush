@@ -11827,7 +11827,7 @@ namespace TacSim.Tests
                 string blockedMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(blocked);
                 StringAssert.Contains("[CLEAR HOLD FIRST]", blockedMarkup);
                 StringAssert.Contains("Cargo: 2t [CLEAR]", blockedMarkup);
-                StringAssert.Contains("Stores: 4d [CLEAR]", blockedMarkup);
+                StringAssert.Contains("Stores: 4d OK", blockedMarkup);
 
                 // 2. Empty cargo & stores with propellant still in tank -> READY TO REFIT
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -12753,7 +12753,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY] Cargo empty | Stores empty | Tank 6t OK", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("[READY] Cargo empty | Stores 0d OK | Tank 6t OK", hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -13958,7 +13958,7 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 4000, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 5000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 6, ""stores_limit_days"": 120,
                             ""items"": []
@@ -13976,7 +13976,7 @@ namespace TacSim.Tests
                         ""stowage"": {
                             ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
                             ""tank_kg"": 5000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""stores_days"": 6, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }

@@ -1923,7 +1923,7 @@ describe("QuestsStore", () => {
   });
 
   it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
-    const store = new QuestStore();
+    const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
       room_markers: [

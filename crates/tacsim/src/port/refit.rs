@@ -208,10 +208,7 @@ fn plan_refit(ctx: &Ctx<'_>) -> Result<RefitPlan, String> {
                     let fits = stowage.values().any(|comp| {
                         comp.accepts.contains(&good.stowage)
                             && comp.limits.iter().all(|(measure, limit)| {
-                                good.per_unit(measure)
-                                    .unwrap_or(0)
-                                    .saturating_mul(qty)
-                                    <= *limit
+                                good.per_unit(measure).unwrap_or(0).saturating_mul(qty) <= *limit
                             })
                     });
                     if !fits {

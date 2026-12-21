@@ -119,7 +119,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const readyStrip = screen.getByLabelText("refit hold readiness");
     expect(readyStrip.textContent).toContain("[READY TO REFIT]");
     expect(readyStrip.textContent).toContain("✓ Cargo empty");
-    expect(readyStrip.textContent).toContain("✓ Stores empty");
+    expect(readyStrip.textContent).toContain("Stores 0 d OK");
   });
 
   it("renders Step 6 prospecting checklist and 1-click rig/prep commands inside Dray-P Vehicle Bay modal", async () => {
@@ -4246,8 +4246,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(deck.textContent).toContain("Rent 3.00cr/day");
     expect(deck.textContent).toContain("Chartered hull cargo must be sold from your hold");
 
-    const storeBtnDisabled = within(deck).getByRole("button", { name: "Store 1 →" }) as HTMLButtonElement;
-    expect(storeBtnDisabled.disabled).toBe(true);
+    const storeBtnsDisabled = within(deck).getAllByRole("button", { name: "Store 1 →" }) as HTMLButtonElement[];
+    expect(storeBtnsDisabled.length).toBeGreaterThanOrEqual(1);
+    expect(storeBtnsDisabled.every((btn) => btn.disabled)).toBe(true);
 
     // Selecting "All" moves all 3 Structural Alloys from Locker -> Hold
     await fireEvent.click(within(deck).getByRole("button", { name: "All" }));
@@ -4262,7 +4263,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Port Locker (1)" }));
     const deck2 = screen.getByLabelText("ship hold and port locker transfer");
     await fireEvent.click(within(deck2).getByRole("button", { name: "5" }));
-    await fireEvent.click(within(deck2).getByRole("button", { name: "Store 5 →" }));
+    const storeFiveBtns = within(deck2).getAllByRole("button", { name: "Store 5 →" });
+    await fireEvent.click(storeFiveBtns[0]);
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metals:5=502");
     r2.unmount();
   });

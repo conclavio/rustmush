@@ -177,7 +177,6 @@ namespace TacSim.UI
             var headerBar = CreatePanel(_root.transform, "MinimapHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 0f), new Color(0.06f, 0.12f, 0.20f, 0.95f));
             SetRect(headerBar.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
             var headerBtn = headerBar.AddComponent<Button>();
-            headerBtn.transition = Selectable.Transition.None;
             headerBtn.onClick.AddListener(() =>
             {
                 if (ActiveStage == TacSimActiveStage.StationWalk)

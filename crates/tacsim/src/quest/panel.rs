@@ -456,7 +456,8 @@ fn room_markers_for(
                 "category": category_label(&first.definition),
                 "quest_count": in_progress.len(),
             }));
-        } else if let Some(summary) = crate::port::passenger::board::awaiting_passage_summary(w, npc)
+        } else if let Some(summary) =
+            crate::port::passenger::board::awaiting_passage_summary(w, npc)
         {
             markers.push(json!({
                 "npc_id": format!("#{}", npc.0),
@@ -1372,7 +1373,9 @@ mod tests {
         let rosalind = w
             .create(ObjKind::Npc, "Rosalind", GOD, Some(room_b))
             .unwrap();
-        let player = w.create(ObjKind::Player, "Nick", GOD, Some(room_b)).unwrap();
+        let player = w
+            .create(ObjKind::Player, "Nick", GOD, Some(room_b))
+            .unwrap();
         w.set_connected(player, true);
         for npc in [giver, dov, rosalind] {
             w.set_attr(

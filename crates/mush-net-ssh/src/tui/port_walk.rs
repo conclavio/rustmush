@@ -1971,9 +1971,8 @@ impl PortWalkState {
     /// guided tour preferred at equal urgency) matching the currently selected NPC in the Talk drawer.
     #[must_use]
     pub fn selected_npc_quest_marker(&self) -> Option<&QuestMarker> {
-        let is_quest = |m: &&QuestMarker| {
-            matches!(m.marker.as_str(), "turn_in" | "available" | "in_progress")
-        };
+        let is_quest =
+            |m: &&QuestMarker| matches!(m.marker.as_str(), "turn_in" | "available" | "in_progress");
         let sel = self.selected_npc_name.trim();
         if !sel.is_empty() {
             if let Some(m) = self
@@ -15392,7 +15391,9 @@ mod tests {
 
         let blocked_txt = render_trade(&mut st);
         assert!(
-            blocked_txt.contains("[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 5/7]"),
+            blocked_txt.contains(
+                "[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 5/7]"
+            ),
             "expected Step 5 refit prep banner:\n{blocked_txt}"
         );
 
@@ -15435,15 +15436,16 @@ mod tests {
         st.trade_subtab = 2;
         st.hold_vault_id = Some(41);
         st.hold_charter_locked = false;
-        st.supply_details.push(crate::tui::trade_desk::StowageItemDetail {
-            good: "tacsim:provisions".into(),
-            label: "Voyage Provisions".into(),
-            category: "ship_supply".into(),
-            unit: "d".into(),
-            stowage: "stow.provisions".into(),
-            qty: 12,
-            ..Default::default()
-        });
+        st.supply_details
+            .push(crate::tui::trade_desk::StowageItemDetail {
+                good: "tacsim:provisions".into(),
+                label: "Voyage Provisions".into(),
+                category: "ship_supply".into(),
+                unit: "d".into(),
+                stowage: "stow.provisions".into(),
+                qty: 12,
+                ..Default::default()
+            });
         st.locker = Some(crate::tui::trade_desk::LockerState {
             open: true,
             venue: "ceres".into(),
