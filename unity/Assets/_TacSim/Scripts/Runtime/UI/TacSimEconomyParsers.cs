@@ -29692,6 +29692,50 @@ namespace TacSim.UI
             plan.Rules.Add(new FieldDemotionStandingVoidRuleRow { Id = "absent_player_leader_twenty_eight_ic_day_deferred_void_grant", Label = "Disconnected Leader Void Grant Waits Up to 28 IC Days Until Reconnect", ValueText = "VOID_ABSENT_IC_S = 28 IC days · 10-minute / next-command window starts on reconnect · NPCs excluded", Detail = "If a player leader is disconnected or linkdead at demotion, the friendly-fire void grant stays open up to 28 IC days, starting the 10-minute or next-command decision window upon reconnect (NPC leaders are never waited for)." });
             return plan;
         }
+
+        public static FieldRecoveryExitStepsRulesPlan BuildFieldRecoveryExitStepsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldRecoveryExitStepsRulesPlan
+            {
+                ExitPipelineStepsCount = 3,
+                RampProximityMaxCells = 1,
+                ContinuationVariantsCount = 8,
+                OwedExitsDurableAcrossRestart = true,
+                CarrierLostBlocksRampExitAndPadNeverExits = true,
+                Status = "field_recovery_exit_steps_rules_ready",
+                StatusLabel = "3-Step Exit · <= 1 Cell Ramp · 8 Continuations · CarrierLost Gate · Crash-Safe owed_exits",
+                AdvisoryNote = "Running-field exits run a 3-step pipeline (kernel Withdraw within 1 ramp cell, IC condition check-in persisting owed_exits, and recover/lift/tow-load replay) across 8 continuation kinds, blocking ramp exits when the carrier is lost and surviving crashes cleanly.",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new FieldRecoveryExitStepsRuleRow { Id = "three_step_field_exit_pipeline_and_one_cell_ramp_gate", Label = "3-Step Running-Field Exit Pipeline — Within 1 Cell of Ramp Under Own Power", ValueText = "3 steps (Withdraw -> IC check-in + owed_exit -> recover re-submit) · <= 1 cell of ramp", Detail = "Leaving a running field runs in 3 atomic stages: kernel Withdraw check at next pulse (within 1 cell of carrier ramp under own power), IC condition check-in recording a durable owed_exit, and automatic re-submission of the recover, lift, or tow-load once the site record names the exit." });
+            plan.Rules.Add(new FieldRecoveryExitStepsRuleRow { Id = "eight_continuation_kinds_raider_atomic_board_and_carrier_lost_block", Label = "8 Exit Continuations, CarrierLost Block & Pad Never Counts as Exit", ValueText = "8 Then kinds (Rig, Sortie, Lift, Raider, RaiderLift, Yield, Towed, TowLoad) · CarrierLost refuses", Detail = "Exit continuations handle rigs, sortie slots, live carrier lifts, coupled tows, yielded casualties, and raiders (which board atomically in the withdrawal batch); if a hull's carrier is wrecked or gone, CarrierLost keeps it in the field since the bare pad is never an exit." });
+            plan.Rules.Add(new FieldRecoveryExitStepsRuleRow { Id = "durable_owed_exits_and_resumed_field_unit_pruning", Label = "Durable owed_exits Survive Crash Before K3 Write & Prune Resumed Snapshots", ValueText = "Check-in batch persists owed_exits · restart replays K3 exit · resumed field drops exited units", Detail = "Because owed_exits persist in the same batch as check-in, a server crash before the K3 site-record write never traps an exited rig outside its bay, and resumed fields drop every already-exited unit from the snapshot cleanly." });
+            return plan;
+        }
+
+        public static FieldPostureSyncRulesPlan BuildFieldPostureSyncRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new FieldPostureSyncRulesPlan
+            {
+                NonDefaultRefreshWallSeconds = 10,
+                CarrierOnPadAlwaysToldHold = true,
+                RecordOverridesSnapshotAtResume = true,
+                HiredNpcCrewCarriesNoPlayerTag = true,
+                DemotionLeavesUnitPostureRecordIntact = true,
+                Status = "field_posture_sync_rules_ready",
+                StatusLabel = "10 s Non-Default Refresh · Carrier Pad Always Hold · Record Beats Snapshot on Resume · NPC Crew Untagged",
+                AdvisoryNote = "Field posture sync pushes durable object postures into live arenas every second (refreshing non-default Guard/Hold every 10 wall seconds), always tells carriers on pads Hold without changing their space record, overrides stale snapshots on resume, and tags player owners for Guard while leaving hired NPC rigs untagged.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new FieldPostureSyncRuleRow { Id = "one_second_posture_sync_and_ten_second_non_default_refresh", Label = "1 s Posture Sync & 10 Wall-Second Non-Default Refresh for Rejoining Units", ValueText = "Syncs once/s on change · REFRESH_WALL_S = 10 s for Guard/Hold · demotion leaves record intact", Detail = "Unit posture lives durably on the unit object itself; the field host syncs ArenaMsg::Posture once per world second on change and re-announces non-default postures every 10 wall seconds so units that exit and rejoin recover their posture while demotion never alters the record." });
+            plan.Rules.Add(new FieldPostureSyncRuleRow { Id = "carrier_on_pad_always_told_hold_preserving_space_posture_record", Label = "Carriers on Pad Always Flown on Hold Without Overwriting Their Space Record", ValueText = "flown_by tells carrier arenas Hold regardless of record · space posture record stays untouched", Detail = "Because a carrier settled on its pad is already home, the field always feeds its arena Hold (answering only attackers, never trying to drive an immobile hull) while keeping the ship's space posture record completely intact." });
+            plan.Rules.Add(new FieldPostureSyncRuleRow { Id = "resume_record_authority_and_guard_player_owner_tagging", Label = "Record Overrides Snapshot on Resume & Guard Tags Player Owners (Not Hired NPCs)", ValueText = "at_resume applies live record before tick · Guard tracks player_of (hired NPC crew -> None)", Detail = "Resumed arenas overwrite stale snapshot postures directly from each unit's live object record before starting, and Guard retaliation tags player_of (seated player, carrier helm holder, or launching operator) while assigning None to hired NPC crew rigs." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -39498,5 +39542,53 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class FieldRecoveryExitStepsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldRecoveryExitStepsRulesPlan
+    {
+        public int ExitPipelineStepsCount = 3;
+        public int RampProximityMaxCells = 1;
+        public int ContinuationVariantsCount = 8;
+        public bool OwedExitsDurableAcrossRestart = true;
+        public bool CarrierLostBlocksRampExitAndPadNeverExits = true;
+        public List<FieldRecoveryExitStepsRuleRow> Rules { get; } = new List<FieldRecoveryExitStepsRuleRow>();
+        public string Status = "field_recovery_exit_steps_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class FieldPostureSyncRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class FieldPostureSyncRulesPlan
+    {
+        public int NonDefaultRefreshWallSeconds = 10;
+        public bool CarrierOnPadAlwaysToldHold = true;
+        public bool RecordOverridesSnapshotAtResume = true;
+        public bool HiredNpcCrewCarriesNoPlayerTag = true;
+        public bool DemotionLeavesUnitPostureRecordIntact = true;
+        public List<FieldPostureSyncRuleRow> Rules { get; } = new List<FieldPostureSyncRuleRow>();
+        public string Status = "field_posture_sync_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

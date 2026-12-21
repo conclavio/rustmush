@@ -446,6 +446,8 @@
     buildFieldCrewCustodyExtractionRulesAdvisor,
     buildFieldNpcOrdersLapseRulesAdvisor,
     buildFieldDemotionStandingVoidRulesAdvisor,
+    buildFieldRecoveryExitStepsRulesAdvisor,
+    buildFieldPostureSyncRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3696,6 +3698,12 @@
   );
   const liveFieldDemotionStandingVoidRules = $derived(
     buildFieldDemotionStandingVoidRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldRecoveryExitStepsRules = $derived(
+    buildFieldRecoveryExitStepsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveFieldPostureSyncRules = $derived(
+    buildFieldPostureSyncRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19607,6 +19615,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldDemotionStandingVoidRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field 3-Step Recovery Exit, Durable owed_exits &amp; CarrierLost Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRecoveryExitStepsRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRecoveryExitStepsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRecoveryExitStepsRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field three step recovery exit one cell ramp gate eight continuations carrierlost block and crash safe owed exits rules">
+                  <div class="order-card-head">
+                    <strong>Field 3-Step Recovery Exit</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldRecoveryExitStepsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRecoveryExitStepsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Field Unit Posture Sync, 10 s Refresh &amp; Carrier Pad Hold</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldPostureSyncRules.checkTvCommand)}>
+                      Rigs &amp; Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldPostureSyncRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldPostureSyncRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="field posture sync ten second non default refresh carrier pad always hold resume record authority and npc crew untagged rules">
+                  <div class="order-card-head">
+                    <strong>Field Posture Sync &amp; Hold</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveFieldPostureSyncRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldPostureSyncRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
