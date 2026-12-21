@@ -562,6 +562,8 @@
     buildMatchOriginalAccessLensRulesAdvisor,
     buildHardwarePublishedRecipesRulesAdvisor,
     buildMatchLobbyClassCapsRulesAdvisor,
+    buildPortDesignBillRulesAdvisor,
+    buildPortHouseConsumeSinkRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4160,6 +4162,12 @@
   );
   const liveMatchLobbyClassCapsRules = $derived(
     buildMatchLobbyClassCapsRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortDesignBillRules = $derived(
+    buildPortDesignBillRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortHouseConsumeSinkRules = $derived(
+    buildPortHouseConsumeSinkRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22855,6 +22863,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchLobbyClassCapsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shipyard Hull Design Bill of Materials (30‰ Loss &amp; Core Module Lot)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortDesignBillRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortDesignBillRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortDesignBillRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="shipyard hull design bill of materials 30 permille loss 1 day per 20 tonnes min 2 days 24 work units per day core module lot and mass budget derived rules">
+                  <div class="order-card-head">
+                    <strong>Hull Design Bill</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortDesignBillRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortDesignBillRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port House Consumption Sink &amp; Export Faucet Reimbursement</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortHouseConsumeSinkRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortHouseConsumeSinkRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortHouseConsumeSinkRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port house consumption sink 16 act audit tail shrinks standing ask first export faucet pays burned units only and restart safe ic day guard rules">
+                  <div class="order-card-head">
+                    <strong>Port Consume Sink</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortHouseConsumeSinkRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortHouseConsumeSinkRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

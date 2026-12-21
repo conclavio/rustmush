@@ -52172,3 +52172,131 @@ export function buildMatchLobbyClassCapsRulesAdvisor(
     checkCoreCommand: "+core",
   };
 }
+
+// ── Wave WT (PR 233): Shipyard Hull Design Bill of Materials + Port House Consumption Sink & Export Faucet ──
+
+export interface PortDesignBillRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortDesignBillRulesPlan {
+  fabricationLossPermille: number;
+  tonnesPerBuildDay: number;
+  minBuildDays: number;
+  workUnitsPerDay: number;
+  stockCoreBilledAsModuleLotOutsideDieQuota: boolean;
+  derivedFromMassBudgetNeverDriftsFromPack: boolean;
+  rules: PortDesignBillRuleRow[];
+  status: "port_design_bill_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkYardCommand: string;
+  checkWorksCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildPortDesignBillRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortDesignBillRulesPlan {
+  const rules: PortDesignBillRuleRow[] = [
+    {
+      id: "mass_derived_alloys_fittings_thirty_permille_loss_and_build_days",
+      label: "30‰ Fabrication Loss Rounded Up, 1 Yard Day per 20 t (Min 2 d) & 24 Work Units/Day",
+      valueText: "30‰ alloy & fitting loss · 1 day / 20 t (min 2 days) · 24 slot-hours/day · Exact waste_kg accounting",
+      detail: "Every buildable hull's structural alloys and industrial fittings are derived automatically from its MassBudget plus a 30‰ fabrication loss rounded up, taking 1 yard day per 20 t (at least 2 days) at 24 industry work units per day.",
+    },
+    {
+      id: "one_part_per_slot_plus_core_module_lot_outside_die_quota",
+      label: "One Part Lot per Slot Plus Stock Core Module Lot (Outside Monthly Die Quota)",
+      valueText: "tacsim.part.core.<name> billed beside slot parts · Consumed at commission · Zero die draw or core title",
+      detail: "Designs carrying a stock core bill one core module good beside their component slot parts (stock cores are never free), delivered as lots and consumed at commission without drawing from the monthly die quota or minting a separate core title.",
+    },
+    {
+      id: "catalog_derived_bill_pinned_to_hulls_recipe_pack_zero_drift",
+      label: "Derived at Catalog Build & Pinned to hulls-v2 Recipe Pack (Zero Authoring Drift)",
+      valueText: "Never hand-authored beside design · Tests pin every hulls-v2 row to design_bill · Refuses unbudgeted hulls",
+      detail: "Hull bills are computed directly from catalog specs rather than hand-authored, with contract tests pinning every hulls-v2.json recipe row to design_bill and refusing any design lacking a valid mass budget or core module good.",
+    },
+  ];
+  return {
+    fabricationLossPermille: 30,
+    tonnesPerBuildDay: 20,
+    minBuildDays: 2,
+    workUnitsPerDay: 24,
+    stockCoreBilledAsModuleLotOutsideDieQuota: true,
+    derivedFromMassBudgetNeverDriftsFromPack: true,
+    rules,
+    status: "port_design_bill_rules_ready",
+    statusLabel: "30‰ Fab Loss · 1 Day/20 t (Min 2 d) · 24 Work Units/Day · Core Module Billed · Mass-Derived",
+    advisoryNote:
+      "Shipyard design bills derive automatically from each hull's MassBudget with 30‰ fabrication loss rounded up, 1 yard day per 20 t (minimum 2 days at 24 work units/day), and one lot per component slot plus a billed core module good outside the monthly die quota—pinned directly to hulls-v2.json so pack rows can never drift.",
+    checkYardCommand: "+yard",
+    checkWorksCommand: "+works",
+    checkMarketCommand: "+market",
+  };
+}
+
+export interface PortHouseConsumeSinkRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortHouseConsumeSinkRulesPlan {
+  maxRecentActsAuditTail: number;
+  consumeIdMaxBytes: number;
+  shrinksStandingAskBeforeConsuming: boolean;
+  exportFaucetPaysOnlyUnitsConsumed: boolean;
+  durableDayAndOrdinalGuardRestartReplay: boolean;
+  rules: PortHouseConsumeSinkRuleRow[];
+  status: "port_house_consume_sink_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildPortHouseConsumeSinkRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortHouseConsumeSinkRulesPlan {
+  const rules: PortHouseConsumeSinkRuleRow[] = [
+    {
+      id: "daily_storefront_consumption_sink_into_matter_census_ledger",
+      label: "Daily Port-House Consumption Sink & 16-Act Durable Census Ledger",
+      valueText: "Once/IC day via tacsim_port_consume · Up to per_ic_day units · 16-act audit tail · 1,024 B canonical ID",
+      detail: "Consuming port houses burn off-map construction alloys, instrument boards, and habitat provisions once per IC day from their storefront into a durable ConsumeLedger (retaining a 16-act audit tail) that feeds the world's matter census.",
+    },
+    {
+      id: "shrinks_standing_ask_first_and_export_faucet_pays_burned_only",
+      label: "Shrinks Standing Ask First & Export Faucet Reimburses Only Units Actually Burned",
+      valueText: "Lowers own drawn ask before burning · tacsim.export pays authored price up to daily cap · Reaches players via bids",
+      detail: "When a house consumes a good it also lists for sale, the clerk first shrinks its standing ask (tracked as drawn so drift checks stay clean), and the tacsim.export faucet reimburses only burned units up to export_major_per_ic_day so credits reach players exclusively through real consumer bids.",
+    },
+    {
+      id: "durable_ic_day_and_ordinal_replay_guards_survive_restarts",
+      label: "Durable IC-Day & Ordinal Replay Guards Prevent Double Burn Across Restarts",
+      valueText: "Ledger day + ordinal committed inside act bundle · RAM pass-over avoids repeat submits within same IC day",
+      detail: "Because both the IC day guard and act ordinal commit atomically inside the consumption bundle—and drawn units are read from durable state on every tick—server restarts can never double-consume a day's stock or shrink an ask twice.",
+    },
+  ];
+  return {
+    maxRecentActsAuditTail: 16,
+    consumeIdMaxBytes: 1024,
+    shrinksStandingAskBeforeConsuming: true,
+    exportFaucetPaysOnlyUnitsConsumed: true,
+    durableDayAndOrdinalGuardRestartReplay: true,
+    rules,
+    status: "port_house_consume_sink_rules_ready",
+    statusLabel: "Daily Storefront Sink · 16-Act Ledger · Shrinks Ask First · Export Faucet Pays Burned Only · Restart-Safe",
+    advisoryNote:
+      "Port house consumption burns daily off-map demand from house storefronts into a durable 16-act ConsumeLedger (shrinking standing asks first for self-listed goods), reimbursing houses from tacsim.export strictly for burned units up to their daily cap while durable IC-day and ordinal guards prevent double burns across restarts.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkCoopCommand: "+coop",
+  };
+}

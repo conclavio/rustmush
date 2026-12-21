@@ -487,6 +487,8 @@ import {
   buildMatchOriginalAccessLensRulesAdvisor,
   buildHardwarePublishedRecipesRulesAdvisor,
   buildMatchLobbyClassCapsRulesAdvisor,
+  buildPortDesignBillRulesAdvisor,
+  buildPortHouseConsumeSinkRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11525,5 +11527,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cap.checkPlansCommand).toBe("+sortie/plans");
     expect(cap.checkMindsCommand).toBe("+minds");
     expect(cap.checkCoreCommand).toBe("+core");
+  });
+
+  it("Wave WT: exposes shipyard hull design bill (30‰ loss, 20 t/day, 24 work units/day) and port consumption sink (16-act ledger, export faucet) rules", () => {
+    // 1. Shipyard Hull Design Bill of Materials
+    const bll = buildPortDesignBillRulesAdvisor({});
+    expect(bll.status).toBe("port_design_bill_rules_ready");
+    expect(bll.fabricationLossPermille).toBe(30);
+    expect(bll.tonnesPerBuildDay).toBe(20);
+    expect(bll.minBuildDays).toBe(2);
+    expect(bll.workUnitsPerDay).toBe(24);
+    expect(bll.stockCoreBilledAsModuleLotOutsideDieQuota).toBe(true);
+    expect(bll.derivedFromMassBudgetNeverDriftsFromPack).toBe(true);
+    expect(bll.rules).toHaveLength(3);
+    expect(bll.checkYardCommand).toBe("+yard");
+    expect(bll.checkWorksCommand).toBe("+works");
+    expect(bll.checkMarketCommand).toBe("+market");
+
+    // 2. Port House Consumption Sink & Export Faucet
+    const cns = buildPortHouseConsumeSinkRulesAdvisor({});
+    expect(cns.status).toBe("port_house_consume_sink_rules_ready");
+    expect(cns.maxRecentActsAuditTail).toBe(16);
+    expect(cns.consumeIdMaxBytes).toBe(1024);
+    expect(cns.shrinksStandingAskBeforeConsuming).toBe(true);
+    expect(cns.exportFaucetPaysOnlyUnitsConsumed).toBe(true);
+    expect(cns.durableDayAndOrdinalGuardRestartReplay).toBe(true);
+    expect(cns.rules).toHaveLength(3);
+    expect(cns.checkMarketCommand).toBe("+market");
+    expect(cns.checkVendorsCommand).toBe("+market/vendors");
+    expect(cns.checkCoopCommand).toBe("+coop");
   });
 });
