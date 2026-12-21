@@ -215,8 +215,10 @@ import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
   auditWorkspaceCatalogExecutiveMatrix,
+  auditWorkspaceExecutiveMatrixDelta,
   healWorkspaceStagedPacks,
   runWorkspaceReleasePipeline,
+  type WorkspaceExecutiveDeltaFileInput,
   type WorkspaceQualityFileInput,
 } from "./workspace-quality-rollup";
 import {
@@ -11523,6 +11525,89 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditWorkspaceCatalogExecutiveMatrix(ecmSec.noMatrixFiles, null)).toEqual(
         ecmSec.expectedNoMatrix,
+      );
+    }
+
+    // Baseline-vs-Staged Cross-Domain Executive Matrix Regression Gate (engine #162)
+    {
+      const emdSec = FIXTURE.workspaceExecutiveMatrixDelta;
+      type Pack = { packId: string; doc: JsonValue };
+      const balancedWeapons = FIXTURE.catalogWeaponArsenalMatrix.balancedArsenal as Pack[];
+      const degradedWeapons = FIXTURE.catalogWeaponArsenalMatrix.degradedArsenal as Pack[];
+      const healthySensors = FIXTURE.catalogSensorEwSuiteMatrix.shippedTriadPacks as Pack[];
+      const partialSensors = FIXTURE.catalogSensorEwSuiteMatrix.partialSightOnlyPacks as Pack[];
+
+      const rippleRegression: WorkspaceExecutiveDeltaFileInput[] = [
+        ...balancedWeapons.map((p, idx) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: idx === 0 ? degradedWeapons[0]!.doc : p.doc,
+        })),
+        ...healthySensors.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: p.doc,
+        })),
+      ];
+      const healingImprovement: WorkspaceExecutiveDeltaFileInput[] = [
+        ...balancedWeapons.map((p, idx) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: idx === 0 ? degradedWeapons[0]!.doc : p.doc,
+          currentDoc: p.doc,
+        })),
+        ...healthySensors.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: p.doc,
+        })),
+      ];
+      const warnNewFindings: WorkspaceExecutiveDeltaFileInput[] = [
+        ...balancedWeapons.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: p.doc,
+        })),
+        ...partialSensors.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: null,
+          currentDoc: p.doc,
+        })),
+      ];
+      const neutralUnchanged: WorkspaceExecutiveDeltaFileInput[] = [
+        ...balancedWeapons.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: p.doc,
+        })),
+        ...healthySensors.map((p) => ({
+          id: p.packId,
+          repoPath: "",
+          baselineDoc: p.doc,
+          currentDoc: p.doc,
+        })),
+      ];
+
+      expect(auditWorkspaceExecutiveMatrixDelta(rippleRegression, null)).toEqual(
+        emdSec.expectedRippleRegression,
+      );
+      expect(auditWorkspaceExecutiveMatrixDelta(healingImprovement, null)).toEqual(
+        emdSec.expectedHealingImprovement,
+      );
+      expect(auditWorkspaceExecutiveMatrixDelta(warnNewFindings, null)).toEqual(
+        emdSec.expectedWarnNewFindings,
+      );
+      expect(auditWorkspaceExecutiveMatrixDelta(neutralUnchanged, null)).toEqual(
+        emdSec.expectedNeutralUnchanged,
+      );
+      expect(auditWorkspaceExecutiveMatrixDelta(emdSec.noComparison, null)).toEqual(
+        emdSec.expectedNoComparison,
       );
     }
   });

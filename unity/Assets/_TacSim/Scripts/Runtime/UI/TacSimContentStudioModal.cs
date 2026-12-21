@@ -1420,6 +1420,7 @@ namespace TacSim.UI
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceCatalogExecutiveMatrixReport LastWorkspaceExecutiveMatrix { get; private set; }
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceExecutiveMatrixDeltaReport LastWorkspaceExecutiveDelta { get; private set; }
         public TacSimStagedCatalogOverlayModel.StudioWorkspaceCrossPackAuditReport LastCrossPackAudit { get; private set; }
         public StudioWorkspaceReleaseDossier LastReleaseDossier { get; private set; }
         public StudioReleaseDossierSnapshot PinnedBaselineDossier { get; private set; }
@@ -1540,6 +1541,20 @@ namespace TacSim.UI
         public string ExportWorkspaceExecutiveDossierMarkdown()
         {
             return AuditWorkspaceExecutiveMatrix().MarkdownDossier;
+        }
+
+        public TacSimWorkspaceQualityRollupModel.StudioWorkspaceExecutiveMatrixDeltaReport AuditWorkspaceExecutiveMatrixDelta()
+        {
+            LastWorkspaceExecutiveDelta = TacSimWorkspaceQualityRollupModel.AuditWorkspaceExecutiveMatrixDelta(
+                Workspace.GetAllFiles(),
+                Catalog);
+            StatusMessage = LastWorkspaceExecutiveDelta.Summary;
+            return LastWorkspaceExecutiveDelta;
+        }
+
+        public string ExportWorkspaceExecutiveDeltaMarkdown()
+        {
+            return AuditWorkspaceExecutiveMatrixDelta().MarkdownDeltaReport;
         }
 
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport AnalyzeWorkspaceQualityDelta()

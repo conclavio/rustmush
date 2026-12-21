@@ -1045,5 +1045,16 @@ describe("WorkspacePrDrawer component", () => {
     expect(document.body.textContent).toContain(
       "Appended Executive Catalog Matrix Dossier to PR description.",
     );
+
+    const deltaBar = getByTestId("executive-matrix-delta-bar");
+    expect(deltaBar.textContent).toContain("Cross-Domain Matrix Gate");
+    await fireEvent.click(getByTestId("copy-executive-delta-md-btn"));
+    expect(getByTestId("executive-dossier-copy-note").textContent).toContain(
+      "Executive Delta (.md)",
+    );
+    await fireEvent.click(getByTestId("append-executive-delta-btn"));
+    expect(document.body.textContent).toContain(
+      "Appended Cross-Domain Executive Matrix Regression Gate to PR description.",
+    );
   });
 });

@@ -1673,10 +1673,12 @@ namespace TacSim.UI
             return list;
         }
 
-        public static StudioWorkspaceCatalogExecutiveMatrixReport AuditWorkspaceCatalogExecutiveMatrix(
+        private static StudioWorkspaceCatalogExecutiveMatrixReport EvaluateExecutiveMatrixInternal(
             IReadOnlyList<StagedContentFile> stagedFiles,
-            ContentStudioCatalog catalog = null)
+            ContentStudioCatalog catalog,
+            out Dictionary<string, HashSet<string>> codesByDomain)
         {
+            codesByDomain = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var validFiles = new List<StagedContentFile>();
             if (stagedFiles != null)
             {
@@ -1701,6 +1703,7 @@ namespace TacSim.UI
 
             var domains = new List<StudioExecutiveDomainScoreRow>();
             var allBlockers = new List<StudioExecutiveBlockerRow>();
+            var localCodesByDomain = codesByDomain;
 
             Action<string, string, int, int, string, int, int, string> addDomain =
                 (domainId, label, packCount, score, rawGrade, errorCount, warningCount, summary) =>
@@ -1720,17 +1723,29 @@ namespace TacSim.UI
                         Status = status,
                         Summary = summary ?? string.Empty,
                     });
+                    if (!localCodesByDomain.ContainsKey(domainId))
+                        localCodesByDomain[domainId] = new HashSet<string>(StringComparer.Ordinal);
                 };
 
             Action<string, string, string, string, string, string> addBlocker =
                 (domainId, domainLabel, severity, code, targetId, message) =>
                 {
+                    string safeCode = code ?? string.Empty;
+                    if (!string.IsNullOrEmpty(safeCode))
+                    {
+                        if (!localCodesByDomain.TryGetValue(domainId, out var cset))
+                        {
+                            cset = new HashSet<string>(StringComparer.Ordinal);
+                            localCodesByDomain[domainId] = cset;
+                        }
+                        cset.Add(safeCode);
+                    }
                     allBlockers.Add(new StudioExecutiveBlockerRow
                     {
                         DomainId = domainId,
                         DomainLabel = domainLabel,
                         Severity = severity == "error" ? "error" : "warning",
-                        Code = code ?? string.Empty,
+                        Code = safeCode,
                         TargetId = targetId ?? string.Empty,
                         Message = message ?? string.Empty,
                     });
@@ -2182,6 +2197,357 @@ namespace TacSim.UI
 
             result.MarkdownDossier = md.ToString();
             return result;
+        }
+
+        public static StudioWorkspaceCatalogExecutiveMatrixReport AuditWorkspaceCatalogExecutiveMatrix(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog = null)
+        {
+            return EvaluateExecutiveMatrixInternal(stagedFiles, catalog, out _);
+        }
+
+        // -------------------------------------------------------------------
+        // Baseline-vs-Staged Cross-Domain Executive Matrix Regression Gate
+        // (Engine #162 — parity with workspace-quality-rollup.ts)
+        // -------------------------------------------------------------------
+
+        public sealed class StudioExecutiveMatrixDomainDeltaRow
+        {
+            public string DomainId = string.Empty;
+            public string Label = string.Empty;
+            public bool HadBaseline;
+            public int BaselineScore;
+            public int CurrentScore;
+            public int ScoreDelta;
+            public string BaselineGrade = "F";
+            public string CurrentGrade = "F";
+            public int BaselineErrors;
+            public int CurrentErrors;
+            public int ErrorDelta;
+            public int BaselineWarnings;
+            public int CurrentWarnings;
+            public int WarningDelta;
+            public string BaselineStatus = "none";
+            public string CurrentStatus = "none";
+            public string Trend = "unchanged";
+            public readonly List<string> NewlyIntroducedCodes = new List<string>();
+            public readonly List<string> ResolvedCodes = new List<string>();
+        }
+
+        public sealed class StudioWorkspaceExecutiveMatrixDeltaReport
+        {
+            public bool HasBaselineDomains;
+            public int BaselineEvaluatedDomains;
+            public int CurrentEvaluatedDomains;
+            public int BaselineExecutiveScore;
+            public int CurrentExecutiveScore;
+            public int ExecutiveScoreDelta;
+            public string BaselineVerdict = "NO_MATRIX_DOMAINS";
+            public string CurrentVerdict = "NO_MATRIX_DOMAINS";
+            public int RegressedDomainCount;
+            public int ImprovedDomainCount;
+            public int UnchangedDomainCount;
+            public int NewDomainCount;
+            public int RemovedDomainCount;
+            public int NetErrorDelta;
+            public int NetWarningDelta;
+            public int NewDomainErrorCount;
+            public int NewlyIntroducedCodeCount;
+            public int ResolvedCodeCount;
+            public bool HasRegressions;
+            public readonly List<string> RegressedDomainIds = new List<string>();
+            public readonly List<string> ImprovedDomainIds = new List<string>();
+            public string GateVerdict = "NO_COMPARISON";
+            public readonly List<StudioExecutiveMatrixDomainDeltaRow> Rows = new List<StudioExecutiveMatrixDomainDeltaRow>();
+            public string Summary = string.Empty;
+            public string MarkdownDeltaReport = string.Empty;
+        }
+
+        private static int ExecutiveDeltaTrendRank(string trend)
+        {
+            if (trend == "regressed") return 0;
+            if (trend == "new") return 1;
+            if (trend == "removed") return 2;
+            if (trend == "improved") return 3;
+            return 4;
+        }
+
+        private static string ExecutiveDeltaTrendLabel(string trend)
+        {
+            if (trend == "regressed") return "Regressed";
+            if (trend == "improved") return "Improved";
+            if (trend == "new") return "New";
+            if (trend == "removed") return "Removed";
+            return "Unchanged";
+        }
+
+        private static string ExecutiveGateVerdictLabel(string verdict)
+        {
+            if (verdict == "PASS_IMPROVED") return "Pass (Improved)";
+            if (verdict == "PASS_NEUTRAL") return "Pass (Neutral)";
+            if (verdict == "WARN_NEW_FINDINGS") return "Warn (New Findings)";
+            if (verdict == "FAIL_REGRESSION") return "Fail (Regression)";
+            return "No Comparison";
+        }
+
+        public static StudioWorkspaceExecutiveMatrixDeltaReport AuditWorkspaceExecutiveMatrixDelta(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog = null)
+        {
+            var baselineInputs = new List<StagedContentFile>();
+            var currentInputs = new List<StagedContentFile>();
+
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f == null) continue;
+                    var baseDoc = TryParseBaselineDoc(f.BaselinePrettyJson);
+                    if (baseDoc != null)
+                    {
+                        baselineInputs.Add(new StagedContentFile
+                        {
+                            Id = f.Id,
+                            RepoPath = f.RepoPath,
+                            CurrentDoc = baseDoc,
+                        });
+                    }
+                    if (f.CurrentDoc != null)
+                    {
+                        currentInputs.Add(new StagedContentFile
+                        {
+                            Id = f.Id,
+                            RepoPath = f.RepoPath,
+                            CurrentDoc = f.CurrentDoc,
+                        });
+                    }
+                }
+            }
+
+            var baseRep = EvaluateExecutiveMatrixInternal(baselineInputs, catalog, out var baseCodesByDomain);
+            var curRep = EvaluateExecutiveMatrixInternal(currentInputs, catalog, out var curCodesByDomain);
+
+            var baseDomainById = new Dictionary<string, StudioExecutiveDomainScoreRow>(StringComparer.Ordinal);
+            for (int i = 0; i < baseRep.Domains.Count; i++) baseDomainById[baseRep.Domains[i].DomainId] = baseRep.Domains[i];
+            var curDomainById = new Dictionary<string, StudioExecutiveDomainScoreRow>(StringComparer.Ordinal);
+            for (int i = 0; i < curRep.Domains.Count; i++) curDomainById[curRep.Domains[i].DomainId] = curRep.Domains[i];
+
+            var allDomainIds = new HashSet<string>(baseDomainById.Keys, StringComparer.Ordinal);
+            foreach (var k in curDomainById.Keys) allDomainIds.Add(k);
+            var sortedDomainIds = new List<string>(allDomainIds);
+            sortedDomainIds.Sort(StringComparer.Ordinal);
+
+            var rep = new StudioWorkspaceExecutiveMatrixDeltaReport();
+            for (int i = 0; i < sortedDomainIds.Count; i++)
+            {
+                string domainId = sortedDomainIds[i];
+                baseDomainById.TryGetValue(domainId, out var bRow);
+                curDomainById.TryGetValue(domainId, out var cRow);
+                baseCodesByDomain.TryGetValue(domainId, out var bCodes);
+                curCodesByDomain.TryGetValue(domainId, out var cCodes);
+
+                var newly = new List<string>();
+                if (cCodes != null)
+                {
+                    foreach (var c in cCodes)
+                        if (bCodes == null || !bCodes.Contains(c)) newly.Add(c);
+                    newly.Sort(StringComparer.Ordinal);
+                }
+                var resolved = new List<string>();
+                if (bCodes != null)
+                {
+                    foreach (var c in bCodes)
+                        if (cCodes == null || !cCodes.Contains(c)) resolved.Add(c);
+                    resolved.Sort(StringComparer.Ordinal);
+                }
+
+                if (bRow == null && cRow != null)
+                {
+                    rep.NewDomainCount++;
+                    rep.NewDomainErrorCount += cRow.ErrorCount;
+                    rep.NewlyIntroducedCodeCount += newly.Count;
+                    var row = new StudioExecutiveMatrixDomainDeltaRow
+                    {
+                        DomainId = domainId,
+                        Label = cRow.Label,
+                        HadBaseline = false,
+                        BaselineScore = 0,
+                        CurrentScore = cRow.Score,
+                        ScoreDelta = 0,
+                        BaselineGrade = "F",
+                        CurrentGrade = cRow.Grade,
+                        BaselineErrors = 0,
+                        CurrentErrors = cRow.ErrorCount,
+                        ErrorDelta = cRow.ErrorCount,
+                        BaselineWarnings = 0,
+                        CurrentWarnings = cRow.WarningCount,
+                        WarningDelta = cRow.WarningCount,
+                        BaselineStatus = "none",
+                        CurrentStatus = cRow.Status,
+                        Trend = "new",
+                    };
+                    row.NewlyIntroducedCodes.AddRange(newly);
+                    rep.Rows.Add(row);
+                    continue;
+                }
+
+                if (bRow != null && cRow == null)
+                {
+                    rep.RemovedDomainCount++;
+                    var row = new StudioExecutiveMatrixDomainDeltaRow
+                    {
+                        DomainId = domainId,
+                        Label = bRow.Label,
+                        HadBaseline = true,
+                        BaselineScore = bRow.Score,
+                        CurrentScore = 0,
+                        ScoreDelta = -bRow.Score,
+                        BaselineGrade = bRow.Grade,
+                        CurrentGrade = "F",
+                        BaselineErrors = bRow.ErrorCount,
+                        CurrentErrors = 0,
+                        ErrorDelta = -bRow.ErrorCount,
+                        BaselineWarnings = bRow.WarningCount,
+                        CurrentWarnings = 0,
+                        WarningDelta = -bRow.WarningCount,
+                        BaselineStatus = bRow.Status,
+                        CurrentStatus = "none",
+                        Trend = "removed",
+                    };
+                    row.ResolvedCodes.AddRange(resolved);
+                    rep.Rows.Add(row);
+                    continue;
+                }
+
+                if (bRow != null && cRow != null)
+                {
+                    int scoreDelta = cRow.Score - bRow.Score;
+                    int errorDelta = cRow.ErrorCount - bRow.ErrorCount;
+                    int warningDelta = cRow.WarningCount - bRow.WarningCount;
+                    bool statusWorse = ExecutiveStatusRank(cRow.Status) < ExecutiveStatusRank(bRow.Status);
+                    bool statusBetter = ExecutiveStatusRank(cRow.Status) > ExecutiveStatusRank(bRow.Status);
+
+                    bool regressed = scoreDelta < 0 || errorDelta > 0 || statusWorse;
+                    bool improved = !regressed && (scoreDelta > 0 || errorDelta < 0 || warningDelta < 0 || statusBetter);
+                    string trend = regressed ? "regressed" : (improved ? "improved" : "unchanged");
+
+                    if (trend == "regressed")
+                    {
+                        rep.RegressedDomainCount++;
+                        rep.RegressedDomainIds.Add(domainId);
+                    }
+                    else if (trend == "improved")
+                    {
+                        rep.ImprovedDomainCount++;
+                        rep.ImprovedDomainIds.Add(domainId);
+                    }
+                    else
+                    {
+                        rep.UnchangedDomainCount++;
+                    }
+
+                    rep.NetErrorDelta += errorDelta;
+                    rep.NetWarningDelta += warningDelta;
+                    rep.NewlyIntroducedCodeCount += newly.Count;
+                    rep.ResolvedCodeCount += resolved.Count;
+
+                    var row = new StudioExecutiveMatrixDomainDeltaRow
+                    {
+                        DomainId = domainId,
+                        Label = cRow.Label,
+                        HadBaseline = true,
+                        BaselineScore = bRow.Score,
+                        CurrentScore = cRow.Score,
+                        ScoreDelta = scoreDelta,
+                        BaselineGrade = bRow.Grade,
+                        CurrentGrade = cRow.Grade,
+                        BaselineErrors = bRow.ErrorCount,
+                        CurrentErrors = cRow.ErrorCount,
+                        ErrorDelta = errorDelta,
+                        BaselineWarnings = bRow.WarningCount,
+                        CurrentWarnings = cRow.WarningCount,
+                        WarningDelta = warningDelta,
+                        BaselineStatus = bRow.Status,
+                        CurrentStatus = cRow.Status,
+                        Trend = trend,
+                    };
+                    row.NewlyIntroducedCodes.AddRange(newly);
+                    row.ResolvedCodes.AddRange(resolved);
+                    rep.Rows.Add(row);
+                }
+            }
+
+            rep.RegressedDomainIds.Sort(StringComparer.Ordinal);
+            rep.ImprovedDomainIds.Sort(StringComparer.Ordinal);
+            rep.Rows.Sort((a, b) =>
+            {
+                int tr = ExecutiveDeltaTrendRank(a.Trend).CompareTo(ExecutiveDeltaTrendRank(b.Trend));
+                if (tr != 0) return tr;
+                int sd = a.ScoreDelta.CompareTo(b.ScoreDelta);
+                if (sd != 0) return sd;
+                int ed = b.ErrorDelta.CompareTo(a.ErrorDelta);
+                if (ed != 0) return ed;
+                return string.CompareOrdinal(a.DomainId, b.DomainId);
+            });
+
+            rep.HasBaselineDomains = baseRep.EvaluatedDomainCount > 0;
+            rep.BaselineEvaluatedDomains = baseRep.EvaluatedDomainCount;
+            rep.CurrentEvaluatedDomains = curRep.EvaluatedDomainCount;
+            rep.BaselineExecutiveScore = baseRep.ExecutiveScore;
+            rep.CurrentExecutiveScore = curRep.ExecutiveScore;
+            rep.ExecutiveScoreDelta = (rep.HasBaselineDomains && rep.CurrentEvaluatedDomains > 0)
+                ? curRep.ExecutiveScore - baseRep.ExecutiveScore
+                : 0;
+            rep.BaselineVerdict = baseRep.Verdict;
+            rep.CurrentVerdict = curRep.Verdict;
+
+            rep.HasRegressions = rep.RegressedDomainCount > 0 || rep.NetErrorDelta > 0;
+
+            rep.GateVerdict = (!rep.HasBaselineDomains && rep.CurrentEvaluatedDomains == 0)
+                ? "NO_COMPARISON"
+                : (rep.HasRegressions || rep.NewDomainErrorCount > 0)
+                    ? "FAIL_REGRESSION"
+                    : (rep.NewlyIntroducedCodeCount > 0 || rep.NetWarningDelta > 0)
+                        ? "WARN_NEW_FINDINGS"
+                        : (rep.ImprovedDomainCount > 0 || rep.ExecutiveScoreDelta > 0 || rep.ResolvedCodeCount > 0)
+                            ? "PASS_IMPROVED"
+                            : "PASS_NEUTRAL";
+
+            string gLabel = ExecutiveGateVerdictLabel(rep.GateVerdict);
+            rep.Summary = rep.GateVerdict == "NO_COMPARISON"
+                ? "Cross-Domain Matrix Gate: No matrix domains to compare across baseline and staged workspace."
+                : $"Cross-Domain Matrix Gate [{gLabel}]: {baseRep.Grade} ({baseRep.ExecutiveScore}%) -> {curRep.Grade} ({curRep.ExecutiveScore}%, {FormatSignedInt(rep.ExecutiveScoreDelta)}) · {rep.RegressedDomainCount} regressed, {rep.ImprovedDomainCount} improved, {rep.NewDomainCount} new · net {FormatSignedInt(rep.NetErrorDelta)}e/{FormatSignedInt(rep.NetWarningDelta)}w.";
+
+            var md = new StringBuilder();
+            md.Append("## Cross-Domain Executive Matrix Regression Gate\n\n");
+            md.Append($"- **Gate Verdict:** {gLabel}\n");
+            md.Append($"- **Executive Score:** Grade {baseRep.Grade} ({baseRep.ExecutiveScore}%) -> Grade {curRep.Grade} ({curRep.ExecutiveScore}%, {FormatSignedInt(rep.ExecutiveScoreDelta)}) across {rep.CurrentEvaluatedDomains}/{ExecutiveMatrixTotalDomains} domain(s)\n");
+            md.Append($"- **Domain Trends:** {rep.RegressedDomainCount} regressed, {rep.ImprovedDomainCount} improved, {rep.UnchangedDomainCount} unchanged, {rep.NewDomainCount} new, {rep.RemovedDomainCount} removed\n");
+            md.Append($"- **Net Cross-Pack Delta:** {FormatSignedInt(rep.NetErrorDelta)} error(s), {FormatSignedInt(rep.NetWarningDelta)} warning(s) · {rep.NewlyIntroducedCodeCount} newly introduced code(s), {rep.ResolvedCodeCount} resolved");
+
+            if (rep.Rows.Count > 0)
+            {
+                md.Append("\n\n| Domain | Baseline -> Staged | Score Delta | Issues Delta | Trend | Findings Shift |\n");
+                md.Append("| --- | --- | --- | --- | --- | --- |");
+                for (int i = 0; i < rep.Rows.Count; i++)
+                {
+                    var r = rep.Rows[i];
+                    string transition = !r.HadBaseline
+                        ? $"New -> {r.CurrentGrade} ({r.CurrentScore}%)"
+                        : r.CurrentStatus == "none"
+                            ? $"{r.BaselineGrade} ({r.BaselineScore}%) -> Removed"
+                            : $"{r.BaselineGrade} ({r.BaselineScore}%) -> {r.CurrentGrade} ({r.CurrentScore}%)";
+                    var shifts = new List<string>(r.NewlyIntroducedCodes.Count + r.ResolvedCodes.Count);
+                    for (int si = 0; si < r.NewlyIntroducedCodes.Count; si++) shifts.Add("+" + r.NewlyIntroducedCodes[si]);
+                    for (int si = 0; si < r.ResolvedCodes.Count; si++) shifts.Add("-" + r.ResolvedCodes[si]);
+                    string shiftCell = shifts.Count > 0 ? string.Join(", ", shifts) : "None";
+                    md.Append($"\n| {r.Label} | {transition} | {FormatSignedInt(r.ScoreDelta)} | {FormatSignedInt(r.ErrorDelta)}e/{FormatSignedInt(r.WarningDelta)}w | {ExecutiveDeltaTrendLabel(r.Trend)} | {shiftCell} |");
+                }
+            }
+
+            rep.MarkdownDeltaReport = md.ToString();
+            return rep;
         }
     }
 }
