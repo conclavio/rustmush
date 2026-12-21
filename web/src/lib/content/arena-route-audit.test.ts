@@ -5,6 +5,7 @@ import type { JsonValue } from "../proto";
 import {
   analyzeArenaReadiness,
   auditArenaRoutes,
+  benchmarkArenaSuite,
   healArenaFull,
   healArenaGraphAndSpawns,
 } from "./arena-route-audit";
@@ -298,5 +299,50 @@ describe("auditArenaRoutes & healArenaGraphAndSpawns", () => {
     expect(healed.afterReadiness.grade).toBe("A");
     expect(healed.afterReadiness.readyForRelease).toBe(true);
     expect(healArenaFull(healed.doc).changed).toBe(false);
+  });
+
+  it("benchmarks the 3 real shipped TacSim arena packs and highlights scale, pacing, and hull-roster variety gaps", () => {
+    const arenasRoot = path.resolve(process.cwd(), "../crates/tacsim/content/arenas");
+    const files = ["proving_ground.json", "mars_canyon.json", "winter_valley.json"];
+    const packs = files.map((file) => ({
+      packId: `arenas/${file}`,
+      doc: JSON.parse(readFileSync(path.join(arenasRoot, file), "utf8")) as JsonValue,
+    }));
+
+    const bench = benchmarkArenaSuite(packs);
+    expect(bench.totalMaps).toBe(3);
+    expect(bench.readyMapCount).toBe(3);
+    expect(bench.blockedMapCount).toBe(0);
+    expect(bench.totalSpawns).toBe(36);
+    expect(bench.errorCount).toBe(0);
+    expect(bench.coveredScaleTiers).toEqual(["medium"]);
+    expect(bench.missingScaleTiers).toEqual(["compact", "large"]);
+    expect(bench.coveredPacingTiers).toEqual(["standard"]);
+    expect(bench.missingPacingTiers).toEqual(["rapid", "endurance"]);
+    expect(bench.distinctUnitHulls).toEqual(["tacsim.unit.line_tank"]);
+    expect(bench.distinctRegions).toEqual([
+      "region.mars_canyon",
+      "region.proving_ground",
+      "region.winter_valley",
+    ]);
+    expect(bench.findings.map((f) => f.code)).toEqual([
+      "NARROW_SCALE_VARIETY",
+      "NARROW_PACING_VARIETY",
+      "NARROW_UNIT_ROSTER",
+    ]);
+    expect(bench.warningCount).toBe(3);
+    expect(bench.playlistScore).toBe(82);
+    expect(bench.grade).toBe("B");
+    expect(bench.markdownReport).toContain("## Arena Map Suite Diversity & Balance Benchmark");
+    expect(bench.markdownReport).toContain("tacsim.arena.mars_canyon");
+  });
+
+  it("reports EMPTY_ARENA_SUITE with Grade F (0%) when no valid arena packs are provided", () => {
+    const empty = benchmarkArenaSuite([]);
+    expect(empty.totalMaps).toBe(0);
+    expect(empty.playlistScore).toBe(0);
+    expect(empty.grade).toBe("F");
+    expect(empty.errorCount).toBe(1);
+    expect(empty.findings[0]?.code).toBe("EMPTY_ARENA_SUITE");
   });
 });

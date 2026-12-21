@@ -295,9 +295,23 @@ namespace TacSim.Tests
             Assert.AreEqual(100, view.LastArenaReadiness.ReadinessScore);
             Assert.AreEqual("A", view.LastArenaReadiness.Grade);
             Assert.IsTrue(view.LastArenaReadiness.ReadyForRelease);
+            Assert.IsNotNull(view.LastArenaSuiteBenchmark);
+            Assert.AreEqual(1, view.LastArenaSuiteBenchmark.TotalMaps);
+            Assert.AreEqual(1, view.LastArenaSuiteBenchmark.ReadyMapCount);
             Assert.IsFalse(view.TriggerHealArenaFull().Changed);
 
             Object.DestroyImmediate(host);
+        }
+
+        [Test]
+        public void BenchmarkArenaSuite_ReportsEmptyAndLiveShippedArenas()
+        {
+            var empty = TacSimArenaRouteAuditModel.BenchmarkArenaSuite(new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput[0]);
+            Assert.AreEqual(0, empty.TotalMaps);
+            Assert.AreEqual(0, empty.PlaylistScore);
+            Assert.AreEqual("F", empty.Grade);
+            Assert.AreEqual(1, empty.ErrorCount);
+            Assert.AreEqual("EMPTY_ARENA_SUITE", empty.Findings[0].Code);
         }
     }
 }

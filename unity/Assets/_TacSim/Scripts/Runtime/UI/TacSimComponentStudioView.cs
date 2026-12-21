@@ -120,6 +120,7 @@ namespace TacSim.UI
         public StudioArenaRouteAuditReport LastArenaRouteAudit { get; private set; }
         public StudioArenaMatchFairnessReport LastArenaMatchFairness { get; private set; }
         public TacSimArenaRouteAuditModel.StudioArenaReadinessReport LastArenaReadiness { get; private set; }
+        public TacSimArenaRouteAuditModel.StudioArenaSuiteBenchmarkReport LastArenaSuiteBenchmark { get; private set; }
         public StudioRelayServiceReport LastRelayServiceReport { get; private set; }
         public StudioRelayServiceAuditReport LastRelayServiceAudit { get; private set; }
         public TacSimRelayConductModel.StudioRelayDailyThroughputReport LastRelayThroughput { get; private set; }
@@ -822,6 +823,15 @@ namespace TacSim.UI
                 LastArenaMatchFairness = fairness;
                 var readiness = TacSimArenaRouteAuditModel.AnalyzeArenaReadiness(_doc);
                 LastArenaReadiness = readiness;
+                var suiteBench = TacSimArenaRouteAuditModel.BenchmarkArenaSuite(new[]
+                {
+                    new TacSimArenaRouteAuditModel.StudioArenaSuitePackInput
+                    {
+                        PackId = string.IsNullOrEmpty(readiness.ArenaId) ? "active_arena" : readiness.ArenaId,
+                        Doc = _doc,
+                    },
+                });
+                LastArenaSuiteBenchmark = suiteBench;
                 if (ar != null)
                 {
                     _headerText.text = $"Tactical Arena: {ar.Label}  [Readiness {readiness.ReadinessScore}% {readiness.Grade}]";
@@ -831,7 +841,7 @@ namespace TacSim.UI
                     string fairPart = fairness != null
                         ? $"  |  Fairness: {fairness.MatchFairnessScore}% (Grade {fairness.FairnessGrade})"
                         : string.Empty;
-                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp){fairPart}{roadPart}";
+                    _telemetryText.text = $"Grid: {ar.Cols}x{ar.Rows} ({ar.WidthM}m x {ar.HeightM}m)  |  Spawns: Red {ar.RedCount} vs Blue {ar.BlueCount}  |  Waypoints: {ar.WaypointNodeCount} ({ar.RoadNetworkKm:0.##} km, {ar.ConnectedComponents} comp){fairPart}{roadPart}\n{suiteBench.Summary}";
                     _chartTitleText.text = "TACTICAL ARENA OBJECTIVE SYMMETRY & WAYPOINTS";
                     for (int i = 0; i < ar.Objectives.Count && bars.Count < MaxBars; i++)
                     {

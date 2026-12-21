@@ -18938,5 +18938,998 @@
       "summary": "12-Domain Coverage Grade A (100%) · 12/12 covered · 0 thin · 0 missing · All 12 covered",
       "markdownMatrix": "## 12-Domain Content Studio Catalog Coverage Matrix\n\n- **Score:** Grade A (100%) — 12/12 covered, 0 thin, 0 missing\n- **Recommended Next Wizard:** None (all 12 domains covered)\n\n| Domain | Wizard | Existing | Staged | Target | Status | Score |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| Stations & Hubs | `station` | 2 | +0 | 2 | covered | 100% |\n| Solar Corridor & Ports | `corridor` | 2 | +0 | 2 | covered | 100% |\n| Station Cast Packs | `cast` | 2 | +0 | 2 | covered | 100% |\n| Storefront Vendors | `storefront` | 2 | +0 | 2 | covered | 100% |\n| Quest Packs | `quest` | 1 | +0 | 1 | covered | 100% |\n| Ships & Combat Units | `unit` | 4 | +0 | 4 | covered | 100% |\n| Unit Pixel Looks | `look` | 2 | +0 | 2 | covered | 100% |\n| Components & Industry | `component` | 2 | +0 | 2 | covered | 100% |\n| Mind Doctrine Triads | `mind` | 3 | +0 | 3 | covered | 100% |\n| Region Biomes | `region` | 1 | +0 | 1 | covered | 100% |\n| Tactical Arenas | `arena` | 1 | +0 | 1 | covered | 100% |\n| Frontier Encounters | `encounter` | 1 | +0 | 1 | covered | 100% |"
     }
+  },
+  "arenaSuiteBenchmark": {
+    "diverseHealthyPacks": [
+      {
+        "packId": "arenas/crater_sprint.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.crater_sprint",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.crater_sprint": {
+              "kind": "arena",
+              "def": {
+                "label": "Crater Sprint",
+                "pack": "tacsim.arena.crater_sprint",
+                "region": "region.crater_sprint",
+                "cols": 160,
+                "rows": 160,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 10,
+                    "y1": 159
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 149,
+                    "y0": 0,
+                    "x1": 159,
+                    "y1": 159
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 80,
+                    "y": 80
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 5,
+                      "y": 80
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 80,
+                      "y": 80
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 154,
+                      "y": 80
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 60000
+                  }
+                ],
+                "tanks": [
+                  {
+                    "id": "red_1",
+                    "name": "Red Unit 1",
+                    "team": "red",
+                    "x": 5,
+                    "y": 80,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.scout_mk1"
+                  },
+                  {
+                    "id": "blue_1",
+                    "name": "Blue Unit 1",
+                    "team": "blue",
+                    "x": 154,
+                    "y": 80,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.scout_mk1"
+                  },
+                  {
+                    "id": "red_2",
+                    "name": "Red Unit 2",
+                    "team": "red",
+                    "x": 5,
+                    "y": 78,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.scout_mk1"
+                  },
+                  {
+                    "id": "blue_2",
+                    "name": "Blue Unit 2",
+                    "team": "blue",
+                    "x": 154,
+                    "y": 78,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.scout_mk1"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "arenas/ridge_crossroads.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.ridge_crossroads",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.ridge_crossroads": {
+              "kind": "arena",
+              "def": {
+                "label": "Ridge Crossroads",
+                "pack": "tacsim.arena.ridge_crossroads",
+                "region": "region.ridge_crossroads",
+                "cols": 256,
+                "rows": 256,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 15,
+                    "y1": 255
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 240,
+                    "y0": 0,
+                    "x1": 255,
+                    "y1": 255
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 128,
+                    "y": 128
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 7,
+                      "y": 128
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 248,
+                      "y": 128
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 120000
+                  }
+                ],
+                "tanks": [
+                  {
+                    "id": "red_1",
+                    "name": "Red Unit 1",
+                    "team": "red",
+                    "x": 7,
+                    "y": 128,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_1",
+                    "name": "Blue Unit 1",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 128,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "red_2",
+                    "name": "Red Unit 2",
+                    "team": "red",
+                    "x": 7,
+                    "y": 126,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_2",
+                    "name": "Blue Unit 2",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 126,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "arenas/basin_endurance.json",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.basin_endurance",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.basin_endurance": {
+              "kind": "arena",
+              "def": {
+                "label": "Basin Endurance",
+                "pack": "tacsim.arena.basin_endurance",
+                "region": "region.basin_endurance",
+                "cols": 440,
+                "rows": 440,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 15,
+                    "y1": 439
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 424,
+                    "y0": 0,
+                    "x1": 439,
+                    "y1": 439
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 220,
+                    "y": 220
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 7,
+                      "y": 220
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 220,
+                      "y": 220
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 432,
+                      "y": 220
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 180000
+                  }
+                ],
+                "tanks": [
+                  {
+                    "id": "red_1",
+                    "name": "Red Unit 1",
+                    "team": "red",
+                    "x": 7,
+                    "y": 220,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.walker_med"
+                  },
+                  {
+                    "id": "blue_1",
+                    "name": "Blue Unit 1",
+                    "team": "blue",
+                    "x": 432,
+                    "y": 220,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.walker_med"
+                  },
+                  {
+                    "id": "red_2",
+                    "name": "Red Unit 2",
+                    "team": "red",
+                    "x": 7,
+                    "y": 218,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.walker_med"
+                  },
+                  {
+                    "id": "blue_2",
+                    "name": "Blue Unit 2",
+                    "team": "blue",
+                    "x": 432,
+                    "y": 218,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.walker_med"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedHealthy": {
+      "totalMaps": 3,
+      "readyMapCount": 3,
+      "blockedMapCount": 0,
+      "totalSpawns": 12,
+      "averageReadinessScore": 100,
+      "averageFairnessScore": 100,
+      "averageRouteScore": 100,
+      "scaleCounts": {
+        "compact": 1,
+        "medium": 1,
+        "large": 1
+      },
+      "pacingCounts": {
+        "none": 0,
+        "rapid": 1,
+        "standard": 1,
+        "endurance": 1
+      },
+      "coveredScaleTiers": [
+        "compact",
+        "medium",
+        "large"
+      ],
+      "missingScaleTiers": [],
+      "coveredPacingTiers": [
+        "rapid",
+        "standard",
+        "endurance"
+      ],
+      "missingPacingTiers": [],
+      "distinctUnitHulls": [
+        "tacsim.unit.line_tank",
+        "tacsim.unit.scout_mk1",
+        "tacsim.unit.walker_med"
+      ],
+      "distinctRegions": [
+        "region.basin_endurance",
+        "region.crater_sprint",
+        "region.ridge_crossroads"
+      ],
+      "errorCount": 0,
+      "warningCount": 0,
+      "playlistScore": 100,
+      "grade": "A",
+      "maps": [
+        {
+          "packId": "arenas/basin_endurance.json",
+          "entryId": "tacsim.arena.basin_endurance",
+          "label": "Basin Endurance",
+          "region": "region.basin_endurance",
+          "widthM": 4400,
+          "heightM": 4400,
+          "scaleTier": "large",
+          "pacingTier": "endurance",
+          "primaryHoldSeconds": 180,
+          "redSpawns": 2,
+          "blueSpawns": 2,
+          "totalSpawns": 4,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [
+            "tacsim.unit.walker_med"
+          ],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "arenas/crater_sprint.json",
+          "entryId": "tacsim.arena.crater_sprint",
+          "label": "Crater Sprint",
+          "region": "region.crater_sprint",
+          "widthM": 1600,
+          "heightM": 1600,
+          "scaleTier": "compact",
+          "pacingTier": "rapid",
+          "primaryHoldSeconds": 60,
+          "redSpawns": 2,
+          "blueSpawns": 2,
+          "totalSpawns": 4,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [
+            "tacsim.unit.scout_mk1"
+          ],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "arenas/ridge_crossroads.json",
+          "entryId": "tacsim.arena.ridge_crossroads",
+          "label": "Ridge Crossroads",
+          "region": "region.ridge_crossroads",
+          "widthM": 2560,
+          "heightM": 2560,
+          "scaleTier": "medium",
+          "pacingTier": "standard",
+          "primaryHoldSeconds": 120,
+          "redSpawns": 2,
+          "blueSpawns": 2,
+          "totalSpawns": 4,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [
+            "tacsim.unit.line_tank"
+          ],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [],
+      "summary": "Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w",
+      "markdownReport": "## Arena Map Suite Diversity & Balance Benchmark\n\n- **Score:** Grade A (100%) — 0 error(s), 0 warning(s)\n- **Playlist:** 3 arena(s) · 3/3 release-ready · 12 spawn(s) · avg readiness 100% · avg fairness 100% · avg route 100%\n- **Scale Coverage:** 3/3 (compact, medium, large)\n- **Hold Pacing:** 3/3 (rapid, standard, endurance)\n- **Unit Hull Roster:** 3 distinct hull(s) (tacsim.unit.line_tank, tacsim.unit.scout_mk1, tacsim.unit.walker_med)\n\n### Arena Map Matrix (Weakest First)\n\n| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.arena.basin_endurance` (Basin Endurance) | large (4400x4400m) | endurance (180s) | 2v2 | 1 | 100% | 100% | A (100%) |\n| `tacsim.arena.crater_sprint` (Crater Sprint) | compact (1600x1600m) | rapid (60s) | 2v2 | 1 | 100% | 100% | A (100%) |\n| `tacsim.arena.ridge_crossroads` (Ridge Crossroads) | medium (2560x2560m) | standard (120s) | 2v2 | 1 | 100% | 100% | A (100%) |"
+    },
+    "degradedNarrowPacks": [
+      {
+        "packId": "pack_broken",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.broken_yard",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.broken_yard": {
+              "kind": "arena",
+              "def": {
+                "label": "Canyon Pass",
+                "pack": "tacsim.arena.broken_yard",
+                "region": "region.canyon",
+                "cols": 256,
+                "rows": 256,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 15,
+                    "y1": 255
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 240,
+                    "y0": 0,
+                    "x1": 255,
+                    "y1": 255
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 128,
+                    "y": 128
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 7,
+                      "y": 128
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 248,
+                      "y": 128
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 120000
+                  }
+                ],
+                "tanks": []
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "pack_dup_1",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.canyon_dup",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.canyon_dup": {
+              "kind": "arena",
+              "def": {
+                "label": "Canyon Pass",
+                "pack": "tacsim.arena.canyon_dup",
+                "region": "region.canyon",
+                "cols": 256,
+                "rows": 256,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 15,
+                    "y1": 255
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 240,
+                    "y0": 0,
+                    "x1": 255,
+                    "y1": 255
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 128,
+                    "y": 128
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 7,
+                      "y": 128
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 248,
+                      "y": 128
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 120000
+                  }
+                ],
+                "tanks": [
+                  {
+                    "id": "red_1",
+                    "name": "Red Unit 1",
+                    "team": "red",
+                    "x": 7,
+                    "y": 128,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_1",
+                    "name": "Blue Unit 1",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 128,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "red_2",
+                    "name": "Red Unit 2",
+                    "team": "red",
+                    "x": 7,
+                    "y": 126,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_2",
+                    "name": "Blue Unit 2",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 126,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "packId": "pack_dup_2",
+        "doc": {
+          "manifest": {
+            "id": "tacsim.pack.canyon_dup",
+            "version": 1,
+            "kind": "campaign_seed"
+          },
+          "entries": {
+            "tacsim.arena.canyon_dup": {
+              "kind": "arena",
+              "def": {
+                "label": "Twin Mesa",
+                "pack": "tacsim.arena.canyon_dup",
+                "region": "region.mesa",
+                "cols": 256,
+                "rows": 256,
+                "cell_cm": 1000,
+                "entry_zones": [
+                  {
+                    "team": "red",
+                    "x0": 0,
+                    "y0": 0,
+                    "x1": 15,
+                    "y1": 255
+                  },
+                  {
+                    "team": "blue",
+                    "x0": 240,
+                    "y0": 0,
+                    "x1": 255,
+                    "y1": 255
+                  }
+                ],
+                "key_spots": [
+                  {
+                    "name": "The Crossroads",
+                    "x": 128,
+                    "y": 128
+                  }
+                ],
+                "waypoints": {
+                  "nodes": [
+                    {
+                      "id": "muster_red",
+                      "x": 7,
+                      "y": 128
+                    },
+                    {
+                      "id": "xroads",
+                      "x": 128,
+                      "y": 128
+                    },
+                    {
+                      "id": "muster_blue",
+                      "x": 248,
+                      "y": 128
+                    }
+                  ],
+                  "edges": [
+                    [
+                      "muster_red",
+                      "xroads"
+                    ],
+                    [
+                      "xroads",
+                      "muster_blue"
+                    ]
+                  ]
+                },
+                "modes": [
+                  {
+                    "mode": "hold",
+                    "spot": "The Crossroads",
+                    "radius_cells": 6,
+                    "hold_ms": 120000
+                  }
+                ],
+                "tanks": [
+                  {
+                    "id": "red_1",
+                    "name": "Red Unit 1",
+                    "team": "red",
+                    "x": 7,
+                    "y": 128,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_1",
+                    "name": "Blue Unit 1",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 128,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "red_2",
+                    "name": "Red Unit 2",
+                    "team": "red",
+                    "x": 7,
+                    "y": 126,
+                    "heading_mdeg": 90000,
+                    "unit": "tacsim.unit.line_tank"
+                  },
+                  {
+                    "id": "blue_2",
+                    "name": "Blue Unit 2",
+                    "team": "blue",
+                    "x": 248,
+                    "y": 126,
+                    "heading_mdeg": 270000,
+                    "unit": "tacsim.unit.line_tank"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    "expectedDegraded": {
+      "totalMaps": 3,
+      "readyMapCount": 2,
+      "blockedMapCount": 1,
+      "totalSpawns": 8,
+      "averageReadinessScore": 93,
+      "averageFairnessScore": 100,
+      "averageRouteScore": 100,
+      "scaleCounts": {
+        "compact": 0,
+        "medium": 3,
+        "large": 0
+      },
+      "pacingCounts": {
+        "none": 0,
+        "rapid": 0,
+        "standard": 3,
+        "endurance": 0
+      },
+      "coveredScaleTiers": [
+        "medium"
+      ],
+      "missingScaleTiers": [
+        "compact",
+        "large"
+      ],
+      "coveredPacingTiers": [
+        "standard"
+      ],
+      "missingPacingTiers": [
+        "rapid",
+        "endurance"
+      ],
+      "distinctUnitHulls": [
+        "tacsim.unit.line_tank"
+      ],
+      "distinctRegions": [
+        "region.canyon",
+        "region.mesa"
+      ],
+      "errorCount": 2,
+      "warningCount": 5,
+      "playlistScore": 34,
+      "grade": "F",
+      "maps": [
+        {
+          "packId": "pack_broken",
+          "entryId": "tacsim.arena.broken_yard",
+          "label": "Canyon Pass",
+          "region": "region.canyon",
+          "widthM": 2560,
+          "heightM": 2560,
+          "scaleTier": "medium",
+          "pacingTier": "standard",
+          "primaryHoldSeconds": 120,
+          "redSpawns": 0,
+          "blueSpawns": 0,
+          "totalSpawns": 0,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 80,
+          "grade": "B",
+          "readyForRelease": false,
+          "errorCount": 1,
+          "warningCount": 0
+        },
+        {
+          "packId": "pack_dup_1",
+          "entryId": "tacsim.arena.canyon_dup",
+          "label": "Canyon Pass",
+          "region": "region.canyon",
+          "widthM": 2560,
+          "heightM": 2560,
+          "scaleTier": "medium",
+          "pacingTier": "standard",
+          "primaryHoldSeconds": 120,
+          "redSpawns": 2,
+          "blueSpawns": 2,
+          "totalSpawns": 4,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [
+            "tacsim.unit.line_tank"
+          ],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        },
+        {
+          "packId": "pack_dup_2",
+          "entryId": "tacsim.arena.canyon_dup",
+          "label": "Twin Mesa",
+          "region": "region.mesa",
+          "widthM": 2560,
+          "heightM": 2560,
+          "scaleTier": "medium",
+          "pacingTier": "standard",
+          "primaryHoldSeconds": 120,
+          "redSpawns": 2,
+          "blueSpawns": 2,
+          "totalSpawns": 4,
+          "holdModeCount": 1,
+          "keySpotCount": 1,
+          "distinctUnitHulls": [
+            "tacsim.unit.line_tank"
+          ],
+          "routeHealthScore": 100,
+          "matchFairnessScore": 100,
+          "readinessScore": 100,
+          "grade": "A",
+          "readyForRelease": true,
+          "errorCount": 0,
+          "warningCount": 0
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "ARENA_NOT_READY",
+          "arenaId": "tacsim.arena.broken_yard",
+          "message": "Arena 'Canyon Pass' (tacsim.arena.broken_yard) is not release-ready (Grade B 80%, 1e/0w)."
+        },
+        {
+          "severity": "error",
+          "code": "DUPLICATE_ARENA_ID",
+          "arenaId": "tacsim.arena.canyon_dup",
+          "message": "Duplicate arena entry 'tacsim.arena.canyon_dup' declared across packs: pack_dup_1, pack_dup_2."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_ARENA_LABEL",
+          "arenaId": "tacsim.arena.broken_yard",
+          "message": "Duplicate arena label 'Canyon Pass' shared by: tacsim.arena.broken_yard, tacsim.arena.canyon_dup."
+        },
+        {
+          "severity": "warning",
+          "code": "DUPLICATE_ARENA_REGION",
+          "arenaId": "tacsim.arena.broken_yard",
+          "message": "Multiple arenas reuse region 'region.canyon': tacsim.arena.broken_yard, tacsim.arena.canyon_dup."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_SCALE_VARIETY",
+          "arenaId": "suite",
+          "message": "Playlist maps all share the 'medium' scale tier; consider adding compact or large arenas."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_PACING_VARIETY",
+          "arenaId": "suite",
+          "message": "Playlist maps lack hold-pacing variety (covered: standard; missing: rapid, endurance)."
+        },
+        {
+          "severity": "warning",
+          "code": "NARROW_UNIT_ROSTER",
+          "arenaId": "suite",
+          "message": "Playlist spawns only 1 distinct unit hull(s); mix scouts, walkers, or heavy armor for combined-arms variety."
+        }
+      ],
+      "summary": "Arena Suite Grade F (34%) · 3 map(s) · 2/3 ready · 1/3 scales · 1/3 pacings · 1 hull(s) · 2e/5w",
+      "markdownReport": "## Arena Map Suite Diversity & Balance Benchmark\n\n- **Score:** Grade F (34%) — 2 error(s), 5 warning(s)\n- **Playlist:** 3 arena(s) · 2/3 release-ready · 8 spawn(s) · avg readiness 93% · avg fairness 100% · avg route 100%\n- **Scale Coverage:** 1/3 (medium)\n- **Hold Pacing:** 1/3 (standard)\n- **Unit Hull Roster:** 1 distinct hull(s) (tacsim.unit.line_tank)\n\n### Arena Map Matrix (Weakest First)\n\n| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| `tacsim.arena.broken_yard` (Canyon Pass) | medium (2560x2560m) | standard (120s) | 0v0 | 0 | 100% | 100% | B (80%) |\n| `tacsim.arena.canyon_dup` (Canyon Pass) | medium (2560x2560m) | standard (120s) | 2v2 | 1 | 100% | 100% | A (100%) |\n| `tacsim.arena.canyon_dup` (Twin Mesa) | medium (2560x2560m) | standard (120s) | 2v2 | 1 | 100% | 100% | A (100%) |\n\n### Findings\n\n- **[ERROR / ARENA_NOT_READY]** Arena 'Canyon Pass' (tacsim.arena.broken_yard) is not release-ready (Grade B 80%, 1e/0w).\n- **[ERROR / DUPLICATE_ARENA_ID]** Duplicate arena entry 'tacsim.arena.canyon_dup' declared across packs: pack_dup_1, pack_dup_2.\n- **[WARNING / DUPLICATE_ARENA_LABEL]** Duplicate arena label 'Canyon Pass' shared by: tacsim.arena.broken_yard, tacsim.arena.canyon_dup.\n- **[WARNING / DUPLICATE_ARENA_REGION]** Multiple arenas reuse region 'region.canyon': tacsim.arena.broken_yard, tacsim.arena.canyon_dup.\n- **[WARNING / NARROW_SCALE_VARIETY]** Playlist maps all share the 'medium' scale tier; consider adding compact or large arenas.\n- **[WARNING / NARROW_PACING_VARIETY]** Playlist maps lack hold-pacing variety (covered: standard; missing: rapid, endurance).\n- **[WARNING / NARROW_UNIT_ROSTER]** Playlist spawns only 1 distinct unit hull(s); mix scouts, walkers, or heavy armor for combined-arms variety."
+    }
   }
 }

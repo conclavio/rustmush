@@ -1291,3 +1291,425 @@ export function healArenaFull(doc: JsonValue): ArenaFullHealResult {
     afterReadiness,
   };
 }
+
+// =========================================================================
+// Multi-Pack Arena Map Suite Diversity, Scale & Competitive Balance Benchmark
+// (PR 263 / Engine #145)
+// =========================================================================
+
+export type ArenaScaleTier = "compact" | "medium" | "large";
+export type ArenaPacingTier = "none" | "rapid" | "standard" | "endurance";
+
+export type ArenaSuiteFindingCode =
+  | "EMPTY_ARENA_SUITE"
+  | "ARENA_NOT_READY"
+  | "DUPLICATE_ARENA_ID"
+  | "DUPLICATE_ARENA_LABEL"
+  | "DUPLICATE_ARENA_REGION"
+  | "NARROW_SCALE_VARIETY"
+  | "NARROW_PACING_VARIETY"
+  | "NARROW_UNIT_ROSTER";
+
+export interface ArenaSuitePackInput {
+  packId: string;
+  doc: JsonValue;
+}
+
+export interface ArenaSuiteFinding {
+  severity: "error" | "warning";
+  code: ArenaSuiteFindingCode;
+  arenaId: string;
+  message: string;
+}
+
+export interface ArenaSuiteMapEntry {
+  packId: string;
+  entryId: string;
+  label: string;
+  region: string;
+  widthM: number;
+  heightM: number;
+  scaleTier: ArenaScaleTier;
+  pacingTier: ArenaPacingTier;
+  primaryHoldSeconds: number;
+  redSpawns: number;
+  blueSpawns: number;
+  totalSpawns: number;
+  holdModeCount: number;
+  keySpotCount: number;
+  distinctUnitHulls: string[];
+  routeHealthScore: number;
+  matchFairnessScore: number;
+  readinessScore: number;
+  grade: ArenaReadinessGrade;
+  readyForRelease: boolean;
+  errorCount: number;
+  warningCount: number;
+}
+
+export interface ArenaSuiteBenchmarkReport {
+  totalMaps: number;
+  readyMapCount: number;
+  blockedMapCount: number;
+  totalSpawns: number;
+  averageReadinessScore: number;
+  averageFairnessScore: number;
+  averageRouteScore: number;
+  scaleCounts: Record<ArenaScaleTier, number>;
+  pacingCounts: Record<ArenaPacingTier, number>;
+  coveredScaleTiers: ArenaScaleTier[];
+  missingScaleTiers: ArenaScaleTier[];
+  coveredPacingTiers: Exclude<ArenaPacingTier, "none">[];
+  missingPacingTiers: Exclude<ArenaPacingTier, "none">[];
+  distinctUnitHulls: string[];
+  distinctRegions: string[];
+  errorCount: number;
+  warningCount: number;
+  playlistScore: number;
+  grade: ArenaReadinessGrade;
+  maps: ArenaSuiteMapEntry[];
+  findings: ArenaSuiteFinding[];
+  summary: string;
+  markdownReport: string;
+}
+
+const ALL_SCALE_TIERS: readonly ArenaScaleTier[] = ["compact", "medium", "large"];
+const ALL_PACING_TIERS: readonly Exclude<ArenaPacingTier, "none">[] = [
+  "rapid",
+  "standard",
+  "endurance",
+];
+
+function cmpOrdinalArena(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function classifyArenaScaleTier(widthM: number, heightM: number): ArenaScaleTier {
+  const spanM = Math.max(widthM, heightM);
+  if (spanM < 2000) return "compact";
+  if (spanM < 4000) return "medium";
+  return "large";
+}
+
+function classifyArenaPacingTier(
+  holdModeCount: number,
+  primaryHoldSeconds: number,
+): ArenaPacingTier {
+  if (holdModeCount <= 0) return "none";
+  if (primaryHoldSeconds <= 90) return "rapid";
+  if (primaryHoldSeconds <= 150) return "standard";
+  return "endurance";
+}
+
+/**
+ * Benchmarks a suite of tactical arena packs across scale tiers, Hold-mode
+ * pacing diversity, unit hull roster variety, duplicate ID/label/region
+ * collisions, and per-map release readiness.
+ */
+export function benchmarkArenaSuite(
+  packs: readonly ArenaSuitePackInput[],
+): ArenaSuiteBenchmarkReport {
+  const maps: ArenaSuiteMapEntry[] = [];
+  const scaleCounts: Record<ArenaScaleTier, number> = {
+    compact: 0,
+    medium: 0,
+    large: 0,
+  };
+  const pacingCounts: Record<ArenaPacingTier, number> = {
+    none: 0,
+    rapid: 0,
+    standard: 0,
+    endurance: 0,
+  };
+  const allHulls = new Set<string>();
+  const allRegions = new Set<string>();
+
+  const idOwners = new Map<string, string[]>();
+  const labelOwners = new Map<string, { display: string; ids: string[] }>();
+  const regionOwners = new Map<string, { display: string; ids: string[] }>();
+
+  for (let i = 0; i < packs.length; i++) {
+    const input = packs[i];
+    if (!input || !input.doc) continue;
+    const arena = parseArenaPack(input.doc);
+    if (!arena) continue;
+
+    const readiness = analyzeArenaReadiness(input.doc);
+    const widthM = roundIntAwayArena((arena.cols * arena.cellCm) / 100);
+    const heightM = roundIntAwayArena((arena.rows * arena.cellCm) / 100);
+    const scaleTier = classifyArenaScaleTier(widthM, heightM);
+    const primaryHoldSeconds =
+      arena.modes.length > 0 ? roundIntAwayArena(arena.modes[0]!.holdMs / 1000) : 0;
+    const pacingTier = classifyArenaPacingTier(arena.modes.length, primaryHoldSeconds);
+
+    const hullSet = new Set<string>();
+    let redSpawns = 0;
+    let blueSpawns = 0;
+    for (const tank of arena.tanks) {
+      if (tank.team === "red") redSpawns++;
+      else if (tank.team === "blue") blueSpawns++;
+      const unitId = tank.unit.trim();
+      if (unitId) {
+        hullSet.add(unitId);
+        allHulls.add(unitId);
+      }
+    }
+
+    const distinctUnitHulls = Array.from(hullSet).sort(cmpOrdinalArena);
+    const trimmedPackId = (input.packId ?? "").trim();
+    const packId = trimmedPackId || arena.entryId || `arena_${i + 1}`;
+    const trimmedRegion = arena.region.trim();
+    const trimmedLabel = arena.label.trim() || arena.entryId;
+
+    if (trimmedRegion) {
+      allRegions.add(trimmedRegion);
+    }
+
+    scaleCounts[scaleTier]++;
+    pacingCounts[pacingTier]++;
+
+    const ownerPacks = idOwners.get(arena.entryId) ?? [];
+    ownerPacks.push(packId);
+    idOwners.set(arena.entryId, ownerPacks);
+
+    const lowerLabel = trimmedLabel.toLowerCase();
+    const labelBucket = labelOwners.get(lowerLabel) ?? { display: trimmedLabel, ids: [] };
+    labelBucket.ids.push(arena.entryId);
+    labelOwners.set(lowerLabel, labelBucket);
+
+    if (trimmedRegion) {
+      const lowerRegion = trimmedRegion.toLowerCase();
+      const regionBucket = regionOwners.get(lowerRegion) ?? { display: trimmedRegion, ids: [] };
+      regionBucket.ids.push(arena.entryId);
+      regionOwners.set(lowerRegion, regionBucket);
+    }
+
+    maps.push({
+      packId,
+      entryId: arena.entryId,
+      label: trimmedLabel,
+      region: trimmedRegion,
+      widthM,
+      heightM,
+      scaleTier,
+      pacingTier,
+      primaryHoldSeconds,
+      redSpawns,
+      blueSpawns,
+      totalSpawns: arena.tanks.length,
+      holdModeCount: arena.modes.length,
+      keySpotCount: arena.keySpots.length,
+      distinctUnitHulls,
+      routeHealthScore: readiness.routeHealthScore,
+      matchFairnessScore: readiness.matchFairnessScore,
+      readinessScore: readiness.readinessScore,
+      grade: readiness.grade,
+      readyForRelease: readiness.readyForRelease,
+      errorCount: readiness.totalErrors,
+      warningCount: readiness.totalWarnings,
+    });
+  }
+
+  // Sort weakest-first deterministically
+  maps.sort(
+    (a, b) =>
+      a.readinessScore - b.readinessScore ||
+      a.matchFairnessScore - b.matchFairnessScore ||
+      cmpOrdinalArena(a.entryId, b.entryId) ||
+      cmpOrdinalArena(a.packId, b.packId),
+  );
+
+  const coveredScaleTiers = ALL_SCALE_TIERS.filter((t) => scaleCounts[t] > 0);
+  const missingScaleTiers = ALL_SCALE_TIERS.filter((t) => scaleCounts[t] === 0);
+  const coveredPacingTiers = ALL_PACING_TIERS.filter((t) => pacingCounts[t] > 0);
+  const missingPacingTiers = ALL_PACING_TIERS.filter((t) => pacingCounts[t] === 0);
+  const distinctUnitHulls = Array.from(allHulls).sort(cmpOrdinalArena);
+  const distinctRegions = Array.from(allRegions).sort(cmpOrdinalArena);
+
+  const findings: ArenaSuiteFinding[] = [];
+
+  if (maps.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_ARENA_SUITE",
+      arenaId: "suite",
+      message: "No valid tactical arena packs were supplied to benchmark.",
+    });
+  } else {
+    // Weakest-first non-ready maps
+    for (const m of maps) {
+      if (!m.readyForRelease) {
+        findings.push({
+          severity: "error",
+          code: "ARENA_NOT_READY",
+          arenaId: m.entryId,
+          message: `Arena '${m.label}' (${m.entryId}) is not release-ready (Grade ${m.grade} ${m.readinessScore}%, ${m.errorCount}e/${m.warningCount}w).`,
+        });
+      }
+    }
+
+    // Cross-pack duplicate entry IDs
+    const sortedIds = Array.from(idOwners.keys()).sort(cmpOrdinalArena);
+    for (const id of sortedIds) {
+      const owners = idOwners.get(id)!;
+      if (owners.length > 1) {
+        const sortedOwners = [...owners].sort(cmpOrdinalArena);
+        findings.push({
+          severity: "error",
+          code: "DUPLICATE_ARENA_ID",
+          arenaId: id,
+          message: `Duplicate arena entry '${id}' declared across packs: ${sortedOwners.join(", ")}.`,
+        });
+      }
+    }
+
+    // Duplicate labels
+    const sortedLabels = Array.from(labelOwners.keys()).sort(cmpOrdinalArena);
+    for (const lk of sortedLabels) {
+      const bucket = labelOwners.get(lk)!;
+      if (bucket.ids.length > 1) {
+        const sortedMapIds = [...bucket.ids].sort(cmpOrdinalArena);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_ARENA_LABEL",
+          arenaId: sortedMapIds[0] ?? lk,
+          message: `Duplicate arena label '${bucket.display}' shared by: ${sortedMapIds.join(", ")}.`,
+        });
+      }
+    }
+
+    // Duplicate regions
+    const sortedRegions = Array.from(regionOwners.keys()).sort(cmpOrdinalArena);
+    for (const rk of sortedRegions) {
+      const bucket = regionOwners.get(rk)!;
+      if (bucket.ids.length > 1) {
+        const sortedMapIds = [...bucket.ids].sort(cmpOrdinalArena);
+        findings.push({
+          severity: "warning",
+          code: "DUPLICATE_ARENA_REGION",
+          arenaId: sortedMapIds[0] ?? rk,
+          message: `Multiple arenas reuse region '${bucket.display}': ${sortedMapIds.join(", ")}.`,
+        });
+      }
+    }
+
+    // Playlist diversity checks
+    if (maps.length >= 2 && coveredScaleTiers.length < 2) {
+      findings.push({
+        severity: "warning",
+        code: "NARROW_SCALE_VARIETY",
+        arenaId: "suite",
+        message: `Playlist maps all share the '${coveredScaleTiers[0]}' scale tier; consider adding ${missingScaleTiers.join(" or ")} arenas.`,
+      });
+    }
+    if (maps.length >= 2 && coveredPacingTiers.length < 2) {
+      const covTxt = coveredPacingTiers.length > 0 ? coveredPacingTiers.join(", ") : "none";
+      findings.push({
+        severity: "warning",
+        code: "NARROW_PACING_VARIETY",
+        arenaId: "suite",
+        message: `Playlist maps lack hold-pacing variety (covered: ${covTxt}; missing: ${missingPacingTiers.join(", ")}).`,
+      });
+    }
+    if (distinctUnitHulls.length < 2) {
+      findings.push({
+        severity: "warning",
+        code: "NARROW_UNIT_ROSTER",
+        arenaId: "suite",
+        message: `Playlist spawns only ${distinctUnitHulls.length} distinct unit hull(s); mix scouts, walkers, or heavy armor for combined-arms variety.`,
+      });
+    }
+  }
+
+  let readyMapCount = 0;
+  let totalSpawns = 0;
+  let sumReadiness = 0;
+  let sumFairness = 0;
+  let sumRoute = 0;
+  for (const m of maps) {
+    if (m.readyForRelease) readyMapCount++;
+    totalSpawns += m.totalSpawns;
+    sumReadiness += m.readinessScore;
+    sumFairness += m.matchFairnessScore;
+    sumRoute += m.routeHealthScore;
+  }
+
+  const totalMaps = maps.length;
+  const blockedMapCount = totalMaps - readyMapCount;
+  const averageReadinessScore =
+    totalMaps === 0 ? 0 : roundIntAwayArena(sumReadiness / totalMaps);
+  const averageFairnessScore =
+    totalMaps === 0 ? 0 : roundIntAwayArena(sumFairness / totalMaps);
+  const averageRouteScore =
+    totalMaps === 0 ? 0 : roundIntAwayArena(sumRoute / totalMaps);
+
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const playlistScore =
+    totalMaps === 0
+      ? 0
+      : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
+  const grade = arenaReadinessGrade(playlistScore);
+
+  const summary = `Arena Suite Grade ${grade} (${playlistScore}%) · ${totalMaps} map(s) · ${readyMapCount}/${totalMaps} ready · ${coveredScaleTiers.length}/3 scales · ${coveredPacingTiers.length}/3 pacings · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
+
+  const mdLines: string[] = [
+    "## Arena Map Suite Diversity & Balance Benchmark",
+    "",
+    `- **Score:** Grade ${grade} (${playlistScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Playlist:** ${totalMaps} arena(s) · ${readyMapCount}/${totalMaps} release-ready · ${totalSpawns} spawn(s) · avg readiness ${averageReadinessScore}% · avg fairness ${averageFairnessScore}% · avg route ${averageRouteScore}%`,
+    `- **Scale Coverage:** ${coveredScaleTiers.length}/3 (${coveredScaleTiers.length > 0 ? coveredScaleTiers.join(", ") : "none"})`,
+    `- **Hold Pacing:** ${coveredPacingTiers.length}/3 (${coveredPacingTiers.length > 0 ? coveredPacingTiers.join(", ") : "none"})`,
+    `- **Unit Hull Roster:** ${distinctUnitHulls.length} distinct hull(s)${distinctUnitHulls.length > 0 ? ` (${distinctUnitHulls.join(", ")})` : ""}`,
+  ];
+
+  if (maps.length > 0) {
+    mdLines.push(
+      "",
+      "### Arena Map Matrix (Weakest First)",
+      "",
+      "| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    );
+    for (const m of maps) {
+      const pacingCell =
+        m.primaryHoldSeconds > 0 ? `${m.pacingTier} (${m.primaryHoldSeconds}s)` : m.pacingTier;
+      mdLines.push(
+        `| \`${m.entryId}\` (${m.label}) | ${m.scaleTier} (${m.widthM}x${m.heightM}m) | ${pacingCell} | ${m.redSpawns}v${m.blueSpawns} | ${m.distinctUnitHulls.length} | ${m.routeHealthScore}% | ${m.matchFairnessScore}% | ${m.grade} (${m.readinessScore}%) |`,
+      );
+    }
+  }
+
+  if (findings.length > 0) {
+    mdLines.push("", "### Findings", "");
+    for (const f of findings) {
+      mdLines.push(`- **[${f.severity.toUpperCase()} / ${f.code}]** ${f.message}`);
+    }
+  }
+
+  return {
+    totalMaps,
+    readyMapCount,
+    blockedMapCount,
+    totalSpawns,
+    averageReadinessScore,
+    averageFairnessScore,
+    averageRouteScore,
+    scaleCounts,
+    pacingCounts,
+    coveredScaleTiers,
+    missingScaleTiers,
+    coveredPacingTiers,
+    missingPacingTiers,
+    distinctUnitHulls,
+    distinctRegions,
+    errorCount,
+    warningCount,
+    playlistScore,
+    grade,
+    maps,
+    findings,
+    summary,
+    markdownReport: mdLines.join("\n"),
+  };
+}
