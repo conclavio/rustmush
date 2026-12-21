@@ -31866,6 +31866,51 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaShotAcceptanceRuleRow { Id = "integer_flight_ms_beam_zero_and_pinned_launch_eye", Label = "Integer Flight Time (range_cm * 1000 / muzzle_speed_cms; Beam = 0 ms) & Pinned Launch Eye", ValueText = "Beams: muzzle_speed_cms == 0 -> 0 ms instant impact · Projectiles pin launch eye coordinates at acceptance", Detail = "Shot resolution runs at acceptance and pins the launch eye coordinates on the in-flight shot: beams land in 0 ms on the same substep while projectiles travel range_cm * 1000 / muzzle_speed_cms so shooter movement after firing never bends an airborne round." });
             return plan;
         }
+
+        public static ArenaKeyedHashRngRulesPlan BuildArenaKeyedHashRngRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaKeyedHashRngRulesPlan
+            {
+                PinnedLabelKindsCount = 7,
+                StatelessKeyedDrawNeverShiftsNeighbors = true,
+                CanonicalDecimalRoundTripExact = true,
+                ContactIdsDomainSeparatedSha256Prf = true,
+                EpochSaltedReacquisitionIsolation = true,
+                Status = "arena_keyed_hash_rng_rules_ready",
+                StatusLabel = "7 Pinned Draw Labels · Stateless Exact Replay · Canonical Round-Trip · SHA-256 Contact PRF",
+                AdvisoryNote = "Arena randomness uses stateless keyed hashes over 7 contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with exact canonical decimal round-trip encoding and domain-separated SHA-256 PRF (with epoch salting) for ContactIds so minds can never invert combat rolls.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new ArenaKeyedHashRngRuleRow { Id = "seven_pinned_draw_label_kinds_and_stateless_keyed_hash", Label = "Seven Pinned Draw Labels (hit, facet, burst, classify, contact, mind, component)", ValueText = "7 pinned label kinds · Stateless draw(match_seed, label) · Adding a draw never shifts another", Detail = "Every combat roll derives deterministically from the match seed and one of seven contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with zero stream cursor so adding a draw never perturbs another draw and replays match across platforms." });
+            plan.Rules.Add(new ArenaKeyedHashRngRuleRow { Id = "canonical_decimal_encoding_and_exact_round_trip", Label = "Canonical Decimal Label Encoding & Exact Byte-for-Byte Decode Round Trip", ValueText = "Bare decimal IDs (no # sigil) · decode(encode(l)) == Some(l) · Same hit label reused at impact", Detail = "Encoded ledger draw labels use bare ASCII decimal numbers with disjoint kind prefixes so decode(s) succeeds if and only if re-encoding matches byte for byte; re-validation at impact deliberately reuses hit:<shot_seq> to keep the exact same draw." });
+            plan.Rules.Add(new ArenaKeyedHashRngRuleRow { Id = "domain_separated_sha256_contact_prf_and_epoch_salting", Label = "Domain-Separated SHA-256 Contact IDs & Post-Loss Epoch Isolation", ValueText = "ContactId via SHA-256 PRF (v1 base / v2 epoch > 0) · Cannot invert combat draws from contact IDs", Detail = "Opaque 64-bit ContactId values derive from domain-separated SHA-256 over the match seed (with v2 epoch salting on re-acquisition after loss) so exposing ContactIds to cockpit frames or scripted minds can never leak FNV-1a/splitmix64 combat draws." });
+            return plan;
+        }
+
+        public static ArenaAbsentPlayerMindRulesPlan BuildArenaAbsentPlayerMindRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ArenaAbsentPlayerMindRulesPlan
+            {
+                GuardLeashCells = 10,
+                PosturesCount = 3,
+                DeniedReasonsCount = 4,
+                NeverOpensFireFirstMinesOrTrades = true,
+                GuardDegradesToReturnWhenDefenseless = true,
+                ZeroPostureOrAbsentLeakToAttackers = true,
+                Status = "arena_absent_player_mind_rules_ready",
+                StatusLabel = "3 Postures · 10-Cell Guard Leash · Never Fires First/Mines/Trades · Zero Attacker Leakage",
+                AdvisoryNote = "Absent-player minds obey 3 universal limits (never fire first, never mine, never trade; 4 Denied verdicts) across Return, Hold, and Guard (10-cell Chebyshev leash answering for kin units, degrading to Return when defenseless and Hold when unarmed) with zero posture leakage to attackers.",
+                CheckPlansCommand = "+sortie/plans",
+                CheckMindsCommand = "+minds",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new ArenaAbsentPlayerMindRuleRow { Id = "three_universal_limits_never_fire_first_mine_or_trade", Label = "Three Universal Absent-Player Limits — Never Fires First, Mines, or Trades", ValueText = "4 Denied verdicts (FiredFirst, HeldFire, Mining, Trading) · Standing hold_fire stays binding", Detail = "Whenever a mind flies a hull for an absent player, it never opens fire first, never mines, and never trades; a standing order's hold_fire remains binding (while seat-only fire hold clears at handover) and only attackers in fired_on_by may be answered." });
+            plan.Rules.Add(new ArenaAbsentPlayerMindRuleRow { Id = "three_postures_and_10_cell_guard_leash_degradation", Label = "Three Postures (Return / Hold / Guard) & 10-Cell Chebyshev Guard Leash", ValueText = "Guard widens to player's other active units inside 10 cells · Degrades to Return if dry/immobile · Unarmed stays Hold", Detail = "Absent hulls fly Return (drive home while returning fire), Hold (park and face attackers), or Guard (within 10 Chebyshev cells of stand_at, also answering fire on the same player's other units still in the field); Guard degrades to Return if ammo or motion fails, while unarmed units stay on Hold." });
+            plan.Rules.Add(new ArenaAbsentPlayerMindRuleRow { Id = "zero_attacker_visibility_and_clean_pilot_handback", Label = "Zero Attacker Leakage & Clean Pilot Handback Stops Hull Immediately", ValueText = "No contact or notice exposes absent flag, posture, or leash · Returning pilot stops hull cleanly", Detail = "Nothing an attacker sees ever reveals whether a hull is absent-flown, its posture, or its leash cell; when the player resumes live control, pending mind thinks drop, the hull stops safely, and the chosen posture remains recorded." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44030,5 +44075,54 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckBayCommand = "+bay ship";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ArenaKeyedHashRngRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaKeyedHashRngRulesPlan
+    {
+        public int PinnedLabelKindsCount = 7;
+        public bool StatelessKeyedDrawNeverShiftsNeighbors = true;
+        public bool CanonicalDecimalRoundTripExact = true;
+        public bool ContactIdsDomainSeparatedSha256Prf = true;
+        public bool EpochSaltedReacquisitionIsolation = true;
+        public List<ArenaKeyedHashRngRuleRow> Rules { get; } = new List<ArenaKeyedHashRngRuleRow>();
+        public string Status = "arena_keyed_hash_rng_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ArenaAbsentPlayerMindRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ArenaAbsentPlayerMindRulesPlan
+    {
+        public int GuardLeashCells = 10;
+        public int PosturesCount = 3;
+        public int DeniedReasonsCount = 4;
+        public bool NeverOpensFireFirstMinesOrTrades = true;
+        public bool GuardDegradesToReturnWhenDefenseless = true;
+        public bool ZeroPostureOrAbsentLeakToAttackers = true;
+        public List<ArenaAbsentPlayerMindRuleRow> Rules { get; } = new List<ArenaAbsentPlayerMindRuleRow>();
+        public string Status = "arena_absent_player_mind_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckMindsCommand = "+minds";
+        public string CheckTvCommand = "+tv";
     }
 }

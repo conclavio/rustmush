@@ -50646,3 +50646,129 @@ export function buildArenaShotAcceptanceRulesAdvisor(
     checkShipCommand: "+ship",
   };
 }
+
+export interface ArenaKeyedHashRngRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaKeyedHashRngRulesPlan {
+  pinnedLabelKindsCount: number;
+  statelessKeyedDrawNeverShiftsNeighbors: boolean;
+  canonicalDecimalRoundTripExact: boolean;
+  contactIdsDomainSeparatedSha256Prf: boolean;
+  epochSaltedReacquisitionIsolation: boolean;
+  rules: ArenaKeyedHashRngRuleRow[];
+  status: "arena_keyed_hash_rng_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkMindsCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildArenaKeyedHashRngRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaKeyedHashRngRulesPlan {
+  const rules: ArenaKeyedHashRngRuleRow[] = [
+    {
+      id: "seven_pinned_draw_label_kinds_and_stateless_keyed_hash",
+      label: "Seven Pinned Draw Labels (hit, facet, burst, classify, contact, mind, component)",
+      valueText: "7 pinned label kinds · Stateless draw(match_seed, label) · Adding a draw never shifts another",
+      detail: "Every combat roll derives deterministically from the match seed and one of seven contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with zero stream cursor so adding a draw never perturbs another draw and replays match across platforms.",
+    },
+    {
+      id: "canonical_decimal_encoding_and_exact_round_trip",
+      label: "Canonical Decimal Label Encoding & Exact Byte-for-Byte Decode Round Trip",
+      valueText: "Bare decimal IDs (no # sigil) · decode(encode(l)) == Some(l) · Same hit label reused at impact",
+      detail: "Encoded ledger draw labels use bare ASCII decimal numbers with disjoint kind prefixes so decode(s) succeeds if and only if re-encoding matches byte for byte; re-validation at impact deliberately reuses hit:<shot_seq> to keep the exact same draw.",
+    },
+    {
+      id: "domain_separated_sha256_contact_prf_and_epoch_salting",
+      label: "Domain-Separated SHA-256 Contact IDs & Post-Loss Epoch Isolation",
+      valueText: "ContactId via SHA-256 PRF (v1 base / v2 epoch > 0) · Cannot invert combat draws from contact IDs",
+      detail: "Opaque 64-bit ContactId values derive from domain-separated SHA-256 over the match seed (with v2 epoch salting on re-acquisition after loss) so exposing ContactIds to cockpit frames or scripted minds can never leak FNV-1a/splitmix64 combat draws.",
+    },
+  ];
+  return {
+    pinnedLabelKindsCount: 7,
+    statelessKeyedDrawNeverShiftsNeighbors: true,
+    canonicalDecimalRoundTripExact: true,
+    contactIdsDomainSeparatedSha256Prf: true,
+    epochSaltedReacquisitionIsolation: true,
+    rules,
+    status: "arena_keyed_hash_rng_rules_ready",
+    statusLabel: "7 Pinned Draw Labels · Stateless Exact Replay · Canonical Round-Trip · SHA-256 Contact PRF",
+    advisoryNote:
+      "Arena randomness uses stateless keyed hashes over 7 contract-pinned DrawLabel kinds (hit, facet, burst, classify, contact, mind, component) with exact canonical decimal round-trip encoding and domain-separated SHA-256 PRF (with epoch salting) for ContactIds so minds can never invert combat rolls.",
+    checkPlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface ArenaAbsentPlayerMindRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ArenaAbsentPlayerMindRulesPlan {
+  guardLeashCells: number;
+  posturesCount: number;
+  deniedReasonsCount: number;
+  neverOpensFireFirstMinesOrTrades: boolean;
+  guardDegradesToReturnWhenDefenseless: boolean;
+  zeroPostureOrAbsentLeakToAttackers: boolean;
+  rules: ArenaAbsentPlayerMindRuleRow[];
+  status: "arena_absent_player_mind_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkPlansCommand: string;
+  checkMindsCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildArenaAbsentPlayerMindRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ArenaAbsentPlayerMindRulesPlan {
+  const rules: ArenaAbsentPlayerMindRuleRow[] = [
+    {
+      id: "three_universal_limits_never_fire_first_mine_or_trade",
+      label: "Three Universal Absent-Player Limits — Never Fires First, Mines, or Trades",
+      valueText: "4 Denied verdicts (FiredFirst, HeldFire, Mining, Trading) · Standing hold_fire stays binding",
+      detail: "Whenever a mind flies a hull for an absent player, it never opens fire first, never mines, and never trades; a standing order's hold_fire remains binding (while seat-only fire hold clears at handover) and only attackers in fired_on_by may be answered.",
+    },
+    {
+      id: "three_postures_and_10_cell_guard_leash_degradation",
+      label: "Three Postures (Return / Hold / Guard) & 10-Cell Chebyshev Guard Leash",
+      valueText: "Guard widens to player's other active units inside 10 cells · Degrades to Return if dry/immobile · Unarmed stays Hold",
+      detail: "Absent hulls fly Return (drive home while returning fire), Hold (park and face attackers), or Guard (within 10 Chebyshev cells of stand_at, also answering fire on the same player's other units still in the field); Guard degrades to Return if ammo or motion fails, while unarmed units stay on Hold.",
+    },
+    {
+      id: "zero_attacker_visibility_and_clean_pilot_handback",
+      label: "Zero Attacker Leakage & Clean Pilot Handback Stops Hull Immediately",
+      valueText: "No contact or notice exposes absent flag, posture, or leash · Returning pilot stops hull cleanly",
+      detail: "Nothing an attacker sees ever reveals whether a hull is absent-flown, its posture, or its leash cell; when the player resumes live control, pending mind thinks drop, the hull stops safely, and the chosen posture remains recorded.",
+    },
+  ];
+  return {
+    guardLeashCells: 10,
+    posturesCount: 3,
+    deniedReasonsCount: 4,
+    neverOpensFireFirstMinesOrTrades: true,
+    guardDegradesToReturnWhenDefenseless: true,
+    zeroPostureOrAbsentLeakToAttackers: true,
+    rules,
+    status: "arena_absent_player_mind_rules_ready",
+    statusLabel: "3 Postures · 10-Cell Guard Leash · Never Fires First/Mines/Trades · Zero Attacker Leakage",
+    advisoryNote:
+      "Absent-player minds obey 3 universal limits (never fire first, never mine, never trade; 4 Denied verdicts) across Return, Hold, and Guard (10-cell Chebyshev leash answering for kin units, degrading to Return when defenseless and Hold when unarmed) with zero posture leakage to attackers.",
+    checkPlansCommand: "+sortie/plans",
+    checkMindsCommand: "+minds",
+    checkTvCommand: "+tv",
+  };
+}

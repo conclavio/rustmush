@@ -538,6 +538,8 @@
     buildArenaBoundedAstarPathfindingRulesAdvisor,
     buildNpcGroundingCheckRulesAdvisor,
     buildArenaShotAcceptanceRulesAdvisor,
+    buildArenaKeyedHashRngRulesAdvisor,
+    buildArenaAbsentPlayerMindRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4064,6 +4066,12 @@
   );
   const liveArenaShotAcceptanceRules = $derived(
     buildArenaShotAcceptanceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaKeyedHashRngRules = $derived(
+    buildArenaKeyedHashRngRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaAbsentPlayerMindRules = $derived(
+    buildArenaAbsentPlayerMindRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22183,6 +22191,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaShotAcceptanceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Arena Keyed-Hash RNG (7 Draw Labels &amp; SHA-256 Contact PRF)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaKeyedHashRngRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaKeyedHashRngRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaKeyedHashRngRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="arena keyed hash rng 7 pinned draw labels stateless exact replay canonical round trip and domain separated sha 256 contact prf rules">
+                  <div class="order-card-head">
+                    <strong>Arena Keyed RNG</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaKeyedHashRngRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaKeyedHashRngRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Absent-Player Mind Rule (10-Cell Guard Leash &amp; Postures)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaAbsentPlayerMindRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaAbsentPlayerMindRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaAbsentPlayerMindRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="absent player mind rule 3 postures return hold guard 10 cell guard leash never opens fire first mines or trades and zero attacker leakage rules">
+                  <div class="order-card-head">
+                    <strong>Absent Mind Rule</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaAbsentPlayerMindRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaAbsentPlayerMindRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

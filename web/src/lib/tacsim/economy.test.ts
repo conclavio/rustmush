@@ -463,6 +463,8 @@ import {
   buildArenaBoundedAstarPathfindingRulesAdvisor,
   buildNpcGroundingCheckRulesAdvisor,
   buildArenaShotAcceptanceRulesAdvisor,
+  buildArenaKeyedHashRngRulesAdvisor,
+  buildArenaAbsentPlayerMindRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11154,5 +11156,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wpn.checkPlansCommand).toBe("+sortie/plans");
     expect(wpn.checkBayCommand).toBe("+bay ship");
     expect(wpn.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave WH: exposes arena keyed-hash RNG (7 draw labels, SHA-256 contact PRF) and absent-player mind rule (10-cell guard leash, 3 postures, 4 denials) rules", () => {
+    // 1. Arena Keyed-Hash RNG
+    const rng = buildArenaKeyedHashRngRulesAdvisor({});
+    expect(rng.status).toBe("arena_keyed_hash_rng_rules_ready");
+    expect(rng.pinnedLabelKindsCount).toBe(7);
+    expect(rng.statelessKeyedDrawNeverShiftsNeighbors).toBe(true);
+    expect(rng.canonicalDecimalRoundTripExact).toBe(true);
+    expect(rng.contactIdsDomainSeparatedSha256Prf).toBe(true);
+    expect(rng.epochSaltedReacquisitionIsolation).toBe(true);
+    expect(rng.rules).toHaveLength(3);
+    expect(rng.checkPlansCommand).toBe("+sortie/plans");
+    expect(rng.checkMindsCommand).toBe("+minds");
+    expect(rng.checkShipCommand).toBe("+ship");
+
+    // 2. Absent-Player Mind Rule & Guard Leash
+    const abs = buildArenaAbsentPlayerMindRulesAdvisor({});
+    expect(abs.status).toBe("arena_absent_player_mind_rules_ready");
+    expect(abs.guardLeashCells).toBe(10);
+    expect(abs.posturesCount).toBe(3);
+    expect(abs.deniedReasonsCount).toBe(4);
+    expect(abs.neverOpensFireFirstMinesOrTrades).toBe(true);
+    expect(abs.guardDegradesToReturnWhenDefenseless).toBe(true);
+    expect(abs.zeroPostureOrAbsentLeakToAttackers).toBe(true);
+    expect(abs.rules).toHaveLength(3);
+    expect(abs.checkPlansCommand).toBe("+sortie/plans");
+    expect(abs.checkMindsCommand).toBe("+minds");
+    expect(abs.checkTvCommand).toBe("+tv");
   });
 });
