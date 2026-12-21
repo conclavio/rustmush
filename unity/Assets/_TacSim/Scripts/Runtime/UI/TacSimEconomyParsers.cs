@@ -35868,6 +35868,55 @@ namespace TacSim.UI
             plan.Rules.Add(new HousingTenancyLadderRuleRow { Id = "unanimous_shared_lease_acceptance_and_monotone_checked_periods", Label = "Shared Lease Requires Landlord + Every Named Tenant & Checked Monotone Cadence Math", ValueText = "Half-accepted shared leases fail NotAccepted · Backward clock yields 0 elapsed periods (no wrap)", Detail = "Pending leases activate only when the landlord and every named co-tenant accept together (avoiding half-homed tenants), and cadence elapsed math returns 0 on backward clocks with checked subtraction preventing overflow." });
             return plan;
         }
+
+        public static HousingQuarantineRulesPlan BuildHousingQuarantineRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new HousingQuarantineRulesPlan
+            {
+                ContainerInvariantsCount = 3,
+                MaxQuarantinePages = 16,
+                QuarantineKeyPrefix = "housing.corrupt:",
+                RecomputedInMemoryNeverPersisted = true,
+                RentSynchronouslySuspendedDuringQuarantine = true,
+                NoReleaseVerbOnlyInvariantRepairLiftsQuarantine = true,
+                Status = "housing_quarantine_rules_ready",
+                StatusLabel = "3 Invariants (Room/Tenancy/Orphan) · Sync Rent Suspend · 16 Pages · Repair-Only Lift",
+                AdvisoryNote = "Housing boot pass 0 quarantines 3 cross-record conflicts (room, tenancy, orphan under housing.corrupt:*) in memory without halting the world, synchronously suspending rent and capping alerts at 16 pages until the invariant is repaired.",
+                CheckCreditCommand = "+credit",
+                CheckCoopCommand = "+coop",
+                CheckPassageCommand = "+passage"
+            };
+            plan.Rules.Add(new HousingQuarantineRuleRow { Id = "three_cross_record_container_invariants_quarantined_without_halting_world", Label = "3 Cross-Record Housing Invariants Fail Closed In-Memory Without Halting World", ValueText = "3 conflict kinds (housing.corrupt:room/tenancy/orphan) · Max 16 escalation pages · Never crashes boot", Detail = "Boot pass 0 and every write recompute cross-record conflicts in memory—shared rooms, dual live tenancies on one property, or orphaned tenancies—locking affected doors to staff-only without halting the world (capped at 16 pages)." });
+            plan.Rules.Add(new HousingQuarantineRuleRow { Id = "synchronous_rent_suspension_prevents_billing_during_quarantine", Label = "Synchronous Rent Suspension Guarantees Zero Charges While Home Is Locked", ValueText = "mush_economy::suspend_obligation keyed by housing.corrupt:* · Assessment tick skips quarantined leases", Detail = "While a conflict stands, exact-mode rent is suspended synchronously in the same boot batch under the conflict's suspension key and the assessment tick skips quarantined tenancies so residents are never billed for locked homes." });
+            plan.Rules.Add(new HousingQuarantineRuleRow { Id = "no_manual_release_verb_only_repairing_invariant_lifts_quarantine", Label = "No Override Release Verb — Only Repairing The Invariant Lifts Quarantine & Resumes Rent", ValueText = "Re-validated automatically on every housing write · Quarantine clears & rent resumes only when valid", Detail = "There is deliberately no bypass release command: mutators that resolve the underlying conflict flow through the module's single write path, automatically lifting quarantine and resuming rent only once all 3 invariants hold." });
+            return plan;
+        }
+
+        public static PropagationRelayRoutingRulesPlan BuildPropagationRelayRoutingRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PropagationRelayRoutingRulesPlan
+            {
+                StateKey = "relay_transport",
+                MaxPendingRoutes = 128,
+                MaxLinkQueue = 64,
+                MaxForwardings = 4,
+                MaxPhysicalLegs = 8,
+                BytesPerUnit = 128,
+                MaxSerializationUnits = 8,
+                UnknownStrategicLagNeverAssumesZeroLag = true,
+                MovingCarrierRemainsOneEndpointAcrossInteriorRooms = true,
+                Status = "propagation_relay_routing_rules_ready",
+                StatusLabel = "128 Routes · 64 Link Queue · 4 Fwd / 8 Legs · 128B×8 Units · No Zero-Lag Guess",
+                AdvisoryNote = "Relay routing persists envelope transit and shared FIFO capacity together under relay_transport (128 pending routes, 64 link queue, 4 forwardings, 8 physical legs, 128B units up to 8), refusing zero-lag assumptions on unknown metrics and unifying moving carrier endpoints.",
+                CheckRelayPairCommand = "+relaypair",
+                CheckRelayFleetCommand = "+relayfleet",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PropagationRelayRoutingRuleRow { Id = "bounded_relay_routes_link_queues_forwardings_and_physical_legs", Label = "128 Pending Routes, 64 Link Queue, 4 Forwardings & 8 Physical Legs", ValueText = "State key relay_transport · 128 pending routes · 64 link queue · 4 forwardings · 8 physical legs", Detail = "Relay transport shares one commit boundary between envelope progress and shared FIFO capacity, capping active work at 128 pending routes, 64 queued envelopes per link, 4 forwardings, and 8 physical legs." });
+            plan.Rules.Add(new PropagationRelayRoutingRuleRow { Id = "unit_serialization_at_128_bytes_per_unit_up_to_eight_units", Label = "128 Bytes Per Transmission Unit & 1..=8 Unit Serialization Bounds", ValueText = "128B/unit · 1..=8 serialization units · Admitted operators deduplicated & matched to service tickets", Detail = "Multi-unit messages serialize in 128-byte units (1..=8 units per transit) under strict operator admission history validation so service tickets can never contradict previously admitted relay operators." });
+            plan.Rules.Add(new PropagationRelayRoutingRuleRow { Id = "unknown_strategic_distance_never_assumes_zero_lag_and_unified_carrier_endpoint", Label = "Unknown Strategic Distance Never Assumes Zero Lag & Moving Carriers Stay One Endpoint", ValueText = "Measurement::Unknown refuses zero lag · Moving carrier rooms resolve to one receiving endpoint", Detail = "Astronomical metric providers distinguish Local, Known(seconds), and Unknown—never collapsing missing strategic telemetry to zero lag—while moving ships resolve all interior rooms as one unified receiving endpoint." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52370,5 +52419,58 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckCoopCommand = "+coop";
         public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class HousingQuarantineRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class HousingQuarantineRulesPlan
+    {
+        public int ContainerInvariantsCount = 3;
+        public int MaxQuarantinePages = 16;
+        public string QuarantineKeyPrefix = "housing.corrupt:";
+        public bool RecomputedInMemoryNeverPersisted = true;
+        public bool RentSynchronouslySuspendedDuringQuarantine = true;
+        public bool NoReleaseVerbOnlyInvariantRepairLiftsQuarantine = true;
+        public List<HousingQuarantineRuleRow> Rules { get; } = new List<HousingQuarantineRuleRow>();
+        public string Status = "housing_quarantine_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckCoopCommand = "+coop";
+        public string CheckPassageCommand = "+passage";
+    }
+
+    public sealed class PropagationRelayRoutingRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PropagationRelayRoutingRulesPlan
+    {
+        public string StateKey = "relay_transport";
+        public int MaxPendingRoutes = 128;
+        public int MaxLinkQueue = 64;
+        public int MaxForwardings = 4;
+        public int MaxPhysicalLegs = 8;
+        public int BytesPerUnit = 128;
+        public int MaxSerializationUnits = 8;
+        public bool UnknownStrategicLagNeverAssumesZeroLag = true;
+        public bool MovingCarrierRemainsOneEndpointAcrossInteriorRooms = true;
+        public List<PropagationRelayRoutingRuleRow> Rules { get; } = new List<PropagationRelayRoutingRuleRow>();
+        public string Status = "propagation_relay_routing_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckRelayPairCommand = "+relaypair";
+        public string CheckRelayFleetCommand = "+relayfleet";
+        public string CheckShipCommand = "+ship";
     }
 }

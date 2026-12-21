@@ -631,6 +631,8 @@ import {
   buildCampaignOperationTermsHashRulesAdvisor,
   buildHousingSupportAssessmentRulesAdvisor,
   buildHousingTenancyLadderRulesAdvisor,
+  buildHousingQuarantineRulesAdvisor,
+  buildPropagationRelayRoutingRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13980,5 +13982,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ten.checkCreditCommand).toBe("+credit");
     expect(ten.checkCoopCommand).toBe("+coop");
     expect(ten.checkPassageCommand).toBe("+passage");
+  });
+
+  it("Wave ZN: exposes Housing Boot Quarantine and Propagation Relay Routing rules", () => {
+    // 1. Housing Boot Quarantine & Automatic Rent Suspension
+    const qrn = buildHousingQuarantineRulesAdvisor({});
+    expect(qrn.status).toBe("housing_quarantine_rules_ready");
+    expect(qrn.containerInvariantsCount).toBe(3);
+    expect(qrn.maxQuarantinePages).toBe(16);
+    expect(qrn.quarantineKeyPrefix).toBe("housing.corrupt:");
+    expect(qrn.recomputedInMemoryNeverPersisted).toBe(true);
+    expect(qrn.rentSynchronouslySuspendedDuringQuarantine).toBe(true);
+    expect(qrn.noReleaseVerbOnlyInvariantRepairLiftsQuarantine).toBe(true);
+    expect(qrn.rules).toHaveLength(3);
+    expect(qrn.checkCreditCommand).toBe("+credit");
+    expect(qrn.checkCoopCommand).toBe("+coop");
+    expect(qrn.checkPassageCommand).toBe("+passage");
+
+    // 2. Relay Stationary Routing, Leg Caps & FIFO Serialization
+    const rtg = buildPropagationRelayRoutingRulesAdvisor({});
+    expect(rtg.status).toBe("propagation_relay_routing_rules_ready");
+    expect(rtg.stateKey).toBe("relay_transport");
+    expect(rtg.maxPendingRoutes).toBe(128);
+    expect(rtg.maxLinkQueue).toBe(64);
+    expect(rtg.maxForwardings).toBe(4);
+    expect(rtg.maxPhysicalLegs).toBe(8);
+    expect(rtg.bytesPerUnit).toBe(128);
+    expect(rtg.maxSerializationUnits).toBe(8);
+    expect(rtg.unknownStrategicLagNeverAssumesZeroLag).toBe(true);
+    expect(rtg.movingCarrierRemainsOneEndpointAcrossInteriorRooms).toBe(true);
+    expect(rtg.rules).toHaveLength(3);
+    expect(rtg.checkRelayPairCommand).toBe("+relaypair");
+    expect(rtg.checkRelayFleetCommand).toBe("+relayfleet");
+    expect(rtg.checkShipCommand).toBe("+ship");
   });
 });
