@@ -1,7 +1,9 @@
 // Unity Content Studio Station Room Detail (`atlas:detail:<kw>`) Coverage Auditor
-// & 1-Click Starter Detail Seeder — parity with web/src/lib/content/station-detail-audit.ts (PR 42).
+// & 1-Click Starter Detail Seeder — parity with web/src/lib/content/station-detail-audit.ts (PR 42 + PR 251).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -668,6 +670,253 @@ namespace TacSim.UI
             result.ScoreAfter = after.ReadinessScore;
             result.Summary = $"Polished station details ({result.TotalFixes} fix(es) across {result.RoomsTouched} room(s): {string.Join(", ", parts)}) — detail readiness {before.ReadinessScore}% -> {after.ReadinessScore}%.";
             return next;
+        }
+
+        public sealed class StudioStationAtmosphereRow
+        {
+            public string PackId = string.Empty;
+            public string StationName = string.Empty;
+            public string Category = "station";
+            public int RoomCount;
+            public int RoomsWithDetails;
+            public int EmptyRoomCount;
+            public int RichRoomCount;
+            public int TotalDetailKeywords;
+            public double AvgDetailsPerRoom;
+            public int DetailCoveragePct;
+            public int NpcCount;
+            public int StorefrontCount;
+            public bool HasDockMarker;
+            public int AtmosphereScore;
+            public string Grade = "F";
+            public string Tier = "hollow"; // "flagship" | "solid" | "sparse" | "hollow"
+            public string PriorityAction = string.Empty;
+        }
+
+        public sealed class StudioCatalogStationAtmosphereBenchmark
+        {
+            public int TotalStations;
+            public int TotalRooms;
+            public int TotalDetailKeywords;
+            public int TotalEmptyRooms;
+            public int FlagshipCount;
+            public int SolidCount;
+            public int SparseCount;
+            public int HollowCount;
+            public int MeanAtmosphereScore = 100;
+            public string OverallGrade = "A";
+            public int OverallDetailCoveragePct = 100;
+            public string TopStationPackId = string.Empty;
+            public string WeakestStationPackId = string.Empty;
+            public readonly List<StudioStationAtmosphereRow> Stations = new List<StudioStationAtmosphereRow>();
+            public string Summary = string.Empty;
+            public string Markdown = string.Empty;
+        }
+
+        private static bool IsDockArrivalMarker(string marker)
+        {
+            string norm = (marker ?? string.Empty).Trim().ToLowerInvariant();
+            return norm == "port.dock" ||
+                norm == "dock" ||
+                norm == "docking" ||
+                norm == "berth" ||
+                norm == "airlock" ||
+                norm.EndsWith(".dock", StringComparison.Ordinal) ||
+                norm.EndsWith(".berth", StringComparison.Ordinal) ||
+                norm.EndsWith(".airlock", StringComparison.Ordinal);
+        }
+
+        private static string AtmosphereTierForScore(int score)
+        {
+            if (score >= 85) return "flagship";
+            if (score >= 65) return "solid";
+            if (score >= 40) return "sparse";
+            return "hollow";
+        }
+
+        /// <summary>
+        /// Benchmark atmospheric examine-detail density, rich-room ratio, docking markers,
+        /// storefront presence, and station cast liveliness across every station in the catalog.
+        /// </summary>
+        public static StudioCatalogStationAtmosphereBenchmark AuditCatalogAtmosphere(ContentStudioCatalog catalog)
+        {
+            var rep = new StudioCatalogStationAtmosphereBenchmark();
+            var catalogStations = catalog != null ? catalog.Stations : null;
+            var catalogNpcs = catalog != null ? catalog.Npcs : null;
+
+            var npcCountByPack = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (catalogNpcs != null)
+            {
+                for (int i = 0; i < catalogNpcs.Count; i++)
+                {
+                    string pk = (catalogNpcs[i].RoomPack ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(pk)) continue;
+                    npcCountByPack[pk] = npcCountByPack.TryGetValue(pk, out int cur) ? cur + 1 : 1;
+                }
+            }
+
+            int totalRoomsWithDetails = 0;
+            int scoreSum = 0;
+
+            if (catalogStations != null)
+            {
+                for (int i = 0; i < catalogStations.Count; i++)
+                {
+                    var st = catalogStations[i];
+                    string packId = (st.PackId ?? string.Empty).Trim();
+                    string stationName = !string.IsNullOrWhiteSpace(st.Name) ? st.Name.Trim() : packId;
+                    string category = !string.IsNullOrWhiteSpace(st.Category) ? st.Category.Trim() : "station";
+                    int roomCount = st.Rooms.Count;
+                    int roomsWithDetails = 0;
+                    int richRoomCount = 0;
+                    int stDetailKeywords = 0;
+                    bool hasDockMarker = false;
+
+                    for (int r = 0; r < roomCount; r++)
+                    {
+                        var rm = st.Rooms[r];
+                        int detCount = rm.Details.Count;
+                        stDetailKeywords += detCount;
+                        if (detCount > 0) roomsWithDetails++;
+                        if (detCount >= 3) richRoomCount++;
+                        if (!hasDockMarker)
+                        {
+                            for (int m = 0; m < rm.Markers.Count; m++)
+                            {
+                                if (IsDockArrivalMarker(rm.Markers[m]))
+                                {
+                                    hasDockMarker = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    int emptyRoomCount = roomCount - roomsWithDetails;
+                    int npcCount = npcCountByPack.TryGetValue(packId, out int nc) ? nc : 0;
+                    int storefrontCount = st.Items.Count;
+
+                    int detailCoveragePct = 0;
+                    double avgDetailsPerRoom = 0.0;
+                    int atmosphereScore = 0;
+
+                    if (roomCount > 0)
+                    {
+                        detailCoveragePct = (int)Math.Round((roomsWithDetails * 100.0) / roomCount, MidpointRounding.AwayFromZero);
+                        avgDetailsPerRoom = Math.Round((double)stDetailKeywords / roomCount, 1, MidpointRounding.AwayFromZero);
+                        int coveragePts = (int)Math.Round((roomsWithDetails * 55.0) / roomCount, MidpointRounding.AwayFromZero);
+                        double depthRatio = Math.Min(2.5, (double)stDetailKeywords / roomCount);
+                        int depthPts = Math.Min(25, (int)Math.Round(depthRatio * 10.0, MidpointRounding.AwayFromZero));
+                        int livingPts =
+                            (npcCount > 0 ? 10 : 0) +
+                            (hasDockMarker ? 5 : 0) +
+                            (richRoomCount > 0 ? 5 : 0);
+                        atmosphereScore = Math.Max(0, Math.Min(100, coveragePts + depthPts + livingPts));
+                    }
+
+                    string grade = GradeForScore(atmosphereScore);
+                    string tier = AtmosphereTierForScore(atmosphereScore);
+                    if (tier == "flagship") rep.FlagshipCount++;
+                    else if (tier == "solid") rep.SolidCount++;
+                    else if (tier == "sparse") rep.SparseCount++;
+                    else rep.HollowCount++;
+
+                    string priorityAction;
+                    if (roomCount == 0)
+                        priorityAction = "Add rooms and floorplan layout";
+                    else if (emptyRoomCount > 0)
+                        priorityAction = $"Seed examine details in {emptyRoomCount} empty room(s)";
+                    else if (npcCount == 0)
+                        priorityAction = "Assign station cast NPCs";
+                    else if (!hasDockMarker)
+                        priorityAction = "Mark a docking or airlock arrival room";
+                    else if (richRoomCount == 0)
+                        priorityAction = "Enrich a hub room to 3+ examine details";
+                    else
+                        priorityAction = "Atmosphere benchmark met";
+
+                    rep.TotalRooms += roomCount;
+                    totalRoomsWithDetails += roomsWithDetails;
+                    rep.TotalDetailKeywords += stDetailKeywords;
+                    rep.TotalEmptyRooms += emptyRoomCount;
+                    scoreSum += atmosphereScore;
+
+                    rep.Stations.Add(new StudioStationAtmosphereRow
+                    {
+                        PackId = packId,
+                        StationName = stationName,
+                        Category = category,
+                        RoomCount = roomCount,
+                        RoomsWithDetails = roomsWithDetails,
+                        EmptyRoomCount = emptyRoomCount,
+                        RichRoomCount = richRoomCount,
+                        TotalDetailKeywords = stDetailKeywords,
+                        AvgDetailsPerRoom = avgDetailsPerRoom,
+                        DetailCoveragePct = detailCoveragePct,
+                        NpcCount = npcCount,
+                        StorefrontCount = storefrontCount,
+                        HasDockMarker = hasDockMarker,
+                        AtmosphereScore = atmosphereScore,
+                        Grade = grade,
+                        Tier = tier,
+                        PriorityAction = priorityAction,
+                    });
+                }
+            }
+
+            rep.Stations.Sort((a, b) =>
+            {
+                if (a.AtmosphereScore != b.AtmosphereScore)
+                    return a.AtmosphereScore.CompareTo(b.AtmosphereScore);
+                if (a.EmptyRoomCount != b.EmptyRoomCount)
+                    return b.EmptyRoomCount.CompareTo(a.EmptyRoomCount);
+                return string.CompareOrdinal(a.PackId, b.PackId);
+            });
+
+            rep.TotalStations = rep.Stations.Count;
+            rep.MeanAtmosphereScore = rep.TotalStations > 0
+                ? (int)Math.Round((double)scoreSum / rep.TotalStations, MidpointRounding.AwayFromZero)
+                : 100;
+            rep.OverallGrade = GradeForScore(rep.MeanAtmosphereScore);
+            rep.OverallDetailCoveragePct = rep.TotalRooms > 0
+                ? (int)Math.Round((totalRoomsWithDetails * 100.0) / rep.TotalRooms, MidpointRounding.AwayFromZero)
+                : 100;
+
+            StudioStationAtmosphereRow topRow = null;
+            for (int i = 0; i < rep.Stations.Count; i++)
+            {
+                var row = rep.Stations[i];
+                if (topRow == null ||
+                    row.AtmosphereScore > topRow.AtmosphereScore ||
+                    (row.AtmosphereScore == topRow.AtmosphereScore && row.TotalDetailKeywords > topRow.TotalDetailKeywords) ||
+                    (row.AtmosphereScore == topRow.AtmosphereScore && row.TotalDetailKeywords == topRow.TotalDetailKeywords &&
+                     string.CompareOrdinal(row.PackId, topRow.PackId) < 0))
+                {
+                    topRow = row;
+                }
+            }
+            if (topRow != null) rep.TopStationPackId = topRow.PackId;
+            if (rep.TotalStations > 0) rep.WeakestStationPackId = rep.Stations[0].PackId;
+
+            rep.Summary = rep.TotalStations == 0
+                ? "No stations in catalog to benchmark."
+                : $"Catalog Station Atmosphere {rep.OverallGrade} ({rep.MeanAtmosphereScore}%): {rep.TotalStations} station(s) ({rep.FlagshipCount} flagship / {rep.SolidCount} solid / {rep.SparseCount} sparse / {rep.HollowCount} hollow) · {rep.TotalDetailKeywords} examine kw across {rep.TotalRooms} room(s) ({rep.TotalEmptyRooms} empty).";
+
+            var sb = new StringBuilder();
+            sb.Append("### Catalog Station Atmosphere Benchmark\n\n");
+            sb.Append(rep.Summary);
+            if (rep.Stations.Count > 0)
+            {
+                sb.Append("\n\n| Station | Category | Score | Tier | Rooms (Empty) | Details (Avg) | Cast | Next Action |\n");
+                sb.Append("| --- | --- | ---: | --- | ---: | ---: | ---: | --- |");
+                for (int i = 0; i < rep.Stations.Count; i++)
+                {
+                    var row = rep.Stations[i];
+                    sb.Append($"\n| {row.PackId} | {row.Category} | {row.AtmosphereScore}% ({row.Grade}) | {row.Tier} | {row.RoomCount} ({row.EmptyRoomCount}) | {row.TotalDetailKeywords} ({row.AvgDetailsPerRoom.ToString("0.0", CultureInfo.InvariantCulture)}) | {row.NpcCount} | {row.PriorityAction} |");
+                }
+            }
+            rep.Markdown = sb.ToString();
+            return rep;
         }
     }
 }

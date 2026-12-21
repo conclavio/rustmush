@@ -3,10 +3,12 @@ import type { JsonValue } from "../proto";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
 import {
   analyzeStationDetailReadiness,
+  auditCatalogStationAtmosphere,
   auditStationDetails,
   healStationDetails,
   seedMissingStationDetails,
 } from "./station-detail-audit";
+import type { CatalogData } from "./store";
 
 const SAMPLE_STATION: JsonValue = {
   manifest: { id: "neighborhood.test_hub", version: 1, kind: "campaign_seed" },
@@ -178,5 +180,79 @@ describe("station-detail-audit", () => {
     const second = healStationDetails(res.doc, afterBp);
     expect(second.healed).toBe(false);
     expect(second.doc).toBe(res.doc);
+  });
+
+  it("benchmarks multi-station catalog atmosphere tiers, cast presence, and weakest-first ordering", () => {
+    const empty = auditCatalogStationAtmosphere(null);
+    expect(empty.totalStations).toBe(0);
+    expect(empty.meanAtmosphereScore).toBe(100);
+    expect(empty.overallGrade).toBe("A");
+
+    const cat = {
+      stations: [
+        {
+          pack_id: "neighborhood.flagship_hub",
+          name: "Flagship Hub",
+          category: "station",
+          version: 1,
+          latched_version: 1,
+          items: [{ id: "item.a", name: "Exchange", room: "room.b" }],
+          rooms: [
+            { id: "room.a", name: "Dock", zone: "docks", tags: [], markers: ["port.dock"], details: ["d1", "d2", "d3"] },
+            { id: "room.b", name: "Hall", zone: "hub", tags: [], markers: [], details: ["d4", "d5", "d6"] },
+          ],
+        },
+        {
+          pack_id: "neighborhood.zero_rooms",
+          name: "Zero Rooms",
+          category: "surface_site",
+          version: 1,
+          latched_version: null,
+          items: [],
+          rooms: [],
+        },
+        {
+          pack_id: "neighborhood.unstaffed_dock",
+          name: "Unstaffed Dock",
+          category: "station",
+          version: 1,
+          latched_version: null,
+          items: [],
+          rooms: [
+            { id: "room.a", name: "Dock", zone: "docks", tags: [], markers: ["port.dock"], details: ["d1", "d2", "d3"] },
+          ],
+        },
+      ],
+      npcs: [
+        {
+          pack_id: "tacsim.cast.flagship",
+          entry_id: "npc.a",
+          name: "Harbor Clerk",
+          room_pack: "neighborhood.flagship_hub",
+          room: "room.a",
+          tier: "minor",
+          role: "station",
+          interfaces: [],
+          command_refs: [],
+          tags: [],
+          quest_count: 0,
+          code_bound: false,
+          code_bindings: [],
+          latched: false,
+        },
+      ],
+    } as unknown as CatalogData;
+
+    const rep = auditCatalogStationAtmosphere(cat);
+    expect(rep.totalStations).toBe(3);
+    expect(rep.flagshipCount).toBe(2);
+    expect(rep.hollowCount).toBe(1);
+    expect(rep.weakestStationPackId).toBe("neighborhood.zero_rooms");
+    expect(rep.topStationPackId).toBe("neighborhood.flagship_hub");
+    expect(rep.stations[0]!.priorityAction).toBe("Add rooms and floorplan layout");
+    expect(rep.stations[1]!.priorityAction).toBe("Assign station cast NPCs");
+    expect(rep.stations[2]!.priorityAction).toBe("Atmosphere benchmark met");
+    expect(rep.markdown).toContain("### Catalog Station Atmosphere Benchmark");
+    expect(rep.markdown).toContain("| neighborhood.flagship_hub | station | 100% (A) | flagship |");
   });
 });

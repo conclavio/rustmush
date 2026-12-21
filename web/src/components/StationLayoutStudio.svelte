@@ -79,8 +79,10 @@
   } from "$lib/content/station-occupancy";
   import {
     analyzeStationDetailReadiness,
+    auditCatalogStationAtmosphere,
     healStationDetails,
     seedMissingStationDetails,
+    type CatalogStationAtmosphereBenchmark,
     type StationDetailAuditReport,
     type StationDetailReadinessReport,
   } from "$lib/content/station-detail-audit";
@@ -194,6 +196,9 @@
     analyzeStationDetailReadiness(blueprint),
   );
   const detailAudit = $derived<StationDetailAuditReport>(detailReadiness.audit);
+  const catalogAtmosphere = $derived<CatalogStationAtmosphereBenchmark | null>(
+    catalog ? auditCatalogStationAtmosphere(catalog) : null,
+  );
   const portAccessReadiness = $derived<StationPortAccessReadinessReport>(
     analyzeStationPortAccessReadiness(blueprint, catalog),
   );
@@ -1769,6 +1774,13 @@
             · Cross-Room Boilerplate: {detailReadiness.crossRoomDuplicateCount}
           {/if}
         </div>
+        {#if catalogAtmosphere && catalogAtmosphere.totalStations > 0}
+          <div class="hint" data-testid="catalog-station-atmosphere-bar">
+            Catalog Atmosphere {catalogAtmosphere.overallGrade} ({catalogAtmosphere.meanAtmosphereScore}%) ·
+            {catalogAtmosphere.flagshipCount} flagship / {catalogAtmosphere.solidCount} solid / {catalogAtmosphere.sparseCount} sparse / {catalogAtmosphere.hollowCount} hollow ·
+            Top: {catalogAtmosphere.topStationPackId} · Needs polish: {catalogAtmosphere.weakestStationPackId}
+          </div>
+        {/if}
         {#if detailAudit.findings.length === 0}
           <div class="prose-ok">All rooms carry rich examine details and complete prose.</div>
         {:else}

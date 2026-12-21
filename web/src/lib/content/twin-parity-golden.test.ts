@@ -382,6 +382,7 @@ import {
 } from "./station-autolayout";
 import {
   analyzeStationDetailReadiness,
+  auditCatalogStationAtmosphere,
   healStationDetails,
 } from "./station-detail-audit";
 import { extractStationBlueprint, validateStationBlueprint } from "./station-layout-editor";
@@ -10849,6 +10850,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         [{ id: "region.vesta_ridge", repoPath: "atlas/region.vesta_ridge.json" }],
       );
       expect(projectVfb(vfbDup)).toEqual(vfbSec.expectedDupAndCollision);
+    }
+
+    // Multi-Station Catalog Atmosphere & Sensory Depth Benchmark (engine #133)
+    {
+      const csaSec = FIXTURE.catalogStationAtmosphereBenchmark;
+      expect(auditCatalogStationAtmosphere(csaSec.mixedCatalog)).toEqual(csaSec.expectedMixed);
+      expect(auditCatalogStationAtmosphere(emptyCatalog())).toEqual(csaSec.expectedEmpty);
     }
   });
 });
