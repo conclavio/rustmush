@@ -510,6 +510,8 @@
     buildSurfaceRigToolSpecsRulesAdvisor,
     buildGoodsTableMeasuresRulesAdvisor,
     buildAuthoredPowerPlantRulesAdvisor,
+    buildAuthoredArenaGroundBoundsRulesAdvisor,
+    buildWorkshopTariffScheduleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3952,6 +3954,12 @@
   );
   const liveAuthoredPowerPlantRules = $derived(
     buildAuthoredPowerPlantRulesAdvisor(app.tacsim.trade),
+  );
+  const liveAuthoredArenaGroundBoundsRules = $derived(
+    buildAuthoredArenaGroundBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveWorkshopTariffScheduleRules = $derived(
+    buildWorkshopTariffScheduleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21399,6 +21407,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredPowerPlantRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored Arena Ground Bounds (16 Tiles, 22 Spots &amp; Hold Floor)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveAuthoredArenaGroundBoundsRules.checkSortiePlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredArenaGroundBoundsRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveAuthoredArenaGroundBoundsRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="authored arena ground bounds 16 tiles 512 max side 22 key spots 40 byte legend cap 256 waypoints 24 units and 10 second hold floor rules">
+                  <div class="order-card-head">
+                    <strong>Arena Ground Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveAuthoredArenaGroundBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveAuthoredArenaGroundBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Compiled Workshop Tariff Schedule (100 cr/hr &amp; Multiplier Bounds)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopTariffScheduleRules.checkBayShipCommand)}>
+                      Ship Bay Fit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopTariffScheduleRules.checkBayQuoteShipCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopTariffScheduleRules.checkWorksCommand)}>
+                      Port Works
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="compiled workshop tariff schedule digest pinned v1 100 cr per ic hour labor basis bounded operator multiplier and bay fee ceiling rules">
+                  <div class="order-card-head">
+                    <strong>Workshop Tariff Schedule</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveWorkshopTariffScheduleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopTariffScheduleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

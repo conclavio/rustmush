@@ -435,6 +435,8 @@ import {
   buildSurfaceRigToolSpecsRulesAdvisor,
   buildGoodsTableMeasuresRulesAdvisor,
   buildAuthoredPowerPlantRulesAdvisor,
+  buildAuthoredArenaGroundBoundsRulesAdvisor,
+  buildWorkshopTariffScheduleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10656,5 +10658,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pln.checkBayShipCommand).toBe("+bay ship");
     expect(pln.checkWorksCommand).toBe("+works");
     expect(pln.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave VT: exposes authored arena ground bounds (16 tiles, 512 side, 22 spots, 10 s hold) and compiled workshop tariff schedule rules", () => {
+    // 1. Authored Arena Ground Bounds
+    const arn = buildAuthoredArenaGroundBoundsRulesAdvisor({});
+    expect(arn.status).toBe("authored_arena_ground_bounds_rules_ready");
+    expect(arn.maxArenaTiles).toBe(16);
+    expect(arn.defaultWindowSideCells).toBe(256);
+    expect(arn.maxArenaSideCells).toBe(512);
+    expect(arn.maxOriginMeters).toBe(1000000);
+    expect(arn.maxKeySpots).toBe(22);
+    expect(arn.maxSpotNameBytes).toBe(40);
+    expect(arn.maxWaypointNodes).toBe(256);
+    expect(arn.maxWaypointEdges).toBe(1024);
+    expect(arn.maxArenaUnits).toBe(24);
+    expect(arn.maxHoldRadiusCells).toBe(32);
+    expect(arn.minHoldMs).toBe(10000);
+    expect(arn.maxHoldMs).toBe(3600000);
+    expect(arn.rules).toHaveLength(3);
+    expect(arn.checkSortiePlansCommand).toBe("+sortie/plans");
+    expect(arn.checkGroundChartCommand).toBe("+chart/ground");
+    expect(arn.checkMindsCommand).toBe("+minds");
+
+    // 2. Compiled Workshop Tariff Schedule
+    const wrk = buildWorkshopTariffScheduleRulesAdvisor({});
+    expect(wrk.status).toBe("workshop_tariff_schedule_rules_ready");
+    expect(wrk.minDocumentVersion).toBe(1);
+    expect(wrk.bayLaborBasisMinorPerIcHour).toBe(10000);
+    expect(wrk.operatorsCarryMultiplierOnlyNeverRawFee).toBe(true);
+    expect(wrk.maxMultiplierStaysUnderBayFeeCeiling).toBe(true);
+    expect(wrk.digestPinnedReadOnlyNeverAppliedAsWorldState).toBe(true);
+    expect(wrk.rules).toHaveLength(3);
+    expect(wrk.checkBayShipCommand).toBe("+bay ship");
+    expect(wrk.checkBayQuoteShipCommand).toBe("+bay/quote ship");
+    expect(wrk.checkWorksCommand).toBe("+works");
   });
 });

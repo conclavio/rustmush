@@ -2346,6 +2346,15 @@ namespace TacSim.UI
         private Button _defPlnShipBtn;
         public GoodsTableMeasuresRulesPlan LatestGoodsTableMeasuresRules { get; private set; }
         public AuthoredPowerPlantRulesPlan LatestAuthoredPowerPlantRules { get; private set; }
+        // Wave VT (PR 207): Authored Arena Ground Bounds + Compiled Workshop Tariff Schedule
+        private Button _defArnPlansBtn;
+        private Button _defArnChartBtn;
+        private Button _defArnMindsBtn;
+        private Button _defWrkBayBtn;
+        private Button _defWrkQuoteBtn;
+        private Button _defWrkWorksBtn;
+        public AuthoredArenaGroundBoundsRulesPlan LatestAuthoredArenaGroundBoundsRules { get; private set; }
+        public WorkshopTariffScheduleRulesPlan LatestWorkshopTariffScheduleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4654,6 +4663,12 @@ namespace TacSim.UI
                 "def_pln_bay" => _defPlnBayBtn,
                 "def_pln_works" => _defPlnWorksBtn,
                 "def_pln_ship" => _defPlnShipBtn,
+                "def_arn_plans" => _defArnPlansBtn,
+                "def_arn_chart" => _defArnChartBtn,
+                "def_arn_minds" => _defArnMindsBtn,
+                "def_wrk_bay" => _defWrkBayBtn,
+                "def_wrk_quote" => _defWrkQuoteBtn,
+                "def_wrk_works" => _defWrkWorksBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7477,6 +7492,14 @@ namespace TacSim.UI
             _defPlnBayBtn = null;
             _defPlnWorksBtn = null;
             _defPlnShipBtn = null;
+            LatestAuthoredArenaGroundBoundsRules = null;
+            LatestWorkshopTariffScheduleRules = null;
+            _defArnPlansBtn = null;
+            _defArnChartBtn = null;
+            _defArnMindsBtn = null;
+            _defWrkBayBtn = null;
+            _defWrkQuoteBtn = null;
+            _defWrkWorksBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13827,6 +13850,14 @@ namespace TacSim.UI
             _defPlnBayBtn = null;
             _defPlnWorksBtn = null;
             _defPlnShipBtn = null;
+            LatestAuthoredArenaGroundBoundsRules = null;
+            LatestWorkshopTariffScheduleRules = null;
+            _defArnPlansBtn = null;
+            _defArnChartBtn = null;
+            _defArnMindsBtn = null;
+            _defWrkBayBtn = null;
+            _defWrkQuoteBtn = null;
+            _defWrkWorksBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -21859,6 +21890,37 @@ namespace TacSim.UI
                 SetRect(_defPlnWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _defPlnShipBtn = CreateButton(plncVs.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(plnShipCmdVs));
                 SetRect(_defPlnShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VT (PR 207): Authored Arena Ground Bounds + Compiled Workshop Tariff Schedule
+                LatestAuthoredArenaGroundBoundsRules = TacSimEconomyParsers.BuildAuthoredArenaGroundBoundsRulesAdvisor(tradeForIndustry);
+                var arnVt = LatestAuthoredArenaGroundBoundsRules;
+                var arncVt = CreateCardRow(_industryOrderCardsRoot, "AuthoredArenaGroundBoundsCard", new Color(0.20f, 0.22f, 0.28f, 0.96f), 40f);
+                var arnlVt = CreateText(arncVt.transform, $"[ARENA BOUNDS: {arnVt.StatusLabel}] {arnVt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(arnlVt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string arnPlansCmdVt = arnVt.CheckSortiePlansCommand;
+                string arnChartCmdVt = arnVt.CheckGroundChartCommand;
+                string arnMindsCmdVt = arnVt.CheckMindsCommand;
+                _defArnPlansBtn = CreateButton(arncVt.transform, "PLANS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(arnPlansCmdVt));
+                SetRect(_defArnPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defArnChartBtn = CreateButton(arncVt.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(arnChartCmdVt));
+                SetRect(_defArnChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defArnMindsBtn = CreateButton(arncVt.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(arnMindsCmdVt));
+                SetRect(_defArnMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestWorkshopTariffScheduleRules = TacSimEconomyParsers.BuildWorkshopTariffScheduleRulesAdvisor(tradeForIndustry);
+                var wrkVt = LatestWorkshopTariffScheduleRules;
+                var wrkcVt = CreateCardRow(_industryOrderCardsRoot, "WorkshopTariffScheduleCard", new Color(0.20f, 0.20f, 0.28f, 0.96f), 40f);
+                var wrklVt = CreateText(wrkcVt.transform, $"[TARIFF SCHEDULE: {wrkVt.StatusLabel}] {wrkVt.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(wrklVt.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string wrkBayCmdVt = wrkVt.CheckBayShipCommand;
+                string wrkQuoteCmdVt = wrkVt.CheckBayQuoteShipCommand;
+                string wrkWorksCmdVt = wrkVt.CheckWorksCommand;
+                _defWrkBayBtn = CreateButton(wrkcVt.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wrkBayCmdVt));
+                SetRect(_defWrkBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _defWrkQuoteBtn = CreateButton(wrkcVt.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkQuoteCmdVt));
+                SetRect(_defWrkQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _defWrkWorksBtn = CreateButton(wrkcVt.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wrkWorksCmdVt));
+                SetRect(_defWrkWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
