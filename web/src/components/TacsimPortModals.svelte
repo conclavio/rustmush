@@ -598,6 +598,8 @@
     buildTacticsComponentRefitRulesAdvisor,
     buildInventoryLotHoldRulesAdvisor,
     buildInventorySalvageRecoveryRulesAdvisor,
+    buildIndustryExtractionRightsRulesAdvisor,
+    buildTacticsContactLifecycleRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4304,6 +4306,12 @@
   );
   const liveInventorySalvageRecoveryRules = $derived(
     buildInventorySalvageRecoveryRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryExtractionRightsRules = $derived(
+    buildIndustryExtractionRightsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveTacticsContactLifecycleRules = $derived(
+    buildTacticsContactLifecycleRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23863,6 +23871,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveInventorySalvageRecoveryRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Extraction-Rights Predicate (Tenure vs License &amp; Reserve Hiding)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryExtractionRightsRules.checkSurveyCommand)}>
+                      Survey
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryExtractionRightsRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryExtractionRightsRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pure extraction rights predicate claim tenure vs acting principal license separation 10 refusals collapsed to 1 public sentence and cross generation clock fail closed rules">
+                  <div class="order-card-head">
+                    <strong>Extraction Rights</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryExtractionRightsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryExtractionRightsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Private-Contact Lifecycle (6 Operations &amp; Truth-Subject Isolation)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTacticsContactLifecycleRules.checkChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsContactLifecycleRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTacticsContactLifecycleRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="tactics 6 operation private contact lifecycle observation kind cursor isolation 8 kib input cap truth subject hiding and sensor ingress rules">
+                  <div class="order-card-head">
+                    <strong>Contact Lifecycle</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveTacticsContactLifecycleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsContactLifecycleRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

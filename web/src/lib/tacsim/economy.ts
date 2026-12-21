@@ -54452,3 +54452,129 @@ export function buildInventorySalvageRecoveryRulesAdvisor(
     checkChartCommand: "+chart",
   };
 }
+
+export interface IndustryExtractionRightsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryExtractionRightsRulesPlan {
+  conjoinedRequirementsCount: number;
+  typedRefusalVariantsCount: number;
+  publicRefusalMessagesCount: number;
+  noStoredExtractionRightRecord: boolean;
+  licenseCheckedAgainstActingPrincipalAtTxnTime: boolean;
+  crossGenerationClockTermsFailClosed: boolean;
+  rules: IndustryExtractionRightsRuleRow[];
+  status: "industry_extraction_rights_predicate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkSurveyCommand: string;
+  checkChartCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildIndustryExtractionRightsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryExtractionRightsRulesPlan {
+  const rules: IndustryExtractionRightsRuleRow[] = [
+    {
+      id: "pure_live_state_predicate_conjoining_claim_license_and_deposit",
+      label: "Pure Live-State Predicate Conjoining Claim, License & Deposit",
+      valueText: "No ExtractionRight record · Requires live claim + Active entitlement license + workable non-depleted body",
+      detail: "Extraction authorization stores no intermediate ExtractionRight record; commands, offers, and work orders re-evaluate the same pure predicate over a live claim, an active extraction license, and a workable deposit.",
+    },
+    {
+      id: "tenure_and_license_never_conflated_checked_on_acting_principal",
+      label: "Tenure vs License Separation Checked on Acting Principal at Commit",
+      valueText: "Checked against acting principal (never claim holder) · Org-held license covers org-scoped acts only",
+      detail: "Claim tenure and license entitlement remain strictly separate: the active entitlement license is verified at transaction time against the acting principal (with org licenses scoped to org acts), and an expired claim stays on record without authorizing.",
+    },
+    {
+      id: "ten_typed_refusals_collapse_to_one_public_line_and_clock_fence",
+      label: "10 Typed Refusals Collapse to 1 Public Line; Cross-Gen Clocks Fail Closed",
+      valueText: "10 internal reasons collapse to 'You cannot work that here.' · Cross-generation terms refuse comparison",
+      detail: "All ten refusal codes—including depletion, missing license, suspended claim, and uncomparable cross-generation clock terms—collapse into one public sentence ('You cannot work that here.') so non-staff cannot probe hidden reserves.",
+    },
+  ];
+  return {
+    conjoinedRequirementsCount: 3,
+    typedRefusalVariantsCount: 10,
+    publicRefusalMessagesCount: 1,
+    noStoredExtractionRightRecord: true,
+    licenseCheckedAgainstActingPrincipalAtTxnTime: true,
+    crossGenerationClockTermsFailClosed: true,
+    rules,
+    status: "industry_extraction_rights_predicate_rules_ready",
+    statusLabel: "Pure 3-Part Predicate · Acting-Principal License · 10 Refusals -> 1 Public Line",
+    advisoryNote:
+      "Extraction rights are evaluated as a pure live predicate (no ExtractionRight record) conjoining live claim tenure, the acting principal's own Active entitlement license at commit time, and a non-depleted deposit, collapsing all 10 refusal codes into one uniform public sentence.",
+    checkSurveyCommand: "+survey",
+    checkChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+  };
+}
+
+export interface TacticsContactLifecycleRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface TacticsContactLifecycleRulesPlan {
+  contactOperationsCount: number;
+  maxContactIdInputBytes: number;
+  oneToOneObservationKindCursorMapping: boolean;
+  outcomeContainsTruthSubjectFalse: boolean;
+  zeroPublicLegalActionsUntilTrustedSensorIngress: boolean;
+  rules: TacticsContactLifecycleRuleRow[];
+  status: "tactics_contact_lifecycle_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildTacticsContactLifecycleRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): TacticsContactLifecycleRulesPlan {
+  const rules: TacticsContactLifecycleRuleRow[] = [
+    {
+      id: "six_checked_contact_operations_mapped_one_to_one_to_observation_kind",
+      label: "6 Checked Contact Operations Mapped 1-to-1 to ObservationKind",
+      valueText: "observe, refresh, share, unshare, loss, reacquire · One kind never arms another cursor",
+      detail: "Private tactical contacts transition solely through six authoritative operations—observe, refresh, share, unshare, loss, and reacquire—each bound 1-to-1 to its kernel ObservationKind so one event kind can never arm another cursor.",
+    },
+    {
+      id: "contact_changed_outcome_hides_truth_subject_within_8kib_id_bound",
+      label: "Truth-Subject Isolation & 8 KiB Contact ID Input Bound",
+      valueText: "Outcome contact_changed sets contains_truth_subject: false · Max contact ID input 8,192 bytes",
+      detail: "Every contact_changed outcome carries contact ID, generation, revision, and active state with contains_truth_subject set to false so contact deltas never leak ground-truth unit identities, while contact ID inputs cap at 8,192 bytes.",
+    },
+    {
+      id: "internal_providers_project_zero_public_actions_without_sensor_ingress",
+      label: "Internal Providers Project Zero Public Actions Until Sensor Ingress",
+      valueText: "internal: true · targets: 0 · No public legal actions projected directly from tactics",
+      detail: "Sensor and campaign policies decide what was detected, shared, or lost; these internal providers commit checked contact transitions only and project no public legal actions until a trusted sensor-policy ingress authorizes them.",
+    },
+  ];
+  return {
+    contactOperationsCount: 6,
+    maxContactIdInputBytes: 8192,
+    oneToOneObservationKindCursorMapping: true,
+    outcomeContainsTruthSubjectFalse: true,
+    zeroPublicLegalActionsUntilTrustedSensorIngress: true,
+    rules,
+    status: "tactics_contact_lifecycle_rules_ready",
+    statusLabel: "6 Contact Ops · 1-to-1 ObservationKind · 8 KiB ID Bound · Truth Subject Hidden",
+    advisoryNote:
+      "Authoritative private contacts run through 6 checked operations (observe, refresh, share, unshare, loss, reacquire) bound 1-to-1 to ObservationKind with an 8,192-byte contact ID cap, hiding truth subjects in contact_changed outcomes and projecting zero public actions without trusted sensor ingress.",
+    checkChartCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

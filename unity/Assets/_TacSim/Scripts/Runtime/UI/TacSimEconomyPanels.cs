@@ -2742,6 +2742,15 @@ namespace TacSim.UI
         private Button _invSlvChartBtn;
         public InventoryLotHoldRulesPlan LatestInventoryLotHoldRules { get; private set; }
         public InventorySalvageRecoveryRulesPlan LatestInventorySalvageRecoveryRules { get; private set; }
+        // Wave XL (PR 251): Pure Extraction-Rights Predicate + 6-Op Private-Contact Lifecycle
+        private Button _indLicSurveyBtn;
+        private Button _indLicChartBtn;
+        private Button _indLicTvBtn;
+        private Button _tacCntChartBtn;
+        private Button _tacCntTvBtn;
+        private Button _tacCntPlansBtn;
+        public IndustryExtractionRightsRulesPlan LatestIndustryExtractionRightsRules { get; private set; }
+        public TacticsContactLifecycleRulesPlan LatestTacticsContactLifecycleRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5314,6 +5323,12 @@ namespace TacSim.UI
                 "inv_slv_salvage" => _invSlvSalvageBtn,
                 "inv_slv_ship" => _invSlvShipBtn,
                 "inv_slv_chart" => _invSlvChartBtn,
+                "ind_lic_survey" => _indLicSurveyBtn,
+                "ind_lic_chart" => _indLicChartBtn,
+                "ind_lic_tv" => _indLicTvBtn,
+                "tac_cnt_chart" => _tacCntChartBtn,
+                "tac_cnt_tv" => _tacCntTvBtn,
+                "tac_cnt_plans" => _tacCntPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8489,6 +8504,14 @@ namespace TacSim.UI
             _invSlvSalvageBtn = null;
             _invSlvShipBtn = null;
             _invSlvChartBtn = null;
+            LatestIndustryExtractionRightsRules = null;
+            LatestTacticsContactLifecycleRules = null;
+            _indLicSurveyBtn = null;
+            _indLicChartBtn = null;
+            _indLicTvBtn = null;
+            _tacCntChartBtn = null;
+            _tacCntTvBtn = null;
+            _tacCntPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15191,6 +15214,14 @@ namespace TacSim.UI
             _invSlvSalvageBtn = null;
             _invSlvShipBtn = null;
             _invSlvChartBtn = null;
+            LatestIndustryExtractionRightsRules = null;
+            LatestTacticsContactLifecycleRules = null;
+            _indLicSurveyBtn = null;
+            _indLicChartBtn = null;
+            _indLicTvBtn = null;
+            _tacCntChartBtn = null;
+            _tacCntTvBtn = null;
+            _tacCntPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24585,6 +24616,36 @@ namespace TacSim.UI
                 SetRect(_invSlvShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _invSlvChartBtn = CreateButton(slvcXk.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(slvChartCmdXk));
                 SetRect(_invSlvChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryExtractionRightsRules = TacSimEconomyParsers.BuildIndustryExtractionRightsRulesAdvisor(tradeForIndustry);
+                var licXl = LatestIndustryExtractionRightsRules;
+                var liccXl = CreateCardRow(_industryOrderCardsRoot, "IndustryExtractionRightsRulesCard", new Color(0.22f, 0.26f, 0.23f, 0.96f), 40f);
+                var liclXl = CreateText(liccXl.transform, $"[EXTRACTION RIGHTS: {licXl.StatusLabel}] {licXl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(liclXl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string licSurveyCmdXl = licXl.CheckSurveyCommand;
+                string licChartCmdXl = licXl.CheckChartCommand;
+                string licTvCmdXl = licXl.CheckTvCommand;
+                _indLicSurveyBtn = CreateButton(liccXl.transform, "SURVEY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(licSurveyCmdXl));
+                SetRect(_indLicSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indLicChartBtn = CreateButton(liccXl.transform, "GROUND", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licChartCmdXl));
+                SetRect(_indLicChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indLicTvBtn = CreateButton(liccXl.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(licTvCmdXl));
+                SetRect(_indLicTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestTacticsContactLifecycleRules = TacSimEconomyParsers.BuildTacticsContactLifecycleRulesAdvisor(tradeForIndustry);
+                var cntXl = LatestTacticsContactLifecycleRules;
+                var cntcXl = CreateCardRow(_industryOrderCardsRoot, "TacticsContactLifecycleRulesCard", new Color(0.23f, 0.22f, 0.28f, 0.96f), 40f);
+                var cntlXl = CreateText(cntcXl.transform, $"[CONTACT LIFECYCLE: {cntXl.StatusLabel}] {cntXl.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(cntlXl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string cntChartCmdXl = cntXl.CheckChartCommand;
+                string cntTvCmdXl = cntXl.CheckTvCommand;
+                string cntPlansCmdXl = cntXl.CheckPlansCommand;
+                _tacCntChartBtn = CreateButton(cntcXl.transform, "GROUND", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(cntChartCmdXl));
+                SetRect(_tacCntChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _tacCntTvBtn = CreateButton(cntcXl.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntTvCmdXl));
+                SetRect(_tacCntTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _tacCntPlansBtn = CreateButton(cntcXl.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cntPlansCmdXl));
+                SetRect(_tacCntPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

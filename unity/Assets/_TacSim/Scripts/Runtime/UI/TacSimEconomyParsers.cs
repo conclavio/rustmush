@@ -33205,6 +33205,51 @@ namespace TacSim.UI
             plan.Rules.Add(new InventorySalvageRecoveryRuleRow { Id = "custody_only_transfer_fail_closed_source_and_uniform_refusal", Label = "Custody-Only Gate, Fail-Closed Source & Existence-Hiding Refusal", ValueText = "Moves matter via may_take_from_vault only (never title) · Uniform 'There is no such wreck.' refusal", Detail = "Salvage moves custody under the vault take gate without transferring legal title, fails closed when SalvageSource is unwired, and answers every unauthorized or missing target with the same 'There is no such wreck.' line." });
             return plan;
         }
+
+        public static IndustryExtractionRightsRulesPlan BuildIndustryExtractionRightsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryExtractionRightsRulesPlan
+            {
+                ConjoinedRequirementsCount = 3,
+                TypedRefusalVariantsCount = 10,
+                PublicRefusalMessagesCount = 1,
+                NoStoredExtractionRightRecord = true,
+                LicenseCheckedAgainstActingPrincipalAtTxnTime = true,
+                CrossGenerationClockTermsFailClosed = true,
+                Status = "industry_extraction_rights_predicate_rules_ready",
+                StatusLabel = "Pure 3-Part Predicate · Acting-Principal License · 10 Refusals -> 1 Public Line",
+                AdvisoryNote = "Extraction rights are evaluated as a pure live predicate (no ExtractionRight record) conjoining live claim tenure, the acting principal's own Active entitlement license at commit time, and a non-depleted deposit, collapsing all 10 refusal codes into one uniform public sentence.",
+                CheckSurveyCommand = "+survey",
+                CheckChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new IndustryExtractionRightsRuleRow { Id = "pure_live_state_predicate_conjoining_claim_license_and_deposit", Label = "Pure Live-State Predicate Conjoining Claim, License & Deposit", ValueText = "No ExtractionRight record · Requires live claim + Active entitlement license + workable non-depleted body", Detail = "Extraction authorization stores no intermediate ExtractionRight record; commands, offers, and work orders re-evaluate the same pure predicate over a live claim, an active extraction license, and a workable deposit." });
+            plan.Rules.Add(new IndustryExtractionRightsRuleRow { Id = "tenure_and_license_never_conflated_checked_on_acting_principal", Label = "Tenure vs License Separation Checked on Acting Principal at Commit", ValueText = "Checked against acting principal (never claim holder) · Org-held license covers org-scoped acts only", Detail = "Claim tenure and license entitlement remain strictly separate: the active entitlement license is verified at transaction time against the acting principal (with org licenses scoped to org acts), and an expired claim stays on record without authorizing." });
+            plan.Rules.Add(new IndustryExtractionRightsRuleRow { Id = "ten_typed_refusals_collapse_to_one_public_line_and_clock_fence", Label = "10 Typed Refusals Collapse to 1 Public Line; Cross-Gen Clocks Fail Closed", ValueText = "10 internal reasons collapse to 'You cannot work that here.' · Cross-generation terms refuse comparison", Detail = "All ten refusal codes—including depletion, missing license, suspended claim, and uncomparable cross-generation clock terms—collapse into one public sentence ('You cannot work that here.') so non-staff cannot probe hidden reserves." });
+            return plan;
+        }
+
+        public static TacticsContactLifecycleRulesPlan BuildTacticsContactLifecycleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsContactLifecycleRulesPlan
+            {
+                ContactOperationsCount = 6,
+                MaxContactIdInputBytes = 8192,
+                OneToOneObservationKindCursorMapping = true,
+                OutcomeContainsTruthSubjectFalse = true,
+                ZeroPublicLegalActionsUntilTrustedSensorIngress = true,
+                Status = "tactics_contact_lifecycle_rules_ready",
+                StatusLabel = "6 Contact Ops · 1-to-1 ObservationKind · 8 KiB ID Bound · Truth Subject Hidden",
+                AdvisoryNote = "Authoritative private contacts run through 6 checked operations (observe, refresh, share, unshare, loss, reacquire) bound 1-to-1 to ObservationKind with an 8,192-byte contact ID cap, hiding truth subjects in contact_changed outcomes and projecting zero public actions without trusted sensor ingress.",
+                CheckChartCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new TacticsContactLifecycleRuleRow { Id = "six_checked_contact_operations_mapped_one_to_one_to_observation_kind", Label = "6 Checked Contact Operations Mapped 1-to-1 to ObservationKind", ValueText = "observe, refresh, share, unshare, loss, reacquire · One kind never arms another cursor", Detail = "Private tactical contacts transition solely through six authoritative operations—observe, refresh, share, unshare, loss, and reacquire—each bound 1-to-1 to its kernel ObservationKind so one event kind can never arm another cursor." });
+            plan.Rules.Add(new TacticsContactLifecycleRuleRow { Id = "contact_changed_outcome_hides_truth_subject_within_8kib_id_bound", Label = "Truth-Subject Isolation & 8 KiB Contact ID Input Bound", ValueText = "Outcome contact_changed sets contains_truth_subject: false · Max contact ID input 8,192 bytes", Detail = "Every contact_changed outcome carries contact ID, generation, revision, and active state with contains_truth_subject set to false so contact deltas never leak ground-truth unit identities, while contact ID inputs cap at 8,192 bytes." });
+            plan.Rules.Add(new TacticsContactLifecycleRuleRow { Id = "internal_providers_project_zero_public_actions_without_sensor_ingress", Label = "Internal Providers Project Zero Public Actions Until Sensor Ingress", ValueText = "internal: true · targets: 0 · No public legal actions projected directly from tactics", Detail = "Sensor and campaign policies decide what was detected, shared, or lost; these internal providers commit checked contact transitions only and project no public legal actions until a trusted sensor-policy ingress authorizes them." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46828,5 +46873,54 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckShipCommand = "+ship";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryExtractionRightsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryExtractionRightsRulesPlan
+    {
+        public int ConjoinedRequirementsCount = 3;
+        public int TypedRefusalVariantsCount = 10;
+        public int PublicRefusalMessagesCount = 1;
+        public bool NoStoredExtractionRightRecord = true;
+        public bool LicenseCheckedAgainstActingPrincipalAtTxnTime = true;
+        public bool CrossGenerationClockTermsFailClosed = true;
+        public List<IndustryExtractionRightsRuleRow> Rules { get; } = new List<IndustryExtractionRightsRuleRow>();
+        public string Status = "industry_extraction_rights_predicate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSurveyCommand = "+survey";
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class TacticsContactLifecycleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsContactLifecycleRulesPlan
+    {
+        public int ContactOperationsCount = 6;
+        public int MaxContactIdInputBytes = 8192;
+        public bool OneToOneObservationKindCursorMapping = true;
+        public bool OutcomeContainsTruthSubjectFalse = true;
+        public bool ZeroPublicLegalActionsUntilTrustedSensorIngress = true;
+        public List<TacticsContactLifecycleRuleRow> Rules { get; } = new List<TacticsContactLifecycleRuleRow>();
+        public string Status = "tactics_contact_lifecycle_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

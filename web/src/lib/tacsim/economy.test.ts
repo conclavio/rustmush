@@ -523,6 +523,8 @@ import {
   buildTacticsComponentRefitRulesAdvisor,
   buildInventoryLotHoldRulesAdvisor,
   buildInventorySalvageRecoveryRulesAdvisor,
+  buildIndustryExtractionRightsRulesAdvisor,
+  buildTacticsContactLifecycleRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12073,5 +12075,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(slv.checkSalvageCommand).toBe("+salvage");
     expect(slv.checkShipCommand).toBe("+ship");
     expect(slv.checkChartCommand).toBe("+chart");
+  });
+
+  it("Wave XL: exposes extraction-rights predicate (3 parts, 10 refusals -> 1 public line) and private-contact lifecycle (6 ops, 8 KiB cap, hidden truth subject) rules", () => {
+    // 1. Pure Extraction-Rights Predicate
+    const lic = buildIndustryExtractionRightsRulesAdvisor({});
+    expect(lic.status).toBe("industry_extraction_rights_predicate_rules_ready");
+    expect(lic.conjoinedRequirementsCount).toBe(3);
+    expect(lic.typedRefusalVariantsCount).toBe(10);
+    expect(lic.publicRefusalMessagesCount).toBe(1);
+    expect(lic.noStoredExtractionRightRecord).toBe(true);
+    expect(lic.licenseCheckedAgainstActingPrincipalAtTxnTime).toBe(true);
+    expect(lic.crossGenerationClockTermsFailClosed).toBe(true);
+    expect(lic.rules).toHaveLength(3);
+    expect(lic.checkSurveyCommand).toBe("+survey");
+    expect(lic.checkChartCommand).toBe("+chart/ground");
+    expect(lic.checkTvCommand).toBe("+tv");
+
+    // 2. Authoritative 6-Operation Private-Contact Lifecycle
+    const cnt = buildTacticsContactLifecycleRulesAdvisor({});
+    expect(cnt.status).toBe("tactics_contact_lifecycle_rules_ready");
+    expect(cnt.contactOperationsCount).toBe(6);
+    expect(cnt.maxContactIdInputBytes).toBe(8192);
+    expect(cnt.oneToOneObservationKindCursorMapping).toBe(true);
+    expect(cnt.outcomeContainsTruthSubjectFalse).toBe(true);
+    expect(cnt.zeroPublicLegalActionsUntilTrustedSensorIngress).toBe(true);
+    expect(cnt.rules).toHaveLength(3);
+    expect(cnt.checkChartCommand).toBe("+chart/ground");
+    expect(cnt.checkTvCommand).toBe("+tv");
+    expect(cnt.checkPlansCommand).toBe("+sortie/plans");
   });
 });
