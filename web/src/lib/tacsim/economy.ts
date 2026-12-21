@@ -57370,3 +57370,127 @@ export function buildEconomyPostingEngineBoundsRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface SimSpatialWindowArcRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimSpatialWindowArcRulesPlan {
+  maxOpenWindows: number;
+  compositionSingletonsCount: number;
+  defaultArcApexCm: number;
+  requiresLivePresentationRoomAndUniqueDomainHost: boolean;
+  autoAttachesSimDomainWithoutManualAuthoring: boolean;
+  rules: SimSpatialWindowArcRuleRow[];
+  status: "sim_spatial_window_arc_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkChartGroundCommand: string;
+  checkTvCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildSimSpatialWindowArcRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimSpatialWindowArcRulesPlan {
+  const rules: SimSpatialWindowArcRuleRow[] = [
+    {
+      id: "max_8_concurrent_tactical_windows_with_live_presentation_and_unique_host",
+      label: "Max 8 Concurrent Tactical Windows, Unique Host & Live Presentation Room",
+      valueText: "Max 8 open windows · One domain per host · Live non-going presentation room required",
+      detail: "At most 8 tactical windows may stand open concurrently (matching the active domain cap); opening refuses hosts that already carry a live domain or non-live presentation rooms and attaches sim.domain automatically without manual authoring.",
+    },
+    {
+      id: "three_once_per_composition_hooks_for_room_metric_and_indirect_arc",
+      label: "3 Once-Per-Composition Hooks (Room Resolver, Metric Geometry & Indirect Arc)",
+      valueText: "Room resolver · Metric geometry · Indirect-fire arc (5,000 cm / 50m default apex)",
+      detail: "The simulation accepts exactly one room resolver, one metric window geometry hook, and one indirect-fire arc hook per composition (5,000 cm / 50-meter default apex), rejecting duplicate registration so window sightlines never silently swap.",
+    },
+    {
+      id: "shared_window_geometry_and_audited_planned_pose_transitions",
+      label: "Shared-Window Sightlines & Planned Placement-Graph Transitions",
+      valueText: "Metric and arc queries return None across separate windows · Every pose change audited",
+      detail: "Direct metric geometry and indirect-fire arc clearance evaluate only when both units share one window, while every pose update flows through audited placement transitions so the spatial graph remains the single truth.",
+    },
+  ];
+  return {
+    maxOpenWindows: 8,
+    compositionSingletonsCount: 3,
+    defaultArcApexCm: 5000,
+    requiresLivePresentationRoomAndUniqueDomainHost: true,
+    autoAttachesSimDomainWithoutManualAuthoring: true,
+    rules,
+    status: "sim_spatial_window_arc_rules_ready",
+    statusLabel: "Max 8 Windows · 3 Once-Only Hooks · 50m Indirect Arc Apex · Live Room Gate",
+    advisoryNote:
+      "Tactical windows cap concurrency at 8 (unique domain host, live presentation room, automatic sim.domain binding), freeze 3 once-per-composition hooks (room resolver, metric geometry, and 5,000 cm / 50-meter indirect-fire arc), and route every pose move through audited placement transitions.",
+    checkChartGroundCommand: "+chart/ground",
+    checkTvCommand: "+tv",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface SimCrewHelmLeaseQueryRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimCrewHelmLeaseQueryRulesPlan {
+  maxUnitsPerQuery: number;
+  definitionVersion: number;
+  restrictedStrictlyToTacsimRequester: boolean;
+  rejectsZeroUnitOrOperatorIds: boolean;
+  readsLiveHelmLeaseHolderWithoutGrantingControl: boolean;
+  rules: SimCrewHelmLeaseQueryRuleRow[];
+  status: "sim_crew_helm_lease_query_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkTvCommand: string;
+}
+
+export function buildSimCrewHelmLeaseQueryRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimCrewHelmLeaseQueryRulesPlan {
+  const rules: SimCrewHelmLeaseQueryRuleRow[] = [
+    {
+      id: "bounded_6_unit_field_roster_helm_lease_read_service",
+      label: "Bounded 6-Unit Field Roster Helm Lease Read Service",
+      valueText: "Max 6 units/query · Non-zero unit & operator IDs · Version 1 owner_read definition",
+      detail: "The field_crew_control owner read service checks at most 6 unit/operator pairs per call (refusing oversized batches or zero unit/operator IDs) against the live helm channel lease table.",
+    },
+    {
+      id: "strictly_restricted_to_tacsim_requester_and_read_only_semantics",
+      label: "Restricted Strictly to Tacsim Requester — Zero Control Granted",
+      valueText: "Only tacsim owner may query · Read-only boolean match · Never grants or mutates leases",
+      detail: "Only the tacsim module owner is allowed to invoke field_crew_control; every other requester is refused, and the query returns only whether each operator currently holds the unit's helm lease without granting control.",
+    },
+    {
+      id: "authoritative_control_lease_state_check_per_unit_helm_channel",
+      label: "Authoritative Per-Unit Helm Lease State Inspection",
+      valueText: "Checks ControlLeaseState holder == Object(operator) on helm channel",
+      detail: "Each pair resolves the authoritative helm ControlLeaseKey directly from action state and confirms exact principal equality with the queried operator object, preventing stale cached crew rosters from claiming control.",
+    },
+  ];
+  return {
+    maxUnitsPerQuery: 6,
+    definitionVersion: 1,
+    restrictedStrictlyToTacsimRequester: true,
+    rejectsZeroUnitOrOperatorIds: true,
+    readsLiveHelmLeaseHolderWithoutGrantingControl: true,
+    rules,
+    status: "sim_crew_helm_lease_query_rules_ready",
+    statusLabel: "Max 6 Units/Query · Tacsim-Only Owner Read · Non-Zero IDs · Live Helm Lease Check",
+    advisoryNote:
+      "The field_crew_control read service checks up to 6 non-zero unit/operator pairs per call strictly for the tacsim requester, verifying live authoritative helm lease ownership without ever granting or mutating control.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkTvCommand: "+tv",
+  };
+}

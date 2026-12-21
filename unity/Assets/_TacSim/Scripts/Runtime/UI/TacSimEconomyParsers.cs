@@ -34268,6 +34268,50 @@ namespace TacSim.UI
             plan.Rules.Add(new EconomyPostingEngineBoundsRuleRow { Id = "thirteen_frozen_economy_capabilities_and_fail_closed_live_seams", Label = "13 Frozen Economy Capabilities & Fail-Closed Live Auth/Custody Seams", ValueText = "13 frozen capabilities · Every non-money AuthEval defaults false · NoCustody fake refuses all", Detail = "Wiring freezes the exact 13 economy capability tokens (account, asset, vault, contract, and asset.insure); authorization re-evaluates live at every post defaulting to false for unwired methods, and unwired custody fails closed." });
             return plan;
         }
+
+        public static SimSpatialWindowArcRulesPlan BuildSimSpatialWindowArcRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimSpatialWindowArcRulesPlan
+            {
+                MaxOpenWindows = 8,
+                CompositionSingletonsCount = 3,
+                DefaultArcApexCm = 5000,
+                RequiresLivePresentationRoomAndUniqueDomainHost = true,
+                AutoAttachesSimDomainWithoutManualAuthoring = true,
+                Status = "sim_spatial_window_arc_rules_ready",
+                StatusLabel = "Max 8 Windows · 3 Once-Only Hooks · 50m Indirect Arc Apex · Live Room Gate",
+                AdvisoryNote = "Tactical windows cap concurrency at 8 (unique domain host, live presentation room, automatic sim.domain binding), freeze 3 once-per-composition hooks (room resolver, metric geometry, and 5,000 cm / 50-meter indirect-fire arc), and route every pose move through audited placement transitions.",
+                CheckChartGroundCommand = "+chart/ground",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new SimSpatialWindowArcRuleRow { Id = "max_8_concurrent_tactical_windows_with_live_presentation_and_unique_host", Label = "Max 8 Concurrent Tactical Windows, Unique Host & Live Presentation Room", ValueText = "Max 8 open windows · One domain per host · Live non-going presentation room required", Detail = "At most 8 tactical windows may stand open concurrently (matching the active domain cap); opening refuses hosts that already carry a live domain or non-live presentation rooms and attaches sim.domain automatically without manual authoring." });
+            plan.Rules.Add(new SimSpatialWindowArcRuleRow { Id = "three_once_per_composition_hooks_for_room_metric_and_indirect_arc", Label = "3 Once-Per-Composition Hooks (Room Resolver, Metric Geometry & Indirect Arc)", ValueText = "Room resolver · Metric geometry · Indirect-fire arc (5,000 cm / 50m default apex)", Detail = "The simulation accepts exactly one room resolver, one metric window geometry hook, and one indirect-fire arc hook per composition (5,000 cm / 50-meter default apex), rejecting duplicate registration so window sightlines never silently swap." });
+            plan.Rules.Add(new SimSpatialWindowArcRuleRow { Id = "shared_window_geometry_and_audited_planned_pose_transitions", Label = "Shared-Window Sightlines & Planned Placement-Graph Transitions", ValueText = "Metric and arc queries return None across separate windows · Every pose change audited", Detail = "Direct metric geometry and indirect-fire arc clearance evaluate only when both units share one window, while every pose update flows through audited placement transitions so the spatial graph remains the single truth." });
+            return plan;
+        }
+
+        public static SimCrewHelmLeaseQueryRulesPlan BuildSimCrewHelmLeaseQueryRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimCrewHelmLeaseQueryRulesPlan
+            {
+                MaxUnitsPerQuery = 6,
+                DefinitionVersion = 1,
+                RestrictedStrictlyToTacsimRequester = true,
+                RejectsZeroUnitOrOperatorIds = true,
+                ReadsLiveHelmLeaseHolderWithoutGrantingControl = true,
+                Status = "sim_crew_helm_lease_query_rules_ready",
+                StatusLabel = "Max 6 Units/Query · Tacsim-Only Owner Read · Non-Zero IDs · Live Helm Lease Check",
+                AdvisoryNote = "The field_crew_control read service checks up to 6 non-zero unit/operator pairs per call strictly for the tacsim requester, verifying live authoritative helm lease ownership without ever granting or mutating control.",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new SimCrewHelmLeaseQueryRuleRow { Id = "bounded_6_unit_field_roster_helm_lease_read_service", Label = "Bounded 6-Unit Field Roster Helm Lease Read Service", ValueText = "Max 6 units/query · Non-zero unit & operator IDs · Version 1 owner_read definition", Detail = "The field_crew_control owner read service checks at most 6 unit/operator pairs per call (refusing oversized batches or zero unit/operator IDs) against the live helm channel lease table." });
+            plan.Rules.Add(new SimCrewHelmLeaseQueryRuleRow { Id = "strictly_restricted_to_tacsim_requester_and_read_only_semantics", Label = "Restricted Strictly to Tacsim Requester — Zero Control Granted", ValueText = "Only tacsim owner may query · Read-only boolean match · Never grants or mutates leases", Detail = "Only the tacsim module owner is allowed to invoke field_crew_control; every other requester is refused, and the query returns only whether each operator currently holds the unit's helm lease without granting control." });
+            plan.Rules.Add(new SimCrewHelmLeaseQueryRuleRow { Id = "authoritative_control_lease_state_check_per_unit_helm_channel", Label = "Authoritative Per-Unit Helm Lease State Inspection", ValueText = "Checks ControlLeaseState holder == Object(operator) on helm channel", Detail = "Each pair resolves the authoritative helm ControlLeaseKey directly from action state and confirms exact principal equality with the queried operator object, preventing stale cached crew rosters from claiming control." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49042,5 +49086,53 @@ namespace TacSim.UI
         public string CheckCreditCommand = "+credit";
         public string CheckMarketCommand = "+market";
         public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class SimSpatialWindowArcRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimSpatialWindowArcRulesPlan
+    {
+        public int MaxOpenWindows = 8;
+        public int CompositionSingletonsCount = 3;
+        public int DefaultArcApexCm = 5000;
+        public bool RequiresLivePresentationRoomAndUniqueDomainHost = true;
+        public bool AutoAttachesSimDomainWithoutManualAuthoring = true;
+        public List<SimSpatialWindowArcRuleRow> Rules { get; } = new List<SimSpatialWindowArcRuleRow>();
+        public string Status = "sim_spatial_window_arc_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckChartGroundCommand = "+chart/ground";
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SimCrewHelmLeaseQueryRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimCrewHelmLeaseQueryRulesPlan
+    {
+        public int MaxUnitsPerQuery = 6;
+        public int DefinitionVersion = 1;
+        public bool RestrictedStrictlyToTacsimRequester = true;
+        public bool RejectsZeroUnitOrOperatorIds = true;
+        public bool ReadsLiveHelmLeaseHolderWithoutGrantingControl = true;
+        public List<SimCrewHelmLeaseQueryRuleRow> Rules { get; } = new List<SimCrewHelmLeaseQueryRuleRow>();
+        public string Status = "sim_crew_helm_lease_query_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }

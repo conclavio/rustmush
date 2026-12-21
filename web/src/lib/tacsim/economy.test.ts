@@ -567,6 +567,8 @@ import {
   buildSimSpatialInteriorCustodyRulesAdvisor,
   buildEconomyManagedTitleBirthRulesAdvisor,
   buildEconomyPostingEngineBoundsRulesAdvisor,
+  buildSimSpatialWindowArcRulesAdvisor,
+  buildSimCrewHelmLeaseQueryRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12828,5 +12830,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(eng.checkCreditCommand).toBe("+credit");
     expect(eng.checkMarketCommand).toBe("+market");
     expect(eng.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave YH: exposes spatial tactical windows (max 8 windows, 3 hooks, 5,000 cm apex) and bounded crew helm lease query (max 6 units, tacsim-only read) rules", () => {
+    // 1. Spatial Tactical Windows & Indirect-Fire Arcs
+    const win = buildSimSpatialWindowArcRulesAdvisor({});
+    expect(win.status).toBe("sim_spatial_window_arc_rules_ready");
+    expect(win.maxOpenWindows).toBe(8);
+    expect(win.compositionSingletonsCount).toBe(3);
+    expect(win.defaultArcApexCm).toBe(5000);
+    expect(win.requiresLivePresentationRoomAndUniqueDomainHost).toBe(true);
+    expect(win.autoAttachesSimDomainWithoutManualAuthoring).toBe(true);
+    expect(win.rules).toHaveLength(3);
+    expect(win.checkChartGroundCommand).toBe("+chart/ground");
+    expect(win.checkTvCommand).toBe("+tv");
+    expect(win.checkShipCommand).toBe("+ship");
+
+    // 2. Bounded Field Crew Helm Lease Read Service
+    const crw = buildSimCrewHelmLeaseQueryRulesAdvisor({});
+    expect(crw.status).toBe("sim_crew_helm_lease_query_rules_ready");
+    expect(crw.maxUnitsPerQuery).toBe(6);
+    expect(crw.definitionVersion).toBe(1);
+    expect(crw.restrictedStrictlyToTacsimRequester).toBe(true);
+    expect(crw.rejectsZeroUnitOrOperatorIds).toBe(true);
+    expect(crw.readsLiveHelmLeaseHolderWithoutGrantingControl).toBe(true);
+    expect(crw.rules).toHaveLength(3);
+    expect(crw.checkCrewCommand).toBe("+sortie/crew");
+    expect(crw.checkPlansCommand).toBe("+sortie/plans");
+    expect(crw.checkTvCommand).toBe("+tv");
   });
 });

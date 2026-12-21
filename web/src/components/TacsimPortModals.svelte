@@ -642,6 +642,8 @@
     buildSimSpatialInteriorCustodyRulesAdvisor,
     buildEconomyManagedTitleBirthRulesAdvisor,
     buildEconomyPostingEngineBoundsRulesAdvisor,
+    buildSimSpatialWindowArcRulesAdvisor,
+    buildSimCrewHelmLeaseQueryRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4480,6 +4482,12 @@
   );
   const liveEconomyPostingEngineBoundsRules = $derived(
     buildEconomyPostingEngineBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimSpatialWindowArcRules = $derived(
+    buildSimSpatialWindowArcRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimCrewHelmLeaseQueryRules = $derived(
+    buildSimCrewHelmLeaseQueryRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25095,6 +25103,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyPostingEngineBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Spatial Tactical Windows &amp; Indirect-Fire Arcs (Max 8 · 50m Apex)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimSpatialWindowArcRules.checkChartGroundCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSpatialWindowArcRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimSpatialWindowArcRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="spatial tactical windows max 8 open windows 3 once per composition hooks 50 meter indirect fire arc apex live presentation room and audited pose transitions rules">
+                  <div class="order-card-head">
+                    <strong>Tactical Windows</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimSpatialWindowArcRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimSpatialWindowArcRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bounded Field Crew Helm Lease Query (Max 6 Units · Read-Only)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimCrewHelmLeaseQueryRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimCrewHelmLeaseQueryRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimCrewHelmLeaseQueryRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bounded field crew helm lease read service max 6 units per query tacsim only requester non zero ids and read only live helm lease ownership check rules">
+                  <div class="order-card-head">
+                    <strong>Crew Helm Query</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimCrewHelmLeaseQueryRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimCrewHelmLeaseQueryRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
