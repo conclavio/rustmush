@@ -623,6 +623,8 @@ import {
   buildTacticsMovementCustodyReaderRulesAdvisor,
   buildMarketMindHouseProtocolRulesAdvisor,
   buildMarketOriginalMindTradeProtocolRulesAdvisor,
+  buildCampaignOperationBondRulesAdvisor,
+  buildCampaignFormationHierarchyRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13838,5 +13840,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mtp.checkMindsCommand).toBe("+minds");
     expect(mtp.checkMarketCommand).toBe("+market");
     expect(mtp.checkCoopCommand).toBe("+coop");
+  });
+
+  it("Wave ZJ: exposes Campaign Operation Bond and Formation Hierarchy rules", () => {
+    // 1. Funded Campaign Operation Bond & Transient Retry Rules
+    const bnd = buildCampaignOperationBondRulesAdvisor({});
+    expect(bnd.status).toBe("campaign_operation_bond_rules_ready");
+    expect(bnd.bondPurposeNamespace).toBe("campaign.operation");
+    expect(bnd.placementKeyPrefix).toBe("campaign.op.bond");
+    expect(bnd.settlementKeyPrefix).toBe("campaign.resolve");
+    expect(bnd.transientWaitErrorsCount).toBe(3);
+    expect(bnd.zeroMintPathUsesLiveHoldAmountOnly).toBe(true);
+    expect(bnd.insufficientAvailableLeavesOperationDeclared).toBe(true);
+    expect(bnd.liveHoldFoundByPurposeNotStoredId).toBe(true);
+    expect(bnd.rules).toHaveLength(3);
+    expect(bnd.checkCreditCommand).toBe("+credit");
+    expect(bnd.checkCoopCommand).toBe("+coop");
+    expect(bnd.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Persistent Formations & Operation Task-Force Overlay
+    const frm = buildCampaignFormationHierarchyRulesAdvisor({});
+    expect(frm.status).toBe("campaign_formation_hierarchy_rules_ready");
+    expect(frm.maxFormationDepth).toBe(5);
+    expect(frm.maxFormationMembers).toBe(64);
+    expect(frm.maxCommandRoles).toBe(16);
+    expect(frm.maxAllowedCategories).toBe(32);
+    expect(frm.maxFormationsPerOperation).toBe(32);
+    expect(frm.strictnessScopesCount).toBe(3);
+    expect(frm.understrengthFormationMayAlwaysDeploy).toBe(true);
+    expect(frm.taskForceAttachmentPreservesAdminParentage).toBe(true);
+    expect(frm.rules).toHaveLength(3);
+    expect(frm.checkCoopCommand).toBe("+coop");
+    expect(frm.checkCrewCommand).toBe("+sortie/crew");
+    expect(frm.checkPlansCommand).toBe("+sortie/plans");
   });
 });

@@ -61182,3 +61182,137 @@ export function buildMarketOriginalMindTradeProtocolRulesAdvisor(
     checkCoopCommand: "+coop",
   };
 }
+
+export interface CampaignOperationBondRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignOperationBondRulesPlan {
+  bondPurposeNamespace: string;
+  placementKeyPrefix: string;
+  settlementKeyPrefix: string;
+  transientWaitErrorsCount: number;
+  zeroMintPathUsesLiveHoldAmountOnly: boolean;
+  insufficientAvailableLeavesOperationDeclared: boolean;
+  liveHoldFoundByPurposeNotStoredId: boolean;
+  rules: CampaignOperationBondRuleRow[];
+  status: "campaign_operation_bond_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkCoopCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildCampaignOperationBondRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignOperationBondRulesPlan {
+  const rules: CampaignOperationBondRuleRow[] = [
+    {
+      id: "funded_bond_with_zero_mint_path_and_never_negative_gate",
+      label: "Funded Attacker Hold, Zero Mint Path & Never-Negative Activation Gate",
+      valueText: "Purpose campaign.operation · Captures live hold amount only · InsufficientAvailable stays Declared",
+      detail: "Campaign bonds place an economy Hold on the attacker's own account with zero faucet, credit line, or computed amount arithmetic; insufficient available funds refuse before any write, leaving the operation Declared.",
+    },
+    {
+      id: "deterministic_bond_placement_and_consumer_settlement_keys_lookup_by_purpose",
+      label: "Deterministic Placement/Resolve Keys & Lookup By HoldPurpose (Never Stored ID)",
+      valueText: "Keys campaign.op.bond/{op} & campaign.resolve/{op}/{consumer} · Found by HoldPurpose",
+      detail: "Every placement and settlement posts once under a deterministic idempotency key so retries converge via AlreadyPosted, and live holds resolve by HoldPurpose rather than a stored hold id so lost documents heal automatically.",
+    },
+    {
+      id: "three_transient_economy_waits_defer_without_counting_settlement_attempts",
+      label: "3 Transient Economy Waits Defer Without Counting Attempts Or Pausing Operations",
+      valueText: "RetryShortly, JournalUnavailable & EconomyFrozen classify as transient waits (0 attempts counted)",
+      detail: "Temporary economy waits (RetryShortly, JournalUnavailable, EconomyFrozen) defer to the next tick fire without consuming settlement retry attempts or pausing the operation for staff intervention.",
+    },
+  ];
+  return {
+    bondPurposeNamespace: "campaign.operation",
+    placementKeyPrefix: "campaign.op.bond",
+    settlementKeyPrefix: "campaign.resolve",
+    transientWaitErrorsCount: 3,
+    zeroMintPathUsesLiveHoldAmountOnly: true,
+    insufficientAvailableLeavesOperationDeclared: true,
+    liveHoldFoundByPurposeNotStoredId: true,
+    rules,
+    status: "campaign_operation_bond_rules_ready",
+    statusLabel: "campaign.operation Hold · Zero Mint · Purpose Lookup · 3 Transient Waits",
+    advisoryNote:
+      "Campaign operation bonds place a funded economy hold under campaign.operation with zero mint path, deterministic campaign.op.bond and campaign.resolve keys, HoldPurpose lookup, and 3 transient economy waits that defer without consuming attempts.",
+    checkCreditCommand: "+credit",
+    checkCoopCommand: "+coop",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface CampaignFormationHierarchyRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CampaignFormationHierarchyRulesPlan {
+  maxFormationDepth: number;
+  maxFormationMembers: number;
+  maxCommandRoles: number;
+  maxAllowedCategories: number;
+  maxFormationsPerOperation: number;
+  strictnessScopesCount: number;
+  understrengthFormationMayAlwaysDeploy: boolean;
+  taskForceAttachmentPreservesAdminParentage: boolean;
+  rules: CampaignFormationHierarchyRuleRow[];
+  status: "campaign_formation_hierarchy_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildCampaignFormationHierarchyRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CampaignFormationHierarchyRulesPlan {
+  const rules: CampaignFormationHierarchyRuleRow[] = [
+    {
+      id: "two_layer_persistent_oob_and_operation_task_force_overlay",
+      label: "Persistent Order Of Battle + Operation Task-Force Overlay (Admin Parent Unchanged)",
+      valueText: "Max depth 5 · 64 direct members · 32 formations/operation · Exactly 1 owning OrgScopeId per node",
+      detail: "Persistent FormationNodes sit in an administrative tree (depth <= 5, <= 64 direct members, mandatory single OrgScopeId) while operation TaskForces attach up to 32 formations as a command overlay without altering administrative parentage.",
+    },
+    {
+      id: "constraint_set_composition_caps_and_derived_exact_predicate",
+      label: "Constraint-Set Composition (16 Roles, 32 Categories) & Derived Exactness",
+      valueText: "Max 16 command/support roles · Max 32 allowed categories · exact is derived minimum == maximum",
+      detail: "Formations share generic constraint sets (up to 16 command or support roles and 32 allowed categories) where exactness is simply minimum == maximum rather than a separate enum mode, letting four-unit lances and five-unit stars coexist cleanly.",
+    },
+    {
+      id: "scoped_strictness_never_blocks_understrength_formation_deployment",
+      label: "3 Strictness Scopes (Creation, Doctrine, Operation) Never Block Understrength Deployment",
+      valueText: "3 scopes (Creation, DoctrineQualification, OperationRequirement) · Understrength may_deploy = true",
+      detail: "Composition strictness governs creation, doctrine qualification, or operation entry—never a formation's existence or ability to deploy, so understrength permanent formations remain normal and deployable.",
+    },
+  ];
+  return {
+    maxFormationDepth: 5,
+    maxFormationMembers: 64,
+    maxCommandRoles: 16,
+    maxAllowedCategories: 32,
+    maxFormationsPerOperation: 32,
+    strictnessScopesCount: 3,
+    understrengthFormationMayAlwaysDeploy: true,
+    taskForceAttachmentPreservesAdminParentage: true,
+    rules,
+    status: "campaign_formation_hierarchy_rules_ready",
+    statusLabel: "Depth 5 · 64 Members · 32 Formations/Op · 3 Strictness Scopes · Understrength OK",
+    advisoryNote:
+      "Campaign order-of-battle formations cap at depth 5, 64 direct members, 16 roles, 32 categories, and 32 formations per operation, separating persistent administrative parentage from task-force overlays and always allowing understrength formations to deploy.",
+    checkCoopCommand: "+coop",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

@@ -698,6 +698,8 @@
     buildTacticsMovementCustodyReaderRulesAdvisor,
     buildMarketMindHouseProtocolRulesAdvisor,
     buildMarketOriginalMindTradeProtocolRulesAdvisor,
+    buildCampaignOperationBondRulesAdvisor,
+    buildCampaignFormationHierarchyRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4704,6 +4706,12 @@
   );
   const liveMarketOriginalMindTradeProtocolRules = $derived(
     buildMarketOriginalMindTradeProtocolRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignOperationBondRules = $derived(
+    buildCampaignOperationBondRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignFormationHierarchyRules = $derived(
+    buildCampaignFormationHierarchyRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26663,6 +26671,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketOriginalMindTradeProtocolRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Funded Campaign Operation Bond &amp; Transient Retries (Zero Mint · 3 Waits)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignOperationBondRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationBondRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignOperationBondRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign operation bond funded economy hold zero mint path deterministic placement and resolve keys hold purpose lookup and three transient economy waits">
+                  <div class="order-card-head">
+                    <strong>Operation Bond Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignOperationBondRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignOperationBondRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Persistent Formations &amp; Operation Task-Force Overlay (Depth 5 · 64 Members)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignFormationHierarchyRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignFormationHierarchyRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignFormationHierarchyRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign persistent formation order of battle depth five sixty four members sixteen roles thirty two categories thirty two formations per op and understrength deployment allowed">
+                  <div class="order-card-head">
+                    <strong>Formation Hierarchy</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignFormationHierarchyRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignFormationHierarchyRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
