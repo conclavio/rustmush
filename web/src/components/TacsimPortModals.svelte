@@ -546,6 +546,8 @@
     buildMindFiledSourceReaderRulesAdvisor,
     buildSimulatorCenterIdentityLaddersRulesAdvisor,
     buildArenaAtomicMidFieldJoinRulesAdvisor,
+    buildMindStationVerbsRulesAdvisor,
+    buildMindTraceFeedRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4096,6 +4098,12 @@
   );
   const liveArenaAtomicMidFieldJoinRules = $derived(
     buildArenaAtomicMidFieldJoinRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindStationVerbsRules = $derived(
+    buildMindStationVerbsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindTraceFeedRules = $derived(
+    buildMindTraceFeedRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22407,6 +22415,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaAtomicMidFieldJoinRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Scripted Mind Station Verbs, 16-Intent Cap &amp; Uncatchable Refusals</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindStationVerbsRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindStationVerbsRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindStationVerbsRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="scripted mind station verbs three channels 16 intents cap 64 byte weapon ids 1000 permille arm cap and uncatchable refusals rules">
+                  <div class="order-card-head">
+                    <strong>Mind Station Verbs</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindStationVerbsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindStationVerbsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Source-Free arena.mind Trace Feed, 60 KiB Packing &amp; Connection-Bound Following</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindTraceFeedRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindTraceFeedRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindTraceFeedRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="source free arena mind trace feed 4096 followers 60 kib newest first packing 64 thinks structural watermark and connection bound following rules">
+                  <div class="order-card-head">
+                    <strong>Mind Trace Feed</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindTraceFeedRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindTraceFeedRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

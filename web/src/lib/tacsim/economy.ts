@@ -51150,3 +51150,133 @@ export function buildArenaAtomicMidFieldJoinRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+// ── Wave WL (PR 225): Scripted Mind Station Verbs + Source-Free arena.mind Trace Feed ──
+
+export interface MindStationVerbsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindStationVerbsRulesPlan {
+  stationChannelsCount: number;
+  maxIntentsPerThink: number;
+  maxWeaponIdBytes: number;
+  armPermilleMax: number;
+  noOrderReleasePlaceBoardOrExitVerbs: boolean;
+  ungrantedFireWritesTraceAndNeverFaults: boolean;
+  rules: MindStationVerbsRuleRow[];
+  status: "mind_station_verbs_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMindStationVerbsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindStationVerbsRulesPlan {
+  const rules: MindStationVerbsRuleRow[] = [
+    {
+      id: "three_station_channels_and_zero_command_exit_verbs",
+      label: "Three Station Channels (Helm, Sensors, Fire) + Trace — Zero Command or Exit Verbs",
+      valueText: "Helm (helm/speed/startup/goto/hold/goto_off) · Sensors (lock/emcon) · Fire (fire/arm/disarm) · trace()",
+      detail: "Scripted minds invoke only the pilot verbs of their hull's three station channels plus trace(text) for up to 8 diagnostic lines (never an intent); there are no order, release, place, board, or exit-the-hull verbs.",
+    },
+    {
+      id: "sixteen_intent_cap_and_weapon_id_arm_bounds",
+      label: "16 Intents per Think Cap, 64-Byte Weapon IDs & 1,000‰ Arm Bounds",
+      valueText: "Max 16 intents/think (17th refuses intents) · Weapon ID <= 64 ASCII bytes · min_permille <= 1,000 · non-empty 4-facet aspects",
+      detail: "Each think buffers at most 16 intents in call order before refusing overflow; weapon identifiers must be <= 64 canonical ASCII characters even on unarmed hulls, and arm() bounds hit chance to 0–1,000‰ with a non-empty 4-facet aspect mask.",
+    },
+    {
+      id: "strict_type_first_ungranted_fire_trace_and_uncatchable_refusal",
+      label: "Integer Type Check First, Ungranted Fire Trace & Uncatchable System Refusals",
+      valueText: "Integer-only type check first · Unarmed fire logs trace & refuses at landing (never faults) · Unknown IDs refuse uncatchably",
+      detail: "Every argument is checked as an exact integer, bool, cell, or word first so floats never become catchable script errors; calling fire, arm, or disarm on an unarmed hull writes a trace notice and lands cleanly as a refusal rather than faulting, while unknown weapons, slots, contacts, or spots raise uncatchable system refusals.",
+    },
+  ];
+  return {
+    stationChannelsCount: 3,
+    maxIntentsPerThink: 16,
+    maxWeaponIdBytes: 64,
+    armPermilleMax: 1000,
+    noOrderReleasePlaceBoardOrExitVerbs: true,
+    ungrantedFireWritesTraceAndNeverFaults: true,
+    rules,
+    status: "mind_station_verbs_rules_ready",
+    statusLabel: "3 Station Channels · 16 Intents/Think · 64 B Weapon IDs · 1,000‰ Arm Cap · Uncatchable Refusals",
+    advisoryNote:
+      "Scripted minds act strictly through their hull's three station channels (Helm, Sensors, Fire) plus trace() with zero order or exit verbs, capped at 16 intents per think, 64-byte ASCII weapon IDs, and 1,000‰ arming bounds; unarmed fire logs a trace refusal cleanly without faulting, and bad types or unknown IDs raise uncatchable refusals.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface MindTraceFeedRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindTraceFeedRulesPlan {
+  maxFollowers: number;
+  maxPayloadBytes: number;
+  maxThinksPerRead: number;
+  sha256WatermarkSkipsUnchangedJson: boolean;
+  newestFirstPackingCountsOmittedThinks: boolean;
+  connectionBoundBypassResumeRing: boolean;
+  rules: MindTraceFeedRuleRow[];
+  status: "mind_trace_feed_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildMindTraceFeedRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindTraceFeedRulesPlan {
+  const rules: MindTraceFeedRuleRow[] = [
+    {
+      id: "source_free_arena_mind_feed_follower_and_think_bounds",
+      label: "Source-Free arena.mind Feed — Up to 4,096 Followers & 1–64 Thinks per Read",
+      valueText: "Feed arena.mind · Max 4,096 followers · 1–64 thinks (follow or once) · Fresh current-world authorization",
+      detail: "Trace reads and live followers run over the source-free arena.mind feed with fresh world authorization, accepting 1–64 think rows in follow or once mode and capping live subscribers at 4,096 connections without ever leaking mind source text.",
+    },
+    {
+      id: "structural_watermark_and_sixty_kib_newest_first_packing",
+      label: "Structural Hash Watermark & Single-Pass 60 KiB Newest-First Packing",
+      valueText: "Hash trace_watermark skips JSON on idle ticks · <= 61,440 B envelope · Drops oldest thinks into omitted_thinks",
+      detail: "A structural SHA-256 watermark over retained think rows skips JSON serialization entirely when nothing changed, while single-pass newest-first packing trims the oldest rows into omitted_thinks whenever an envelope would exceed 60 KiB (61,440 bytes).",
+    },
+    {
+      id: "connection_bound_delivery_bypasses_resume_ring",
+      label: "Connection-Bound Delivery Bypasses Resume Ring & Revokes on Refusal",
+      valueText: "Verifies (actor, lease) per physical connection · Cleared frames never retained on resume · Refusal clears selector",
+      detail: "Trace keyframes target the physical connection after verifying its (actor, lease) binding so reused connections never inherit another lifetime's selection; cleared frames are deliberately unretained on session resume, and any refusal revokes the prior selector.",
+    },
+  ];
+  return {
+    maxFollowers: 4096,
+    maxPayloadBytes: 61440,
+    maxThinksPerRead: 64,
+    sha256WatermarkSkipsUnchangedJson: true,
+    newestFirstPackingCountsOmittedThinks: true,
+    connectionBoundBypassResumeRing: true,
+    rules,
+    status: "mind_trace_feed_rules_ready",
+    statusLabel: "4,096 Followers · 60 KiB Newest-First · 1–64 Thinks · Structural Watermark · Connection-Bound",
+    advisoryNote:
+      "The source-free arena.mind trace feed enforces fresh authorization for up to 4,096 followers and 1–64 thinks per read, skips JSON serialization via a structural hash watermark on idle ticks, packs newest-first within 60 KiB (tracking omitted_thinks), and binds delivery strictly to the connection's (actor, lease) outside the resume ring.",
+    checkMindsCommand: "+minds",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}

@@ -32046,6 +32046,52 @@ namespace TacSim.UI
             plan.Rules.Add(new ArenaAtomicMidFieldJoinRuleRow { Id = "atomic_clone_and_swap_scripted_seal_never_voids_field", Label = "All-or-Nothing Clone-and-Swap — Failed Scripted Seal Refuses Without Voiding", ValueText = "Mutates clone then swaps whole · Refuses scripted seal without retained source · Zero partial state", Detail = "Every join and scripted-seal runner installation executes on a cloned Arena before swapping in atomically; any missing source, install error, or full spread refuses cleanly leaving the live field untouched and never voiding the match." });
             return plan;
         }
+
+        public static MindStationVerbsRulesPlan BuildMindStationVerbsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindStationVerbsRulesPlan
+            {
+                StationChannelsCount = 3,
+                MaxIntentsPerThink = 16,
+                MaxWeaponIdBytes = 64,
+                ArmPermilleMax = 1000,
+                NoOrderReleasePlaceBoardOrExitVerbs = true,
+                UngrantedFireWritesTraceAndNeverFaults = true,
+                Status = "mind_station_verbs_rules_ready",
+                StatusLabel = "3 Station Channels · 16 Intents/Think · 64 B Weapon IDs · 1,000‰ Arm Cap · Uncatchable Refusals",
+                AdvisoryNote = "Scripted minds act strictly through their hull's three station channels (Helm, Sensors, Fire) plus trace() with zero order or exit verbs, capped at 16 intents per think, 64-byte ASCII weapon IDs, and 1,000‰ arming bounds; unarmed fire logs a trace refusal cleanly without faulting, and bad types or unknown IDs raise uncatchable refusals.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MindStationVerbsRuleRow { Id = "three_station_channels_and_zero_command_exit_verbs", Label = "Three Station Channels (Helm, Sensors, Fire) + Trace — Zero Command or Exit Verbs", ValueText = "Helm (helm/speed/startup/goto/hold/goto_off) · Sensors (lock/emcon) · Fire (fire/arm/disarm) · trace()", Detail = "Scripted minds invoke only the pilot verbs of their hull's three station channels plus trace(text) for up to 8 diagnostic lines (never an intent); there are no order, release, place, board, or exit-the-hull verbs." });
+            plan.Rules.Add(new MindStationVerbsRuleRow { Id = "sixteen_intent_cap_and_weapon_id_arm_bounds", Label = "16 Intents per Think Cap, 64-Byte Weapon IDs & 1,000‰ Arm Bounds", ValueText = "Max 16 intents/think (17th refuses intents) · Weapon ID <= 64 ASCII bytes · min_permille <= 1,000 · non-empty 4-facet aspects", Detail = "Each think buffers at most 16 intents in call order before refusing overflow; weapon identifiers must be <= 64 canonical ASCII characters even on unarmed hulls, and arm() bounds hit chance to 0–1,000‰ with a non-empty 4-facet aspect mask." });
+            plan.Rules.Add(new MindStationVerbsRuleRow { Id = "strict_type_first_ungranted_fire_trace_and_uncatchable_refusal", Label = "Integer Type Check First, Ungranted Fire Trace & Uncatchable System Refusals", ValueText = "Integer-only type check first · Unarmed fire logs trace & refuses at landing (never faults) · Unknown IDs refuse uncatchably", Detail = "Every argument is checked as an exact integer, bool, cell, or word first so floats never become catchable script errors; calling fire, arm, or disarm on an unarmed hull writes a trace notice and lands cleanly as a refusal rather than faulting, while unknown weapons, slots, contacts, or spots raise uncatchable system refusals." });
+            return plan;
+        }
+
+        public static MindTraceFeedRulesPlan BuildMindTraceFeedRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindTraceFeedRulesPlan
+            {
+                MaxFollowers = 4096,
+                MaxPayloadBytes = 61440,
+                MaxThinksPerRead = 64,
+                Sha256WatermarkSkipsUnchangedJson = true,
+                NewestFirstPackingCountsOmittedThinks = true,
+                ConnectionBoundBypassResumeRing = true,
+                Status = "mind_trace_feed_rules_ready",
+                StatusLabel = "4,096 Followers · 60 KiB Newest-First · 1–64 Thinks · Structural Watermark · Connection-Bound",
+                AdvisoryNote = "The source-free arena.mind trace feed enforces fresh authorization for up to 4,096 followers and 1–64 thinks per read, skips JSON serialization via a structural hash watermark on idle ticks, packs newest-first within 60 KiB (tracking omitted_thinks), and binds delivery strictly to the connection's (actor, lease) outside the resume ring.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new MindTraceFeedRuleRow { Id = "source_free_arena_mind_feed_follower_and_think_bounds", Label = "Source-Free arena.mind Feed — Up to 4,096 Followers & 1–64 Thinks per Read", ValueText = "Feed arena.mind · Max 4,096 followers · 1–64 thinks (follow or once) · Fresh current-world authorization", Detail = "Trace reads and live followers run over the source-free arena.mind feed with fresh world authorization, accepting 1–64 think rows in follow or once mode and capping live subscribers at 4,096 connections without ever leaking mind source text." });
+            plan.Rules.Add(new MindTraceFeedRuleRow { Id = "structural_watermark_and_sixty_kib_newest_first_packing", Label = "Structural Hash Watermark & Single-Pass 60 KiB Newest-First Packing", ValueText = "Hash trace_watermark skips JSON on idle ticks · <= 61,440 B envelope · Drops oldest thinks into omitted_thinks", Detail = "A structural SHA-256 watermark over retained think rows skips JSON serialization entirely when nothing changed, while single-pass newest-first packing trims the oldest rows into omitted_thinks whenever an envelope would exceed 60 KiB (61,440 bytes)." });
+            plan.Rules.Add(new MindTraceFeedRuleRow { Id = "connection_bound_delivery_bypasses_resume_ring", Label = "Connection-Bound Delivery Bypasses Resume Ring & Revokes on Refusal", ValueText = "Verifies (actor, lease) per physical connection · Cleared frames never retained on resume · Refusal clears selector", Detail = "Trace keyframes target the physical connection after verifying its (actor, lease) binding so reused connections never inherit another lifetime's selection; cleared frames are deliberately unretained on session resume, and any refusal revokes the prior selector." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44406,5 +44452,55 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class MindStationVerbsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindStationVerbsRulesPlan
+    {
+        public int StationChannelsCount = 3;
+        public int MaxIntentsPerThink = 16;
+        public int MaxWeaponIdBytes = 64;
+        public int ArmPermilleMax = 1000;
+        public bool NoOrderReleasePlaceBoardOrExitVerbs = true;
+        public bool UngrantedFireWritesTraceAndNeverFaults = true;
+        public List<MindStationVerbsRuleRow> Rules { get; } = new List<MindStationVerbsRuleRow>();
+        public string Status = "mind_station_verbs_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class MindTraceFeedRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindTraceFeedRulesPlan
+    {
+        public int MaxFollowers = 4096;
+        public int MaxPayloadBytes = 61440;
+        public int MaxThinksPerRead = 64;
+        public bool Sha256WatermarkSkipsUnchangedJson = true;
+        public bool NewestFirstPackingCountsOmittedThinks = true;
+        public bool ConnectionBoundBypassResumeRing = true;
+        public List<MindTraceFeedRuleRow> Rules { get; } = new List<MindTraceFeedRuleRow>();
+        public string Status = "mind_trace_feed_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
     }
 }
