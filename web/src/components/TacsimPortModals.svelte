@@ -636,6 +636,8 @@
     buildSimPhysicalTransitionsRulesAdvisor,
     buildSimStationTopologyRulesAdvisor,
     buildSimDeployedCustodyRulesAdvisor,
+    buildEconomyCanonAttestationRulesAdvisor,
+    buildEconomyAssetOpOrdinalsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4456,6 +4458,12 @@
   );
   const liveSimDeployedCustodyRules = $derived(
     buildSimDeployedCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyCanonAttestationRules = $derived(
+    buildEconomyCanonAttestationRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyAssetOpOrdinalsRules = $derived(
+    buildEconomyAssetOpOrdinalsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -24927,6 +24935,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimDeployedCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Canon Attestation Observer &amp; Recovery Rescan (8 Sync · 64 Tail)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyCanonAttestationRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCanonAttestationRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyCanonAttestationRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="canon attestation observer max 8 synchronous settlements per event 64 memory tail durable recovery rescan reentrancy latch and registered outcome kind gate rules">
+                  <div class="order-card-head">
+                    <strong>Canon Attestation</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyCanonAttestationRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyCanonAttestationRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Economy Plan Revisions &amp; 11 Frozen AssetOp Ordinals (0..10)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyAssetOpOrdinalsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyAssetOpOrdinalsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyAssetOpOrdinalsRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="economy plan revisions 11 frozen asset op ordinals 0 to 10 four independent axes revision guards excluded from plan hash and provenance retaining abandonment rules">
+                  <div class="order-card-head">
+                    <strong>AssetOp Ordinals</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyAssetOpOrdinalsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyAssetOpOrdinalsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

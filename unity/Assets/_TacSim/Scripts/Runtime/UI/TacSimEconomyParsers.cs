@@ -34123,6 +34123,52 @@ namespace TacSim.UI
             plan.Rules.Add(new SimDeployedCustodyRuleRow { Id = "world_side_listing_exclusion_omits_deployed_units_silently", Label = "Silent World-Side Listing Exclusion Prevents Leakage", ValueText = "Admission refuses with owner name · Listings omit deployed units silently", Detail = "Admission gates name the match or field holding a unit when refusing a write, whereas world listing sites silently omit custodied units so listings never leak hidden operational status." });
             return plan;
         }
+
+        public static EconomyCanonAttestationRulesPlan BuildEconomyCanonAttestationRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyCanonAttestationRulesPlan
+            {
+                MaxObserverSettlementsPerEvent = 8,
+                CanonRamTailDepth = 64,
+                RescanTriggerKindsCount = 2,
+                RequiresRegisteredOutcomeKindExactSourceAndPartyIntersection = true,
+                ProseAloneCannotReleaseEscrow = true,
+                ReentrancyLatchPreventsDuplicateRescanWalks = true,
+                Status = "economy_canon_attestation_observer_rules_ready",
+                StatusLabel = "Max 8 Sync Settlements · 64 Tail + Durable Rescan · Exact Kind+Source+Party Gate",
+                AdvisoryNote = "The infallible canon attestation observer settles up to 8 contracts per event (persisting overflow attestations for sweep), recovers missed edges via a 64-entry memory tail and durable rescan with re-entrancy and generation gates, and blocks escrow release without a registered outcome kind, exact source, and party match.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyCanonAttestationRuleRow { Id = "registered_outcome_kind_exact_opaque_source_and_party_intersection", Label = "Registered Outcome Kind, Exact Opaque Source & Party Intersection", ValueText = "Declared outcome kind + exact source + party match · Prose alone never releases escrow", Detail = "Canon attestation conditions require a composition-registered outcome kind, an exact opaque source string frozen at offer, and party intersection — unsealed prose or generic lifecycle events can never release contract escrow." });
+            plan.Rules.Add(new EconomyCanonAttestationRuleRow { Id = "max_8_sync_settlements_per_event_persists_attestation_and_defers_overflow", Label = "Max 8 Sync Settlements/Event — Evidence Always Persisted Durably", ValueText = "Max 8 observer settlements/event · Overflow stays attested for next sweep · Infallible batch", Detail = "Inside canon's synchronous write batch, at most 8 contracts settle immediately while additional matching contracts still persist durable attestations for the next economy sweep, with zero panics or errors that could roll back canon." });
+            plan.Rules.Add(new EconomyCanonAttestationRuleRow { Id = "64_deep_tail_plus_durable_recovery_rescan_with_reentrancy_and_generation_gate", Label = "64-Deep Memory Tail, Durable Rescan, Re-Entrancy Latch & Generation Gate", ValueText = "64-record memory tail · 2 triggers (Activation, Recovery) · Re-entrancy latch & timestamp gate", Detail = "Missed canon edges recover across a 64-entry memory tail plus a durable read seam on Activation or Recovery (boot/unfreeze), guarded by a single re-entrancy latch and a timestamp generation check so pre-amendment seals never re-attach." });
+            return plan;
+        }
+
+        public static EconomyAssetOpOrdinalsRulesPlan BuildEconomyAssetOpOrdinalsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyAssetOpOrdinalsRulesPlan
+            {
+                AssetOpVariantsCount = 11,
+                HighestAssetOpOrdinal = 10,
+                IndependentAssetAxesCount = 4,
+                RevisionGuardsExcludedFromPlanHashSoApprovalsSurvive = true,
+                OrdinalsNeverRenumberedToPreservePlanHashes = true,
+                AbandonRetainsTitleOwnerForProvenanceWithoutMovingCustody = true,
+                Status = "economy_asset_op_ordinals_rules_ready",
+                StatusLabel = "11 Frozen Ordinals (0..10) · 4 Independent Axes · Revision Guards Off Hash",
+                AdvisoryNote = "Economy plans enforce 11 frozen AssetOp ordinals (0..10, never renumbered) across 4 independent axes (title, custody, operation, maintenance), exclude optimistic revision guards from plan hashes so approvals authorize intent, lapse quotes on catalog updates, and retain provenance on abandonment.",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new EconomyAssetOpOrdinalsRuleRow { Id = "eleven_frozen_asset_op_ordinals_0_to_10_preserve_plan_hash_total_order", Label = "11 Frozen AssetOp Ordinals (0..10) Preserve Plan-Hash Total Order", ValueText = "Release(0) -> Title(1) -> Transfer(2) -> ... -> ReportStolen(8) -> SetCatalog(9) -> Abandon(10)", Detail = "All 11 asset operations carry immutable canonical ordinals 0 through 10 defining both plan-hash ordering and apply sequence (releases first, title changes next, relationships, write-off and abandon last) and are never renumbered." });
+            plan.Rules.Add(new EconomyAssetOpOrdinalsRuleRow { Id = "four_independent_axes_and_optimistic_revisions_excluded_from_plan_hash", Label = "4 Independent Asset Axes & Revision Guards Outside Plan Hash", ValueText = "4 axes (title, custody, operation, maintenance) · Account/Asset/Hold revisions off hash", Detail = "Title, custody, operation, and maintenance never cross-mutate each other, while optimistic revision guards on accounts, assets, and holds refuse stale writes yet stay outside the plan hash so pending approvals survive benign revision bumps." });
+            plan.Rules.Add(new EconomyAssetOpOrdinalsRuleRow { Id = "report_stolen_set_catalog_and_abandon_provenance_invariants", Label = "Stolen Claims, Catalog Re-Tagging & Provenance-Retaining Abandonment", ValueText = "Transfer needs both sides · ReportStolen flags Disputed · SetCatalog lapses quotes · Abandon keeps owner", Detail = "Title transfers require authority on both sides, stolen reports mark assets Disputed without moving title, catalog updates bump asset revision to lapse stale quotes deterministically, and abandonment keeps the last title owner for provenance without touching custody." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48739,6 +48785,56 @@ namespace TacSim.UI
         public string AdvisoryNote = string.Empty;
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class EconomyCanonAttestationRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyCanonAttestationRulesPlan
+    {
+        public int MaxObserverSettlementsPerEvent = 8;
+        public int CanonRamTailDepth = 64;
+        public int RescanTriggerKindsCount = 2;
+        public bool RequiresRegisteredOutcomeKindExactSourceAndPartyIntersection = true;
+        public bool ProseAloneCannotReleaseEscrow = true;
+        public bool ReentrancyLatchPreventsDuplicateRescanWalks = true;
+        public List<EconomyCanonAttestationRuleRow> Rules { get; } = new List<EconomyCanonAttestationRuleRow>();
+        public string Status = "economy_canon_attestation_observer_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
+    }
+
+    public sealed class EconomyAssetOpOrdinalsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyAssetOpOrdinalsRulesPlan
+    {
+        public int AssetOpVariantsCount = 11;
+        public int HighestAssetOpOrdinal = 10;
+        public int IndependentAssetAxesCount = 4;
+        public bool RevisionGuardsExcludedFromPlanHashSoApprovalsSurvive = true;
+        public bool OrdinalsNeverRenumberedToPreservePlanHashes = true;
+        public bool AbandonRetainsTitleOwnerForProvenanceWithoutMovingCustody = true;
+        public List<EconomyAssetOpOrdinalsRuleRow> Rules { get; } = new List<EconomyAssetOpOrdinalsRuleRow>();
+        public string Status = "economy_asset_op_ordinals_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
         public string CheckShipCommand = "+ship";
     }
 }
