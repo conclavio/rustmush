@@ -588,6 +588,8 @@
     buildArenaDefinitionSeamRulesAdvisor,
     buildMatchSideNetsRulesAdvisor,
     buildSimLobbySurfaceRulesAdvisor,
+    buildCoreBuybackSaleRulesAdvisor,
+    buildBayScrapCeilingRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4264,6 +4266,12 @@
   );
   const liveSimLobbySurfaceRules = $derived(
     buildSimLobbySurfaceRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCoreBuybackSaleRules = $derived(
+    buildCoreBuybackSaleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBayScrapCeilingRules = $derived(
+    buildBayScrapCeilingRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23583,6 +23591,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimLobbySurfaceRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Stored Core Fitting-Shop Buy-Back (50% Baseline &amp; 2-Leg Title Union)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCoreBuybackSaleRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreBuybackSaleRules.checkBayCommand)}>
+                      Bay Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreBuybackSaleRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="stored core fitting shop buyback 500 permille 3 governed core codes 2 leg atomic coordinator union and clear title at counter rules">
+                  <div class="order-card-head">
+                    <strong>Stored Core Buy-Back</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCoreBuybackSaleRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCoreBuybackSaleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Bay Hull Scrap Ceiling &amp; Bale Board Return (1/5 Cap &amp; Scrap Vault)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBayScrapCeilingRules.checkBayCommand)}>
+                      Bay Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayScrapCeilingRules.checkBayQuoteCommand)}>
+                      Bay Quote
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBayScrapCeilingRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="bay hull scrap ceiling 1 fifth structural cap 750 permille intact 400 permille worn whole tonne scrap vault and escrowed private board bids rules">
+                  <div class="order-card-head">
+                    <strong>Bay Scrap Ceiling &amp; Bale</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBayScrapCeilingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBayScrapCeilingRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

@@ -2697,6 +2697,15 @@ namespace TacSim.UI
         private Button _mchSimMindsBtn;
         public MatchSideNetsRulesPlan LatestMatchSideNetsRules { get; private set; }
         public SimLobbySurfaceRulesPlan LatestSimLobbySurfaceRules { get; private set; }
+        // Wave XG (PR 246): Stored Core Fitting-Shop Buy-Back + Bay Hull Scrap Ceiling & Bale Return
+        private Button _hrdSalCoreBtn;
+        private Button _hrdSalBayBtn;
+        private Button _hrdSalMarketBtn;
+        private Button _bayScpBayBtn;
+        private Button _bayScpQuoteBtn;
+        private Button _bayScpMarketBtn;
+        public CoreBuybackSaleRulesPlan LatestCoreBuybackSaleRules { get; private set; }
+        public BayScrapCeilingRulesPlan LatestBayScrapCeilingRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5239,6 +5248,12 @@ namespace TacSim.UI
                 "mch_sim_plans" => _mchSimPlansBtn,
                 "mch_sim_tv" => _mchSimTvBtn,
                 "mch_sim_minds" => _mchSimMindsBtn,
+                "hrd_sal_core" => _hrdSalCoreBtn,
+                "hrd_sal_bay" => _hrdSalBayBtn,
+                "hrd_sal_market" => _hrdSalMarketBtn,
+                "bay_scp_bay" => _bayScpBayBtn,
+                "bay_scp_quote" => _bayScpQuoteBtn,
+                "bay_scp_market" => _bayScpMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8374,6 +8389,14 @@ namespace TacSim.UI
             _mchSimPlansBtn = null;
             _mchSimTvBtn = null;
             _mchSimMindsBtn = null;
+            LatestCoreBuybackSaleRules = null;
+            LatestBayScrapCeilingRules = null;
+            _hrdSalCoreBtn = null;
+            _hrdSalBayBtn = null;
+            _hrdSalMarketBtn = null;
+            _bayScpBayBtn = null;
+            _bayScpQuoteBtn = null;
+            _bayScpMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -15036,6 +15059,14 @@ namespace TacSim.UI
             _mchSimPlansBtn = null;
             _mchSimTvBtn = null;
             _mchSimMindsBtn = null;
+            LatestCoreBuybackSaleRules = null;
+            LatestBayScrapCeilingRules = null;
+            _hrdSalCoreBtn = null;
+            _hrdSalBayBtn = null;
+            _hrdSalMarketBtn = null;
+            _bayScpBayBtn = null;
+            _bayScpQuoteBtn = null;
+            _bayScpMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -24277,6 +24308,37 @@ namespace TacSim.UI
                 SetRect(_mchSimTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mchSimMindsBtn = CreateButton(simcXf.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(simMindsCmdXf));
                 SetRect(_mchSimMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XG (PR 246): Stored Core Fitting-Shop Buy-Back + Bay Hull Scrap Ceiling & Bale Return
+                LatestCoreBuybackSaleRules = TacSimEconomyParsers.BuildCoreBuybackSaleRulesAdvisor(tradeForIndustry);
+                var salXg = LatestCoreBuybackSaleRules;
+                var salcXg = CreateCardRow(_industryOrderCardsRoot, "CoreBuybackSaleRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sallXg = CreateText(salcXg.transform, $"[CORE BUY-BACK: {salXg.StatusLabel}] {salXg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sallXg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string salCoreCmdXg = salXg.CheckCoreCommand;
+                string salBayCmdXg = salXg.CheckBayCommand;
+                string salMarketCmdXg = salXg.CheckMarketCommand;
+                _hrdSalCoreBtn = CreateButton(salcXg.transform, "CORE", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(salCoreCmdXg));
+                SetRect(_hrdSalCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _hrdSalBayBtn = CreateButton(salcXg.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(salBayCmdXg));
+                SetRect(_hrdSalBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _hrdSalMarketBtn = CreateButton(salcXg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(salMarketCmdXg));
+                SetRect(_hrdSalMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestBayScrapCeilingRules = TacSimEconomyParsers.BuildBayScrapCeilingRulesAdvisor(tradeForIndustry);
+                var scpXg = LatestBayScrapCeilingRules;
+                var scpcXg = CreateCardRow(_industryOrderCardsRoot, "BayScrapCeilingRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var scplXg = CreateText(scpcXg.transform, $"[BAY SCRAP: {scpXg.StatusLabel}] {scpXg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(scplXg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string scpBayCmdXg = scpXg.CheckBayCommand;
+                string scpQuoteCmdXg = scpXg.CheckBayQuoteCommand;
+                string scpMarketCmdXg = scpXg.CheckMarketCommand;
+                _bayScpBayBtn = CreateButton(scpcXg.transform, "BAY", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(scpBayCmdXg));
+                SetRect(_bayScpBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _bayScpQuoteBtn = CreateButton(scpcXg.transform, "QUOTE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scpQuoteCmdXg));
+                SetRect(_bayScpQuoteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _bayScpMarketBtn = CreateButton(scpcXg.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(scpMarketCmdXg));
+                SetRect(_bayScpMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

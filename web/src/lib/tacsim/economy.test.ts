@@ -513,6 +513,8 @@ import {
   buildArenaDefinitionSeamRulesAdvisor,
   buildMatchSideNetsRulesAdvisor,
   buildSimLobbySurfaceRulesAdvisor,
+  buildCoreBuybackSaleRulesAdvisor,
+  buildBayScrapCeilingRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11916,5 +11918,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sim.checkPlansCommand).toBe("+sortie/plans");
     expect(sim.checkTvCommand).toBe("+tv");
     expect(sim.checkMindsCommand).toBe("+minds");
+  });
+
+  it("Wave XG: exposes stored core buy-back (500 permille, 3 core codes, 2-leg union) and bay hull scrap ceiling (750/400 permille, 1/5 cap, escrowed board bids) rules", () => {
+    // 1. Stored Core Fitting-Shop Buy-Back
+    const sal = buildCoreBuybackSaleRulesAdvisor({});
+    expect(sal.status).toBe("hardware_stored_core_buyback_rules_ready");
+    expect(sal.defaultBuyBackPermille).toBe(500);
+    expect(sal.governedCoreCatalogCodesCount).toBe(3);
+    expect(sal.coordinatorUnionLegsCount).toBe(2);
+    expect(sal.marketSellRefusesManagedCore).toBe(true);
+    expect(sal.refusesFittedDestroyedImpoundedOrOffCounter).toBe(true);
+    expect(sal.rules).toHaveLength(3);
+    expect(sal.checkCoreCommand).toBe("+core");
+    expect(sal.checkBayCommand).toBe("+bay ship");
+    expect(sal.checkMarketCommand).toBe("+market");
+
+    // 2. Bay Hull Scrap Ceiling & Bale Board Return
+    const scp = buildBayScrapCeilingRulesAdvisor({});
+    expect(scp.status).toBe("bay_hull_scrap_ceiling_bale_rules_ready");
+    expect(scp.usedIntactPermille).toBe(750);
+    expect(scp.usedWornPermille).toBe(400);
+    expect(scp.structuralCeilingDivisor).toBe(5);
+    expect(scp.wholeTonnesMintToUncappedScrapVaultSubTonneToShop).toBe(true);
+    expect(scp.paidStrictlyViaEscrowedPrivateDeskBidsOnBoard).toBe(true);
+    expect(scp.rules).toHaveLength(3);
+    expect(scp.checkBayCommand).toBe("+bay ship");
+    expect(scp.checkBayQuoteCommand).toBe("+bay/quote ship");
+    expect(scp.checkMarketCommand).toBe("+market");
   });
 });
