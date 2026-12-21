@@ -611,6 +611,8 @@ import {
   buildEconomyMindHolderScopeRulesAdvisor,
   buildEconomyCheckpointDriftRulesAdvisor,
   buildInventoryIndivisibleLotHoldRulesAdvisor,
+  buildIndustryCompositionSeamsRulesAdvisor,
+  buildIndustryPreparedProviderRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13630,5 +13632,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lhd.checkBayCommand).toBe("+bay ship");
     expect(lhd.checkMarketCommand).toBe("+market");
     expect(lhd.checkShipCommand).toBe("+ship");
+  });
+
+  it("Wave ZD: exposes Industry Composition Seams/Block Tenure Acts and Prepared Industry Provider rules", () => {
+    // 1. Industry Composition Seams & Block Tenure Acts
+    const sea = buildIndustryCompositionSeamsRulesAdvisor({});
+    expect(sea.status).toBe("industry_composition_seams_rules_ready");
+    expect(sea.compositionSeamsCount).toBe(4);
+    expect(sea.maxTenureClaimsPerBlock).toBe(4);
+    expect(sea.maxTenureSummaryBytes).toBe(200);
+    expect(sea.maxTenureGameBytes).toBe(1024);
+    expect(sea.receiptMaxBytes).toBe(96);
+    expect(sea.unwiredSeamsFailClosedOrNoOp).toBe(true);
+    expect(sea.handleCellCarriesCapabilityNeverAuthority).toBe(true);
+    expect(sea.systemOpeningReserveStaysStaffOnly).toBe(true);
+    expect(sea.rules).toHaveLength(3);
+    expect(sea.checkSurveyCommand).toBe("+survey");
+    expect(sea.checkWorksCommand).toBe("+works");
+    expect(sea.checkChartCommand).toBe("+chart");
+
+    // 2. Prepared Industry Provider & Fog-of-War Choice Bounds
+    const prv = buildIndustryPreparedProviderRulesAdvisor({});
+    expect(prv.status).toBe("industry_prepared_provider_rules_ready");
+    expect(prv.actionVerbsCount).toBe(16);
+    expect(prv.outcomeSchemaId).toBe("industry_result");
+    expect(prv.maxDepositChoices).toBe(64);
+    expect(prv.maxContestEncumbrances).toBe(256);
+    expect(prv.maxCommodityBytes).toBe(64);
+    expect(prv.maxWoOfferFacilities).toBe(16);
+    expect(prv.maxWoOfferEndpoints).toBe(16);
+    expect(prv.maxWoOfferAccounts).toBe(16);
+    expect(prv.maxOfferedRecipes).toBe(96);
+    expect(prv.maxWoOfferBookBytes).toBe(16384);
+    expect(prv.maxCurveBytes).toBe(256);
+    expect(prv.liveOfferRegenerationEnforcesFogAndLegality).toBe(true);
+    expect(prv.deterministicYieldCurveZeroAmbientRng).toBe(true);
+    expect(prv.checkedRevisionsReverifiedBeforeWrite).toBe(true);
+    expect(prv.rules).toHaveLength(3);
+    expect(prv.checkWorksCommand).toBe("+works");
+    expect(prv.checkSurveyCommand).toBe("+survey");
+    expect(prv.checkYardCommand).toBe("+yard");
   });
 });

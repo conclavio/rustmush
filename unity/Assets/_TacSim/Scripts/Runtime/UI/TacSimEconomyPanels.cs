@@ -3046,6 +3046,12 @@ namespace TacSim.UI
         private Button _invLhdBayBtn;
         private Button _invLhdMarketBtn;
         private Button _invLhdShipBtn;
+        private Button _indSeaSurveyBtn;
+        private Button _indSeaWorksBtn;
+        private Button _indSeaChartBtn;
+        private Button _indPrvWorksBtn;
+        private Button _indPrvSurveyBtn;
+        private Button _indPrvYardBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3108,6 +3114,8 @@ namespace TacSim.UI
         public EconomyMindHolderScopeRulesPlan LatestEconomyMindHolderScopeRules { get; private set; }
         public EconomyCheckpointDriftRulesPlan LatestEconomyCheckpointDriftRules { get; private set; }
         public InventoryIndivisibleLotHoldRulesPlan LatestInventoryIndivisibleLotHoldRules { get; private set; }
+        public IndustryCompositionSeamsRulesPlan LatestIndustryCompositionSeamsRules { get; private set; }
+        public IndustryPreparedProviderRulesPlan LatestIndustryPreparedProviderRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5944,6 +5952,12 @@ namespace TacSim.UI
                 "inv_lhd_bay" => _invLhdBayBtn,
                 "inv_lhd_market" => _invLhdMarketBtn,
                 "inv_lhd_ship" => _invLhdShipBtn,
+                "ind_sea_survey" => _indSeaSurveyBtn,
+                "ind_sea_works" => _indSeaWorksBtn,
+                "ind_sea_chart" => _indSeaChartBtn,
+                "ind_prv_works" => _indPrvWorksBtn,
+                "ind_prv_survey" => _indPrvSurveyBtn,
+                "ind_prv_yard" => _indPrvYardBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9471,6 +9485,14 @@ namespace TacSim.UI
             _invLhdBayBtn = null;
             _invLhdMarketBtn = null;
             _invLhdShipBtn = null;
+            LatestIndustryCompositionSeamsRules = null;
+            LatestIndustryPreparedProviderRules = null;
+            _indSeaSurveyBtn = null;
+            _indSeaWorksBtn = null;
+            _indSeaChartBtn = null;
+            _indPrvWorksBtn = null;
+            _indPrvSurveyBtn = null;
+            _indPrvYardBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16525,6 +16547,14 @@ namespace TacSim.UI
             _invLhdBayBtn = null;
             _invLhdMarketBtn = null;
             _invLhdShipBtn = null;
+            LatestIndustryCompositionSeamsRules = null;
+            LatestIndustryPreparedProviderRules = null;
+            _indSeaSurveyBtn = null;
+            _indSeaWorksBtn = null;
+            _indSeaChartBtn = null;
+            _indPrvWorksBtn = null;
+            _indPrvSurveyBtn = null;
+            _indPrvYardBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27239,6 +27269,36 @@ namespace TacSim.UI
                 SetRect(_invLhdMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _invLhdShipBtn = CreateButton(lhdcZc.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lhdShipCmdZc));
                 SetRect(_invLhdShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryCompositionSeamsRules = TacSimEconomyParsers.BuildIndustryCompositionSeamsRulesAdvisor(tradeForIndustry);
+                var seaZd = LatestIndustryCompositionSeamsRules;
+                var seacZd = CreateCardRow(_industryOrderCardsRoot, "IndustryCompositionSeamsRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var sealZd = CreateText(seacZd.transform, $"[IND SEAMS: {seaZd.StatusLabel}] {seaZd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(sealZd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string seaSurveyCmdZd = seaZd.CheckSurveyCommand;
+                string seaWorksCmdZd = seaZd.CheckWorksCommand;
+                string seaChartCmdZd = seaZd.CheckChartCommand;
+                _indSeaSurveyBtn = CreateButton(seacZd.transform, "SURVEY", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(seaSurveyCmdZd));
+                SetRect(_indSeaSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indSeaWorksBtn = CreateButton(seacZd.transform, "WORKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(seaWorksCmdZd));
+                SetRect(_indSeaWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indSeaChartBtn = CreateButton(seacZd.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(seaChartCmdZd));
+                SetRect(_indSeaChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestIndustryPreparedProviderRules = TacSimEconomyParsers.BuildIndustryPreparedProviderRulesAdvisor(tradeForIndustry);
+                var prvZd = LatestIndustryPreparedProviderRules;
+                var prvcZd = CreateCardRow(_industryOrderCardsRoot, "IndustryPreparedProviderRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var prvlZd = CreateText(prvcZd.transform, $"[IND PROV: {prvZd.StatusLabel}] {prvZd.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(prvlZd.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string prvWorksCmdZd = prvZd.CheckWorksCommand;
+                string prvSurveyCmdZd = prvZd.CheckSurveyCommand;
+                string prvYardCmdZd = prvZd.CheckYardCommand;
+                _indPrvWorksBtn = CreateButton(prvcZd.transform, "WORKS", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(prvWorksCmdZd));
+                SetRect(_indPrvWorksBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _indPrvSurveyBtn = CreateButton(prvcZd.transform, "SURVEY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prvSurveyCmdZd));
+                SetRect(_indPrvSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _indPrvYardBtn = CreateButton(prvcZd.transform, "YARD", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(prvYardCmdZd));
+                SetRect(_indPrvYardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
