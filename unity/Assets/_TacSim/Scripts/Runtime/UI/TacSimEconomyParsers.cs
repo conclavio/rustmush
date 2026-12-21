@@ -36112,6 +36112,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RollRatingScoreTallyRuleRow { Id = "rating_tally_folds_pages_in_any_order_and_merges_with_checked_math", Label = "Order-Independent RatingTally Merges Disjoint Bounded Owner Pages", ValueText = "Commutative page fold · Disjoint bounded owner reads · Checked arithmetic", Detail = "RatingTally folds result pages in any order and merges tallies across disjoint bounded owner reads using checked arithmetic so pagination order never perturbs scores." });
             return plan;
         }
+
+        public static OrgMissionAuthorityBoundsRulesPlan BuildOrgMissionAuthorityBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgMissionAuthorityBoundsRulesPlan
+            {
+                MaxMissionUnits = 6,
+                MaxCrewChecks = 6,
+                ExercisedCapability = "CommandAssignedAi",
+                RoleGrantIsOrgRowNotAuthorityToken = true,
+                LeaderMustBeLiveMatchingPlayerOrNpcNonGoing = true,
+                Status = "org_mission_authority_bounds_rules_ready",
+                StatusLabel = "Max 6 Units & 6 Crew · Live Leader & Term · CommandAssignedAi · Row-Only Role Grant",
+                AdvisoryNote = "Org mission authority checks cap rosters at 6 units and 6 crew, verify live non-GOING Player or NPC leaders with nonzero terms, and evaluate CommandAssignedAi live while keeping role_grant strictly an Org row reference.",
+                CheckCoopCommand = "+coop",
+                CheckCrewCommand = "+sortie/crew",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new OrgMissionAuthorityBoundsRuleRow { Id = "bounded_mission_roster_and_crew_checks_up_to_six_entries", Label = "Bounded Mission Roster (1-6 Units) & Crew Evaluation (Max 6 Entries)", ValueText = "1..=6 mission units · Max 6 crew tuples · Nonzero unit and actor IDs", Detail = "Mission command authorization refuses empty or over-6 unit lists, over-6 crew tuples, zero object IDs, or any crew entry referencing a unit outside the active mission roster." });
+            plan.Rules.Add(new OrgMissionAuthorityBoundsRuleRow { Id = "live_mission_leader_kind_and_nonzero_term_verification", Label = "Mission Leader Must Be Live Matching Player Or NPC With Nonzero Term", ValueText = "Exact Player or NPC kind · Non-GOING world check · Nonzero mission term", Detail = "Whenever a mission names a leader, the authority reader verifies a nonzero mission term and confirms the leader exists live in the world with matching Player or NPC kind and no GOING flag." });
+            plan.Rules.Add(new OrgMissionAuthorityBoundsRuleRow { Id = "live_command_assigned_ai_and_separate_role_grant_row_fencing", Label = "Evaluates CommandAssignedAi Live & Returns Role Grant Strictly As An Org Row", ValueText = "Exercises CommandAssignedAi live · role_grant is an Org row, never an authority token", Detail = "Each crew entry is checked live for CommandAssignedAi, and any CurrentLeader role_grant ID is returned purely as an existing Org record reference for the caller to fence separately from mission-owner eligibility." });
+            return plan;
+        }
+
+        public static RollAuthoredForkQuotaRulesPlan BuildRollAuthoredForkQuotaRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollAuthoredForkQuotaRulesPlan
+            {
+                ActionId = "fork_paid_mind",
+                OutcomeId = "paid_mind_forked",
+                MaxDerivativeDraftsPerCharacter = 64,
+                CountsBothActiveAndRetiredDrafts = true,
+                OriginalPaidOpenParentOnly = true,
+                PersonalPinEditingSeparate = true,
+                Status = "roll_authored_fork_quota_rules_ready",
+                StatusLabel = "fork_paid_mind · Max 64 Active+Retired Drafts · Open Parent · Personal Pin",
+                AdvisoryNote = "Authored paid-mind forks (fork_paid_mind -> paid_mind_forked) cap each character at 64 lifetime active plus retired derivative drafts, require an original paid Open or OpenResale parent with personal pin, and keep editing separate.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new RollAuthoredForkQuotaRuleRow { Id = "lifetime_cap_sixty_four_derivative_drafts_counting_active_and_retired", Label = "Lifetime Cap Of 64 Derivative Drafts Per Character (Active + Retired)", ValueText = "Cap 64 derivative drafts/character · Counts both active minds and retired commits", Detail = "Paid-mind forking counts every active derivative mind plus every retired draft commit by that character against a 64-draft lifetime quota so a zero-fee fork-and-retire loop cannot exhaust RollStore capacity." });
+            plan.Rules.Add(new RollAuthoredForkQuotaRuleRow { Id = "original_paid_open_or_open_resale_parent_with_personal_pin_and_canonical_name", Label = "Original Paid Open/OpenResale Parent Only With Personal Pin & Canonical Name", ValueText = "Action fork_paid_mind -> paid_mind_forked · Open/OpenResale parent · Self-actor only", Detail = "Forking requires an actual original paid Open or OpenResale parent license owned by the invoking self-actor with empty targets, a canonical mind name, and a personal draft-parent pin." });
+            plan.Rules.Add(new RollAuthoredForkQuotaRuleRow { Id = "private_owner_prepare_seam_keeps_editing_and_dependent_filing_separate", Label = "Private Owner Prepare Seam Keeps Editing, Registry & Dependent Filing Separate", ValueText = "No wire constructor or ancestor rewrite · Editing deliberately disabled on fork", Detail = "The fork_paid_mind prepare seam verifies grant freshness and commit token privately without exposing a wire constructor, keeping working edits, Registry actions, and dependent filing as separate consumers." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52873,6 +52918,55 @@ namespace TacSim.UI
         public bool OrderIndependentMergeableAcrossDisjointOwnerPages = true;
         public List<RollRatingScoreTallyRuleRow> Rules { get; } = new List<RollRatingScoreTallyRuleRow>();
         public string Status = "roll_rating_score_tally_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class OrgMissionAuthorityBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgMissionAuthorityBoundsRulesPlan
+    {
+        public int MaxMissionUnits = 6;
+        public int MaxCrewChecks = 6;
+        public string ExercisedCapability = "CommandAssignedAi";
+        public bool RoleGrantIsOrgRowNotAuthorityToken = true;
+        public bool LeaderMustBeLiveMatchingPlayerOrNpcNonGoing = true;
+        public List<OrgMissionAuthorityBoundsRuleRow> Rules { get; } = new List<OrgMissionAuthorityBoundsRuleRow>();
+        public string Status = "org_mission_authority_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class RollAuthoredForkQuotaRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollAuthoredForkQuotaRulesPlan
+    {
+        public string ActionId = "fork_paid_mind";
+        public string OutcomeId = "paid_mind_forked";
+        public int MaxDerivativeDraftsPerCharacter = 64;
+        public bool CountsBothActiveAndRetiredDrafts = true;
+        public bool OriginalPaidOpenParentOnly = true;
+        public bool PersonalPinEditingSeparate = true;
+        public List<RollAuthoredForkQuotaRuleRow> Rules { get; } = new List<RollAuthoredForkQuotaRuleRow>();
+        public string Status = "roll_authored_fork_quota_rules_ready";
         public string StatusLabel = string.Empty;
         public string AdvisoryNote = string.Empty;
         public string CheckMindsCommand = "+minds";

@@ -716,6 +716,8 @@
     buildPropagationFieldTransportRulesAdvisor,
     buildRollConductTrialBoundsRulesAdvisor,
     buildRollRatingScoreTallyRulesAdvisor,
+    buildOrgMissionAuthorityBoundsRulesAdvisor,
+    buildRollAuthoredForkQuotaRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4776,6 +4778,12 @@
   );
   const liveRollRatingScoreTallyRules = $derived(
     buildRollRatingScoreTallyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveOrgMissionAuthorityBoundsRules = $derived(
+    buildOrgMissionAuthorityBoundsRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollAuthoredForkQuotaRules = $derived(
+    buildRollAuthoredForkQuotaRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27167,6 +27175,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRatingScoreTallyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Org Mission Role-Grant Authority &amp; Roster Bounds (Max 6 Units · 6 Crew)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrgMissionAuthorityBoundsRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgMissionAuthorityBoundsRules.checkCrewCommand)}>
+                      Crew
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOrgMissionAuthorityBoundsRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="org mission authority max six units and six crew live player or npc leader with nonzero term command assigned ai evaluated live and role grant returned as org row only">
+                  <div class="order-card-head">
+                    <strong>Mission Role Authority</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveOrgMissionAuthorityBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveOrgMissionAuthorityBoundsRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Authored Paid-Mind Fork Quota &amp; Personal Pin (64 Lifetime Drafts)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollAuthoredForkQuotaRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollAuthoredForkQuotaRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollAuthoredForkQuotaRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll authored paid mind fork quota sixty four active plus retired derivative drafts per character original paid open parent only personal pin and editing kept separate">
+                  <div class="order-card-head">
+                    <strong>Paid-Mind Fork Quota</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollAuthoredForkQuotaRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollAuthoredForkQuotaRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

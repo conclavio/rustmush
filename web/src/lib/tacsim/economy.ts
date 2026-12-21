@@ -62390,3 +62390,129 @@ export function buildRollRatingScoreTallyRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface OrgMissionAuthorityBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface OrgMissionAuthorityBoundsRulesPlan {
+  maxMissionUnits: number;
+  maxCrewChecks: number;
+  exercisedCapability: string;
+  roleGrantIsOrgRowNotAuthorityToken: boolean;
+  leaderMustBeLiveMatchingPlayerOrNpcNonGoing: boolean;
+  rules: OrgMissionAuthorityBoundsRuleRow[];
+  status: "org_mission_authority_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoopCommand: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildOrgMissionAuthorityBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): OrgMissionAuthorityBoundsRulesPlan {
+  const rules: OrgMissionAuthorityBoundsRuleRow[] = [
+    {
+      id: "bounded_mission_roster_and_crew_checks_up_to_six_entries",
+      label: "Bounded Mission Roster (1-6 Units) & Crew Evaluation (Max 6 Entries)",
+      valueText: "1..=6 mission units · Max 6 crew tuples · Nonzero unit and actor IDs",
+      detail: "Mission command authorization refuses empty or over-6 unit lists, over-6 crew tuples, zero object IDs, or any crew entry referencing a unit outside the active mission roster.",
+    },
+    {
+      id: "live_mission_leader_kind_and_nonzero_term_verification",
+      label: "Mission Leader Must Be Live Matching Player Or NPC With Nonzero Term",
+      valueText: "Exact Player or NPC kind · Non-GOING world check · Nonzero mission term",
+      detail: "Whenever a mission names a leader, the authority reader verifies a nonzero mission term and confirms the leader exists live in the world with matching Player or NPC kind and no GOING flag.",
+    },
+    {
+      id: "live_command_assigned_ai_and_separate_role_grant_row_fencing",
+      label: "Evaluates CommandAssignedAi Live & Returns Role Grant Strictly As An Org Row",
+      valueText: "Exercises CommandAssignedAi live · role_grant is an Org row, never an authority token",
+      detail: "Each crew entry is checked live for CommandAssignedAi, and any CurrentLeader role_grant ID is returned purely as an existing Org record reference for the caller to fence separately from mission-owner eligibility.",
+    },
+  ];
+  return {
+    maxMissionUnits: 6,
+    maxCrewChecks: 6,
+    exercisedCapability: "CommandAssignedAi",
+    roleGrantIsOrgRowNotAuthorityToken: true,
+    leaderMustBeLiveMatchingPlayerOrNpcNonGoing: true,
+    rules,
+    status: "org_mission_authority_bounds_rules_ready",
+    statusLabel: "Max 6 Units & 6 Crew · Live Leader & Term · CommandAssignedAi · Row-Only Role Grant",
+    advisoryNote:
+      "Org mission authority checks cap rosters at 6 units and 6 crew, verify live non-GOING Player or NPC leaders with nonzero terms, and evaluate CommandAssignedAi live while keeping role_grant strictly an Org row reference.",
+    checkCoopCommand: "+coop",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface RollAuthoredForkQuotaRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollAuthoredForkQuotaRulesPlan {
+  actionId: string;
+  outcomeId: string;
+  maxDerivativeDraftsPerCharacter: number;
+  countsBothActiveAndRetiredDrafts: boolean;
+  originalPaidOpenParentOnly: boolean;
+  personalPinEditingSeparate: boolean;
+  rules: RollAuthoredForkQuotaRuleRow[];
+  status: "roll_authored_fork_quota_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildRollAuthoredForkQuotaRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollAuthoredForkQuotaRulesPlan {
+  const rules: RollAuthoredForkQuotaRuleRow[] = [
+    {
+      id: "lifetime_cap_sixty_four_derivative_drafts_counting_active_and_retired",
+      label: "Lifetime Cap Of 64 Derivative Drafts Per Character (Active + Retired)",
+      valueText: "Cap 64 derivative drafts/character · Counts both active minds and retired commits",
+      detail: "Paid-mind forking counts every active derivative mind plus every retired draft commit by that character against a 64-draft lifetime quota so a zero-fee fork-and-retire loop cannot exhaust RollStore capacity.",
+    },
+    {
+      id: "original_paid_open_or_open_resale_parent_with_personal_pin_and_canonical_name",
+      label: "Original Paid Open/OpenResale Parent Only With Personal Pin & Canonical Name",
+      valueText: "Action fork_paid_mind -> paid_mind_forked · Open/OpenResale parent · Self-actor only",
+      detail: "Forking requires an actual original paid Open or OpenResale parent license owned by the invoking self-actor with empty targets, a canonical mind name, and a personal draft-parent pin.",
+    },
+    {
+      id: "private_owner_prepare_seam_keeps_editing_and_dependent_filing_separate",
+      label: "Private Owner Prepare Seam Keeps Editing, Registry & Dependent Filing Separate",
+      valueText: "No wire constructor or ancestor rewrite · Editing deliberately disabled on fork",
+      detail: "The fork_paid_mind prepare seam verifies grant freshness and commit token privately without exposing a wire constructor, keeping working edits, Registry actions, and dependent filing as separate consumers.",
+    },
+  ];
+  return {
+    actionId: "fork_paid_mind",
+    outcomeId: "paid_mind_forked",
+    maxDerivativeDraftsPerCharacter: 64,
+    countsBothActiveAndRetiredDrafts: true,
+    originalPaidOpenParentOnly: true,
+    personalPinEditingSeparate: true,
+    rules,
+    status: "roll_authored_fork_quota_rules_ready",
+    statusLabel: "fork_paid_mind · Max 64 Active+Retired Drafts · Open Parent · Personal Pin",
+    advisoryNote:
+      "Authored paid-mind forks (fork_paid_mind -> paid_mind_forked) cap each character at 64 lifetime active plus retired derivative drafts, require an original paid Open or OpenResale parent with personal pin, and keep editing separate.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
