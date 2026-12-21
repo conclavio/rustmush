@@ -4,7 +4,12 @@
 // each pack to its unified readiness scorecard and 1-click idempotent healer, and
 // produces a release-ready multi-pack scorecard + PR markdown summary.
 import type { JsonValue } from "../proto";
-import type { CatalogData, PackSummary } from "./store";
+import type {
+  CatalogData,
+  GoodCatalogEntry,
+  PackSummary,
+  UnitCatalogEntry,
+} from "./store";
 import type { PreflightContentPrResponse, StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzePrReleaseImpact,
@@ -17,11 +22,16 @@ import {
 } from "./pr-readiness";
 import {
   analyzeStationReleaseGate,
+  auditCatalogStationPortfolioMatrix,
   healStationReleaseGateFull,
+  isCastPackDoc,
+  isStationPackDoc,
 } from "./station-release-gate";
 import {
   analyzeUnitReleaseGate,
+  auditCatalogUnitFleetMatrix,
   healUnitReleaseGateFull,
+  isUnitPackDoc,
 } from "./unit-release-gate";
 import { extractQuestModels } from "./quest-editor";
 import {
@@ -34,17 +44,24 @@ import {
 } from "./look-silhouette-audit";
 import {
   analyzeSpaceFitPackReadiness,
+  auditCatalogSpaceOrdnanceSuite,
   healSpaceFitPack,
+  isSpaceFitPackDoc,
+  isSpaceMountPackDoc,
 } from "./space-fit-audit";
 import {
   analyzeGovernedHardwarePackReadiness,
+  auditCatalogRelayHardwareEcosystem,
   healGovernedHardwarePack,
+  isRelayHardwareEcosystemPackDoc,
 } from "./hardware-relay-studio";
 import {
   analyzeMiningToolReadiness,
   analyzeResourceTableReadiness,
+  auditCatalogFieldOpsSuite,
   healMiningTool,
   healResourceTable,
+  isFieldOpsSuitePackDoc,
 } from "./resource-tool-audit";
 import {
   analyzeEncounterSuiteReadiness,
@@ -72,7 +89,9 @@ import {
 } from "./hull-layup-audit";
 import {
   analyzeCharterPackReadiness,
+  auditCatalogCharterPortfolio,
   healCharterPackFull,
+  isCharterPortfolioPackDoc,
 } from "./charter-contract-audit";
 import {
   analyzeRelayConductSuiteReadiness,
@@ -88,7 +107,9 @@ import {
 } from "./outer-bodies-studio";
 import {
   analyzeGroundWeaponPackReadiness,
+  auditCatalogWeaponArsenal,
   healGroundWeaponPack,
+  isGroundWeaponPackDoc,
 } from "./ground-weapon-audit";
 import {
   analyzeSpaceMountPackReadiness,
@@ -96,12 +117,21 @@ import {
 } from "./space-mount-ballistics";
 import {
   analyzeSensorEwPackReadiness,
+  auditCatalogSensorEwSuite,
   healSensorEwPack,
+  isSensorEwPackDoc,
 } from "./sensor-ew-matrix";
 import {
   analyzeBallisticsPowerPackReadiness,
+  auditCatalogBallisticsPowerSuite,
   healBallisticsPowerPack,
+  isBallisticsPowerPackDoc,
 } from "./ballistics-power-studio";
+import {
+  auditCatalogEconomyNetwork,
+  isGoodsTableDoc,
+  isRecipePackDoc,
+} from "./supply-chain-graph";
 import {
   analyzeCabTemplatesReadiness,
   analyzeWorkshopTariffReadiness,
@@ -1766,5 +1796,509 @@ export function runWorkspaceReleasePipeline(
     prepAfter,
     impactAfter,
     summary,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier
+// (Engine #160 — Content Studio PR 278)
+// ---------------------------------------------------------------------------
+
+export type ExecutiveMatrixDomainId =
+  | "ground_weapons"
+  | "sensor_ew"
+  | "unit_fleet"
+  | "space_ordnance"
+  | "economy_supply"
+  | "stations_casts"
+  | "ground_support"
+  | "relay_hardware"
+  | "charter_corridor"
+  | "field_ops";
+
+export type ExecutiveDomainStatus = "ready" | "warn" | "blocked";
+
+export type ExecutiveReleaseVerdict =
+  | "NO_MATRIX_DOMAINS"
+  | "BLOCKED"
+  | "CONDITIONAL"
+  | "RELEASE_READY";
+
+export interface ExecutiveDomainScoreRow {
+  domainId: ExecutiveMatrixDomainId;
+  label: string;
+  packCount: number;
+  score: number;
+  grade: WorkspaceQualityGrade;
+  errorCount: number;
+  warningCount: number;
+  status: ExecutiveDomainStatus;
+  summary: string;
+}
+
+export interface ExecutiveBlockerRow {
+  domainId: ExecutiveMatrixDomainId;
+  domainLabel: string;
+  severity: "error" | "warning";
+  code: string;
+  targetId: string;
+  message: string;
+}
+
+export interface WorkspaceCatalogExecutiveMatrixReport {
+  totalStagedFiles: number;
+  evaluatedDomainCount: number;
+  passingDomainCount: number;
+  warningDomainCount: number;
+  blockedDomainCount: number;
+  totalErrors: number;
+  totalWarnings: number;
+  averageDomainScore: number;
+  lowestDomainScore: number;
+  executiveScore: number;
+  grade: WorkspaceQualityGrade;
+  verdict: ExecutiveReleaseVerdict;
+  domains: ExecutiveDomainScoreRow[];
+  topBlockers: ExecutiveBlockerRow[];
+  summary: string;
+  markdownDossier: string;
+}
+
+function executiveStatusFor(
+  score: number,
+  errorCount: number,
+  warningCount: number,
+): ExecutiveDomainStatus {
+  if (errorCount > 0 || score < 60) return "blocked";
+  if (warningCount > 0 || score < 85) return "warn";
+  return "ready";
+}
+
+function executiveStatusRank(status: ExecutiveDomainStatus): number {
+  if (status === "blocked") return 0;
+  if (status === "warn") return 1;
+  return 2;
+}
+
+function executiveStatusLabel(status: ExecutiveDomainStatus): string {
+  if (status === "blocked") return "Blocked";
+  if (status === "warn") return "Warn";
+  return "Ready";
+}
+
+function executiveVerdictLabel(verdict: ExecutiveReleaseVerdict): string {
+  if (verdict === "RELEASE_READY") return "Release Ready";
+  if (verdict === "CONDITIONAL") return "Conditional";
+  if (verdict === "BLOCKED") return "Blocked";
+  return "No Matrix Domains";
+}
+
+function collectEffectiveGoodsForMatrix(
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
+  catalog: CatalogData | null,
+): GoodCatalogEntry[] {
+  const byId = new Map<string, GoodCatalogEntry>();
+  if (catalog?.goods) {
+    for (const g of catalog.goods) {
+      if (g && g.id) byId.set(g.id, g);
+    }
+  }
+  for (const f of stagedFiles) {
+    if (!f || !isGoodsTableDoc(f.currentDoc)) continue;
+    const root = f.currentDoc as Record<string, unknown>;
+    const goodsArr = Array.isArray(root.goods) ? root.goods : [];
+    for (const raw of goodsArr) {
+      if (!isObj(raw)) continue;
+      const id = typeof raw.id === "string" ? raw.id.trim() : "";
+      if (!id) continue;
+      const label = typeof raw.label === "string" && raw.label.trim() ? raw.label.trim() : id;
+      const family = typeof raw.family === "string" && raw.family.trim() ? raw.family.trim() : null;
+      const goodClass = typeof raw.class === "string" ? raw.class.trim() : "";
+      const ledgerUnit = typeof raw.ledger_unit === "string" ? raw.ledger_unit.trim() : "";
+      const quoteUnit = typeof raw.quote_unit === "string" ? raw.quote_unit.trim() : "";
+      const stowage =
+        typeof raw.stowage === "string" && raw.stowage.trim() ? raw.stowage.trim() : "stow.bulk";
+      const refMajor =
+        typeof raw.reference_major === "number" && Number.isFinite(raw.reference_major)
+          ? raw.reference_major
+          : 0;
+      byId.set(id, {
+        id,
+        label,
+        family,
+        class: goodClass,
+        ledger_unit: ledgerUnit,
+        quote_unit: quoteUnit,
+        stowage,
+        measures: {},
+        reference_major: refMajor,
+      });
+    }
+  }
+  return Array.from(byId.keys())
+    .sort(cmpOrdinal)
+    .map((id) => byId.get(id)!);
+}
+
+/**
+ * Aggregates cross-pack portfolio matrices across all 10 Content Studio multi-pack
+ * domains (`ground_weapons`, `sensor_ew`, `unit_fleet`, `space_ordnance`,
+ * `economy_supply`, `stations_casts`, `ground_support`, `relay_hardware`,
+ * `charter_corridor`, `field_ops`) into a single executive scorecard and Markdown
+ * release dossier.
+ */
+export function auditWorkspaceCatalogExecutiveMatrix(
+  stagedFiles: ReadonlyArray<WorkspaceQualityFileInput>,
+  catalog: CatalogData | null = null,
+): WorkspaceCatalogExecutiveMatrixReport {
+  const validFiles = stagedFiles.filter((f) => Boolean(f) && f.currentDoc !== undefined && f.currentDoc !== null);
+  const packInputs = validFiles.map((f) => ({ packId: f.id, doc: f.currentDoc }));
+
+  const effectiveGoods = collectEffectiveGoodsForMatrix(validFiles, catalog);
+  const effectiveUnitsById = new Map<string, UnitCatalogEntry>();
+  if (catalog?.units) {
+    for (const u of catalog.units) {
+      if (u && u.unit_id) effectiveUnitsById.set(u.unit_id, u);
+    }
+  }
+
+  const domains: ExecutiveDomainScoreRow[] = [];
+  const allBlockers: ExecutiveBlockerRow[] = [];
+
+  const pushDomain = (
+    domainId: ExecutiveMatrixDomainId,
+    label: string,
+    packCount: number,
+    score: number,
+    rawGrade: string,
+    errorCount: number,
+    warningCount: number,
+    summary: string,
+    findings: ReadonlyArray<{
+      severity: string;
+      code: string;
+      targetId: string;
+      message: string;
+    }>,
+  ): void => {
+    const clampedScore = Math.max(0, Math.min(100, score));
+    const grade = normalizeGrade(rawGrade, clampedScore);
+    const status = executiveStatusFor(clampedScore, errorCount, warningCount);
+    domains.push({
+      domainId,
+      label,
+      packCount,
+      score: clampedScore,
+      grade,
+      errorCount,
+      warningCount,
+      status,
+      summary,
+    });
+    for (const f of findings) {
+      allBlockers.push({
+        domainId,
+        domainLabel: label,
+        severity: f.severity === "error" ? "error" : "warning",
+        code: f.code,
+        targetId: f.targetId,
+        message: f.message,
+      });
+    }
+  };
+
+  // 1. Ground Weapons Arsenal
+  if (validFiles.some((f) => isGroundWeaponPackDoc(f.currentDoc))) {
+    const rep = auditCatalogWeaponArsenal(packInputs);
+    pushDomain(
+      "ground_weapons",
+      "Ground Weapons Arsenal",
+      rep.totalPacks,
+      rep.arsenalScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 2. Sensor & EW Suite
+  if (validFiles.some((f) => isSensorEwPackDoc(f.currentDoc))) {
+    const rep = auditCatalogSensorEwSuite(packInputs);
+    pushDomain(
+      "sensor_ew",
+      "Sensor & EW Suite",
+      rep.totalPacks,
+      rep.suiteScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 3. Unit Fleet Matrix
+  if (validFiles.some((f) => isUnitPackDoc(f.currentDoc))) {
+    const rep = auditCatalogUnitFleetMatrix(packInputs, "inner_corridor");
+    pushDomain(
+      "unit_fleet",
+      "Unit Fleet Matrix",
+      rep.totalPacks,
+      rep.fleetScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+    for (const u of rep.units) {
+      if (!u.unitId) continue;
+      effectiveUnitsById.set(u.unitId, {
+        pack_id: u.packId,
+        repo_path: "",
+        unit_id: u.unitId,
+        label: u.label || u.unitId,
+        class: u.unitClass,
+        is_ship: u.isShip,
+        total_armor: u.totalArmor,
+        total_internals: u.totalInternals,
+        section_count: 0,
+        weapon_count: u.hardpointCount,
+        interior_room_count: 0,
+        dry_mass_t: 0,
+      });
+    }
+  }
+
+  // 4. Space Ordnance & Fits
+  if (validFiles.some((f) => isSpaceFitPackDoc(f.currentDoc) || isSpaceMountPackDoc(f.currentDoc))) {
+    const rep = auditCatalogSpaceOrdnanceSuite(packInputs);
+    pushDomain(
+      "space_ordnance",
+      "Space Ordnance & Fits",
+      rep.totalPacks,
+      rep.suiteScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 5. Economy & Supply Network
+  if (validFiles.some((f) => isGoodsTableDoc(f.currentDoc) || isRecipePackDoc(f.currentDoc))) {
+    const rep = auditCatalogEconomyNetwork(packInputs, catalog?.goods ?? []);
+    pushDomain(
+      "economy_supply",
+      "Economy & Supply Network",
+      rep.totalPacks,
+      rep.networkScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 6. Stations & Cast Portfolio
+  if (validFiles.some((f) => isStationPackDoc(f.currentDoc) || isCastPackDoc(f.currentDoc))) {
+    const rep = auditCatalogStationPortfolioMatrix(packInputs, catalog);
+    pushDomain(
+      "stations_casts",
+      "Stations & Cast Portfolio",
+      rep.totalPacks,
+      rep.portfolioScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 7. Ground Support & Power Suite
+  if (validFiles.some((f) => isBallisticsPowerPackDoc(f.currentDoc))) {
+    const rep = auditCatalogBallisticsPowerSuite(packInputs);
+    pushDomain(
+      "ground_support",
+      "Ground Support & Power Suite",
+      rep.totalSupportPacks,
+      rep.suiteScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 8. Relay & Hardware Ecosystem
+  if (validFiles.some((f) => isRelayHardwareEcosystemPackDoc(f.currentDoc))) {
+    const rep = auditCatalogRelayHardwareEcosystem(packInputs, effectiveGoods);
+    pushDomain(
+      "relay_hardware",
+      "Relay & Hardware Ecosystem",
+      rep.totalEcosystemPacks,
+      rep.ecosystemScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 9. Charter & Corridor Portfolio
+  if (validFiles.some((f) => isCharterPortfolioPackDoc(f.currentDoc))) {
+    const rep = auditCatalogCharterPortfolio(packInputs, catalog?.ports ?? []);
+    pushDomain(
+      "charter_corridor",
+      "Charter & Corridor Portfolio",
+      rep.totalCharterPacks,
+      rep.portfolioScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  // 10. Surface Mining & Field-Ops Suite
+  if (validFiles.some((f) => isFieldOpsSuitePackDoc(f.currentDoc))) {
+    const effectiveUnits = Array.from(effectiveUnitsById.keys())
+      .sort(cmpOrdinal)
+      .map((id) => effectiveUnitsById.get(id)!);
+    const rep = auditCatalogFieldOpsSuite(packInputs, effectiveGoods, effectiveUnits);
+    pushDomain(
+      "field_ops",
+      "Surface Mining & Field-Ops Suite",
+      rep.totalFieldOpsPacks,
+      rep.suiteScore,
+      rep.grade,
+      rep.errorCount,
+      rep.warningCount,
+      rep.summary,
+      rep.findings,
+    );
+  }
+
+  domains.sort(
+    (a, b) =>
+      executiveStatusRank(a.status) - executiveStatusRank(b.status) ||
+      a.score - b.score ||
+      b.errorCount - a.errorCount ||
+      b.warningCount - a.warningCount ||
+      cmpOrdinal(a.domainId, b.domainId),
+  );
+
+  allBlockers.sort(
+    (a, b) =>
+      (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) ||
+      cmpOrdinal(a.domainId, b.domainId) ||
+      cmpOrdinal(a.code, b.code) ||
+      cmpOrdinal(a.targetId, b.targetId) ||
+      cmpOrdinal(a.message, b.message),
+  );
+  const topBlockers = allBlockers.slice(0, 12);
+
+  const evaluatedDomainCount = domains.length;
+  let passingDomainCount = 0;
+  let warningDomainCount = 0;
+  let blockedDomainCount = 0;
+  let totalErrors = 0;
+  let totalWarnings = 0;
+  let scoreSum = 0;
+  let lowestDomainScore = evaluatedDomainCount > 0 ? 100 : 0;
+
+  for (const d of domains) {
+    if (d.status === "ready") passingDomainCount += 1;
+    else if (d.status === "warn") warningDomainCount += 1;
+    else blockedDomainCount += 1;
+    totalErrors += d.errorCount;
+    totalWarnings += d.warningCount;
+    scoreSum += d.score;
+    if (d.score < lowestDomainScore) lowestDomainScore = d.score;
+  }
+
+  const averageDomainScore =
+    evaluatedDomainCount > 0 ? roundAwayFromZero(scoreSum / evaluatedDomainCount) : 0;
+  let executiveScore = 0;
+  if (evaluatedDomainCount > 0) {
+    const raw = roundAwayFromZero(averageDomainScore * 0.7 + lowestDomainScore * 0.3);
+    const capped = totalErrors > 0 || blockedDomainCount > 0 ? Math.min(raw, 89) : raw;
+    executiveScore = Math.max(0, Math.min(100, capped));
+  }
+  const grade = gradeForScore(executiveScore);
+  const verdict: ExecutiveReleaseVerdict =
+    evaluatedDomainCount === 0
+      ? "NO_MATRIX_DOMAINS"
+      : totalErrors > 0 || blockedDomainCount > 0
+        ? "BLOCKED"
+        : totalWarnings > 0
+          ? "CONDITIONAL"
+          : "RELEASE_READY";
+
+  const vLabel = executiveVerdictLabel(verdict);
+  const summary =
+    evaluatedDomainCount === 0
+      ? `Executive Catalog Matrix: 0/10 domain matrices matched across ${validFiles.length} staged pack(s).`
+      : `Executive Catalog Matrix: Grade ${grade} (${executiveScore}% · ${vLabel}) — ${evaluatedDomainCount}/10 domains (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked · ${totalErrors}e/${totalWarnings}w).`;
+
+  const mdLines: string[] = [
+    "## Content Studio Executive Catalog Matrix Dossier",
+    "",
+    `- **Verdict:** ${vLabel} (Grade ${grade} · ${executiveScore}%)`,
+    `- **Domains Evaluated:** ${evaluatedDomainCount}/10 (${passingDomainCount} ready, ${warningDomainCount} warn, ${blockedDomainCount} blocked) across ${validFiles.length} staged pack(s)`,
+    `- **Cross-Pack Findings:** ${totalErrors} error(s), ${totalWarnings} warning(s)`,
+    `- **Score Profile:** average ${averageDomainScore}%, lowest ${lowestDomainScore}%`,
+  ];
+
+  if (domains.length > 0) {
+    mdLines.push(
+      "",
+      "### Domain Matrix Scorecard",
+      "",
+      "| Domain | Packs | Score | Grade | Status | Issues | Summary |",
+      "| --- | --- | --- | --- | --- | --- | --- |",
+    );
+    for (const d of domains) {
+      const safeSummary = d.summary.replace(/\|/g, "\\|");
+      mdLines.push(
+        `| ${d.label} | ${d.packCount} | ${d.score}% | ${d.grade} | ${executiveStatusLabel(d.status)} | ${d.errorCount}e/${d.warningCount}w | ${safeSummary} |`,
+      );
+    }
+  }
+
+  if (topBlockers.length > 0) {
+    mdLines.push("", `### Priority Cross-Pack Findings (Top ${topBlockers.length})`, "");
+    for (const b of topBlockers) {
+      mdLines.push(
+        `- **[${b.severity}] \`${b.domainId}\` / \`${b.code}\` (\`${b.targetId}\`):** ${b.message}`,
+      );
+    }
+  }
+
+  return {
+    totalStagedFiles: validFiles.length,
+    evaluatedDomainCount,
+    passingDomainCount,
+    warningDomainCount,
+    blockedDomainCount,
+    totalErrors,
+    totalWarnings,
+    averageDomainScore,
+    lowestDomainScore,
+    executiveScore,
+    grade,
+    verdict,
+    domains,
+    topBlockers,
+    summary,
+    markdownDossier: mdLines.join("\n"),
   };
 }

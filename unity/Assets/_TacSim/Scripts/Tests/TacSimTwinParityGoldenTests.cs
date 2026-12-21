@@ -12661,6 +12661,137 @@ namespace TacSim.Tests
                     fosSec["expectedResourcesOnly"],
                     TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(ParseFosPacks(fosSec["resourcesOnlyHalf"]), null, null));
             }
+
+            // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier (engine #160)
+            {
+                var ecmSec = fx["workspaceCatalogExecutiveMatrix"];
+                List<StagedContentFile> ParseEcmPackSuites(params JsonNode[] suiteArrays)
+                {
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var list = new List<StagedContentFile>();
+                    for (int si = 0; si < suiteArrays.Length; si++)
+                    {
+                        var arr = suiteArrays[si].AsArray();
+                        for (int ei = 0; ei < arr.Count; ei++)
+                        {
+                            var it = arr[ei];
+                            string pid = it.Str("packId", "");
+                            if (!seen.Add(pid)) continue;
+                            list.Add(new StagedContentFile
+                            {
+                                Id = pid,
+                                RepoPath = "",
+                                CurrentDoc = it["doc"],
+                            });
+                        }
+                    }
+                    return list;
+                }
+                List<StagedContentFile> ParseEcmFiles(JsonNode arrNode)
+                {
+                    var arr = arrNode.AsArray();
+                    var list = new List<StagedContentFile>(arr.Count);
+                    for (int ei = 0; ei < arr.Count; ei++)
+                    {
+                        var it = arr[ei];
+                        list.Add(new StagedContentFile
+                        {
+                            Id = it.Str("id", ""),
+                            RepoPath = it.Str("repoPath", ""),
+                            CurrentDoc = it["currentDoc"],
+                        });
+                    }
+                    return list;
+                }
+                void AssertEcmReport(
+                    JsonNode expEcm,
+                    TacSimWorkspaceQualityRollupModel.StudioWorkspaceCatalogExecutiveMatrixReport actEcm)
+                {
+                    Assert.AreEqual(expEcm.Int("totalStagedFiles", -1), actEcm.TotalStagedFiles);
+                    Assert.AreEqual(expEcm.Int("evaluatedDomainCount", -1), actEcm.EvaluatedDomainCount);
+                    Assert.AreEqual(expEcm.Int("passingDomainCount", -1), actEcm.PassingDomainCount);
+                    Assert.AreEqual(expEcm.Int("warningDomainCount", -1), actEcm.WarningDomainCount);
+                    Assert.AreEqual(expEcm.Int("blockedDomainCount", -1), actEcm.BlockedDomainCount);
+                    Assert.AreEqual(expEcm.Int("totalErrors", -1), actEcm.TotalErrors);
+                    Assert.AreEqual(expEcm.Int("totalWarnings", -1), actEcm.TotalWarnings);
+                    Assert.AreEqual(expEcm.Int("averageDomainScore", -1), actEcm.AverageDomainScore);
+                    Assert.AreEqual(expEcm.Int("lowestDomainScore", -1), actEcm.LowestDomainScore);
+                    Assert.AreEqual(expEcm.Int("executiveScore", -1), actEcm.ExecutiveScore);
+                    Assert.AreEqual(expEcm.Str("grade", ""), actEcm.Grade);
+                    Assert.AreEqual(expEcm.Str("verdict", ""), actEcm.Verdict);
+                    Assert.AreEqual(expEcm.Str("summary", ""), actEcm.Summary);
+                    Assert.AreEqual(expEcm.Str("markdownDossier", ""), actEcm.MarkdownDossier);
+
+                    var expDoms = expEcm["domains"].AsArray();
+                    Assert.AreEqual(expDoms.Count, actEcm.Domains.Count);
+                    for (int di = 0; di < expDoms.Count; di++)
+                    {
+                        var ed = expDoms[di];
+                        var ad = actEcm.Domains[di];
+                        Assert.AreEqual(ed.Str("domainId", ""), ad.DomainId);
+                        Assert.AreEqual(ed.Str("label", ""), ad.Label);
+                        Assert.AreEqual(ed.Int("packCount", -1), ad.PackCount);
+                        Assert.AreEqual(ed.Int("score", -1), ad.Score);
+                        Assert.AreEqual(ed.Str("grade", ""), ad.Grade);
+                        Assert.AreEqual(ed.Int("errorCount", -1), ad.ErrorCount);
+                        Assert.AreEqual(ed.Int("warningCount", -1), ad.WarningCount);
+                        Assert.AreEqual(ed.Str("status", ""), ad.Status);
+                        Assert.AreEqual(ed.Str("summary", ""), ad.Summary);
+                    }
+
+                    var expBlks = expEcm["topBlockers"].AsArray();
+                    Assert.AreEqual(expBlks.Count, actEcm.TopBlockers.Count);
+                    for (int bi = 0; bi < expBlks.Count; bi++)
+                    {
+                        var eb = expBlks[bi];
+                        var ab = actEcm.TopBlockers[bi];
+                        Assert.AreEqual(eb.Str("domainId", ""), ab.DomainId);
+                        Assert.AreEqual(eb.Str("domainLabel", ""), ab.DomainLabel);
+                        Assert.AreEqual(eb.Str("severity", ""), ab.Severity);
+                        Assert.AreEqual(eb.Str("code", ""), ab.Code);
+                        Assert.AreEqual(eb.Str("targetId", ""), ab.TargetId);
+                        Assert.AreEqual(eb.Str("message", ""), ab.Message);
+                    }
+                }
+
+                var ecmAllTen = ParseEcmPackSuites(
+                    fx["catalogWeaponArsenalMatrix"]["balancedArsenal"],
+                    fx["catalogSensorEwSuiteMatrix"]["shippedTriadPacks"],
+                    fx["catalogUnitFleetMatrix"]["representativeSixClassFleet"],
+                    fx["catalogSpaceOrdnanceSuiteMatrix"]["shippedSpaceOrdnance"],
+                    fx["catalogEconomyNetworkMatrix"]["healthyEconomyNetwork"],
+                    fx["catalogStationPortfolioMatrix"]["healthyHubAndOutpost"],
+                    fx["catalogBallisticsPowerSuiteMatrix"]["shippedSupportAndWeapons"],
+                    fx["catalogRelayHardwareEcosystemMatrix"]["shippedInfrastructure"],
+                    fx["catalogCharterPortfolioMatrix"]["shippedPortfolio"],
+                    fx["catalogFieldOpsSuiteMatrix"]["shippedFieldOpsSuite"]);
+                var ecmReady = ParseEcmPackSuites(
+                    fx["catalogSensorEwSuiteMatrix"]["shippedTriadPacks"],
+                    fx["catalogUnitFleetMatrix"]["representativeSixClassFleet"],
+                    fx["catalogSpaceOrdnanceSuiteMatrix"]["shippedSpaceOrdnance"]);
+                var ecmCond = ParseEcmPackSuites(
+                    fx["catalogWeaponArsenalMatrix"]["balancedArsenal"],
+                    fx["catalogSensorEwSuiteMatrix"]["partialSightOnlyPacks"]);
+                var ecmBlocked = ParseEcmPackSuites(
+                    fx["catalogWeaponArsenalMatrix"]["degradedArsenal"],
+                    fx["catalogFieldOpsSuiteMatrix"]["degradedFieldOpsSuite"]);
+
+                AssertEcmReport(
+                    ecmSec["expectedMultiDomainAllTen"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmAllTen, null));
+                AssertEcmReport(
+                    ecmSec["expectedCleanReady"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmReady, null));
+                AssertEcmReport(
+                    ecmSec["expectedConditional"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmCond, null));
+                AssertEcmReport(
+                    ecmSec["expectedMixedBlocked"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ecmBlocked, null));
+                AssertEcmReport(
+                    ecmSec["expectedNoMatrix"],
+                    TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(ParseEcmFiles(ecmSec["noMatrixFiles"]), null));
+            }
         }
     }
 }

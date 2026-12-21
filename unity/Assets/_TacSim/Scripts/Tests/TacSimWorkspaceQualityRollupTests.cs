@@ -322,5 +322,56 @@ namespace TacSim.Tests
             Assert.IsFalse(second.Changed);
             Assert.AreEqual(0, second.TotalActions);
         }
+
+        [Test]
+        public void AuditWorkspaceCatalogExecutiveMatrix_AggregatesMultiDomainPacksAndExportsModalDossier()
+        {
+            var modal = new TacSimContentStudioModal();
+            var batteryDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.battery_mk1"",
+                ""label"": ""Mk1 rig battery"",
+                ""role"": { ""battery"": { ""capacity_cu"": 100000, ""bay_recharge_cu_per_ic_hour"": 50000, ""drive_cu_per_nominal_cell"": 15, ""reserve_permille"": 50 } },
+                ""note"": ""Standard Mk1 rig battery.""
+            }");
+            var drillDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.drill_core_mk1"",
+                ""label"": ""Mk1 core drill"",
+                ""role"": { ""drill"": { ""cycle_s"": 1800, ""rock_factor"": 2, ""energy_cu"": 2000, ""yield_t"": { ""lean"": 1, ""fair"": 2, ""rich"": 3 } } },
+                ""note"": ""Standard Mk1 core drill.""
+            }");
+            var scannerDoc = JsonNode.Parse(@"{
+                ""version"": 1,
+                ""id"": ""tacsim.tool.scanner_mk1"",
+                ""label"": ""Mk1 survey mast"",
+                ""role"": { ""scanner"": { ""scan_s"": 600, ""scan_radius_cells"": 48, ""mast_cm"": 250, ""scan_cu"": 1000, ""sound_s"": 1200, ""sound_radius_cells"": 16, ""quiet_radius_cells"": 8, ""sound_cu"": 2000 } },
+                ""note"": ""Standard Mk1 survey mast.""
+            }");
+
+            modal.Workspace.StageEdit("tacsim.tool.battery_mk1", "tools/battery_mk1.json", null, batteryDoc);
+            modal.Workspace.StageEdit("tacsim.tool.drill_core_mk1", "tools/drill_core_mk1.json", null, drillDoc);
+            modal.Workspace.StageEdit("tacsim.tool.scanner_mk1", "tools/scanner_mk1.json", null, scannerDoc);
+
+            var exec = modal.AuditWorkspaceExecutiveMatrix();
+            Assert.AreEqual(1, exec.EvaluatedDomainCount);
+            Assert.AreEqual(3, exec.TotalStagedFiles);
+            Assert.AreEqual("CONDITIONAL", exec.Verdict);
+            Assert.AreEqual("A", exec.Grade);
+            Assert.GreaterOrEqual(exec.ExecutiveScore, 90);
+            Assert.AreEqual(0, exec.TotalErrors);
+            Assert.Greater(exec.TotalWarnings, 0);
+            Assert.AreSame(exec, modal.LastWorkspaceExecutiveMatrix);
+            StringAssert.Contains("Executive Catalog Matrix:", modal.StatusMessage);
+
+            string md = modal.ExportWorkspaceExecutiveDossierMarkdown();
+            StringAssert.Contains("## Content Studio Executive Catalog Matrix Dossier", md);
+            StringAssert.Contains("Surface Mining & Field-Ops Suite", md);
+
+            var empty = TacSimWorkspaceQualityRollupModel.AuditWorkspaceCatalogExecutiveMatrix(null, null);
+            Assert.AreEqual(0, empty.EvaluatedDomainCount);
+            Assert.AreEqual("NO_MATRIX_DOMAINS", empty.Verdict);
+            Assert.AreEqual("F", empty.Grade);
+        }
     }
 }
