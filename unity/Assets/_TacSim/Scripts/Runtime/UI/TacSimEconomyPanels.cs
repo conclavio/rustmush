@@ -1995,6 +1995,15 @@ namespace TacSim.UI
         private Button _icRetPassageBtn;
         public HouseMindAttestationRulesPlan LatestHouseMindAttestationRules { get; private set; }
         public IcCorridorReturnRulesPlan LatestIcCorridorReturnRules { get; private set; }
+        // Wave UG (PR 168): Hired Crew Discharge Settlement + Port Medical Room Facility
+        private Button _crwDscCrewBtn;
+        private Button _crwDscPlansBtn;
+        private Button _crwDscShipBtn;
+        private Button _prtMedCrewBtn;
+        private Button _prtMedShipBtn;
+        private Button _prtMedChartBtn;
+        public CrewDischargeSettlementRulesPlan LatestCrewDischargeSettlementRules { get; private set; }
+        public PortMedicalFacilityRulesPlan LatestPortMedicalFacilityRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4069,6 +4078,12 @@ namespace TacSim.UI
                 "ic_ret_chart" => _icRetChartBtn,
                 "ic_ret_ship" => _icRetShipBtn,
                 "ic_ret_passage" => _icRetPassageBtn,
+                "crw_dsc_crew" => _crwDscCrewBtn,
+                "crw_dsc_plans" => _crwDscPlansBtn,
+                "crw_dsc_ship" => _crwDscShipBtn,
+                "prt_med_crew" => _prtMedCrewBtn,
+                "prt_med_ship" => _prtMedShipBtn,
+                "prt_med_chart" => _prtMedChartBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -6580,6 +6595,14 @@ namespace TacSim.UI
             _icRetChartBtn = null;
             _icRetShipBtn = null;
             _icRetPassageBtn = null;
+            LatestCrewDischargeSettlementRules = null;
+            LatestPortMedicalFacilityRules = null;
+            _crwDscCrewBtn = null;
+            _crwDscPlansBtn = null;
+            _crwDscShipBtn = null;
+            _prtMedCrewBtn = null;
+            _prtMedShipBtn = null;
+            _prtMedChartBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -12618,6 +12641,14 @@ namespace TacSim.UI
             _icRetChartBtn = null;
             _icRetShipBtn = null;
             _icRetPassageBtn = null;
+            LatestCrewDischargeSettlementRules = null;
+            LatestPortMedicalFacilityRules = null;
+            _crwDscCrewBtn = null;
+            _crwDscPlansBtn = null;
+            _crwDscShipBtn = null;
+            _prtMedCrewBtn = null;
+            _prtMedShipBtn = null;
+            _prtMedChartBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -19441,6 +19472,37 @@ namespace TacSim.UI
                 SetRect(_icRetShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _icRetPassageBtn = CreateButton(retcUf.transform, "PASSAGE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(retPassageCmdUf));
                 SetRect(_icRetPassageBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave UG (PR 168): Hired Crew Discharge Settlement + Port Medical Room Facility
+                LatestCrewDischargeSettlementRules = TacSimEconomyParsers.BuildCrewDischargeSettlementRulesAdvisor(tradeForIndustry);
+                var dscUg = LatestCrewDischargeSettlementRules;
+                var dsccUg = CreateCardRow(_industryOrderCardsRoot, "CrewDischargeSettlementCard", new Color(0.18f, 0.22f, 0.26f, 0.96f), 40f);
+                var dsclUg = CreateText(dsccUg.transform, $"[CREW DISCHARGE: {dscUg.StatusLabel}] {dscUg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(dsclUg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string dscCrewCmdUg = dscUg.CheckCrewCommand;
+                string dscPlansCmdUg = dscUg.CheckPlansCommand;
+                string dscShipCmdUg = dscUg.CheckShipCommand;
+                _crwDscCrewBtn = CreateButton(dsccUg.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(dscCrewCmdUg));
+                SetRect(_crwDscCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _crwDscPlansBtn = CreateButton(dsccUg.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dscPlansCmdUg));
+                SetRect(_crwDscPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _crwDscShipBtn = CreateButton(dsccUg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(dscShipCmdUg));
+                SetRect(_crwDscShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestPortMedicalFacilityRules = TacSimEconomyParsers.BuildPortMedicalFacilityRulesAdvisor(tradeForIndustry);
+                var medUg = LatestPortMedicalFacilityRules;
+                var medcUg = CreateCardRow(_industryOrderCardsRoot, "PortMedicalFacilityCard", new Color(0.16f, 0.24f, 0.22f, 0.96f), 40f);
+                var medlUg = CreateText(medcUg.transform, $"[PORT MEDICAL: {medUg.StatusLabel}] {medUg.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(medlUg.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string medCrewCmdUg = medUg.CheckCrewCommand;
+                string medShipCmdUg = medUg.CheckShipCommand;
+                string medChartCmdUg = medUg.CheckChartCommand;
+                _prtMedCrewBtn = CreateButton(medcUg.transform, "CREW", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(medCrewCmdUg));
+                SetRect(_prtMedCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _prtMedShipBtn = CreateButton(medcUg.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(medShipCmdUg));
+                SetRect(_prtMedShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _prtMedChartBtn = CreateButton(medcUg.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(medChartCmdUg));
+                SetRect(_prtMedChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -432,6 +432,8 @@
     buildIsidisConcessionFrontsRulesAdvisor,
     buildHouseMindAttestationRulesAdvisor,
     buildIcCorridorReturnRulesAdvisor,
+    buildCrewDischargeSettlementRulesAdvisor,
+    buildPortMedicalFacilityRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3640,6 +3642,12 @@
   );
   const liveIcCorridorReturnRules = $derived(
     buildIcCorridorReturnRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCrewDischargeSettlementRules = $derived(
+    buildCrewDischargeSettlementRulesAdvisor(app.tacsim.trade),
+  );
+  const livePortMedicalFacilityRules = $derived(
+    buildPortMedicalFacilityRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -19215,6 +19223,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveIcCorridorReturnRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Hired Crew Discharge, Final-Day Wage Settlement &amp; Debt Fallback</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewDischargeSettlementRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewDischargeSettlementRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewDischargeSettlementRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="hired crew discharge employer port station final ic day wage debt fallback pool return and safety refusals rules">
+                  <div class="order-card-head">
+                    <strong>Crew Discharge &amp; Wage Settlement</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCrewDischargeSettlementRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewDischargeSettlementRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Port Medical Room Facility &amp; Bed Capacity Rules</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePortMedicalFacilityRules.checkCrewCommand)}>
+                      Crew Roster
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortMedicalFacilityRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortMedicalFacilityRules.checkChartCommand)}>
+                      Sky Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="port medical room operator facility medical capability bed slots workshop separation and preflight rules">
+                  <div class="order-card-head">
+                    <strong>Port Medical Room &amp; Beds</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePortMedicalFacilityRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePortMedicalFacilityRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

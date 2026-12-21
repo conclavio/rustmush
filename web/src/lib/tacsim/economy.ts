@@ -43742,3 +43742,127 @@ export function buildIcCorridorReturnRulesAdvisor(
     checkPassageCommand: "+passage",
   };
 }
+
+export interface CrewDischargeSettlementRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface CrewDischargeSettlementRulesPlan {
+  employerOnlyAtPortStation: boolean;
+  neverRefusedForWantOfMoneyDebtFallback: boolean;
+  wholeCurrentIcDayPlusArrearsSettled: boolean;
+  refusesCaptiveOpenFieldOrActiveSortie: boolean;
+  vacatesSeatsAndReturnsToHirePoolRoom: boolean;
+  rules: CrewDischargeSettlementRuleRow[];
+  status: "crew_discharge_settlement_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkPlansCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildCrewDischargeSettlementRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): CrewDischargeSettlementRulesPlan {
+  const rules: CrewDischargeSettlementRuleRow[] = [
+    {
+      id: "employer_port_station_discharge_and_debt_fallback",
+      label: "Employer-Only Port Discharge Settling Whole Current IC Day + Arrears",
+      valueText: "+sortie/discharge #<npc> at any port station · never refused for low funds (unpaid wage stands as debt)",
+      detail: "Only the hire's employer may run +sortie/discharge #<npc>, and only from a port station; final wage settlement charges the IC day in progress whole alongside arrears, halting future accrual while converting any uncovered balance into collectible employer debt.",
+    },
+    {
+      id: "vacates_rig_seats_returns_pool_and_submits_roster_exit",
+      label: "Vacates Rig Seats, Returns NPC to Hire Pool Room & Closes Roster Atomically",
+      valueText: "vacate_all + pool room return + tacsim_crew_captured (retried by tow tick until landed)",
+      detail: "Discharging immediately vacates any station seat held aboard a docked rig, moves the NPC back to their hire port's hiring hall pool room back on offer, and submits tacsim_crew_captured (retried by the tow tick) to release the contract and roster seat together.",
+    },
+    {
+      id: "refuses_captive_open_field_or_active_sortie",
+      label: "Refused While Captive, in an Open Field, or Out on an Active Sortie",
+      valueText: "Blocked for captive crew, hulls/units in open fields, non-bay units, or units with open flights",
+      detail: "Discharge (and delinquent contract termination) refuses whenever the hired crew member is held in custody, inside an open field, or aboard a rig outside a carrier's bay or on an open sortie flight, leaving nothing changed on refusal.",
+    },
+  ];
+  return {
+    employerOnlyAtPortStation: true,
+    neverRefusedForWantOfMoneyDebtFallback: true,
+    wholeCurrentIcDayPlusArrearsSettled: true,
+    refusesCaptiveOpenFieldOrActiveSortie: true,
+    vacatesSeatsAndReturnsToHirePoolRoom: true,
+    rules,
+    status: "crew_discharge_settlement_rules_ready",
+    statusLabel: "Employer at Port · Whole IC Day + Arrears · Debt Fallback · Pool Return · Safe Refusals",
+    advisoryNote:
+      "Hired crew discharge (+sortie/discharge #<npc>) runs from any port station by the employer alone, settling the current IC day plus arrears (with unpaid balance carried as debt rather than refusing), vacating rig seats, returning the NPC to their hire hall pool, and blocking discharge while captive, in a field, or on sortie.",
+    checkCrewCommand: "+sortie/crew",
+    checkPlansCommand: "+sortie/plans",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface PortMedicalFacilityRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PortMedicalFacilityRulesPlan {
+  capabilityWord: string;
+  bedsStoredAsFacilityMaximumSlots: boolean;
+  cannotShareWorkshopRoom: boolean;
+  zeroBedsReturnedWhenPortHasNone: boolean;
+  preflightRefusesMismatchedExistingFacility: boolean;
+  rules: PortMedicalFacilityRuleRow[];
+  status: "port_medical_facility_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCrewCommand: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildPortMedicalFacilityRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PortMedicalFacilityRulesPlan {
+  const rules: PortMedicalFacilityRuleRow[] = [
+    {
+      id: "operator_org_medical_facility_with_authored_bed_slots",
+      label: "Port Medical Room Installed as Operator Facility Holding medical Capability",
+      valueText: "Capability: medical · authored bed count stored as facility maximum_slots · distinct from workshop room",
+      detail: "Authored port medical rooms install via PortApplier part k as an IndustryStore facility owned by the port's operator organization holding the medical capability with authored bed count as maximum_slots, strictly separate from the port workshop room.",
+    },
+    {
+      id: "crew_treatment_reads_live_facility_presence_and_summed_beds",
+      label: "Crew Treatment Reads Live Port Medical Presence & Summed Bed Capacity",
+      valueText: "has_medical_room + saturating_add medical_beds across port facilities · 0 beds when absent",
+      detail: "Injured crew treatment reads has_medical_room and summed medical_beds directly off IndustryStore for rooms within the port's area—treating faster at equipped ports while returning 0 beds at ports lacking a medical facility.",
+    },
+    {
+      id: "preflight_area_and_mismatch_protection",
+      label: "Preflight Verifies Port Area & Refuses Overwriting Mismatched Facilities",
+      valueText: "Room must resolve inside port area · owner, capability, or bed mismatch demands manual repair",
+      detail: "Before installing any medical room, preflight checks that the room resolves within the port's area and halts if an existing facility on that room differs in owner, capabilities, or bed slots rather than overwriting it.",
+    },
+  ];
+  return {
+    capabilityWord: "medical",
+    bedsStoredAsFacilityMaximumSlots: true,
+    cannotShareWorkshopRoom: true,
+    zeroBedsReturnedWhenPortHasNone: true,
+    preflightRefusesMismatchedExistingFacility: true,
+    rules,
+    status: "port_medical_facility_rules_ready",
+    statusLabel: "Capability medical · Beds = Facility Slots · Distinct From Workshop · 0 When Absent · Safe Preflight",
+    advisoryNote:
+      "Port medical rooms run as operator-owned IndustryStore facilities carrying the medical capability (separate from the workshop) whose maximum_slots equal authored beds, speeding crew treatment when present, returning 0 beds when absent, and refusing mismatched pre-existing facilities at preflight.",
+    checkCrewCommand: "+sortie/crew",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+  };
+}
