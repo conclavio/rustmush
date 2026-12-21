@@ -1456,5 +1456,502 @@ namespace TacSim.UI
             }
             return res;
         }
+
+        // -------------------------------------------------------------------
+        // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier
+        // (Engine #160 — parity with workspace-quality-rollup.ts)
+        // -------------------------------------------------------------------
+
+        public sealed class StudioExecutiveDomainScoreRow
+        {
+            public string DomainId = string.Empty;
+            public string Label = string.Empty;
+            public int PackCount;
+            public int Score;
+            public string Grade = "F";
+            public int ErrorCount;
+            public int WarningCount;
+            public string Status = "ready";
+            public string Summary = string.Empty;
+        }
+
+        public sealed class StudioExecutiveBlockerRow
+        {
+            public string DomainId = string.Empty;
+            public string DomainLabel = string.Empty;
+            public string Severity = "warning";
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioWorkspaceCatalogExecutiveMatrixReport
+        {
+            public int TotalStagedFiles;
+            public int EvaluatedDomainCount;
+            public int PassingDomainCount;
+            public int WarningDomainCount;
+            public int BlockedDomainCount;
+            public int TotalErrors;
+            public int TotalWarnings;
+            public int AverageDomainScore;
+            public int LowestDomainScore;
+            public int ExecutiveScore;
+            public string Grade = "F";
+            public string Verdict = "NO_MATRIX_DOMAINS";
+            public readonly List<StudioExecutiveDomainScoreRow> Domains = new List<StudioExecutiveDomainScoreRow>();
+            public readonly List<StudioExecutiveBlockerRow> TopBlockers = new List<StudioExecutiveBlockerRow>();
+            public string Summary = string.Empty;
+            public string MarkdownDossier = string.Empty;
+        }
+
+        private static string ExecutiveStatusFor(int score, int errorCount, int warningCount)
+        {
+            if (errorCount > 0 || score < 60) return "blocked";
+            if (warningCount > 0 || score < 85) return "warn";
+            return "ready";
+        }
+
+        private static int ExecutiveStatusRank(string status)
+        {
+            if (status == "blocked") return 0;
+            if (status == "warn") return 1;
+            return 2;
+        }
+
+        private static string ExecutiveStatusLabel(string status)
+        {
+            if (status == "blocked") return "Blocked";
+            if (status == "warn") return "Warn";
+            return "Ready";
+        }
+
+        private static string ExecutiveVerdictLabel(string verdict)
+        {
+            if (verdict == "RELEASE_READY") return "Release Ready";
+            if (verdict == "CONDITIONAL") return "Conditional";
+            if (verdict == "BLOCKED") return "Blocked";
+            return "No Matrix Domains";
+        }
+
+        private static List<StudioGoodEntry> CollectEffectiveGoodsForMatrix(
+            IReadOnlyList<StagedContentFile> validFiles,
+            ContentStudioCatalog catalog)
+        {
+            var byId = new Dictionary<string, StudioGoodEntry>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Goods != null)
+            {
+                for (int i = 0; i < catalog.Goods.Count; i++)
+                {
+                    var g = catalog.Goods[i];
+                    if (g != null && !string.IsNullOrEmpty(g.Id))
+                        byId[g.Id] = g;
+                }
+            }
+            for (int i = 0; i < validFiles.Count; i++)
+            {
+                var doc = validFiles[i].CurrentDoc;
+                if (!TacSimSupplyChainModel.IsGoodsTableDoc(doc)) continue;
+                var goodsArr = doc["goods"] != null && doc["goods"].IsArray ? doc["goods"].AsArray() : null;
+                if (goodsArr == null) continue;
+                for (int j = 0; j < goodsArr.Count; j++)
+                {
+                    var raw = goodsArr[j];
+                    if (raw == null || !raw.IsObject) continue;
+                    string id = raw.Str("id", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(id)) continue;
+                    string rawLabel = raw.Str("label", string.Empty).Trim();
+                    string rawFamily = raw.Str("family", string.Empty).Trim();
+                    string rawStow = raw.Str("stowage", string.Empty).Trim();
+                    double refMajor = raw["reference_major"] != null && raw["reference_major"].IsNumber
+                        ? raw.Double("reference_major", 0.0)
+                        : 0.0;
+                    byId[id] = new StudioGoodEntry
+                    {
+                        Id = id,
+                        Label = string.IsNullOrEmpty(rawLabel) ? id : rawLabel,
+                        Family = rawFamily,
+                        GoodClass = raw.Str("class", string.Empty).Trim(),
+                        LedgerUnit = raw.Str("ledger_unit", string.Empty).Trim(),
+                        QuoteUnit = raw.Str("quote_unit", string.Empty).Trim(),
+                        Stowage = string.IsNullOrEmpty(rawStow) ? "stow.bulk" : rawStow,
+                        ReferenceMajor = refMajor,
+                    };
+                }
+            }
+            var keys = new List<string>(byId.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            var list = new List<StudioGoodEntry>(keys.Count);
+            for (int i = 0; i < keys.Count; i++) list.Add(byId[keys[i]]);
+            return list;
+        }
+
+        public static StudioWorkspaceCatalogExecutiveMatrixReport AuditWorkspaceCatalogExecutiveMatrix(
+            IReadOnlyList<StagedContentFile> stagedFiles,
+            ContentStudioCatalog catalog = null)
+        {
+            var validFiles = new List<StagedContentFile>();
+            if (stagedFiles != null)
+            {
+                for (int i = 0; i < stagedFiles.Count; i++)
+                {
+                    var f = stagedFiles[i];
+                    if (f != null && f.CurrentDoc != null) validFiles.Add(f);
+                }
+            }
+
+            var effectiveGoods = CollectEffectiveGoodsForMatrix(validFiles, catalog);
+            var effectiveUnitsById = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
+            if (catalog != null && catalog.Units != null)
+            {
+                for (int i = 0; i < catalog.Units.Count; i++)
+                {
+                    var u = catalog.Units[i];
+                    if (u != null && !string.IsNullOrEmpty(u.UnitId))
+                        effectiveUnitsById[u.UnitId] = u;
+                }
+            }
+
+            var domains = new List<StudioExecutiveDomainScoreRow>();
+            var allBlockers = new List<StudioExecutiveBlockerRow>();
+
+            Action<string, string, int, int, string, int, int, string> addDomain =
+                (domainId, label, packCount, score, rawGrade, errorCount, warningCount, summary) =>
+                {
+                    int clamped = Math.Max(0, Math.Min(100, score));
+                    string grade = NormalizeGrade(rawGrade, clamped);
+                    string status = ExecutiveStatusFor(clamped, errorCount, warningCount);
+                    domains.Add(new StudioExecutiveDomainScoreRow
+                    {
+                        DomainId = domainId,
+                        Label = label,
+                        PackCount = packCount,
+                        Score = clamped,
+                        Grade = grade,
+                        ErrorCount = errorCount,
+                        WarningCount = warningCount,
+                        Status = status,
+                        Summary = summary ?? string.Empty,
+                    });
+                };
+
+            Action<string, string, string, string, string, string> addBlocker =
+                (domainId, domainLabel, severity, code, targetId, message) =>
+                {
+                    allBlockers.Add(new StudioExecutiveBlockerRow
+                    {
+                        DomainId = domainId,
+                        DomainLabel = domainLabel,
+                        Severity = severity == "error" ? "error" : "warning",
+                        Code = code ?? string.Empty,
+                        TargetId = targetId ?? string.Empty,
+                        Message = message ?? string.Empty,
+                    });
+                };
+
+            // 1. Ground Weapons Arsenal
+            bool hasGroundWeapons = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimGroundWeaponAuditModel.IsGroundWeaponPackDoc(validFiles[i].CurrentDoc)) { hasGroundWeapons = true; break; }
+            if (hasGroundWeapons)
+            {
+                var inputs = new List<TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimGroundWeaponAuditModel.StudioGroundWeaponCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimGroundWeaponAuditModel.AuditCatalogWeaponArsenal(inputs);
+                addDomain("ground_weapons", "Ground Weapons Arsenal", rep.TotalPacks, rep.ArsenalScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("ground_weapons", "Ground Weapons Arsenal", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 2. Sensor & EW Suite
+            bool hasSensorEw = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimSensorEwMatrixModel.IsSensorEwPackDoc(validFiles[i].CurrentDoc)) { hasSensorEw = true; break; }
+            if (hasSensorEw)
+            {
+                var inputs = new List<TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(inputs);
+                addDomain("sensor_ew", "Sensor & EW Suite", rep.TotalPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("sensor_ew", "Sensor & EW Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 3. Unit Fleet Matrix
+            bool hasUnitFleet = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimUnitReleaseGateModel.IsUnitPackDoc(validFiles[i].CurrentDoc)) { hasUnitFleet = true; break; }
+            if (hasUnitFleet)
+            {
+                var inputs = new List<TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimUnitReleaseGateModel.StudioUnitCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimUnitReleaseGateModel.AuditCatalogUnitFleetMatrix(inputs, "inner_corridor");
+                addDomain("unit_fleet", "Unit Fleet Matrix", rep.TotalPacks, rep.FleetScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("unit_fleet", "Unit Fleet Matrix", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+                for (int i = 0; i < rep.Units.Count; i++)
+                {
+                    var u = rep.Units[i];
+                    if (string.IsNullOrEmpty(u.UnitId)) continue;
+                    effectiveUnitsById[u.UnitId] = new StudioUnitCatalogEntry
+                    {
+                        PackId = u.PackId ?? string.Empty,
+                        RepoPath = string.Empty,
+                        UnitId = u.UnitId,
+                        Label = string.IsNullOrEmpty(u.Label) ? u.UnitId : u.Label,
+                        UnitClass = u.UnitClass ?? string.Empty,
+                        IsShip = u.IsShip,
+                        TotalArmor = u.TotalArmor,
+                        TotalInternals = u.TotalInternals,
+                        SectionCount = 0,
+                        WeaponCount = u.HardpointCount,
+                        InteriorRoomCount = 0,
+                    };
+                }
+            }
+
+            // 4. Space Ordnance & Fits
+            bool hasSpaceOrdnance = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimSpaceFitAuditModel.IsSpaceFitPackDoc(validFiles[i].CurrentDoc) ||
+                    TacSimSpaceFitAuditModel.IsSpaceMountPackDoc(validFiles[i].CurrentDoc))
+                { hasSpaceOrdnance = true; break; }
+            if (hasSpaceOrdnance)
+            {
+                var inputs = new List<TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimSpaceFitAuditModel.StudioSpaceOrdnanceCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimSpaceFitAuditModel.AuditCatalogSpaceOrdnanceSuite(inputs);
+                addDomain("space_ordnance", "Space Ordnance & Fits", rep.TotalPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("space_ordnance", "Space Ordnance & Fits", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 5. Economy & Supply Network
+            bool hasEconomy = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimSupplyChainModel.IsGoodsTableDoc(validFiles[i].CurrentDoc) ||
+                    TacSimSupplyChainModel.IsRecipePackDoc(validFiles[i].CurrentDoc))
+                { hasEconomy = true; break; }
+            if (hasEconomy)
+            {
+                var inputs = new List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimSupplyChainModel.StudioEconomyNetworkPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(inputs, catalog != null ? catalog.Goods : null);
+                addDomain("economy_supply", "Economy & Supply Network", rep.TotalPacks, rep.NetworkScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("economy_supply", "Economy & Supply Network", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 6. Stations & Cast Portfolio
+            bool hasStationsCasts = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimStationReleaseGateModel.IsStationPackDoc(validFiles[i].CurrentDoc) ||
+                    TacSimStationReleaseGateModel.IsCastPackDoc(validFiles[i].CurrentDoc))
+                { hasStationsCasts = true; break; }
+            if (hasStationsCasts)
+            {
+                var inputs = new List<TacSimStationReleaseGateModel.StudioStationPortfolioPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimStationReleaseGateModel.StudioStationPortfolioPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimStationReleaseGateModel.AuditCatalogStationPortfolioMatrix(inputs, catalog);
+                addDomain("stations_casts", "Stations & Cast Portfolio", rep.TotalPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("stations_casts", "Stations & Cast Portfolio", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 7. Ground Support & Power Suite
+            bool hasGroundSupport = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimBallisticsPowerModel.IsBallisticsPowerPackDoc(validFiles[i].CurrentDoc)) { hasGroundSupport = true; break; }
+            if (hasGroundSupport)
+            {
+                var inputs = new List<TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimBallisticsPowerModel.StudioBallisticsPowerCatalogPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimBallisticsPowerModel.AuditCatalogBallisticsPowerSuite(inputs);
+                addDomain("ground_support", "Ground Support & Power Suite", rep.TotalSupportPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("ground_support", "Ground Support & Power Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 8. Relay & Hardware Ecosystem
+            bool hasRelayHardware = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimHardwareRelayModel.IsRelayHardwareEcosystemPackDoc(validFiles[i].CurrentDoc)) { hasRelayHardware = true; break; }
+            if (hasRelayHardware)
+            {
+                var inputs = new List<TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimHardwareRelayModel.StudioRelayHardwareEcosystemPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimHardwareRelayModel.AuditCatalogRelayHardwareEcosystem(inputs, effectiveGoods);
+                addDomain("relay_hardware", "Relay & Hardware Ecosystem", rep.TotalEcosystemPacks, rep.EcosystemScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("relay_hardware", "Relay & Hardware Ecosystem", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 9. Charter & Corridor Portfolio
+            bool hasCharters = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimCharterContractAuditModel.IsCharterPortfolioPackDoc(validFiles[i].CurrentDoc)) { hasCharters = true; break; }
+            if (hasCharters)
+            {
+                var inputs = new List<TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimCharterContractAuditModel.StudioCharterPortfolioPackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimCharterContractAuditModel.AuditCatalogCharterPortfolio(inputs, catalog != null ? catalog.Ports : null);
+                addDomain("charter_corridor", "Charter & Corridor Portfolio", rep.TotalCharterPacks, rep.PortfolioScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("charter_corridor", "Charter & Corridor Portfolio", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            // 10. Surface Mining & Field-Ops Suite
+            bool hasFieldOps = false;
+            for (int i = 0; i < validFiles.Count; i++)
+                if (TacSimResourceToolAuditModel.IsFieldOpsSuitePackDoc(validFiles[i].CurrentDoc)) { hasFieldOps = true; break; }
+            if (hasFieldOps)
+            {
+                var unitKeys = new List<string>(effectiveUnitsById.Keys);
+                unitKeys.Sort(StringComparer.Ordinal);
+                var effectiveUnits = new List<StudioUnitCatalogEntry>(unitKeys.Count);
+                for (int i = 0; i < unitKeys.Count; i++) effectiveUnits.Add(effectiveUnitsById[unitKeys[i]]);
+
+                var inputs = new List<TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput>(validFiles.Count);
+                for (int i = 0; i < validFiles.Count; i++)
+                    inputs.Add(new TacSimResourceToolAuditModel.StudioFieldOpsSuitePackInput { PackId = validFiles[i].Id ?? string.Empty, Doc = validFiles[i].CurrentDoc });
+                var rep = TacSimResourceToolAuditModel.AuditCatalogFieldOpsSuite(inputs, effectiveGoods, effectiveUnits);
+                addDomain("field_ops", "Surface Mining & Field-Ops Suite", rep.TotalFieldOpsPacks, rep.SuiteScore, rep.Grade, rep.ErrorCount, rep.WarningCount, rep.Summary);
+                for (int i = 0; i < rep.Findings.Count; i++)
+                    addBlocker("field_ops", "Surface Mining & Field-Ops Suite", rep.Findings[i].Severity, rep.Findings[i].Code, rep.Findings[i].TargetId, rep.Findings[i].Message);
+            }
+
+            domains.Sort((a, b) =>
+            {
+                int sr = ExecutiveStatusRank(a.Status).CompareTo(ExecutiveStatusRank(b.Status));
+                if (sr != 0) return sr;
+                int sc = a.Score.CompareTo(b.Score);
+                if (sc != 0) return sc;
+                int ec = b.ErrorCount.CompareTo(a.ErrorCount);
+                if (ec != 0) return ec;
+                int wc = b.WarningCount.CompareTo(a.WarningCount);
+                if (wc != 0) return wc;
+                return string.CompareOrdinal(a.DomainId, b.DomainId);
+            });
+
+            allBlockers.Sort((a, b) =>
+            {
+                int sv = (a.Severity == "error" ? 0 : 1).CompareTo(b.Severity == "error" ? 0 : 1);
+                if (sv != 0) return sv;
+                int dm = string.CompareOrdinal(a.DomainId, b.DomainId);
+                if (dm != 0) return dm;
+                int cd = string.CompareOrdinal(a.Code, b.Code);
+                if (cd != 0) return cd;
+                int tg = string.CompareOrdinal(a.TargetId, b.TargetId);
+                if (tg != 0) return tg;
+                return string.CompareOrdinal(a.Message, b.Message);
+            });
+
+            int evaluatedDomainCount = domains.Count;
+            int passingDomainCount = 0;
+            int warningDomainCount = 0;
+            int blockedDomainCount = 0;
+            int totalErrors = 0;
+            int totalWarnings = 0;
+            int scoreSum = 0;
+            int lowestDomainScore = evaluatedDomainCount > 0 ? 100 : 0;
+
+            for (int i = 0; i < domains.Count; i++)
+            {
+                var d = domains[i];
+                if (d.Status == "ready") passingDomainCount++;
+                else if (d.Status == "warn") warningDomainCount++;
+                else blockedDomainCount++;
+                totalErrors += d.ErrorCount;
+                totalWarnings += d.WarningCount;
+                scoreSum += d.Score;
+                if (d.Score < lowestDomainScore) lowestDomainScore = d.Score;
+            }
+
+            int averageDomainScore = evaluatedDomainCount > 0
+                ? RoundAwayFromZero((double)scoreSum / evaluatedDomainCount)
+                : 0;
+            int executiveScore = 0;
+            if (evaluatedDomainCount > 0)
+            {
+                int raw = RoundAwayFromZero(averageDomainScore * 0.7 + lowestDomainScore * 0.3);
+                int capped = (totalErrors > 0 || blockedDomainCount > 0) ? Math.Min(raw, 89) : raw;
+                executiveScore = Math.Max(0, Math.Min(100, capped));
+            }
+            string grade = GradeForScore(executiveScore);
+            string verdict = evaluatedDomainCount == 0
+                ? "NO_MATRIX_DOMAINS"
+                : (totalErrors > 0 || blockedDomainCount > 0)
+                    ? "BLOCKED"
+                    : totalWarnings > 0
+                        ? "CONDITIONAL"
+                        : "RELEASE_READY";
+
+            string vLabel = ExecutiveVerdictLabel(verdict);
+            string summary = evaluatedDomainCount == 0
+                ? $"Executive Catalog Matrix: 0/10 domain matrices matched across {validFiles.Count} staged pack(s)."
+                : $"Executive Catalog Matrix: Grade {grade} ({executiveScore}% · {vLabel}) — {evaluatedDomainCount}/10 domains ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked · {totalErrors}e/{totalWarnings}w).";
+
+            var result = new StudioWorkspaceCatalogExecutiveMatrixReport
+            {
+                TotalStagedFiles = validFiles.Count,
+                EvaluatedDomainCount = evaluatedDomainCount,
+                PassingDomainCount = passingDomainCount,
+                WarningDomainCount = warningDomainCount,
+                BlockedDomainCount = blockedDomainCount,
+                TotalErrors = totalErrors,
+                TotalWarnings = totalWarnings,
+                AverageDomainScore = averageDomainScore,
+                LowestDomainScore = lowestDomainScore,
+                ExecutiveScore = executiveScore,
+                Grade = grade,
+                Verdict = verdict,
+                Summary = summary,
+            };
+            result.Domains.AddRange(domains);
+            int topCount = Math.Min(12, allBlockers.Count);
+            for (int i = 0; i < topCount; i++) result.TopBlockers.Add(allBlockers[i]);
+
+            var md = new StringBuilder();
+            md.Append("## Content Studio Executive Catalog Matrix Dossier\n\n");
+            md.Append($"- **Verdict:** {vLabel} (Grade {grade} · {executiveScore}%)\n");
+            md.Append($"- **Domains Evaluated:** {evaluatedDomainCount}/10 ({passingDomainCount} ready, {warningDomainCount} warn, {blockedDomainCount} blocked) across {validFiles.Count} staged pack(s)\n");
+            md.Append($"- **Cross-Pack Findings:** {totalErrors} error(s), {totalWarnings} warning(s)\n");
+            md.Append($"- **Score Profile:** average {averageDomainScore}%, lowest {lowestDomainScore}%");
+
+            if (domains.Count > 0)
+            {
+                md.Append("\n\n### Domain Matrix Scorecard\n\n");
+                md.Append("| Domain | Packs | Score | Grade | Status | Issues | Summary |\n");
+                md.Append("| --- | --- | --- | --- | --- | --- | --- |");
+                for (int i = 0; i < domains.Count; i++)
+                {
+                    var d = domains[i];
+                    string safeSummary = (d.Summary ?? string.Empty).Replace("|", "\\|");
+                    md.Append($"\n| {d.Label} | {d.PackCount} | {d.Score}% | {d.Grade} | {ExecutiveStatusLabel(d.Status)} | {d.ErrorCount}e/{d.WarningCount}w | {safeSummary} |");
+                }
+            }
+
+            if (result.TopBlockers.Count > 0)
+            {
+                md.Append($"\n\n### Priority Cross-Pack Findings (Top {result.TopBlockers.Count})\n");
+                for (int i = 0; i < result.TopBlockers.Count; i++)
+                {
+                    var b = result.TopBlockers[i];
+                    md.Append($"\n- **[{b.Severity}] `{b.DomainId}` / `{b.Code}` (`{b.TargetId}`):** {b.Message}");
+                }
+            }
+
+            result.MarkdownDossier = md.ToString();
+            return result;
+        }
     }
 }

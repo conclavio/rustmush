@@ -5,6 +5,7 @@ import type { JsonValue } from "../proto";
 import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
+  auditWorkspaceCatalogExecutiveMatrix,
   buildPrQualitySectionMarkdown,
   detectWorkspacePackDomain,
   healWorkspaceStagedPacks,
@@ -363,5 +364,82 @@ describe("workspace-quality-rollup (Engine #100)", () => {
     expect(pipe.composedPrBody).toContain("### Content Studio Quality Gate (30 Domains)");
     expect(buildPrQualitySectionMarkdown(pipe.rollupAfter, pipe.deltaAfter)).toContain("Quality Delta vs. Baseline:");
     expect(runWorkspaceReleasePipeline(pipe.files, null, []).changed).toBe(false);
+  });
+
+  it("aggregates all 10 shipped cross-pack matrices into a unified Executive Catalog Dossier (Engine #160)", () => {
+    const root = resolve(process.cwd(), "../crates/tacsim/content");
+    const shippedPaths: Array<[string, string]> = [
+      ["tacsim.weapon.mg_coax", "weapons/mg_coax.json"],
+      ["tacsim.weapon.autocannon_30", "weapons/autocannon_30.json"],
+      ["tacsim.weapon.cannon_105", "weapons/cannon_105.json"],
+      ["tacsim.weapon.laser_mk1", "weapons/laser_mk1.json"],
+      ["tacsim.weapon.missile_lr", "weapons/missile_lr.json"],
+      ["tacsim.sensor.visual_mk1", "sensors/visual_mk1.json"],
+      ["tacsim.sensor.thermal_mk1", "sensors/thermal_mk1.json"],
+      ["tacsim.ecm.ecm_mk1", "sensors/ecm_mk1.json"],
+      ["tacsim.ecm.eccm_mk1", "sensors/eccm_mk1.json"],
+      ["tacsim.unit.line_tank", "units/line_tank.json"],
+      ["tacsim.unit.corvette", "units/corvette.json"],
+      ["tacsim.space.fits", "space/fits.json"],
+      ["tacsim.space.mounts", "space/mounts.json"],
+      ["tacsim.market.goods", "market/goods.json"],
+      ["tacsim.industry.recipes", "industry/recipes-v2.json"],
+      ["tacsim.industry.hulls", "industry/hulls-v2.json"],
+      ["neighborhood.ceres_freeport", "atlas/neighborhood.ceres_freeport.json"],
+      ["neighborhood.stickney_yards", "atlas/neighborhood.stickney_yards.json"],
+      ["cast.ceres_freeport", "cast/ceres_freeport.json"],
+      ["cast.stickney_yards", "cast/stickney_yards.json"],
+      ["tacsim.resolution", "resolution.json"],
+      ["tacsim.ammo.ap_30", "ammunition/ap_30.json"],
+      ["tacsim.ammo.ball_762", "ammunition/ball_762.json"],
+      ["tacsim.ammo.he_105", "ammunition/he_105.json"],
+      ["tacsim.ammo.laser_charge", "ammunition/laser_charge.json"],
+      ["tacsim.ammo.missile_round", "ammunition/missile_round.json"],
+      ["tacsim.cores", "cores/cores.json"],
+      ["tacsim.plants", "plants/plants.json"],
+      ["tacsim.relay.service", "relays/service-v1.json"],
+      ["tacsim.relay.manufacture", "relays/manufacture-v1.json"],
+      ["tacsim.hardware.governed", "hardware/governed_hardware.json"],
+      ["tacsim.passengers.ceres", "passengers/ceres.json"],
+      ["tacsim.passengers.stickney", "passengers/stickney.json"],
+      ["tacsim.crew.ceres", "crew/ceres.json"],
+      ["tacsim.lane.ceres_phobos", "lane/ceres_phobos.json"],
+      ["tacsim.tool.battery_mk1", "tools/battery_mk1.json"],
+      ["tacsim.tool.drill_core_mk1", "tools/drill_core_mk1.json"],
+      ["tacsim.tool.scanner_mk1", "tools/scanner_mk1.json"],
+      ["tacsim.resources", "resources.json"],
+      ["tacsim.workshop.tariff", "market/workshop_tariff.json"],
+      ["tacsim.industry.cab_templates", "industry/cab_templates.json"],
+    ];
+
+    const files: WorkspaceQualityFileInput[] = shippedPaths.map(([id, rel]) => ({
+      id,
+      repoPath: rel,
+      currentDoc: JSON.parse(readFileSync(resolve(root, rel), "utf8")) as JsonValue,
+    }));
+
+    const rep = auditWorkspaceCatalogExecutiveMatrix(files, null);
+    expect(rep.evaluatedDomainCount).toBe(10);
+    expect(rep.totalStagedFiles).toBe(shippedPaths.length);
+    expect(rep.executiveScore).toBeGreaterThanOrEqual(80);
+    expect(rep.markdownDossier).toContain("## Content Studio Executive Catalog Matrix Dossier");
+    expect(rep.markdownDossier).toContain("### Domain Matrix Scorecard");
+    expect(rep.domains.map((d) => d.domainId).sort()).toEqual([
+      "charter_corridor",
+      "economy_supply",
+      "field_ops",
+      "ground_support",
+      "ground_weapons",
+      "relay_hardware",
+      "sensor_ew",
+      "space_ordnance",
+      "stations_casts",
+      "unit_fleet",
+    ]);
+
+    const emptyRep = auditWorkspaceCatalogExecutiveMatrix([], null);
+    expect(emptyRep.evaluatedDomainCount).toBe(0);
+    expect(emptyRep.verdict).toBe("NO_MATRIX_DOMAINS");
+    expect(emptyRep.grade).toBe("F");
   });
 });

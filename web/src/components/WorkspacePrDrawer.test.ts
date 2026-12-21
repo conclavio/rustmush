@@ -932,4 +932,116 @@ describe("WorkspacePrDrawer component", () => {
     await fireEvent.click(getByTestId("copy-pr-wave-manifest-btn"));
     expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Manifest (.json)");
   });
+
+  it("renders Executive Catalog Matrix scorecard bar and copies/appends Release Dossier Markdown (Engine #160)", async () => {
+    const stagedFiles: Array<import("$lib/content/workspace-pr").StagedWorkspaceFile> = [
+      {
+        id: "tacsim.tool.battery_mk1",
+        repoPath: "tools/battery_mk1.json",
+        baselineDoc: null,
+        currentDoc: {
+          version: 1,
+          id: "tacsim.tool.battery_mk1",
+          label: "Mk1 rig battery",
+          role: {
+            battery: {
+              capacity_cu: 100000,
+              bay_recharge_cu_per_ic_hour: 50000,
+              drive_cu_per_nominal_cell: 15,
+              reserve_permille: 50,
+            },
+          },
+          note: "Standard Mk1 rig battery.",
+        },
+        checked: true,
+        digest: "sig1",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.tool.drill_core_mk1",
+        repoPath: "tools/drill_core_mk1.json",
+        baselineDoc: null,
+        currentDoc: {
+          version: 1,
+          id: "tacsim.tool.drill_core_mk1",
+          label: "Mk1 core drill",
+          role: {
+            drill: {
+              cycle_s: 1800,
+              rock_factor: 2,
+              energy_cu: 2000,
+              yield_t: { lean: 1, fair: 2, rich: 3 },
+            },
+          },
+          note: "Standard Mk1 core drill.",
+        },
+        checked: true,
+        digest: "sig2",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.tool.scanner_mk1",
+        repoPath: "tools/scanner_mk1.json",
+        baselineDoc: null,
+        currentDoc: {
+          version: 1,
+          id: "tacsim.tool.scanner_mk1",
+          label: "Mk1 survey mast",
+          role: {
+            scanner: {
+              scan_s: 600,
+              scan_radius_cells: 48,
+              mast_cm: 250,
+              scan_cu: 1000,
+              sound_s: 1200,
+              sound_radius_cells: 16,
+              quiet_radius_cells: 8,
+              sound_cu: 2000,
+            },
+          },
+          note: "Standard Mk1 survey mast.",
+        },
+        checked: true,
+        digest: "sig3",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
+
+    const { getByTestId, getAllByTestId } = render(WorkspacePrDrawer, {
+      props: {
+        stagedFiles,
+        onCheckAll: vi.fn().mockResolvedValue(undefined),
+        onSelectFile: vi.fn(),
+        onRevertFile: vi.fn(),
+        onToggleHistorical: vi.fn(),
+      },
+    });
+
+    const execBar = getByTestId("workspace-executive-matrix-bar");
+    expect(execBar.textContent).toContain("Executive Catalog Matrix:");
+    expect(execBar.textContent).toContain("1/10 domains");
+    expect(getAllByTestId("executive-domain-chip")).toHaveLength(1);
+    expect(getAllByTestId("executive-domain-chip")[0]!.textContent).toContain(
+      "Surface Mining & Field-Ops Suite",
+    );
+
+    await fireEvent.click(getByTestId("copy-executive-dossier-md-btn"));
+    expect(getByTestId("executive-dossier-copy-note").textContent).toContain(
+      "Executive Dossier (.md)",
+    );
+
+    await fireEvent.click(getByTestId("append-executive-dossier-btn"));
+    expect(document.body.textContent).toContain(
+      "Appended Executive Catalog Matrix Dossier to PR description.",
+    );
+  });
 });

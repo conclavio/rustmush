@@ -214,6 +214,7 @@ import {
 import {
   analyzeWorkspaceQualityDelta,
   analyzeWorkspaceQualityRollup,
+  auditWorkspaceCatalogExecutiveMatrix,
   healWorkspaceStagedPacks,
   runWorkspaceReleasePipeline,
   type WorkspaceQualityFileInput,
@@ -11420,6 +11421,67 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(auditCatalogFieldOpsSuite(fosSec.resourcesOnlyHalf, [], [])).toEqual(
         fosSec.expectedResourcesOnly,
+      );
+    }
+
+    // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier (engine #160)
+    {
+      const ecmSec = FIXTURE.workspaceCatalogExecutiveMatrix;
+      const toEcmFiles = (
+        arr: Array<{ packId: string; doc: JsonValue }>,
+      ): WorkspaceQualityFileInput[] =>
+        arr.map((p) => ({ id: p.packId, repoPath: "", currentDoc: p.doc }));
+      const dedupEcm = (list: WorkspaceQualityFileInput[]): WorkspaceQualityFileInput[] => {
+        const seen = new Set<string>();
+        const out: WorkspaceQualityFileInput[] = [];
+        for (const f of list) {
+          if (seen.has(f.id)) continue;
+          seen.add(f.id);
+          out.push(f);
+        }
+        return out;
+      };
+
+      const multiDomainAllTen = dedupEcm([
+        ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.balancedArsenal),
+        ...toEcmFiles(FIXTURE.catalogSensorEwSuiteMatrix.shippedTriadPacks),
+        ...toEcmFiles(FIXTURE.catalogUnitFleetMatrix.representativeSixClassFleet),
+        ...toEcmFiles(FIXTURE.catalogSpaceOrdnanceSuiteMatrix.shippedSpaceOrdnance),
+        ...toEcmFiles(FIXTURE.catalogEconomyNetworkMatrix.healthyEconomyNetwork),
+        ...toEcmFiles(FIXTURE.catalogStationPortfolioMatrix.healthyHubAndOutpost),
+        ...toEcmFiles(FIXTURE.catalogBallisticsPowerSuiteMatrix.shippedSupportAndWeapons),
+        ...toEcmFiles(FIXTURE.catalogRelayHardwareEcosystemMatrix.shippedInfrastructure),
+        ...toEcmFiles(FIXTURE.catalogCharterPortfolioMatrix.shippedPortfolio),
+        ...toEcmFiles(FIXTURE.catalogFieldOpsSuiteMatrix.shippedFieldOpsSuite),
+      ]);
+      const cleanReadyRelease = dedupEcm([
+        ...toEcmFiles(FIXTURE.catalogSensorEwSuiteMatrix.shippedTriadPacks),
+        ...toEcmFiles(FIXTURE.catalogUnitFleetMatrix.representativeSixClassFleet),
+        ...toEcmFiles(FIXTURE.catalogSpaceOrdnanceSuiteMatrix.shippedSpaceOrdnance),
+      ]);
+      const conditionalRelease = dedupEcm([
+        ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.balancedArsenal),
+        ...toEcmFiles(FIXTURE.catalogSensorEwSuiteMatrix.partialSightOnlyPacks),
+      ]);
+      const mixedBlockedFiles = dedupEcm([
+        ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.degradedArsenal),
+        ...toEcmFiles(FIXTURE.catalogFieldOpsSuiteMatrix.degradedFieldOpsSuite),
+      ]);
+
+      expect(auditWorkspaceCatalogExecutiveMatrix(multiDomainAllTen, null)).toEqual(
+        ecmSec.expectedMultiDomainAllTen,
+      );
+      expect(auditWorkspaceCatalogExecutiveMatrix(cleanReadyRelease, null)).toEqual(
+        ecmSec.expectedCleanReady,
+      );
+      expect(auditWorkspaceCatalogExecutiveMatrix(conditionalRelease, null)).toEqual(
+        ecmSec.expectedConditional,
+      );
+      expect(auditWorkspaceCatalogExecutiveMatrix(mixedBlockedFiles, null)).toEqual(
+        ecmSec.expectedMixedBlocked,
+      );
+      expect(auditWorkspaceCatalogExecutiveMatrix(ecmSec.noMatrixFiles, null)).toEqual(
+        ecmSec.expectedNoMatrix,
       );
     }
   });

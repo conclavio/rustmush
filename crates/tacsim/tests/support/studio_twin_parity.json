@@ -36468,5 +36468,509 @@
       "summary": "Field-Ops Suite Matrix Grade A (95%) · 1/1 packs · Tools 0/3 · Paired 0 cycles / 0t (0h) · 10 resources · 0 cabs · 0e/1w",
       "markdownReport": "## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 field-ops pack(s) (1/1 release-ready) · 0 tool(s) (0/3 roles: none) / 1 resource table(s) / 0 workshop tariff(s) / 0 cab template pack(s)\n- **Paired Rig Endurance:** Battery 0 cu usable · 0 drill cycles (0 t rich ore, 0 h) · 0 scans / 0 soundings\n- **Extraction & Bay Support:** 10 resource definition(s) · 0 cab-templated unit(s) · Workshop max refit 0 cr (no tariff)\n\n### Field-Ops Packs (Weakest First)\n\n| Pack | Role | Sub-Kind | Items | Readiness | Status |\n| :--- | :--- | :---: | :---: | :---: | :---: |\n| `resources.json` | resource_table | resources | 10 | A (100%) | ready |\n\n### Findings\n\n- **[WARNING / MISSING_MINING_TOOL_SUITE]** Mineral resource table is staged without any Doc 20 mining tool packs."
     }
+  },
+  "workspaceCatalogExecutiveMatrix": {
+    "noMatrixFiles": [
+      {
+        "id": "tacsim.mind.sample",
+        "repoPath": "minds/sample.rhai",
+        "currentDoc": {
+          "kind": "mind_script",
+          "source": "fn tick() {}"
+        }
+      }
+    ],
+    "expectedMultiDomainAllTen": {
+      "totalStagedFiles": 48,
+      "evaluatedDomainCount": 10,
+      "passingDomainCount": 5,
+      "warningDomainCount": 1,
+      "blockedDomainCount": 4,
+      "totalErrors": 12,
+      "totalWarnings": 7,
+      "averageDomainScore": 78,
+      "lowestDomainScore": 0,
+      "executiveScore": 55,
+      "grade": "D",
+      "verdict": "BLOCKED",
+      "domains": [
+        {
+          "domainId": "stations_casts",
+          "label": "Stations & Cast Portfolio",
+          "packCount": 9,
+          "score": 0,
+          "grade": "F",
+          "errorCount": 7,
+          "warningCount": 0,
+          "status": "blocked",
+          "summary": "Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w"
+        },
+        {
+          "domainId": "economy_supply",
+          "label": "Economy & Supply Network",
+          "packCount": 4,
+          "score": 41,
+          "grade": "D",
+          "errorCount": 3,
+          "warningCount": 1,
+          "status": "blocked",
+          "summary": "Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w"
+        },
+        {
+          "domainId": "relay_hardware",
+          "label": "Relay & Hardware Ecosystem",
+          "packCount": 5,
+          "score": 59,
+          "grade": "D",
+          "errorCount": 1,
+          "warningCount": 5,
+          "status": "blocked",
+          "summary": "Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w"
+        },
+        {
+          "domainId": "field_ops",
+          "label": "Surface Mining & Field-Ops Suite",
+          "packCount": 6,
+          "score": 84,
+          "grade": "B",
+          "errorCount": 1,
+          "warningCount": 0,
+          "status": "blocked",
+          "summary": "Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w"
+        },
+        {
+          "domainId": "charter_corridor",
+          "label": "Charter & Corridor Portfolio",
+          "packCount": 4,
+          "score": 95,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 1,
+          "status": "warn",
+          "summary": "Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w"
+        },
+        {
+          "domainId": "ground_support",
+          "label": "Ground Support & Power Suite",
+          "packCount": 7,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w"
+        },
+        {
+          "domainId": "ground_weapons",
+          "label": "Ground Weapons Arsenal",
+          "packCount": 5,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w"
+        },
+        {
+          "domainId": "sensor_ew",
+          "label": "Sensor & EW Suite",
+          "packCount": 4,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w"
+        },
+        {
+          "domainId": "space_ordnance",
+          "label": "Space Ordnance & Fits",
+          "packCount": 2,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w"
+        },
+        {
+          "domainId": "unit_fleet",
+          "label": "Unit Fleet Matrix",
+          "packCount": 6,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w"
+        }
+      ],
+      "topBlockers": [
+        {
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "severity": "error",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "targetId": "instrument_boards",
+          "message": "Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog."
+        },
+        {
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "severity": "error",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "targetId": "relay_blank",
+          "message": "Recipe references commodity 'relay_blank' which has no reference price in the goods catalog."
+        },
+        {
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "severity": "error",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "targetId": "relay_pair",
+          "message": "Recipe references commodity 'relay_pair' which has no reference price in the goods catalog."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "RESOURCE_TABLE_NOT_READY",
+          "targetId": "resources.json",
+          "message": "Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w)."
+        },
+        {
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "severity": "error",
+          "code": "HARDWARE_PACK_NOT_READY",
+          "targetId": "hardware/governed_hardware.json",
+          "message": "Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w)."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "DUPLICATE_NPC_ID",
+          "targetId": "npc.leila_mensah_kovacs",
+          "message": "Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.ilya_mendes",
+          "message": "Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.leila_mensah_kovacs",
+          "message": "Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.leila_mensah_kovacs",
+          "message": "Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.nadia_okafor_sato",
+          "message": "Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.rook_adeyemi",
+          "message": "Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "severity": "error",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "targetId": "npc.sana_okonkwo",
+          "message": "Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        }
+      ],
+      "summary": "Executive Catalog Matrix: Grade D (55% · Blocked) — 10/10 domains (5 ready, 1 warn, 4 blocked · 12e/7w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 55%)\n- **Domains Evaluated:** 10/10 (5 ready, 1 warn, 4 blocked) across 48 staged pack(s)\n- **Cross-Pack Findings:** 12 error(s), 7 warning(s)\n- **Score Profile:** average 78%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.nadia_okafor_sato`):** Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.rook_adeyemi`):** Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.sana_okonkwo`):** Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+    },
+    "expectedCleanReady": {
+      "totalStagedFiles": 12,
+      "evaluatedDomainCount": 3,
+      "passingDomainCount": 3,
+      "warningDomainCount": 0,
+      "blockedDomainCount": 0,
+      "totalErrors": 0,
+      "totalWarnings": 0,
+      "averageDomainScore": 100,
+      "lowestDomainScore": 100,
+      "executiveScore": 100,
+      "grade": "A",
+      "verdict": "RELEASE_READY",
+      "domains": [
+        {
+          "domainId": "sensor_ew",
+          "label": "Sensor & EW Suite",
+          "packCount": 4,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w"
+        },
+        {
+          "domainId": "space_ordnance",
+          "label": "Space Ordnance & Fits",
+          "packCount": 2,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w"
+        },
+        {
+          "domainId": "unit_fleet",
+          "label": "Unit Fleet Matrix",
+          "packCount": 6,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w"
+        }
+      ],
+      "topBlockers": [],
+      "summary": "Executive Catalog Matrix: Grade A (100% · Release Ready) — 3/10 domains (3 ready, 0 warn, 0 blocked · 0e/0w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Release Ready (Grade A · 100%)\n- **Domains Evaluated:** 3/10 (3 ready, 0 warn, 0 blocked) across 12 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 100%, lowest 100%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |"
+    },
+    "expectedConditional": {
+      "totalStagedFiles": 6,
+      "evaluatedDomainCount": 2,
+      "passingDomainCount": 1,
+      "warningDomainCount": 1,
+      "blockedDomainCount": 0,
+      "totalErrors": 0,
+      "totalWarnings": 2,
+      "averageDomainScore": 94,
+      "lowestDomainScore": 88,
+      "executiveScore": 92,
+      "grade": "A",
+      "verdict": "CONDITIONAL",
+      "domains": [
+        {
+          "domainId": "sensor_ew",
+          "label": "Sensor & EW Suite",
+          "packCount": 1,
+          "score": 88,
+          "grade": "B",
+          "errorCount": 0,
+          "warningCount": 2,
+          "status": "warn",
+          "summary": "Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w"
+        },
+        {
+          "domainId": "ground_weapons",
+          "label": "Ground Weapons Arsenal",
+          "packCount": 5,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w"
+        }
+      ],
+      "topBlockers": [
+        {
+          "domainId": "sensor_ew",
+          "domainLabel": "Sensor & EW Suite",
+          "severity": "warning",
+          "code": "MISSING_EW_ROLE",
+          "targetId": "filter",
+          "message": "Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+        },
+        {
+          "domainId": "sensor_ew",
+          "domainLabel": "Sensor & EW Suite",
+          "severity": "warning",
+          "code": "MISSING_EW_ROLE",
+          "targetId": "jammer",
+          "message": "Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+        }
+      ],
+      "summary": "Executive Catalog Matrix: Grade A (92% · Conditional) — 2/10 domains (1 ready, 1 warn, 0 blocked · 0e/2w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Conditional (Grade A · 92%)\n- **Domains Evaluated:** 2/10 (1 ready, 1 warn, 0 blocked) across 6 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 2 warning(s)\n- **Score Profile:** average 94%, lowest 88%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 1 | 88% | B | Warn | 0e/2w | Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 2)\n\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`filter`):** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`jammer`):** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+    },
+    "expectedMixedBlocked": {
+      "totalStagedFiles": 7,
+      "evaluatedDomainCount": 2,
+      "passingDomainCount": 0,
+      "warningDomainCount": 0,
+      "blockedDomainCount": 2,
+      "totalErrors": 8,
+      "totalWarnings": 6,
+      "averageDomainScore": 17,
+      "lowestDomainScore": 0,
+      "executiveScore": 12,
+      "grade": "F",
+      "verdict": "BLOCKED",
+      "domains": [
+        {
+          "domainId": "field_ops",
+          "label": "Surface Mining & Field-Ops Suite",
+          "packCount": 5,
+          "score": 0,
+          "grade": "F",
+          "errorCount": 6,
+          "warningCount": 1,
+          "status": "blocked",
+          "summary": "Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w"
+        },
+        {
+          "domainId": "ground_weapons",
+          "label": "Ground Weapons Arsenal",
+          "packCount": 2,
+          "score": 34,
+          "grade": "F",
+          "errorCount": 2,
+          "warningCount": 5,
+          "status": "blocked",
+          "summary": "Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w"
+        }
+      ],
+      "topBlockers": [
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "CAB_TEMPLATES_NOT_READY",
+          "targetId": "industry/bad_cabs.json",
+          "message": "Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w)."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "DUPLICATE_MINING_TOOL_ID",
+          "targetId": "tacsim.tool.dup_cell",
+          "message": "Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "MINING_TOOL_NOT_READY",
+          "targetId": "tools/tiny_battery.json",
+          "message": "Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w)."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "RESOURCE_TABLE_NOT_READY",
+          "targetId": "resources_broken.json",
+          "message": "Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w)."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+          "targetId": "tools/heavy_drill.json",
+          "message": "Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu)."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "error",
+          "code": "WORKSHOP_TARIFF_NOT_READY",
+          "targetId": "market/bad_tariff.json",
+          "message": "Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w)."
+        },
+        {
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "severity": "error",
+          "code": "DUPLICATE_WEAPON_ID",
+          "targetId": "tacsim.weapon.hot_beam",
+          "message": "Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json."
+        },
+        {
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "severity": "error",
+          "code": "WEAPON_PACK_NOT_READY",
+          "targetId": "weapons/beam_hot_a.json",
+          "message": "Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w)."
+        },
+        {
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "severity": "warning",
+          "code": "MISSING_MINING_TOOL_ROLE",
+          "targetId": "scanner",
+          "message": "Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad."
+        },
+        {
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "severity": "warning",
+          "code": "DUPLICATE_WEAPON_LABEL",
+          "targetId": "tacsim.weapon.hot_beam",
+          "message": "Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam."
+        },
+        {
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "severity": "warning",
+          "code": "MISSING_RANGE_BRACKET",
+          "targetId": "close",
+          "message": "Ground weapon arsenal has zero 'close' range-bracket weapons."
+        },
+        {
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "severity": "warning",
+          "code": "MISSING_RANGE_BRACKET",
+          "targetId": "long",
+          "message": "Ground weapon arsenal has zero 'long' range-bracket weapons."
+        }
+      ],
+      "summary": "Executive Catalog Matrix: Grade F (12% · Blocked) — 2/10 domains (0 ready, 0 warn, 2 blocked · 8e/6w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade F · 12%)\n- **Domains Evaluated:** 2/10 (0 ready, 0 warn, 2 blocked) across 7 staged pack(s)\n- **Cross-Pack Findings:** 8 error(s), 6 warning(s)\n- **Score Profile:** average 17%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | F | Blocked | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Ground Weapons Arsenal | 2 | 34% | F | Blocked | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[warning] `field_ops` / `MISSING_MINING_TOOL_ROLE` (`scanner`):** Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad.\n- **[warning] `ground_weapons` / `DUPLICATE_WEAPON_LABEL` (`tacsim.weapon.hot_beam`):** Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam.\n- **[warning] `ground_weapons` / `MISSING_RANGE_BRACKET` (`close`):** Ground weapon arsenal has zero 'close' range-bracket weapons.\n- **[warning] `ground_weapons` / `MISSING_RANGE_BRACKET` (`long`):** Ground weapon arsenal has zero 'long' range-bracket weapons."
+    },
+    "expectedNoMatrix": {
+      "totalStagedFiles": 1,
+      "evaluatedDomainCount": 0,
+      "passingDomainCount": 0,
+      "warningDomainCount": 0,
+      "blockedDomainCount": 0,
+      "totalErrors": 0,
+      "totalWarnings": 0,
+      "averageDomainScore": 0,
+      "lowestDomainScore": 0,
+      "executiveScore": 0,
+      "grade": "F",
+      "verdict": "NO_MATRIX_DOMAINS",
+      "domains": [],
+      "topBlockers": [],
+      "summary": "Executive Catalog Matrix: 0/10 domain matrices matched across 1 staged pack(s).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** No Matrix Domains (Grade F · 0%)\n- **Domains Evaluated:** 0/10 (0 ready, 0 warn, 0 blocked) across 1 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 0%, lowest 0%"
+    }
   }
 }

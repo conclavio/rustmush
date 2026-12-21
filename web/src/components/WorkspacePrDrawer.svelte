@@ -47,6 +47,7 @@
   import {
     analyzeWorkspaceQualityDelta,
     analyzeWorkspaceQualityRollup,
+    auditWorkspaceCatalogExecutiveMatrix,
     buildPrQualitySectionMarkdown,
     healWorkspaceStagedPacks,
     runWorkspaceReleasePipeline,
@@ -138,6 +139,22 @@
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
+  const executiveCatalogMatrix = $derived(auditWorkspaceCatalogExecutiveMatrix(stagedFiles, catalog));
+  let executiveDossierCopyNote = $state<string>("");
+
+  async function copyExecutiveDossierMarkdown(): Promise<void> {
+    if (executiveCatalogMatrix.evaluatedDomainCount === 0) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(executiveCatalogMatrix.markdownDossier);
+        executiveDossierCopyNote = "Copied Executive Dossier (.md)";
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    executiveDossierCopyNote = "Generated Executive Dossier (.md)";
+  }
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
@@ -911,6 +928,56 @@
   {/if}
   {#if localNotice}
     <div class="ws-banner ok">{localNotice}</div>
+  {/if}
+
+  {#if executiveCatalogMatrix.evaluatedDomainCount > 0}
+    <div class="batch-box" data-testid="workspace-executive-matrix-bar" aria-label="Executive multi-domain catalog matrix">
+      <div class="ws-toolbar">
+        <strong>
+          Executive Catalog Matrix: Grade {executiveCatalogMatrix.grade} ({executiveCatalogMatrix.executiveScore}%)
+        </strong>
+        <span>
+          {executiveCatalogMatrix.evaluatedDomainCount}/10 domains · {executiveCatalogMatrix.passingDomainCount} ready · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} blocked · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
+        </span>
+        <div class="ws-actions">
+          <button
+            type="button"
+            class="mini-auto-btn"
+            data-testid="copy-executive-dossier-md-btn"
+            onclick={() => void copyExecutiveDossierMarkdown()}
+          >
+            Copy Executive Dossier (.md)
+          </button>
+          <button
+            type="button"
+            class="mini-auto-btn"
+            data-testid="append-executive-dossier-btn"
+            onclick={() => {
+              const md = executiveCatalogMatrix.markdownDossier;
+              prBody = prBody ? `${prBody}\n\n${md}` : md;
+              localNotice = "Appended Executive Catalog Matrix Dossier to PR description.";
+            }}
+          >
+            Append Dossier to PR Body
+          </button>
+          {#if executiveDossierCopyNote}
+            <span data-testid="executive-dossier-copy-note">{executiveDossierCopyNote}</span>
+          {/if}
+        </div>
+      </div>
+      <div class="stage-filter-pills">
+        {#each executiveCatalogMatrix.domains as dom (dom.domainId)}
+          <span
+            class="badge"
+            class:ok={dom.status === "ready"}
+            class:warn={dom.status !== "ready"}
+            data-testid="executive-domain-chip"
+          >
+            {dom.label}: {dom.grade} ({dom.score}% · {dom.errorCount}e/{dom.warningCount}w)
+          </span>
+        {/each}
+      </div>
+    </div>
   {/if}
 
   {#if breakingChangeAudit}
