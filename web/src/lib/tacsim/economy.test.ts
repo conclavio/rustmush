@@ -499,6 +499,8 @@ import {
   buildMindSealLicenseStateRulesAdvisor,
   buildMindDoctrineTeachingLibraryRulesAdvisor,
   buildMindMetadataSandboxRulesAdvisor,
+  buildMindRuleSampleSidecarRulesAdvisor,
+  buildMindCanonicalCardSchemaRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11707,5 +11709,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mtd.checkMindsCommand).toBe("+minds");
     expect(mtd.checkCoreCommand).toBe("+core");
     expect(mtd.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave WZ: exposes metered rule sample sidecar (1/think, monotonic interval, zero intents) and canonical card schema (24 stock getters, 64 B .get cap) rules", () => {
+    // 1. Metered Rule Sample Sidecar
+    const smp = buildMindRuleSampleSidecarRulesAdvisor({});
+    expect(smp.status).toBe("mind_rule_sample_sidecar_rules_ready");
+    expect(smp.maxSamplesPerThink).toBe(1);
+    expect(smp.emitsZeroStationIntents).toBe(true);
+    expect(smp.checksProfileOwnerAndMonotonicInterval).toBe(true);
+    expect(smp.chargesContactScaledSampleFee).toBe(true);
+    expect(smp.bindsOffGridPictureTimestamp).toBe(true);
+    expect(smp.rules).toHaveLength(3);
+    expect(smp.checkMindsCommand).toBe("+minds");
+    expect(smp.checkPlansCommand).toBe("+sortie/plans");
+    expect(smp.checkCoreCommand).toBe("+core");
+
+    // 2. Canonical Read-Only Card Schema
+    const crd = buildMindCanonicalCardSchemaRulesAdvisor({});
+    expect(crd.status).toBe("mind_canonical_card_schema_rules_ready");
+    expect(crd.stockGetterCount).toBe(24);
+    expect(crd.maxFieldNameBytes).toBe(64);
+    expect(crd.valueVariantsCount).toBe(4);
+    expect(crd.sharedImmutableTypeNoPerSourceEngine).toBe(true);
+    expect(crd.stockGettersRequireStockShapedCard).toBe(true);
+    expect(crd.rules).toHaveLength(3);
+    expect(crd.checkMindsCommand).toBe("+minds");
+    expect(crd.checkPlansCommand).toBe("+sortie/plans");
+    expect(crd.checkTvCommand).toBe("+tv");
   });
 });

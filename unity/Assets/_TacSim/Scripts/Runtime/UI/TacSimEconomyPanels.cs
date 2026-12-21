@@ -2634,6 +2634,15 @@ namespace TacSim.UI
         private Button _mndMtdPlansBtn;
         public MindDoctrineTeachingLibraryRulesPlan LatestMindDoctrineTeachingLibraryRules { get; private set; }
         public MindMetadataSandboxRulesPlan LatestMindMetadataSandboxRules { get; private set; }
+        // Wave WZ (PR 239 — W-Series Finale): Metered Rule Sample Sidecar + Canonical Read-Only Card Schema
+        private Button _mndSmpMindsBtn;
+        private Button _mndSmpPlansBtn;
+        private Button _mndSmpCoreBtn;
+        private Button _mndCrdMindsBtn;
+        private Button _mndCrdPlansBtn;
+        private Button _mndCrdTvBtn;
+        public MindRuleSampleSidecarRulesPlan LatestMindRuleSampleSidecarRules { get; private set; }
+        public MindCanonicalCardSchemaRulesPlan LatestMindCanonicalCardSchemaRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5134,6 +5143,12 @@ namespace TacSim.UI
                 "mnd_mtd_minds" => _mndMtdMindsBtn,
                 "mnd_mtd_core" => _mndMtdCoreBtn,
                 "mnd_mtd_plans" => _mndMtdPlansBtn,
+                "mnd_smp_minds" => _mndSmpMindsBtn,
+                "mnd_smp_plans" => _mndSmpPlansBtn,
+                "mnd_smp_core" => _mndSmpCoreBtn,
+                "mnd_crd_minds" => _mndCrdMindsBtn,
+                "mnd_crd_plans" => _mndCrdPlansBtn,
+                "mnd_crd_tv" => _mndCrdTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8213,6 +8228,14 @@ namespace TacSim.UI
             _mndMtdMindsBtn = null;
             _mndMtdCoreBtn = null;
             _mndMtdPlansBtn = null;
+            LatestMindRuleSampleSidecarRules = null;
+            LatestMindCanonicalCardSchemaRules = null;
+            _mndSmpMindsBtn = null;
+            _mndSmpPlansBtn = null;
+            _mndSmpCoreBtn = null;
+            _mndCrdMindsBtn = null;
+            _mndCrdPlansBtn = null;
+            _mndCrdTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14819,6 +14842,14 @@ namespace TacSim.UI
             _mndMtdMindsBtn = null;
             _mndMtdCoreBtn = null;
             _mndMtdPlansBtn = null;
+            LatestMindRuleSampleSidecarRules = null;
+            LatestMindCanonicalCardSchemaRules = null;
+            _mndSmpMindsBtn = null;
+            _mndSmpPlansBtn = null;
+            _mndSmpCoreBtn = null;
+            _mndCrdMindsBtn = null;
+            _mndCrdPlansBtn = null;
+            _mndCrdTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23843,6 +23874,37 @@ namespace TacSim.UI
                 SetRect(_mndMtdCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndMtdPlansBtn = CreateButton(mtdcWy.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(mtdPlansCmdWy));
                 SetRect(_mndMtdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WZ (PR 239 — W-Series Finale): Metered Rule Sample Sidecar + Canonical Read-Only Card Schema
+                LatestMindRuleSampleSidecarRules = TacSimEconomyParsers.BuildMindRuleSampleSidecarRulesAdvisor(tradeForIndustry);
+                var smpWz = LatestMindRuleSampleSidecarRules;
+                var smpcWz = CreateCardRow(_industryOrderCardsRoot, "MindRuleSampleSidecarCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var smplWz = CreateText(smpcWz.transform, $"[RULE SAMPLE: {smpWz.StatusLabel}] {smpWz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(smplWz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string smpMindsCmdWz = smpWz.CheckMindsCommand;
+                string smpPlansCmdWz = smpWz.CheckPlansCommand;
+                string smpCoreCmdWz = smpWz.CheckCoreCommand;
+                _mndSmpMindsBtn = CreateButton(smpcWz.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(smpMindsCmdWz));
+                SetRect(_mndSmpMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndSmpPlansBtn = CreateButton(smpcWz.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smpPlansCmdWz));
+                SetRect(_mndSmpPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndSmpCoreBtn = CreateButton(smpcWz.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(smpCoreCmdWz));
+                SetRect(_mndSmpCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindCanonicalCardSchemaRules = TacSimEconomyParsers.BuildMindCanonicalCardSchemaRulesAdvisor(tradeForIndustry);
+                var crdWz = LatestMindCanonicalCardSchemaRules;
+                var crdcWz = CreateCardRow(_industryOrderCardsRoot, "MindCanonicalCardSchemaCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var crdlWz = CreateText(crdcWz.transform, $"[CARD SCHEMA: {crdWz.StatusLabel}] {crdWz.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(crdlWz.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string crdMindsCmdWz = crdWz.CheckMindsCommand;
+                string crdPlansCmdWz = crdWz.CheckPlansCommand;
+                string crdTvCmdWz = crdWz.CheckTvCommand;
+                _mndCrdMindsBtn = CreateButton(crdcWz.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(crdMindsCmdWz));
+                SetRect(_mndCrdMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndCrdPlansBtn = CreateButton(crdcWz.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crdPlansCmdWz));
+                SetRect(_mndCrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndCrdTvBtn = CreateButton(crdcWz.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crdTvCmdWz));
+                SetRect(_mndCrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

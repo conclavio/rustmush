@@ -32671,6 +32671,50 @@ namespace TacSim.UI
             plan.Rules.Add(new MindMetadataSandboxRuleRow { Id = "external_envelope_stays_authoritative_with_single_pass_retained_abi_check", Label = "External Envelope Remains Authoritative — Single-Pass Retained ABI Validation", ValueText = "Metadata never grants license or authority · Covers all retained Registry ABIs & optional think(view, card) check", Detail = "A revision's external saved envelope always remains authoritative; metadata is a checked declaration rather than a license or authority grant, and retained archival reads validate historical Registry ABIs and optional fn think(view, card) in one pass." });
             return plan;
         }
+
+        public static MindRuleSampleSidecarRulesPlan BuildMindRuleSampleSidecarRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindRuleSampleSidecarRulesPlan
+            {
+                MaxSamplesPerThink = 1,
+                EmitsZeroStationIntents = true,
+                ChecksProfileOwnerAndMonotonicInterval = true,
+                ChargesContactScaledSampleFee = true,
+                BindsOffGridPictureTimestamp = true,
+                Status = "mind_rule_sample_sidecar_rules_ready",
+                StatusLabel = "Max 1 Sample/Think · Contact-Scaled Fee · Owner & Clock Verified · Zero Direct Intents",
+                AdvisoryNote = "Published stock::rules() samples frozen bound profiles at most once per think from ThinkContext alone—charging a contact-scaled fee, verifying owner identity and monotonic intervals, binding off-grid view.t_ms without strikes, and emitting zero station intents.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckCoreCommand = "+core"
+            };
+            plan.Rules.Add(new MindRuleSampleSidecarRuleRow { Id = "memoized_once_per_think_with_zero_station_intents_and_contact_fee", Label = "Memoized Once per Think — Charges Contact-Scaled Fee & Emits Zero Station Intents", ValueText = "Max 1 sample/think (cached on ThinkContext) · Contact-scaled sample fee · Zero direct intents", Detail = "Published stock::rules() evaluates and charges the bound profile's contact-scaled sample fee at most once per think—caching the typed RuleSample sidecar on ThinkContext so repeated calls reuse it without double-charging and emitting zero station intents itself." });
+            plan.Rules.Add(new MindRuleSampleSidecarRuleRow { Id = "enforces_profile_owner_and_monotonic_sampling_interval_from_context", Label = "Verifies Profile Owner & Monotonic Clock Interval Strictly From ThinkContext", ValueText = "Zero script arguments · Requires profile_token.unit == ctx.unit & 0 <= view.t_ms <= lands_ms < next_lands_ms", Detail = "Scripts supply zero program, clock, unit, generation, or view parameters: the bridge pulls every bound strictly from ThinkContext and turns any owner mismatch or non-monotonic interval into a whole-think type fault." });
+            plan.Rules.Add(new MindRuleSampleSidecarRuleRow { Id = "binds_off_grid_captured_picture_timestamp_and_refuses_timer_tampering", Label = "Binds Off-Grid Picture Timestamp (view.t_ms) Without Strikes & Refuses Timer Mismatch", ValueText = "Stamps sampled_ms = view.t_ms · Off-grid captures land cleanly · Timer-stamped forgery strikes & drops intents", Detail = "Off-grid think collections bind sampled_ms to the actual captured picture time (view.t_ms) so valid samples land with zero strikes, whereas a sample stamped with the scheduled timer instead of its picture faults immediately on settlement." });
+            return plan;
+        }
+
+        public static MindCanonicalCardSchemaRulesPlan BuildMindCanonicalCardSchemaRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindCanonicalCardSchemaRulesPlan
+            {
+                StockGetterCount = 24,
+                MaxFieldNameBytes = 64,
+                ValueVariantsCount = 4,
+                SharedImmutableTypeNoPerSourceEngine = true,
+                StockGettersRequireStockShapedCard = true,
+                Status = "mind_canonical_card_schema_rules_ready",
+                StatusLabel = "24 Stock Getters · 64-Byte .get() Cap · 4 Value Types · Shared Immutable Card Type",
+                AdvisoryNote = "Every authored revision shares one read-only canonical Card type exposing metered closed-schema .get(field) (64-byte name cap, 4 value kinds, unit on miss) plus 24 stock compatibility getters active strictly on complete stock-shaped cards.",
+                CheckMindsCommand = "+minds",
+                CheckPlansCommand = "+sortie/plans",
+                CheckTvCommand = "+tv"
+            };
+            plan.Rules.Add(new MindCanonicalCardSchemaRuleRow { Id = "single_shared_immutable_card_type_with_closed_schema_get_method", Label = "One Shared Immutable Card Type — Metered .get(field) With 64-Byte Name Cap", ValueText = "Zero per-source engines · 4 value kinds (Integer, Boolean, Word, Set) · 64-byte field limit · Unit on miss", Detail = "Every authored revision shares one immutable Card type regardless of schema or profile count; generic closed-schema .get(field) charges a read fee, caps field names at 64 bytes, and returns unit on unknown keys with zero fallback values." });
+            plan.Rules.Add(new MindCanonicalCardSchemaRuleRow { Id = "twenty_four_pinned_stock_getters_in_struct_field_order", Label = "24 Stock Compatibility Getters Pinned in StockCard Field Order", ValueText = "24 stock fields (stance, band_permille -> engage_band_permille, close_m ... stop_unseen)", Detail = "Stock-shaped cards expose exactly 24 typed getters matching StockCard's field order (including band_permille aliasing engage_band_permille), translating enums directly to canonical serde words." });
+            plan.Rules.Add(new MindCanonicalCardSchemaRuleRow { Id = "explicit_stock_compatibility_prevents_silent_cross_schema_aliasing", Label = "Stock Aliases Active Strictly on Complete Stock-Shaped Cards", ValueText = "Custom authored schemas read unit from stock getters · Must use declared field names via .get()", Detail = "Stock compatibility is opt-in by shape: if an authored mind defines an unrelated custom schema, every stock compatibility getter returns unit so scripts explicitly read their declared field names through .get()." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -45712,5 +45756,53 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckCoreCommand = "+core";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MindRuleSampleSidecarRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindRuleSampleSidecarRulesPlan
+    {
+        public int MaxSamplesPerThink = 1;
+        public bool EmitsZeroStationIntents = true;
+        public bool ChecksProfileOwnerAndMonotonicInterval = true;
+        public bool ChargesContactScaledSampleFee = true;
+        public bool BindsOffGridPictureTimestamp = true;
+        public List<MindRuleSampleSidecarRuleRow> Rules { get; } = new List<MindRuleSampleSidecarRuleRow>();
+        public string Status = "mind_rule_sample_sidecar_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckCoreCommand = "+core";
+    }
+
+    public sealed class MindCanonicalCardSchemaRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindCanonicalCardSchemaRulesPlan
+    {
+        public int StockGetterCount = 24;
+        public int MaxFieldNameBytes = 64;
+        public int ValueVariantsCount = 4;
+        public bool SharedImmutableTypeNoPerSourceEngine = true;
+        public bool StockGettersRequireStockShapedCard = true;
+        public List<MindCanonicalCardSchemaRuleRow> Rules { get; } = new List<MindCanonicalCardSchemaRuleRow>();
+        public string Status = "mind_canonical_card_schema_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckPlansCommand = "+sortie/plans";
+        public string CheckTvCommand = "+tv";
     }
 }
