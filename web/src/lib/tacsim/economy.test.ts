@@ -597,6 +597,8 @@ import {
   buildEconomyManagedPaidResaleRulesAdvisor,
   buildTacticsUnitCustodyRulesAdvisor,
   buildTacticsSensorPolicyIngressRulesAdvisor,
+  buildEconomyManagedHousePurchaseRulesAdvisor,
+  buildEconomyMindRenewalTwinRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13383,5 +13385,38 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(sen.checkTvCommand).toBe("+tv");
     expect(sen.checkChartCommand).toBe("+chart");
     expect(sen.checkSortiePlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave YW: exposes Organization-Issued House Purchase and Shared Mind License Renewal Twin rules", () => {
+    // 1. Organization-Issued Original House Purchase Rules
+    const mhp = buildEconomyManagedHousePurchaseRulesAdvisor({});
+    expect(mhp.status).toBe("economy_managed_house_purchase_rules_ready");
+    expect(mhp.namespace).toBe("market.mind.house.v1");
+    expect(mhp.maxPayouts).toBe(3);
+    expect(mhp.requestsCarryFactsNotAuthority).toBe(true);
+    expect(mhp.privateHouseOutputWrappersPreventSubstitution).toBe(true);
+    expect(mhp.registersNoActionAndPublishesNoEntitlement).toBe(true);
+    expect(mhp.rules).toHaveLength(3);
+    expect(mhp.checkMindsCommand).toBe("+minds");
+    expect(mhp.checkMarketCommand).toBe("+market");
+    expect(mhp.checkCoopCommand).toBe("+coop");
+
+    // 2. Shared Mind License Renewal Twin Rules
+    const mrn = buildEconomyMindRenewalTwinRulesAdvisor({});
+    expect(mrn.status).toBe("economy_mind_renewal_twin_rules_ready");
+    expect(mrn.personalNamespace).toBe("market.mind.renewal.v1");
+    expect(mrn.issuerFamiliesCount).toBe(2);
+    expect(mrn.actionsPerIssuerCount).toBe(6);
+    expect(mrn.attemptKindsCount).toBe(4);
+    expect(mrn.defaultRenewalOfferIcSeconds).toBe(2419200);
+    expect(mrn.maxRenewalOfferIcSeconds).toBe(2419200);
+    expect(mrn.maxRenewalOfferBytes).toBe(8192);
+    expect(mrn.maxRenewalReceiptBytes).toBe(1024);
+    expect(mrn.retryPreservesOriginalOfferLineage).toBe(true);
+    expect(mrn.defaultCompositionGrantsNoRenewalAction).toBe(true);
+    expect(mrn.rules).toHaveLength(3);
+    expect(mrn.checkMindsCommand).toBe("+minds");
+    expect(mrn.checkMarketCommand).toBe("+market");
+    expect(mrn.checkCreditCommand).toBe("+credit");
   });
 });

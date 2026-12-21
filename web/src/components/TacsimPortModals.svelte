@@ -672,6 +672,8 @@
     buildEconomyManagedPaidResaleRulesAdvisor,
     buildTacticsUnitCustodyRulesAdvisor,
     buildTacticsSensorPolicyIngressRulesAdvisor,
+    buildEconomyManagedHousePurchaseRulesAdvisor,
+    buildEconomyMindRenewalTwinRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4600,6 +4602,12 @@
   );
   const liveTacticsSensorPolicyIngressRules = $derived(
     buildTacticsSensorPolicyIngressRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedHousePurchaseRules = $derived(
+    buildEconomyManagedHousePurchaseRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyMindRenewalTwinRules = $derived(
+    buildEconomyMindRenewalTwinRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25935,6 +25943,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsSensorPolicyIngressRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Organization-Issued House Purchase Owner (Max 3 Payouts · Typed House Wrappers)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedHousePurchaseRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedHousePurchaseRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedHousePurchaseRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="organization issued house mind purchase max 3 payouts fact only requests and private typed house funding and terminal output wrappers">
+                  <div class="order-card-head">
+                    <strong>House Purchase Owner</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedHousePurchaseRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedHousePurchaseRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Shared Mind License Renewal Twin (2 Issuers · 6 Actions · 28 IC-Day Offer)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyMindRenewalTwinRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMindRenewalTwinRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyMindRenewalTwinRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="shared mind license renewal twin personal and house issuers 6 actions 28 ic day offer 8k offer 1k receipt 4 attempt modes and lineage preserving retries">
+                  <div class="order-card-head">
+                    <strong>Mind Renewal Twin</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyMindRenewalTwinRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyMindRenewalTwinRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
