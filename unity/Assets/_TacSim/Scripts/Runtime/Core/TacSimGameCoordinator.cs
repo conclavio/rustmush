@@ -1910,7 +1910,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -6389,7 +6389,7 @@ namespace TacSim.Core
 
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(formatted);
+                Hud.AppendModalResponseLine(formatted, playerText: true);
 
             if (nar.Actor != null)
             {
@@ -6465,7 +6465,7 @@ namespace TacSim.Core
             Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
         }
 
-        internal void HandleServerSystemLine(string plainLine, string richMarkup)
+        internal void HandleServerSystemLine(string plainLine, string richMarkup, IReadOnlyList<string> serverOffers = null)
         {
             string trimmedLine = (plainLine ?? string.Empty).Trim();
 
@@ -6479,7 +6479,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6508,7 +6508,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6525,7 +6525,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 if (!suppressRecap) Hud.AppendLogLine(recapDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                 return;
             }
             if (_inRecapStream)
@@ -6539,7 +6539,7 @@ namespace TacSim.Core
                         ? $"<color=#BBD8EE>{richMarkup}</color>"
                         : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                     if (!suppressRecap) Hud.AppendLogLine(recapDisp);
-                    if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp);
+                    if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                     return;
                 }
                 _inRecapStream = false;
@@ -6607,10 +6607,10 @@ namespace TacSim.Core
             }
 
             // Review B-165: Player-authored Sys lines consumed by `+jobs`/`+job`, `+notes`, `+party`,
-            // or `+intel` must never feed chat-offer scraping, batch queues, or space/trade regexes.
+            // or `+intel` must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
-                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false);
+                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: serverOffers);
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
                 // from authoritative server sys/error lines (never from local echoes or UI refreshes).
                 bool isErrorMarkup = !string.IsNullOrEmpty(richMarkup) &&
@@ -6670,7 +6670,7 @@ namespace TacSim.Core
             if (!suppressCommsSpam)
                 Hud.AppendLogLine(display);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(display);
+                Hud.AppendModalResponseLine(display, playerText: consumedByPlayerAuthored, serverOffers: serverOffers);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))

@@ -473,6 +473,8 @@ namespace TacSim.UI
         private static readonly Regex OfferCoreAcceptRegex = new Regex(
             @"\+core/accept\s+#(\d+)=go\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // The total on the server's own quote line: `Quote #42: 5 × 10.00 cr = 50.00 cr — good until ...`.
+        private static readonly Regex OfferQuoteTotalRegex = new Regex(@"^\s*Quote #\d+: .+? = (.+?) — good until ", RegexOptions.Compiled);
         private static readonly Regex OfferMarketAcceptRegex = new Regex(
             @"\+market/accept\s+#?(\d+)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -3856,7 +3858,15 @@ namespace TacSim.UI
 
         public int ActiveChatOfferCount => _activeChatOffers.Count;
 
-        public void ObserveChatOfferLine(string plainLine, string speakerName = null, bool signedOnly = false)
+        /// <summary>
+        /// Folds one event into the offer chips. An NPC's speech (`signedOnly`) gives a chip only for a signed
+        /// offer; a system line gives one only for the commands in `serverOffers`.
+        /// </summary>
+        public void ObserveChatOfferLine(
+            string plainLine,
+            string speakerName = null,
+            bool signedOnly = false,
+            IReadOnlyList<string> serverOffers = null)
         {
             if (string.IsNullOrWhiteSpace(plainLine)) return;
 
@@ -3876,6 +3886,46 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(actorName))
                         _knownOfferActorNames[actorId] = actorName;
                 }
+
+                // Keep/re-surface pending passage/crew board button if clicked before contract activation
+                if (!signedOnly && _hasPendingBoardOffer)
+                {
+                    if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        UpsertChatOffer(_pendingBoardOffer);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("contract #", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        line.IndexOf("is active", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var readyChip = _pendingBoardOffer;
+                        if (readyChip.Label.IndexOf("(Ready)", StringComparison.OrdinalIgnoreCase) < 0)
+                            readyChip.Label += " (Ready)";
+                        _pendingBoardOffer = readyChip;
+                        UpsertChatOffer(readyChip);
+                        changed = true;
+                        continue;
+                    }
+                    if (line.IndexOf("comes aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("steps aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("welcome aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("boards the ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        line.IndexOf("is aboard", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _activeChatOffers.RemoveAll(o => string.Equals(o.Key, _pendingBoardOffer.Key, StringComparison.OrdinalIgnoreCase));
+                        _hasPendingBoardOffer = false;
+                        _pendingBoardOffer = default;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+
+            IReadOnlyList<string> readable = signedOnly ? subLines : (serverOffers ?? Array.Empty<string>());
+            for (int i = 0; i < readable.Count; i++)
+            {
+                string line = readable[i].Trim();
 
                 // 1. Passage quote with exact signed token: +passage/accept #801=30000.1796226491.<hash>
                 Match passTok = OfferPassageTokenRegex.Match(line);
@@ -3952,40 +4002,6 @@ namespace TacSim.UI
                     _hasPendingBoardOffer = true;
                     changed = true;
                     continue;
-                }
-
-                // 3b. Keep/re-surface pending passage/crew board button if clicked before contract activation
-                if (!signedOnly && _hasPendingBoardOffer)
-                {
-                    if (line.IndexOf("must be booked and its fare reserved before boarding", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        UpsertChatOffer(_pendingBoardOffer);
-                        changed = true;
-                        continue;
-                    }
-                    if (line.IndexOf("contract #", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        line.IndexOf("is active", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        var readyChip = _pendingBoardOffer;
-                        if (readyChip.Label.IndexOf("(Ready)", StringComparison.OrdinalIgnoreCase) < 0)
-                            readyChip.Label += " (Ready)";
-                        _pendingBoardOffer = readyChip;
-                        UpsertChatOffer(readyChip);
-                        changed = true;
-                        continue;
-                    }
-                    if (line.IndexOf("comes aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("steps aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("welcome aboard", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("boards the ", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        line.IndexOf("is aboard", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        _activeChatOffers.RemoveAll(o => string.Equals(o.Key, _pendingBoardOffer.Key, StringComparison.OrdinalIgnoreCase));
-                        _hasPendingBoardOffer = false;
-                        _pendingBoardOffer = default;
-                        changed = true;
-                        continue;
-                    }
                 }
 
                 // 4. Crew hire from +sortie/crew: +sortie/hire #802[=<64-hex>]
@@ -4070,7 +4086,7 @@ namespace TacSim.UI
                     continue;
                 }
 
-                // 7. Survey / Core / Market explicit accept commands (B-29: server sys lines only, never narrative speech)
+                // 7. Survey / Core / Market explicit accept commands (B-29: the server's own marked offers only, never speech)
                 if (signedOnly) continue;
                 Match surveyAcc = OfferSurveyAcceptRegex.Match(line);
                 if (surveyAcc.Success)
@@ -4080,8 +4096,9 @@ namespace TacSim.UI
                     {
                         Key = $"survey:{sid}",
                         TargetNpcId = sid,
-                        Label = $"Accept Survey {sid}",
-                        Command = $"+survey/accept {sid} go",
+                        // Without `go` the server states the terms and files nothing.
+                        Label = $"Review Survey {sid}",
+                        Command = $"+survey/accept {sid}",
                         IsSecondary = false,
                         HasSignedToken = false
                     });
@@ -4097,8 +4114,9 @@ namespace TacSim.UI
                     {
                         Key = $"core:{cid}",
                         TargetNpcId = cid,
-                        Label = $"Buy Core {cid}",
-                        Command = $"+core/accept {cid}=go",
+                        // Without `=go` the server states the price and takes nothing.
+                        Label = $"Review Core {cid}",
+                        Command = $"+core/accept {cid}",
                         IsSecondary = false,
                         HasSignedToken = false
                     });
@@ -4110,11 +4128,12 @@ namespace TacSim.UI
                 if (mktAcc.Success)
                 {
                     string qid = mktAcc.Groups[1].Value;
+                    Match total = OfferQuoteTotalRegex.Match(plainLine);
                     UpsertChatOffer(new ChatOfferChip
                     {
                         Key = $"market:{qid}",
                         TargetNpcId = qid,
-                        Label = $"Accept Quote #{qid}",
+                        Label = total.Success ? $"Accept Quote #{qid} ({total.Groups[1].Value})" : $"Accept Quote #{qid}",
                         Command = $"+market/accept {qid}",
                         IsSecondary = false,
                         HasSignedToken = false
@@ -11291,20 +11310,21 @@ namespace TacSim.UI
                 _modalScrollRect.verticalNormalizedPosition = 0f;
         }
 
-        private static bool IsRoomSpeechLine(string line)
-        {
-            if (string.IsNullOrEmpty(line)) return false;
-            if (line.StartsWith("<color=#BBD8EE>", StringComparison.Ordinal) ||
-                line.StartsWith("<color=#66CCFF>> ", StringComparison.Ordinal))
-                return false;
-            return line.IndexOf(" says, \"", StringComparison.Ordinal) >= 0;
-        }
-
-        public void AppendModalResponseLine(string richLine, bool resetPreviousResponses = false)
+        /// <summary>
+        /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
+        /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
+        /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
+        /// marked as its own offers in this line.
+        /// </summary>
+        public void AppendModalResponseLine(
+            string richLine,
+            bool resetPreviousResponses = false,
+            bool playerText = false,
+            IReadOnlyList<string> serverOffers = null)
         {
             if (_tradePanel != null && _tradePanel.activeSelf)
             {
-                if (!IsRoomSpeechLine(richLine))
+                if (!playerText)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
                     if (resetPreviousResponses)
@@ -11319,6 +11339,7 @@ namespace TacSim.UI
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');
+                            if (TacSimEconomyParsers.IsUnofferedJobLine(clean, serverOffers)) continue;
                             tabLines.Add(clean);
                             // A history reply runs past a small shared log; it keeps its own copy.
                             EconomyPanels?.HistoryReply.Ingest(clean);

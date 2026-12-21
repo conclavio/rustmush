@@ -107,7 +107,23 @@ pub(super) fn book(rig: &mut Rig, captain: ObjId, npc: ObjId, fare: &str) -> (u6
         "quoting has no authoritative effects: {quote}"
     );
     assert_eq!(next_contract(&rig.tw), before, "a quote is not a contract");
-    let (out, queued) = command(rig, captain, &acceptance(&quote));
+    // Both answers mark the next command as the server's own offer, which is all a client may
+    // make a button of.
+    let events = rig
+        .tw
+        .run(captain, &format!("+passage/offer #{}={fare}", npc.0));
+    let offered = mush_testkit::offered(&events);
+    assert!(
+        matches!(&offered[..], [one] if one.starts_with(&format!("+passage/accept #{}=", npc.0))),
+        "{offered:?}"
+    );
+    let events = rig.tw.run(captain, &acceptance(&quote));
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [format!("+passage/board #{}", npc.0)]
+    );
+    let out = rig.tw.seen_by(&events, captain).join("\n");
+    let queued = drain(&mut rig.tw);
     assert!(out.contains("Passage agreement filed"), "{out}");
     assert_eq!(queued.len(), 1, "one accepted booking: {out}");
     land_all(rig, &queued);

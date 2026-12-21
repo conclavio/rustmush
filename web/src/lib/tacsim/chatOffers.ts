@@ -3,6 +3,7 @@
  * in chat (`+passage/accept`, `+passage/board`, `+sortie/hire`, `+sortie/board`,
  * `+quest/accept`, `+quest/decline`, `+survey/accept`, `+core/accept`, `+market/accept`).
  */
+import type { RichText } from "../proto/RichText";
 
 export interface ChatOfferAction {
   key: string;
@@ -15,6 +16,18 @@ export interface ChatOfferAction {
 
 export const MAX_CHAT_OFFERS = 3;
 
+/**
+ * The tag the server puts on a command it offers (`mush_proto::OFFER_TAG`). A mail, a note, a
+ * recap or an order reaches the client as a system line too, so the words alone never prove who
+ * wrote them: a system line gives a chip only for a span with this tag.
+ */
+export const OFFER_TAG = "offer";
+
+/** The commands the server itself offers in this text. */
+export function serverOffersIn(text: RichText): string[] {
+  return text.filter((span) => span.tag === OFFER_TAG).map((span) => span.text.trim());
+}
+
 const ACTOR_HEADER_RE = /^([^:()\r\n]{2,60}?)\s+\(#(\d+)\):/;
 const PASSAGE_TOKEN_RE = /\+passage\/accept\s+#(\d+)=(\d+)\.(\d+)\.([0-9a-fA-F]{12,64})\b/i;
 const PASSAGE_SHORT_RE = /\+passage\/accept\s+#(\d+)(?!=)\b/i;
@@ -26,6 +39,8 @@ const QUEST_DECLINE_RE = /\+quest\/decline\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\
 const SURVEY_ACCEPT_RE = /\+survey\/accept\s+([A-Za-z0-9_#-]+)\s+go\b/i;
 const CORE_ACCEPT_RE = /\+core\/accept\s+#(\d+)=go\b/i;
 const MARKET_ACCEPT_RE = /\+market\/accept\s+#?(\d+)\b/i;
+/** The total on the server's own quote line, `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`. */
+const QUOTE_TOTAL_RE = /^Quote #\d+: .+? = (.+?) — good until /;
 
 function shortActorName(fullName: string | null | undefined): string {
   const trimmed = (fullName ?? "").trim();
@@ -48,12 +63,17 @@ function upsertOffer(list: ChatOfferAction[], next: ChatOfferAction): ChatOfferA
 
 export type ChatOfferSource = "sys" | "npc_narrative" | "player_narrative";
 
+/**
+ * Folds one event into the offer chips. A `sys` line gives a chip only for the commands in
+ * `serverOffers`; its other words teach actor names and the quoted total, nothing more.
+ */
 export function foldChatOffersFromLine(
   current: readonly ChatOfferAction[],
   knownActorNames: Map<string, string>,
   rawText: string,
   speakerName?: string | null,
   source: ChatOfferSource = "sys",
+  serverOffers: readonly string[] = [],
 ): ChatOfferAction[] {
   // Review B-29: Never synthesize clickable offer chips from player say/page/pose/channel lines.
   if (source === "player_narrative") return current as ChatOfferAction[];
@@ -71,16 +91,15 @@ export function foldChatOffersFromLine(
     return chosen || npcId;
   };
 
-  for (const rawLine of rawText.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim());
+  for (const line of lines) {
     const hdr = ACTOR_HEADER_RE.exec(line);
-    if (hdr) {
-      const name = hdr[1]?.trim();
-      const id = `#${hdr[2]}`;
-      if (name) knownActorNames.set(id, name);
-    }
+    const name = hdr?.[1]?.trim();
+    if (name) knownActorNames.set(`#${hdr?.[2]}`, name);
+  }
+
+  for (const line of source === "sys" ? serverOffers : lines) {
+    if (!line) continue;
 
     const passTok = PASSAGE_TOKEN_RE.exec(line);
     if (passTok && passTok[1] && passTok[2] && passTok[3] && passTok[4]) {
@@ -211,7 +230,7 @@ export function foldChatOffersFromLine(
     }
 
     // Review B-29: Unsigned commerce / contract offers (`+survey/accept`, `+core/accept`,
-    // `+market/accept`) are only accepted from authoritative server system lines, never narrative speech.
+    // `+market/accept`) come only from the server's own marked offers, never from speech.
     if (signedOnly) continue;
 
     const surveyAcc = SURVEY_ACCEPT_RE.exec(line);
@@ -220,8 +239,9 @@ export function foldChatOffersFromLine(
       next = upsertOffer(next, {
         key: `survey:${sid}`,
         targetNpcId: sid,
-        label: `Accept Survey ${sid}`,
-        command: `+survey/accept ${sid} go`,
+        // Without `go` the server states the terms and files nothing.
+        label: `Review Survey ${sid}`,
+        command: `+survey/accept ${sid}`,
         isSecondary: false,
         hasSignedToken: false,
       });
@@ -235,8 +255,9 @@ export function foldChatOffersFromLine(
       next = upsertOffer(next, {
         key: `core:${cid}`,
         targetNpcId: cid,
-        label: `Buy Core ${cid}`,
-        command: `+core/accept ${cid}=go`,
+        // Without `=go` the server states the price and takes nothing.
+        label: `Review Core ${cid}`,
+        command: `+core/accept ${cid}`,
         isSecondary: false,
         hasSignedToken: false,
       });
@@ -247,10 +268,11 @@ export function foldChatOffersFromLine(
     const mktAcc = MARKET_ACCEPT_RE.exec(line);
     if (mktAcc && mktAcc[1]) {
       const qid = mktAcc[1];
+      const total = QUOTE_TOTAL_RE.exec(lines[0] ?? "")?.[1];
       next = upsertOffer(next, {
         key: `market:${qid}`,
         targetNpcId: qid,
-        label: `Accept Quote #${qid}`,
+        label: total ? `Accept Quote #${qid} (${total})` : `Accept Quote #${qid}`,
         command: `+market/accept ${qid}`,
         isSecondary: false,
         hasSignedToken: false,

@@ -179,6 +179,15 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     assert!(quote.contains(&format!("core #{}", core.0)), "{quote}");
     assert!(quote.contains(head(r::RESALE_HOW)), "{quote}");
     let line = format!("+core/accept #{}=go", core.0);
+    let events = world
+        .rig
+        .tw
+        .run(buyer, &format!("+core/accept #{}", core.0));
+    assert_eq!(
+        mush_testkit::offered(&events),
+        [line.as_str()],
+        "the quote marks its command as the server's own offer"
+    );
     let (out, landed) = says(&mut world, buyer, &line);
     assert!(out.contains(head(r::RESALE_ACCEPTING)), "{out}");
     let receipt = landed_one(&line, &landed);

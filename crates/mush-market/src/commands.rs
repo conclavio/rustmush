@@ -762,7 +762,9 @@ fn quote(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     line
                 },
             );
-            info(ctx, msg);
+            let actor = ctx.actor;
+            let take = format!("+market/accept #{id}");
+            ctx.out.offer_to_actor(actor, "market", &msg, &[take]);
             Ok(())
         }
         Err(e) => Err(crate::buy::refuse_with_way(ctx, &e, Some(listing))),

@@ -655,6 +655,25 @@ namespace TacSim.UI
             @"\bat\s+([^(]+?)(?:\s*\(|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>
+        /// Whether a line reads as a job's `Take it:` or a crew `Accept:`/`Board:` line, but names a command the
+        /// server did not mark as its own offer. A note or an order can hold the same words, so such a line
+        /// must not reach the job cards.
+        /// </summary>
+        public static bool IsUnofferedJobLine(string rawLine, IReadOnlyList<string> serverOffers)
+        {
+            string line = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
+            Match m = RxJobTake.Match(line);
+            string command = m.Success ? m.Groups[3].Value : null;
+            if (command == null && (m = RxCrewAction.Match(line)).Success) command = m.Groups[1].Value;
+            if (command == null) return false;
+            for (int i = 0; serverOffers != null && i < serverOffers.Count; i++)
+            {
+                if (serverOffers[i] == command.Trim()) return false;
+            }
+            return true;
+        }
+
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
         {
             var result = new List<ParsedJobBoardCard>();
@@ -689,9 +708,8 @@ namespace TacSim.UI
                     if (tm.Success && !string.IsNullOrEmpty(pendingKind))
                     {
                         string takeCmd = tm.Groups[3].Value.Trim();
-                        if (seen.Add(takeCmd))
+                        if (ResolveJobPrimaryAction(takeCmd, out string label, out string cmd) && seen.Add(takeCmd))
                         {
-                            ResolveJobPrimaryAction(pendingKind, takeCmd, out string label, out string cmd);
                             result.Add(new ParsedJobBoardCard
                             {
                                 Kind = pendingKind,
@@ -1344,7 +1362,8 @@ namespace TacSim.UI
             return resolved;
         }
 
-        private static void ResolveJobPrimaryAction(string kind, string takeCmd, out string label, out string cmd)
+        /// <summary>The button for a job's command, or false for a command no job board prints.</summary>
+        private static bool ResolveJobPrimaryAction(string takeCmd, out string label, out string cmd)
         {
             string trimmed = takeCmd.Trim();
             string low = trimmed.ToLowerInvariant();
@@ -1356,14 +1375,13 @@ namespace TacSim.UI
                 !low.EndsWith(" go");
 
             cmd = needsGo ? trimmed + " go" : trimmed;
-            if (low.StartsWith("+haul/accept")) label = "ACCEPT HAUL";
-            else if (low.StartsWith("+escort/accept")) label = "ACCEPT ESCORT";
-            else if (low.StartsWith("+survey/accept")) label = "ACCEPT SURVEY";
-            else if (low.StartsWith("+salvage/accept")) label = "ACCEPT RETRIEVAL";
-            else if (low.StartsWith("+passage/offer")) label = "ASK FOR QUOTE";
-            else if (low.StartsWith("+sortie/hire")) label = "HIRE CREW";
-            else if (low.StartsWith("+sortie/board")) label = "BOARD CREW";
-            else label = $"ACCEPT {kind.ToUpperInvariant()}";
+            if (low.StartsWith("+haul/accept ")) label = "ACCEPT HAUL";
+            else if (low.StartsWith("+escort/accept ")) label = "ACCEPT ESCORT";
+            else if (low.StartsWith("+survey/accept ")) label = "ACCEPT SURVEY";
+            else if (low.StartsWith("+salvage/accept ")) label = "ACCEPT RETRIEVAL";
+            else if (low.StartsWith("+passage/offer ")) label = "ASK FOR QUOTE";
+            else label = null;
+            return label != null;
         }
 
         public static List<ParsedIndustryOrderCard> ParseIndustryOrderLines(

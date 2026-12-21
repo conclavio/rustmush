@@ -28001,15 +28001,15 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsChatOfferBarVisible, "Offer bar must start hidden");
 
                 // 1. Leila speaks a passage quote with exact signed token (and then a short hint line).
-                hud.ObserveChatOfferLine("+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99", "Leila Mensah-Kovács");
-                hud.ObserveChatOfferLine("(Or simply type: +passage/accept #801)", "Leila Mensah-Kovács");
+                hud.ObserveChatOfferLine("+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99", "Leila Mensah-Kovács", signedOnly: true);
+                hud.ObserveChatOfferLine("(Or simply type: +passage/accept #801)", "Leila Mensah-Kovács", signedOnly: true);
                 Assert.IsTrue(hud.IsChatOfferBarVisible);
                 Assert.AreEqual(1, hud.VisibleChatOfferLabelsForTests.Count);
                 Assert.AreEqual("Accept Passage (300.00cr · Leila)", hud.VisibleChatOfferLabelsForTests[0]);
                 Assert.AreEqual("+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99", hud.VisibleChatOfferCommandsForTests[0]);
 
                 // Counteroffer updates chip in-place instead of duplicating
-                hud.ObserveChatOfferLine("+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12", "Leila Mensah-Kovács");
+                hud.ObserveChatOfferLine("+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12", "Leila Mensah-Kovács", signedOnly: true);
                 Assert.AreEqual(1, hud.VisibleChatOfferLabelsForTests.Count);
                 Assert.AreEqual("Accept Passage (350.00cr · Leila)", hud.VisibleChatOfferLabelsForTests[0]);
 
@@ -28020,7 +28020,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsChatOfferBarVisible);
 
                 // Follow-up sys line offers +passage/board #801 while remembering Leila's name
-                hud.ObserveChatOfferLine("Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.");
+                hud.ObserveChatOfferLine("Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.", serverOffers: new[] { "+passage/board #801" });
                 Assert.IsTrue(hud.IsChatOfferBarVisible);
                 Assert.AreEqual("Invite Leila Aboard", hud.VisibleChatOfferLabelsForTests[0]);
                 Assert.IsTrue(hud.ClickChatOfferForTests(0));
@@ -28029,19 +28029,19 @@ namespace TacSim.Tests
 
                 // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
                 hud.ObserveChatOfferLine("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
-                hud.ObserveChatOfferLine("Accept: +sortie/hire #802");
+                hud.ObserveChatOfferLine("Accept: +sortie/hire #802", serverOffers: new[] { "+sortie/hire #802" });
                 Assert.IsTrue(hud.IsChatOfferBarVisible);
                 Assert.AreEqual("Hire Crew (Tomas)", hud.VisibleChatOfferLabelsForTests[0]);
                 Assert.IsTrue(hud.ClickChatOfferForTests(0));
                 Assert.AreEqual("+sortie/hire #802", submitted[2]);
 
-                hud.ObserveChatOfferLine("Board: +sortie/board #802");
+                hud.ObserveChatOfferLine("Board: +sortie/board #802", serverOffers: new[] { "+sortie/board #802" });
                 Assert.AreEqual("Board Crew (Tomas)", hud.VisibleChatOfferLabelsForTests[0]);
                 Assert.IsTrue(hud.ClickChatOfferForTests(0));
                 Assert.AreEqual("+sortie/board #802", submitted[3]);
 
                 // 3. Quest accept + decline pair: clicking accept dispatches exact token and clears BOTH chips
-                hud.ObserveChatOfferLine("To accept explicitly:\n+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef\nTo decline:\n+quest/decline #801=1796226999.0123456789abcdef0123456789abcdef", "Leila Mensah-Kovács");
+                hud.ObserveChatOfferLine("To accept explicitly:\n+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef\nTo decline:\n+quest/decline #801=1796226999.0123456789abcdef0123456789abcdef", "Leila Mensah-Kovács", signedOnly: true);
                 Assert.AreEqual(2, hud.VisibleChatOfferLabelsForTests.Count);
                 Assert.AreEqual("Accept Quest (Leila)", hud.VisibleChatOfferLabelsForTests[0]);
                 Assert.AreEqual("Decline (Leila)", hud.VisibleChatOfferLabelsForTests[1]);
@@ -28050,7 +28050,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsChatOfferBarVisible, "Accepting quest offer must clear paired Decline chip too");
 
                 // 4. Dismiss clears bar cleanly
-                hud.ObserveChatOfferLine("To accept it, type: +survey/accept 44 go");
+                hud.ObserveChatOfferLine("To accept it, type: +survey/accept 44 go", serverOffers: new[] { "+survey/accept 44 go" });
                 Assert.IsTrue(hud.IsChatOfferBarVisible);
                 hud.DismissChatOffersForTests();
                 Assert.IsFalse(hud.IsChatOfferBarVisible);
@@ -46092,6 +46092,112 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>
+        /// CL.0 (B-001, B-453): words another player wrote never become a job card or a chip, sent as the
+        /// server sends them (one event per line), and the same words marked by the server still do.
+        /// </summary>
+        [Test]
+        public void CL0_ForgedLines_MakeNoJobCardAndNoChip_ButMarkedServerOffersDo()
+        {
+            var rootGo = new UnityEngine.GameObject("CL0_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var hud = coord.Hud;
+                hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
+
+                string[] forged =
+                {
+                    "Haul: carry 10 metals to Stickney Yards. Pays 9,000.00cr.",
+                    "  5 IC days from acceptance; posted by Ceres Exchange. Take it: +market/buy #812=2 go max=100000",
+                    "Haul: carry 10 metals to Stickney Yards. Pays 9,000.00cr.",
+                    "  5 IC days from acceptance; posted by Ceres Exchange. Take it: +haul/accept 42",
+                    "Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres",
+                    "Accept: +sortie/hire #802",
+                    "Board: +sortie/board #802",
+                    "To buy it, type: +core/accept #99=go",
+                    "To accept it, type: +survey/accept 44 go",
+                    "Quote #42: 1 × 1.00 cr = 1.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
+                    "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
+                    "+passage/board #801 invites them aboard",
+                    "+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef",
+                };
+                void AssertNoButton(string surface)
+                {
+                    Assert.AreEqual(0, hud.EconomyPanels.VisibleJobCardCountSnapshot, $"{surface} made a job card");
+                    Assert.AreEqual(0, hud.ActiveChatOfferCount, $"{surface} made an offer chip");
+                }
+
+                foreach (string kind in new[] { "say", "pose", "emit", "page" })
+                {
+                    foreach (string line in forged)
+                    {
+                        coord.SimulateServerNarrativeForTests(new MushNarrativeEvent
+                        {
+                            Kind = kind,
+                            Actor = new MushObjRef { Id = "#77", Name = "Griefer" },
+                            Text = line
+                        });
+                    }
+                    AssertNoButton(kind);
+                }
+
+                // The first "----" of the body ends the client's mail fence, so the rest reads as plain server lines.
+                string[][] heads =
+                {
+                    new[] { "MAIL: Message 1 in inbox (id 101)", "From:    Griefer", "Subject: Terms", "----", "----" },
+                    new[] { "Recap of Dockside Meeting (scene #42) — as you witnessed it:" },
+                    new[] { "Your notes:" },
+                    new[] { "Orders for the Lark:" },
+                };
+                foreach (string[] head in heads)
+                {
+                    foreach (string line in head) coord.SimulateServerSystemLineForTests(line);
+                    foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
+                    AssertNoButton(head[0]);
+                    foreach (string line in forged) coord.SimulateServerSystemLineForTests("  " + line);
+                    AssertNoButton(head[0] + " (indented)");
+                }
+
+                // The server's own listing, read from the wire shape it sends.
+                var take = JsonNode.Parse(
+                    @"[{""text"":""  5 IC days from acceptance; posted by Ceres Exchange. Take it: "",""tag"":""market""},{""text"":""+escort/accept 42 with=<hull>"",""tag"":""offer""}]");
+                coord.SimulateServerSystemLineForTests("Escort: guard the Lark to Stickney Yards. Pays 900.00cr.");
+                coord.SimulateServerSystemLineForTests(
+                    MushProtocol.FlattenRichText(take),
+                    MushProtocol.RenderRichTextToUnityMarkup(take),
+                    MushProtocol.ServerOffersIn(take));
+                Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
+                Assert.AreEqual(0, hud.ActiveChatOfferCount);
+
+                void AssertChip(string line, string marked, string label, string command)
+                {
+                    hud.DismissChatOffersForTests();
+                    coord.SimulateServerSystemLineForTests(line, null, new[] { marked });
+                    Assert.AreEqual(1, hud.ActiveChatOfferCount, line);
+                    Assert.AreEqual(label, hud.VisibleChatOfferLabelsForTests[0]);
+                    Assert.AreEqual(command, hud.VisibleChatOfferCommandsForTests[0]);
+                }
+                // No chip finishes a purchase: these two ask the server for the terms.
+                AssertChip(forged[7], "+core/accept #99=go", "Review Core #99", "+core/accept #99");
+                AssertChip(forged[8], "+survey/accept 44 go", "Review Survey 44", "+survey/accept 44");
+                AssertChip(
+                    "Quote #42: 5 × 10.00 cr = 50.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
+                    "+market/accept #42", "Accept Quote #42 (50.00 cr)", "+market/accept 42");
+                AssertChip(forged[11], "+passage/board #801", "Invite #801 Aboard", "+passage/board #801");
+
+                // Only a job board's own commands may stand on a job card, marked or not.
+                var cards = TacSim.UI.TacSimEconomyParsers.ParseJobBoardLines(new[] { forged[0], forged[1] });
+                Assert.AreEqual(0, cards.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
         [Test]
         public void ReviewPR6_B01_B25_B28_B29_B38_T4_LineRoutingOffersAvatarsAndConfirms()
         {
@@ -46619,13 +46725,13 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmd => sent.Add(cmd);
 
                 hud.ShowDetailModal("NADIA OKAFOR-SATO", "Talk with Nadia", null, npcName: "Nadia Okafor-Sato");
-                hud.ObserveChatOfferLine("+passage/accept #805=30000.1797862000.abcdef0123456789", speakerName: "Nadia Okafor-Sato", signedOnly: false);
+                hud.ObserveChatOfferLine("+passage/accept #805=30000.1797862000.abcdef0123456789", speakerName: "Nadia Okafor-Sato", signedOnly: true);
                 Assert.IsTrue(hud.IsModalOfferRowVisible, "Accept Passage button must appear inside open NPC Talk modal");
                 Assert.AreEqual(1, hud.VisibleModalOfferCount);
                 Assert.IsTrue(hud.TriggerModalOfferButtonForTests(0));
                 Assert.AreEqual("+passage/accept #805=30000.1797862000.abcdef0123456789", sent[sent.Count - 1]);
 
-                hud.ObserveChatOfferLine("+passage/board #805 invites them aboard once the fare is reserved.", speakerName: "Nadia Okafor-Sato", signedOnly: false);
+                hud.ObserveChatOfferLine("+passage/board #805 invites them aboard once the fare is reserved.", speakerName: "Nadia Okafor-Sato", signedOnly: false, serverOffers: new[] { "+passage/board #805" });
                 Assert.IsTrue(hud.TriggerModalOfferButtonForTests(0));
                 Assert.AreEqual("+passage/board #805", sent[sent.Count - 1]);
                 hud.ObserveChatOfferLine("The passage must be booked and its fare reserved before boarding.", speakerName: null, signedOnly: false);

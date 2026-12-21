@@ -9405,6 +9405,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Follow-up sys confirmation surfaces Invite Leila Aboard
     store.observeSys(
       "Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.",
+      false,
+      ["+passage/board #801"],
     );
     expect(store.chatOffers).toHaveLength(1);
     expect(store.chatOffers[0]?.label).toBe("Invite Leila Aboard");
@@ -9412,9 +9414,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
     store.observeSys("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
-    store.observeSys("Accept: +sortie/hire #802");
+    store.observeSys("Accept: +sortie/hire #802", false, ["+sortie/hire #802"]);
     expect(store.chatOffers.some((o) => o.label === "Hire Crew (Tomas)" && o.command === "+sortie/hire #802")).toBe(true);
-    store.observeSys("Board: +sortie/board #802");
+    store.observeSys("Board: +sortie/board #802", false, ["+sortie/board #802"]);
     expect(store.chatOffers.some((o) => o.label === "Board Crew (Tomas)" && o.command === "+sortie/board #802")).toBe(true);
 
     // 3. Quest accept + decline pair clears together on consume
@@ -9437,7 +9439,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       exits: [],
       ambient: {},
     });
-    store.observeSys("To accept it, type: +survey/accept 44 go");
+    store.observeSys("To accept it, type: +survey/accept 44 go", false, ["+survey/accept 44 go"]);
     expect(store.chatOffers).toHaveLength(1);
     store.observeRoom({
       id: "#101",

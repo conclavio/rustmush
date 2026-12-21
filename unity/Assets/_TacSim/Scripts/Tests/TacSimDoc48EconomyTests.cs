@@ -83,7 +83,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("·", hud.EconomyPanels.LatestHistory.BidSparkline);
 
                 // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
-                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"");
+                hud.AppendModalResponseLine("<b>Margit</b> says, \"Try the metals bid today.\"", playerText: true);
                 var histOut = typeof(TacSimEconomyPanels).GetField("_historyOutputText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud.EconomyPanels) as Text;
                 StringAssert.DoesNotContain("Margit", histOut.text);
 
@@ -6748,11 +6748,11 @@ namespace TacSim.Tests
             var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
             {
                 "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-                "  3d left; posted by Station. Take it: +haul/take 11 go",
+                "  3d left; posted by Station. Take it: +haul/accept 11",
                 "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
-                "  5d left; posted by Guild. Take it: +haul/take 12 go",
+                "  5d left; posted by Guild. Take it: +haul/accept 12",
                 "Haul: carry 15 metal concentrate to Ligeia Terminal. Pays 4,500.00cr.",
-                "  8d left; posted by Factor. Take it: +haul/take 13 go"
+                "  8d left; posted by Factor. Take it: +haul/accept 13"
             });
             Assert.AreEqual(3, jobCards.Count);
             var rankedJobs = TacSimEconomyParsers.EvaluateAndRankJobCards(

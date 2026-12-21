@@ -744,15 +744,14 @@ fn accept(ctx: &mut Ctx<'_>, id: &str, go: bool) -> Result<(), CmdError> {
     if !go {
         let pockets = block_pocket_count(ctx.w, offer);
         let reward = crate::port::coop::money_minor(ctx, row.reward_minor);
-        say(
-            ctx,
-            format!(
-                "Occator offers {reward} for fresh detailed soundings of all {pockets} pockets in {} block {}, within {} IC days. Funding follows once the filing lands. To accept it, type: +survey/accept {id} go",
-                offer.site_name,
-                char::from(b'A' + offer.block),
-                offer.term_ic_s / 86_400
-            ),
+        let line = format!(
+            "Occator offers {reward} for fresh detailed soundings of all {pockets} pockets in {} block {}, within {} IC days. Funding follows once the filing lands. To accept it, type: +survey/accept {id} go",
+            offer.site_name,
+            char::from(b'A' + offer.block),
+            offer.term_ic_s / 86_400
         );
+        let take = format!("+survey/accept {id} go");
+        ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, &[take]);
         if let Some(terms) = &row.standing {
             say(ctx, standing::preview_line(ctx.w, terms));
         }

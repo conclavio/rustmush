@@ -46,7 +46,7 @@ use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
     ChatOfferAction, OfferSource, consume_chat_offer_key, fold_chat_offers_from_source,
     is_background_ui_query, looks_like_untrusted_sys_block, osc52_copy_bytes,
-    sanitize_chat_offer_prose, should_always_show_sys_in_scrollback,
+    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
@@ -3103,7 +3103,9 @@ impl TuiApp {
                         &mut self.known_offer_actors,
                         &safe_plain,
                         None,
-                        OfferSource::System,
+                        OfferSource::System {
+                            offers: &server_offers(text),
+                        },
                     );
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.observe_sys(&safe_plain);
@@ -3312,23 +3314,14 @@ impl TuiApp {
             }
             OutputEvent::Narrative { kind, actor, text } => {
                 let raw_plain = sanitize(&text.to_plain_text());
-                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`
-                // by a non-player actor). Player say/pose/page/whisper/emit never create chips.
-                let is_non_player_say = *kind == mush_proto::NarrativeKind::Say
-                    && actor.as_ref().is_some_and(|a| {
-                        let clean_name = sanitize(&a.name);
-                        let is_self = self
-                            .manifest
-                            .character
-                            .as_deref()
-                            .is_some_and(|me| me.eq_ignore_ascii_case(&clean_name));
-                        let is_connected_player = self
-                            .who
-                            .iter()
-                            .any(|w| w.name.eq_ignore_ascii_case(&clean_name));
-                        !is_self && !is_connected_player
-                    });
-                if is_non_player_say {
+                // B-60: Only extract signed HMAC offer tokens from spoken NPC speech (`Say`).
+                // The room names its NPCs by id; the WHO list is a poll old, so a player who
+                // just connected is not on it yet and must not pass for an NPC.
+                let is_npc_say = *kind == mush_proto::NarrativeKind::Say
+                    && actor
+                        .as_ref()
+                        .is_some_and(|a| self.is_room_npc(a.id.as_str()));
+                if is_npc_say {
                     offer_extracted_for_event = fold_chat_offers_from_source(
                         &mut self.chat_offers,
                         &mut self.known_offer_actors,
@@ -9480,6 +9473,14 @@ impl TuiApp {
                 Some(Instant::now() + std::time::Duration::from_millis(2_200));
         }
         r.push_submit(cmd);
+    }
+
+    /// Whether the room frame lists `id` among its NPCs.
+    fn is_room_npc(&self, id: &str) -> bool {
+        self.room
+            .as_ref()
+            .and_then(|room| room.ambient.get("occupants")?.get("npcs")?.as_array())
+            .is_some_and(|npcs| npcs.iter().any(|npc| npc.as_str() == Some(id)))
     }
 
     /// Active 1-click chat offers extracted from recent NPC speech / `Sys` lines.
@@ -21410,8 +21411,10 @@ mod tests {
         assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
 
         // PR #1347 + Wave A + B-60: extract signed chat offer, sanitize prose, 2-step Ctrl+Y confirm
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+            "system",
             "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
+            &["+passage/accept #801=30000.1730000000.abcdef1234567890"],
         )));
         assert_eq!(app.chat_offers().len(), 1);
         assert!(app.chat_offers()[0].has_signed_token);
@@ -21687,6 +21690,136 @@ mod tests {
         assert!(transit.contains("Est Payout 600cr"));
     }
 
+    /// CL.0 (B-026, B-453): words another player wrote never become a chip, sent as the server
+    /// sends them: one event per line.
+    #[test]
+    fn cl0_a_players_words_never_make_a_chip_and_no_chip_holds_go() {
+        let mut app = app();
+        let room = |npcs: serde_json::Value| {
+            OutputEvent::Room(RoomView {
+                id: "#10".into(),
+                name: "Bay A".into(),
+                desc: RichText::plain("Bay A"),
+                exits: Vec::new(),
+                contents: Vec::new(),
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "occupants".into(),
+                    serde_json::json!({ "npcs": npcs, "players": ["#77"] }),
+                )]),
+            })
+        };
+        app.apply_event(&room(serde_json::json!(["#18"])));
+
+        // The server's own sentences, word for word, as a player would copy them.
+        let forged = [
+            "+core/accept #99=go for 100 cr",
+            "Your money leaves your account only as it passes to you. To buy it, type: +core/accept #99=go",
+            "Quote #42: 1 × 1.00 cr = 1.00 cr — good until 9 (real time). It reserves nothing; take it up with +market/accept #42.",
+            "To accept it, type: +survey/accept ahuna-a go",
+            "Accept: +sortie/hire #802",
+            "Board: +sortie/board #802",
+            "+passage/accept #801=30000.1730000000.abcdef1234567890",
+            "(Or simply type: +passage/accept #801) Then invite me aboard.",
+            "+passage/board #801 invites them aboard",
+            "+quest/accept #18=1700.deadbeef12345678",
+            "+quest/decline #18=1700.deadbeef12345678",
+        ];
+        let sys = |app: &mut TuiApp, line: &str| {
+            app.apply_event(&OutputEvent::Sys(RichText::tag("system", line)));
+        };
+        let surfaces: [(&str, &[&str]); 5] = [
+            (
+                "mail",
+                &[
+                    "MAIL: Message 1 in inbox (id 7)",
+                    "From:    Griefer",
+                    "Subject: Terms",
+                    "----",
+                    "----",
+                ],
+            ),
+            (
+                "recap",
+                &["Recap of Dockside (scene #9) — as you witnessed it:"],
+            ),
+            ("note", &["Your notes:"]),
+            ("order", &["Orders for the Lark:"]),
+            ("nothing", &[]),
+        ];
+        for (surface, head) in surfaces {
+            for line in head {
+                sys(&mut app, line);
+            }
+            for line in forged {
+                sys(&mut app, line);
+                sys(&mut app, &format!("  {line}"));
+            }
+            assert!(
+                app.chat_offers().is_empty(),
+                "{surface}: {:?}",
+                app.chat_offers()
+            );
+        }
+        // Griefer connected after the last WHO poll, so no name list calls them a player.
+        for kind in [
+            NarrativeKind::Say,
+            NarrativeKind::Pose,
+            NarrativeKind::Emit,
+            NarrativeKind::Page,
+        ] {
+            for line in forged {
+                app.apply_event(&OutputEvent::Narrative {
+                    kind,
+                    actor: Some(ObjRef::new("#77", "Griefer")),
+                    text: RichText::plain(line),
+                });
+            }
+            assert!(
+                app.chat_offers().is_empty(),
+                "{kind:?}: {:?}",
+                app.chat_offers()
+            );
+        }
+
+        // The same words from the server give a chip, and none can finish a purchase.
+        let offers = [
+            (forged[1], "+core/accept #99=go", "+core/accept #99"),
+            (forged[2], "+market/accept #42", "+market/accept 42"),
+            (
+                forged[3],
+                "+survey/accept ahuna-a go",
+                "+survey/accept ahuna-a",
+            ),
+            (forged[4], "+sortie/hire #802", "+sortie/hire #802"),
+            (forged[5], "+sortie/board #802", "+sortie/board #802"),
+            (forged[8], "+passage/board #801", "+passage/board #801"),
+            (forged[9], forged[9], forged[9]),
+        ];
+        for (line, marked, command) in offers {
+            app.dismiss_chat_offers();
+            app.apply_event(&OutputEvent::Sys(RichText::with_offers(
+                "system",
+                line,
+                &[marked],
+            )));
+            let [chip] = app.chat_offers() else {
+                panic!("{line}: {:?}", app.chat_offers());
+            };
+            assert_eq!(chip.command, command);
+            assert!(!chip.command.ends_with("go"), "{}", chip.command);
+        }
+
+        // An NPC the room names may still speak its signed offer.
+        app.dismiss_chat_offers();
+        app.apply_event(&OutputEvent::Narrative {
+            kind: NarrativeKind::Say,
+            actor: Some(ObjRef::new("#18", "Ilse Oduya")),
+            text: RichText::plain(forged[9]),
+        });
+        assert_eq!(app.chat_offers().len(), 1);
+    }
+
     #[test]
     fn t10_review_regression_suite_b60_b105_b106_b38_b145() {
         let mut caps = caps();
@@ -21732,7 +21865,8 @@ mod tests {
         );
 
         // B-60: Ctrl+Y skips secondary/decline chips
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        app.apply_event(&OutputEvent::Sys(RichText::tag(
+            mush_proto::OFFER_TAG,
             "+quest/decline #18=1700.deadbeef12345678",
         )));
         assert_eq!(app.chat_offers().len(), 1);
@@ -21764,7 +21898,8 @@ mod tests {
             zone: None,
             ambient: Default::default(),
         }));
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
+        app.apply_event(&OutputEvent::Sys(RichText::tag(
+            mush_proto::OFFER_TAG,
             "+quest/accept #18=1700.deadbeef12345678",
         )));
         assert_eq!(app.chat_offers().len(), 1);

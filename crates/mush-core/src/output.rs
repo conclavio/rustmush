@@ -271,6 +271,23 @@ impl Outbox {
         self.to_actor(actor, OutputEvent::Sys(RichText::tag(tag, msg)));
     }
 
+    /// Queue a [`OutputEvent::Sys`] line tagged `tag` in which each of
+    /// `commands` is marked as the game's own offer
+    /// ([`mush_proto::OFFER_TAG`]). Clients make buttons only from marked
+    /// commands, so a line a player wrote never becomes one.
+    pub fn offer_to_actor<S: AsRef<str>>(
+        &mut self,
+        actor: ObjId,
+        tag: &str,
+        msg: &str,
+        commands: &[S],
+    ) {
+        self.to_actor(
+            actor,
+            OutputEvent::Sys(RichText::with_offers(tag, msg, commands)),
+        );
+    }
+
     /// Queue a [`OutputEvent::Notice`] to one actor — the unified notification
     /// surface (interface plan I11): the web toast/tray, the TUI status count,
     /// the line-mode inline notice. The server owns `severity` (rule 5);

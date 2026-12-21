@@ -3957,6 +3957,12 @@ fn survey_commission_pays_fresh_complete_soundings_once_across_restart_and_forge
     }
     let (preview, queued) = command(&mut rig, pilot, "+survey/accept ahuna-a");
     assert!(queued.is_empty(), "a preview does not accept: {preview}");
+    let events = rig.tw.run(pilot, "+survey/accept ahuna-a");
+    assert_eq!(
+        mush_testkit::offered(&events),
+        ["+survey/accept ahuna-a go"],
+        "the preview marks its command as the server's own offer"
+    );
     assert!(
         preview.contains("Occator Water & Propellant +10"),
         "{preview}"

@@ -1218,7 +1218,12 @@ export class TacsimPortStore {
     };
   }
 
-  observeSys(line: string, isError = false): ObserveSysResult {
+  /** `serverOffers`: the commands the server marked as its own offers in this line. */
+  observeSys(
+    line: string,
+    isError = false,
+    serverOffers: readonly string[] = [],
+  ): ObserveSysResult {
     const trimmed = line.trim();
     const now = Date.now();
 
@@ -1305,7 +1310,7 @@ export class TacsimPortStore {
     }
     const pJobs = this.#pendingQueryEntry("jobBoard", now);
     if (pJobs) {
-      const jobs = foldJobBoardLines(this.jobBoardLines, line);
+      const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
       if (jobs !== null) {
         this.jobBoardLines = jobs;
         markConsumed(pJobs);
@@ -1642,7 +1647,7 @@ export class TacsimPortStore {
       }
     }
     // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
-    // from chat-offer chip extraction and unfenced voyage/tow/clamp state transitions.
+    // from unfenced voyage/tow/clamp state transitions.
     if (consumedPlayerAuthoredSys) {
       if (this.activeModal !== null && trimmed.length > 0 && !consumedBySilentQuery) {
         this.#pushModalLine(trimmed);
@@ -1655,6 +1660,7 @@ export class TacsimPortStore {
       line,
       null,
       "sys",
+      serverOffers,
     );
     if (nextOffers !== this.chatOffers) {
       this.chatOffers = nextOffers;

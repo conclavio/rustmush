@@ -63,6 +63,7 @@ import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import {
   isBackgroundUiQuery,
   sanitizeChatOfferProse,
+  serverOffersIn,
   shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
@@ -759,7 +760,7 @@ export class GameApp {
     c.on("sys", (env) => {
       const plain = plainText(env.d);
       const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(plain, isErrorSys);
+      const obs = this.tacsim.observeSys(plain, isErrorSys, serverOffersIn(env.d));
       // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
       // suppressing unrelated arrival notices or flood refusals via a blind time window).
       const suppressScrollback =

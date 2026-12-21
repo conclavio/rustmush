@@ -1334,7 +1334,12 @@ fn accept(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
     .replace("{cut}", &crate::port::coop::money_minor(ctx, cut))
     .replace("{levy}", &crate::port::coop::money_minor(ctx, levy));
     crate::port::coop::say(ctx, line);
-    crate::port::coop::say(ctx, RESALE_HOW.replace("{core}", &core.0.to_string()));
+    ctx.out.offer_to_actor(
+        buyer,
+        "tacsim",
+        &RESALE_HOW.replace("{core}", &core.0.to_string()),
+        &[format!("+core/accept #{}=go", core.0)],
+    );
     Ok(())
 }
 

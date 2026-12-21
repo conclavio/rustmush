@@ -450,6 +450,27 @@ namespace TacSim.Net
         }
 
         /// <summary>
+        /// The tag the server puts on a command it offers (`mush_proto::OFFER_TAG`). A mail, a note, a recap
+        /// or an order reaches the client as a system line too, so the words alone never prove who wrote them:
+        /// a system line gives a button only for a span with this tag.
+        /// </summary>
+        public const string OfferTag = "offer";
+
+        /// <summary>The commands the server itself offers in this text.</summary>
+        public static List<string> ServerOffersIn(JsonNode richText)
+        {
+            var offers = new List<string>();
+            var spans = richText?.AsArray();
+            if (spans == null) return offers;
+            for (int i = 0; i < spans.Count; i++)
+            {
+                if (spans[i].IsObject && spans[i].Str("tag", string.Empty) == OfferTag)
+                    offers.Add(spans[i].Str("text", string.Empty).Trim());
+            }
+            return offers;
+        }
+
+        /// <summary>
         /// Renders mush-proto RichText spans (Span.tag, Style.fg/bold/italic, and CommandLink)
         /// into safe Unity uGUI/TMP rich-text markup while escaping literal angle brackets.
         /// </summary>

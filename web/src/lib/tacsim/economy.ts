@@ -2591,11 +2591,22 @@ export function buildPriceChartGeometry(
 }
 
 /**
- * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies.
+ * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies. A line that names the
+ * command to press is kept only when the server marked that command as its own offer
+ * (`serverOffers`): a note or an order read in the same window can hold the same words.
  */
-export function foldJobBoardLines(current: readonly string[], rawLine: string): string[] | null {
+export function foldJobBoardLines(
+  current: readonly string[],
+  rawLine: string,
+  serverOffers: readonly string[],
+): string[] | null {
   const trimmed = rawLine.trim();
   if (!trimmed) return null;
+  for (const l of trimmed.split(/\r?\n/)) {
+    const command =
+      JOB_TAKE_RE.exec(l)?.[3] ?? CREW_HIRE_CMD_RE.exec(l)?.[1] ?? CREW_BOARD_CMD_RE.exec(l)?.[1];
+    if (command && !serverOffers.includes(command.trim())) return null;
+  }
   if (/^Jobs on this board \(\d+\):/i.test(trimmed) || /^No jobs are posted on this board/i.test(trimmed)) {
     return [trimmed];
   }

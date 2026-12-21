@@ -713,6 +713,21 @@ pub fn last_room_view(events: &[(Audience, OutputEvent)]) -> Option<&RoomView> {
     })
 }
 
+/// The commands the server marked as its own offers ([`mush_proto::OFFER_TAG`]) in `events`: the
+/// only words of a system line a client may make a button of.
+pub fn offered(events: &[(Audience, OutputEvent)]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|(_, event)| match event {
+            OutputEvent::Sys(text) => Some(text),
+            _ => None,
+        })
+        .flat_map(|text| &text.0)
+        .filter(|span| span.tag.as_deref() == Some(mush_proto::OFFER_TAG))
+        .map(|span| span.text.to_string())
+        .collect()
+}
+
 /// Assert that some event addressed to `actor` (their [`Audience::Actor`]
 /// stream, or a broadcast) renders to text containing `needle`.
 ///
