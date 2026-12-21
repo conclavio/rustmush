@@ -34561,6 +34561,57 @@ namespace TacSim.UI
             plan.Rules.Add(new SimStructuralTransitionDriverRuleRow { Id = "max_16_registered_domain_drivers_with_reserved_passive_driver_and_boot_only_registration", Label = "Max 16 Domain Drivers Registered Once at Boot (Passive Driver Reserved)", ValueText = "Max 16 drivers · Lowercase canonical names · Duplicate or passive-name registration refused", Detail = "Worlds register at most 16 custom domain drivers once at module boot beside the room resolver and window geometry, refusing duplicate names or attempts to shadow the simulation's reserved passive driver." });
             return plan;
         }
+
+        public static SimDomainPulseStandingOrdersRulesPlan BuildSimDomainPulseStandingOrdersRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimDomainPulseStandingOrdersRulesPlan
+            {
+                PulseTickSecs = 1,
+                MaxDomainsPerPulseFire = 32,
+                MaxUnitsPerDomain = 64,
+                MaxRetainedTickCommits = 64,
+                MaxBoundaryFactsPerTick = 64,
+                MaxTickCommitBytes = 262144,
+                MaxStandingOrderBytes = 4096,
+                MaxReapPerFire = 64,
+                MaxReapScanRecords = 256,
+                PersistentOrderChannelsCount = 4,
+                ClockProviderRegistryFrozenAtComposition = true,
+                Status = "sim_domain_pulse_standing_orders_rules_ready",
+                StatusLabel = "64 Units/Domain · 64-Commit Ring (256 KiB) · 4 Order Channels (4 KiB) · Frozen Clock Registry",
+                AdvisoryNote = "Deterministic domain pulses run on a 1-second maintenance tick (max 32 domains/fire, measured 64-unit cap without truncation, 64 retained commits up to 256 KiB, 64 boundary facts, resumable 64/256 reap), persisting 4 continuous order channels (4 KiB cap) against a composition-frozen clock registry.",
+                CheckTvCommand = "+tv",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SimDomainPulseStandingOrdersRuleRow { Id = "measured_64_unit_domain_cap_64_commit_ring_and_256kib_commit_limit", Label = "Measured 64-Unit Domain Cap, 64-Commit Ring & 256 KiB Commit Limit", ValueText = "1s pulse · Max 32 domains/fire · 64 units/domain (no truncation) · 64 commits (256 KiB) · 64 facts", Detail = "Each pulsing domain enforces a measured 64-unit cap pinned below 60% of bundle ceilings (refusing promotion over 64 rather than truncating), retains a 64-commit ring (256 KiB cap) dropping expired commits in-bundle, and bounds boundary facts at 64 per tick." });
+            plan.Rules.Add(new SimDomainPulseStandingOrdersRuleRow { Id = "four_persistent_standing_order_channels_and_4kib_order_doc_cap", Label = "4 Persistent Standing-Order Channels (Heading, Thrust, Speed, Posture)", ValueText = "4 continuous channels persist until changed · 4 KiB order doc cap · Discrete intents never stored here", Detail = "Standing orders persist continuous settings across four channels (Heading, Thrust, Speed, Posture) capped at 4,096 bytes each, while discrete commands like fire, launch, jump, dock, eject, and damage control remain bounded single-tick intents." });
+            plan.Rules.Add(new SimDomainPulseStandingOrdersRuleRow { Id = "composition_frozen_clock_registry_and_resumable_64_per_fire_reap_scans", Label = "Composition-Frozen Clock Registry & Resumable 64-Record Reap Scans", ValueText = "ClockProviderRegistry never mutated at runtime · Max 64 reaps / 256 scanned per fire", Detail = "One composition-registered clock provider answers every domain by ID so promotion leaves the ClockProviderRegistry byte-identical, while commit-coupled resumable reap scans clear up to 64 records (256 visited) per fire." });
+            return plan;
+        }
+
+        public static IndustryFacilityCapacityBookRulesPlan BuildIndustryFacilityCapacityBookRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryFacilityCapacityBookRulesPlan
+            {
+                MaxFacilitySlots = 8,
+                MaxFacilityCapabilities = 32,
+                HoldingModesCount = 3,
+                CustomerAccessModesCount = 2,
+                AvailabilityDerivedLiveFromReservationBookNoActiveSlotsCounter = true,
+                CapacityGuardValidatorOwnerScopedRefusesForeignProviders = true,
+                Status = "industry_facility_capacity_book_rules_ready",
+                StatusLabel = "Max 8 Live-Derived Slots · 32 Capabilities · 3 Holding Modes · Owner-Scoped Guard",
+                AdvisoryNote = "Facilities cap concurrent work at 8 live-derived slots (zero stored active_slots counter) and 32 capabilities across 3 holding modes (Authored, Owner, OwnerPublic) and 2 customer access policies (OwnerOnly, Public), protected by an industry-scoped reservation guard.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new IndustryFacilityCapacityBookRuleRow { Id = "zero_stored_active_slots_counter_derived_live_from_capacity_book", Label = "Max 8 Concurrent Slots & 32 Capabilities — Live Availability Only", ValueText = "Max 8 slots · Max 32 capabilities · No stored active_slots counter (held/released, never consumed)", Detail = "Each facility caps concurrent production slots at 8 (fitting 10 inputs + capacity + destination holds inside 12 order reservations) and capabilities at 32, omitting any stored active_slots counter so availability is derived live from the authoritative ReservationBook." });
+            plan.Rules.Add(new IndustryFacilityCapacityBookRuleRow { Id = "three_holding_modes_and_two_customer_access_policies_with_revision_pinning", Label = "3 Holding Modes (Authored, Owner, OwnerPublic) & 2 Customer Policies", ValueText = "Holding: Authored / Owner / OwnerPublic (sold yard stays public) · Customers: OwnerOnly / Public", Detail = "Sold facilities preserve owner terms across content updates under Owner or OwnerPublic holding (a sold yard can never close public access), and customer policy changes bump policy_revision so pending work orders re-validate." });
+            plan.Rules.Add(new IndustryFacilityCapacityBookRuleRow { Id = "industry_owner_scoped_capacity_reservation_guard_validator", Label = "Owner-Scoped Capacity Reservation Guard Refuses Foreign Providers", ValueText = "Keyed (industry, Reservation) · Never collides with inventory guard · Rejects foreign providers", Detail = "Industry registers its own Reservation guard validator under the industry owner ID so facility slot holds never collide with inventory holds and any guard naming a foreign provider is refused." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49652,5 +49703,60 @@ namespace TacSim.UI
         public string CheckShipCommand = "+ship";
         public string CheckTvCommand = "+tv";
         public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class SimDomainPulseStandingOrdersRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimDomainPulseStandingOrdersRulesPlan
+    {
+        public int PulseTickSecs = 1;
+        public int MaxDomainsPerPulseFire = 32;
+        public int MaxUnitsPerDomain = 64;
+        public int MaxRetainedTickCommits = 64;
+        public int MaxBoundaryFactsPerTick = 64;
+        public int MaxTickCommitBytes = 262144;
+        public int MaxStandingOrderBytes = 4096;
+        public int MaxReapPerFire = 64;
+        public int MaxReapScanRecords = 256;
+        public int PersistentOrderChannelsCount = 4;
+        public bool ClockProviderRegistryFrozenAtComposition = true;
+        public List<SimDomainPulseStandingOrdersRuleRow> Rules { get; } = new List<SimDomainPulseStandingOrdersRuleRow>();
+        public string Status = "sim_domain_pulse_standing_orders_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryFacilityCapacityBookRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryFacilityCapacityBookRulesPlan
+    {
+        public int MaxFacilitySlots = 8;
+        public int MaxFacilityCapabilities = 32;
+        public int HoldingModesCount = 3;
+        public int CustomerAccessModesCount = 2;
+        public bool AvailabilityDerivedLiveFromReservationBookNoActiveSlotsCounter = true;
+        public bool CapacityGuardValidatorOwnerScopedRefusesForeignProviders = true;
+        public List<IndustryFacilityCapacityBookRuleRow> Rules { get; } = new List<IndustryFacilityCapacityBookRuleRow>();
+        public string Status = "industry_facility_capacity_book_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckBayCommand = "+bay ship";
     }
 }

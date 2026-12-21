@@ -654,6 +654,8 @@
     buildTacticsUnitViewProjectionRulesAdvisor,
     buildSimMovementCustodyPreimageRulesAdvisor,
     buildSimStructuralTransitionDriverRulesAdvisor,
+    buildSimDomainPulseStandingOrdersRulesAdvisor,
+    buildIndustryFacilityCapacityBookRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4528,6 +4530,12 @@
   );
   const liveSimStructuralTransitionDriverRules = $derived(
     buildSimStructuralTransitionDriverRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSimDomainPulseStandingOrdersRules = $derived(
+    buildSimDomainPulseStandingOrdersRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryFacilityCapacityBookRules = $derived(
+    buildIndustryFacilityCapacityBookRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25431,6 +25439,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimStructuralTransitionDriverRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Deterministic Domain Pulse &amp; Standing Orders (64 Units · 4 Channels)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSimDomainPulseStandingOrdersRules.checkTvCommand)}>
+                      Tactical
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDomainPulseStandingOrdersRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSimDomainPulseStandingOrdersRules.checkChartCommand)}>
+                      Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="sim deterministic domain pulse 64 units per domain 64 retained commits 256 kib limit 4 persistent order channels 4 kib doc cap and composition frozen clock registry rules">
+                  <div class="order-card-head">
+                    <strong>Domain Pulse</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSimDomainPulseStandingOrdersRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSimDomainPulseStandingOrdersRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Facility Capacity Book, Holding Modes &amp; Customer Policy (8 Slots)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryFacilityCapacityBookRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryFacilityCapacityBookRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryFacilityCapacityBookRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industry facility capacity book max 8 live derived slots 32 capabilities 3 holding modes authored owner ownerpublic 2 customer policies and owner scoped guard rules">
+                  <div class="order-card-head">
+                    <strong>Facility Capacity</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryFacilityCapacityBookRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryFacilityCapacityBookRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
