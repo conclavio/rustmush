@@ -474,6 +474,8 @@
     buildUnderwritingCoverageWindowRulesAdvisor,
     buildFiniteCoreFittingFamiliesRulesAdvisor,
     buildScalableSiteAddressGridRulesAdvisor,
+    buildPrivateSaleLawReportRulesAdvisor,
+    buildShipVoyageSealEpochRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3808,6 +3810,12 @@
   );
   const liveScalableSiteAddressGridRules = $derived(
     buildScalableSiteAddressGridRulesAdvisor(app.tacsim.trade),
+  );
+  const livePrivateSaleLawReportRules = $derived(
+    buildPrivateSaleLawReportRulesAdvisor(app.tacsim.trade),
+  );
+  const liveShipVoyageSealEpochRules = $derived(
+    buildShipVoyageSealEpochRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -20391,6 +20399,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveScalableSiteAddressGridRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Restricted Private-Sale Receipts &amp; Anonymous Law Reporting</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(livePrivateSaleLawReportRules.checkMarketCommand)}>
+                      Port Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePrivateSaleLawReportRules.checkCreditCommand)}>
+                      Credit Ledger
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(livePrivateSaleLawReportRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="restricted private sale receipts 16 row book 24 hour report window atomic buyer vault handover and anonymous 20 percent fine share rules">
+                  <div class="order-card-head">
+                    <strong>Private-Sale Law Reports</strong>
+                    <span class="badge" data-tone="ok">
+                      {livePrivateSaleLawReportRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{livePrivateSaleLawReportRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Ship Voyage Seal Epoch &amp; Pull-Tick Black-Box Reconciliation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipVoyageSealEpochRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipVoyageSealEpochRules.checkChartCommand)}>
+                      Lane Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipVoyageSealEpochRules.checkMindsCommand)}>
+                      Minds &amp; Bench
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="ship voyage seal epoch tacsim ship epoch hangar to hangar span three boot attempts departed at timestamp and black box pair rules">
+                  <div class="order-card-head">
+                    <strong>Voyage Seal Epoch</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveShipVoyageSealEpochRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveShipVoyageSealEpochRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

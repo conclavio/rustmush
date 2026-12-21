@@ -399,6 +399,8 @@ import {
   buildUnderwritingCoverageWindowRulesAdvisor,
   buildFiniteCoreFittingFamiliesRulesAdvisor,
   buildScalableSiteAddressGridRulesAdvisor,
+  buildPrivateSaleLawReportRulesAdvisor,
+  buildShipVoyageSealEpochRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10056,5 +10058,34 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(adr.checkGroundChartCommand).toBe("+chart/ground");
     expect(adr.checkSurveyCommand).toBe("+survey");
     expect(adr.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave VB: computes private-sale law report rules and ship voyage seal epoch rules", () => {
+    // 1. Restricted Private-Sale Receipts & Anonymous Law Reporting
+    const law = buildPrivateSaleLawReportRulesAdvisor({});
+    expect(law.status).toBe("private_sale_law_report_rules_ready");
+    expect(law.maxReceiptsPerParty).toBe(16);
+    expect(law.reportWindowIcSeconds).toBe(86400);
+    expect(law.maxOfferRows).toBe(16);
+    expect(law.maxLandedCache).toBe(4096);
+    expect(law.reporterFineSharePercent).toBe(20);
+    expect(law.offenderNeverToldReporterIdentity).toBe(true);
+    expect(law.rules).toHaveLength(3);
+    expect(law.checkMarketCommand).toBe("+market");
+    expect(law.checkCreditCommand).toBe("+credit");
+    expect(law.checkShipCommand).toBe("+ship");
+
+    // 2. Ship Voyage Seal Epoch & Pull-Tick Black-Box Reconciliation
+    const epc = buildShipVoyageSealEpochRulesAdvisor({});
+    expect(epc.status).toBe("ship_voyage_seal_epoch_rules_ready");
+    expect(epc.epochFamilyId).toBe("tacsim.ship_epoch");
+    expect(epc.maxEpochAttemptsPerBoot).toBe(3);
+    expect(epc.staysOpenAcrossMiningAndFieldSites).toBe(true);
+    expect(epc.lapsedBurnOpensNothing).toBe(true);
+    expect(epc.timestampsAnchoredToDepartedAtNeverFire).toBe(true);
+    expect(epc.rules).toHaveLength(3);
+    expect(epc.checkShipCommand).toBe("+ship");
+    expect(epc.checkChartCommand).toBe("+chart");
+    expect(epc.checkMindsCommand).toBe("+minds");
   });
 });

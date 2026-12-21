@@ -30320,6 +30320,51 @@ namespace TacSim.UI
             plan.Rules.Add(new ScalableSiteAddressGridRuleRow { Id = "south_west_origin_atlas_parity_and_two_to_five_octant_rule", Label = "South-West Origin Atlas Parity & Integer 2:5 Compass Octant Rule", ValueText = "Origin SW (x east, y north) · cell = (x_cm/1000, y_cm/1000) · exact 2:5 integer bearing octants", Detail = "Grid coordinates anchor at the south-west origin (x east, y north) matching ramp poses and atlas composites directly, and compass bearings classify into exact atlas octant words via the integer 2:5 slope test." });
             return plan;
         }
+
+        public static PrivateSaleLawReportRulesPlan BuildPrivateSaleLawReportRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new PrivateSaleLawReportRulesPlan
+            {
+                MaxReceiptsPerParty = 16,
+                ReportWindowIcSeconds = 86400,
+                MaxOfferRows = 16,
+                MaxLandedCache = 4096,
+                ReporterFineSharePercent = 20,
+                OffenderNeverToldReporterIdentity = true,
+                Status = "private_sale_law_report_rules_ready",
+                StatusLabel = "<=16 Sale Receipts · 24 IC h Report Window · Buyer Vault Handover · 20% Fine + Cost Payout · Anonymous",
+                AdvisoryNote = "Private sales of restricted goods write receipts to each party's book (up to 16 rows, oldest pruned; receipt alone fines nobody): either party may report an unpapered counterparty within 86,400 IC s (1 IC day) at the sale port, with a reporting buyer atomically surrendering the bought lot to the seized vault for an anonymous 20% fine share plus purchase refund (capped at collected fine).",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new PrivateSaleLawReportRuleRow { Id = "sixteen_receipt_party_book_and_twenty_four_hour_report_window", Label = "16-Row Private-Sale Receipt Book & 24 IC-Hour Party-Only Report Window", ValueText = "Book tacsim:sale_receipts:{party} (<=16 rows) · 86,400 IC s window · zero third-party witnesses", Detail = "Private sales of venue-restricted goods stamp both parties' receipt books (capped at 16 oldest-pruned rows, schema 1) with polity and paper status; only a party to the sale may report the unpapered counterparty within one IC day at the sale venue." });
+            plan.Rules.Add(new PrivateSaleLawReportRuleRow { Id = "atomic_buyer_vault_handover_and_revision_guarded_report_action", Label = "Atomic Reporting-Buyer Vault Handover & Revision-Guarded Report Action", ValueText = "Buyer must still control receiving vault · atomic move to seized vault + tacsim.law_report row", Detail = "A reporting buyer who no longer controls the receiving vault cannot report; submitting the report atomically transfers the bought lot or pooled units into the authority's seized vault alongside the landed tacsim.law_report row (up to 16 rows/offer, 4,096 dedup cache)." });
+            plan.Rules.Add(new PrivateSaleLawReportRuleRow { Id = "anonymous_twenty_percent_fine_plus_buyer_cost_reimbursement", Label = "Anonymous Reporter Payout — 20% of Fine Plus Buyer Cost (Never Named)", ValueText = "Pays 1/5 (20%) of collected fine + buyer's paid price (capped at fine) · offender never learns reporter", Detail = "Once the port authority collects the fine from the unpapered party (character or organization), the reporter receives one-fifth of the fine plus a reporting buyer's purchase price—bounded by collected fine—while staying strictly anonymous." });
+            return plan;
+        }
+
+        public static ShipVoyageSealEpochRulesPlan BuildShipVoyageSealEpochRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new ShipVoyageSealEpochRulesPlan
+            {
+                EpochFamilyId = "tacsim.ship_epoch",
+                MaxEpochAttemptsPerBoot = 3,
+                StaysOpenAcrossMiningAndFieldSites = true,
+                LapsedBurnOpensNothing = true,
+                TimestampsAnchoredToDepartedAtNeverFire = true,
+                Status = "ship_voyage_seal_epoch_rules_ready",
+                StatusLabel = "tacsim.ship_epoch · Open Hangar-to-Hangar · <=3 Boot Retries · Departed-At Instant · Black-Box Pair",
+                AdvisoryNote = "A ship's voyage seal epoch (tacsim.ship_epoch) opens on hangar port departure, stays open across every mining or field site visited, and closes returned_to_base upon hangar docking (lapsed burns open nothing): pull-tick reconciliation submits under the warrant principal (<=3 attempts/boot, durable attempt counter preventing key reuse) paired atomically with hull black-box seal/close lines anchored to departed.at.",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new ShipVoyageSealEpochRuleRow { Id = "hangar_to_hangar_epoch_scope_and_zero_open_on_lapsed_burn", Label = "Hangar-to-Hangar Epoch Span — Stays Open Across Field Sites, Lapsed Burns Open Nothing", ValueText = "Opens on port depart · stays open at mining/field sites · closes at hangar port · lapsed = no open", Detail = "A ship's seal epoch opens when launch departure lifts the hull off a hangar port, remains open through every mining or field landing (the field is not base), and closes returned_to_base only on returning to a hangar port; lapsed burns never open an epoch." });
+            plan.Rules.Add(new ShipVoyageSealEpochRuleRow { Id = "pull_tick_reconciliation_warrant_principal_and_three_attempt_cap", Label = "Pull-Tick Epoch Reconciliation Under Warrant Principal & 3-Attempt Boot Cap", ValueText = "Submitted as pilot (else helm) · MAX_EPOCH_ATTEMPTS = 3/boot · durable attempts key prevents reuse", Detail = "Because launch depart is a direct tick write while black-box lines need an owner commit, the port tick's epoch arm reconciles idempotently via tacsim_voyage_epoch under the warrant principal (up to 3 attempts per boot) using durable attempt counters so idempotency keys never collide across reboots." });
+            plan.Rules.Add(new ShipVoyageSealEpochRuleRow { Id = "departed_at_timestamp_black_box_bundle_and_ship_mind_claim_cursor", Label = "Departed-At Timestamp Anchor, Black-Box Pair & Sealed Ship-Mind Claim Cursor", ValueText = "Epoch ID & instant = departed.at (never fire time) · pairs mind_sealed/sortie_closed + mind ClaimCursor", Detail = "Every epoch ID and timestamp derives strictly from the journey's departed instant rather than tick fire time, bundling tacsim.ship_epoch updates with black-box mind_sealed/sortie_closed lines (flagging unrecorded if full/dark) and the hull's optional sealed ship-mind ClaimCursor." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -40810,5 +40855,54 @@ namespace TacSim.UI
         public string CheckGroundChartCommand = "+chart/ground";
         public string CheckSurveyCommand = "+survey";
         public string CheckTvCommand = "+tv";
+    }
+
+    public sealed class PrivateSaleLawReportRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class PrivateSaleLawReportRulesPlan
+    {
+        public int MaxReceiptsPerParty = 16;
+        public int ReportWindowIcSeconds = 86400;
+        public int MaxOfferRows = 16;
+        public int MaxLandedCache = 4096;
+        public int ReporterFineSharePercent = 20;
+        public bool OffenderNeverToldReporterIdentity = true;
+        public List<PrivateSaleLawReportRuleRow> Rules { get; } = new List<PrivateSaleLawReportRuleRow>();
+        public string Status = "private_sale_law_report_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class ShipVoyageSealEpochRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class ShipVoyageSealEpochRulesPlan
+    {
+        public string EpochFamilyId = "tacsim.ship_epoch";
+        public int MaxEpochAttemptsPerBoot = 3;
+        public bool StaysOpenAcrossMiningAndFieldSites = true;
+        public bool LapsedBurnOpensNothing = true;
+        public bool TimestampsAnchoredToDepartedAtNeverFire = true;
+        public List<ShipVoyageSealEpochRuleRow> Rules { get; } = new List<ShipVoyageSealEpochRuleRow>();
+        public string Status = "ship_voyage_seal_epoch_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
+        public string CheckMindsCommand = "+minds";
     }
 }

@@ -2184,6 +2184,15 @@ namespace TacSim.UI
         private Button _sitAdrTvBtn;
         public FiniteCoreFittingFamiliesRulesPlan LatestFiniteCoreFittingFamiliesRules { get; private set; }
         public ScalableSiteAddressGridRulesPlan LatestScalableSiteAddressGridRules { get; private set; }
+        // Wave VB (PR 189): Restricted Private-Sale Law Reports + Ship Voyage Seal Epoch
+        private Button _lawRptMarketBtn;
+        private Button _lawRptCreditBtn;
+        private Button _lawRptShipBtn;
+        private Button _shpEpcShipBtn;
+        private Button _shpEpcChartBtn;
+        private Button _shpEpcMindsBtn;
+        public PrivateSaleLawReportRulesPlan LatestPrivateSaleLawReportRules { get; private set; }
+        public ShipVoyageSealEpochRulesPlan LatestShipVoyageSealEpochRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4384,6 +4393,12 @@ namespace TacSim.UI
                 "sit_adr_chart" => _sitAdrChartBtn,
                 "sit_adr_survey" => _sitAdrSurveyBtn,
                 "sit_adr_tv" => _sitAdrTvBtn,
+                "law_rpt_market" => _lawRptMarketBtn,
+                "law_rpt_credit" => _lawRptCreditBtn,
+                "law_rpt_ship" => _lawRptShipBtn,
+                "shp_epc_ship" => _shpEpcShipBtn,
+                "shp_epc_chart" => _shpEpcChartBtn,
+                "shp_epc_minds" => _shpEpcMindsBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7063,6 +7078,14 @@ namespace TacSim.UI
             _sitAdrChartBtn = null;
             _sitAdrSurveyBtn = null;
             _sitAdrTvBtn = null;
+            LatestPrivateSaleLawReportRules = null;
+            LatestShipVoyageSealEpochRules = null;
+            _lawRptMarketBtn = null;
+            _lawRptCreditBtn = null;
+            _lawRptShipBtn = null;
+            _shpEpcShipBtn = null;
+            _shpEpcChartBtn = null;
+            _shpEpcMindsBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -13269,6 +13292,14 @@ namespace TacSim.UI
             _sitAdrChartBtn = null;
             _sitAdrSurveyBtn = null;
             _sitAdrTvBtn = null;
+            LatestPrivateSaleLawReportRules = null;
+            LatestShipVoyageSealEpochRules = null;
+            _lawRptMarketBtn = null;
+            _lawRptCreditBtn = null;
+            _lawRptShipBtn = null;
+            _shpEpcShipBtn = null;
+            _shpEpcChartBtn = null;
+            _shpEpcMindsBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -20743,6 +20774,37 @@ namespace TacSim.UI
                 SetRect(_sitAdrSurveyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _sitAdrTvBtn = CreateButton(adrcVa.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(adrTvCmdVa));
                 SetRect(_sitAdrTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave VB (PR 189): Restricted Private-Sale Law Reports + Ship Voyage Seal Epoch
+                LatestPrivateSaleLawReportRules = TacSimEconomyParsers.BuildPrivateSaleLawReportRulesAdvisor(tradeForIndustry);
+                var lawVb = LatestPrivateSaleLawReportRules;
+                var lawcVb = CreateCardRow(_industryOrderCardsRoot, "PrivateSaleLawReportCard", new Color(0.26f, 0.16f, 0.18f, 0.96f), 40f);
+                var lawlVb = CreateText(lawcVb.transform, $"[LAW REPORT: {lawVb.StatusLabel}] {lawVb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lawlVb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string lawMarketCmdVb = lawVb.CheckMarketCommand;
+                string lawCreditCmdVb = lawVb.CheckCreditCommand;
+                string lawShipCmdVb = lawVb.CheckShipCommand;
+                _lawRptMarketBtn = CreateButton(lawcVb.transform, "MARKET", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lawMarketCmdVb));
+                SetRect(_lawRptMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _lawRptCreditBtn = CreateButton(lawcVb.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lawCreditCmdVb));
+                SetRect(_lawRptCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _lawRptShipBtn = CreateButton(lawcVb.transform, "SHIP", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lawShipCmdVb));
+                SetRect(_lawRptShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestShipVoyageSealEpochRules = TacSimEconomyParsers.BuildShipVoyageSealEpochRulesAdvisor(tradeForIndustry);
+                var epcVb = LatestShipVoyageSealEpochRules;
+                var epccVb = CreateCardRow(_industryOrderCardsRoot, "ShipVoyageSealEpochCard", new Color(0.16f, 0.22f, 0.28f, 0.96f), 40f);
+                var epclVb = CreateText(epccVb.transform, $"[VOYAGE EPOCH: {epcVb.StatusLabel}] {epcVb.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(epclVb.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string epcShipCmdVb = epcVb.CheckShipCommand;
+                string epcChartCmdVb = epcVb.CheckChartCommand;
+                string epcMindsCmdVb = epcVb.CheckMindsCommand;
+                _shpEpcShipBtn = CreateButton(epccVb.transform, "SHIP", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(epcShipCmdVb));
+                SetRect(_shpEpcShipBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _shpEpcChartBtn = CreateButton(epccVb.transform, "CHART", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(epcChartCmdVb));
+                SetRect(_shpEpcChartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _shpEpcMindsBtn = CreateButton(epccVb.transform, "MINDS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(epcMindsCmdVb));
+                SetRect(_shpEpcMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

@@ -46372,3 +46372,129 @@ export function buildScalableSiteAddressGridRulesAdvisor(
     checkTvCommand: "+tv",
   };
 }
+
+export interface PrivateSaleLawReportRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface PrivateSaleLawReportRulesPlan {
+  maxReceiptsPerParty: number;
+  reportWindowIcSeconds: number;
+  maxOfferRows: number;
+  maxLandedCache: number;
+  reporterFineSharePercent: number;
+  offenderNeverToldReporterIdentity: boolean;
+  rules: PrivateSaleLawReportRuleRow[];
+  status: "private_sale_law_report_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkShipCommand: string;
+}
+
+export function buildPrivateSaleLawReportRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): PrivateSaleLawReportRulesPlan {
+  const rules: PrivateSaleLawReportRuleRow[] = [
+    {
+      id: "sixteen_receipt_party_book_and_twenty_four_hour_report_window",
+      label: "16-Row Private-Sale Receipt Book & 24 IC-Hour Party-Only Report Window",
+      valueText: "Book tacsim:sale_receipts:{party} (<=16 rows) · 86,400 IC s window · zero third-party witnesses",
+      detail: "Private sales of venue-restricted goods stamp both parties' receipt books (capped at 16 oldest-pruned rows, schema 1) with polity and paper status; only a party to the sale may report the unpapered counterparty within one IC day at the sale venue.",
+    },
+    {
+      id: "atomic_buyer_vault_handover_and_revision_guarded_report_action",
+      label: "Atomic Reporting-Buyer Vault Handover & Revision-Guarded Report Action",
+      valueText: "Buyer must still control receiving vault · atomic move to seized vault + tacsim.law_report row",
+      detail: "A reporting buyer who no longer controls the receiving vault cannot report; submitting the report atomically transfers the bought lot or pooled units into the authority's seized vault alongside the landed tacsim.law_report row (up to 16 rows/offer, 4,096 dedup cache).",
+    },
+    {
+      id: "anonymous_twenty_percent_fine_plus_buyer_cost_reimbursement",
+      label: "Anonymous Reporter Payout — 20% of Fine Plus Buyer Cost (Never Named)",
+      valueText: "Pays 1/5 (20%) of collected fine + buyer's paid price (capped at fine) · offender never learns reporter",
+      detail: "Once the port authority collects the fine from the unpapered party (character or organization), the reporter receives one-fifth of the fine plus a reporting buyer's purchase price—bounded by collected fine—while staying strictly anonymous.",
+    },
+  ];
+  return {
+    maxReceiptsPerParty: 16,
+    reportWindowIcSeconds: 86400,
+    maxOfferRows: 16,
+    maxLandedCache: 4096,
+    reporterFineSharePercent: 20,
+    offenderNeverToldReporterIdentity: true,
+    rules,
+    status: "private_sale_law_report_rules_ready",
+    statusLabel: "<=16 Sale Receipts · 24 IC h Report Window · Buyer Vault Handover · 20% Fine + Cost Payout · Anonymous",
+    advisoryNote:
+      "Private sales of restricted goods write receipts to each party's book (up to 16 rows, oldest pruned; receipt alone fines nobody): either party may report an unpapered counterparty within 86,400 IC s (1 IC day) at the sale port, with a reporting buyer atomically surrendering the bought lot to the seized vault for an anonymous 20% fine share plus purchase refund (capped at collected fine).",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkShipCommand: "+ship",
+  };
+}
+
+export interface ShipVoyageSealEpochRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface ShipVoyageSealEpochRulesPlan {
+  epochFamilyId: string;
+  maxEpochAttemptsPerBoot: number;
+  staysOpenAcrossMiningAndFieldSites: boolean;
+  lapsedBurnOpensNothing: boolean;
+  timestampsAnchoredToDepartedAtNeverFire: boolean;
+  rules: ShipVoyageSealEpochRuleRow[];
+  status: "ship_voyage_seal_epoch_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkChartCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildShipVoyageSealEpochRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): ShipVoyageSealEpochRulesPlan {
+  const rules: ShipVoyageSealEpochRuleRow[] = [
+    {
+      id: "hangar_to_hangar_epoch_scope_and_zero_open_on_lapsed_burn",
+      label: "Hangar-to-Hangar Epoch Span — Stays Open Across Field Sites, Lapsed Burns Open Nothing",
+      valueText: "Opens on port depart · stays open at mining/field sites · closes at hangar port · lapsed = no open",
+      detail: "A ship's seal epoch opens when launch departure lifts the hull off a hangar port, remains open through every mining or field landing (the field is not base), and closes returned_to_base only on returning to a hangar port; lapsed burns never open an epoch.",
+    },
+    {
+      id: "pull_tick_reconciliation_warrant_principal_and_three_attempt_cap",
+      label: "Pull-Tick Epoch Reconciliation Under Warrant Principal & 3-Attempt Boot Cap",
+      valueText: "Submitted as pilot (else helm) · MAX_EPOCH_ATTEMPTS = 3/boot · durable attempts key prevents reuse",
+      detail: "Because launch depart is a direct tick write while black-box lines need an owner commit, the port tick's epoch arm reconciles idempotently via tacsim_voyage_epoch under the warrant principal (up to 3 attempts per boot) using durable attempt counters so idempotency keys never collide across reboots.",
+    },
+    {
+      id: "departed_at_timestamp_black_box_bundle_and_ship_mind_claim_cursor",
+      label: "Departed-At Timestamp Anchor, Black-Box Pair & Sealed Ship-Mind Claim Cursor",
+      valueText: "Epoch ID & instant = departed.at (never fire time) · pairs mind_sealed/sortie_closed + mind ClaimCursor",
+      detail: "Every epoch ID and timestamp derives strictly from the journey's departed instant rather than tick fire time, bundling tacsim.ship_epoch updates with black-box mind_sealed/sortie_closed lines (flagging unrecorded if full/dark) and the hull's optional sealed ship-mind ClaimCursor.",
+    },
+  ];
+  return {
+    epochFamilyId: "tacsim.ship_epoch",
+    maxEpochAttemptsPerBoot: 3,
+    staysOpenAcrossMiningAndFieldSites: true,
+    lapsedBurnOpensNothing: true,
+    timestampsAnchoredToDepartedAtNeverFire: true,
+    rules,
+    status: "ship_voyage_seal_epoch_rules_ready",
+    statusLabel: "tacsim.ship_epoch · Open Hangar-to-Hangar · <=3 Boot Retries · Departed-At Instant · Black-Box Pair",
+    advisoryNote:
+      "A ship's voyage seal epoch (tacsim.ship_epoch) opens on hangar port departure, stays open across every mining or field site visited, and closes returned_to_base upon hangar docking (lapsed burns open nothing): pull-tick reconciliation submits under the warrant principal (<=3 attempts/boot, durable attempt counter preventing key reuse) paired atomically with hull black-box seal/close lines anchored to departed.at.",
+    checkShipCommand: "+ship",
+    checkChartCommand: "+chart",
+    checkMindsCommand: "+minds",
+  };
+}
