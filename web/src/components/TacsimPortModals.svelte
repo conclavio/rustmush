@@ -680,6 +680,8 @@
     buildInventoryPreparedProviderRulesAdvisor,
     buildEconomyBayRefitFeeRulesAdvisor,
     buildEconomyManagedOriginalPurchaseRulesAdvisor,
+    buildMarketPersonalSellerStandingRulesAdvisor,
+    buildEconomyUnitAuthorityFactsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4632,6 +4634,12 @@
   );
   const liveEconomyManagedOriginalPurchaseRules = $derived(
     buildEconomyManagedOriginalPurchaseRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketPersonalSellerStandingRules = $derived(
+    buildMarketPersonalSellerStandingRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyUnitAuthorityFactsRules = $derived(
+    buildEconomyUnitAuthorityFactsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26159,6 +26167,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedOriginalPurchaseRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Personal Seller Standing Orders &amp; Private Offers (32/Seller · 14d TTL)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketPersonalSellerStandingRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPersonalSellerStandingRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketPersonalSellerStandingRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="personal seller asks escrowed bids private offers 32 listings per seller 14 real day ttl standing acceptance and vault destination rule">
+                  <div class="order-card-head">
+                    <strong>Personal Seller Rules</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketPersonalSellerStandingRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketPersonalSellerStandingRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Live Journal-Backed Unit Authority &amp; Bay Title Standing (Zero Cache)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyUnitAuthorityFactsRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyUnitAuthorityFactsRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyUnitAuthorityFactsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="live journal backed unit authority zero caching bay hull title standing unit maintain refit capability and verified equipment lease consent hash">
+                  <div class="order-card-head">
+                    <strong>Unit Title Authority</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyUnitAuthorityFactsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyUnitAuthorityFactsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
