@@ -62516,3 +62516,129 @@ export function buildRollAuthoredForkQuotaRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface RollGrossProceedsSplitRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollGrossProceedsSplitRulesPlan {
+  maxParentCuts: number;
+  maxParentPermille: number;
+  maxExactPayees: number;
+  permilleDenominator: number;
+  eachCutFlooredIndependentlyBeforeMerge: boolean;
+  zeroGrossStillValidatesRateAndLineageLimits: boolean;
+  rules: RollGrossProceedsSplitRuleRow[];
+  status: "roll_gross_proceeds_split_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+  checkMindsCommand: string;
+}
+
+export function buildRollGrossProceedsSplitRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollGrossProceedsSplitRulesPlan {
+  const rules: RollGrossProceedsSplitRuleRow[] = [
+    {
+      id: "three_link_ancestor_cap_and_three_hundred_permille_royalty_ceiling",
+      label: "Three-Link Ancestor Bound (300 Permille Cap) & Max 6 Exact Payees",
+      valueText: "Max 3 parent cuts · Aggregate parent cap 300 permille · Max 6 exact payees",
+      detail: "Gross proceeds bound parent royalties to at most 3 ancestor links totaling at most 300 permille (30%), alongside registry, venue, and 1 remainder recipient for at most 6 exact payees sorted by account.",
+    },
+    {
+      id: "independent_gross_flooring_before_merge_and_remainder_takes_residue",
+      label: "Each Cut Floors Independently Off Gross Before Merge; Remainder Takes Residue",
+      valueText: "Floor each cut separately · Merge repeated accounts · Remainder gets rounding residue",
+      detail: "Every declared cut (registry, optional venue, and each parent link) floors independently off original gross before merging repeated accounts, sending the complete unassigned balance and rounding residue to the remainder payee.",
+    },
+    {
+      id: "pure_arithmetic_without_posting_authority_validates_even_zero_gross",
+      label: "Pure Proceeds Math Grants No Posting Authority & Still Validates Zero Gross",
+      valueText: "Zero-gross check enforces caps · Account 0 valid · E4 still validates live standing",
+      detail: "Proceeds calculation is pure arithmetic with no world read or payment authority; zero gross returns an empty split yet still enforces rate and ancestry caps so zero sales cannot mask invalid terms.",
+    },
+  ];
+  return {
+    maxParentCuts: 3,
+    maxParentPermille: 300,
+    maxExactPayees: 6,
+    permilleDenominator: 1000,
+    eachCutFlooredIndependentlyBeforeMerge: true,
+    zeroGrossStillValidatesRateAndLineageLimits: true,
+    rules,
+    status: "roll_gross_proceeds_split_rules_ready",
+    statusLabel: "Max 3 Ancestors (300 Permille) · Max 6 Payees · Independent Gross Floors · Zero-Gross Checked",
+    advisoryNote:
+      "Mind sale proceeds cap parent royalties at 3 ancestor links and 300 permille total across at most 6 exact payees, flooring every cut independently off original gross before merging accounts and still validating ceilings on zero gross.",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+    checkMindsCommand: "+minds",
+  };
+}
+
+export interface RollRegistryRecallFenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface RollRegistryRecallFenceRulesPlan {
+  recallCapability: string;
+  requiredReason: string;
+  sharedRatingAndCapturedSealsStayImmutable: boolean;
+  declaringCapabilityDoesNotGrantIt: boolean;
+  fenceRechecksLiveOrgAuthorityAtPrepare: boolean;
+  rules: RollRegistryRecallFenceRuleRow[];
+  status: "roll_registry_recall_fence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkCoopCommand: string;
+  checkMarketCommand: string;
+}
+
+export function buildRollRegistryRecallFenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): RollRegistryRecallFenceRulesPlan {
+  const rules: RollRegistryRecallFenceRuleRow[] = [
+    {
+      id: "exact_filed_revision_recall_preserves_ratings_and_captured_seals",
+      label: "Exact Filed-Revision Recall Leaves Shared Ratings & Captured Seals Immutable",
+      valueText: "Canonical numeric FiledRevisionId · Shared ratings & captured seals unchanged",
+      detail: "Registry recall targets one exact filed revision parsed as a canonical decimal FiledRevisionId while keeping shared procurement ratings and previously captured flight seals strictly immutable.",
+    },
+    {
+      id: "org_authorizer_checks_roll_registry_recall_with_registry_review_reason",
+      label: "Requires Live roll.registry.recall Org Capability & RegistryReview Reason",
+      valueText: "Capability roll.registry.recall · Reason RegistryReview · Self-actor & empty targets",
+      detail: "Declaring roll.registry.recall in capability vocabulary grants it to nobody; live Org authorization is required alongside self-actor principal, empty targets, and exact RegistryReview reason.",
+    },
+    {
+      id: "recall_fence_rechecks_invocation_commit_and_live_org_authority",
+      label: "RecallFence Re-Verifies Action, Commit Token, Actor & Live Org Authority",
+      valueText: "Prepare-time RecallFence recheck · Re-parses request & verifies live Org standing",
+      detail: "During owner prepare, RecallFence re-parses the invocation against action, commit token, actor, and filed revision ID and rechecks live Org authorization at the IC timestamp before committing.",
+    },
+  ];
+  return {
+    recallCapability: "roll.registry.recall",
+    requiredReason: "RegistryReview",
+    sharedRatingAndCapturedSealsStayImmutable: true,
+    declaringCapabilityDoesNotGrantIt: true,
+    fenceRechecksLiveOrgAuthorityAtPrepare: true,
+    rules,
+    status: "roll_registry_recall_fence_rules_ready",
+    statusLabel: "roll.registry.recall · RegistryReview · Immutable Seals/Ratings · RecallFence Recheck",
+    advisoryNote:
+      "Filed-revision Registry recall requires live Org authorization on roll.registry.recall with reason RegistryReview, preserves all shared ratings and captured seals as immutable, and rechecks authority inside RecallFence at prepare.",
+    checkMindsCommand: "+minds",
+    checkCoopCommand: "+coop",
+    checkMarketCommand: "+market",
+  };
+}

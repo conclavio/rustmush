@@ -36157,6 +36157,51 @@ namespace TacSim.UI
             plan.Rules.Add(new RollAuthoredForkQuotaRuleRow { Id = "private_owner_prepare_seam_keeps_editing_and_dependent_filing_separate", Label = "Private Owner Prepare Seam Keeps Editing, Registry & Dependent Filing Separate", ValueText = "No wire constructor or ancestor rewrite · Editing deliberately disabled on fork", Detail = "The fork_paid_mind prepare seam verifies grant freshness and commit token privately without exposing a wire constructor, keeping working edits, Registry actions, and dependent filing as separate consumers." });
             return plan;
         }
+
+        public static RollGrossProceedsSplitRulesPlan BuildRollGrossProceedsSplitRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollGrossProceedsSplitRulesPlan
+            {
+                MaxParentCuts = 3,
+                MaxParentPermille = 300,
+                MaxExactPayees = 6,
+                PermilleDenominator = 1000,
+                EachCutFlooredIndependentlyBeforeMerge = true,
+                ZeroGrossStillValidatesRateAndLineageLimits = true,
+                Status = "roll_gross_proceeds_split_rules_ready",
+                StatusLabel = "Max 3 Ancestors (300 Permille) · Max 6 Payees · Independent Gross Floors · Zero-Gross Checked",
+                AdvisoryNote = "Mind sale proceeds cap parent royalties at 3 ancestor links and 300 permille total across at most 6 exact payees, flooring every cut independently off original gross before merging accounts and still validating ceilings on zero gross.",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit",
+                CheckMindsCommand = "+minds"
+            };
+            plan.Rules.Add(new RollGrossProceedsSplitRuleRow { Id = "three_link_ancestor_cap_and_three_hundred_permille_royalty_ceiling", Label = "Three-Link Ancestor Bound (300 Permille Cap) & Max 6 Exact Payees", ValueText = "Max 3 parent cuts · Aggregate parent cap 300 permille · Max 6 exact payees", Detail = "Gross proceeds bound parent royalties to at most 3 ancestor links totaling at most 300 permille (30%), alongside registry, venue, and 1 remainder recipient for at most 6 exact payees sorted by account." });
+            plan.Rules.Add(new RollGrossProceedsSplitRuleRow { Id = "independent_gross_flooring_before_merge_and_remainder_takes_residue", Label = "Each Cut Floors Independently Off Gross Before Merge; Remainder Takes Residue", ValueText = "Floor each cut separately · Merge repeated accounts · Remainder gets rounding residue", Detail = "Every declared cut (registry, optional venue, and each parent link) floors independently off original gross before merging repeated accounts, sending the complete unassigned balance and rounding residue to the remainder payee." });
+            plan.Rules.Add(new RollGrossProceedsSplitRuleRow { Id = "pure_arithmetic_without_posting_authority_validates_even_zero_gross", Label = "Pure Proceeds Math Grants No Posting Authority & Still Validates Zero Gross", ValueText = "Zero-gross check enforces caps · Account 0 valid · E4 still validates live standing", Detail = "Proceeds calculation is pure arithmetic with no world read or payment authority; zero gross returns an empty split yet still enforces rate and ancestry caps so zero sales cannot mask invalid terms." });
+            return plan;
+        }
+
+        public static RollRegistryRecallFenceRulesPlan BuildRollRegistryRecallFenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new RollRegistryRecallFenceRulesPlan
+            {
+                RecallCapability = "roll.registry.recall",
+                RequiredReason = "RegistryReview",
+                SharedRatingAndCapturedSealsStayImmutable = true,
+                DeclaringCapabilityDoesNotGrantIt = true,
+                FenceRechecksLiveOrgAuthorityAtPrepare = true,
+                Status = "roll_registry_recall_fence_rules_ready",
+                StatusLabel = "roll.registry.recall · RegistryReview · Immutable Seals/Ratings · RecallFence Recheck",
+                AdvisoryNote = "Filed-revision Registry recall requires live Org authorization on roll.registry.recall with reason RegistryReview, preserves all shared ratings and captured seals as immutable, and rechecks authority inside RecallFence at prepare.",
+                CheckMindsCommand = "+minds",
+                CheckCoopCommand = "+coop",
+                CheckMarketCommand = "+market"
+            };
+            plan.Rules.Add(new RollRegistryRecallFenceRuleRow { Id = "exact_filed_revision_recall_preserves_ratings_and_captured_seals", Label = "Exact Filed-Revision Recall Leaves Shared Ratings & Captured Seals Immutable", ValueText = "Canonical numeric FiledRevisionId · Shared ratings & captured seals unchanged", Detail = "Registry recall targets one exact filed revision parsed as a canonical decimal FiledRevisionId while keeping shared procurement ratings and previously captured flight seals strictly immutable." });
+            plan.Rules.Add(new RollRegistryRecallFenceRuleRow { Id = "org_authorizer_checks_roll_registry_recall_with_registry_review_reason", Label = "Requires Live roll.registry.recall Org Capability & RegistryReview Reason", ValueText = "Capability roll.registry.recall · Reason RegistryReview · Self-actor & empty targets", Detail = "Declaring roll.registry.recall in capability vocabulary grants it to nobody; live Org authorization is required alongside self-actor principal, empty targets, and exact RegistryReview reason." });
+            plan.Rules.Add(new RollRegistryRecallFenceRuleRow { Id = "recall_fence_rechecks_invocation_commit_and_live_org_authority", Label = "RecallFence Re-Verifies Action, Commit Token, Actor & Live Org Authority", ValueText = "Prepare-time RecallFence recheck · Re-parses request & verifies live Org standing", Detail = "During owner prepare, RecallFence re-parses the invocation against action, commit token, actor, and filed revision ID and rechecks live Org authorization at the IC timestamp before committing." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52972,5 +53017,54 @@ namespace TacSim.UI
         public string CheckMindsCommand = "+minds";
         public string CheckMarketCommand = "+market";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class RollGrossProceedsSplitRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollGrossProceedsSplitRulesPlan
+    {
+        public int MaxParentCuts = 3;
+        public int MaxParentPermille = 300;
+        public int MaxExactPayees = 6;
+        public int PermilleDenominator = 1000;
+        public bool EachCutFlooredIndependentlyBeforeMerge = true;
+        public bool ZeroGrossStillValidatesRateAndLineageLimits = true;
+        public List<RollGrossProceedsSplitRuleRow> Rules { get; } = new List<RollGrossProceedsSplitRuleRow>();
+        public string Status = "roll_gross_proceeds_split_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+        public string CheckMindsCommand = "+minds";
+    }
+
+    public sealed class RollRegistryRecallFenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class RollRegistryRecallFenceRulesPlan
+    {
+        public string RecallCapability = "roll.registry.recall";
+        public string RequiredReason = "RegistryReview";
+        public bool SharedRatingAndCapturedSealsStayImmutable = true;
+        public bool DeclaringCapabilityDoesNotGrantIt = true;
+        public bool FenceRechecksLiveOrgAuthorityAtPrepare = true;
+        public List<RollRegistryRecallFenceRuleRow> Rules { get; } = new List<RollRegistryRecallFenceRuleRow>();
+        public string Status = "roll_registry_recall_fence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckCoopCommand = "+coop";
+        public string CheckMarketCommand = "+market";
     }
 }

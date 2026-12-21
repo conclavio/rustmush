@@ -718,6 +718,8 @@
     buildRollRatingScoreTallyRulesAdvisor,
     buildOrgMissionAuthorityBoundsRulesAdvisor,
     buildRollAuthoredForkQuotaRulesAdvisor,
+    buildRollGrossProceedsSplitRulesAdvisor,
+    buildRollRegistryRecallFenceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4784,6 +4786,12 @@
   );
   const liveRollAuthoredForkQuotaRules = $derived(
     buildRollAuthoredForkQuotaRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollGrossProceedsSplitRules = $derived(
+    buildRollGrossProceedsSplitRulesAdvisor(app.tacsim.trade),
+  );
+  const liveRollRegistryRecallFenceRules = $derived(
+    buildRollRegistryRecallFenceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -27223,6 +27231,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveRollAuthoredForkQuotaRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Gross-Based Proceeds Split &amp; Ancestor Royalty Caps (3 Links · 300 Permille)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollGrossProceedsSplitRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollGrossProceedsSplitRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollGrossProceedsSplitRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll gross proceeds split max three parent cuts 300 permille aggregate parent cap six exact payees independent gross flooring before merge and zero gross validation">
+                  <div class="order-card-head">
+                    <strong>Gross Proceeds Split</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollGrossProceedsSplitRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollGrossProceedsSplitRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Filed-Revision Registry Recall &amp; Fence Recheck (roll.registry.recall)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRollRegistryRecallFenceRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryRecallFenceRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRollRegistryRecallFenceRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="roll registry recall capability roll.registry.recall reason registry review immutable shared ratings and captured seals and prepare time recall fence live org authority recheck">
+                  <div class="order-card-head">
+                    <strong>Registry Recall Fence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveRollRegistryRecallFenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRollRegistryRecallFenceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
