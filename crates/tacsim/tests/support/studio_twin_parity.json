@@ -28699,5 +28699,293 @@
       "summary": "Economy Network Grade A (95%) · 5 goods × 0 recipes (0 mfg / 0 hull) · Depth 0 · 0 chokepoint(s) · 0 underwater · 0e/1w",
       "markdownReport": "## Cross-Catalog Goods & Industry Economy Network Matrix\n\n- **Score:** Grade A (95%) — 0 error(s), 1 warning(s)\n- **Packs:** 1 pack(s) (1 goods / 0 recipe / 0 hull layup)\n- **Commodities:** 5 total (0 active in crafting / 5 trade-only) · 0 raw / 0 intermediate / 0 finished\n- **Supply Topology:** 0 recipe(s) (0 manufacturing / 0 hull kits) · max depth 0 · 0 chokepoint(s) · 0 underwater · 0 cycle(s) · facilities: none\n\n### Economy Packs (Weakest First)\n\n| Pack | Kind | Entries | Underwater | Unpriced / Zero | Avg Margin | Work Units |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n| `market/goods.json` | goods | 5 | 0 | 0 | 0.0% | 0 |\n\n### Findings\n\n- **[WARNING / MISSING_GOODS_OR_RECIPES_HALF]** Goods catalog supplied without any industry recipe packs; stage recipes-v2.json or hulls-v2.json to audit supply flows."
     }
+  },
+  "workspacePrWaveStackExport": {
+    "expectedReadyStack": {
+      "baseBranch": "main",
+      "remoteName": "origin",
+      "contentPrefix": "crates/tacsim/content",
+      "draftPr": false,
+      "totalFiles": 7,
+      "totalBytes": 852,
+      "totalWaves": 5,
+      "independentWaveCount": 3,
+      "stackedWaveCount": 2,
+      "executableWaveCount": 5,
+      "blockedWaveCount": 0,
+      "unsignedTotalCount": 0,
+      "refusedTotalCount": 0,
+      "readyToExecute": true,
+      "errorCount": 0,
+      "warningCount": 0,
+      "exportScore": 100,
+      "grade": "A",
+      "steps": [
+        {
+          "waveIndex": 1,
+          "waveId": "wave_1",
+          "suggestedBranch": "content/wave-1-arena",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 1 — arena (tacsim.arena.vesta_basin)",
+          "commitMessage": "content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)",
+          "domains": [
+            "arena"
+          ],
+          "fileIds": [
+            "tacsim.arena.vesta_basin"
+          ],
+          "repoPaths": [
+            "arenas/vesta_basin.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/arenas/vesta_basin.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 145,
+          "requiresWaveIds": [],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "independent -> main",
+          "prBodyMarkdown": "## Content Studio Wave 1/5: feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\n\n- **Branch:** `content/wave-1-arena` -> `main` (independent -> main)\n- **Domains:** arena · 1 file(s) (145 B)\n\n### Included Files\n\n- `crates/tacsim/content/arenas/vesta_basin.json`"
+        },
+        {
+          "waveIndex": 2,
+          "waveId": "wave_2",
+          "suggestedBranch": "content/wave-2-mind",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 2 — mind (3 files)",
+          "commitMessage": "content(studio): feat(content): wave 2 — mind (3 files)",
+          "domains": [
+            "mind"
+          ],
+          "fileIds": [
+            "mind.vesta_guard.envelope",
+            "mind.vesta_guard.manifest",
+            "mind.vesta_guard.script"
+          ],
+          "repoPaths": [
+            "minds/house/vesta_guard.envelope.json",
+            "minds/house/vesta_guard.manifest.json",
+            "minds/house/vesta_guard.rhai"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/minds/house/vesta_guard.envelope.json",
+            "crates/tacsim/content/minds/house/vesta_guard.manifest.json",
+            "crates/tacsim/content/minds/house/vesta_guard.rhai"
+          ],
+          "fileCount": 3,
+          "totalBytes": 125,
+          "requiresWaveIds": [],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "independent -> main",
+          "prBodyMarkdown": "## Content Studio Wave 2/5: feat(content): wave 2 — mind (3 files)\n\n- **Branch:** `content/wave-2-mind` -> `main` (independent -> main)\n- **Domains:** mind · 3 file(s) (125 B)\n\n### Included Files\n\n- `crates/tacsim/content/minds/house/vesta_guard.envelope.json`\n- `crates/tacsim/content/minds/house/vesta_guard.manifest.json`\n- `crates/tacsim/content/minds/house/vesta_guard.rhai`"
+        },
+        {
+          "waveIndex": 3,
+          "waveId": "wave_3",
+          "suggestedBranch": "content/wave-3-region",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 3 — region (region.vesta_ridge)",
+          "commitMessage": "content(studio): feat(content): wave 3 — region (region.vesta_ridge)",
+          "domains": [
+            "region"
+          ],
+          "fileIds": [
+            "region.vesta_ridge"
+          ],
+          "repoPaths": [
+            "atlas/region.vesta_ridge.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/atlas/region.vesta_ridge.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 132,
+          "requiresWaveIds": [],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "independent -> main",
+          "prBodyMarkdown": "## Content Studio Wave 3/5: feat(content): wave 3 — region (region.vesta_ridge)\n\n- **Branch:** `content/wave-3-region` -> `main` (independent -> main)\n- **Domains:** region · 1 file(s) (132 B)\n\n### Included Files\n\n- `crates/tacsim/content/atlas/region.vesta_ridge.json`"
+        },
+        {
+          "waveIndex": 4,
+          "waveId": "wave_4",
+          "suggestedBranch": "content/wave-4-station",
+          "baseBranch": "content/wave-3-region",
+          "suggestedTitle": "feat(content): wave 4 — station (neighborhood.vesta_ridge)",
+          "commitMessage": "content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)",
+          "domains": [
+            "station"
+          ],
+          "fileIds": [
+            "neighborhood.vesta_ridge"
+          ],
+          "repoPaths": [
+            "atlas/neighborhood.vesta_ridge.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/atlas/neighborhood.vesta_ridge.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 222,
+          "requiresWaveIds": [
+            "wave_3"
+          ],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "stacked on content/wave-3-region (after wave_3)",
+          "prBodyMarkdown": "## Content Studio Wave 4/5: feat(content): wave 4 — station (neighborhood.vesta_ridge)\n\n- **Branch:** `content/wave-4-station` -> `content/wave-3-region` (stacked on content/wave-3-region (after wave_3))\n- **Domains:** station · 1 file(s) (222 B)\n\n### Included Files\n\n- `crates/tacsim/content/atlas/neighborhood.vesta_ridge.json`"
+        },
+        {
+          "waveIndex": 5,
+          "waveId": "wave_5",
+          "suggestedBranch": "content/wave-5-cast",
+          "baseBranch": "content/wave-4-station",
+          "suggestedTitle": "feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)",
+          "commitMessage": "content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)",
+          "domains": [
+            "cast"
+          ],
+          "fileIds": [
+            "tacsim.cast.vesta_ridge"
+          ],
+          "repoPaths": [
+            "cast/vesta_ridge_cast.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/cast/vesta_ridge_cast.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 228,
+          "requiresWaveIds": [
+            "wave_4"
+          ],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "stacked on content/wave-4-station (after wave_4)",
+          "prBodyMarkdown": "## Content Studio Wave 5/5: feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\n\n- **Branch:** `content/wave-5-cast` -> `content/wave-4-station` (stacked on content/wave-4-station (after wave_4))\n- **Domains:** cast · 1 file(s) (228 B)\n\n### Included Files\n\n- `crates/tacsim/content/cast/vesta_ridge_cast.json`"
+        }
+      ],
+      "findings": [],
+      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'\ngit push -u 'origin' 'content/wave-1-arena'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json' 'crates/tacsim/content/minds/house/vesta_guard.manifest.json' 'crates/tacsim/content/minds/house/vesta_guard.rhai'\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'\ngit push -u 'origin' 'content/wave-2-mind'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'\ngit push -u 'origin' 'content/wave-3-region'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'\ngit push -u 'origin' 'content/wave-4-station'\nsleep 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'\ngit push -u 'origin' 'content/wave-5-cast'\nsleep 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'",
+      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (5 wave(s), 7 file(s), base 'main')\n\n# Wave 1/5: content/wave-1-arena (independent -> main)\ngit checkout -B 'content/wave-1-arena' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/arenas/vesta_basin.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-1-arena'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-1-arena' --title 'feat(content): wave 1 — arena (tacsim.arena.vesta_basin)' --body 'Content Studio Wave 1/5 (arena, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 2/5: content/wave-2-mind (independent -> main)\ngit checkout -B 'content/wave-2-mind' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/minds/house/vesta_guard.envelope.json', 'crates/tacsim/content/minds/house/vesta_guard.manifest.json', 'crates/tacsim/content/minds/house/vesta_guard.rhai'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — mind (3 files)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-mind'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-mind' --title 'feat(content): wave 2 — mind (3 files)' --body 'Content Studio Wave 2/5 (mind, 3 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 3/5: content/wave-3-region (independent -> main)\ngit checkout -B 'content/wave-3-region' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/atlas/region.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 3 — region (region.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-3-region' --title 'feat(content): wave 3 — region (region.vesta_ridge)' --body 'Content Studio Wave 3/5 (region, 1 file(s), independent -> main).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 4/5: content/wave-4-station (stacked on content/wave-3-region (after wave_3))\ngit checkout -B 'content/wave-4-station' 'content/wave-3-region'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/atlas/neighborhood.vesta_ridge.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-3-region' --head 'content/wave-4-station' --title 'feat(content): wave 4 — station (neighborhood.vesta_ridge)' --body 'Content Studio Wave 4/5 (station, 1 file(s), stacked on content/wave-3-region (after wave_3)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n# Wave 5/5: content/wave-5-cast (stacked on content/wave-4-station (after wave_4))\ngit checkout -B 'content/wave-5-cast' 'content/wave-4-station'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/cast/vesta_ridge_cast.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-5-cast'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'content/wave-4-station' --head 'content/wave-5-cast' --title 'feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)' --body 'Content Studio Wave 5/5 (cast, 1 file(s), stacked on content/wave-4-station (after wave_4)).'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "manifestJson": "{\n  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n  \"base_branch\": \"main\",\n  \"remote_name\": \"origin\",\n  \"content_prefix\": \"crates/tacsim/content\",\n  \"draft_pr\": false,\n  \"ready_to_execute\": true,\n  \"total_waves\": 5,\n  \"executable_wave_count\": 5,\n  \"blocked_wave_count\": 0,\n  \"total_files\": 7,\n  \"total_bytes\": 852,\n  \"waves\": [\n    {\n      \"wave_index\": 1,\n      \"wave_id\": \"wave_1\",\n      \"branch\": \"content/wave-1-arena\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\",\n      \"commit_message\": \"content(studio): feat(content): wave 1 — arena (tacsim.arena.vesta_basin)\",\n      \"domains\": [\n        \"arena\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/arenas/vesta_basin.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 2,\n      \"wave_id\": \"wave_2\",\n      \"branch\": \"content/wave-2-mind\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 2 — mind (3 files)\",\n      \"commit_message\": \"content(studio): feat(content): wave 2 — mind (3 files)\",\n      \"domains\": [\n        \"mind\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/minds/house/vesta_guard.envelope.json\",\n        \"crates/tacsim/content/minds/house/vesta_guard.manifest.json\",\n        \"crates/tacsim/content/minds/house/vesta_guard.rhai\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 3,\n      \"wave_id\": \"wave_3\",\n      \"branch\": \"content/wave-3-region\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 3 — region (region.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 3 — region (region.vesta_ridge)\",\n      \"domains\": [\n        \"region\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/atlas/region.vesta_ridge.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 4,\n      \"wave_id\": \"wave_4\",\n      \"branch\": \"content/wave-4-station\",\n      \"base_branch\": \"content/wave-3-region\",\n      \"title\": \"feat(content): wave 4 — station (neighborhood.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 4 — station (neighborhood.vesta_ridge)\",\n      \"domains\": [\n        \"station\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/atlas/neighborhood.vesta_ridge.json\"\n      ],\n      \"requires_wave_ids\": [\n        \"wave_3\"\n      ],\n      \"executable\": true\n    },\n    {\n      \"wave_index\": 5,\n      \"wave_id\": \"wave_5\",\n      \"branch\": \"content/wave-5-cast\",\n      \"base_branch\": \"content/wave-4-station\",\n      \"title\": \"feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\",\n      \"commit_message\": \"content(studio): feat(content): wave 5 — cast (tacsim.cast.vesta_ridge)\",\n      \"domains\": [\n        \"cast\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/cast/vesta_ridge_cast.json\"\n      ],\n      \"requires_wave_ids\": [\n        \"wave_4\"\n      ],\n      \"executable\": true\n    }\n  ]\n}",
+      "summary": "PR Wave Stack Export Grade A (100%) · 5/5 executable (3 parallel, 2 stacked) · 7 file(s) · 0 unsigned · 0e/0w"
+    },
+    "expectedBlockedDraftStack": {
+      "baseBranch": "main",
+      "remoteName": "origin",
+      "contentPrefix": "crates/tacsim/content",
+      "draftPr": true,
+      "totalFiles": 4,
+      "totalBytes": 676,
+      "totalWaves": 2,
+      "independentWaveCount": 2,
+      "stackedWaveCount": 0,
+      "executableWaveCount": 1,
+      "blockedWaveCount": 1,
+      "unsignedTotalCount": 0,
+      "refusedTotalCount": 1,
+      "readyToExecute": false,
+      "errorCount": 1,
+      "warningCount": 1,
+      "exportScore": 72,
+      "grade": "C",
+      "steps": [
+        {
+          "waveIndex": 1,
+          "waveId": "wave_1",
+          "suggestedBranch": "content/wave-1-quest",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 1 — quest (3 files)",
+          "commitMessage": "content(studio): feat(content): wave 1 — quest (3 files)",
+          "domains": [
+            "quest"
+          ],
+          "fileIds": [
+            "pack.cycle_a",
+            "pack.cycle_b",
+            "pack.cycle_c"
+          ],
+          "repoPaths": [
+            "quests/cycle_a.json",
+            "quests/cycle_b.json",
+            "quests/cycle_c.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/quests/cycle_a.json",
+            "crates/tacsim/content/quests/cycle_b.json",
+            "crates/tacsim/content/quests/cycle_c.json"
+          ],
+          "fileCount": 3,
+          "totalBytes": 615,
+          "requiresWaveIds": [],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 1,
+          "readyToOpen": false,
+          "executable": false,
+          "stackChainLabel": "independent -> main",
+          "prBodyMarkdown": "## Content Studio Wave 1/2: feat(content): wave 1 — quest (3 files)\n\n- **Branch:** `content/wave-1-quest` -> `main` (independent -> main)\n- **Domains:** quest · 3 file(s) (615 B)\n\n### Included Files\n\n- `crates/tacsim/content/quests/cycle_a.json`\n- `crates/tacsim/content/quests/cycle_b.json`\n- `crates/tacsim/content/quests/cycle_c.json`"
+        },
+        {
+          "waveIndex": 2,
+          "waveId": "wave_2",
+          "suggestedBranch": "content/wave-2-unit",
+          "baseBranch": "main",
+          "suggestedTitle": "feat(content): wave 2 — unit (tacsim.unit.scout_v2)",
+          "commitMessage": "content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)",
+          "domains": [
+            "unit"
+          ],
+          "fileIds": [
+            "tacsim.unit.scout_v2"
+          ],
+          "repoPaths": [
+            "units/scout_v2.json"
+          ],
+          "sourcePaths": [
+            "crates/tacsim/content/units/scout_v2.json"
+          ],
+          "fileCount": 1,
+          "totalBytes": 61,
+          "requiresWaveIds": [],
+          "unsignedFileCount": 0,
+          "refusedFileCount": 0,
+          "readyToOpen": true,
+          "executable": true,
+          "stackChainLabel": "independent -> main",
+          "prBodyMarkdown": "## Content Studio Wave 2/2: feat(content): wave 2 — unit (tacsim.unit.scout_v2)\n\n- **Branch:** `content/wave-2-unit` -> `main` (independent -> main)\n- **Domains:** unit · 1 file(s) (61 B)\n\n### Included Files\n\n- `crates/tacsim/content/units/scout_v2.json`"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "error",
+          "code": "BLOCKED_WAVE_REFUSALS",
+          "targetId": "wave_1",
+          "message": "Wave 1 (content/wave-1-quest) contains 1 refused file(s): pack.cycle_a."
+        },
+        {
+          "severity": "warning",
+          "code": "CYCLIC_WAVE_GROUP",
+          "targetId": "wave_1",
+          "message": "Wave 1 (content/wave-1-quest) bundles a cyclic manifest dependency group atomically."
+        }
+      ],
+      "bashScript": "#!/usr/bin/env bash\nset -euo pipefail\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'\ngit add -- 'crates/tacsim/content/units/scout_v2.json'\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'\ngit push -u 'origin' 'content/wave-2-unit'\nsleep 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft",
+      "powershellScript": "$ErrorActionPreference = 'Stop'\n# Content Studio Stacked PR Wave Export (2 wave(s), 4 file(s), base 'main')\n\n# Wave 1/2: content/wave-1-quest (independent -> main)\n# [blocked] Resolve 1 refusal(s) and 0 unsigned file(s) before running this wave.\n\n# Wave 2/2: content/wave-2-unit (independent -> main)\ngit checkout -B 'content/wave-2-unit' 'main'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit add -- 'crates/tacsim/content/units/scout_v2.json'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit commit -m 'content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\ngit push -u 'origin' 'content/wave-2-unit'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\nStart-Sleep -Seconds 3\ngh pr create --base 'main' --head 'content/wave-2-unit' --title 'feat(content): wave 2 — unit (tacsim.unit.scout_v2)' --body 'Content Studio Wave 2/2 (unit, 1 file(s), independent -> main).' --draft; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "manifestJson": "{\n  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n  \"base_branch\": \"main\",\n  \"remote_name\": \"origin\",\n  \"content_prefix\": \"crates/tacsim/content\",\n  \"draft_pr\": true,\n  \"ready_to_execute\": false,\n  \"total_waves\": 2,\n  \"executable_wave_count\": 1,\n  \"blocked_wave_count\": 1,\n  \"total_files\": 4,\n  \"total_bytes\": 676,\n  \"waves\": [\n    {\n      \"wave_index\": 1,\n      \"wave_id\": \"wave_1\",\n      \"branch\": \"content/wave-1-quest\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 1 — quest (3 files)\",\n      \"commit_message\": \"content(studio): feat(content): wave 1 — quest (3 files)\",\n      \"domains\": [\n        \"quest\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/quests/cycle_a.json\",\n        \"crates/tacsim/content/quests/cycle_b.json\",\n        \"crates/tacsim/content/quests/cycle_c.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": false\n    },\n    {\n      \"wave_index\": 2,\n      \"wave_id\": \"wave_2\",\n      \"branch\": \"content/wave-2-unit\",\n      \"base_branch\": \"main\",\n      \"title\": \"feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"commit_message\": \"content(studio): feat(content): wave 2 — unit (tacsim.unit.scout_v2)\",\n      \"domains\": [\n        \"unit\"\n      ],\n      \"source_paths\": [\n        \"crates/tacsim/content/units/scout_v2.json\"\n      ],\n      \"requires_wave_ids\": [],\n      \"executable\": true\n    }\n  ]\n}",
+      "summary": "PR Wave Stack Export Grade C (72%) · 1/2 executable (2 parallel, 0 stacked) · 4 file(s) · 0 unsigned · 1e/1w"
+    }
   }
 }

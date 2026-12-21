@@ -919,5 +919,17 @@ describe("WorkspacePrDrawer component", () => {
 
     await fireEvent.click(getByTestId("copy-pr-wave-plan-btn"));
     expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Plan (.md)");
+
+    expect(getByTestId("pr-wave-stack-summary").textContent).toContain("2/2 executable");
+    expect(getByTestId("pr-wave-stack-summary").textContent).toContain("Ready to run");
+
+    await fireEvent.click(getByTestId("copy-pr-wave-bash-btn"));
+    expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Stack (.sh)");
+
+    await fireEvent.click(getByTestId("copy-pr-wave-ps1-btn"));
+    expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Stack (.ps1)");
+
+    await fireEvent.click(getByTestId("copy-pr-wave-manifest-btn"));
+    expect(getByTestId("pr-wave-copy-note").textContent).toContain("PR Wave Manifest (.json)");
   });
 });

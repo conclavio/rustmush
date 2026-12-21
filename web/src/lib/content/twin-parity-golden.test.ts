@@ -232,6 +232,7 @@ import {
 import {
   analyzePrReleaseImpact,
   analyzeWorkspaceReleasePrep,
+  buildWorkspacePrWaveStackExport,
   composePrVerificationMarkdown,
   evaluatePrReadiness,
   planWorkspacePrWaves,
@@ -11326,6 +11327,28 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(auditCatalogEconomyNetwork(ecnSec.goodsOnlyHalf)).toEqual(
         ecnSec.expectedGoodsOnly,
       );
+    }
+
+    // Multi-PR Workspace Wave Stack Exporter & Stacked gh CLI Script Generator (engine #154)
+    {
+      const wpwSrc = FIXTURE.workspacePrWavePlanner;
+      const wseSec = FIXTURE.workspacePrWaveStackExport;
+      expect(
+        buildWorkspacePrWaveStackExport(wpwSrc.stackedMultiDomainFiles, {
+          maxFilesPerWave: 4,
+          splitByDomain: true,
+          baseBranch: "main",
+          draftPr: false,
+        }),
+      ).toEqual(wseSec.expectedReadyStack);
+      expect(
+        buildWorkspacePrWaveStackExport(wpwSrc.cyclicRefusedOversizedFiles, {
+          maxFilesPerWave: 2,
+          splitByDomain: true,
+          baseBranch: "main",
+          draftPr: true,
+        }),
+      ).toEqual(wseSec.expectedBlockedDraftStack);
     }
   });
 });
