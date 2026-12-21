@@ -525,6 +525,8 @@ import {
   buildInventorySalvageRecoveryRulesAdvisor,
   buildIndustryExtractionRightsRulesAdvisor,
   buildTacticsContactLifecycleRulesAdvisor,
+  buildMarketExchangeFeesRulesAdvisor,
+  buildIndustryWorkOrderCadenceRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12104,5 +12106,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.checkChartCommand).toBe("+chart/ground");
     expect(cnt.checkTvCommand).toBe("+tv");
     expect(cnt.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave XM: exposes exchange fees (10‰ listing, 30‰ cut, 10‰ levy) and work-order cadence (10 inputs, 12 reservations, 16 active, 3,600 IC s, 256 catch-up) rules", () => {
+    // 1. Exchange Listing Fees, Sale Cut & Sink Levy
+    const fee = buildMarketExchangeFeesRulesAdvisor({});
+    expect(fee.status).toBe("market_exchange_fees_rules_ready");
+    expect(fee.listingFeePermille).toBe(10);
+    expect(fee.saleCutPermille).toBe(30);
+    expect(fee.levyPermille).toBe(10);
+    expect(fee.totalSaleDeductionPermille).toBe(40);
+    expect(fee.chargedOncePerListingWithIdempotencyKey).toBe(true);
+    expect(fee.lotHoldRenewalNotANewListing).toBe(true);
+    expect(fee.houseAndVendorListingsExempt).toBe(true);
+    expect(fee.rules).toHaveLength(3);
+    expect(fee.checkMarketCommand).toBe("+market");
+    expect(fee.checkVendorsCommand).toBe("+market/vendors");
+    expect(fee.checkChartCommand).toBe("+chart");
+
+    // 2. Work-Order Caps & Production Cadence
+    const wko = buildIndustryWorkOrderCadenceRulesAdvisor({});
+    expect(wko.status).toBe("industry_work_order_cadence_rules_ready");
+    expect(wko.maxWorkOrderInputs).toBe(10);
+    expect(wko.maxWorkOrderOutputs).toBe(16);
+    expect(wko.maxReservationsPerOrder).toBe(12);
+    expect(wko.maxWorkOrderRequires).toBe(16);
+    expect(wko.maxActiveWorkOrdersPerRequester).toBe(16);
+    expect(wko.maxWorkOrderQuantity).toBe(1000000);
+    expect(wko.maxRecipeWorkUnits).toBe(1000000000);
+    expect(wko.productionCadenceSecs).toBe(3600);
+    expect(wko.productionUnitsPerOccurrence).toBe(1);
+    expect(wko.productionMaxCatchUp).toBe(256);
+    expect(wko.causalOrderIdAndDeterministicHolderKey).toBe(true);
+    expect(wko.rules).toHaveLength(3);
+    expect(wko.checkWorksCommand).toBe("+works");
+    expect(wko.checkYardCommand).toBe("+yard");
+    expect(wko.checkBayCommand).toBe("+bay ship");
   });
 });

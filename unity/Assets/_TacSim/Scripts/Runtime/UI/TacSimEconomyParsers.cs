@@ -33250,6 +33250,58 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsContactLifecycleRuleRow { Id = "internal_providers_project_zero_public_actions_without_sensor_ingress", Label = "Internal Providers Project Zero Public Actions Until Sensor Ingress", ValueText = "internal: true · targets: 0 · No public legal actions projected directly from tactics", Detail = "Sensor and campaign policies decide what was detected, shared, or lost; these internal providers commit checked contact transitions only and project no public legal actions until a trusted sensor-policy ingress authorizes them." });
             return plan;
         }
+
+        public static MarketExchangeFeesRulesPlan BuildMarketExchangeFeesRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MarketExchangeFeesRulesPlan
+            {
+                ListingFeePermille = 10,
+                SaleCutPermille = 30,
+                LevyPermille = 10,
+                TotalSaleDeductionPermille = 40,
+                ChargedOncePerListingWithIdempotencyKey = true,
+                LotHoldRenewalNotANewListing = true,
+                HouseAndVendorListingsExempt = true,
+                Status = "market_exchange_fees_rules_ready",
+                StatusLabel = "1% Listing Fee Once · 3% Sale Cut + 1% Sink Levy · House Listings Exempt",
+                AdvisoryNote = "Exchange fees charge 10 permille (min venue floor) once per personal listing via idempotency key market.listing_fee/{listing}, then split settled sales into exact 30 permille operator cut + 10 permille sink levy payout rows while exempting house vendors and buy-back desks.",
+                CheckMarketCommand = "+market",
+                CheckVendorsCommand = "+market/vendors",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new MarketExchangeFeesRuleRow { Id = "one_percent_listing_fee_charged_once_with_venue_floor_and_idempotency", Label = "1% Listing Fee (10‰) Charged Once at Posting With Venue Floor", ValueText = "10‰ of listed value (min venue floor) · Key market.listing_fee/{listing} prevents double charge", Detail = "Personal listings pay 10 permille of listed value (at least the venue's floor) to the venue operator once at posting under idempotency key market.listing_fee/{listing}; renewing a lot hold is not a new listing." });
+            plan.Rules.Add(new MarketExchangeFeesRuleRow { Id = "three_percent_operator_sale_cut_plus_one_percent_sink_levy_payout_rows", Label = "3% Operator Sale Cut (30‰) + 1% Venue Sink Levy (10‰) on Settlement", ValueText = "30‰ operator cut + 10‰ sink levy = 40‰ total sale deduction · Seller receives exact remainder", Detail = "Each settled sale writes exact contract payout rows for the 30 permille operator cut and 10 permille sink levy alongside the seller's net remainder, and standing acceptance enforces those exact rows." });
+            plan.Rules.Add(new MarketExchangeFeesRuleRow { Id = "house_vendors_and_unwired_venues_pay_no_exchange_fees", Label = "House Vendors, Buy-Back Desks & Unwired Venues Pay Zero Fees", ValueText = "VenueFees::house_lists exempts house/buy-back postings · Unwired venues charge nothing", Detail = "Vendor house listings and personal listings recognized as venue house posts via VenueFees::house_lists pay no listing fee, and venues with no installed fee seam charge zero fees." });
+            return plan;
+        }
+
+        public static IndustryWorkOrderCadenceRulesPlan BuildIndustryWorkOrderCadenceRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new IndustryWorkOrderCadenceRulesPlan
+            {
+                MaxWorkOrderInputs = 10,
+                MaxWorkOrderOutputs = 16,
+                MaxReservationsPerOrder = 12,
+                MaxWorkOrderRequires = 16,
+                MaxActiveWorkOrdersPerRequester = 16,
+                MaxWorkOrderQuantity = 1000000,
+                MaxRecipeWorkUnits = 1000000000,
+                ProductionCadenceSecs = 3600,
+                ProductionUnitsPerOccurrence = 1,
+                ProductionMaxCatchUp = 256,
+                CausalOrderIdAndDeterministicHolderKey = true,
+                Status = "industry_work_order_cadence_rules_ready",
+                StatusLabel = "10 Inputs · 12 Reservations · 16 Active/Requester · 3,600 IC s Cadence · 256 Catch-Up",
+                AdvisoryNote = "Authoritative work orders cap at 10 inputs, 12 reservations, 16 outputs, and 16 active orders per requester, advancing 1 work unit per 3,600 IC seconds (up to 256 catch-up ticks) under pinned recipe digests and deterministic causal IDs.",
+                CheckWorksCommand = "+works",
+                CheckYardCommand = "+yard",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new IndustryWorkOrderCadenceRuleRow { Id = "bounded_work_order_inputs_outputs_reservations_and_requester_cap", Label = "Bounded Work-Order Lines, 12-Reservation Cap & 16 Active Orders/Requester", ValueText = "Up to 10 inputs + 1 capacity + 1 destination = 12 reservations · 16 outputs · 16 active orders/requester", Detail = "Each work order caps at 10 material inputs (leaving room inside the 12-reservation limit for capacity and destination holds), 16 outputs, 16 capability pins, and 16 non-terminal active orders per requester." });
+            plan.Rules.Add(new IndustryWorkOrderCadenceRuleRow { Id = "hourly_production_cadence_256_catchup_and_quantity_ceilings", Label = "3,600 IC-Second Cadence (1 Unit/Tick), 256 Catch-Up & Quantity Caps", ValueText = "1 work unit per 3,600 IC s · Max catch-up 256 ticks · Max qty 1,000,000 · Max recipe work 1,000,000,000", Detail = "Authoritative production schedules advance 1 work unit every 3,600 IC seconds with a 256-occurrence catch-up bound, capping order batch size at 1,000,000 and total pinned recipe work at 1,000,000,000 units." });
+            plan.Rules.Add(new IndustryWorkOrderCadenceRuleRow { Id = "pinned_recipe_digest_causal_order_id_and_deterministic_holder_key", Label = "Pinned Recipe Digest, Causal WorkOrderId & Deterministic Holder Key", ValueText = "wo#{16-hex} derived from causal request hash · Retired recipes fail closed · Deterministic wo_holder", Detail = "Drafting pins the recipe digest from RecipeAuthority (failing closed on retired versions) and derives both wo#{16-hex} and its reservation holder key deterministically from causal input so retries never mint duplicate orders." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -46922,5 +46974,61 @@ namespace TacSim.UI
         public string CheckChartCommand = "+chart/ground";
         public string CheckTvCommand = "+tv";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class MarketExchangeFeesRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MarketExchangeFeesRulesPlan
+    {
+        public int ListingFeePermille = 10;
+        public int SaleCutPermille = 30;
+        public int LevyPermille = 10;
+        public int TotalSaleDeductionPermille = 40;
+        public bool ChargedOncePerListingWithIdempotencyKey = true;
+        public bool LotHoldRenewalNotANewListing = true;
+        public bool HouseAndVendorListingsExempt = true;
+        public List<MarketExchangeFeesRuleRow> Rules { get; } = new List<MarketExchangeFeesRuleRow>();
+        public string Status = "market_exchange_fees_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckVendorsCommand = "+market/vendors";
+        public string CheckChartCommand = "+chart";
+    }
+
+    public sealed class IndustryWorkOrderCadenceRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class IndustryWorkOrderCadenceRulesPlan
+    {
+        public int MaxWorkOrderInputs = 10;
+        public int MaxWorkOrderOutputs = 16;
+        public int MaxReservationsPerOrder = 12;
+        public int MaxWorkOrderRequires = 16;
+        public int MaxActiveWorkOrdersPerRequester = 16;
+        public int MaxWorkOrderQuantity = 1000000;
+        public int MaxRecipeWorkUnits = 1000000000;
+        public int ProductionCadenceSecs = 3600;
+        public int ProductionUnitsPerOccurrence = 1;
+        public int ProductionMaxCatchUp = 256;
+        public bool CausalOrderIdAndDeterministicHolderKey = true;
+        public List<IndustryWorkOrderCadenceRuleRow> Rules { get; } = new List<IndustryWorkOrderCadenceRuleRow>();
+        public string Status = "industry_work_order_cadence_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckWorksCommand = "+works";
+        public string CheckYardCommand = "+yard";
+        public string CheckBayCommand = "+bay ship";
     }
 }

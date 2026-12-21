@@ -600,6 +600,8 @@
     buildInventorySalvageRecoveryRulesAdvisor,
     buildIndustryExtractionRightsRulesAdvisor,
     buildTacticsContactLifecycleRulesAdvisor,
+    buildMarketExchangeFeesRulesAdvisor,
+    buildIndustryWorkOrderCadenceRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4312,6 +4314,12 @@
   );
   const liveTacticsContactLifecycleRules = $derived(
     buildTacticsContactLifecycleRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMarketExchangeFeesRules = $derived(
+    buildMarketExchangeFeesRulesAdvisor(app.tacsim.trade),
+  );
+  const liveIndustryWorkOrderCadenceRules = $derived(
+    buildIndustryWorkOrderCadenceRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23919,6 +23927,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTacticsContactLifecycleRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Exchange Fees (1% Listing Once · 3% Sale Cut · 1% Sink Levy)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMarketExchangeFeesRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketExchangeFeesRules.checkVendorsCommand)}>
+                      Vendors
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketExchangeFeesRules.checkChartCommand)}>
+                      Solar Chart
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="market exchange fees 1 percent listing fee charged once 3 percent operator sale cut 1 percent sink levy and house exemption rules">
+                  <div class="order-card-head">
+                    <strong>Exchange Fees</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMarketExchangeFeesRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketExchangeFeesRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Work-Order Caps &amp; Production Cadence (16 Active · 3,600 IC s)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveIndustryWorkOrderCadenceRules.checkWorksCommand)}>
+                      Works
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryWorkOrderCadenceRules.checkYardCommand)}>
+                      Yard
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryWorkOrderCadenceRules.checkBayCommand)}>
+                      Bay
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="industry work order caps 10 inputs 12 reservations 16 active orders per requester 3600 ic second cadence and 256 catchup rules">
+                  <div class="order-card-head">
+                    <strong>Work-Order Cadence</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveIndustryWorkOrderCadenceRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveIndustryWorkOrderCadenceRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

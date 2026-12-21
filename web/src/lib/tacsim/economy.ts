@@ -54578,3 +54578,143 @@ export function buildTacticsContactLifecycleRulesAdvisor(
     checkPlansCommand: "+sortie/plans",
   };
 }
+
+export interface MarketExchangeFeesRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MarketExchangeFeesRulesPlan {
+  listingFeePermille: number;
+  saleCutPermille: number;
+  levyPermille: number;
+  totalSaleDeductionPermille: number;
+  chargedOncePerListingWithIdempotencyKey: boolean;
+  lotHoldRenewalNotANewListing: boolean;
+  houseAndVendorListingsExempt: boolean;
+  rules: MarketExchangeFeesRuleRow[];
+  status: "market_exchange_fees_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMarketCommand: string;
+  checkVendorsCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildMarketExchangeFeesRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MarketExchangeFeesRulesPlan {
+  const rules: MarketExchangeFeesRuleRow[] = [
+    {
+      id: "one_percent_listing_fee_charged_once_with_venue_floor_and_idempotency",
+      label: "1% Listing Fee (10‰) Charged Once at Posting With Venue Floor",
+      valueText: "10‰ of listed value (min venue floor) · Key market.listing_fee/{listing} prevents double charge",
+      detail: "Personal listings pay 10 permille of listed value (at least the venue's floor) to the venue operator once at posting under idempotency key market.listing_fee/{listing}; renewing a lot hold is not a new listing.",
+    },
+    {
+      id: "three_percent_operator_sale_cut_plus_one_percent_sink_levy_payout_rows",
+      label: "3% Operator Sale Cut (30‰) + 1% Venue Sink Levy (10‰) on Settlement",
+      valueText: "30‰ operator cut + 10‰ sink levy = 40‰ total sale deduction · Seller receives exact remainder",
+      detail: "Each settled sale writes exact contract payout rows for the 30 permille operator cut and 10 permille sink levy alongside the seller's net remainder, and standing acceptance enforces those exact rows.",
+    },
+    {
+      id: "house_vendors_and_unwired_venues_pay_no_exchange_fees",
+      label: "House Vendors, Buy-Back Desks & Unwired Venues Pay Zero Fees",
+      valueText: "VenueFees::house_lists exempts house/buy-back postings · Unwired venues charge nothing",
+      detail: "Vendor house listings and personal listings recognized as venue house posts via VenueFees::house_lists pay no listing fee, and venues with no installed fee seam charge zero fees.",
+    },
+  ];
+  return {
+    listingFeePermille: 10,
+    saleCutPermille: 30,
+    levyPermille: 10,
+    totalSaleDeductionPermille: 40,
+    chargedOncePerListingWithIdempotencyKey: true,
+    lotHoldRenewalNotANewListing: true,
+    houseAndVendorListingsExempt: true,
+    rules,
+    status: "market_exchange_fees_rules_ready",
+    statusLabel: "1% Listing Fee Once · 3% Sale Cut + 1% Sink Levy · House Listings Exempt",
+    advisoryNote:
+      "Exchange fees charge 10 permille (min venue floor) once per personal listing via idempotency key market.listing_fee/{listing}, then split settled sales into exact 30 permille operator cut + 10 permille sink levy payout rows while exempting house vendors and buy-back desks.",
+    checkMarketCommand: "+market",
+    checkVendorsCommand: "+market/vendors",
+    checkChartCommand: "+chart",
+  };
+}
+
+export interface IndustryWorkOrderCadenceRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface IndustryWorkOrderCadenceRulesPlan {
+  maxWorkOrderInputs: number;
+  maxWorkOrderOutputs: number;
+  maxReservationsPerOrder: number;
+  maxWorkOrderRequires: number;
+  maxActiveWorkOrdersPerRequester: number;
+  maxWorkOrderQuantity: number;
+  maxRecipeWorkUnits: number;
+  productionCadenceSecs: number;
+  productionUnitsPerOccurrence: number;
+  productionMaxCatchUp: number;
+  causalOrderIdAndDeterministicHolderKey: boolean;
+  rules: IndustryWorkOrderCadenceRuleRow[];
+  status: "industry_work_order_cadence_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkWorksCommand: string;
+  checkYardCommand: string;
+  checkBayCommand: string;
+}
+
+export function buildIndustryWorkOrderCadenceRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): IndustryWorkOrderCadenceRulesPlan {
+  const rules: IndustryWorkOrderCadenceRuleRow[] = [
+    {
+      id: "bounded_work_order_inputs_outputs_reservations_and_requester_cap",
+      label: "Bounded Work-Order Lines, 12-Reservation Cap & 16 Active Orders/Requester",
+      valueText: "Up to 10 inputs + 1 capacity + 1 destination = 12 reservations · 16 outputs · 16 active orders/requester",
+      detail: "Each work order caps at 10 material inputs (leaving room inside the 12-reservation limit for capacity and destination holds), 16 outputs, 16 capability pins, and 16 non-terminal active orders per requester.",
+    },
+    {
+      id: "hourly_production_cadence_256_catchup_and_quantity_ceilings",
+      label: "3,600 IC-Second Cadence (1 Unit/Tick), 256 Catch-Up & Quantity Caps",
+      valueText: "1 work unit per 3,600 IC s · Max catch-up 256 ticks · Max qty 1,000,000 · Max recipe work 1,000,000,000",
+      detail: "Authoritative production schedules advance 1 work unit every 3,600 IC seconds with a 256-occurrence catch-up bound, capping order batch size at 1,000,000 and total pinned recipe work at 1,000,000,000 units.",
+    },
+    {
+      id: "pinned_recipe_digest_causal_order_id_and_deterministic_holder_key",
+      label: "Pinned Recipe Digest, Causal WorkOrderId & Deterministic Holder Key",
+      valueText: "wo#{16-hex} derived from causal request hash · Retired recipes fail closed · Deterministic wo_holder",
+      detail: "Drafting pins the recipe digest from RecipeAuthority (failing closed on retired versions) and derives both wo#{16-hex} and its reservation holder key deterministically from causal input so retries never mint duplicate orders.",
+    },
+  ];
+  return {
+    maxWorkOrderInputs: 10,
+    maxWorkOrderOutputs: 16,
+    maxReservationsPerOrder: 12,
+    maxWorkOrderRequires: 16,
+    maxActiveWorkOrdersPerRequester: 16,
+    maxWorkOrderQuantity: 1000000,
+    maxRecipeWorkUnits: 1000000000,
+    productionCadenceSecs: 3600,
+    productionUnitsPerOccurrence: 1,
+    productionMaxCatchUp: 256,
+    causalOrderIdAndDeterministicHolderKey: true,
+    rules,
+    status: "industry_work_order_cadence_rules_ready",
+    statusLabel: "10 Inputs · 12 Reservations · 16 Active/Requester · 3,600 IC s Cadence · 256 Catch-Up",
+    advisoryNote:
+      "Authoritative work orders cap at 10 inputs, 12 reservations, 16 outputs, and 16 active orders per requester, advancing 1 work unit per 3,600 IC seconds (up to 256 catch-up ticks) under pinned recipe digests and deterministic causal IDs.",
+    checkWorksCommand: "+works",
+    checkYardCommand: "+yard",
+    checkBayCommand: "+bay ship",
+  };
+}
