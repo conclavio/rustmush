@@ -34213,6 +34213,61 @@ namespace TacSim.UI
             plan.Rules.Add(new SimSpatialInteriorCustodyRuleRow { Id = "prevalidated_all_or_nothing_moves_and_exact_holds_contents_duality", Label = "Validate-Before-Mutate Transitions & Exact Holds/Contents Duality", ValueText = "Destination pre-validated before mutation · Enclosing vault never absorbs nested vault escrow", Detail = "Every interior custody deposit and withdrawal validates destinations before mutating state so no move half-applies, and interior contents exclude nested boundaries so holds and contents stay exact mathematical duals." });
             return plan;
         }
+
+        public static EconomyManagedTitleBirthRulesPlan BuildEconomyManagedTitleBirthRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyManagedTitleBirthRulesPlan
+            {
+                TitleBirthKindsCount = 2,
+                BlockedGenericAssetOpsCount = 7,
+                UnavailableIndexFailsClosedOnUnfreeze = true,
+                CatalogOwnerLifecycleEditsCannotRemovePolicy = true,
+                UngovernedCoreNoteReplayVerifiedNeverPruned = true,
+                Status = "economy_managed_title_birth_rules_ready",
+                StatusLabel = "Charter & Core Birth Index · 7 Generic Ops Blocked · Fail-Closed · Unpruned Notes",
+                AdvisoryNote = "Managed title identity derives permanently from replay-verified Charter and Core birth history (immune to catalog or owner edits and fail-closed on unfreeze), blocking 7 generic asset operations outside closed plans while preserving unpruned ungoverned-core provenance notes.",
+                CheckCoreCommand = "+core",
+                CheckBayCommand = "+bay ship",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new EconomyManagedTitleBirthRuleRow { Id = "permanent_charter_and_core_birth_projection_immune_to_metadata_edits", Label = "Permanent Charter & Core Birth Projection Immune to Catalog or Owner Edits", ValueText = "2 managed birth kinds (Charter, Core) · Rebuilt from validated journal/checkpoint history", Detail = "Managed title status derives strictly from replay-verified Charter filings and native Core births rather than editable catalog text, owner, lifecycle, or staff flags, and fails closed when unavailable so clearing an unrelated economy freeze never erases managed policy." });
+            plan.Rules.Add(new EconomyManagedTitleBirthRuleRow { Id = "seven_generic_asset_ops_and_all_encumbered_ops_blocked_before_auth", Label = "7 Generic AssetOps & Any Encumbered Managed Op Blocked Before Auth", ValueText = "Title, Transfer, Encumber, Release, SetCatalog, Abandon, WriteOff blocked outside closed plans", Detail = "All generic entry points — including approvals and contract settlement — block 7 direct asset operations and any operation on an encumbered managed title before idempotency or staff authorization runs." });
+            plan.Rules.Add(new EconomyManagedTitleBirthRuleRow { Id = "unpruned_replay_verified_ungoverned_core_provenance_notes", Label = "Replay-Verified Ungoverned Core Provenance Notes Never Pruned", ValueText = "CoreProvenanceNote::Ungoverned (facility + IC stamp) · Unpruned journal fold · Fails closed", Detail = "An ungoverning refit records an unpruned provenance note read directly from replay-verified refit receipts (never printed as a player notice or right), failing closed if the economy is frozen or replay coverage is incomplete." });
+            return plan;
+        }
+
+        public static EconomyPostingEngineBoundsRulesPlan BuildEconomyPostingEngineBoundsRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new EconomyPostingEngineBoundsRulesPlan
+            {
+                MaxLinesPerTx = 256,
+                MaxMemoBytes = 512,
+                MaxDescriptionBytes = 4096,
+                MaxEntryBytes = 262144,
+                MaxAssetOpsPerPlan = 32,
+                MaxCustodyOpsPerPlan = 32,
+                MaxEncumbrancesPerAsset = 16,
+                MaxApproversPerRequest = 8,
+                ApprovalTtlSecs = 86400,
+                MaxPendingPerRequester = 4,
+                MaxPendingPerAccount = 16,
+                MaxHoldOpsPerPlan = 32,
+                MaxActiveHoldsPerAccount = 64,
+                MaxPostsPerSweep = 128,
+                FrozenCapabilitiesCount = 13,
+                LiveAuthEvalDefaultsFalseWithFailClosedCustody = true,
+                Status = "economy_posting_engine_bounds_rules_ready",
+                StatusLabel = "256 Lines · 256 KiB Entry · 32 Ops · 64 Holds/Acct · 128 Posts/Sweep · 13 Capabilities",
+                AdvisoryNote = "The pure posting engine enforces strict pre-apply bounds (256 lines, 256 KiB max entry, 32 asset/custody/hold ops, 16 claims/asset, 8 approvers, 24h approval TTL, 4 pending/requester, 16 pending/account, 64 holds/account, 128 sweep posts) alongside 13 frozen capabilities and fail-closed live auth and custody seams.",
+                CheckCreditCommand = "+credit",
+                CheckMarketCommand = "+market",
+                CheckCoopCommand = "+coop"
+            };
+            plan.Rules.Add(new EconomyPostingEngineBoundsRuleRow { Id = "pre_apply_entry_size_and_per_plan_operation_bounds", Label = "Pre-Apply 256 KiB Entry Cap & Per-Plan Line/Asset/Custody/Hold Limits", ValueText = "256 lines · 512B memo · 4 KiB desc · 256 KiB entry · 32 asset/custody/hold ops · 16 claims/asset", Detail = "Validation proves every accepted plan serializes below 256 KiB (far under the 8 MiB chunk poison threshold) while capping each plan at 256 lines, 32 asset ops, 32 custody ops, 32 hold ops, 16 claims per asset, 512-byte memos, and 4,096-byte descriptions so apply never fails." });
+            plan.Rules.Add(new EconomyPostingEngineBoundsRuleRow { Id = "approval_hold_and_sweep_concurrency_budgets", Label = "Approval TTL (24h), Hold Ceilings (64/Account) & 128 Posts/Sweep", ValueText = "8 approvers · 24h TTL · 4 pending/req · 16 pending/acct · 64 active holds/acct · 128 posts/sweep", Detail = "Approval requests live 24 hours (86,400s) with up to 8 approvers, 4 live requests per requester, and 16 per account, while accounts cap active holds at 64 and economy sweeps cap total posts at 128 per pass." });
+            plan.Rules.Add(new EconomyPostingEngineBoundsRuleRow { Id = "thirteen_frozen_economy_capabilities_and_fail_closed_live_seams", Label = "13 Frozen Economy Capabilities & Fail-Closed Live Auth/Custody Seams", ValueText = "13 frozen capabilities · Every non-money AuthEval defaults false · NoCustody fake refuses all", Detail = "Wiring freezes the exact 13 economy capability tokens (account, asset, vault, contract, and asset.insure); authorization re-evaluates live at every post defaulting to false for unwired methods, and unwired custody fails closed." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -48928,5 +48983,64 @@ namespace TacSim.UI
         public string CheckBayCommand = "+bay ship";
         public string CheckShipCommand = "+ship";
         public string CheckMarketCommand = "+market";
+    }
+
+    public sealed class EconomyManagedTitleBirthRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyManagedTitleBirthRulesPlan
+    {
+        public int TitleBirthKindsCount = 2;
+        public int BlockedGenericAssetOpsCount = 7;
+        public bool UnavailableIndexFailsClosedOnUnfreeze = true;
+        public bool CatalogOwnerLifecycleEditsCannotRemovePolicy = true;
+        public bool UngovernedCoreNoteReplayVerifiedNeverPruned = true;
+        public List<EconomyManagedTitleBirthRuleRow> Rules { get; } = new List<EconomyManagedTitleBirthRuleRow>();
+        public string Status = "economy_managed_title_birth_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoreCommand = "+core";
+        public string CheckBayCommand = "+bay ship";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class EconomyPostingEngineBoundsRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class EconomyPostingEngineBoundsRulesPlan
+    {
+        public int MaxLinesPerTx = 256;
+        public int MaxMemoBytes = 512;
+        public int MaxDescriptionBytes = 4096;
+        public int MaxEntryBytes = 262144;
+        public int MaxAssetOpsPerPlan = 32;
+        public int MaxCustodyOpsPerPlan = 32;
+        public int MaxEncumbrancesPerAsset = 16;
+        public int MaxApproversPerRequest = 8;
+        public int ApprovalTtlSecs = 86400;
+        public int MaxPendingPerRequester = 4;
+        public int MaxPendingPerAccount = 16;
+        public int MaxHoldOpsPerPlan = 32;
+        public int MaxActiveHoldsPerAccount = 64;
+        public int MaxPostsPerSweep = 128;
+        public int FrozenCapabilitiesCount = 13;
+        public bool LiveAuthEvalDefaultsFalseWithFailClosedCustody = true;
+        public List<EconomyPostingEngineBoundsRuleRow> Rules { get; } = new List<EconomyPostingEngineBoundsRuleRow>();
+        public string Status = "economy_posting_engine_bounds_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCreditCommand = "+credit";
+        public string CheckMarketCommand = "+market";
+        public string CheckCoopCommand = "+coop";
     }
 }

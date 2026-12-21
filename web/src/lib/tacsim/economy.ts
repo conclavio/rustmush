@@ -57224,3 +57224,149 @@ export function buildSimSpatialInteriorCustodyRulesAdvisor(
     checkMarketCommand: "+market",
   };
 }
+
+export interface EconomyManagedTitleBirthRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyManagedTitleBirthRulesPlan {
+  titleBirthKindsCount: number;
+  blockedGenericAssetOpsCount: number;
+  unavailableIndexFailsClosedOnUnfreeze: boolean;
+  catalogOwnerLifecycleEditsCannotRemovePolicy: boolean;
+  ungovernedCoreNoteReplayVerifiedNeverPruned: boolean;
+  rules: EconomyManagedTitleBirthRuleRow[];
+  status: "economy_managed_title_birth_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCoreCommand: string;
+  checkBayCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildEconomyManagedTitleBirthRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyManagedTitleBirthRulesPlan {
+  const rules: EconomyManagedTitleBirthRuleRow[] = [
+    {
+      id: "permanent_charter_and_core_birth_projection_immune_to_metadata_edits",
+      label: "Permanent Charter & Core Birth Projection Immune to Catalog or Owner Edits",
+      valueText: "2 managed birth kinds (Charter, Core) · Rebuilt from validated journal/checkpoint history",
+      detail: "Managed title status derives strictly from replay-verified Charter filings and native Core births rather than editable catalog text, owner, lifecycle, or staff flags, and fails closed when unavailable so clearing an unrelated economy freeze never erases managed policy.",
+    },
+    {
+      id: "seven_generic_asset_ops_and_all_encumbered_ops_blocked_before_auth",
+      label: "7 Generic AssetOps & Any Encumbered Managed Op Blocked Before Auth",
+      valueText: "Title, Transfer, Encumber, Release, SetCatalog, Abandon, WriteOff blocked outside closed plans",
+      detail: "All generic entry points — including approvals and contract settlement — block 7 direct asset operations and any operation on an encumbered managed title before idempotency or staff authorization runs.",
+    },
+    {
+      id: "unpruned_replay_verified_ungoverned_core_provenance_notes",
+      label: "Replay-Verified Ungoverned Core Provenance Notes Never Pruned",
+      valueText: "CoreProvenanceNote::Ungoverned (facility + IC stamp) · Unpruned journal fold · Fails closed",
+      detail: "An ungoverning refit records an unpruned provenance note read directly from replay-verified refit receipts (never printed as a player notice or right), failing closed if the economy is frozen or replay coverage is incomplete.",
+    },
+  ];
+  return {
+    titleBirthKindsCount: 2,
+    blockedGenericAssetOpsCount: 7,
+    unavailableIndexFailsClosedOnUnfreeze: true,
+    catalogOwnerLifecycleEditsCannotRemovePolicy: true,
+    ungovernedCoreNoteReplayVerifiedNeverPruned: true,
+    rules,
+    status: "economy_managed_title_birth_rules_ready",
+    statusLabel: "Charter & Core Birth Index · 7 Generic Ops Blocked · Fail-Closed · Unpruned Notes",
+    advisoryNote:
+      "Managed title identity derives permanently from replay-verified Charter and Core birth history (immune to catalog or owner edits and fail-closed on unfreeze), blocking 7 generic asset operations outside closed plans while preserving unpruned ungoverned-core provenance notes.",
+    checkCoreCommand: "+core",
+    checkBayCommand: "+bay ship",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface EconomyPostingEngineBoundsRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface EconomyPostingEngineBoundsRulesPlan {
+  maxLinesPerTx: number;
+  maxMemoBytes: number;
+  maxDescriptionBytes: number;
+  maxEntryBytes: number;
+  maxAssetOpsPerPlan: number;
+  maxCustodyOpsPerPlan: number;
+  maxEncumbrancesPerAsset: number;
+  maxApproversPerRequest: number;
+  approvalTtlSecs: number;
+  maxPendingPerRequester: number;
+  maxPendingPerAccount: number;
+  maxHoldOpsPerPlan: number;
+  maxActiveHoldsPerAccount: number;
+  maxPostsPerSweep: number;
+  frozenCapabilitiesCount: number;
+  liveAuthEvalDefaultsFalseWithFailClosedCustody: boolean;
+  rules: EconomyPostingEngineBoundsRuleRow[];
+  status: "economy_posting_engine_bounds_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkCreditCommand: string;
+  checkMarketCommand: string;
+  checkCoopCommand: string;
+}
+
+export function buildEconomyPostingEngineBoundsRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): EconomyPostingEngineBoundsRulesPlan {
+  const rules: EconomyPostingEngineBoundsRuleRow[] = [
+    {
+      id: "pre_apply_entry_size_and_per_plan_operation_bounds",
+      label: "Pre-Apply 256 KiB Entry Cap & Per-Plan Line/Asset/Custody/Hold Limits",
+      valueText: "256 lines · 512B memo · 4 KiB desc · 256 KiB entry · 32 asset/custody/hold ops · 16 claims/asset",
+      detail: "Validation proves every accepted plan serializes below 256 KiB (far under the 8 MiB chunk poison threshold) while capping each plan at 256 lines, 32 asset ops, 32 custody ops, 32 hold ops, 16 claims per asset, 512-byte memos, and 4,096-byte descriptions so apply never fails.",
+    },
+    {
+      id: "approval_hold_and_sweep_concurrency_budgets",
+      label: "Approval TTL (24h), Hold Ceilings (64/Account) & 128 Posts/Sweep",
+      valueText: "8 approvers · 24h TTL · 4 pending/req · 16 pending/acct · 64 active holds/acct · 128 posts/sweep",
+      detail: "Approval requests live 24 hours (86,400s) with up to 8 approvers, 4 live requests per requester, and 16 per account, while accounts cap active holds at 64 and economy sweeps cap total posts at 128 per pass.",
+    },
+    {
+      id: "thirteen_frozen_economy_capabilities_and_fail_closed_live_seams",
+      label: "13 Frozen Economy Capabilities & Fail-Closed Live Auth/Custody Seams",
+      valueText: "13 frozen capabilities · Every non-money AuthEval defaults false · NoCustody fake refuses all",
+      detail: "Wiring freezes the exact 13 economy capability tokens (account, asset, vault, contract, and asset.insure); authorization re-evaluates live at every post defaulting to false for unwired methods, and unwired custody fails closed.",
+    },
+  ];
+  return {
+    maxLinesPerTx: 256,
+    maxMemoBytes: 512,
+    maxDescriptionBytes: 4096,
+    maxEntryBytes: 262144,
+    maxAssetOpsPerPlan: 32,
+    maxCustodyOpsPerPlan: 32,
+    maxEncumbrancesPerAsset: 16,
+    maxApproversPerRequest: 8,
+    approvalTtlSecs: 86400,
+    maxPendingPerRequester: 4,
+    maxPendingPerAccount: 16,
+    maxHoldOpsPerPlan: 32,
+    maxActiveHoldsPerAccount: 64,
+    maxPostsPerSweep: 128,
+    frozenCapabilitiesCount: 13,
+    liveAuthEvalDefaultsFalseWithFailClosedCustody: true,
+    rules,
+    status: "economy_posting_engine_bounds_rules_ready",
+    statusLabel: "256 Lines · 256 KiB Entry · 32 Ops · 64 Holds/Acct · 128 Posts/Sweep · 13 Capabilities",
+    advisoryNote:
+      "The pure posting engine enforces strict pre-apply bounds (256 lines, 256 KiB max entry, 32 asset/custody/hold ops, 16 claims/asset, 8 approvers, 24h approval TTL, 4 pending/requester, 16 pending/account, 64 holds/account, 128 sweep posts) alongside 13 frozen capabilities and fail-closed live auth and custody seams.",
+    checkCreditCommand: "+credit",
+    checkMarketCommand: "+market",
+    checkCoopCommand: "+coop",
+  };
+}

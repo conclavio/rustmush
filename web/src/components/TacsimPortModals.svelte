@@ -640,6 +640,8 @@
     buildEconomyAssetOpOrdinalsRulesAdvisor,
     buildSimActiveStationFocusRulesAdvisor,
     buildSimSpatialInteriorCustodyRulesAdvisor,
+    buildEconomyManagedTitleBirthRulesAdvisor,
+    buildEconomyPostingEngineBoundsRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4472,6 +4474,12 @@
   );
   const liveSimSpatialInteriorCustodyRules = $derived(
     buildSimSpatialInteriorCustodyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyManagedTitleBirthRules = $derived(
+    buildEconomyManagedTitleBirthRulesAdvisor(app.tacsim.trade),
+  );
+  const liveEconomyPostingEngineBoundsRules = $derived(
+    buildEconomyPostingEngineBoundsRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -25039,6 +25047,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSimSpatialInteriorCustodyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Managed Title Birth Index &amp; Core Provenance Notes (Charter · Core)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyManagedTitleBirthRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedTitleBirthRules.checkBayCommand)}>
+                      Ship Bay
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyManagedTitleBirthRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="managed title birth index charter and core permanent policy 7 generic asset ops blocked fail closed unfreeze and unpruned ungoverned core provenance notes rules">
+                  <div class="order-card-head">
+                    <strong>Managed Title Birth</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyManagedTitleBirthRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyManagedTitleBirthRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Pure Posting Engine Bounds &amp; 13 Frozen Capabilities (256 KiB Cap)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveEconomyPostingEngineBoundsRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyPostingEngineBoundsRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEconomyPostingEngineBoundsRules.checkCoopCommand)}>
+                      Co-op
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="pure economy posting engine bounds 256 lines 256 kib entry 32 asset custody hold ops 64 holds per account 128 sweep posts 13 frozen capabilities and fail closed auth rules">
+                  <div class="order-card-head">
+                    <strong>Posting Engine Bounds</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveEconomyPostingEngineBoundsRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEconomyPostingEngineBoundsRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

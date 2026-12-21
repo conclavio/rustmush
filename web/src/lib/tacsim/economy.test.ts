@@ -565,6 +565,8 @@ import {
   buildEconomyAssetOpOrdinalsRulesAdvisor,
   buildSimActiveStationFocusRulesAdvisor,
   buildSimSpatialInteriorCustodyRulesAdvisor,
+  buildEconomyManagedTitleBirthRulesAdvisor,
+  buildEconomyPostingEngineBoundsRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12787,5 +12789,44 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cst.checkBayCommand).toBe("+bay ship");
     expect(cst.checkShipCommand).toBe("+ship");
     expect(cst.checkMarketCommand).toBe("+market");
+  });
+
+  it("Wave YG: exposes managed title birth index (Charter/Core, 7 blocked generic ops, unpruned notes) and posting engine bounds (256 lines, 256 KiB, 64 holds, 13 capabilities) rules", () => {
+    // 1. Managed Title Birth Index & Core Provenance Notes
+    const mtb = buildEconomyManagedTitleBirthRulesAdvisor({});
+    expect(mtb.status).toBe("economy_managed_title_birth_rules_ready");
+    expect(mtb.titleBirthKindsCount).toBe(2);
+    expect(mtb.blockedGenericAssetOpsCount).toBe(7);
+    expect(mtb.unavailableIndexFailsClosedOnUnfreeze).toBe(true);
+    expect(mtb.catalogOwnerLifecycleEditsCannotRemovePolicy).toBe(true);
+    expect(mtb.ungovernedCoreNoteReplayVerifiedNeverPruned).toBe(true);
+    expect(mtb.rules).toHaveLength(3);
+    expect(mtb.checkCoreCommand).toBe("+core");
+    expect(mtb.checkBayCommand).toBe("+bay ship");
+    expect(mtb.checkCreditCommand).toBe("+credit");
+
+    // 2. Pure Posting Engine Bounds & 13 Frozen Capabilities
+    const eng = buildEconomyPostingEngineBoundsRulesAdvisor({});
+    expect(eng.status).toBe("economy_posting_engine_bounds_rules_ready");
+    expect(eng.maxLinesPerTx).toBe(256);
+    expect(eng.maxMemoBytes).toBe(512);
+    expect(eng.maxDescriptionBytes).toBe(4096);
+    expect(eng.maxEntryBytes).toBe(262144);
+    expect(eng.maxAssetOpsPerPlan).toBe(32);
+    expect(eng.maxCustodyOpsPerPlan).toBe(32);
+    expect(eng.maxEncumbrancesPerAsset).toBe(16);
+    expect(eng.maxApproversPerRequest).toBe(8);
+    expect(eng.approvalTtlSecs).toBe(86400);
+    expect(eng.maxPendingPerRequester).toBe(4);
+    expect(eng.maxPendingPerAccount).toBe(16);
+    expect(eng.maxHoldOpsPerPlan).toBe(32);
+    expect(eng.maxActiveHoldsPerAccount).toBe(64);
+    expect(eng.maxPostsPerSweep).toBe(128);
+    expect(eng.frozenCapabilitiesCount).toBe(13);
+    expect(eng.liveAuthEvalDefaultsFalseWithFailClosedCustody).toBe(true);
+    expect(eng.rules).toHaveLength(3);
+    expect(eng.checkCreditCommand).toBe("+credit");
+    expect(eng.checkMarketCommand).toBe("+market");
+    expect(eng.checkCoopCommand).toBe("+coop");
   });
 });
