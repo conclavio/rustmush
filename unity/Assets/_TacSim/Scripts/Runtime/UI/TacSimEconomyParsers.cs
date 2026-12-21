@@ -35967,6 +35967,53 @@ namespace TacSim.UI
             plan.Rules.Add(new OrgAuthorizationEngineRuleRow { Id = "six_staff_safe_deny_reasons_with_public_existence_hiding_and_internal_witness", Label = "6 Staff-Safe DenyReasons Collapse Existence Publicly & Keep AuthWitness Server-Internal", ValueText = "NoSuchScope & Inactive collapse into NoAuthority publicly · AuthWitness never exposed to actors", Detail = "Six typed DenyReason variants (NoAuthority, ExplicitDeny, AmountRequired, LimitExceeded, NoSuchScope, Inactive) hide hidden org existence publicly while AuthWitness stays strictly server-internal for staleness re-checks." });
             return plan;
         }
+
+        public static OrgScopeTreeRecordRulesPlan BuildOrgScopeTreeRecordRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgScopeTreeRecordRulesPlan
+            {
+                MaxScopeDepth = 8,
+                MaxScopesPerOrg = 64,
+                OrgStatusStatesCount = 4,
+                MembershipVisibilityLevelsCount = 3,
+                CosmeticTitlesNeverConferAuthority = true,
+                SubtreeFrozenComparesScopeCreatedRev = true,
+                SuspendedMembershipBlocksRoleGrantResolution = true,
+                Status = "org_scope_tree_record_rules_ready",
+                StatusLabel = "Depth 8 / 64 Scopes · 4 Lifecycle States · 3 Visibility Tiers · Cosmetic-Only Titles",
+                AdvisoryNote = "Org scope trees cap at depth 8 and 64 scopes per organization with created_rev snapshot fencing (SubtreeFrozen), 4 non-reusable lifecycle states, 3 membership visibility tiers, cosmetic-only titles, and instant role-grant halt on Suspended memberships.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckCrewCommand = "+sortie/crew"
+            };
+            plan.Rules.Add(new OrgScopeTreeRecordRuleRow { Id = "authored_scope_tree_capped_at_depth_eight_and_sixty_four_scopes", Label = "Authored Scope Tree Caps Depth 8 & 64 Scopes Per Organization", ValueText = "Max depth 8 (root = 0) · Max 64 scopes/org · SubtreeFrozen checks scope created_rev against snapshot", Detail = "Accounts, vaults, and grants bind to authored org scopes capped at depth 8 and 64 nodes per org so containment walks always terminate, while SubtreeFrozen compares each scope's created_rev so newer scopes are never silently absorbed." });
+            plan.Rules.Add(new OrgScopeTreeRecordRuleRow { Id = "four_org_lifecycle_states_close_via_workflow_never_reusing_org_id", Label = "4 Org Lifecycle States Close Via Workflow & Permanently Retire OrgId", ValueText = "Active, Suspended, Dissolving, Closed · Closing never deletes in place · Hidden org hides from non-members", Detail = "Organizations transition across Active, Suspended, Dissolving, and Closed—retiring the OrgId forever rather than deleting live records—and hidden orgs suppress their existence from unauthorized observers." });
+            plan.Rules.Add(new OrgScopeTreeRecordRuleRow { Id = "three_membership_visibility_tiers_cosmetic_titles_and_suspended_role_halt", Label = "3 Membership Visibility Tiers, Cosmetic-Only Titles & Suspended Role Halt", ValueText = "Public, MembersKnow, Hidden · Titles carry zero authority · Suspended members resolve zero role grants", Detail = "Memberships gate visibility across Public, MembersKnow, and Hidden; cosmetic titles confer zero authority (only lazy OrgRole grant templates do), and Suspended memberships keep the record while halting all role-grant resolution." });
+            return plan;
+        }
+
+        public static OrgUnitAuthorityValidatorRulesPlan BuildOrgUnitAuthorityValidatorRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new OrgUnitAuthorityValidatorRulesPlan
+            {
+                UnitUseRevisionKind = "unit_use_authority_v1",
+                MissionLineageRevisionKind = "mission_grant_lineage_v1",
+                UnitCapabilitiesCount = 6,
+                NoStoredPermitsEvaluatedLivePerAction = true,
+                ChecksExerciseNeverDelegationRights = true,
+                MissionLineageVerifiesTitleLoanDelegationAndPolicyBacking = true,
+                Status = "org_unit_authority_validator_rules_ready",
+                StatusLabel = "6 unit.* Capabilities · Live unit_use_authority_v1 & mission_grant_lineage_v1 · No Permits",
+                AdvisoryNote = "Org's live RevisionValidator verifies unit_use_authority_v1 (6 canonical unit.* exercise capabilities, never delegation) and mission_grant_lineage_v1 (live title/loan/delegation/policy backing) with zero stored permits.",
+                CheckCoopCommand = "+coop",
+                CheckCrewCommand = "+sortie/crew",
+                CheckBayCommand = "+bay ship"
+            };
+            plan.Rules.Add(new OrgUnitAuthorityValidatorRuleRow { Id = "live_unit_use_authority_validator_with_zero_stored_permits", Label = "Live unit_use_authority_v1 Revision Validator — Zero Stored Permits", ValueText = "Kind unit_use_authority_v1 · Re-evaluates actor + unit + capability live against OrgStore & grants", Detail = "Coordinator actions carry no durable stored permit: Org's RevisionValidator re-validates the UnitGrantRegistry and evaluates live UnitAuthRequest exercise rights directly against current world facts on every action." });
+            plan.Rules.Add(new OrgUnitAuthorityValidatorRuleRow { Id = "six_canonical_unit_capabilities_checking_exercise_never_delegation", Label = "6 Canonical Unit Capabilities Check Exercise Rights Only (Never Delegation)", ValueText = "operate_crew, deploy, command_assigned_ai, recover_load, maintain_refit, transfer_abandon_title", Detail = "The validator recognizes exactly 6 unit.* capabilities (operate_crew, deploy, command_assigned_ai, recover_load, maintain_refit, transfer_abandon_title) and proves only direct Exercise rights—never permission to delegate." });
+            plan.Rules.Add(new OrgUnitAuthorityValidatorRuleRow { Id = "mission_grant_lineage_v1_fences_title_loan_delegation_and_policy_backing", Label = "mission_grant_lineage_v1 Fences Live Role-Grant Backing Separately From Mission Owner", ValueText = "Kind mission_grant_lineage_v1 · Checks current title/loan/delegation/policy for actor + unit + grant", Detail = "For mission admission, mission_grant_lineage_v1 verifies that the chosen role grant still holds valid title, loan, delegation, and policy backing while the mission owner independently fences the accepted mission binding and leader." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52576,5 +52623,56 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCreditCommand = "+credit";
         public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class OrgScopeTreeRecordRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgScopeTreeRecordRulesPlan
+    {
+        public int MaxScopeDepth = 8;
+        public int MaxScopesPerOrg = 64;
+        public int OrgStatusStatesCount = 4;
+        public int MembershipVisibilityLevelsCount = 3;
+        public bool CosmeticTitlesNeverConferAuthority = true;
+        public bool SubtreeFrozenComparesScopeCreatedRev = true;
+        public bool SuspendedMembershipBlocksRoleGrantResolution = true;
+        public List<OrgScopeTreeRecordRuleRow> Rules { get; } = new List<OrgScopeTreeRecordRuleRow>();
+        public string Status = "org_scope_tree_record_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckCrewCommand = "+sortie/crew";
+    }
+
+    public sealed class OrgUnitAuthorityValidatorRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class OrgUnitAuthorityValidatorRulesPlan
+    {
+        public string UnitUseRevisionKind = "unit_use_authority_v1";
+        public string MissionLineageRevisionKind = "mission_grant_lineage_v1";
+        public int UnitCapabilitiesCount = 6;
+        public bool NoStoredPermitsEvaluatedLivePerAction = true;
+        public bool ChecksExerciseNeverDelegationRights = true;
+        public bool MissionLineageVerifiesTitleLoanDelegationAndPolicyBacking = true;
+        public List<OrgUnitAuthorityValidatorRuleRow> Rules { get; } = new List<OrgUnitAuthorityValidatorRuleRow>();
+        public string Status = "org_unit_authority_validator_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCrewCommand = "+sortie/crew";
+        public string CheckBayCommand = "+bay ship";
     }
 }

@@ -3118,6 +3118,12 @@ namespace TacSim.UI
         private Button _orgAutCoopBtn;
         private Button _orgAutCreditBtn;
         private Button _orgAutCrewBtn;
+        private Button _orgRecCoopBtn;
+        private Button _orgRecCreditBtn;
+        private Button _orgRecCrewBtn;
+        private Button _orgOprCoopBtn;
+        private Button _orgOprCrewBtn;
+        private Button _orgOprBayBtn;
         public EconomyMoneyCensusRulesPlan LatestEconomyMoneyCensusRules { get; private set; }
         public EconomyEscalationLadderRulesPlan LatestEconomyEscalationLadderRules { get; private set; }
         public EconomyRecurringObligationsRulesPlan LatestEconomyRecurringObligationsRules { get; private set; }
@@ -3204,6 +3210,8 @@ namespace TacSim.UI
         public PropagationRelayRoutingRulesPlan LatestPropagationRelayRoutingRules { get; private set; }
         public PropagationAdmissionPoolsRulesPlan LatestPropagationAdmissionPoolsRules { get; private set; }
         public OrgAuthorizationEngineRulesPlan LatestOrgAuthorizationEngineRules { get; private set; }
+        public OrgScopeTreeRecordRulesPlan LatestOrgScopeTreeRecordRules { get; private set; }
+        public OrgUnitAuthorityValidatorRulesPlan LatestOrgUnitAuthorityValidatorRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -6112,6 +6120,12 @@ namespace TacSim.UI
                 "org_aut_coop" => _orgAutCoopBtn,
                 "org_aut_credit" => _orgAutCreditBtn,
                 "org_aut_crew" => _orgAutCrewBtn,
+                "org_rec_coop" => _orgRecCoopBtn,
+                "org_rec_credit" => _orgRecCreditBtn,
+                "org_rec_crew" => _orgRecCrewBtn,
+                "org_opr_coop" => _orgOprCoopBtn,
+                "org_opr_crew" => _orgOprCrewBtn,
+                "org_opr_bay" => _orgOprBayBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -9735,6 +9749,14 @@ namespace TacSim.UI
             _orgAutCoopBtn = null;
             _orgAutCreditBtn = null;
             _orgAutCrewBtn = null;
+            LatestOrgScopeTreeRecordRules = null;
+            LatestOrgUnitAuthorityValidatorRules = null;
+            _orgRecCoopBtn = null;
+            _orgRecCreditBtn = null;
+            _orgRecCrewBtn = null;
+            _orgOprCoopBtn = null;
+            _orgOprCrewBtn = null;
+            _orgOprBayBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -16885,6 +16907,14 @@ namespace TacSim.UI
             _orgAutCoopBtn = null;
             _orgAutCreditBtn = null;
             _orgAutCrewBtn = null;
+            LatestOrgScopeTreeRecordRules = null;
+            LatestOrgUnitAuthorityValidatorRules = null;
+            _orgRecCoopBtn = null;
+            _orgRecCreditBtn = null;
+            _orgRecCrewBtn = null;
+            _orgOprCoopBtn = null;
+            _orgOprCrewBtn = null;
+            _orgOprBayBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -27959,6 +27989,36 @@ namespace TacSim.UI
                 SetRect(_orgAutCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _orgAutCrewBtn = CreateButton(autcZo.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(autCrewCmdZo));
                 SetRect(_orgAutCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOrgScopeTreeRecordRules = TacSimEconomyParsers.BuildOrgScopeTreeRecordRulesAdvisor(tradeForIndustry);
+                var recZp = LatestOrgScopeTreeRecordRules;
+                var reccZp = CreateCardRow(_industryOrderCardsRoot, "OrgScopeTreeRecordRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var reclZp = CreateText(reccZp.transform, $"[ORG TREE: {recZp.StatusLabel}] {recZp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(reclZp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string recCoopCmdZp = recZp.CheckCoopCommand;
+                string recCreditCmdZp = recZp.CheckCreditCommand;
+                string recCrewCmdZp = recZp.CheckCrewCommand;
+                _orgRecCoopBtn = CreateButton(reccZp.transform, "COOP", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(recCoopCmdZp));
+                SetRect(_orgRecCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _orgRecCreditBtn = CreateButton(reccZp.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recCreditCmdZp));
+                SetRect(_orgRecCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _orgRecCrewBtn = CreateButton(reccZp.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(recCrewCmdZp));
+                SetRect(_orgRecCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestOrgUnitAuthorityValidatorRules = TacSimEconomyParsers.BuildOrgUnitAuthorityValidatorRulesAdvisor(tradeForIndustry);
+                var oprZp = LatestOrgUnitAuthorityValidatorRules;
+                var oprcZp = CreateCardRow(_industryOrderCardsRoot, "OrgUnitAuthorityValidatorRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var oprlZp = CreateText(oprcZp.transform, $"[UNIT AUTH: {oprZp.StatusLabel}] {oprZp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(oprlZp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string oprCoopCmdZp = oprZp.CheckCoopCommand;
+                string oprCrewCmdZp = oprZp.CheckCrewCommand;
+                string oprBayCmdZp = oprZp.CheckBayCommand;
+                _orgOprCoopBtn = CreateButton(oprcZp.transform, "COOP", new Color(0.20f, 0.44f, 0.28f), () => _emitCommand?.Invoke(oprCoopCmdZp));
+                SetRect(_orgOprCoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _orgOprCrewBtn = CreateButton(oprcZp.transform, "CREW", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(oprCrewCmdZp));
+                SetRect(_orgOprCrewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _orgOprBayBtn = CreateButton(oprcZp.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(oprBayCmdZp));
+                SetRect(_orgOprBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
