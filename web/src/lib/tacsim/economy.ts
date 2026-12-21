@@ -58042,3 +58042,133 @@ export function buildTacticsUnitViewProjectionRulesAdvisor(
     checkBayCommand: "+bay ship",
   };
 }
+
+export interface SimMovementCustodyPreimageRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimMovementCustodyPreimageRulesPlan {
+  maxMovementCustodyObjects: number;
+  maxMovementCustodyRecords: number;
+  maxMovementCustodyBytes: number;
+  factBooleanFieldsCount: number;
+  maxTextBudgetBytes: number;
+  maxSingleStringBytes: number;
+  restrictedStrictlyToSimRequesterWithGuardDigestCheck: boolean;
+  refusesHeldOocDeployedOrIcCustodiedObjects: boolean;
+  rules: SimMovementCustodyPreimageRuleRow[];
+  status: "sim_movement_custody_preimage_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildSimMovementCustodyPreimageRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimMovementCustodyPreimageRulesPlan {
+  const rules: SimMovementCustodyPreimageRuleRow[] = [
+    {
+      id: "bounded_tactics_to_sim_movement_custody_preimage_service",
+      label: "Bounded Tactics->Sim Custody Read (512 Objects · 4,096 Records · 128 KiB)",
+      valueText: "Max 512 objects · Max 4,096 records · 128 KiB preimage digest · 64 KiB text / 1,024B string cap",
+      detail: "Before Sim executes a physical move, it queries Tactics's movement_custody_facts owner read service within strict limits (512 objects, 4,096 records, 128 KiB canonical preimage, 64 KiB text budget, 1,024-byte string cap) without ever exporting unit cells or checkout snapshots.",
+    },
+    {
+      id: "four_per_object_custody_flags_refuse_held_deployed_or_ic_custodied_units",
+      label: "4 Custody Flags Refuse Held, Arena-Deployed, or In-Character Custodied Units",
+      valueText: "active_unit · held_record · ooc_deployed · ic_custodied · Any held/deployed/custodied bit refuses move",
+      detail: "Each queried object returns four authoritative custody flags in strictly increasing ID order; any active held record, arena deployment, or in-character sortie custody immediately refuses the physical movement.",
+    },
+    {
+      id: "sim_only_requester_core_handle_and_guard_state_digest_reverification",
+      label: "Sim-Only Requester, Genuine Core Handle & Guard-State Digest Match",
+      valueText: "Requester == sim only · Non-zero 32B digest re-verified under guard_state · Knowing descriptor grants zero access",
+      detail: "Only the sim module holding a genuine Core read handle may call the service (callbacks cannot spoof foreign owners), and the reader re-derives the canonical preimage digest under guard_state so concurrent drift aborts cleanly.",
+    },
+  ];
+  return {
+    maxMovementCustodyObjects: 512,
+    maxMovementCustodyRecords: 4096,
+    maxMovementCustodyBytes: 131072,
+    factBooleanFieldsCount: 4,
+    maxTextBudgetBytes: 65536,
+    maxSingleStringBytes: 1024,
+    restrictedStrictlyToSimRequesterWithGuardDigestCheck: true,
+    refusesHeldOocDeployedOrIcCustodiedObjects: true,
+    rules,
+    status: "sim_movement_custody_preimage_rules_ready",
+    statusLabel: "512 Objects · 4,096 Records · 128 KiB Preimage · 4 Flags · Sim-Only Digest Guard",
+    advisoryNote:
+      "Sim reads Tactics movement_custody_facts (max 512 objects, 4,096 records, 128 KiB digest, 64 KiB text budget) strictly through a genuine Core read handle for the sim requester, refusing held, arena-deployed, or in-character custodied objects and verifying digest stability under guard_state.",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+    checkPlansCommand: "+sortie/plans",
+  };
+}
+
+export interface SimStructuralTransitionDriverRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface SimStructuralTransitionDriverRulesPlan {
+  transitionKindsCount: number;
+  maxDomainDrivers: number;
+  planBeforeApplyGuaranteesZeroMutationOnRefusal: boolean;
+  movingCarrierSubtreeSealedAgainstBoundaryCrossings: boolean;
+  passiveDriverReservedAndDuplicateRegistrationRefused: boolean;
+  rules: SimStructuralTransitionDriverRuleRow[];
+  status: "sim_structural_transition_driver_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkShipCommand: string;
+  checkTvCommand: string;
+  checkChartCommand: string;
+}
+
+export function buildSimStructuralTransitionDriverRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): SimStructuralTransitionDriverRulesPlan {
+  const rules: SimStructuralTransitionDriverRuleRow[] = [
+    {
+      id: "seven_structural_transitions_planned_purely_before_infallible_apply",
+      label: "7 Structural Transitions Planned Purely Before Infallible Apply",
+      valueText: "Place, Unplace, Quarantine, Space, Members, Retire, CarrierMove · Refusal = zero mutation",
+      detail: "All 7 structural transitions validate custody, behaviors, capacities, cycles, spatial depth, held placements, and recovery ledger append purely before projecting or mutating state, guaranteeing refused transitions mutate nothing.",
+    },
+    {
+      id: "sealed_carrier_subtree_and_exclusive_en_route_vs_sim_placed_rule",
+      label: "Moving Carriers Seal Boundary Crossings & En-Route Excludes Sim Placement",
+      valueText: "Zero mid-leg boarding/launch across underway carrier · Internal movement free · En-route != sim-placed",
+      detail: "A carrier underway seals its subtree boundary against mid-leg boarding or launches (while keeping interior movement free so nothing orphans on arrival), and an object is either en route or sim-placed, never both.",
+    },
+    {
+      id: "max_16_registered_domain_drivers_with_reserved_passive_driver_and_boot_only_registration",
+      label: "Max 16 Domain Drivers Registered Once at Boot (Passive Driver Reserved)",
+      valueText: "Max 16 drivers · Lowercase canonical names · Duplicate or passive-name registration refused",
+      detail: "Worlds register at most 16 custom domain drivers once at module boot beside the room resolver and window geometry, refusing duplicate names or attempts to shadow the simulation's reserved passive driver.",
+    },
+  ];
+  return {
+    transitionKindsCount: 7,
+    maxDomainDrivers: 16,
+    planBeforeApplyGuaranteesZeroMutationOnRefusal: true,
+    movingCarrierSubtreeSealedAgainstBoundaryCrossings: true,
+    passiveDriverReservedAndDuplicateRegistrationRefused: true,
+    rules,
+    status: "sim_structural_transition_driver_rules_ready",
+    statusLabel: "7 Plan-Apply Transitions · Sealed Moving Carriers · Max 16 Boot-Registered Drivers",
+    advisoryNote:
+      "Sim routes all 7 structural transitions (Place, Unplace, Quarantine, Space, Members, Retire, CarrierMove) through pure plan-before-apply validation, seals underway carrier boundaries against mid-leg crossings, separates en-route from placed state, and caps boot-registered domain drivers at 16.",
+    checkShipCommand: "+ship",
+    checkTvCommand: "+tv",
+    checkChartCommand: "+chart",
+  };
+}

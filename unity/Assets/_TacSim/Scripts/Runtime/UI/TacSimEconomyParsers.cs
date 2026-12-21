@@ -34514,6 +34514,53 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsUnitViewProjectionRuleRow { Id = "authority_first_existence_hiding_refusal_and_unnamed_null_keyframe", Label = "Authority-First Existence-Hiding Refusal & Silent Deployed Exclusion", ValueText = "Unauthorized, missing, non-unit, or deployed all collapse to one refusal · Unnamed query returns null", Detail = "Named queries check stationed, controller, or staff authority before existence and omit deployed units silently so strangers cannot probe dbrefs, whereas unnamed auto-subscribed queries return a quiet null keyframe when no unit is active." });
             return plan;
         }
+
+        public static SimMovementCustodyPreimageRulesPlan BuildSimMovementCustodyPreimageRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimMovementCustodyPreimageRulesPlan
+            {
+                MaxMovementCustodyObjects = 512,
+                MaxMovementCustodyRecords = 4096,
+                MaxMovementCustodyBytes = 131072,
+                FactBooleanFieldsCount = 4,
+                MaxTextBudgetBytes = 65536,
+                MaxSingleStringBytes = 1024,
+                RestrictedStrictlyToSimRequesterWithGuardDigestCheck = true,
+                RefusesHeldOocDeployedOrIcCustodiedObjects = true,
+                Status = "sim_movement_custody_preimage_rules_ready",
+                StatusLabel = "512 Objects · 4,096 Records · 128 KiB Preimage · 4 Flags · Sim-Only Digest Guard",
+                AdvisoryNote = "Sim reads Tactics movement_custody_facts (max 512 objects, 4,096 records, 128 KiB digest, 64 KiB text budget) strictly through a genuine Core read handle for the sim requester, refusing held, arena-deployed, or in-character custodied objects and verifying digest stability under guard_state.",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new SimMovementCustodyPreimageRuleRow { Id = "bounded_tactics_to_sim_movement_custody_preimage_service", Label = "Bounded Tactics->Sim Custody Read (512 Objects · 4,096 Records · 128 KiB)", ValueText = "Max 512 objects · Max 4,096 records · 128 KiB preimage digest · 64 KiB text / 1,024B string cap", Detail = "Before Sim executes a physical move, it queries Tactics's movement_custody_facts owner read service within strict limits (512 objects, 4,096 records, 128 KiB canonical preimage, 64 KiB text budget, 1,024-byte string cap) without ever exporting unit cells or checkout snapshots." });
+            plan.Rules.Add(new SimMovementCustodyPreimageRuleRow { Id = "four_per_object_custody_flags_refuse_held_deployed_or_ic_custodied_units", Label = "4 Custody Flags Refuse Held, Arena-Deployed, or In-Character Custodied Units", ValueText = "active_unit · held_record · ooc_deployed · ic_custodied · Any held/deployed/custodied bit refuses move", Detail = "Each queried object returns four authoritative custody flags in strictly increasing ID order; any active held record, arena deployment, or in-character sortie custody immediately refuses the physical movement." });
+            plan.Rules.Add(new SimMovementCustodyPreimageRuleRow { Id = "sim_only_requester_core_handle_and_guard_state_digest_reverification", Label = "Sim-Only Requester, Genuine Core Handle & Guard-State Digest Match", ValueText = "Requester == sim only · Non-zero 32B digest re-verified under guard_state · Knowing descriptor grants zero access", Detail = "Only the sim module holding a genuine Core read handle may call the service (callbacks cannot spoof foreign owners), and the reader re-derives the canonical preimage digest under guard_state so concurrent drift aborts cleanly." });
+            return plan;
+        }
+
+        public static SimStructuralTransitionDriverRulesPlan BuildSimStructuralTransitionDriverRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SimStructuralTransitionDriverRulesPlan
+            {
+                TransitionKindsCount = 7,
+                MaxDomainDrivers = 16,
+                PlanBeforeApplyGuaranteesZeroMutationOnRefusal = true,
+                MovingCarrierSubtreeSealedAgainstBoundaryCrossings = true,
+                PassiveDriverReservedAndDuplicateRegistrationRefused = true,
+                Status = "sim_structural_transition_driver_rules_ready",
+                StatusLabel = "7 Plan-Apply Transitions · Sealed Moving Carriers · Max 16 Boot-Registered Drivers",
+                AdvisoryNote = "Sim routes all 7 structural transitions (Place, Unplace, Quarantine, Space, Members, Retire, CarrierMove) through pure plan-before-apply validation, seals underway carrier boundaries against mid-leg crossings, separates en-route from placed state, and caps boot-registered domain drivers at 16.",
+                CheckShipCommand = "+ship",
+                CheckTvCommand = "+tv",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new SimStructuralTransitionDriverRuleRow { Id = "seven_structural_transitions_planned_purely_before_infallible_apply", Label = "7 Structural Transitions Planned Purely Before Infallible Apply", ValueText = "Place, Unplace, Quarantine, Space, Members, Retire, CarrierMove · Refusal = zero mutation", Detail = "All 7 structural transitions validate custody, behaviors, capacities, cycles, spatial depth, held placements, and recovery ledger append purely before projecting or mutating state, guaranteeing refused transitions mutate nothing." });
+            plan.Rules.Add(new SimStructuralTransitionDriverRuleRow { Id = "sealed_carrier_subtree_and_exclusive_en_route_vs_sim_placed_rule", Label = "Moving Carriers Seal Boundary Crossings & En-Route Excludes Sim Placement", ValueText = "Zero mid-leg boarding/launch across underway carrier · Internal movement free · En-route != sim-placed", Detail = "A carrier underway seals its subtree boundary against mid-leg boarding or launches (while keeping interior movement free so nothing orphans on arrival), and an object is either en route or sim-placed, never both." });
+            plan.Rules.Add(new SimStructuralTransitionDriverRuleRow { Id = "max_16_registered_domain_drivers_with_reserved_passive_driver_and_boot_only_registration", Label = "Max 16 Domain Drivers Registered Once at Boot (Passive Driver Reserved)", ValueText = "Max 16 drivers · Lowercase canonical names · Duplicate or passive-name registration refused", Detail = "Worlds register at most 16 custom domain drivers once at module boot beside the room resolver and window geometry, refusing duplicate names or attempts to shadow the simulation's reserved passive driver." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -49554,5 +49601,56 @@ namespace TacSim.UI
         public string CheckTvCommand = "+tv";
         public string CheckShipCommand = "+ship";
         public string CheckBayCommand = "+bay ship";
+    }
+
+    public sealed class SimMovementCustodyPreimageRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimMovementCustodyPreimageRulesPlan
+    {
+        public int MaxMovementCustodyObjects = 512;
+        public int MaxMovementCustodyRecords = 4096;
+        public int MaxMovementCustodyBytes = 131072;
+        public int FactBooleanFieldsCount = 4;
+        public int MaxTextBudgetBytes = 65536;
+        public int MaxSingleStringBytes = 1024;
+        public bool RestrictedStrictlyToSimRequesterWithGuardDigestCheck = true;
+        public bool RefusesHeldOocDeployedOrIcCustodiedObjects = true;
+        public List<SimMovementCustodyPreimageRuleRow> Rules { get; } = new List<SimMovementCustodyPreimageRuleRow>();
+        public string Status = "sim_movement_custody_preimage_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class SimStructuralTransitionDriverRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SimStructuralTransitionDriverRulesPlan
+    {
+        public int TransitionKindsCount = 7;
+        public int MaxDomainDrivers = 16;
+        public bool PlanBeforeApplyGuaranteesZeroMutationOnRefusal = true;
+        public bool MovingCarrierSubtreeSealedAgainstBoundaryCrossings = true;
+        public bool PassiveDriverReservedAndDuplicateRegistrationRefused = true;
+        public List<SimStructuralTransitionDriverRuleRow> Rules { get; } = new List<SimStructuralTransitionDriverRuleRow>();
+        public string Status = "sim_structural_transition_driver_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckTvCommand = "+tv";
+        public string CheckChartCommand = "+chart";
     }
 }
