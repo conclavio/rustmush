@@ -445,6 +445,8 @@ import {
   buildHitCurveResolutionTableRulesAdvisor,
   buildAuthoredCoreDefinitionsRulesAdvisor,
   buildCompiledContentCatalogRulesAdvisor,
+  buildBodyGroundChartFeedRulesAdvisor,
+  buildSiteMapObserverFeedRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -10834,5 +10836,40 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cnt.checkMarketCommand).toBe("+market");
     expect(cnt.checkShipCommand).toBe("+ship");
     expect(cnt.checkSortiePlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave VY: exposes body.ground pulled survey grid (56x28 provinces, 4 HMAC glyphs) and site.map dual views (28x28 / 32x32, observer isolation) rules", () => {
+    // 1. body.ground Pulled Survey Grid
+    const gnd = buildBodyGroundChartFeedRulesAdvisor({});
+    expect(gnd.status).toBe("body_ground_chart_feed_rules_ready");
+    expect(gnd.schemaVersion).toBe(1);
+    expect(gnd.provinceColumns).toBe(56);
+    expect(gnd.provinceRows).toBe(28);
+    expect(gnd.washGlyphWordsCount).toBe(4);
+    expect(gnd.cellColumns).toBe(1);
+    expect(gnd.sharedHmacSurveyIdenticalForAllViewers).toBe(true);
+    expect(gnd.zeroWarmSitePureKeyedBestReading).toBe(true);
+    expect(gnd.rules).toHaveLength(3);
+    expect(gnd.checkGroundChartCommand).toBe("+chart/ground");
+    expect(gnd.checkSurveyCommand).toBe("+survey");
+    expect(gnd.checkShipCommand).toBe("+ship");
+
+    // 2. site.map Dual Views & Observer Isolation
+    const sit = buildSiteMapObserverFeedRulesAdvisor({});
+    expect(sit.status).toBe("site_map_observer_feed_rules_ready");
+    expect(sit.schemaVersion).toBe(1);
+    expect(sit.driveViewCells).toBe(28);
+    expect(sit.siteViewCells).toBe(32);
+    expect(sit.driveCellEdgeCm).toBe(1000);
+    expect(sit.siteViewCellCm256).toBe(8000);
+    expect(sit.maxReadingRows).toBe(12);
+    expect(sit.maxLineColumns).toBe(118);
+    expect(sit.maxLogLines).toBe(6);
+    expect(sit.pushedTvStatusTriggersPullRefresh).toBe(true);
+    expect(sit.strictObserverChartIsolationAndAnonymousOtherRigs).toBe(true);
+    expect(sit.rules).toHaveLength(3);
+    expect(sit.checkTvCommand).toBe("+tv");
+    expect(sit.checkGroundChartCommand).toBe("+chart/ground");
+    expect(sit.checkSurveyCommand).toBe("+survey");
   });
 });

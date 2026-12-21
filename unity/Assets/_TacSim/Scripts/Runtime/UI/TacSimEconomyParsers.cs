@@ -31420,6 +31420,57 @@ namespace TacSim.UI
             plan.Rules.Add(new CompiledContentCatalogRuleRow { Id = "stock_game_vs_fielded_catalog_eleven_extension_tables", Label = "Stock build_game vs Fielded Catalog (11 Ordered Extension Tables + 3 Tool Docs)", ValueText = "11 extension tables (Laser..ECM/ECCM..Chassis..Ordnance..Drone..Dray..Vehicles) + 3 rig tool docs", Detail = "Production servers call Catalog::build_fielded, appending 11 ordered extension tables (Laser, Biped, Thermal, ECM, ECCM, Target, Chassis, Ordnance, Drone, Hauler Dray, and Dray-P/Prospector Vehicles) plus 3 compiled tool docs on top of the untouched stock build_game baseline." });
             return plan;
         }
+
+        public static BodyGroundChartFeedRulesPlan BuildBodyGroundChartFeedRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new BodyGroundChartFeedRulesPlan
+            {
+                SchemaVersion = 1,
+                ProvinceColumns = 56,
+                ProvinceRows = 28,
+                WashGlyphWordsCount = 4,
+                CellColumns = 1,
+                SharedHmacSurveyIdenticalForAllViewers = true,
+                ZeroWarmSitePureKeyedBestReading = true,
+                Status = "body_ground_chart_feed_rules_ready",
+                StatusLabel = "body.ground v1 · 56x28 Provinces · 4 HMAC Wash Glyphs (. - + *) · Loaded Passage · Zero Warm-Site",
+                AdvisoryNote = "The pulled body.ground v1 grid renders a 56x28 province lattice (6.43 deg/cell, 4 deterministic HMAC wash glyphs . - + *) identical for every viewer across line, TUI, and Web, adding private charter-load passages and zero-warm-site best readings from the viewer's own chart.",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new BodyGroundChartFeedRuleRow { Id = "body_ground_56x28_province_lattice_and_four_wash_glyphs", Label = "56x28 Province Lattice (6.43 deg/Cell) & 4 Deterministic Registry Wash Glyphs", ValueText = "body.ground v1 · 56x28 provinces (row 0 south) · 4 glyphs (. barren, - lean, + fair, * rich)", Detail = "The pulled body.ground v1 grid renders every surveyed body's 56x28 province lattice (6.43 deg each, row 0 south edge, cell_columns 1, run-length coded) washed via pure keyed HMAC into 4 deterministic glyphs (. barren, - lean, + fair, * rich) shared across line, TUI, and Web." });
+            plan.Rules.Add(new BodyGroundChartFeedRuleRow { Id = "per_viewer_load_passage_and_private_best_reading_projection", Label = "Shared R0 Survey Grid with Private Best Reading & Charter-Load Passage Plan", ValueText = "Identical province grid for all viewers · per-viewer best reading & loaded charter passage (or empty program hull)", Detail = "While every player sees the identical public Registry R0 survey grid and site letters, per-viewer fields compute passage time and burn at the docked charter's actual load (or empty program hull if unchartered) and read best site readings strictly from the viewer's own chart." });
+            plan.Rules.Add(new BodyGroundChartFeedRuleRow { Id = "zero_warm_site_pure_keyed_reading_across_restarts", Label = "Zero Warm-Site Requirement — Pure Keyed Readings Work Immediately After Restart", ValueText = "Pure site_context · builds no ground · submits zero writes · works whether hull is docked or not", Detail = "Best site readings evaluate purely from keyed site_context and the viewer's chart row without warming site terrain, allocating ground state, or issuing world writes, ensuring identical output immediately after any server restart." });
+            return plan;
+        }
+
+        public static SiteMapObserverFeedRulesPlan BuildSiteMapObserverFeedRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new SiteMapObserverFeedRulesPlan
+            {
+                SchemaVersion = 1,
+                DriveViewCells = 28,
+                SiteViewCells = 32,
+                DriveCellEdgeCm = 1000,
+                SiteViewCellCm256 = 8000,
+                MaxReadingRows = 12,
+                MaxLineColumns = 118,
+                MaxLogLines = 6,
+                PushedTvStatusTriggersPullRefresh = true,
+                StrictObserverChartIsolationAndAnonymousOtherRigs = true,
+                Status = "site_map_observer_feed_rules_ready",
+                StatusLabel = "28x28 Drive / 32x32 Site Views · 12 Readings / 6 Logs · tv.status Push Trigger · Private Chart Isolation",
+                AdvisoryNote = "The pulled site.map v1 feed serves 28x28 (10 m) drive and 32x32 (80/160 m) site views (max 118 cols, 12 readings, 6 log lines) refreshed on pushed tv.status keyframes, strictly isolating private R2 chart readings and rendering other players' rigs anonymously.",
+                CheckTvCommand = "+tv",
+                CheckGroundChartCommand = "+chart/ground",
+                CheckSurveyCommand = "+survey"
+            };
+            plan.Rules.Add(new SiteMapObserverFeedRuleRow { Id = "site_map_dual_views_drive_28x28_and_site_32x32", Label = "Dual Pulled Views (28x28 10 m Drive View & 32x32 Full-Site Overview)", ValueText = "site.map v1 · 28x28 drive (10 m, 56 cols) · 32x32 site (80 m @ 256 / 160 m @ 512) · <= 118 cols", Detail = "Each pulled site.map v1 keyframe renders either the 28x28 10 m Drive view centered on the rig (cell_columns 2, 56 cols) or the 32x32 whole-site view (80 m cells at 256 side, 160 m at 512, best of 4 pockets) staying under the 118-column print cap with up to 12 reading rows and 6 log lines." });
+            plan.Rules.Add(new SiteMapObserverFeedRuleRow { Id = "pushed_tv_status_silent_in_line_mode_triggers_pull", Label = "Pushed tv.status Feed Triggers Client Pull Refresh Without Line-Mode Spam", ValueText = "tv.status shape=status (push-only, silent in line mode) · fires on rig start, due step, or tell", Detail = "Rig projection changes push a compact status-shape tv.status keyframe to the operator (printing nothing in line mode) so TUI and Web quarry screens know exactly when to pull a fresh site.map while interpolating rig legs in between." });
+            plan.Rules.Add(new SiteMapObserverFeedRuleRow { Id = "strict_observer_chart_isolation_and_anonymous_other_rigs", Label = "Strict Observer Rule — Private R2 Readings Only & Anonymous Other Rigs", ValueText = "Viewer's own R2 glyphs (3/2/1/+/.) only · other rigs anonymous (other-k) · transient loud-sound mark", Detail = "Every ore glyph (3/2/1/+/.) renders strictly from the viewer's own chart row—never leaking another pilot's chart—while other rigs appear anonymously as other-k with no name or object ID, carrying only a transient loud-sounding mark inside the IC hour cleared by their next act." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -43102,5 +43153,60 @@ namespace TacSim.UI
         public string CheckMarketCommand = "+market";
         public string CheckShipCommand = "+ship";
         public string CheckSortiePlansCommand = "+sortie/plans";
+    }
+
+    public sealed class BodyGroundChartFeedRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class BodyGroundChartFeedRulesPlan
+    {
+        public int SchemaVersion = 1;
+        public int ProvinceColumns = 56;
+        public int ProvinceRows = 28;
+        public int WashGlyphWordsCount = 4;
+        public int CellColumns = 1;
+        public bool SharedHmacSurveyIdenticalForAllViewers = true;
+        public bool ZeroWarmSitePureKeyedBestReading = true;
+        public List<BodyGroundChartFeedRuleRow> Rules { get; } = new List<BodyGroundChartFeedRuleRow>();
+        public string Status = "body_ground_chart_feed_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class SiteMapObserverFeedRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class SiteMapObserverFeedRulesPlan
+    {
+        public int SchemaVersion = 1;
+        public int DriveViewCells = 28;
+        public int SiteViewCells = 32;
+        public int DriveCellEdgeCm = 1000;
+        public int SiteViewCellCm256 = 8000;
+        public int MaxReadingRows = 12;
+        public int MaxLineColumns = 118;
+        public int MaxLogLines = 6;
+        public bool PushedTvStatusTriggersPullRefresh = true;
+        public bool StrictObserverChartIsolationAndAnonymousOtherRigs = true;
+        public List<SiteMapObserverFeedRuleRow> Rules { get; } = new List<SiteMapObserverFeedRuleRow>();
+        public string Status = "site_map_observer_feed_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckTvCommand = "+tv";
+        public string CheckGroundChartCommand = "+chart/ground";
+        public string CheckSurveyCommand = "+survey";
     }
 }

@@ -520,6 +520,8 @@
     buildHitCurveResolutionTableRulesAdvisor,
     buildAuthoredCoreDefinitionsRulesAdvisor,
     buildCompiledContentCatalogRulesAdvisor,
+    buildBodyGroundChartFeedRulesAdvisor,
+    buildSiteMapObserverFeedRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -3992,6 +3994,12 @@
   );
   const liveCompiledContentCatalogRules = $derived(
     buildCompiledContentCatalogRulesAdvisor(app.tacsim.trade),
+  );
+  const liveBodyGroundChartFeedRules = $derived(
+    buildBodyGroundChartFeedRulesAdvisor(app.tacsim.trade),
+  );
+  const liveSiteMapObserverFeedRules = $derived(
+    buildSiteMapObserverFeedRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -21679,6 +21687,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCompiledContentCatalogRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Body Ground Survey Grid (56x28 Provinces) &amp; Zero-Warm-Site Readings</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveBodyGroundChartFeedRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBodyGroundChartFeedRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBodyGroundChartFeedRules.checkShipCommand)}>
+                      Ship Status
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="body ground survey grid 56 by 28 provinces 4 deterministic hmac wash glyphs charter load passage and zero warm site pure keyed readings rules">
+                  <div class="order-card-head">
+                    <strong>Body Ground Chart</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveBodyGroundChartFeedRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBodyGroundChartFeedRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Site Map Dual Views (28x28 / 32x32), tv.status Push &amp; Observer Isolation</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveSiteMapObserverFeedRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteMapObserverFeedRules.checkGroundChartCommand)}>
+                      Ground Chart
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSiteMapObserverFeedRules.checkSurveyCommand)}>
+                      Surveys
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="site map dual views 28 by 28 drive view 32 by 32 site view tv status push trigger private chart isolation and anonymous other rigs rules">
+                  <div class="order-card-head">
+                    <strong>Site Map &amp; Observer</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveSiteMapObserverFeedRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSiteMapObserverFeedRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
