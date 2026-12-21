@@ -31957,6 +31957,50 @@ namespace TacSim.UI
             plan.Rules.Add(new DeliberationCostGuardRuleRow { Id = "pre_call_cost_guard_halts_on_worst_seen_call", Label = "Hard Pre-Call CostGuard Stops Before Breaching Cap Using Worst-Seen Call", ValueText = "Stops before call that would cross cap · Uses worst-seen call cost (never average)", Detail = "A hard USD cap is enforced before dispatch by comparing remaining budget against the worst single call seen so far rather than the average, preventing an unusually long final call from overshooting the budget ceiling." });
             return plan;
         }
+
+        public static MindWorkshopRetirementGateRulesPlan BuildMindWorkshopRetirementGateRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindWorkshopRetirementGateRulesPlan
+            {
+                MetadataOnlyNeverReadsPaidOrSourceAuthority = true,
+                MarkedRefusalNeverFallsBackToLifecycle = true,
+                RechecksConnectionBindingAndQueueCapacity = true,
+                ObservedAuthoritativeSubmissionOnly = true,
+                Status = "mind_workshop_retirement_gate_rules_ready",
+                StatusLabel = "Metadata-Only Roll Entry · No Fallback on Refusal · Connection-Bound · Observed Authoritative",
+                AdvisoryNote = "Mind retirement enters Roll strictly through metadata-only selection (never reading paid/source authority or falling back on marked refusal), re-verifying live Player status, physical connection binding, and authoritative queue capacity before observed submission.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckCreditCommand = "+credit"
+            };
+            plan.Rules.Add(new MindWorkshopRetirementGateRuleRow { Id = "metadata_only_retirement_selection_no_paid_or_source_read", Label = "Metadata-Only Roll Retirement Entry — Never Reads Paid or Source Authority", ValueText = "AuthoredRetirementSelection::capture · Marked refusal never falls back to lifecycle publication", Detail = "Retiring a workshop mind captures its acknowledged Roll retirement selection strictly from metadata without reading live paid or source authority; None lets the original path proceed, whereas a marked refusal stops immediately without falling back." });
+            plan.Rules.Add(new MindWorkshopRetirementGateRuleRow { Id = "live_player_connection_binding_and_queue_gate", Label = "Live Player, Exact Connection Binding & Authoritative Queue Gate", ValueText = "Player not GOING · Exact connection_binding before & after · Zero pending actions · Queue space required", Detail = "Before submission, the gate verifies TacSim module ownership, an active non-GOING Player actor, an unchanged physical connection binding before and after request assembly, no pending authoritative action, available queue capacity, and exact registered Roll action definition." });
+            plan.Rules.Add(new MindWorkshopRetirementGateRuleRow { Id = "observed_self_actor_submission_zero_direct_roll_mutation", Label = "Observed Authoritative Submission Retains Request Without Callback Mutation", ValueText = "submit_authoritative_observed(SelfActor) · Immutable dispatch stamp · No callback mutates Roll", Detail = "Retirement submits through the observed authoritative lane with an immutable actor dispatch stamp that survives transient preflight ambiguity while guaranteeing no workshop callback ever mutates Roll directly." });
+            return plan;
+        }
+
+        public static MindFiledSourceReaderRulesPlan BuildMindFiledSourceReaderRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new MindFiledSourceReaderRulesPlan
+            {
+                OwnerReadSeamsCount = 3,
+                MaxLinesPerReadSlice = 200,
+                FirstLineMin = 1,
+                SynchronousConnectionBoundNeverQueuedAsJob = true,
+                BypassesSessionResumeFeed = true,
+                DependentFailureNeverFallsBackToPaidReader = true,
+                Status = "mind_filed_source_reader_rules_ready",
+                StatusLabel = "3 Owner Seams · <= 200 Lines/Slice · Sync Physical Conn Only · Never Queued or Resumed",
+                AdvisoryNote = "Filed source inspection reads synchronously across 3 owner seams (Original paid, Entitlement, Dependent without fallback) capped at 200 1-based lines with verified SHA-256 headers, streaming strictly to the dispatching physical connection and never entering async jobs or session resume feeds.",
+                CheckMindsCommand = "+minds",
+                CheckMarketCommand = "+market",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new MindFiledSourceReaderRuleRow { Id = "three_owner_read_seams_no_dependent_fallback", Label = "Three Owner Read Seams (Original Paid, Entitlement, Dependent) — No Fallback", ValueText = "3 seams · Canonical decimal license ID · Exact actor & license check · Dependent failure stops", Detail = "Filed source reads resolve strictly through TacSim's three registered owner read seams (Original paid reader, Entitlement customer reader, and Dependent owner reader) verifying canonical decimal license IDs and exact actor ownership; dependent-owner failures refuse immediately without falling back to paid reads." });
+            plan.Rules.Add(new MindFiledSourceReaderRuleRow { Id = "bounded_200_line_one_based_slice_and_sha256_header", Label = "Bounded 1-Based Slice (Max 200 Lines/Read) With Verified SHA-256 Digest Header", ValueText = "first >= 1 · last >= first · last - first < 200 (<= 200 lines) · Prints filed:<license> + SHA-256", Detail = "Every source inspection enforces 1-based line bounds capped at 200 lines per request (first >= 1, last >= first, span < 200) and emits the filed license ID and source SHA-256 digest ahead of the decoded lines." });
+            plan.Rules.Add(new MindFiledSourceReaderRuleRow { Id = "synchronous_physical_conn_only_never_queued_or_in_resume_feed", Label = "Synchronous Direct Connection Delivery — Never Queued or Stored in Resume Feed", ValueText = "to_conn(conn) only · Re-verifies (actor, lease) binding · Zero async jobs · Zero session resume caching", Detail = "Source bytes stream synchronously via to_conn strictly to the dispatching physical connection after re-checking its exact (actor, lease) binding; source observations are never queued as background jobs and never enter the actor or session resume feed." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -44220,5 +44264,53 @@ namespace TacSim.UI
         public string CheckPlansCommand = "+sortie/plans";
         public string CheckMindsCommand = "+minds";
         public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class MindWorkshopRetirementGateRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindWorkshopRetirementGateRulesPlan
+    {
+        public bool MetadataOnlyNeverReadsPaidOrSourceAuthority = true;
+        public bool MarkedRefusalNeverFallsBackToLifecycle = true;
+        public bool RechecksConnectionBindingAndQueueCapacity = true;
+        public bool ObservedAuthoritativeSubmissionOnly = true;
+        public List<MindWorkshopRetirementGateRuleRow> Rules { get; } = new List<MindWorkshopRetirementGateRuleRow>();
+        public string Status = "mind_workshop_retirement_gate_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckCreditCommand = "+credit";
+    }
+
+    public sealed class MindFiledSourceReaderRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class MindFiledSourceReaderRulesPlan
+    {
+        public int OwnerReadSeamsCount = 3;
+        public int MaxLinesPerReadSlice = 200;
+        public int FirstLineMin = 1;
+        public bool SynchronousConnectionBoundNeverQueuedAsJob = true;
+        public bool BypassesSessionResumeFeed = true;
+        public bool DependentFailureNeverFallsBackToPaidReader = true;
+        public List<MindFiledSourceReaderRuleRow> Rules { get; } = new List<MindFiledSourceReaderRuleRow>();
+        public string Status = "mind_filed_source_reader_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMindsCommand = "+minds";
+        public string CheckMarketCommand = "+market";
+        public string CheckPlansCommand = "+sortie/plans";
     }
 }

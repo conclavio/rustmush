@@ -2490,6 +2490,15 @@ namespace TacSim.UI
         private Button _dlbCstCreditBtn;
         public DeliberationSquadDealingRulesPlan LatestDeliberationSquadDealingRules { get; private set; }
         public DeliberationCostGuardRulesPlan LatestDeliberationCostGuardRules { get; private set; }
+        // Wave WJ (PR 223): Mind Workshop Retirement Gate + Connection-Bound Filed Source Reader
+        private Button _mndRetMindsBtn;
+        private Button _mndRetMarketBtn;
+        private Button _mndRetCreditBtn;
+        private Button _mndSrcMindsBtn;
+        private Button _mndSrcMarketBtn;
+        private Button _mndSrcPlansBtn;
+        public MindWorkshopRetirementGateRulesPlan LatestMindWorkshopRetirementGateRules { get; private set; }
+        public MindFiledSourceReaderRulesPlan LatestMindFiledSourceReaderRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4894,6 +4903,12 @@ namespace TacSim.UI
                 "dlb_cst_plans" => _dlbCstPlansBtn,
                 "dlb_cst_minds" => _dlbCstMindsBtn,
                 "dlb_cst_credit" => _dlbCstCreditBtn,
+                "mnd_ret_minds" => _mndRetMindsBtn,
+                "mnd_ret_market" => _mndRetMarketBtn,
+                "mnd_ret_credit" => _mndRetCreditBtn,
+                "mnd_src_minds" => _mndSrcMindsBtn,
+                "mnd_src_market" => _mndSrcMarketBtn,
+                "mnd_src_plans" => _mndSrcPlansBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7845,6 +7860,14 @@ namespace TacSim.UI
             _dlbCstPlansBtn = null;
             _dlbCstMindsBtn = null;
             _dlbCstCreditBtn = null;
+            LatestMindWorkshopRetirementGateRules = null;
+            LatestMindFiledSourceReaderRules = null;
+            _mndRetMindsBtn = null;
+            _mndRetMarketBtn = null;
+            _mndRetCreditBtn = null;
+            _mndSrcMindsBtn = null;
+            _mndSrcMarketBtn = null;
+            _mndSrcPlansBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14323,6 +14346,14 @@ namespace TacSim.UI
             _dlbCstPlansBtn = null;
             _dlbCstMindsBtn = null;
             _dlbCstCreditBtn = null;
+            LatestMindWorkshopRetirementGateRules = null;
+            LatestMindFiledSourceReaderRules = null;
+            _mndRetMindsBtn = null;
+            _mndRetMarketBtn = null;
+            _mndRetCreditBtn = null;
+            _mndSrcMindsBtn = null;
+            _mndSrcMarketBtn = null;
+            _mndSrcPlansBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -22851,6 +22882,37 @@ namespace TacSim.UI
                 SetRect(_dlbCstMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _dlbCstCreditBtn = CreateButton(cstcWi.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(cstCreditCmdWi));
                 SetRect(_dlbCstCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WJ (PR 223): Mind Workshop Retirement Gate + Connection-Bound Filed Source Reader
+                LatestMindWorkshopRetirementGateRules = TacSimEconomyParsers.BuildMindWorkshopRetirementGateRulesAdvisor(tradeForIndustry);
+                var retWj = LatestMindWorkshopRetirementGateRules;
+                var retcWj = CreateCardRow(_industryOrderCardsRoot, "MindWorkshopRetirementGateCard", new Color(0.22f, 0.20f, 0.28f, 0.96f), 40f);
+                var retlWj = CreateText(retcWj.transform, $"[MIND RETIRE: {retWj.StatusLabel}] {retWj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(retlWj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string retMindsCmdWj = retWj.CheckMindsCommand;
+                string retMarketCmdWj = retWj.CheckMarketCommand;
+                string retCreditCmdWj = retWj.CheckCreditCommand;
+                _mndRetMindsBtn = CreateButton(retcWj.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(retMindsCmdWj));
+                SetRect(_mndRetMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndRetMarketBtn = CreateButton(retcWj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(retMarketCmdWj));
+                SetRect(_mndRetMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndRetCreditBtn = CreateButton(retcWj.transform, "CREDIT", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(retCreditCmdWj));
+                SetRect(_mndRetCreditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindFiledSourceReaderRules = TacSimEconomyParsers.BuildMindFiledSourceReaderRulesAdvisor(tradeForIndustry);
+                var srcWj = LatestMindFiledSourceReaderRules;
+                var srccWj = CreateCardRow(_industryOrderCardsRoot, "MindFiledSourceReaderCard", new Color(0.20f, 0.24f, 0.26f, 0.96f), 40f);
+                var srclWj = CreateText(srccWj.transform, $"[FILED SOURCE: {srcWj.StatusLabel}] {srcWj.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(srclWj.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string srcMindsCmdWj = srcWj.CheckMindsCommand;
+                string srcMarketCmdWj = srcWj.CheckMarketCommand;
+                string srcPlansCmdWj = srcWj.CheckPlansCommand;
+                _mndSrcMindsBtn = CreateButton(srccWj.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(srcMindsCmdWj));
+                SetRect(_mndSrcMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndSrcMarketBtn = CreateButton(srccWj.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srcMarketCmdWj));
+                SetRect(_mndSrcMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndSrcPlansBtn = CreateButton(srccWj.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(srcPlansCmdWj));
+                SetRect(_mndSrcPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

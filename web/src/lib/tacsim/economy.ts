@@ -50900,3 +50900,127 @@ export function buildDeliberationCostGuardRulesAdvisor(
     checkCreditCommand: "+credit",
   };
 }
+
+export interface MindWorkshopRetirementGateRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindWorkshopRetirementGateRulesPlan {
+  metadataOnlyNeverReadsPaidOrSourceAuthority: boolean;
+  markedRefusalNeverFallsBackToLifecycle: boolean;
+  rechecksConnectionBindingAndQueueCapacity: boolean;
+  observedAuthoritativeSubmissionOnly: boolean;
+  rules: MindWorkshopRetirementGateRuleRow[];
+  status: "mind_workshop_retirement_gate_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkCreditCommand: string;
+}
+
+export function buildMindWorkshopRetirementGateRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindWorkshopRetirementGateRulesPlan {
+  const rules: MindWorkshopRetirementGateRuleRow[] = [
+    {
+      id: "metadata_only_retirement_selection_no_paid_or_source_read",
+      label: "Metadata-Only Roll Retirement Entry — Never Reads Paid or Source Authority",
+      valueText: "AuthoredRetirementSelection::capture · Marked refusal never falls back to lifecycle publication",
+      detail: "Retiring a workshop mind captures its acknowledged Roll retirement selection strictly from metadata without reading live paid or source authority; None lets the original path proceed, whereas a marked refusal stops immediately without falling back.",
+    },
+    {
+      id: "live_player_connection_binding_and_queue_gate",
+      label: "Live Player, Exact Connection Binding & Authoritative Queue Gate",
+      valueText: "Player not GOING · Exact connection_binding before & after · Zero pending actions · Queue space required",
+      detail: "Before submission, the gate verifies TacSim module ownership, an active non-GOING Player actor, an unchanged physical connection binding before and after request assembly, no pending authoritative action, available queue capacity, and exact registered Roll action definition.",
+    },
+    {
+      id: "observed_self_actor_submission_zero_direct_roll_mutation",
+      label: "Observed Authoritative Submission Retains Request Without Callback Mutation",
+      valueText: "submit_authoritative_observed(SelfActor) · Immutable dispatch stamp · No callback mutates Roll",
+      detail: "Retirement submits through the observed authoritative lane with an immutable actor dispatch stamp that survives transient preflight ambiguity while guaranteeing no workshop callback ever mutates Roll directly.",
+    },
+  ];
+  return {
+    metadataOnlyNeverReadsPaidOrSourceAuthority: true,
+    markedRefusalNeverFallsBackToLifecycle: true,
+    rechecksConnectionBindingAndQueueCapacity: true,
+    observedAuthoritativeSubmissionOnly: true,
+    rules,
+    status: "mind_workshop_retirement_gate_rules_ready",
+    statusLabel: "Metadata-Only Roll Entry · No Fallback on Refusal · Connection-Bound · Observed Authoritative",
+    advisoryNote:
+      "Mind retirement enters Roll strictly through metadata-only selection (never reading paid/source authority or falling back on marked refusal), re-verifying live Player status, physical connection binding, and authoritative queue capacity before observed submission.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkCreditCommand: "+credit",
+  };
+}
+
+export interface MindFiledSourceReaderRuleRow {
+  id: string;
+  label: string;
+  valueText: string;
+  detail: string;
+}
+
+export interface MindFiledSourceReaderRulesPlan {
+  ownerReadSeamsCount: number;
+  maxLinesPerReadSlice: number;
+  firstLineMin: number;
+  synchronousConnectionBoundNeverQueuedAsJob: boolean;
+  bypassesSessionResumeFeed: boolean;
+  dependentFailureNeverFallsBackToPaidReader: boolean;
+  rules: MindFiledSourceReaderRuleRow[];
+  status: "mind_filed_source_reader_rules_ready";
+  statusLabel: string;
+  advisoryNote: string;
+  checkMindsCommand: string;
+  checkMarketCommand: string;
+  checkPlansCommand: string;
+}
+
+export function buildMindFiledSourceReaderRulesAdvisor(
+  _trade: TradeAnalyzerSnapshotLike | null,
+): MindFiledSourceReaderRulesPlan {
+  const rules: MindFiledSourceReaderRuleRow[] = [
+    {
+      id: "three_owner_read_seams_no_dependent_fallback",
+      label: "Three Owner Read Seams (Original Paid, Entitlement, Dependent) — No Fallback",
+      valueText: "3 seams · Canonical decimal license ID · Exact actor & license check · Dependent failure stops",
+      detail: "Filed source reads resolve strictly through TacSim's three registered owner read seams (Original paid reader, Entitlement customer reader, and Dependent owner reader) verifying canonical decimal license IDs and exact actor ownership; dependent-owner failures refuse immediately without falling back to paid reads.",
+    },
+    {
+      id: "bounded_200_line_one_based_slice_and_sha256_header",
+      label: "Bounded 1-Based Slice (Max 200 Lines/Read) With Verified SHA-256 Digest Header",
+      valueText: "first >= 1 · last >= first · last - first < 200 (<= 200 lines) · Prints filed:<license> + SHA-256",
+      detail: "Every source inspection enforces 1-based line bounds capped at 200 lines per request (first >= 1, last >= first, span < 200) and emits the filed license ID and source SHA-256 digest ahead of the decoded lines.",
+    },
+    {
+      id: "synchronous_physical_conn_only_never_queued_or_in_resume_feed",
+      label: "Synchronous Direct Connection Delivery — Never Queued or Stored in Resume Feed",
+      valueText: "to_conn(conn) only · Re-verifies (actor, lease) binding · Zero async jobs · Zero session resume caching",
+      detail: "Source bytes stream synchronously via to_conn strictly to the dispatching physical connection after re-checking its exact (actor, lease) binding; source observations are never queued as background jobs and never enter the actor or session resume feed.",
+    },
+  ];
+  return {
+    ownerReadSeamsCount: 3,
+    maxLinesPerReadSlice: 200,
+    firstLineMin: 1,
+    synchronousConnectionBoundNeverQueuedAsJob: true,
+    bypassesSessionResumeFeed: true,
+    dependentFailureNeverFallsBackToPaidReader: true,
+    rules,
+    status: "mind_filed_source_reader_rules_ready",
+    statusLabel: "3 Owner Seams · <= 200 Lines/Slice · Sync Physical Conn Only · Never Queued or Resumed",
+    advisoryNote:
+      "Filed source inspection reads synchronously across 3 owner seams (Original paid, Entitlement, Dependent without fallback) capped at 200 1-based lines with verified SHA-256 headers, streaming strictly to the dispatching physical connection and never entering async jobs or session resume feeds.",
+    checkMindsCommand: "+minds",
+    checkMarketCommand: "+market",
+    checkPlansCommand: "+sortie/plans",
+  };
+}

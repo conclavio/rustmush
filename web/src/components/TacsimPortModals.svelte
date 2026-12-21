@@ -542,6 +542,8 @@
     buildArenaAbsentPlayerMindRulesAdvisor,
     buildDeliberationSquadDealingRulesAdvisor,
     buildDeliberationCostGuardRulesAdvisor,
+    buildMindWorkshopRetirementGateRulesAdvisor,
+    buildMindFiledSourceReaderRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4080,6 +4082,12 @@
   );
   const liveDeliberationCostGuardRules = $derived(
     buildDeliberationCostGuardRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindWorkshopRetirementGateRules = $derived(
+    buildMindWorkshopRetirementGateRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindFiledSourceReaderRules = $derived(
+    buildMindFiledSourceReaderRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22295,6 +22303,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveDeliberationCostGuardRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Mind Workshop Metadata-Only Retirement Gate</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindWorkshopRetirementGateRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindWorkshopRetirementGateRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindWorkshopRetirementGateRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="mind workshop metadata only roll retirement gate no paid source read no lifecycle fallback connection binding and observed authoritative submission rules">
+                  <div class="order-card-head">
+                    <strong>Mind Retirement Gate</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindWorkshopRetirementGateRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindWorkshopRetirementGateRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Synchronous Connection-Bound Filed Source Reader (Max 200 Lines)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindFiledSourceReaderRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindFiledSourceReaderRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindFiledSourceReaderRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="synchronous connection bound filed source reader 3 owner seams max 200 lines per slice sha 256 digest never queued as job and bypasses session resume feed rules">
+                  <div class="order-card-head">
+                    <strong>Filed Source Reader</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindFiledSourceReaderRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindFiledSourceReaderRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
