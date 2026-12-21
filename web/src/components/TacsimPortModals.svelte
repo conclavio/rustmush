@@ -554,6 +554,8 @@
     buildArenaStateHashFoldRulesAdvisor,
     buildArenaMindSeamLifecycleRulesAdvisor,
     buildArenaStockCardSliderRulesAdvisor,
+    buildArenaNativeStockMindRulesAdvisor,
+    buildMatchFiledExecutableRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4128,6 +4130,12 @@
   );
   const liveArenaStockCardSliderRules = $derived(
     buildArenaStockCardSliderRulesAdvisor(app.tacsim.trade),
+  );
+  const liveArenaNativeStockMindRules = $derived(
+    buildArenaNativeStockMindRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMatchFiledExecutableRules = $derived(
+    buildMatchFiledExecutableRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -22631,6 +22639,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaStockCardSliderRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Observer-Pure Native Stock Mind Oracle (15 Keys &amp; 7-Stage Emission)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveArenaNativeStockMindRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaNativeStockMindRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveArenaNativeStockMindRules.checkTvCommand)}>
+                      Terrain Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="observer pure native stock mind oracle 15 canonical memory keys 7 stage emission diff only arming zero rng zero wall clock and change only goals rules">
+                  <div class="order-card-head">
+                    <strong>Native Stock Mind</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveArenaNativeStockMindRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveArenaNativeStockMindRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Filed Executable Holdings, Certified Minimum Class &amp; Roll Checkout Re-Resolution</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMatchFiledExecutableRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchFiledExecutableRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMatchFiledExecutableRules.checkMarketCommand)}>
+                      Market
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="filed executable holdings 3 certified rating classes separate from declared class checkout re resolves through roll and sealed paid holdings hide source rules">
+                  <div class="order-card-head">
+                    <strong>Filed Executables</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMatchFiledExecutableRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMatchFiledExecutableRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

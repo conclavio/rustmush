@@ -2544,6 +2544,15 @@ namespace TacSim.UI
         private Button _arnCrdTvBtn;
         public ArenaMindSeamLifecycleRulesPlan LatestArenaMindSeamLifecycleRules { get; private set; }
         public ArenaStockCardSliderRulesPlan LatestArenaStockCardSliderRules { get; private set; }
+        // Wave WP (PR 229): Observer-Pure Native Stock Mind Oracle + Immutable Filed Executable Holdings
+        private Button _arnStkMindsBtn;
+        private Button _arnStkPlansBtn;
+        private Button _arnStkTvBtn;
+        private Button _mtcFldMindsBtn;
+        private Button _mtcFldCoreBtn;
+        private Button _mtcFldMarketBtn;
+        public ArenaNativeStockMindRulesPlan LatestArenaNativeStockMindRules { get; private set; }
+        public MatchFiledExecutableRulesPlan LatestMatchFiledExecutableRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -4984,6 +4993,12 @@ namespace TacSim.UI
                 "arn_crd_minds" => _arnCrdMindsBtn,
                 "arn_crd_plans" => _arnCrdPlansBtn,
                 "arn_crd_tv" => _arnCrdTvBtn,
+                "arn_stk_minds" => _arnStkMindsBtn,
+                "arn_stk_plans" => _arnStkPlansBtn,
+                "arn_stk_tv" => _arnStkTvBtn,
+                "mtc_fld_minds" => _mtcFldMindsBtn,
+                "mtc_fld_core" => _mtcFldCoreBtn,
+                "mtc_fld_market" => _mtcFldMarketBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -7983,6 +7998,14 @@ namespace TacSim.UI
             _arnCrdMindsBtn = null;
             _arnCrdPlansBtn = null;
             _arnCrdTvBtn = null;
+            LatestArenaNativeStockMindRules = null;
+            LatestMatchFiledExecutableRules = null;
+            _arnStkMindsBtn = null;
+            _arnStkPlansBtn = null;
+            _arnStkTvBtn = null;
+            _mtcFldMindsBtn = null;
+            _mtcFldCoreBtn = null;
+            _mtcFldMarketBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14509,6 +14532,14 @@ namespace TacSim.UI
             _arnCrdMindsBtn = null;
             _arnCrdPlansBtn = null;
             _arnCrdTvBtn = null;
+            LatestArenaNativeStockMindRules = null;
+            LatestMatchFiledExecutableRules = null;
+            _arnStkMindsBtn = null;
+            _arnStkPlansBtn = null;
+            _arnStkTvBtn = null;
+            _mtcFldMindsBtn = null;
+            _mtcFldCoreBtn = null;
+            _mtcFldMarketBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23223,6 +23254,37 @@ namespace TacSim.UI
                 SetRect(_arnCrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _arnCrdTvBtn = CreateButton(crdcWo.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crdTvCmdWo));
                 SetRect(_arnCrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave WP (PR 229): Observer-Pure Native Stock Mind Oracle + Immutable Filed Executable Holdings
+                LatestArenaNativeStockMindRules = TacSimEconomyParsers.BuildArenaNativeStockMindRulesAdvisor(tradeForIndustry);
+                var stkWp = LatestArenaNativeStockMindRules;
+                var stkcWp = CreateCardRow(_industryOrderCardsRoot, "ArenaNativeStockMindCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var stklWp = CreateText(stkcWp.transform, $"[NATIVE STOCK: {stkWp.StatusLabel}] {stkWp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(stklWp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string stkMindsCmdWp = stkWp.CheckMindsCommand;
+                string stkPlansCmdWp = stkWp.CheckPlansCommand;
+                string stkTvCmdWp = stkWp.CheckTvCommand;
+                _arnStkMindsBtn = CreateButton(stkcWp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(stkMindsCmdWp));
+                SetRect(_arnStkMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _arnStkPlansBtn = CreateButton(stkcWp.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkPlansCmdWp));
+                SetRect(_arnStkPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _arnStkTvBtn = CreateButton(stkcWp.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(stkTvCmdWp));
+                SetRect(_arnStkTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMatchFiledExecutableRules = TacSimEconomyParsers.BuildMatchFiledExecutableRulesAdvisor(tradeForIndustry);
+                var fldWp = LatestMatchFiledExecutableRules;
+                var fldcWp = CreateCardRow(_industryOrderCardsRoot, "MatchFiledExecutableCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var fldlWp = CreateText(fldcWp.transform, $"[FILED EXEC: {fldWp.StatusLabel}] {fldWp.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(fldlWp.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string fldMindsCmdWp = fldWp.CheckMindsCommand;
+                string fldCoreCmdWp = fldWp.CheckCoreCommand;
+                string fldMarketCmdWp = fldWp.CheckMarketCommand;
+                _mtcFldMindsBtn = CreateButton(fldcWp.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fldMindsCmdWp));
+                SetRect(_mtcFldMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mtcFldCoreBtn = CreateButton(fldcWp.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fldCoreCmdWp));
+                SetRect(_mtcFldCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mtcFldMarketBtn = CreateButton(fldcWp.transform, "MARKET", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(fldMarketCmdWp));
+                SetRect(_mtcFldMarketBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);

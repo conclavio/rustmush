@@ -479,6 +479,8 @@ import {
   buildArenaStateHashFoldRulesAdvisor,
   buildArenaMindSeamLifecycleRulesAdvisor,
   buildArenaStockCardSliderRulesAdvisor,
+  buildArenaNativeStockMindRulesAdvisor,
+  buildMatchFiledExecutableRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -11404,5 +11406,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(crd.checkMindsCommand).toBe("+minds");
     expect(crd.checkPlansCommand).toBe("+sortie/plans");
     expect(crd.checkTvCommand).toBe("+tv");
+  });
+
+  it("Wave WP: exposes observer-pure native stock mind (15 keys, 7 stages, 4+slots) and filed executable (3 classes, certified minimum, Roll re-resolve) rules", () => {
+    // 1. Observer-Pure Native Stock Mind Oracle
+    const stk = buildArenaNativeStockMindRulesAdvisor({});
+    expect(stk.status).toBe("arena_native_stock_mind_rules_ready");
+    expect(stk.canonicalMemoryKeysCount).toBe(15);
+    expect(stk.emissionOrderStagesCount).toBe(7);
+    expect(stk.baseIntentsPlusSlotsOverhead).toBe(4);
+    expect(stk.observerPureTotalOrderNoRngOrClock).toBe(true);
+    expect(stk.emitsGoalOnlyWhenChanged).toBe(true);
+    expect(stk.rules).toHaveLength(3);
+    expect(stk.checkMindsCommand).toBe("+minds");
+    expect(stk.checkPlansCommand).toBe("+sortie/plans");
+    expect(stk.checkTvCommand).toBe("+tv");
+
+    // 2. Filed Executable Holdings
+    const fld = buildMatchFiledExecutableRulesAdvisor({});
+    expect(fld.status).toBe("match_filed_executable_rules_ready");
+    expect(fld.ratingClassesCount).toBe(3);
+    expect(fld.separatesDeclaredAndCertifiedMinimum).toBe(true);
+    expect(fld.reResolvesThroughRollAtCheckout).toBe(true);
+    expect(fld.sourceNeverEntersPublicListingOrAcl).toBe(true);
+    expect(fld.requiresHardwareAndCapAtLeastMinimum).toBe(true);
+    expect(fld.rules).toHaveLength(3);
+    expect(fld.checkMindsCommand).toBe("+minds");
+    expect(fld.checkCoreCommand).toBe("+core");
+    expect(fld.checkMarketCommand).toBe("+market");
   });
 });
