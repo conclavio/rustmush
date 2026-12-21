@@ -576,6 +576,8 @@
     buildMindMetadataSandboxRulesAdvisor,
     buildMindRuleSampleSidecarRulesAdvisor,
     buildMindCanonicalCardSchemaRulesAdvisor,
+    buildMindRhaiRunnerRulesAdvisor,
+    buildMindThinkContextRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4216,6 +4218,12 @@
   );
   const liveMindCanonicalCardSchemaRules = $derived(
     buildMindCanonicalCardSchemaRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindRhaiRunnerRules = $derived(
+    buildMindRhaiRunnerRulesAdvisor(app.tacsim.trade),
+  );
+  const liveMindThinkContextRules = $derived(
+    buildMindThinkContextRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -23247,6 +23255,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveMindCanonicalCardSchemaRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Rhai Runner ROM Fallback &amp; 4-Tier Fault Precedence</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindRhaiRunnerRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindRhaiRunnerRules.checkCoreCommand)}>
+                      Core
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindRhaiRunnerRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="rhai runner native rom fallback 4 tier fault precedence atomic prior memory rollback and 8 trace lines rules">
+                  <div class="order-card-head">
+                    <strong>Rhai Runner &amp; ROM Fallback</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindRhaiRunnerRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindRhaiRunnerRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Thread-Local Think Context (16 Fee-0 Calls &amp; Refusal Lattice)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveMindThinkContextRules.checkMindsCommand)}>
+                      Minds
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindThinkContextRules.checkPlansCommand)}>
+                      Sortie Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindThinkContextRules.checkTvCommand)}>
+                      Rigs
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="think context thread local frame 16 zero fee native functions 4 latched refusal cause words and 16 terrain call cap rules">
+                  <div class="order-card-head">
+                    <strong>Think Context Lattice</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveMindThinkContextRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindThinkContextRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}

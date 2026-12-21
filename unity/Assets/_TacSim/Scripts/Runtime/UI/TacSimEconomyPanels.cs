@@ -2643,6 +2643,15 @@ namespace TacSim.UI
         private Button _mndCrdTvBtn;
         public MindRuleSampleSidecarRulesPlan LatestMindRuleSampleSidecarRules { get; private set; }
         public MindCanonicalCardSchemaRulesPlan LatestMindCanonicalCardSchemaRules { get; private set; }
+        // Wave XA (PR 240 — X-Series Launch Milestone): Rhai Runner ROM Fallback + Think Context Lattice
+        private Button _mndRunMindsBtn;
+        private Button _mndRunCoreBtn;
+        private Button _mndRunPlansBtn;
+        private Button _mndCtxMindsBtn;
+        private Button _mndCtxPlansBtn;
+        private Button _mndCtxTvBtn;
+        public MindRhaiRunnerRulesPlan LatestMindRhaiRunnerRules { get; private set; }
+        public MindThinkContextRulesPlan LatestMindThinkContextRules { get; private set; }
         private readonly List<string> _lastIndustryEchoLines = new List<string>();
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
@@ -5149,6 +5158,12 @@ namespace TacSim.UI
                 "mnd_crd_minds" => _mndCrdMindsBtn,
                 "mnd_crd_plans" => _mndCrdPlansBtn,
                 "mnd_crd_tv" => _mndCrdTvBtn,
+                "mnd_run_minds" => _mndRunMindsBtn,
+                "mnd_run_core" => _mndRunCoreBtn,
+                "mnd_run_plans" => _mndRunPlansBtn,
+                "mnd_ctx_minds" => _mndCtxMindsBtn,
+                "mnd_ctx_plans" => _mndCtxPlansBtn,
+                "mnd_ctx_tv" => _mndCtxTvBtn,
                 _ => null
             };
             if (btn == null || !btn.interactable) return false;
@@ -8236,6 +8251,14 @@ namespace TacSim.UI
             _mndCrdMindsBtn = null;
             _mndCrdPlansBtn = null;
             _mndCrdTvBtn = null;
+            LatestMindRhaiRunnerRules = null;
+            LatestMindThinkContextRules = null;
+            _mndRunMindsBtn = null;
+            _mndRunCoreBtn = null;
+            _mndRunPlansBtn = null;
+            _mndCtxMindsBtn = null;
+            _mndCtxPlansBtn = null;
+            _mndCtxTvBtn = null;
             _lastParsedDebts.Clear();
             _lastIndustryEchoLines.Clear();
             CampaignForcesOpsSummarySnapshot = string.Empty;
@@ -14850,6 +14873,14 @@ namespace TacSim.UI
             _mndCrdMindsBtn = null;
             _mndCrdPlansBtn = null;
             _mndCrdTvBtn = null;
+            LatestMindRhaiRunnerRules = null;
+            LatestMindThinkContextRules = null;
+            _mndRunMindsBtn = null;
+            _mndRunCoreBtn = null;
+            _mndRunPlansBtn = null;
+            _mndCtxMindsBtn = null;
+            _mndCtxPlansBtn = null;
+            _mndCtxTvBtn = null;
             _bayBerthBtn = null;
             _bayStowBtn = null;
             _bayReturnBaleBtn = null;
@@ -23905,6 +23936,37 @@ namespace TacSim.UI
                 SetRect(_mndCrdPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
                 _mndCrdTvBtn = CreateButton(crdcWz.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(crdTvCmdWz));
                 SetRect(_mndCrdTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                // Wave XA (PR 240 — X-Series Launch Milestone): Rhai Runner ROM Fallback + Think Context Lattice
+                LatestMindRhaiRunnerRules = TacSimEconomyParsers.BuildMindRhaiRunnerRulesAdvisor(tradeForIndustry);
+                var runXa = LatestMindRhaiRunnerRules;
+                var runcXa = CreateCardRow(_industryOrderCardsRoot, "MindRhaiRunnerRulesCard", new Color(0.20f, 0.24f, 0.28f, 0.96f), 40f);
+                var runlXa = CreateText(runcXa.transform, $"[RHAI RUNNER: {runXa.StatusLabel}] {runXa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(runlXa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string runMindsCmdXa = runXa.CheckMindsCommand;
+                string runCoreCmdXa = runXa.CheckCoreCommand;
+                string runPlansCmdXa = runXa.CheckPlansCommand;
+                _mndRunMindsBtn = CreateButton(runcXa.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(runMindsCmdXa));
+                SetRect(_mndRunMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndRunCoreBtn = CreateButton(runcXa.transform, "CORE", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(runCoreCmdXa));
+                SetRect(_mndRunCoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndRunPlansBtn = CreateButton(runcXa.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(runPlansCmdXa));
+                SetRect(_mndRunPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
+
+                LatestMindThinkContextRules = TacSimEconomyParsers.BuildMindThinkContextRulesAdvisor(tradeForIndustry);
+                var ctxXa = LatestMindThinkContextRules;
+                var ctxcXa = CreateCardRow(_industryOrderCardsRoot, "MindThinkContextRulesCard", new Color(0.24f, 0.22f, 0.26f, 0.96f), 40f);
+                var ctxlXa = CreateText(ctxcXa.transform, $"[THINK CONTEXT: {ctxXa.StatusLabel}] {ctxXa.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(ctxlXa.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
+                string ctxMindsCmdXa = ctxXa.CheckMindsCommand;
+                string ctxPlansCmdXa = ctxXa.CheckPlansCommand;
+                string ctxTvCmdXa = ctxXa.CheckTvCommand;
+                _mndCtxMindsBtn = CreateButton(ctxcXa.transform, "MINDS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(ctxMindsCmdXa));
+                SetRect(_mndCtxMindsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-216f, -4f));
+                _mndCtxPlansBtn = CreateButton(ctxcXa.transform, "PLANS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctxPlansCmdXa));
+                SetRect(_mndCtxPlansBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-210f, 4f), new Vector2(-120f, -4f));
+                _mndCtxTvBtn = CreateButton(ctxcXa.transform, "RIGS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(ctxTvCmdXa));
+                SetRect(_mndCtxTvBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
             }
 
             IndustryOrdersSummarySnapshot = string.Join(" | ", summaryParts);
