@@ -33486,6 +33486,53 @@ namespace TacSim.UI
             plan.Rules.Add(new TacticsTowRecoveryRuleRow { Id = "durable_recovery_book_capped_at_1024_operations_with_close_checks", Label = "Durable RecoveryBook Capped at 1,024 Operations With Close Validation", ValueText = "Max 1,024 retained recovery ops · Validates FieldCloseOutcome against unit OperationalState", Detail = "RecoveryBook persists up to 1,024 active and historical tow/recovery operations, enforcing close-outcome validation so recoverable field hulls close cleanly only upon carrier or hangar recovery." });
             return plan;
         }
+
+        public static TacticsSalvageTitleRulesPlan BuildTacticsSalvageTitleRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new TacticsSalvageTitleRulesPlan
+            {
+                ContestWindowAvailableRealSecs = 172800,
+                MaxAuthoritativeRecoveryRecords = 1024,
+                MaxSalvageClaims = 1024,
+                MaxClaimEntriesPerClaim = 64,
+                MaxNonVacatingContestsPerClaim = 32,
+                MaxBlackBoxEntriesPerHull = 256,
+                MaxSettledBlackBoxHullsSoftCap = 64,
+                GroundTenureLockedAtPhysicalAttachStart = true,
+                Status = "tactics_salvage_title_contest_rules_ready",
+                StatusLabel = "48 Real-Hr Contest Window · Tenure Locked at Attach · 256 Black-Box Entries",
+                AdvisoryNote = "Salvage title claims run a 48-available-real-hour (172,800 s) contest window (up to 1,024 claims, 64 entries with 32 reserved for vacating contests), locking ground tenure at attach start and protecting unsettled 256-entry forensic black-box tapes from eviction.",
+                CheckSalvageCommand = "+salvage",
+                CheckChartCommand = "+chart/ground",
+                CheckShipCommand = "+ship"
+            };
+            plan.Rules.Add(new TacticsSalvageTitleRuleRow { Id = "forty_eight_real_hour_contest_window_and_reserved_vacating_contest_slots", Label = "48 Real-Hour Contest Window & Reserved Vacating-Contest Capacity", ValueText = "172,800 real s (48 hr) contest window · 64 entries/claim (max 32 non-vacating, 32 reserved for vacating)", Detail = "Public salvage title claims open a 48-available-real-hour (172,800 s) contest window with up to 1,024 active claims and 64 entries per claim, reserving at least half of those slots strictly for vacating contests." });
+            plan.Rules.Add(new TacticsSalvageTitleRuleRow { Id = "ground_tenure_captured_at_attach_separates_lawful_vs_contestable_recovery", Label = "Ground Tenure Locked at Attach Separates Lawful vs Contestable Tow", ValueText = "Owner/agent always lawful · Landholder/agent lawful on owned · Open ground lawful · 3rd party on owned contestable", Detail = "Ground tenure is captured when physical attach begins and persists across a continuous tow (re-evaluating only on detach/restart); third-party recovery on owned ground is physically allowed yet legally contestable with evidence." });
+            plan.Rules.Add(new TacticsSalvageTitleRuleRow { Id = "forensic_black_box_256_entries_per_hull_active_tapes_never_evicted", Label = "Forensic Black-Box Recorders (256 Entries/Hull; Active Tapes Protected)", ValueText = "Up to 256 entries/hull · Settled tapes recycle past 64 hulls · Active tapes never evicted (up to 1,024)", Detail = "Each hull retains up to 256 forensic flight/combat black-box entries; settled tapes recycle oldest-first above 64 hulls while active/unsettled tapes are never evicted up to the 1,024-record ceiling." });
+            return plan;
+        }
+
+        public static InventoryPoolSeizureRulesPlan BuildInventoryPoolSeizureRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new InventoryPoolSeizureRulesPlan
+            {
+                WritesPerEndpointPoolPair = 1,
+                ReleasesNamedHoldsOnlyUntilDrawCovered = true,
+                ReturnsTakenCountAndOrderedReleasedHoldIds = true,
+                TransferModeCarriesLineageWithoutMintOrDestroy = true,
+                RejectsSameSourceAndDestinationEndpoint = true,
+                Status = "inventory_pool_seizure_hold_release_rules_ready",
+                StatusLabel = "Ordered Minimal Hold Release · 1 Write/Pool · Same-Txn Job Failure · Lineage Transfer",
+                AdvisoryNote = "Authoritative pool seizure releases only the minimum named live holds in order to cover the draw in 1 write per pool pair, returns exact taken units and released hold IDs so callers can fail affected jobs atomically, and carries lineage intact when transferring to a destination vault.",
+                CheckMarketCommand = "+market",
+                CheckShipCommand = "+ship",
+                CheckChartCommand = "+chart"
+            };
+            plan.Rules.Add(new InventoryPoolSeizureRuleRow { Id = "single_write_ordered_hold_release_draws_pool_past_active_reservations", Label = "Single-Write Ordered Hold Release Draws Pool Past Active Holds", ValueText = "InventoryFamilies::seize releases only named holds needed to reach target · 1 write per pool pair", Detail = "Unlike ordinary debits that stop at available stock, seize releases named live reservations in given order—stopping as soon as available stock covers the draw—and debits the pool in a single ActionTxn write." });
+            plan.Rules.Add(new InventoryPoolSeizureRuleRow { Id = "seized_receipt_returns_exact_taken_qty_and_released_holds_for_job_failure", Label = "Seized Receipt Returns Exact Taken Units & Released Holds for Job Sync", ValueText = "Returns Seized { taken, released } in exact release order · Caller fails affected jobs in same txn", Detail = "Seize skips already-inactive holds, writes nothing when no stock is taken, and returns exact units taken alongside the ordered released ReservationIds so callers can fail affected jobs inside the same transaction." });
+            plan.Rules.Add(new InventoryPoolSeizureRuleRow { Id = "destination_seizure_transfers_lineage_intact_without_mint_or_destroy", Label = "Destination Seizure Transfers Lineage Intact; No-Destination Removes Stock", ValueText = "With into != endpoint: credits destination + carries lineage (0 net mint/destroy) · Rejects into == endpoint", Detail = "Supplying a distinct destination endpoint credits seized units there and carries commodity lineage intact as a zero-mint transfer, while omitting a destination removes seized units from circulation." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -47414,5 +47461,56 @@ namespace TacSim.UI
         public string CheckSalvageCommand = "+salvage";
         public string CheckTvCommand = "+tv";
         public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class TacticsSalvageTitleRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class TacticsSalvageTitleRulesPlan
+    {
+        public int ContestWindowAvailableRealSecs = 172800;
+        public int MaxAuthoritativeRecoveryRecords = 1024;
+        public int MaxSalvageClaims = 1024;
+        public int MaxClaimEntriesPerClaim = 64;
+        public int MaxNonVacatingContestsPerClaim = 32;
+        public int MaxBlackBoxEntriesPerHull = 256;
+        public int MaxSettledBlackBoxHullsSoftCap = 64;
+        public bool GroundTenureLockedAtPhysicalAttachStart = true;
+        public List<TacticsSalvageTitleRuleRow> Rules { get; } = new List<TacticsSalvageTitleRuleRow>();
+        public string Status = "tactics_salvage_title_contest_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckSalvageCommand = "+salvage";
+        public string CheckChartCommand = "+chart/ground";
+        public string CheckShipCommand = "+ship";
+    }
+
+    public sealed class InventoryPoolSeizureRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class InventoryPoolSeizureRulesPlan
+    {
+        public int WritesPerEndpointPoolPair = 1;
+        public bool ReleasesNamedHoldsOnlyUntilDrawCovered = true;
+        public bool ReturnsTakenCountAndOrderedReleasedHoldIds = true;
+        public bool TransferModeCarriesLineageWithoutMintOrDestroy = true;
+        public bool RejectsSameSourceAndDestinationEndpoint = true;
+        public List<InventoryPoolSeizureRuleRow> Rules { get; } = new List<InventoryPoolSeizureRuleRow>();
+        public string Status = "inventory_pool_seizure_hold_release_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckMarketCommand = "+market";
+        public string CheckShipCommand = "+ship";
+        public string CheckChartCommand = "+chart";
     }
 }
