@@ -937,7 +937,7 @@
           Executive Catalog Matrix: Grade {executiveCatalogMatrix.grade} ({executiveCatalogMatrix.executiveScore}%)
         </strong>
         <span>
-          {executiveCatalogMatrix.evaluatedDomainCount}/10 domains · {executiveCatalogMatrix.passingDomainCount} ready · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} blocked · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
+          {executiveCatalogMatrix.evaluatedDomainCount}/{executiveCatalogMatrix.totalSupportedDomains} domains · {executiveCatalogMatrix.passingDomainCount} ready · {executiveCatalogMatrix.warningDomainCount} warn · {executiveCatalogMatrix.blockedDomainCount} blocked · {executiveCatalogMatrix.totalErrors}e/{executiveCatalogMatrix.totalWarnings}w
         </span>
         <div class="ws-actions">
           <button
@@ -977,6 +977,34 @@
           </span>
         {/each}
       </div>
+      {#if executiveCatalogMatrix.remediationPlan.length > 0}
+        <div class="batch-preview-list" data-testid="executive-remediation-plan">
+          <div class="ws-toolbar">
+            <span>
+              <strong>Remediation Plan ({executiveCatalogMatrix.remediationPlan.length}):</strong>
+              {executiveCatalogMatrix.autoHealableActionCount} auto-healable · {executiveCatalogMatrix.manualActionCount} manual
+            </span>
+            {#if executiveCatalogMatrix.autoHealableActionCount > 0 && onApplyBatchEdits}
+              <button
+                type="button"
+                class="mini-auto-btn"
+                data-testid="executive-remediation-heal-btn"
+                onclick={applyWorkspaceQualityHeal}
+              >
+                Run Auto-Heal ({executiveCatalogMatrix.autoHealableActionCount})
+              </button>
+            {/if}
+          </div>
+          {#each executiveCatalogMatrix.remediationPlan.slice(0, 5) as act, idx (`${act.domainId}-${act.targetId}-${act.code}-${idx}`)}
+            <div class="batch-preview-row" data-testid="executive-remediation-row">
+              <span class="badge" class:warn={act.priority === "critical"}>{act.priority}</span>
+              <span class="badge" class:ok={act.autoHealable}>{act.autoHealable ? "auto-heal" : "manual"}</span>
+              <span>[{act.domainLabel}]</span>
+              <span>{act.recommendedStep}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 

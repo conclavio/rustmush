@@ -36470,27 +36470,145 @@
     }
   },
   "workspaceCatalogExecutiveMatrix": {
-    "noMatrixFiles": [
+    "sampleQuestFiles": [
       {
-        "id": "tacsim.mind.sample",
-        "repoPath": "minds/sample.rhai",
+        "id": "tacsim.quests.port_connections",
+        "repoPath": "quests/port_connections.json",
         "currentDoc": {
-          "kind": "mind_script",
-          "source": "fn tick() {}"
+          "manifest": {
+            "id": "tacsim.quests.port_connections",
+            "version": 1,
+            "kind": "campaign_seed",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              }
+            ],
+            "digest": "93867df0c6d78e5b840ad9661434b01ce4c119d773db134af54de107740b174a"
+          },
+          "brief": {
+            "prose": "Ma offers an optional round of introductions to two ordinary Ceres NPCs. The player meets the real people at their desks and returns to Ma. No enrollment, trade, survey, passenger booking or claimed conversation is required; these services remain independent. Completion gives Ma's usual once-only personal relationship bonus."
+          },
+          "entries": {
+            "quest.ma_port_connections": {
+              "kind": "quest",
+              "def": {
+                "npc": "npc.petrossian",
+                "npc_pack": "neighborhood.ceres_freeport",
+                "prerequisite": "open",
+                "title": "People who keep the port moving",
+                "introduction": "Knowing a couple of faces helps a port feel less like a row of counters. Dov Akintola runs the Co-op Chandlery; Rosalind Qureshi-Mbeki works at the Exchange. Meet them at their desks, then come back and see me. Ask them about their work if you like. You need not buy anything, enroll with anyone or take a survey job for this introduction.",
+                "destination": "ceres",
+                "checkpoints": [
+                  {
+                    "id": "meet_dov",
+                    "title": "Meet Dov at the Co-op Chandlery",
+                    "room_pack": "neighborhood.ceres_freeport",
+                    "room_entry": "room.c08_chandlery",
+                    "instructions": "Visit the Co-op Chandlery with Dov Akintola present. Use +quest/check Yusra=tacsim.quests.port_connections/quest.ma_port_connections to record the introduction. Ask him about the chandlery if you like. Purchases are optional; +market/list reads the ordinary market.",
+                    "objective": {
+                      "kind": "contact",
+                      "npc_pack": "neighborhood.ceres_freeport",
+                      "npc": "npc.akintola"
+                    }
+                  },
+                  {
+                    "id": "meet_qureshi",
+                    "title": "Meet Rosalind at the Exchange Hall",
+                    "room_pack": "neighborhood.ceres_freeport",
+                    "room_entry": "room.c07_exchange",
+                    "instructions": "After recording Dov's introduction, visit the Exchange Hall with Rosalind Qureshi-Mbeki present. Use +quest/check Yusra=tacsim.quests.port_connections/quest.ma_port_connections to record the introduction. Ask her about her work if you like; surveying is optional. Return to Ma at the Slack Line and use +quest/finish Yusra=tacsim.quests.port_connections/quest.ma_port_connections.",
+                    "objective": {
+                      "kind": "contact",
+                      "npc_pack": "neighborhood.ceres_freeport",
+                      "npc": "npc.qureshi"
+                    }
+                  }
+                ],
+                "completion": "The captain met Dov at the chandlery and Rosalind at the Exchange, then returned to the Slack Line. I am pleased they now know a couple more faces around the port."
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "tacsim.quests.safe_passage",
+        "repoPath": "quests/safe_passage.json",
+        "currentDoc": {
+          "manifest": {
+            "id": "tacsim.quests.safe_passage",
+            "version": 1,
+            "kind": "campaign_seed",
+            "digest": "ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059",
+            "requires": [
+              {
+                "id": "neighborhood.ceres_freeport",
+                "version": 4
+              },
+              {
+                "id": "tacsim.passengers.ceres",
+                "version": 1
+              }
+            ]
+          },
+          "brief": {
+            "prose": "Ma offers an independent optional passenger journey to Stickney with the existing Nadia. It verifies the captain's real delivered passage after quest acceptance and settled fare, then records Ma's once-only personal relationship bonus. Ordinary passage negotiation and payment remain separate, existing bookings may qualify, and the shared traveler is never reset or summoned."
+          },
+          "entries": {
+            "quest.ma_safe_passage": {
+              "kind": "quest",
+              "def": {
+                "npc": "npc.petrossian",
+                "npc_pack": "neighborhood.ceres_freeport",
+                "prerequisite": "open",
+                "title": "See her safely there",
+                "introduction": "Nadia has been arranging a trip to Stickney. If your plans fit and she still needs a captain, see her safely there and tell me when you are back. Check her arrangements first; I am not promising her berth to anyone. Agree the fare with her as usual. If you have already booked her, you can still take this favor before you deliver her.",
+                "destination": "ceres",
+                "checkpoints": [
+                  {
+                    "id": "paid_arrival",
+                    "title": "Bring Nadia to Stickney and settle the fare",
+                    "room_pack": "neighborhood.ceres_freeport",
+                    "room_entry": "room.c10_slack_line",
+                    "instructions": "Read +passage Nadia for her live arrangements. If you both want the trip, +passage/offer Nadia quotes a fare and prints the exact acceptance command; +passage/board Nadia invites her aboard. Read +ship/plan stickney and prepare your ship before sailing. Accept this favor before her arrival at Stickney; an existing booking can count. Complete her delivery and let the fare settle, then return to Ma in the Slack Line. Use +quest/check Yusra=tacsim.quests.safe_passage/quest.ma_safe_passage and +quest/finish Yusra=tacsim.quests.safe_passage/quest.ma_safe_passage. Your fare is paid through the ordinary passage agreement.",
+                    "objective": {
+                      "kind": "paid_passage",
+                      "npc_pack": "tacsim.passengers.ceres",
+                      "npc": "npc.nadia_okafor_sato",
+                      "origin": "ceres",
+                      "destination": "stickney"
+                    }
+                  }
+                ],
+                "completion": "The captain brought Nadia safely from Ceres to Stickney, settled their passage agreement, then returned to the Slack Line. I am glad to know she reached the Yard and that the captain followed through."
+              }
+            }
+          }
         }
       }
     ],
-    "expectedMultiDomainAllTen": {
-      "totalStagedFiles": 48,
-      "evaluatedDomainCount": 10,
-      "passingDomainCount": 5,
-      "warningDomainCount": 1,
-      "blockedDomainCount": 4,
-      "totalErrors": 12,
-      "totalWarnings": 7,
-      "averageDomainScore": 78,
+    "noMatrixFiles": [
+      {
+        "id": "tacsim.generic.notes",
+        "repoPath": "notes/readme.json",
+        "currentDoc": {
+          "notes": "hello"
+        }
+      }
+    ],
+    "expectedMultiDomainAllFifteen": {
+      "totalSupportedDomains": 15,
+      "totalStagedFiles": 69,
+      "evaluatedDomainCount": 15,
+      "passingDomainCount": 8,
+      "warningDomainCount": 2,
+      "blockedDomainCount": 5,
+      "totalErrors": 15,
+      "totalWarnings": 10,
+      "averageDomainScore": 80,
       "lowestDomainScore": 0,
-      "executiveScore": 55,
+      "executiveScore": 56,
       "grade": "D",
       "verdict": "BLOCKED",
       "domains": [
@@ -36517,6 +36635,17 @@
           "summary": "Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w"
         },
         {
+          "domainId": "mind_doctrines",
+          "label": "Mind Doctrines & ABI Fleet",
+          "packCount": 3,
+          "score": 46,
+          "grade": "F",
+          "errorCount": 3,
+          "warningCount": 0,
+          "status": "blocked",
+          "summary": "Mind Fleet Grade F (46%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w"
+        },
+        {
           "domainId": "relay_hardware",
           "label": "Relay & Hardware Ecosystem",
           "packCount": 5,
@@ -36539,6 +36668,17 @@
           "summary": "Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w"
         },
         {
+          "domainId": "quest_campaign",
+          "label": "Quest Campaign & Port Coverage",
+          "packCount": 3,
+          "score": 82,
+          "grade": "B",
+          "errorCount": 0,
+          "warningCount": 3,
+          "status": "warn",
+          "summary": "Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w"
+        },
+        {
           "domainId": "charter_corridor",
           "label": "Charter & Corridor Portfolio",
           "packCount": 4,
@@ -36548,6 +36688,28 @@
           "warningCount": 1,
           "status": "warn",
           "summary": "Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w"
+        },
+        {
+          "domainId": "arena_playlist",
+          "label": "Tactical Arena Playlist",
+          "packCount": 3,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w"
+        },
+        {
+          "domainId": "encounters_proving",
+          "label": "Encounters & Proving Suite",
+          "packCount": 3,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w"
         },
         {
           "domainId": "ground_support",
@@ -36570,6 +36732,17 @@
           "warningCount": 0,
           "status": "ready",
           "summary": "Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w"
+        },
+        {
+          "domainId": "region_atlas",
+          "label": "Region & Biome Atlas",
+          "packCount": 3,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w"
         },
         {
           "domainId": "sensor_ew",
@@ -36639,6 +36812,30 @@
           "message": "Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w)."
         },
         {
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "targetId": "command_overwatch",
+          "message": "Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "targetId": "line_vanguard",
+          "message": "Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "targetId": "scout_picket",
+          "message": "Doctrine 'scout_picket' has 1 readiness error(s) (score 85%)."
+        },
+        {
           "domainId": "relay_hardware",
           "domainLabel": "Relay & Hardware Ecosystem",
           "severity": "error",
@@ -36677,39 +36874,155 @@
           "code": "ORPHAN_NPC_STATION_PACK",
           "targetId": "npc.leila_mensah_kovacs",
           "message": "Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'."
-        },
-        {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.nadia_okafor_sato",
-          "message": "Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.rook_adeyemi",
-          "message": "Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
-        },
-        {
-          "domainId": "stations_casts",
-          "domainLabel": "Stations & Cast Portfolio",
-          "severity": "error",
-          "code": "ORPHAN_NPC_STATION_PACK",
-          "targetId": "npc.sana_okonkwo",
-          "message": "Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
         }
       ],
-      "summary": "Executive Catalog Matrix: Grade D (55% · Blocked) — 10/10 domains (5 ready, 1 warn, 4 blocked · 12e/7w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 55%)\n- **Domains Evaluated:** 10/10 (5 ready, 1 warn, 4 blocked) across 48 staged pack(s)\n- **Cross-Pack Findings:** 12 error(s), 7 warning(s)\n- **Score Profile:** average 78%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.nadia_okafor_sato`):** Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.rook_adeyemi`):** Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.sana_okonkwo`):** Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+      "remediationPlan": [
+        {
+          "priority": "critical",
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "targetId": "instrument_boards",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog."
+        },
+        {
+          "priority": "critical",
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "targetId": "relay_blank",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog."
+        },
+        {
+          "priority": "critical",
+          "domainId": "economy_supply",
+          "domainLabel": "Economy & Supply Network",
+          "targetId": "relay_pair",
+          "code": "UNPRICED_RECIPE_COMMODITY",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "resources.json",
+          "code": "RESOURCE_TABLE_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "command_overwatch",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "line_vanguard",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "scout_picket",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "relay_hardware",
+          "domainLabel": "Relay & Hardware Ecosystem",
+          "targetId": "hardware/governed_hardware.json",
+          "code": "HARDWARE_PACK_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.leila_mensah_kovacs",
+          "code": "DUPLICATE_NPC_ID",
+          "autoHealable": false,
+          "recommendedStep": "Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.ilya_mendes",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.leila_mensah_kovacs",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.nadia_okafor_sato",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.rook_adeyemi",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "priority": "critical",
+          "domainId": "stations_casts",
+          "domainLabel": "Stations & Cast Portfolio",
+          "targetId": "npc.sana_okonkwo",
+          "code": "ORPHAN_NPC_STATION_PACK",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'."
+        },
+        {
+          "priority": "medium",
+          "domainId": "charter_corridor",
+          "domainLabel": "Charter & Corridor Portfolio",
+          "targetId": "technician",
+          "code": "MISSING_CREW_DUTY_COVERAGE",
+          "autoHealable": false,
+          "recommendedStep": "Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
+        }
+      ],
+      "autoHealableActionCount": 2,
+      "manualActionCount": 13,
+      "summary": "Executive Catalog Matrix: Grade D (56% · Blocked) — 15/15 domains (8 ready, 2 warn, 5 blocked · 15e/10w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade D · 56%)\n- **Domains Evaluated:** 15/15 (8 ready, 2 warn, 5 blocked) across 69 staged pack(s)\n- **Cross-Pack Findings:** 15 error(s), 10 warning(s)\n- **Score Profile:** average 80%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Stations & Cast Portfolio | 9 | 0% | F | Blocked | 7e/0w | Station Portfolio Grade F (0%) · 4/4 stations (10 rooms, 1/1 hubs) · 2/8 cast placed · 7e/0w |\n| Economy & Supply Network | 4 | 41% | D | Blocked | 3e/1w | Economy Network Grade D (41%) · 5 goods × 5 recipes (4 mfg / 1 hull) · Depth 3 · 1 chokepoint(s) · 0 underwater · 3e/1w |\n| Mind Doctrines & ABI Fleet | 3 | 46% | F | Blocked | 3e/0w | Mind Fleet Grade F (46%) · 3 doctrine(s) · 3/3 ABI OK · 3/3 full triad · 3/3 classes · avg 85% · 3e/0w |\n| Relay & Hardware Ecosystem | 5 | 59% | D | Blocked | 1e/5w | Relay & Hardware Matrix Grade D (59%) · 3/5 packs (1 hist) · 5 nodes / 4 pairs (32 u/s) · 4 govs · 84 dies/mo · 1e/5w |\n| Surface Mining & Field-Ops Suite | 6 | 84% | B | Blocked | 1e/0w | Field-Ops Suite Matrix Grade B (84%) · 5/6 packs · Tools 3/3 · Paired 47 cycles / 141t (23.5h) · 10 resources · 9 cabs · 1e/0w |\n| Quest Campaign & Port Coverage | 3 | 82% | B | Warn | 0e/3w | Quest Suite Grade B (82%) · 3 pack(s) · 3 quest(s) · 0/0 ports (100%) · 1/4 pillars · depth 1 · 0e/3w |\n| Charter & Corridor Portfolio | 4 | 95% | A | Warn | 0e/1w | Charter Portfolio Matrix Grade A (95%) · 4/4 packs (1 hist) · 3 crew (3/4 duties) · 2 passengers (100% return, 1000 cr) · 0e/1w |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Encounters & Proving Suite | 3 | 100% | A | Ready | 0e/0w | Encounter Portfolio Grade A (100%) · 3 pack(s) · 3/3 ready · 3/3 pillars · 2 raider(s) · 2 scenario(s) · 2 picket(s) · 6 hull(s) · 0e/0w |\n| Ground Support & Power Suite | 7 | 100% | A | Ready | 0e/0w | Ground Support Matrix Grade A (100%) · 7/7 packs · 5 ammo (5/5 pen) · 6 core (3/3 cls) · 6 plant (6/6 tier) · 5/5 weapons linked · 0e/0w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n| Region & Biome Atlas | 3 | 100% | A | Ready | 0e/0w | Region Atlas Grade A (100%) · 3 pack(s) · 3/3 ready · 3 body(ies) · 3 surface(s) · 3 locality(ies) · 1.16 km² · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`instrument_boards`):** Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_blank`):** Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[error] `economy_supply` / `UNPRICED_RECIPE_COMMODITY` (`relay_pair`):** Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources.json`):** Resource table 'resources.json' is not release-ready (Grade F 28%, 0e/12w).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`command_overwatch`):** Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`line_vanguard`):** Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`scout_picket`):** Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[error] `relay_hardware` / `HARDWARE_PACK_NOT_READY` (`hardware/governed_hardware.json`):** Governed hardware pack 'hardware/governed_hardware.json' is not release-ready (Grade F 28%, 6e/0w).\n- **[error] `stations_casts` / `DUPLICATE_NPC_ID` (`npc.leila_mensah_kovacs`):** Duplicate cast entry 'npc.leila_mensah_kovacs' declared across cast packs: passengers/stickney.json, passengers/stickney_v1.json.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.ilya_mendes`):** Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[error] `stations_casts` / `ORPHAN_NPC_STATION_PACK` (`npc.leila_mensah_kovacs`):** Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney_v1.json' targets unknown station pack 'neighborhood.stickney_yards'.\n\n### Prioritized Remediation Plan (15 action(s): 2 auto-healable, 13 manual)\n\n- **[critical · manual] `economy_supply` (`instrument_boards`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'instrument_boards': Recipe references commodity 'instrument_boards' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_blank`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_blank': Recipe references commodity 'relay_blank' which has no reference price in the goods catalog.\n- **[critical · manual] `economy_supply` (`relay_pair`):** Resolve cross-pack Economy & Supply Network finding UNPRICED_RECIPE_COMMODITY on 'relay_pair': Recipe references commodity 'relay_pair' which has no reference price in the goods catalog.\n- **[critical · auto-heal] `field_ops` (`resources.json`):** Run 1-click Workspace Heal on 'resources.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`command_overwatch`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'command_overwatch': Doctrine 'command_overwatch' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`line_vanguard`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'line_vanguard': Doctrine 'line_vanguard' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`scout_picket`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'scout_picket': Doctrine 'scout_picket' has 1 readiness error(s) (score 85%).\n- **[critical · auto-heal] `relay_hardware` (`hardware/governed_hardware.json`):** Run 1-click Workspace Heal on 'hardware/governed_hardware.json' (Relay & Hardware Ecosystem) to auto-repair HARDWARE_PACK_NOT_READY.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Deduplicate conflicting ID 'npc.leila_mensah_kovacs' across staged Stations & Cast Portfolio packs (DUPLICATE_NPC_ID).\n- **[critical · manual] `stations_casts` (`npc.ilya_mendes`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.ilya_mendes': Cast entry 'npc.ilya_mendes' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.leila_mensah_kovacs`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.leila_mensah_kovacs': Cast entry 'npc.leila_mensah_kovacs' in 'passengers/stickney.json' targets unknown station pack 'neighborhood.stickney_yards'.\n- **[critical · manual] `stations_casts` (`npc.nadia_okafor_sato`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.nadia_okafor_sato': Cast entry 'npc.nadia_okafor_sato' in 'passengers/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.rook_adeyemi`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.rook_adeyemi': Cast entry 'npc.rook_adeyemi' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[critical · manual] `stations_casts` (`npc.sana_okonkwo`):** Resolve cross-pack Stations & Cast Portfolio finding ORPHAN_NPC_STATION_PACK on 'npc.sana_okonkwo': Cast entry 'npc.sana_okonkwo' in 'crew/ceres.json' targets unknown station pack 'neighborhood.ceres_freeport'.\n- **[medium · manual] `charter_corridor` (`technician`):** Author or stage missing Charter & Corridor Portfolio coverage for 'technician' (MISSING_CREW_DUTY_COVERAGE)."
     },
     "expectedCleanReady": {
-      "totalStagedFiles": 12,
-      "evaluatedDomainCount": 3,
-      "passingDomainCount": 3,
+      "totalSupportedDomains": 15,
+      "totalStagedFiles": 15,
+      "evaluatedDomainCount": 4,
+      "passingDomainCount": 4,
       "warningDomainCount": 0,
       "blockedDomainCount": 0,
       "totalErrors": 0,
@@ -36720,6 +37033,17 @@
       "grade": "A",
       "verdict": "RELEASE_READY",
       "domains": [
+        {
+          "domainId": "arena_playlist",
+          "label": "Tactical Arena Playlist",
+          "packCount": 3,
+          "score": 100,
+          "grade": "A",
+          "errorCount": 0,
+          "warningCount": 0,
+          "status": "ready",
+          "summary": "Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w"
+        },
         {
           "domainId": "sensor_ew",
           "label": "Sensor & EW Suite",
@@ -36755,10 +37079,14 @@
         }
       ],
       "topBlockers": [],
-      "summary": "Executive Catalog Matrix: Grade A (100% · Release Ready) — 3/10 domains (3 ready, 0 warn, 0 blocked · 0e/0w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Release Ready (Grade A · 100%)\n- **Domains Evaluated:** 3/10 (3 ready, 0 warn, 0 blocked) across 12 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 100%, lowest 100%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |"
+      "remediationPlan": [],
+      "autoHealableActionCount": 0,
+      "manualActionCount": 0,
+      "summary": "Executive Catalog Matrix: Grade A (100% · Release Ready) — 4/15 domains (4 ready, 0 warn, 0 blocked · 0e/0w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Release Ready (Grade A · 100%)\n- **Domains Evaluated:** 4/15 (4 ready, 0 warn, 0 blocked) across 15 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 100%, lowest 100%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Tactical Arena Playlist | 3 | 100% | A | Ready | 0e/0w | Arena Suite Grade A (100%) · 3 map(s) · 3/3 ready · 3/3 scales · 3/3 pacings · 3 hull(s) · 0e/0w |\n| Sensor & EW Suite | 4 | 100% | A | Ready | 0e/0w | Sensor EW Suite Grade A (100%) · 4 entry(s) in 4 pack(s) · 2 sight / 1 jammer / 1 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/0w |\n| Space Ordnance & Fits | 2 | 100% | A | Ready | 0e/0w | Space Ordnance Matrix Grade A (100%) · 6 fit(s) (4 warship / 2 hauler) × 6 mount(s) (4/4 families) · 34/34 slots linked · 0e/0w |\n| Unit Fleet Matrix | 6 | 100% | A | Ready | 0e/0w | Unit Fleet Matrix Grade A (100%) · 6/6 ready (3 ship / 3 ground) · Classes 6/6 · Avg 100% · 0e/0w |"
     },
     "expectedConditional": {
+      "totalSupportedDomains": 15,
       "totalStagedFiles": 6,
       "evaluatedDomainCount": 2,
       "passingDomainCount": 1,
@@ -36813,20 +37141,43 @@
           "message": "Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
         }
       ],
-      "summary": "Executive Catalog Matrix: Grade A (92% · Conditional) — 2/10 domains (1 ready, 1 warn, 0 blocked · 0e/2w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Conditional (Grade A · 92%)\n- **Domains Evaluated:** 2/10 (1 ready, 1 warn, 0 blocked) across 6 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 2 warning(s)\n- **Score Profile:** average 94%, lowest 88%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 1 | 88% | B | Warn | 0e/2w | Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 2)\n\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`filter`):** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`jammer`):** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage."
+      "remediationPlan": [
+        {
+          "priority": "medium",
+          "domainId": "sensor_ew",
+          "domainLabel": "Sensor & EW Suite",
+          "targetId": "filter",
+          "code": "MISSING_EW_ROLE",
+          "autoHealable": false,
+          "recommendedStep": "Author or stage missing Sensor & EW Suite coverage for 'filter' (MISSING_EW_ROLE)."
+        },
+        {
+          "priority": "medium",
+          "domainId": "sensor_ew",
+          "domainLabel": "Sensor & EW Suite",
+          "targetId": "jammer",
+          "code": "MISSING_EW_ROLE",
+          "autoHealable": false,
+          "recommendedStep": "Author or stage missing Sensor & EW Suite coverage for 'jammer' (MISSING_EW_ROLE)."
+        }
+      ],
+      "autoHealableActionCount": 0,
+      "manualActionCount": 2,
+      "summary": "Executive Catalog Matrix: Grade A (92% · Conditional) — 2/15 domains (1 ready, 1 warn, 0 blocked · 0e/2w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Conditional (Grade A · 92%)\n- **Domains Evaluated:** 2/15 (1 ready, 1 warn, 0 blocked) across 6 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 2 warning(s)\n- **Score Profile:** average 94%, lowest 88%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Sensor & EW Suite | 1 | 88% | B | Warn | 0e/2w | Sensor EW Suite Grade B (88%) · 1 entry(s) in 1 pack(s) · 1 sight / 0 jammer / 0 filter · Triad 540m -> 81m -> 121m (+7%) · 0e/2w |\n| Ground Weapons Arsenal | 5 | 100% | A | Ready | 0e/0w | Weapon Arsenal Grade A (100%) · 5 weapon(s) in 5 pack(s) · 4 direct / 1 beam · 3/3 ranges · 5 ammo · 0e/0w |\n\n### Priority Cross-Pack Findings (Top 2)\n\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`filter`):** Sensor suite has zero 'filter' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n- **[warning] `sensor_ew` / `MISSING_EW_ROLE` (`jammer`):** Sensor suite has zero 'jammer' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.\n\n### Prioritized Remediation Plan (2 action(s): 0 auto-healable, 2 manual)\n\n- **[medium · manual] `sensor_ew` (`filter`):** Author or stage missing Sensor & EW Suite coverage for 'filter' (MISSING_EW_ROLE).\n- **[medium · manual] `sensor_ew` (`jammer`):** Author or stage missing Sensor & EW Suite coverage for 'jammer' (MISSING_EW_ROLE)."
     },
     "expectedMixedBlocked": {
-      "totalStagedFiles": 7,
-      "evaluatedDomainCount": 2,
+      "totalSupportedDomains": 15,
+      "totalStagedFiles": 10,
+      "evaluatedDomainCount": 3,
       "passingDomainCount": 0,
       "warningDomainCount": 0,
-      "blockedDomainCount": 2,
-      "totalErrors": 8,
-      "totalWarnings": 6,
-      "averageDomainScore": 17,
+      "blockedDomainCount": 3,
+      "totalErrors": 13,
+      "totalWarnings": 11,
+      "averageDomainScore": 11,
       "lowestDomainScore": 0,
-      "executiveScore": 12,
+      "executiveScore": 8,
       "grade": "F",
       "verdict": "BLOCKED",
       "domains": [
@@ -36840,6 +37191,17 @@
           "warningCount": 1,
           "status": "blocked",
           "summary": "Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w"
+        },
+        {
+          "domainId": "mind_doctrines",
+          "label": "Mind Doctrines & ABI Fleet",
+          "packCount": 2,
+          "score": 0,
+          "grade": "F",
+          "errorCount": 5,
+          "warningCount": 5,
+          "status": "blocked",
+          "summary": "Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w"
         },
         {
           "domainId": "ground_weapons",
@@ -36919,42 +37281,182 @@
           "message": "Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w)."
         },
         {
-          "domainId": "field_ops",
-          "domainLabel": "Surface Mining & Field-Ops Suite",
-          "severity": "warning",
-          "code": "MISSING_MINING_TOOL_ROLE",
-          "targetId": "scanner",
-          "message": "Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad."
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "ABI_VERSION_DRIFT",
+          "targetId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'."
         },
         {
-          "domainId": "ground_weapons",
-          "domainLabel": "Ground Weapons Arsenal",
-          "severity": "warning",
-          "code": "DUPLICATE_WEAPON_LABEL",
-          "targetId": "tacsim.weapon.hot_beam",
-          "message": "Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam."
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "CLASS_MISMATCH_IN_BUNDLE",
+          "targetId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope."
         },
         {
-          "domainId": "ground_weapons",
-          "domainLabel": "Ground Weapons Arsenal",
-          "severity": "warning",
-          "code": "MISSING_RANGE_BRACKET",
-          "targetId": "close",
-          "message": "Ground weapon arsenal has zero 'close' range-bracket weapons."
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "targetId": "broken_beta",
+          "message": "Doctrine 'broken_beta' has 2 readiness error(s) (score 66%)."
         },
         {
-          "domainId": "ground_weapons",
-          "domainLabel": "Ground Weapons Arsenal",
-          "severity": "warning",
-          "code": "MISSING_RANGE_BRACKET",
-          "targetId": "long",
-          "message": "Ground weapon arsenal has zero 'long' range-bracket weapons."
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "severity": "error",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "targetId": "legacy_alpha",
+          "message": "Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%)."
         }
       ],
-      "summary": "Executive Catalog Matrix: Grade F (12% · Blocked) — 2/10 domains (0 ready, 0 warn, 2 blocked · 8e/6w).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade F · 12%)\n- **Domains Evaluated:** 2/10 (0 ready, 0 warn, 2 blocked) across 7 staged pack(s)\n- **Cross-Pack Findings:** 8 error(s), 6 warning(s)\n- **Score Profile:** average 17%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | F | Blocked | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Ground Weapons Arsenal | 2 | 34% | F | Blocked | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[warning] `field_ops` / `MISSING_MINING_TOOL_ROLE` (`scanner`):** Surface mining tool suite is missing a 'scanner' pack to complete the Doc 20 triad.\n- **[warning] `ground_weapons` / `DUPLICATE_WEAPON_LABEL` (`tacsim.weapon.hot_beam`):** Duplicate weapon label 'Hot Beam' shared by: tacsim.weapon.hot_beam, tacsim.weapon.hot_beam.\n- **[warning] `ground_weapons` / `MISSING_RANGE_BRACKET` (`close`):** Ground weapon arsenal has zero 'close' range-bracket weapons.\n- **[warning] `ground_weapons` / `MISSING_RANGE_BRACKET` (`long`):** Ground weapon arsenal has zero 'long' range-bracket weapons."
+      "remediationPlan": [
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "industry/bad_cabs.json",
+          "code": "CAB_TEMPLATES_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite) to auto-repair CAB_TEMPLATES_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "tacsim.tool.dup_cell",
+          "code": "DUPLICATE_MINING_TOOL_ID",
+          "autoHealable": false,
+          "recommendedStep": "Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "tools/tiny_battery.json",
+          "code": "MINING_TOOL_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite) to auto-repair MINING_TOOL_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "resources_broken.json",
+          "code": "RESOURCE_TABLE_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'resources_broken.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "tools/heavy_drill.json",
+          "code": "TOOL_BATTERY_ENERGY_INCOMPATIBLE",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "market/bad_tariff.json",
+          "code": "WORKSHOP_TARIFF_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite) to auto-repair WORKSHOP_TARIFF_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "targetId": "tacsim.weapon.hot_beam",
+          "code": "DUPLICATE_WEAPON_ID",
+          "autoHealable": false,
+          "recommendedStep": "Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "targetId": "weapons/beam_hot_a.json",
+          "code": "WEAPON_PACK_NOT_READY",
+          "autoHealable": true,
+          "recommendedStep": "Run 1-click Workspace Heal on 'weapons/beam_hot_a.json' (Ground Weapons Arsenal) to auto-repair WEAPON_PACK_NOT_READY."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "legacy_alpha",
+          "code": "ABI_VERSION_DRIFT",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "legacy_alpha",
+          "code": "CLASS_MISMATCH_IN_BUNDLE",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "broken_beta",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "legacy_alpha",
+          "code": "DOCTRINE_READINESS_ERRORS",
+          "autoHealable": false,
+          "recommendedStep": "Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%)."
+        },
+        {
+          "priority": "critical",
+          "domainId": "mind_doctrines",
+          "domainLabel": "Mind Doctrines & ABI Fleet",
+          "targetId": "broken_beta",
+          "code": "DUPLICATE_CONTENT_ID",
+          "autoHealable": false,
+          "recommendedStep": "Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID)."
+        },
+        {
+          "priority": "high",
+          "domainId": "field_ops",
+          "domainLabel": "Surface Mining & Field-Ops Suite",
+          "targetId": "scanner",
+          "code": "MISSING_MINING_TOOL_ROLE",
+          "autoHealable": false,
+          "recommendedStep": "Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE)."
+        },
+        {
+          "priority": "high",
+          "domainId": "ground_weapons",
+          "domainLabel": "Ground Weapons Arsenal",
+          "targetId": "tacsim.weapon.hot_beam",
+          "code": "DUPLICATE_WEAPON_LABEL",
+          "autoHealable": false,
+          "recommendedStep": "Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL)."
+        }
+      ],
+      "autoHealableActionCount": 5,
+      "manualActionCount": 10,
+      "summary": "Executive Catalog Matrix: Grade F (8% · Blocked) — 3/15 domains (0 ready, 0 warn, 3 blocked · 13e/11w).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** Blocked (Grade F · 8%)\n- **Domains Evaluated:** 3/15 (0 ready, 0 warn, 3 blocked) across 10 staged pack(s)\n- **Cross-Pack Findings:** 13 error(s), 11 warning(s)\n- **Score Profile:** average 11%, lowest 0%\n\n### Domain Matrix Scorecard\n\n| Domain | Packs | Score | Grade | Status | Issues | Summary |\n| --- | --- | --- | --- | --- | --- | --- |\n| Surface Mining & Field-Ops Suite | 5 | 0% | F | Blocked | 6e/1w | Field-Ops Suite Matrix Grade F (0%) · 1/5 packs · Tools 2/3 · Paired 0 cycles / 0t (0h) · 1 resources · 0 cabs · 6e/1w |\n| Mind Doctrines & ABI Fleet | 2 | 0% | F | Blocked | 5e/5w | Mind Fleet Grade F (0%) · 2 doctrine(s) · 1/2 ABI OK · 0/2 full triad · 1/3 classes · avg 76% · 5e/5w |\n| Ground Weapons Arsenal | 2 | 34% | F | Blocked | 2e/5w | Weapon Arsenal Grade F (34%) · 2 weapon(s) in 2 pack(s) · 0 direct / 2 beam · 1/3 ranges · 1 ammo · 2e/5w |\n\n### Priority Cross-Pack Findings (Top 12)\n\n- **[error] `field_ops` / `CAB_TEMPLATES_NOT_READY` (`industry/bad_cabs.json`):** Cab templates pack 'industry/bad_cabs.json' is not release-ready (Grade D 64%, 1e/1w).\n- **[error] `field_ops` / `DUPLICATE_MINING_TOOL_ID` (`tacsim.tool.dup_cell`):** Duplicate mining tool ID 'tacsim.tool.dup_cell' declared across packs: tools/heavy_drill.json, tools/tiny_battery.json.\n- **[error] `field_ops` / `MINING_TOOL_NOT_READY` (`tools/tiny_battery.json`):** Mining tool pack 'tools/tiny_battery.json' is not release-ready (Grade B 82%, 1e/0w).\n- **[error] `field_ops` / `RESOURCE_TABLE_NOT_READY` (`resources_broken.json`):** Resource table 'resources_broken.json' is not release-ready (Grade D 64%, 2e/1w).\n- **[error] `field_ops` / `TOOL_BATTERY_ENERGY_INCOMPATIBLE` (`tools/heavy_drill.json`):** Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[error] `field_ops` / `WORKSHOP_TARIFF_NOT_READY` (`market/bad_tariff.json`):** Workshop tariff 'market/bad_tariff.json' is not release-ready (Grade C 70%, 1e/0w).\n- **[error] `ground_weapons` / `DUPLICATE_WEAPON_ID` (`tacsim.weapon.hot_beam`):** Duplicate weapon entry 'tacsim.weapon.hot_beam' declared across packs: weapons/beam_hot_a.json, weapons/beam_hot_b.json.\n- **[error] `ground_weapons` / `WEAPON_PACK_NOT_READY` (`weapons/beam_hot_a.json`):** Weapon pack 'weapons/beam_hot_a.json' is not release-ready (Grade D 62%, 2e/0w).\n- **[error] `mind_doctrines` / `ABI_VERSION_DRIFT` (`legacy_alpha`):** Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[error] `mind_doctrines` / `CLASS_MISMATCH_IN_BUNDLE` (`legacy_alpha`):** Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`broken_beta`):** Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[error] `mind_doctrines` / `DOCTRINE_READINESS_ERRORS` (`legacy_alpha`):** Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n\n### Prioritized Remediation Plan (15 action(s): 5 auto-healable, 10 manual)\n\n- **[critical · auto-heal] `field_ops` (`industry/bad_cabs.json`):** Run 1-click Workspace Heal on 'industry/bad_cabs.json' (Surface Mining & Field-Ops Suite) to auto-repair CAB_TEMPLATES_NOT_READY.\n- **[critical · manual] `field_ops` (`tacsim.tool.dup_cell`):** Deduplicate conflicting ID 'tacsim.tool.dup_cell' across staged Surface Mining & Field-Ops Suite packs (DUPLICATE_MINING_TOOL_ID).\n- **[critical · auto-heal] `field_ops` (`tools/tiny_battery.json`):** Run 1-click Workspace Heal on 'tools/tiny_battery.json' (Surface Mining & Field-Ops Suite) to auto-repair MINING_TOOL_NOT_READY.\n- **[critical · auto-heal] `field_ops` (`resources_broken.json`):** Run 1-click Workspace Heal on 'resources_broken.json' (Surface Mining & Field-Ops Suite) to auto-repair RESOURCE_TABLE_NOT_READY.\n- **[critical · manual] `field_ops` (`tools/heavy_drill.json`):** Resolve cross-pack Surface Mining & Field-Ops Suite finding TOOL_BATTERY_ENERGY_INCOMPATIBLE on 'tools/heavy_drill.json': Drill 'tacsim.tool.dup_cell' energy draw (3000 cu) exceeds best battery usable capacity (1350 cu).\n- **[critical · auto-heal] `field_ops` (`market/bad_tariff.json`):** Run 1-click Workspace Heal on 'market/bad_tariff.json' (Surface Mining & Field-Ops Suite) to auto-repair WORKSHOP_TARIFF_NOT_READY.\n- **[critical · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_ID).\n- **[critical · auto-heal] `ground_weapons` (`weapons/beam_hot_a.json`):** Run 1-click Workspace Heal on 'weapons/beam_hot_a.json' (Ground Weapons Arsenal) to auto-repair WEAPON_PACK_NOT_READY.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding ABI_VERSION_DRIFT on 'legacy_alpha': Doctrine 'legacy_alpha' targets ABI 'rhai=1.25.0;api=9;stock=2' instead of canonical 'rhai=1.26.0;api=10;stock=3'.\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding CLASS_MISMATCH_IN_BUNDLE on 'legacy_alpha': Doctrine 'legacy_alpha' declares Class II in manifest vs Class I in envelope.\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'broken_beta': Doctrine 'broken_beta' has 2 readiness error(s) (score 66%).\n- **[critical · manual] `mind_doctrines` (`legacy_alpha`):** Resolve cross-pack Mind Doctrines & ABI Fleet finding DOCTRINE_READINESS_ERRORS on 'legacy_alpha': Doctrine 'legacy_alpha' has 1 readiness error(s) (score 85%).\n- **[critical · manual] `mind_doctrines` (`broken_beta`):** Deduplicate conflicting ID 'broken_beta' across staged Mind Doctrines & ABI Fleet packs (DUPLICATE_CONTENT_ID).\n- **[high · manual] `field_ops` (`scanner`):** Author or stage missing Surface Mining & Field-Ops Suite coverage for 'scanner' (MISSING_MINING_TOOL_ROLE).\n- **[high · manual] `ground_weapons` (`tacsim.weapon.hot_beam`):** Deduplicate conflicting ID 'tacsim.weapon.hot_beam' across staged Ground Weapons Arsenal packs (DUPLICATE_WEAPON_LABEL)."
     },
     "expectedNoMatrix": {
+      "totalSupportedDomains": 15,
       "totalStagedFiles": 1,
       "evaluatedDomainCount": 0,
       "passingDomainCount": 0,
@@ -36969,8 +37471,11 @@
       "verdict": "NO_MATRIX_DOMAINS",
       "domains": [],
       "topBlockers": [],
-      "summary": "Executive Catalog Matrix: 0/10 domain matrices matched across 1 staged pack(s).",
-      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** No Matrix Domains (Grade F · 0%)\n- **Domains Evaluated:** 0/10 (0 ready, 0 warn, 0 blocked) across 1 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 0%, lowest 0%"
+      "remediationPlan": [],
+      "autoHealableActionCount": 0,
+      "manualActionCount": 0,
+      "summary": "Executive Catalog Matrix: 0/15 domain matrices matched across 1 staged pack(s).",
+      "markdownDossier": "## Content Studio Executive Catalog Matrix Dossier\n\n- **Verdict:** No Matrix Domains (Grade F · 0%)\n- **Domains Evaluated:** 0/15 (0 ready, 0 warn, 0 blocked) across 1 staged pack(s)\n- **Cross-Pack Findings:** 0 error(s), 0 warning(s)\n- **Score Profile:** average 0%, lowest 0%"
     }
   }
 }

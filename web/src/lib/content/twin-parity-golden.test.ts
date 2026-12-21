@@ -11424,13 +11424,47 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
     }
 
-    // Unified 10-Domain Cross-Pack Executive Catalog Matrix & Release Dossier (engine #160)
+    // Unified 15-Domain Cross-Pack Executive Catalog Matrix, Release Dossier & Remediation Plan (engines #160/#161)
     {
       const ecmSec = FIXTURE.workspaceCatalogExecutiveMatrix;
       const toEcmFiles = (
         arr: Array<{ packId: string; doc: JsonValue }>,
       ): WorkspaceQualityFileInput[] =>
         arr.map((p) => ({ id: p.packId, repoPath: "", currentDoc: p.doc }));
+      const mindToEcmFiles = (
+        bundles: Array<{
+          id: string;
+          manifestDoc?: JsonValue | null;
+          envelopeDoc?: JsonValue | null;
+          scriptSource?: string | null;
+        }>,
+      ): WorkspaceQualityFileInput[] => {
+        const out: WorkspaceQualityFileInput[] = [];
+        for (const b of bundles) {
+          if (b.manifestDoc) {
+            out.push({
+              id: `${b.id}.manifest`,
+              repoPath: `minds/${b.id}.manifest.json`,
+              currentDoc: b.manifestDoc,
+            });
+          }
+          if (b.envelopeDoc) {
+            out.push({
+              id: `${b.id}.envelope`,
+              repoPath: `minds/${b.id}.envelope.json`,
+              currentDoc: b.envelopeDoc,
+            });
+          }
+          if (typeof b.scriptSource === "string") {
+            out.push({
+              id: `${b.id}.script`,
+              repoPath: `minds/${b.id}.rhai`,
+              currentDoc: { kind: "mind_script", source: b.scriptSource },
+            });
+          }
+        }
+        return out;
+      };
       const dedupEcm = (list: WorkspaceQualityFileInput[]): WorkspaceQualityFileInput[] => {
         const seen = new Set<string>();
         const out: WorkspaceQualityFileInput[] = [];
@@ -11442,7 +11476,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         return out;
       };
 
-      const multiDomainAllTen = dedupEcm([
+      const multiDomainAllFifteen = dedupEcm([
         ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.balancedArsenal),
         ...toEcmFiles(FIXTURE.catalogSensorEwSuiteMatrix.shippedTriadPacks),
         ...toEcmFiles(FIXTURE.catalogUnitFleetMatrix.representativeSixClassFleet),
@@ -11453,11 +11487,17 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         ...toEcmFiles(FIXTURE.catalogRelayHardwareEcosystemMatrix.shippedInfrastructure),
         ...toEcmFiles(FIXTURE.catalogCharterPortfolioMatrix.shippedPortfolio),
         ...toEcmFiles(FIXTURE.catalogFieldOpsSuiteMatrix.shippedFieldOpsSuite),
+        ...(ecmSec.sampleQuestFiles as WorkspaceQualityFileInput[]),
+        ...toEcmFiles(FIXTURE.catalogRegionAtlasMatrix.diverseHealthyPacks),
+        ...mindToEcmFiles(FIXTURE.mindDoctrineFleetMatrix.healthyBundles),
+        ...toEcmFiles(FIXTURE.encounterPortfolioMatrix.healthyPortfolio),
+        ...toEcmFiles(FIXTURE.arenaSuiteBenchmark.diverseHealthyPacks),
       ]);
       const cleanReadyRelease = dedupEcm([
         ...toEcmFiles(FIXTURE.catalogSensorEwSuiteMatrix.shippedTriadPacks),
         ...toEcmFiles(FIXTURE.catalogUnitFleetMatrix.representativeSixClassFleet),
         ...toEcmFiles(FIXTURE.catalogSpaceOrdnanceSuiteMatrix.shippedSpaceOrdnance),
+        ...toEcmFiles(FIXTURE.arenaSuiteBenchmark.diverseHealthyPacks),
       ]);
       const conditionalRelease = dedupEcm([
         ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.balancedArsenal),
@@ -11466,10 +11506,11 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const mixedBlockedFiles = dedupEcm([
         ...toEcmFiles(FIXTURE.catalogWeaponArsenalMatrix.degradedArsenal),
         ...toEcmFiles(FIXTURE.catalogFieldOpsSuiteMatrix.degradedFieldOpsSuite),
+        ...mindToEcmFiles(FIXTURE.mindDoctrineFleetMatrix.driftedBundles),
       ]);
 
-      expect(auditWorkspaceCatalogExecutiveMatrix(multiDomainAllTen, null)).toEqual(
-        ecmSec.expectedMultiDomainAllTen,
+      expect(auditWorkspaceCatalogExecutiveMatrix(multiDomainAllFifteen, null)).toEqual(
+        ecmSec.expectedMultiDomainAllFifteen,
       );
       expect(auditWorkspaceCatalogExecutiveMatrix(cleanReadyRelease, null)).toEqual(
         ecmSec.expectedCleanReady,

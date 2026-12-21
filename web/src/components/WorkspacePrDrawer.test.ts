@@ -1028,11 +1028,13 @@ describe("WorkspacePrDrawer component", () => {
 
     const execBar = getByTestId("workspace-executive-matrix-bar");
     expect(execBar.textContent).toContain("Executive Catalog Matrix:");
-    expect(execBar.textContent).toContain("1/10 domains");
+    expect(execBar.textContent).toContain("1/15 domains");
     expect(getAllByTestId("executive-domain-chip")).toHaveLength(1);
     expect(getAllByTestId("executive-domain-chip")[0]!.textContent).toContain(
       "Surface Mining & Field-Ops Suite",
     );
+    expect(getByTestId("executive-remediation-plan").textContent).toContain("Remediation Plan");
+    expect(getAllByTestId("executive-remediation-row").length).toBeGreaterThan(0);
 
     await fireEvent.click(getByTestId("copy-executive-dossier-md-btn"));
     expect(getByTestId("executive-dossier-copy-note").textContent).toContain(
