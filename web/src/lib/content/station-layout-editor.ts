@@ -193,6 +193,11 @@ export function castPackIdForStation(stationPackId: string): string {
   return `tacsim.cast.${slug}`;
 }
 
+/** Where a station's own cast pack lives, for a station that has none yet. */
+export function castRepoPathForStation(stationPackId: string): string {
+  return `cast/${castPackIdForStation(stationPackId).slice("tacsim.cast.".length)}.json`;
+}
+
 export function extractStationBlueprint(doc: JsonValue | null): StationBlueprint | null {
   const root = asObj(doc);
   if (!root) return null;

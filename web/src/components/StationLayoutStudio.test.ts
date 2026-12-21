@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type RenderResult, cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { parseCatalog } from "$lib/content/store";
 import type { JsonValue } from "$lib/proto";
 import StationLayoutStudio from "./StationLayoutStudio.svelte";
 
@@ -1007,5 +1008,223 @@ describe("StationLayoutStudio component", () => {
 
     await fireEvent.click(getByTestId("copy-station-portfolio-md-btn"));
     expect(getByTestId("station-portfolio-copy-note").textContent).toMatch(/Station Portfolio \(\.md\)/);
+  });
+});
+
+describe("StationLayoutStudio companion packs", () => {
+  afterEach(cleanup);
+
+  const FREEPORT_CAST = "tacsim.cast.ceres_freeport";
+  const LUNA_CAST = "tacsim.cast.luna_yard";
+  const LANE = "tacsim.lane.ceres_phobos";
+  type Reply = Record<string, unknown>;
+
+  const castDocOf = (id: string, name: string): JsonValue => ({
+    manifest: { id, kind: "campaign_seed", version: 7, requires: [] },
+    entries: {
+      "npc.kessler": {
+        kind: "npc",
+        def: {
+          name,
+          tier: "minor",
+          room_pack: id.replace("tacsim.cast.", "neighborhood."),
+          room: "room.c01_berth",
+          profile: { persona: "Harbor veteran." },
+        },
+      },
+    },
+  });
+  const documentReply = (id: string, content: JsonValue, path: string): Reply => ({
+    status: "document",
+    id,
+    repo_path: path,
+    latched_version: 7,
+    retired: false,
+    content,
+  });
+  const catalogOf = (...packs: Array<[string, string]>) =>
+    parseCatalog({ packs: packs.map(([id, repo_path]) => ({ id, repo_path, version: 7 })) } as JsonValue);
+  const stationOf = (id: string): JsonValue => {
+    const doc = makeStationDoc() as { manifest: { id: string } };
+    doc.manifest.id = id;
+    return doc as unknown as JsonValue;
+  };
+
+  /** A server whose replies are sent by hand, in any order. */
+  function heldRpc() {
+    const held: Array<{ op: string; id: string; reply: (r: Reply) => void }> = [];
+    return {
+      held,
+      request: vi.fn(
+        (req: { op: string; id: string }) =>
+          new Promise<Reply>((reply) => held.push({ op: req.op, id: req.id, reply })),
+      ),
+      async answer(id: string, r: Reply): Promise<void> {
+        const at = held.findIndex((h) => h.id === id);
+        expect(at, `a request for ${id}`).toBeGreaterThanOrEqual(0);
+        held.splice(at, 1)[0]!.reply(r);
+        await new Promise((done) => setTimeout(done, 0));
+      },
+    };
+  }
+
+  const addNpc = async (view: Pick<RenderResult<typeof StationLayoutStudio>, "getByPlaceholderText" | "getByRole">, name: string): Promise<void> => {
+    await fireEvent.input(view.getByPlaceholderText("e.g. Mira Chen"), { target: { value: name } });
+    await fireEvent.click(view.getByRole("button", { name: "Add NPC to Room" }));
+  };
+
+  it("B-013: shows the staged cast and lane instead of the server's text", async () => {
+    const rpc = heldRpc();
+    const staged = {
+      id: FREEPORT_CAST,
+      repoPath: "cast/ceres_freeport.json",
+      baselineDoc: castDocOf(FREEPORT_CAST, "Kessler"),
+      currentDoc: castDocOf(FREEPORT_CAST, "Kessler Staged"),
+      checked: false,
+      digest: null,
+      refusals: [],
+      cascade: false,
+      latchedVersion: 7,
+      preserveHistorical: false,
+    };
+    const onCompanionChange = vi.fn();
+    const props = {
+      documentJson: makeStationDoc(),
+      catalog: catalogOf([FREEPORT_CAST, "cast/ceres_freeport.json"], [LANE, "lane/ceres_phobos.json"]),
+      rpc: rpc as never,
+      onChange: vi.fn(),
+      onCompanionChange,
+    };
+    const view = render(StationLayoutStudio, { props: { ...props, stagedFiles: [staged] } });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    expect(view.getByText("Kessler Staged")).toBeTruthy();
+    expect(rpc.held.map((h) => h.id)).toEqual([LANE]);
+
+    await addNpc(view, "Mira Chen");
+    const sent = onCompanionChange.mock.calls[0]!;
+    expect(JSON.stringify(sent[2])).toContain("Kessler Staged");
+
+    // An edit made elsewhere in the studio reaches the open tab too.
+    const elsewhere = { ...staged, currentDoc: castDocOf(FREEPORT_CAST, "Kessler Batch") };
+    await view.rerender({ ...props, stagedFiles: [elsewhere] });
+    expect(view.getByText("Kessler Batch")).toBeTruthy();
+  });
+
+  it("B-050 & B-054: keeps NPC edits off until the cast is read, then sends its baseline with them", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: makeStationDoc(),
+        catalog: catalogOf([FREEPORT_CAST, "cast/ceres_freeport.json"], [LANE, "lane/ceres_phobos.json"]),
+        rpc: rpc as never,
+        onChange: vi.fn(),
+        onCompanionChange,
+      },
+    });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    const addButton = view.getByRole("button", { name: "Add NPC to Room" }) as HTMLButtonElement;
+    expect(addButton.disabled).toBe(true);
+    await addNpc(view, "Mira Chen");
+    expect(onCompanionChange).not.toHaveBeenCalled();
+
+    await rpc.answer(FREEPORT_CAST, { status: "error", code: "timeout", message: "No answer." });
+    expect(view.getByRole("alert").textContent).toContain("No answer.");
+    expect(addButton.disabled).toBe(true);
+    await addNpc(view, "Mira Chen");
+    expect(onCompanionChange).not.toHaveBeenCalled();
+
+    await fireEvent.click(view.getByRole("button", { name: "Retry Cast Pack" }));
+    const shipped = castDocOf(FREEPORT_CAST, "Kessler");
+    await rpc.answer(FREEPORT_CAST, documentReply(FREEPORT_CAST, shipped, "cast/ceres_freeport.json"));
+    expect(addButton.disabled).toBe(false);
+    await addNpc(view, "Mira Chen");
+    const [id, path, doc, loaded] = onCompanionChange.mock.calls[0]!;
+    expect([id, path]).toEqual([FREEPORT_CAST, "cast/ceres_freeport.json"]);
+    expect(Object.keys((doc as { entries: object }).entries)).toHaveLength(2);
+    expect(loaded).toEqual({ baselineDoc: shipped, latchedVersion: 7 });
+  });
+
+  it("B-049: writes a new station's cast to its own file", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const props = {
+      catalog: catalogOf([FREEPORT_CAST, "cast/ceres_freeport.json"], [LANE, "lane/ceres_phobos.json"]),
+      rpc: rpc as never,
+      onChange: vi.fn(),
+      onCompanionChange,
+    };
+    const view = render(StationLayoutStudio, { props: { ...props, documentJson: makeStationDoc() } });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    expect(view.getByText("Kessler")).toBeTruthy();
+
+    // This station has no cast pack yet, so the first NPC starts one.
+    await view.rerender({ ...props, documentJson: stationOf("neighborhood.luna_yard") });
+    expect(view.queryByText("Kessler")).toBeNull();
+    await addNpc(view, "Mira Chen");
+    const [id, path, doc] = onCompanionChange.mock.calls[0]!;
+    expect([id, path]).toEqual([LUNA_CAST, "cast/luna_yard.json"]);
+    expect(JSON.stringify(doc)).not.toContain("Kessler");
+  });
+
+  it("B-049: drops a slow cast reply once another station is open", async () => {
+    const rpc = heldRpc();
+    const props = {
+      catalog: catalogOf(
+        [FREEPORT_CAST, "cast/ceres_freeport.json"],
+        [LUNA_CAST, "cast/luna_yard.json"],
+        [LANE, "lane/ceres_phobos.json"],
+      ),
+      rpc: rpc as never,
+      onChange: vi.fn(),
+    };
+    const view = render(StationLayoutStudio, { props: { ...props, documentJson: makeStationDoc() } });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await view.rerender({ ...props, documentJson: stationOf("neighborhood.luna_yard") });
+    await rpc.answer(LUNA_CAST, documentReply(LUNA_CAST, castDocOf(LUNA_CAST, "Okafor"), "cast/luna_yard.json"));
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    expect(view.getByText("Okafor")).toBeTruthy();
+    expect(view.queryByText("Kessler")).toBeNull();
+  });
+
+  it("B-048: keeps an NPC added while the cast pack was on its way to the world", async () => {
+    const rpc = heldRpc();
+    const onCompanionChange = vi.fn();
+    const onStatus = vi.fn();
+    const view = render(StationLayoutStudio, {
+      props: {
+        documentJson: makeStationDoc(),
+        catalog: catalogOf([FREEPORT_CAST, "cast/ceres_freeport.json"], [LANE, "lane/ceres_phobos.json"]),
+        rpc: rpc as never,
+        onChange: vi.fn(),
+        onCompanionChange,
+        onStatus,
+      },
+    });
+    await fireEvent.click(view.getByRole("button", { name: /NPCs \(/i }));
+    await rpc.answer(
+      FREEPORT_CAST,
+      documentReply(FREEPORT_CAST, castDocOf(FREEPORT_CAST, "Kessler"), "cast/ceres_freeport.json"),
+    );
+    await addNpc(view, "Mira Chen");
+    const first = onCompanionChange.mock.calls[0]![2] as JsonValue;
+    await fireEvent.click(view.getByRole("button", { name: "Publish Cast Pack" }));
+    await rpc.answer(FREEPORT_CAST, {
+      status: "checked", id: FREEPORT_CAST, repo_path: "", refusals: [], digest: "a", pack: first, cascade: [],
+    });
+    await addNpc(view, "Late Arrival");
+    await rpc.answer(FREEPORT_CAST, {
+      status: "published", id: FREEPORT_CAST, version: 8, summary: "Published.", refusals: [], pack: first,
+    });
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("later edits are kept")));
+    expect(view.getByText("Late Arrival")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Publish Cast Pack" })).toBeTruthy();
   });
 });

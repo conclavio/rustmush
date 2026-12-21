@@ -1,5 +1,6 @@
 <script lang="ts">
   // Interactive 2D Multi-Deck Station Layout, NPC & Storefront Visualizer (Content Studio PR 3).
+  import { untrack } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
   import type { CatalogData } from "$lib/content/store";
@@ -18,6 +19,7 @@
     addStationStorefrontItem,
     buildStationOverlays,
     castPackIdForStation,
+    castRepoPathForStation,
     duplicateStationRoom,
     extractStationBlueprint,
     reassignStationNpcRoom,
@@ -107,6 +109,21 @@
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
 
+  /** A pack edited beside the station: its cast, or the lane pack that holds its port. */
+  interface CompanionPack {
+    id: string;
+    repoPath: string;
+    /** `none`: the server has no such pack, so an edit may start it. `failed`: it may have one. */
+    state: "none" | "loading" | "ready" | "failed";
+    error: string;
+    doc: JsonValue | null;
+    /** What the edits started from; it goes with them, so that a pull request can compare. */
+    baselineDoc: JsonValue | null;
+    latchedVersion: number | null;
+    dirty: boolean;
+  }
+  type CompanionSlot = "cast" | "lane";
+
   let {
     documentJson,
     catalog = null,
@@ -122,7 +139,12 @@
     stagedFiles?: readonly StagedWorkspaceFile[];
     rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
-    onCompanionChange?: (packId: string, repoPath: string, nextDoc: JsonValue) => void;
+    onCompanionChange?: (
+      packId: string,
+      repoPath: string,
+      nextDoc: JsonValue,
+      loaded: { baselineDoc: JsonValue | null; latchedVersion: number | null },
+    ) => void;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
   } = $props();
@@ -143,14 +165,28 @@
   let newAskPrice = $state<number>(14);
 
   // Companion documents loaded lazily over RPC so staff can co-edit NPCs & storefronts right on the map
-  let loadedForStation = $state<string>("");
-  let castDoc = $state<JsonValue | null>(null);
-  let castRepoPath = $state<string>("");
-  let castDirty = $state<boolean>(false);
-  let laneDoc = $state<JsonValue | null>(null);
-  let lanePackId = $state<string>("tacsim.lane.ceres_phobos");
-  let laneRepoPath = $state<string>("lane/ceres_phobos.json");
-  let laneDirty = $state<boolean>(false);
+  const NO_COMPANION: CompanionPack = {
+    id: "",
+    repoPath: "",
+    state: "none",
+    error: "",
+    doc: null,
+    baselineDoc: null,
+    latchedVersion: null,
+    dirty: false,
+  };
+  let companions = $state.raw<Record<CompanionSlot, CompanionPack>>({
+    cast: NO_COMPANION,
+    lane: { ...NO_COMPANION, id: "tacsim.lane.ceres_phobos", repoPath: "lane/ceres_phobos.json" },
+  });
+  // Numbers each load, so that a reply to an earlier one is known and dropped.
+  const companionLoads: Record<CompanionSlot, number> = { cast: 0, lane: 0 };
+  let loadedForStation = "";
+  const cast = $derived(companions.cast);
+  const lane = $derived(companions.lane);
+  const castDoc = $derived(cast.doc);
+  const laneDoc = $derived(lane.doc);
+  const castBlocked = $derived(cast.state === "loading" || cast.state === "failed");
   let companionBusy = $state<boolean>(false);
   let roomQuickJumpId = $state<string>("");
 
@@ -323,13 +359,113 @@
     }
   });
 
-  // Auto-load companion cast pack and lane pack when station changes
+  // Load the station's cast pack and lane pack when the station changes, and again when the
+  // connection or the catalog arrives.
   $effect(() => {
     const packId = blueprint?.packId ?? "";
-    if (!rpc || !packId || packId === loadedForStation) return;
-    loadedForStation = packId;
-    void hydrateCompanionDocs(packId);
+    if (!packId) return;
+    const castId = castPackIdForStation(packId);
+    const known = (catalog?.packs.length ?? 0) > 0;
+    const castPack = catalog?.packs.find((p) => p.id === castId);
+    const laneMeta = resolveLanePackMeta();
+    const key = [packId, rpc !== null, known, castPack !== undefined, laneMeta.id].join("|");
+    if (key === loadedForStation) return;
+    loadedForStation = key;
+    untrack(() => {
+      const castPath = castPack?.repo_path ?? castRepoPathForStation(packId);
+      void loadCompanion("cast", castId, castPath, known && castPack === undefined);
+      // The lane pack serves every station, so it stays loaded from one to the next.
+      if (lane.id !== laneMeta.id || lane.state !== "ready") {
+        void loadCompanion("lane", laneMeta.id, laneMeta.repoPath, false);
+      }
+    });
   });
+
+  // An edit from elsewhere in the studio (a cascade, a batch fix) reaches the copy held here.
+  $effect(() => {
+    const files = stagedFiles;
+    untrack(() => {
+      for (const slot of ["cast", "lane"] as const) {
+        const staged = files.find((f) => f.id === companions[slot].id);
+        if (staged && JSON.stringify(staged.currentDoc) !== JSON.stringify(companions[slot].doc)) {
+          companionLoads[slot] += 1;
+          putCompanion(slot, stagedCompanion(staged));
+        }
+      }
+    });
+  });
+
+  function putCompanion(slot: CompanionSlot, next: Partial<CompanionPack>): void {
+    companions = { ...companions, [slot]: { ...companions[slot], ...next } };
+  }
+
+  function stagedCompanion(staged: StagedWorkspaceFile): CompanionPack {
+    return {
+      id: staged.id,
+      repoPath: staged.repoPath,
+      state: "ready",
+      error: "",
+      doc: staged.currentDoc,
+      baselineDoc: staged.baselineDoc,
+      latchedVersion: staged.latchedVersion,
+      dirty: true,
+    };
+  }
+
+  /** Load a companion pack: the author's staged copy if there is one, else the server's text. */
+  async function loadCompanion(
+    slot: CompanionSlot,
+    id: string,
+    repoPath: string,
+    absent: boolean,
+  ): Promise<void> {
+    companionLoads[slot] += 1;
+    const load = companionLoads[slot];
+    const stagedNow = (): StagedWorkspaceFile | undefined => stagedFiles.find((f) => f.id === id);
+    const before = stagedNow();
+    if (before) {
+      putCompanion(slot, stagedCompanion(before));
+      return;
+    }
+    putCompanion(slot, { ...NO_COMPANION, id, repoPath, state: absent ? "none" : "loading" });
+    if (absent) return;
+    if (!rpc) {
+      putCompanion(slot, { state: "failed", error: "Not connected to the server." });
+      return;
+    }
+    const res = await rpc.request({ op: "read", id });
+    if (load !== companionLoads[slot]) return;
+    const meanwhile = stagedNow();
+    if (meanwhile) {
+      putCompanion(slot, stagedCompanion(meanwhile));
+    } else if (res.status === "document") {
+      putCompanion(slot, {
+        repoPath: res.repo_path || repoPath,
+        state: "ready",
+        doc: res.content,
+        baselineDoc: res.content,
+        latchedVersion: res.latched_version,
+      });
+    } else if (res.status === "error" && res.code === "not_found") {
+      putCompanion(slot, { state: "none" });
+    } else {
+      const reason = res.status === "error" ? res.message : "The server sent no document.";
+      putCompanion(slot, { state: "failed", error: reason });
+    }
+  }
+
+  function retryCompanion(slot: CompanionSlot): void {
+    void loadCompanion(slot, companions[slot].id, companions[slot].repoPath, false);
+  }
+
+  /** Keep an edit of a companion pack here and hand it to the workspace with its baseline. */
+  function commitCompanion(slot: CompanionSlot, nextDoc: JsonValue, dirty = true): void {
+    // A read still on its way must not put the server's text over this edit.
+    companionLoads[slot] += 1;
+    putCompanion(slot, { doc: nextDoc, dirty, state: "ready", error: "" });
+    const { id, repoPath, baselineDoc, latchedVersion } = companions[slot];
+    onCompanionChange?.(id, repoPath, nextDoc, { baselineDoc, latchedVersion });
+  }
 
   function resolveLanePackMeta(): { id: string; repoPath: string } {
     const lanePack = catalog?.packs.find(
@@ -341,31 +477,6 @@
       id: lanePack?.id ?? "tacsim.lane.ceres_phobos",
       repoPath: lanePack?.repo_path ?? "lane/ceres_phobos.json",
     };
-  }
-
-  async function hydrateCompanionDocs(stationPackId: string): Promise<void> {
-    if (!rpc) return;
-    const castId = castPackIdForStation(stationPackId);
-    const hasCast = catalog?.packs.some((p) => p.id === castId) ?? false;
-    castDoc = null;
-    castDirty = false;
-    if (hasCast) {
-      const res = await rpc.request({ op: "read", id: castId });
-      if (res.status === "document") {
-        castDoc = res.content;
-        castRepoPath = res.repo_path;
-      }
-    }
-    const laneMeta = resolveLanePackMeta();
-    if (!laneDoc || lanePackId !== laneMeta.id) {
-      const laneRes = await rpc.request({ op: "read", id: laneMeta.id });
-      if (laneRes.status === "document") {
-        laneDoc = laneRes.content;
-        lanePackId = laneRes.id;
-        laneRepoPath = laneRes.repo_path || laneMeta.repoPath;
-        laneDirty = false;
-      }
-    }
   }
 
   const deckRooms = $derived<StationRoomNode[]>(
@@ -690,6 +801,11 @@
 
   function handleSaveStationNpc(): void {
     if (!blueprint || !selectedRoom || !newNpcName.trim()) return;
+    if (castBlocked) {
+      // A pack started here would replace the station's own cast, which was not read.
+      onError?.(`${cast.id} is not loaded, so its NPCs cannot be edited yet.`);
+      return;
+    }
     const baseCast: JsonValue =
       castDoc ??
       ({
@@ -729,10 +845,8 @@
           : undefined
         : ["+market"],
     });
-    castDoc = res.doc;
-    castDirty = true;
-    const cId = castPackIdForStation(blueprint.packId);
-    onCompanionChange?.(cId, castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`, res.doc);
+    commitCompanion("cast", res.doc);
+    const cId = cast.id;
     onStatus?.(`Updated ${res.entryId} in ${cId} (ready to Check & Publish).`);
     editingNpcId = null;
     newNpcName = "";
@@ -743,14 +857,8 @@
     if (!blueprint || !castDoc || !targetRoomId) return;
     const nextCast = reassignStationNpcRoom(castDoc, entryId, targetRoomId);
     if (nextCast === castDoc) return;
-    castDoc = nextCast;
-    castDirty = true;
-    const cId = castPackIdForStation(blueprint.packId);
-    onCompanionChange?.(
-      cId,
-      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
-      nextCast,
-    );
+    commitCompanion("cast", nextCast);
+    const cId = cast.id;
     onStatus?.(`Relocated ${entryId} to ${targetRoomId} in ${cId}.`);
   }
 
@@ -758,14 +866,8 @@
     if (!blueprint || !castDoc || occupancyRebalance.moves.length === 0) return;
     const res = applyOccupancyRebalanceToCastDoc(castDoc, occupancyRebalance);
     if (res.appliedCount === 0) return;
-    castDoc = res.doc;
-    castDirty = true;
-    const cId = castPackIdForStation(blueprint.packId);
-    onCompanionChange?.(
-      cId,
-      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
-      res.doc,
-    );
+    commitCompanion("cast", res.doc);
+    const cId = cast.id;
     onStatus?.(
       `Rebalanced ${res.appliedCount} NPC(s) in ${cId} (${occupancyRebalance.beforeLivelinessScore}% -> ${occupancyRebalance.afterLivelinessScore}%).`,
     );
@@ -775,24 +877,21 @@
     if (!blueprint || !castDoc) return;
     const nextCast = removeStationNpcInCastDoc(castDoc, entryId);
     if (nextCast === castDoc) return;
-    castDoc = nextCast;
-    castDirty = true;
+    commitCompanion("cast", nextCast);
     if (editingNpcId === entryId) {
       editingNpcId = null;
       newNpcName = "";
       newNpcPersona = "";
     }
-    const cId = castPackIdForStation(blueprint.packId);
-    onCompanionChange?.(
-      cId,
-      castRepoPath || `cast/${blueprint.packId.replace(/^neighborhood\./, "")}.json`,
-      nextCast,
-    );
+    const cId = cast.id;
     onStatus?.(`Removed ${entryId} from ${cId}.`);
   }
 
-  async function publishCompanionPack(packId: string, doc: JsonValue | null): Promise<void> {
+  async function publishCompanionPack(slot: CompanionSlot): Promise<void> {
+    const { id: packId, doc } = companions[slot];
     if (!rpc || !doc) return;
+    // Each edit makes a new document, so the same one still held means no edit since the click.
+    const stillSent = (): boolean => companions[slot].id === packId && companions[slot].doc === doc;
     companionBusy = true;
     const checkRes = await rpc.request({ op: "check", id: packId, content: doc, live_check: true });
     if (checkRes.status === "error") {
@@ -803,6 +902,11 @@
     if (checkRes.status === "checked" && checkRes.refusals.length > 0) {
       companionBusy = false;
       onError?.(`${packId} check refused: ${checkRes.refusals.join("; ")}`);
+      return;
+    }
+    if (!stillSent()) {
+      companionBusy = false;
+      onError?.(`${packId} changed while it was checked, so nothing was published. Publish it again.`);
       return;
     }
     const signed = checkRes.status === "checked" && checkRes.pack ? checkRes.pack : doc;
@@ -817,13 +921,11 @@
         onError?.(`${packId} publish refused: ${pubRes.refusals.join("; ")}`);
         return;
       }
-      if (packId === lanePackId) {
-        laneDoc = pubRes.pack ?? signed;
-        laneDirty = false;
-      } else {
-        castDoc = pubRes.pack ?? signed;
-        castDirty = false;
+      if (!stillSent()) {
+        onStatus?.(`${pubRes.summary} Your later edits are kept and are not published yet.`);
+        return;
       }
+      commitCompanion(slot, pubRes.pack ?? signed, false);
       onStatus?.(pubRes.summary);
     }
   }
@@ -862,10 +964,8 @@
         bids,
       },
     );
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
-    onStatus?.(`Staged vendor "${orgId}" in ${laneRepoPath}.`);
+    commitCompanion("lane", nextLane);
+    onStatus?.(`Staged vendor "${orgId}" in ${lane.repoPath}.`);
   }
 
   function updateVendorAskPrice(vendor: StationVendorOverlay, askIdx: number, nextPrice: number): void {
@@ -880,9 +980,7 @@
       asks: nextAsks,
       bids: vendor.bids,
     });
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
   }
 
   function updateVendorStockQty(vendor: StationVendorOverlay, stockIdx: number, nextQty: number): void {
@@ -897,9 +995,7 @@
       asks: vendor.asks,
       bids: vendor.bids,
     });
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
   }
 
   function updateVendorBidPrice(vendor: StationVendorOverlay, bidIdx: number, nextPrice: number): void {
@@ -914,9 +1010,7 @@
       asks: vendor.asks,
       bids: nextBids,
     });
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
   }
 
   function addVendorAskQuote(vendor: StationVendorOverlay): void {
@@ -937,9 +1031,7 @@
       asks: nextAsks,
       bids: vendor.bids,
     });
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
     onStatus?.(`Added ask quote for ${goodId} (${price} cr) on ${vendor.org}.`);
   }
 
@@ -950,9 +1042,7 @@
       storefront: nextRef,
     });
     if (nextLane === laneDoc) return;
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
     onStatus?.(`Reassigned storefront ${vendor.org} -> ${nextRef}.`);
   }
 
@@ -963,9 +1053,7 @@
       signatory: nextSig,
     });
     if (nextLane === laneDoc) return;
-    laneDoc = nextLane;
-    laneDirty = true;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
+    commitCompanion("lane", nextLane);
     onStatus?.(`Updated signatory for ${vendor.org} -> ${nextSig || "(none)"}.`);
   }
 
@@ -973,10 +1061,8 @@
     if (!overlays?.portId || !laneDoc) return;
     const nextLane = removeStationStorefrontInLaneDoc(laneDoc, overlays.portId, vendor.index);
     if (nextLane === laneDoc) return;
-    laneDoc = nextLane;
-    laneDirty = true;
+    commitCompanion("lane", nextLane);
     if (selectedVendorIdx === vendor.index) selectedVendorIdx = null;
-    onCompanionChange?.(lanePackId, laneRepoPath, nextLane);
     onStatus?.(`Removed vendor ${vendor.org} from ${overlays.portId}.`);
   }
 
@@ -2196,14 +2282,14 @@
             class:active={inspectorTab === "npcs"}
             onclick={() => (inspectorTab = "npcs")}
           >
-            NPCs ({overlays?.npcs.length ?? 0}){castDirty ? " *" : ""}
+            NPCs ({overlays?.npcs.length ?? 0}){cast.dirty ? " *" : ""}
           </button>
           <button
             type="button"
             class:active={inspectorTab === "storefronts"}
             onclick={() => (inspectorTab = "storefronts")}
           >
-            Storefronts ({overlays?.vendors.length ?? 0}){laneDirty ? " *" : ""}
+            Storefronts ({overlays?.vendors.length ?? 0}){lane.dirty ? " *" : ""}
           </button>
         </div>
 
@@ -2504,13 +2590,12 @@
                   />
                   <span>All rooms</span>
                 </label>
-                {#if castDirty && castDoc && rpc}
+                {#if cast.dirty && castDoc && rpc}
                   <button
                     type="button"
                     class="primary-btn"
                     disabled={companionBusy}
-                    onclick={() =>
-                      overlays && void publishCompanionPack(overlays.castPackId, castDoc)}
+                    onclick={() => void publishCompanionPack("cast")}
                   >
                     {companionBusy ? "Publishing..." : "Publish Cast Pack"}
                   </button>
@@ -2586,7 +2671,20 @@
               <span>Persona</span>
               <textarea rows="2" placeholder="Role & temperament..." bind:value={newNpcPersona}></textarea>
             </label>
-            <button type="button" class="primary-btn" onclick={handleSaveStationNpc}>
+            {#if cast.state === "loading"}
+              <p class="muted">Loading {cast.repoPath}…</p>
+            {:else if cast.state === "failed"}
+              <p class="muted" role="alert">
+                Could not load {cast.repoPath}: {cast.error} NPC edits stay off until it loads.
+                <button type="button" class="mini-btn" onclick={() => retryCompanion("cast")}>Retry Cast Pack</button>
+              </p>
+            {/if}
+            <button
+              type="button"
+              class="primary-btn"
+              disabled={castBlocked}
+              onclick={handleSaveStationNpc}
+            >
               {editingNpcId ? "Update NPC in Cast" : "Add NPC to Room"}
             </button>
           </div>
@@ -2594,12 +2692,12 @@
           <div class="insp-section">
             <div class="sec-head">
               <strong>Port Storefronts ({overlays?.portId ?? "No port linked"})</strong>
-              {#if laneDirty && laneDoc && rpc}
+              {#if lane.dirty && laneDoc && rpc}
                 <button
                   type="button"
                   class="primary-btn"
                   disabled={companionBusy}
-                  onclick={() => void publishCompanionPack(lanePackId, laneDoc)}
+                  onclick={() => void publishCompanionPack("lane")}
                 >
                   {companionBusy ? "Publishing..." : "Publish Lane Pack"}
                 </button>
@@ -2789,8 +2887,15 @@
               <button type="button" class="primary-btn" onclick={() => handleSaveVendor(null)}>
                 Add Storefront to Selected Room
               </button>
+            {:else if lane.state === "loading"}
+              <p class="muted">Loading {lane.repoPath}…</p>
+            {:else if lane.state === "failed"}
+              <p class="muted" role="alert">
+                Could not load {lane.repoPath}: {lane.error} Vendor edits stay off until it loads.
+                <button type="button" class="mini-btn" onclick={() => retryCompanion("lane")}>Retry Lane Pack</button>
+              </p>
             {:else}
-              <p class="muted">Load {laneRepoPath} over live RPC to edit port vendors.</p>
+              <p class="muted">Load {lane.repoPath} over live RPC to edit port vendors.</p>
             {/if}
           </div>
         {/if}

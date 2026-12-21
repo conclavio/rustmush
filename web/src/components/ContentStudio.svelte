@@ -377,11 +377,13 @@
     statusMessage = `Jumped from live world to ${target.label} (${target.subtitle}).`;
   }
 
-  async function resolveExistingDocForPatch(packId: string): Promise<{
+  type ExistingDoc = {
     currentDoc: JsonValue | null;
     baselineDoc: JsonValue | null;
     latchedVersion: number | null;
-  }> {
+  };
+
+  async function resolveExistingDocForPatch(packId: string): Promise<ExistingDoc> {
     const staged = workspace.get(packId);
     if (staged) {
       return {
@@ -417,11 +419,14 @@
     const stationPackId = `neighborhood.${st}`;
     const castPackId = `tacsim.cast.${st}`;
     const lanePackId = "tacsim.lane.ceres_phobos";
-    const [stationRef, castRef, laneRef] = await Promise.all([
-      resolveExistingDocForPatch(stationPackId),
-      resolveExistingDocForPatch(castPackId),
-      resolveExistingDocForPatch(lanePackId),
-    ]);
+    const ids = [stationPackId, castPackId, lanePackId] as const;
+    const read = await Promise.all(ids.map((id) => resolveExistingDocForPatch(id)));
+    // An edit staged while the slower reads were on their way is the text to patch.
+    const [stationRef, castRef, laneRef] = ids.map((id, i) => workspace.get(id) ?? read[i]!) as [
+      ExistingDoc,
+      ExistingDoc,
+      ExistingDoc,
+    ];
     // B-68: never scaffold a 1-entry stub over a live catalog pack if reading it failed.
     const existingCatalogIds = new Set(catalog.packs.map((p) => p.id));
     for (const [pid, resolved] of [
@@ -580,6 +585,9 @@
       computedDigest = staged.digest;
       refusals = [...staged.refusals];
       liveIncrementExport = staged.preserveHistorical;
+      // This also takes over from a read still on its way, which would have cleared these.
+      loading = false;
+      errorMessage = "";
       history.clear();
       syncHistoryFlags();
       return;
@@ -590,6 +598,11 @@
     refusals = [];
     const res = await rpc.request({ op: "read", id });
     if (reqSeq !== loadRequestSeq) return;
+    if (workspace.get(id)) {
+      // Staged from another tab while the read was on its way: the server's text is older.
+      await loadPack(id);
+      return;
+    }
     loading = false;
     if (res.status === "error") {
       errorMessage = res.message;
@@ -624,9 +637,13 @@
     }
   }
 
-  function stageCompanionEdit(packId: string, path: string, nextDoc: JsonValue): void {
-    const existing = workspace.get(packId);
-    workspace.stageEdit(packId, path, existing?.baselineDoc ?? null, nextDoc, existing?.latchedVersion ?? null);
+  function stageCompanionEdit(
+    packId: string,
+    path: string,
+    nextDoc: JsonValue,
+    loaded: { baselineDoc: JsonValue | null; latchedVersion: number | null },
+  ): void {
+    workspace.stageEdit(packId, path, loaded.baselineDoc, nextDoc, loaded.latchedVersion);
     syncWorkspaceSnapshot();
   }
 
