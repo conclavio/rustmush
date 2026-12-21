@@ -625,6 +625,8 @@ import {
   buildMarketOriginalMindTradeProtocolRulesAdvisor,
   buildCampaignOperationBondRulesAdvisor,
   buildCampaignFormationHierarchyRulesAdvisor,
+  buildCampaignTerminalSettlementRulesAdvisor,
+  buildCampaignRecoveryPoolRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -13873,5 +13875,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(frm.checkCoopCommand).toBe("+coop");
     expect(frm.checkCrewCommand).toBe("+sortie/crew");
     expect(frm.checkPlansCommand).toBe("+sortie/plans");
+  });
+
+  it("Wave ZK: exposes Campaign Terminal Settlement and Funded Loaner Recovery Pool rules", () => {
+    // 1. Campaign Terminal Settlement & Canon Fan-Out
+    const set = buildCampaignTerminalSettlementRulesAdvisor({});
+    expect(set.status).toBe("campaign_terminal_settlement_rules_ready");
+    expect(set.settlementConsumersCount).toBe(5);
+    expect(set.canonResolutionKindsCount).toBe(3);
+    expect(set.maxSideContractScan).toBe(256);
+    expect(set.requiredConsumerSetFrozenOnceAtResolving).toBe(true);
+    expect(set.abandonedAndFailedNeverAttestContractsOrFlipFronts).toBe(true);
+    expect(set.covertVisibilityMapsToSecretCanonScope).toBe(true);
+    expect(set.rules).toHaveLength(3);
+    expect(set.checkCoopCommand).toBe("+coop");
+    expect(set.checkCreditCommand).toBe("+credit");
+    expect(set.checkPlansCommand).toBe("+sortie/plans");
+
+    // 2. Funded Loaner Recovery Pool & Cooldown Caps
+    const rec = buildCampaignRecoveryPoolRulesAdvisor({});
+    expect(rec.status).toBe("campaign_recovery_pool_rules_ready");
+    expect(rec.maxRecoveryQueue).toBe(256);
+    expect(rec.maxApplicationsPerPrincipal).toBe(1);
+    expect(rec.maxRecoveryLossVisit).toBe(64);
+    expect(rec.maxCompensatedWrecks).toBe(1024);
+    expect(rec.maxRecoveryPerFire).toBe(8);
+    expect(rec.maxRetainedRecoveryRecords).toBe(64);
+    expect(rec.recoveryAcceptTtlSecs).toBe(2419200);
+    expect(rec.recoveryCooldownSecs).toBe(1209600);
+    expect(rec.fundedNeverMintsQueuesAndPagesOnPoolExhaustion).toBe(true);
+    expect(rec.lowestObjIdOperationalHullDeterministicSelection).toBe(true);
+    expect(rec.rules).toHaveLength(3);
+    expect(rec.checkShipCommand).toBe("+ship");
+    expect(rec.checkCreditCommand).toBe("+credit");
+    expect(rec.checkSalvageCommand).toBe("+salvage");
   });
 });

@@ -35719,6 +35719,56 @@ namespace TacSim.UI
             plan.Rules.Add(new CampaignFormationHierarchyRuleRow { Id = "scoped_strictness_never_blocks_understrength_formation_deployment", Label = "3 Strictness Scopes (Creation, Doctrine, Operation) Never Block Understrength Deployment", ValueText = "3 scopes (Creation, DoctrineQualification, OperationRequirement) · Understrength may_deploy = true", Detail = "Composition strictness governs creation, doctrine qualification, or operation entry—never a formation's existence or ability to deploy, so understrength permanent formations remain normal and deployable." });
             return plan;
         }
+
+        public static CampaignTerminalSettlementRulesPlan BuildCampaignTerminalSettlementRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignTerminalSettlementRulesPlan
+            {
+                SettlementConsumersCount = 5,
+                CanonResolutionKindsCount = 3,
+                MaxSideContractScan = 256,
+                RequiredConsumerSetFrozenOnceAtResolving = true,
+                AbandonedAndFailedNeverAttestContractsOrFlipFronts = true,
+                CovertVisibilityMapsToSecretCanonScope = true,
+                Status = "campaign_terminal_settlement_rules_ready",
+                StatusLabel = "5 Frozen Consumers · 3 Canon Kinds · 256 Contract Scan · Secret Covert Scope",
+                AdvisoryNote = "Campaign terminal settlement freezes 5 idempotent consumers at Resolving under one durable RootFact.canon marker, separates resolved/abandoned/failed canon kinds (max 256 contract scan), and maps covert visibility to Secret canon scope.",
+                CheckCoopCommand = "+coop",
+                CheckCreditCommand = "+credit",
+                CheckPlansCommand = "+sortie/plans"
+            };
+            plan.Rules.Add(new CampaignTerminalSettlementRuleRow { Id = "five_idempotent_consumers_frozen_once_at_resolving_from_single_root_fact", Label = "5 Idempotent Consumers Frozen At Resolving & Discharged By 1 Root Fact", ValueText = "5 consumers (Outcome, Bond, ContractOutcomes, FrontControl, ForceRetirement) · Required set never re-derived", Detail = "Entering Resolving freezes the required consumer set from frozen terms once (so a Resolved operation never re-opens) and writes one durable RootFact.canon marker that idempotently discharges downstream consumers." });
+            plan.Rules.Add(new CampaignTerminalSettlementRuleRow { Id = "three_distinct_canon_kinds_prevent_abandoned_or_failed_ops_attesting_contracts", Label = "3 Distinct Canon Kinds Isolate Abandoned & Failed Ops From Contract/Front Triggers", ValueText = "campaign.operation.resolved vs abandoned vs failed · Max 256 live side contracts scanned", Detail = "Only campaign.operation.resolved is registered for contract attestation and front-control flips; abandoned and failed operations chronicle under separate kinds so concessions or corrupted ops never falsely settle linked contracts." });
+            plan.Rules.Add(new CampaignTerminalSettlementRuleRow { Id = "visibility_to_canon_scope_mapping_hides_covert_resolutions_as_secret", Label = "Visibility-To-CanonScope Mapping Keeps Covert Resolutions Secret", ValueText = "Public -> Public · Audience/Parties -> Restricted · Staff/Covert -> Secret · Deduped level-2 pause", Detail = "Operation visibility maps directly onto CanonScope so covert staff resolutions stay Secret from non-staff viewers, while settlement faults pause only the affected operation with a single deduped level-2 page." });
+            return plan;
+        }
+
+        public static CampaignRecoveryPoolRulesPlan BuildCampaignRecoveryPoolRulesAdvisor(TacSimTradeAndShipState trade)
+        {
+            var plan = new CampaignRecoveryPoolRulesPlan
+            {
+                MaxRecoveryQueue = 256,
+                MaxApplicationsPerPrincipal = 1,
+                MaxRecoveryLossVisit = 64,
+                MaxCompensatedWrecks = 1024,
+                MaxRecoveryPerFire = 8,
+                MaxRetainedRecoveryRecords = 64,
+                RecoveryAcceptTtlSecs = 2419200,
+                RecoveryCooldownSecs = 1209600,
+                FundedNeverMintsQueuesAndPagesOnPoolExhaustion = true,
+                LowestObjIdOperationalHullDeterministicSelection = true,
+                Status = "campaign_recovery_pool_rules_ready",
+                StatusLabel = "Zero-Mint Loaner Pool · 256 Queue · 28d Accept / 14d Cooldown · 1,024 Wrecks",
+                AdvisoryNote = "Campaign loaner recovery draws deterministic lowest-ID operational hulls and zero-sum stipends above pool_floor (max 256 queued, 1 live app/principal, 8 grants/tick, 1,024 compensated wrecks), holding offers 28 IC days with a 14-day post-lease cooldown.",
+                CheckShipCommand = "+ship",
+                CheckCreditCommand = "+credit",
+                CheckSalvageCommand = "+salvage"
+            };
+            plan.Rules.Add(new CampaignRecoveryPoolRuleRow { Id = "funded_never_minted_loaner_hulls_and_stipend_pool_floor", Label = "Funded, Never-Minted Loaner Pool (Deterministic Hull Selection & Money Floor)", ValueText = "Lowest-ID operational hull · Zero-sum stipend stops at pool_floor · Holds queue & pages level 1 when dry", Detail = "Players who lose everything receive a leased loaner hull (chosen deterministically by lowest object id) plus a zero-sum upkeep stipend from pool_account without ever minting; dry hull or money pools hold the queue and page level 1." });
+            plan.Rules.Add(new CampaignRecoveryPoolRuleRow { Id = "bounded_queue_256_one_live_app_per_principal_and_8_per_tick_budget", Label = "256 Queue Cap, 1 Live App/Principal, 8 Grants/Tick & 64-Record Retention Ring", ValueText = "Max 256 queued · 1 live app/principal · 8 grants/fire · 64 closed/ended retained · 64 loss visits · 1,024 wrecks", Detail = "Recovery runs on an independent 8-grant per-fire tick budget so it never starves campaign settlement, refusing over-cap queues without truncation, capping 1 live application per principal, and tracking up to 1,024 compensated wrecks so one wreck never waives cooldown twice." });
+            plan.Rules.Add(new CampaignRecoveryPoolRuleRow { Id = "twenty_eight_ic_day_accept_window_and_fourteen_day_post_lease_cooldown", Label = "28 IC-Day Acceptance Window (2,419,200s) & 14-Day Cooldown (1,209,600s)", ValueText = "28 IC-day offer accept TTL (reclaims unaccepted hull) · 14-day default cooldown · Standard economy lease", Detail = "Offered loaner leases hold a hull for 28 IC days (2,419,200 seconds) so offline players can accept before the tick reclaims it, followed by a 14-day (1,209,600-second) default cooldown using the standard economy lease model." });
+            return plan;
+        }
     }
 
     public sealed class ParsedWreckSalvageSite
@@ -52060,5 +52110,59 @@ namespace TacSim.UI
         public string CheckCoopCommand = "+coop";
         public string CheckCrewCommand = "+sortie/crew";
         public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class CampaignTerminalSettlementRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignTerminalSettlementRulesPlan
+    {
+        public int SettlementConsumersCount = 5;
+        public int CanonResolutionKindsCount = 3;
+        public int MaxSideContractScan = 256;
+        public bool RequiredConsumerSetFrozenOnceAtResolving = true;
+        public bool AbandonedAndFailedNeverAttestContractsOrFlipFronts = true;
+        public bool CovertVisibilityMapsToSecretCanonScope = true;
+        public List<CampaignTerminalSettlementRuleRow> Rules { get; } = new List<CampaignTerminalSettlementRuleRow>();
+        public string Status = "campaign_terminal_settlement_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckCoopCommand = "+coop";
+        public string CheckCreditCommand = "+credit";
+        public string CheckPlansCommand = "+sortie/plans";
+    }
+
+    public sealed class CampaignRecoveryPoolRuleRow
+    {
+        public string Id = string.Empty;
+        public string Label = string.Empty;
+        public string ValueText = string.Empty;
+        public string Detail = string.Empty;
+    }
+
+    public sealed class CampaignRecoveryPoolRulesPlan
+    {
+        public int MaxRecoveryQueue = 256;
+        public int MaxApplicationsPerPrincipal = 1;
+        public int MaxRecoveryLossVisit = 64;
+        public int MaxCompensatedWrecks = 1024;
+        public int MaxRecoveryPerFire = 8;
+        public int MaxRetainedRecoveryRecords = 64;
+        public int RecoveryAcceptTtlSecs = 2419200;
+        public int RecoveryCooldownSecs = 1209600;
+        public bool FundedNeverMintsQueuesAndPagesOnPoolExhaustion = true;
+        public bool LowestObjIdOperationalHullDeterministicSelection = true;
+        public List<CampaignRecoveryPoolRuleRow> Rules { get; } = new List<CampaignRecoveryPoolRuleRow>();
+        public string Status = "campaign_recovery_pool_rules_ready";
+        public string StatusLabel = string.Empty;
+        public string AdvisoryNote = string.Empty;
+        public string CheckShipCommand = "+ship";
+        public string CheckCreditCommand = "+credit";
+        public string CheckSalvageCommand = "+salvage";
     }
 }

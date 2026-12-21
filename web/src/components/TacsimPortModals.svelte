@@ -700,6 +700,8 @@
     buildMarketOriginalMindTradeProtocolRulesAdvisor,
     buildCampaignOperationBondRulesAdvisor,
     buildCampaignFormationHierarchyRulesAdvisor,
+    buildCampaignTerminalSettlementRulesAdvisor,
+    buildCampaignRecoveryPoolRulesAdvisor,
     buildRecoveryHouseResaleRulesAdvisor,
     buildRecoveryHouseSweepRulesAdvisor,
     buildRegistryFineAndSeizureRulesAdvisor,
@@ -4712,6 +4714,12 @@
   );
   const liveCampaignFormationHierarchyRules = $derived(
     buildCampaignFormationHierarchyRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignTerminalSettlementRules = $derived(
+    buildCampaignTerminalSettlementRulesAdvisor(app.tacsim.trade),
+  );
+  const liveCampaignRecoveryPoolRules = $derived(
+    buildCampaignRecoveryPoolRulesAdvisor(app.tacsim.trade),
   );
   function triggerArmedRefitCashflowBatch(): void {
     const cmd = liveRefitCashflowSequence.maxAffordableOrderCommand;
@@ -26719,6 +26727,54 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignFormationHierarchyRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Campaign Terminal Settlement &amp; Canon Fan-Out (5 Consumers · 3 Canon Kinds)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignTerminalSettlementRules.checkCoopCommand)}>
+                      Coop
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignTerminalSettlementRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignTerminalSettlementRules.checkPlansCommand)}>
+                      Plans
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign terminal settlement five idempotent consumers frozen at resolving three canon kinds resolved abandoned failed 256 contract scan and secret covert scope">
+                  <div class="order-card-head">
+                    <strong>Terminal Settlement</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignTerminalSettlementRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignTerminalSettlementRules.advisoryNote}</p>
+                </div>
+
+                <div class="card-section-head" style="margin-top: 0.7rem;">
+                  <h4>Funded Loaner Recovery Pool &amp; Cooldown Caps (256 Queue · 28d Accept / 14d Cooldown)</h4>
+                  <div class="act-row">
+                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveCampaignRecoveryPoolRules.checkShipCommand)}>
+                      Ship
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignRecoveryPoolRules.checkCreditCommand)}>
+                      Credit
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCampaignRecoveryPoolRules.checkSalvageCommand)}>
+                      Salvage
+                    </button>
+                  </div>
+                </div>
+                <div class="order-card" aria-label="campaign funded loaner recovery pool zero mint deterministic lowest id hull 256 queue cap one app per principal 28 ic day accept window 14 day cooldown and 1024 compensated wrecks">
+                  <div class="order-card-head">
+                    <strong>Loaner Recovery Pool</strong>
+                    <span class="badge" data-tone="ok">
+                      {liveCampaignRecoveryPoolRules.statusLabel}
+                    </span>
+                  </div>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCampaignRecoveryPoolRules.advisoryNote}</p>
                 </div>
               </section>
             {/if}
