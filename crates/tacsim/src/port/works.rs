@@ -585,7 +585,7 @@ fn contract(w: &World, id: u64) -> Option<WorksContract> {
 
 // ---- reads ----------------------------------------------------------------------------------
 
-fn handles(w: &World) -> Option<(mush_industry::IndustryFamilies, InventoryFamilies)> {
+pub(crate) fn handles(w: &World) -> Option<(mush_industry::IndustryFamilies, InventoryFamilies)> {
     let industry = w.module_state::<IndustryHandles>()?.0.clone();
     let inventory = industry.inventory.clone();
     Some((industry, inventory))
@@ -599,10 +599,42 @@ fn work_order(ctx: &Ctx<'_>, id: u64) -> Option<WorkOrder> {
         .cloned()
 }
 
-fn facility_record(w: &World, facility: ObjId) -> Option<FacilityRecord> {
+pub(crate) fn facility_record(w: &World, facility: ObjId) -> Option<FacilityRecord> {
     w.module_state::<mush_industry::IndustryStore>()?
         .facility(facility)
         .cloned()
+}
+
+/// Slots free at `facility` now using a read-only [`mush_core::HookReadContext`].
+pub(crate) fn slots_free_in(
+    ctx: &mush_core::HookReadContext<'_>,
+    w: &World,
+    facility: &FacilityRecord,
+) -> u64 {
+    let Some((industry, _)) = handles(w) else {
+        return 0;
+    };
+    if w.module_state::<mush_industry::IndustryStore>()
+        .is_some_and(|store| store.is_facility_quarantined(facility.object()))
+    {
+        return 0;
+    }
+    let Ok(key) = mush_industry::facility_capacity_key(facility.object()) else {
+        return 0;
+    };
+    let scalar = ctx
+        .action_state(&industry.facility_slots, &key)
+        .ok()
+        .flatten()
+        .copied();
+    let book = ctx
+        .action_state(&industry.facility_books, &key)
+        .ok()
+        .flatten();
+    match (scalar, book) {
+        (Some(scalar), Some(book)) => book.checked_available(scalar).unwrap_or(0),
+        _ => u64::from(facility.maximum_slots()),
+    }
 }
 
 /// Slots free at `facility` now (the capacity book's own count, as `@facility/show` reads it).
@@ -637,6 +669,40 @@ fn slots_free(ctx: &Ctx<'_>, facility: &FacilityRecord) -> u64 {
 
 fn pooled(ctx: &Ctx<'_>, endpoint: EndpointRef, good: &CanonicalId) -> u64 {
     crate::port_tick::read_pool(ctx, endpoint, good).unwrap_or(0)
+}
+
+/// Locate the works or yard facility serving `room` (the port whose rooms hold `room`).
+pub(crate) fn facility_at_room(
+    w: &World,
+    room: ObjId,
+    front: Front,
+) -> Option<(CanonicalId, FacilityRecord)> {
+    let capability = CanonicalId::new(front.capability()).ok()?;
+    for (entry, def, _) in crate::port::market::ports(w) {
+        let rooms = crate::port::market::port_rooms(w, def);
+        if !rooms.contains(&room) {
+            continue;
+        }
+        let authored = crate::port::plant::block_room(w, &entry, def, front.word())
+            .ok()
+            .flatten();
+        let found = w
+            .module_state::<mush_industry::IndustryStore>()
+            .into_iter()
+            .flat_map(|store| store.facilities())
+            .find(|f| {
+                f.capabilities().contains(&capability)
+                    && (Some(f.object()) == authored
+                        || w.get(f.object())
+                            .and_then(|o| o.location)
+                            .is_some_and(|at| rooms.contains(&at)))
+            })
+            .cloned();
+        if let Some(found) = found {
+            return Some((entry, found));
+        }
+    }
+    None
 }
 
 /// **The front's facility at the actor's port**: the port whose rooms hold the actor, and the
@@ -847,7 +913,7 @@ fn recipes() -> Arc<dyn RecipeAuthority> {
 /// The recipes `facility` runs: `(pack, version, id, pinned)` from the published catalogue,
 /// the latest published version of each (doc 39 cut IN.7: a kept world holds the pack's v1
 /// beside its v2).
-fn menu(
+pub(crate) fn menu(
     w: &World,
     facility: &FacilityRecord,
 ) -> Vec<(mush_industry::RecipeRef, mush_industry::PinnedRecipe)> {
@@ -935,7 +1001,7 @@ pub(crate) fn find_recipe(
         .find(|(r, _)| r.id().as_str() == word)
 }
 
-fn days_of(units: u64) -> u64 {
+pub(crate) fn days_of(units: u64) -> u64 {
     units.div_ceil(mush_industry::cost::WORK_UNITS_PER_DAY)
 }
 
