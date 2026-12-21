@@ -341,6 +341,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(100, wavePlan.PlanScore);
                 Assert.AreEqual("content/wave-1-station", wavePlan.Waves[1].BaseBranch);
                 StringAssert.Contains("PR Wave Plan Grade A", modal.StatusMessage);
+
+                // Stacked PR Wave Script & Manifest Exporter via modal (PR 272)
+                var stackExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
+                Assert.IsNotNull(modal.LastPrWaveStackExport);
+                Assert.AreEqual(2, stackExp.TotalWaves);
+                Assert.AreEqual(2, stackExp.UnsignedTotalCount);
+                Assert.IsFalse(stackExp.ReadyToExecute);
+                StringAssert.Contains("# [blocked]", stackExp.BashScript);
+                StringAssert.Contains("PR Wave Stack Export Grade", modal.StatusMessage);
+
+                modal.Workspace.Get("neighborhood.ceres_freeport").IsChecked = true;
+                modal.Workspace.Get("tacsim.cast.ceres_freeport").IsChecked = true;
+                var signedExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
+                Assert.IsTrue(signedExp.ReadyToExecute);
+                Assert.AreEqual(2, signedExp.ExecutableWaveCount);
+                Assert.AreEqual("A", signedExp.Grade);
+                StringAssert.Contains("git checkout -B 'content/wave-2-cast' 'content/wave-1-station'", signedExp.BashScript);
+                StringAssert.Contains("Start-Sleep -Seconds 3", signedExp.PowershellScript);
+                StringAssert.Contains("\"schema\": \"tacsim.studio.pr_wave_stack.v1\"", signedExp.ManifestJson);
             }
             finally
             {

@@ -2033,3 +2033,356 @@ export function planWorkspacePrWaves(
     markdownPlan: mdLines.join("\n"),
   };
 }
+
+// =========================================================================
+// Multi-PR Workspace Wave Stack Exporter & Stacked gh CLI Script Generator
+// (PR 272 / Engine #154)
+// =========================================================================
+
+export type WorkspacePrWaveStackFindingCode =
+  | "EMPTY_WAVE_STACK"
+  | "BLOCKED_WAVE_REFUSALS"
+  | "UNSIGNED_WAVE_FILES"
+  | "CYCLIC_WAVE_GROUP";
+
+export interface WorkspacePrWaveStackExportOptions {
+  maxFilesPerWave?: number;
+  maxBytesPerWave?: number;
+  baseBranch?: string;
+  splitByDomain?: boolean;
+  contentPrefix?: string;
+  remoteName?: string;
+  draftPr?: boolean;
+}
+
+export interface WorkspacePrWaveStackFinding {
+  severity: "error" | "warning";
+  code: WorkspacePrWaveStackFindingCode;
+  targetId: string;
+  message: string;
+}
+
+export interface WorkspacePrWaveExportStep {
+  waveIndex: number;
+  waveId: string;
+  suggestedBranch: string;
+  baseBranch: string;
+  suggestedTitle: string;
+  commitMessage: string;
+  domains: string[];
+  fileIds: string[];
+  repoPaths: string[];
+  sourcePaths: string[];
+  fileCount: number;
+  totalBytes: number;
+  requiresWaveIds: string[];
+  unsignedFileCount: number;
+  refusedFileCount: number;
+  readyToOpen: boolean;
+  executable: boolean;
+  stackChainLabel: string;
+  prBodyMarkdown: string;
+}
+
+export interface WorkspacePrWaveStackExportReport {
+  baseBranch: string;
+  remoteName: string;
+  contentPrefix: string;
+  draftPr: boolean;
+  totalFiles: number;
+  totalBytes: number;
+  totalWaves: number;
+  independentWaveCount: number;
+  stackedWaveCount: number;
+  executableWaveCount: number;
+  blockedWaveCount: number;
+  unsignedTotalCount: number;
+  refusedTotalCount: number;
+  readyToExecute: boolean;
+  errorCount: number;
+  warningCount: number;
+  exportScore: number;
+  grade: PrWavePlanGrade;
+  steps: WorkspacePrWaveExportStep[];
+  findings: WorkspacePrWaveStackFinding[];
+  bashScript: string;
+  powershellScript: string;
+  manifestJson: string;
+  summary: string;
+}
+
+function escapeShellSingleQuote(val: string): string {
+  return val.replace(/'/g, "'\"'\"'");
+}
+
+function escapePowerShellSingleQuote(val: string): string {
+  return val.replace(/'/g, "''");
+}
+
+function resolveWaveSourcePath(repoPath: string, contentPrefix: string): string {
+  const norm = repoPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!norm) return contentPrefix;
+  if (norm.startsWith("crates/") || norm.startsWith(`${contentPrefix}/`)) {
+    return norm;
+  }
+  return `${contentPrefix}/${norm}`;
+}
+
+/**
+ * Compiles a multi-file Content Studio staged workspace into a dependency-safe,
+ * ready-to-execute stacked PR export bundle (bash script, Windows PowerShell 5.1
+ * script, and structured manifest) built on top of `planWorkspacePrWaves`.
+ */
+export function buildWorkspacePrWaveStackExport(
+  files: readonly StagedWorkspaceFile[],
+  options: WorkspacePrWaveStackExportOptions = {},
+): WorkspacePrWaveStackExportReport {
+  const baseBranch = (options.baseBranch ?? "main").trim() || "main";
+  const remoteName = (options.remoteName ?? "origin").trim() || "origin";
+  const contentPrefix =
+    (options.contentPrefix ?? "crates/tacsim/content").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "") ||
+    "crates/tacsim/content";
+  const draftPr = Boolean(options.draftPr);
+
+  const plan = planWorkspacePrWaves(files, {
+    maxFilesPerWave: options.maxFilesPerWave,
+    maxBytesPerWave: options.maxBytesPerWave,
+    baseBranch,
+    splitByDomain: options.splitByDomain,
+  });
+
+  const fileById = new Map<string, StagedWorkspaceFile>();
+  for (const f of files) {
+    if (!f || !f.id) continue;
+    fileById.set(f.id, f);
+  }
+
+  const steps: WorkspacePrWaveExportStep[] = [];
+  const findings: WorkspacePrWaveStackFinding[] = [];
+  let executableWaveCount = 0;
+  let unsignedTotalCount = 0;
+  let refusedTotalCount = 0;
+
+  if (plan.waves.length === 0) {
+    findings.push({
+      severity: "error",
+      code: "EMPTY_WAVE_STACK",
+      targetId: "stack",
+      message: "No staged workspace files are available to export as stacked PR waves.",
+    });
+  } else {
+    for (const w of plan.waves) {
+      let unsignedInWave = 0;
+      for (const fid of w.fileIds) {
+        const f = fileById.get(fid);
+        if (f && !f.checked) unsignedInWave += 1;
+      }
+      const refusedInWave = w.refusedFileIds.length;
+      unsignedTotalCount += unsignedInWave;
+      refusedTotalCount += refusedInWave;
+
+      const executable = w.readyToOpen && unsignedInWave === 0;
+      if (executable) executableWaveCount += 1;
+
+      const sourcePaths = w.repoPaths.map((rp) => resolveWaveSourcePath(rp, contentPrefix));
+      const commitMessage = `content(studio): ${w.suggestedTitle}`;
+      const stackChainLabel =
+        w.requiresWaveIds.length === 0
+          ? `independent -> ${w.baseBranch}`
+          : `stacked on ${w.baseBranch} (after ${w.requiresWaveIds.join(", ")})`;
+
+      const bodyLines: string[] = [
+        `## Content Studio Wave ${w.waveIndex}/${plan.totalWaves}: ${w.suggestedTitle}`,
+        "",
+        `- **Branch:** \`${w.suggestedBranch}\` -> \`${w.baseBranch}\` (${stackChainLabel})`,
+        `- **Domains:** ${w.domains.join(", ")} · ${w.fileCount} file(s) (${formatBytesCompact(w.totalBytes)})`,
+        "",
+        "### Included Files",
+        "",
+        ...sourcePaths.map((sp) => `- \`${sp}\``),
+      ];
+      const prBodyMarkdown = bodyLines.join("\n");
+
+      steps.push({
+        waveIndex: w.waveIndex,
+        waveId: w.waveId,
+        suggestedBranch: w.suggestedBranch,
+        baseBranch: w.baseBranch,
+        suggestedTitle: w.suggestedTitle,
+        commitMessage,
+        domains: [...w.domains],
+        fileIds: [...w.fileIds],
+        repoPaths: [...w.repoPaths],
+        sourcePaths,
+        fileCount: w.fileCount,
+        totalBytes: w.totalBytes,
+        requiresWaveIds: [...w.requiresWaveIds],
+        unsignedFileCount: unsignedInWave,
+        refusedFileCount: refusedInWave,
+        readyToOpen: w.readyToOpen,
+        executable,
+        stackChainLabel,
+        prBodyMarkdown,
+      });
+
+      if (refusedInWave > 0) {
+        findings.push({
+          severity: "error",
+          code: "BLOCKED_WAVE_REFUSALS",
+          targetId: w.waveId,
+          message: `Wave ${w.waveIndex} (${w.suggestedBranch}) contains ${refusedInWave} refused file(s): ${w.refusedFileIds.join(", ")}.`,
+        });
+      }
+      if (unsignedInWave > 0) {
+        findings.push({
+          severity: "warning",
+          code: "UNSIGNED_WAVE_FILES",
+          targetId: w.waveId,
+          message: `Wave ${w.waveIndex} (${w.suggestedBranch}) has ${unsignedInWave} unchecked/unsigned file(s); run Check & Sign All before executing.`,
+        });
+      }
+      if (w.hasCycle) {
+        findings.push({
+          severity: "warning",
+          code: "CYCLIC_WAVE_GROUP",
+          targetId: w.waveId,
+          message: `Wave ${w.waveIndex} (${w.suggestedBranch}) bundles a cyclic manifest dependency group atomically.`,
+        });
+      }
+    }
+  }
+
+  const totalWaves = steps.length;
+  const blockedWaveCount = totalWaves - executableWaveCount;
+  const errorCount = findings.filter((f) => f.severity === "error").length;
+  const warningCount = findings.filter((f) => f.severity !== "error").length;
+  const readyToExecute = totalWaves > 0 && errorCount === 0 && unsignedTotalCount === 0;
+  const exportScore =
+    totalWaves === 0 ? 0 : Math.max(0, Math.min(100, 100 - errorCount * 20 - warningCount * 8));
+  const grade = prWaveGrade(exportScore);
+
+  // Build Bash script (LF)
+  const bashLines: string[] = [
+    "#!/usr/bin/env bash",
+    "set -euo pipefail",
+    `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+  ];
+  for (const s of steps) {
+    const draftFlag = draftPr ? " --draft" : "";
+    const addArgs = s.sourcePaths.map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    bashLines.push("");
+    bashLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
+    if (!s.executable) {
+      bashLines.push(
+        `# [blocked] Resolve ${s.refusedFileCount} refusal(s) and ${s.unsignedFileCount} unsigned file(s) before running this wave.`,
+      );
+      continue;
+    }
+    bashLines.push(
+      `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
+    );
+    bashLines.push(`git add -- ${addArgs}`);
+    bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
+    bashLines.push(
+      `git push -u '${escapeShellSingleQuote(remoteName)}' '${escapeShellSingleQuote(s.suggestedBranch)}'`,
+    );
+    bashLines.push("sleep 3");
+    bashLines.push(
+      `gh pr create --base '${escapeShellSingleQuote(s.baseBranch)}' --head '${escapeShellSingleQuote(s.suggestedBranch)}' --title '${escapeShellSingleQuote(s.suggestedTitle)}' --body '${escapeShellSingleQuote(bodySummary)}'${draftFlag}`,
+    );
+  }
+  const bashScript = bashLines.join("\n");
+
+  // Build Windows PowerShell 5.1 script (LF, using ; and $LASTEXITCODE)
+  const psLines: string[] = [
+    "$ErrorActionPreference = 'Stop'",
+    `# Content Studio Stacked PR Wave Export (${totalWaves} wave(s), ${plan.totalFiles} file(s), base '${baseBranch}')`,
+  ];
+  for (const s of steps) {
+    const draftFlag = draftPr ? " --draft" : "";
+    const addArgs = s.sourcePaths.map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    psLines.push("");
+    psLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
+    if (!s.executable) {
+      psLines.push(
+        `# [blocked] Resolve ${s.refusedFileCount} refusal(s) and ${s.unsignedFileCount} unsigned file(s) before running this wave.`,
+      );
+      continue;
+    }
+    psLines.push(
+      `git checkout -B '${escapePowerShellSingleQuote(s.suggestedBranch)}' '${escapePowerShellSingleQuote(s.baseBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+    );
+    psLines.push(
+      `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+    );
+    psLines.push(
+      `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+    );
+    psLines.push(
+      `git push -u '${escapePowerShellSingleQuote(remoteName)}' '${escapePowerShellSingleQuote(s.suggestedBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+    );
+    psLines.push("Start-Sleep -Seconds 3");
+    psLines.push(
+      `gh pr create --base '${escapePowerShellSingleQuote(s.baseBranch)}' --head '${escapePowerShellSingleQuote(s.suggestedBranch)}' --title '${escapePowerShellSingleQuote(s.suggestedTitle)}' --body '${escapePowerShellSingleQuote(bodySummary)}'${draftFlag}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+    );
+  }
+  const powershellScript = psLines.join("\n");
+
+  const manifestObj = {
+    schema: "tacsim.studio.pr_wave_stack.v1",
+    base_branch: baseBranch,
+    remote_name: remoteName,
+    content_prefix: contentPrefix,
+    draft_pr: draftPr,
+    ready_to_execute: readyToExecute,
+    total_waves: totalWaves,
+    executable_wave_count: executableWaveCount,
+    blocked_wave_count: blockedWaveCount,
+    total_files: plan.totalFiles,
+    total_bytes: plan.totalBytes,
+    waves: steps.map((s) => ({
+      wave_index: s.waveIndex,
+      wave_id: s.waveId,
+      branch: s.suggestedBranch,
+      base_branch: s.baseBranch,
+      title: s.suggestedTitle,
+      commit_message: s.commitMessage,
+      domains: s.domains,
+      source_paths: s.sourcePaths,
+      requires_wave_ids: s.requiresWaveIds,
+      executable: s.executable,
+    })),
+  };
+  const manifestJson = JSON.stringify(manifestObj, null, 2);
+
+  const summary = `PR Wave Stack Export Grade ${grade} (${exportScore}%) · ${executableWaveCount}/${totalWaves} executable (${plan.independentWaveCount} parallel, ${plan.stackedWaveCount} stacked) · ${plan.totalFiles} file(s) · ${unsignedTotalCount} unsigned · ${errorCount}e/${warningCount}w`;
+
+  return {
+    baseBranch,
+    remoteName,
+    contentPrefix,
+    draftPr,
+    totalFiles: plan.totalFiles,
+    totalBytes: plan.totalBytes,
+    totalWaves,
+    independentWaveCount: plan.independentWaveCount,
+    stackedWaveCount: plan.stackedWaveCount,
+    executableWaveCount,
+    blockedWaveCount,
+    unsignedTotalCount,
+    refusedTotalCount,
+    readyToExecute,
+    errorCount,
+    warningCount,
+    exportScore,
+    grade,
+    steps,
+    findings,
+    bashScript,
+    powershellScript,
+    manifestJson,
+    summary,
+  };
+}

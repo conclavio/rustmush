@@ -12046,6 +12046,125 @@ namespace TacSim.Tests
                     ecnSec["expectedGoodsOnly"],
                     TacSimSupplyChainModel.AuditCatalogEconomyNetwork(ParseEcnPacks(ecnSec["goodsOnlyHalf"])));
             }
+
+            // Multi-PR Workspace Wave Stack Exporter & Stacked gh CLI Script Generator (engine #154)
+            {
+                var wpwSrc = fx["workspacePrWavePlanner"];
+                var wseSec = fx["workspacePrWaveStackExport"];
+                List<StagedContentFile> ParseWseFiles(JsonNode arrNode)
+                {
+                    var list = new List<StagedContentFile>();
+                    var arr = arrNode.AsArray();
+                    for (int fi = 0; fi < arr.Count; fi++)
+                    {
+                        var fn = arr[fi];
+                        var sf = new StagedContentFile
+                        {
+                            Id = fn.Str("id", ""),
+                            RepoPath = fn.Str("repoPath", ""),
+                            CurrentDoc = fn["currentDoc"],
+                            IsChecked = fn.Bool("checked", false),
+                            Digest = fn.Str("digest", ""),
+                            IsCascade = fn.Bool("cascade", false),
+                            PreserveHistorical = fn.Bool("preserveHistorical", false),
+                        };
+                        var refs = fn["refusals"].AsArray();
+                        if (refs != null)
+                        {
+                            for (int ri = 0; ri < refs.Count; ri++)
+                                sf.Refusals.Add(refs[ri].AsString(""));
+                        }
+                        list.Add(sf);
+                    }
+                    return list;
+                }
+                void AssertWseStringList(JsonNode expArrNode, List<string> actList)
+                {
+                    var arr = expArrNode.AsArray();
+                    Assert.AreEqual(arr.Count, actList.Count);
+                    for (int si = 0; si < arr.Count; si++)
+                        Assert.AreEqual(arr[si].AsString(""), actList[si]);
+                }
+                void AssertWseReport(JsonNode expWse, TacSimPrReadinessModel.StudioWorkspacePrWaveStackExportReport actWse)
+                {
+                    Assert.AreEqual(expWse.Str("baseBranch", ""), actWse.BaseBranch);
+                    Assert.AreEqual(expWse.Str("remoteName", ""), actWse.RemoteName);
+                    Assert.AreEqual(expWse.Str("contentPrefix", ""), actWse.ContentPrefix);
+                    Assert.AreEqual(expWse.Bool("draftPr", false), actWse.DraftPr);
+                    Assert.AreEqual(expWse.Int("totalFiles", -1), actWse.TotalFiles);
+                    Assert.AreEqual(expWse.Int("totalBytes", -1), actWse.TotalBytes);
+                    Assert.AreEqual(expWse.Int("totalWaves", -1), actWse.TotalWaves);
+                    Assert.AreEqual(expWse.Int("independentWaveCount", -1), actWse.IndependentWaveCount);
+                    Assert.AreEqual(expWse.Int("stackedWaveCount", -1), actWse.StackedWaveCount);
+                    Assert.AreEqual(expWse.Int("executableWaveCount", -1), actWse.ExecutableWaveCount);
+                    Assert.AreEqual(expWse.Int("blockedWaveCount", -1), actWse.BlockedWaveCount);
+                    Assert.AreEqual(expWse.Int("unsignedTotalCount", -1), actWse.UnsignedTotalCount);
+                    Assert.AreEqual(expWse.Int("refusedTotalCount", -1), actWse.RefusedTotalCount);
+                    Assert.AreEqual(expWse.Bool("readyToExecute", false), actWse.ReadyToExecute);
+                    Assert.AreEqual(expWse.Int("errorCount", -1), actWse.ErrorCount);
+                    Assert.AreEqual(expWse.Int("warningCount", -1), actWse.WarningCount);
+                    Assert.AreEqual(expWse.Int("exportScore", -1), actWse.ExportScore);
+                    Assert.AreEqual(expWse.Str("grade", ""), actWse.Grade);
+                    Assert.AreEqual(expWse.Str("bashScript", ""), actWse.BashScript);
+                    Assert.AreEqual(expWse.Str("powershellScript", ""), actWse.PowershellScript);
+                    Assert.AreEqual(expWse.Str("manifestJson", ""), actWse.ManifestJson);
+                    Assert.AreEqual(expWse.Str("summary", ""), actWse.Summary);
+
+                    var expSteps = expWse["steps"].AsArray();
+                    Assert.AreEqual(expSteps.Count, actWse.Steps.Count);
+                    for (int wi = 0; wi < expSteps.Count; wi++)
+                    {
+                        var es = expSteps[wi];
+                        var actStep = actWse.Steps[wi];
+                        Assert.AreEqual(es.Int("waveIndex", -1), actStep.WaveIndex);
+                        Assert.AreEqual(es.Str("waveId", ""), actStep.WaveId);
+                        Assert.AreEqual(es.Str("suggestedBranch", ""), actStep.SuggestedBranch);
+                        Assert.AreEqual(es.Str("baseBranch", ""), actStep.BaseBranch);
+                        Assert.AreEqual(es.Str("suggestedTitle", ""), actStep.SuggestedTitle);
+                        Assert.AreEqual(es.Str("commitMessage", ""), actStep.CommitMessage);
+                        AssertWseStringList(es["domains"], actStep.Domains);
+                        AssertWseStringList(es["fileIds"], actStep.FileIds);
+                        AssertWseStringList(es["repoPaths"], actStep.RepoPaths);
+                        AssertWseStringList(es["sourcePaths"], actStep.SourcePaths);
+                        Assert.AreEqual(es.Int("fileCount", -1), actStep.FileCount);
+                        Assert.AreEqual(es.Int("totalBytes", -1), actStep.TotalBytes);
+                        AssertWseStringList(es["requiresWaveIds"], actStep.RequiresWaveIds);
+                        Assert.AreEqual(es.Int("unsignedFileCount", -1), actStep.UnsignedFileCount);
+                        Assert.AreEqual(es.Int("refusedFileCount", -1), actStep.RefusedFileCount);
+                        Assert.AreEqual(es.Bool("readyToOpen", false), actStep.ReadyToOpen);
+                        Assert.AreEqual(es.Bool("executable", false), actStep.Executable);
+                        Assert.AreEqual(es.Str("stackChainLabel", ""), actStep.StackChainLabel);
+                        Assert.AreEqual(es.Str("prBodyMarkdown", ""), actStep.PrBodyMarkdown);
+                    }
+
+                    var expFinds = expWse["findings"].AsArray();
+                    Assert.AreEqual(expFinds.Count, actWse.Findings.Count);
+                    for (int fi = 0; fi < expFinds.Count; fi++)
+                    {
+                        Assert.AreEqual(expFinds[fi].Str("severity", ""), actWse.Findings[fi].Severity);
+                        Assert.AreEqual(expFinds[fi].Str("code", ""), actWse.Findings[fi].Code);
+                        Assert.AreEqual(expFinds[fi].Str("targetId", ""), actWse.Findings[fi].TargetId);
+                        Assert.AreEqual(expFinds[fi].Str("message", ""), actWse.Findings[fi].Message);
+                    }
+                }
+
+                AssertWseReport(
+                    wseSec["expectedReadyStack"],
+                    TacSimPrReadinessModel.BuildWorkspacePrWaveStackExport(
+                        ParseWseFiles(wpwSrc["stackedMultiDomainFiles"]),
+                        maxFilesPerWave: 4,
+                        splitByDomain: true,
+                        baseBranch: "main",
+                        draftPr: false));
+                AssertWseReport(
+                    wseSec["expectedBlockedDraftStack"],
+                    TacSimPrReadinessModel.BuildWorkspacePrWaveStackExport(
+                        ParseWseFiles(wpwSrc["cyclicRefusedOversizedFiles"]),
+                        maxFilesPerWave: 2,
+                        splitByDomain: true,
+                        baseBranch: "main",
+                        draftPr: true));
+            }
         }
     }
 }

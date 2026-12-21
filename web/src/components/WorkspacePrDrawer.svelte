@@ -37,6 +37,7 @@
   import {
     analyzePrReleaseImpact,
     analyzeWorkspaceReleasePrep,
+    buildWorkspacePrWaveStackExport,
     composeStructuredPrBody,
     planWorkspacePrWaves,
     prepareWorkspaceForPr,
@@ -137,25 +138,6 @@
   const qualityDeltaById = $derived(new Map(qualityDelta.rows.map((r) => [r.id, r])));
   const prQualityMarkdown = $derived(buildPrQualitySectionMarkdown(qualityRollup, qualityDelta));
   const crossPackAudit = $derived(auditWorkspaceCrossPackRefs(stagedFiles, catalog));
-  const prWavePlan = $derived(
-    planWorkspacePrWaves(stagedFiles, {
-      maxFilesPerWave: waveMaxFiles,
-      splitByDomain: waveSplitByDomain,
-    }),
-  );
-
-  async function copyPrWavePlanMarkdown(): Promise<void> {
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(prWavePlan.markdownPlan);
-        waveCopyNote = "Copied PR Wave Plan (.md)";
-        return;
-      } catch {
-        // fall through
-      }
-    }
-    waveCopyNote = "Generated PR Wave Plan (.md)";
-  }
 
   function applyCrossPackRefSync(): void {
     if (!onApplyBatchEdits || stagedFiles.length === 0) return;
@@ -308,6 +290,38 @@
   let prBody = $state<string>("Authored and digest-signed via RustMUSH Content Studio.");
   let baseBranch = $state<string>("main");
   let prToken = $state<string>("");
+
+  const prWavePlan = $derived(
+    planWorkspacePrWaves(stagedFiles, {
+      maxFilesPerWave: waveMaxFiles,
+      splitByDomain: waveSplitByDomain,
+      baseBranch,
+    }),
+  );
+  const prWaveStackExport = $derived(
+    buildWorkspacePrWaveStackExport(stagedFiles, {
+      maxFilesPerWave: waveMaxFiles,
+      splitByDomain: waveSplitByDomain,
+      baseBranch,
+    }),
+  );
+
+  async function copyPrWaveArtifact(content: string, label: string): Promise<void> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(content);
+        waveCopyNote = `Copied ${label}`;
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    waveCopyNote = `Generated ${label}`;
+  }
+
+  async function copyPrWavePlanMarkdown(): Promise<void> {
+    await copyPrWaveArtifact(prWavePlan.markdownPlan, "PR Wave Plan (.md)");
+  }
 
   let repoStatus = $state<RepoStatusResponse | null>(null);
   let preflightResult = $state<PreflightContentPrResponse | null>(null);
@@ -1187,9 +1201,38 @@
         >
           Copy PR Wave Plan (.md)
         </button>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          data-testid="copy-pr-wave-bash-btn"
+          onclick={() => copyPrWaveArtifact(prWaveStackExport.bashScript, "PR Wave Stack (.sh)")}
+        >
+          Copy Bash Stack (.sh)
+        </button>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          data-testid="copy-pr-wave-ps1-btn"
+          onclick={() => copyPrWaveArtifact(prWaveStackExport.powershellScript, "PR Wave Stack (.ps1)")}
+        >
+          Copy PowerShell Stack (.ps1)
+        </button>
+        <button
+          type="button"
+          class="mini-auto-btn"
+          data-testid="copy-pr-wave-manifest-btn"
+          onclick={() => copyPrWaveArtifact(prWaveStackExport.manifestJson, "PR Wave Manifest (.json)")}
+        >
+          Copy Stack Manifest (.json)
+        </button>
         {#if waveCopyNote}
           <span data-testid="pr-wave-copy-note">{waveCopyNote}</span>
         {/if}
+      </div>
+      <div class="batch-controls" data-testid="pr-wave-stack-summary">
+        <span>
+          Stack Export: Grade {prWaveStackExport.grade} ({prWaveStackExport.exportScore}%) · {prWaveStackExport.executableWaveCount}/{prWaveStackExport.totalWaves} executable · {prWaveStackExport.unsignedTotalCount} unsigned · {prWaveStackExport.readyToExecute ? "Ready to run" : "Review blockers"}
+        </span>
       </div>
       <div class="batch-presets">
         {#each prWavePlan.waves as wave (wave.waveId)}

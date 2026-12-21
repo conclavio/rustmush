@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StagedWorkspaceFile } from "./workspace-pr";
 import {
   analyzeWorkspaceReleasePrep,
+  buildWorkspacePrWaveStackExport,
   composeStructuredPrBody,
   evaluatePrReadiness,
   planWorkspacePrWaves,
@@ -389,5 +390,47 @@ describe("pr-readiness", () => {
     expect(plan.waves[0]?.fileCount).toBe(3);
     expect(plan.waves[2]?.baseBranch).toBe("content/wave-2-region");
     expect(plan.markdownPlan).toContain("## Dependency-Safe Multi-PR Workspace Wave Plan");
+  });
+
+  it("exports executable Bash, Windows PowerShell 5.1, and JSON stack manifest from multi-wave staged files (PR 272)", () => {
+    const empty = buildWorkspacePrWaveStackExport([]);
+    expect(empty.totalWaves).toBe(0);
+    expect(empty.readyToExecute).toBe(false);
+    expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_WAVE_STACK"]);
+
+    const reg = makeStaged({
+      id: "region.vesta_ridge",
+      repoPath: "atlas/region.vesta_ridge.json",
+      baselineDoc: null,
+      currentDoc: { manifest: { id: "region.vesta_ridge", version: 1, requires: [] }, entries: {} },
+    });
+    const hub = makeStaged({
+      id: "neighborhood.vesta_ridge",
+      repoPath: "atlas/neighborhood.vesta_ridge.json",
+      baselineDoc: null,
+      currentDoc: {
+        manifest: { id: "neighborhood.vesta_ridge", version: 1, requires: [{ id: "region.vesta_ridge", version: 1 }] },
+        entries: {},
+      },
+    });
+
+    const exp = buildWorkspacePrWaveStackExport([hub, reg], { maxFilesPerWave: 4, baseBranch: "main" });
+    expect(exp.totalWaves).toBe(2);
+    expect(exp.executableWaveCount).toBe(2);
+    expect(exp.readyToExecute).toBe(true);
+    expect(exp.grade).toBe("A");
+    expect(exp.bashScript).toContain("git checkout -B 'content/wave-1-region' 'main'");
+    expect(exp.bashScript).toContain("git checkout -B 'content/wave-2-station' 'content/wave-1-region'");
+    expect(exp.bashScript).toContain("'crates/tacsim/content/atlas/region.vesta_ridge.json'");
+    expect(exp.powershellScript).toContain("Start-Sleep -Seconds 3");
+    expect(exp.powershellScript).toContain("if ($LASTEXITCODE -ne 0)");
+    expect(exp.powershellScript).not.toContain("&&");
+    expect(JSON.parse(exp.manifestJson).schema).toBe("tacsim.studio.pr_wave_stack.v1");
+
+    const unsigned = buildWorkspacePrWaveStackExport([{ ...reg, checked: false }]);
+    expect(unsigned.readyToExecute).toBe(false);
+    expect(unsigned.unsignedTotalCount).toBe(1);
+    expect(unsigned.findings.map((f) => f.code)).toEqual(["UNSIGNED_WAVE_FILES"]);
+    expect(unsigned.bashScript).toContain("# [blocked]");
   });
 });

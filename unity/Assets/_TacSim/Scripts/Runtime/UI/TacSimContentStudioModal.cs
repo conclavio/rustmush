@@ -1415,6 +1415,7 @@ namespace TacSim.UI
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepReport LastWorkspaceReleasePrep { get; private set; }
         public TacSimPrReadinessModel.StudioWorkspacePrWavePlanReport LastPrWavePlan { get; private set; }
+        public TacSimPrReadinessModel.StudioWorkspacePrWaveStackExportReport LastPrWaveStackExport { get; private set; }
         public StudioWorkspaceQualityRollupReport LastWorkspaceQualityRollup { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceQualityDeltaReport LastWorkspaceQualityDelta { get; private set; }
         public TacSimWorkspaceQualityRollupModel.StudioWorkspaceReleasePipelineResult LastWorkspaceReleasePipeline { get; private set; }
@@ -1622,6 +1623,28 @@ namespace TacSim.UI
                 splitByDomain);
             StatusMessage = LastPrWavePlan.Summary;
             return LastPrWavePlan;
+        }
+
+        public TacSimPrReadinessModel.StudioWorkspacePrWaveStackExportReport BuildWorkspacePrWaveStackExport(
+            int maxFilesPerWave = 6,
+            int maxBytesPerWave = 512 * 1024,
+            string baseBranch = "main",
+            bool splitByDomain = true,
+            string contentPrefix = "crates/tacsim/content",
+            string remoteName = "origin",
+            bool draftPr = false)
+        {
+            LastPrWaveStackExport = TacSimPrReadinessModel.BuildWorkspacePrWaveStackExport(
+                Workspace.GetAllFiles(),
+                maxFilesPerWave,
+                maxBytesPerWave,
+                baseBranch,
+                splitByDomain,
+                contentPrefix,
+                remoteName,
+                draftPr);
+            StatusMessage = LastPrWaveStackExport.Summary;
+            return LastPrWaveStackExport;
         }
 
         public TacSimPrReadinessModel.StudioWorkspaceReleasePrepResult TriggerPrepareWorkspaceForPr()

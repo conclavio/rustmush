@@ -1932,5 +1932,407 @@ namespace TacSim.UI
             rep.MarkdownPlan = sb.ToString();
             return rep;
         }
+
+        // =========================================================================
+        // Multi-PR Workspace Wave Stack Exporter & Stacked gh CLI Script Generator
+        // (PR 272 / Engine #154)
+        // =========================================================================
+
+        public sealed class StudioWorkspacePrWaveStackFinding
+        {
+            public string Severity = "warning"; // "error" | "warning"
+            public string Code = string.Empty;
+            public string TargetId = string.Empty;
+            public string Message = string.Empty;
+        }
+
+        public sealed class StudioWorkspacePrWaveExportStep
+        {
+            public int WaveIndex;
+            public string WaveId = string.Empty;
+            public string SuggestedBranch = string.Empty;
+            public string BaseBranch = "main";
+            public string SuggestedTitle = string.Empty;
+            public string CommitMessage = string.Empty;
+            public readonly List<string> Domains = new List<string>();
+            public readonly List<string> FileIds = new List<string>();
+            public readonly List<string> RepoPaths = new List<string>();
+            public readonly List<string> SourcePaths = new List<string>();
+            public int FileCount;
+            public int TotalBytes;
+            public readonly List<string> RequiresWaveIds = new List<string>();
+            public int UnsignedFileCount;
+            public int RefusedFileCount;
+            public bool ReadyToOpen;
+            public bool Executable;
+            public string StackChainLabel = string.Empty;
+            public string PrBodyMarkdown = string.Empty;
+        }
+
+        public sealed class StudioWorkspacePrWaveStackExportReport
+        {
+            public string BaseBranch = "main";
+            public string RemoteName = "origin";
+            public string ContentPrefix = "crates/tacsim/content";
+            public bool DraftPr;
+            public int TotalFiles;
+            public int TotalBytes;
+            public int TotalWaves;
+            public int IndependentWaveCount;
+            public int StackedWaveCount;
+            public int ExecutableWaveCount;
+            public int BlockedWaveCount;
+            public int UnsignedTotalCount;
+            public int RefusedTotalCount;
+            public bool ReadyToExecute;
+            public int ErrorCount;
+            public int WarningCount;
+            public int ExportScore;
+            public string Grade = "F";
+            public readonly List<StudioWorkspacePrWaveExportStep> Steps = new List<StudioWorkspacePrWaveExportStep>();
+            public readonly List<StudioWorkspacePrWaveStackFinding> Findings = new List<StudioWorkspacePrWaveStackFinding>();
+            public string BashScript = string.Empty;
+            public string PowershellScript = string.Empty;
+            public string ManifestJson = string.Empty;
+            public string Summary = string.Empty;
+        }
+
+        private static string EscapeShellSingleQuote(string val)
+        {
+            return (val ?? string.Empty).Replace("'", "'\"'\"'");
+        }
+
+        private static string EscapePowerShellSingleQuote(string val)
+        {
+            return (val ?? string.Empty).Replace("'", "''");
+        }
+
+        private static string ResolveWaveSourcePath(string repoPath, string contentPrefix)
+        {
+            string norm = (repoPath ?? string.Empty).Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrEmpty(norm)) return contentPrefix;
+            if (norm.StartsWith("crates/", StringComparison.Ordinal) ||
+                norm.StartsWith(contentPrefix + "/", StringComparison.Ordinal))
+            {
+                return norm;
+            }
+            return contentPrefix + "/" + norm;
+        }
+
+        private static string EscapeJsonStr(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                switch (ch)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default: sb.Append(ch); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static void AppendJsonStringArray(StringBuilder sb, List<string> items, string indent)
+        {
+            if (items == null || items.Count == 0)
+            {
+                sb.Append("[]");
+                return;
+            }
+            sb.Append("[\n");
+            for (int i = 0; i < items.Count; i++)
+            {
+                sb.Append(indent).Append("  \"").Append(EscapeJsonStr(items[i])).Append("\"");
+                if (i + 1 < items.Count) sb.Append(",");
+                sb.Append("\n");
+            }
+            sb.Append(indent).Append("]");
+        }
+
+        public static StudioWorkspacePrWaveStackExportReport BuildWorkspacePrWaveStackExport(
+            IReadOnlyList<StagedContentFile> files,
+            int maxFilesPerWave = 6,
+            int maxBytesPerWave = 512 * 1024,
+            string baseBranch = "main",
+            bool splitByDomain = true,
+            string contentPrefix = "crates/tacsim/content",
+            string remoteName = "origin",
+            bool draftPr = false)
+        {
+            string normBase = !string.IsNullOrWhiteSpace(baseBranch) ? baseBranch.Trim() : "main";
+            string normRemote = !string.IsNullOrWhiteSpace(remoteName) ? remoteName.Trim() : "origin";
+            string normPrefix = (contentPrefix ?? "crates/tacsim/content").Replace('\\', '/').Trim('/');
+            if (string.IsNullOrEmpty(normPrefix)) normPrefix = "crates/tacsim/content";
+
+            var plan = PlanWorkspacePrWaves(files, maxFilesPerWave, maxBytesPerWave, normBase, splitByDomain);
+
+            var fileById = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
+            if (files != null)
+            {
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    if (f != null && !string.IsNullOrEmpty(f.Id))
+                        fileById[f.Id] = f;
+                }
+            }
+
+            var rep = new StudioWorkspacePrWaveStackExportReport
+            {
+                BaseBranch = normBase,
+                RemoteName = normRemote,
+                ContentPrefix = normPrefix,
+                DraftPr = draftPr,
+                TotalFiles = plan.TotalFiles,
+                TotalBytes = plan.TotalBytes,
+                IndependentWaveCount = plan.IndependentWaveCount,
+                StackedWaveCount = plan.StackedWaveCount,
+            };
+
+            int executableWaveCount = 0;
+            int unsignedTotalCount = 0;
+            int refusedTotalCount = 0;
+
+            if (plan.Waves.Count == 0)
+            {
+                rep.Findings.Add(new StudioWorkspacePrWaveStackFinding
+                {
+                    Severity = "error",
+                    Code = "EMPTY_WAVE_STACK",
+                    TargetId = "stack",
+                    Message = "No staged workspace files are available to export as stacked PR waves.",
+                });
+            }
+            else
+            {
+                for (int wi = 0; wi < plan.Waves.Count; wi++)
+                {
+                    var w = plan.Waves[wi];
+                    int unsignedInWave = 0;
+                    for (int fi = 0; fi < w.FileIds.Count; fi++)
+                    {
+                        if (fileById.TryGetValue(w.FileIds[fi], out var sf) && !sf.IsChecked)
+                            unsignedInWave++;
+                    }
+                    int refusedInWave = w.RefusedFileIds.Count;
+                    unsignedTotalCount += unsignedInWave;
+                    refusedTotalCount += refusedInWave;
+
+                    bool executable = w.ReadyToOpen && unsignedInWave == 0;
+                    if (executable) executableWaveCount++;
+
+                    var sourcePaths = new List<string>(w.RepoPaths.Count);
+                    for (int pi = 0; pi < w.RepoPaths.Count; pi++)
+                        sourcePaths.Add(ResolveWaveSourcePath(w.RepoPaths[pi], normPrefix));
+
+                    string commitMessage = $"content(studio): {w.SuggestedTitle}";
+                    string stackChainLabel = w.RequiresWaveIds.Count == 0
+                        ? $"independent -> {w.BaseBranch}"
+                        : $"stacked on {w.BaseBranch} (after {string.Join(", ", w.RequiresWaveIds)})";
+
+                    var bodySb = new StringBuilder();
+                    bodySb.Append($"## Content Studio Wave {w.WaveIndex}/{plan.TotalWaves}: {w.SuggestedTitle}\n\n");
+                    bodySb.Append($"- **Branch:** `{w.SuggestedBranch}` -> `{w.BaseBranch}` ({stackChainLabel})\n");
+                    bodySb.Append($"- **Domains:** {string.Join(", ", w.Domains)} · {w.FileCount} file(s) ({FormatBytesCompact(w.TotalBytes)})\n\n");
+                    bodySb.Append("### Included Files\n");
+                    for (int pi = 0; pi < sourcePaths.Count; pi++)
+                        bodySb.Append($"\n- `{sourcePaths[pi]}`");
+
+                    var step = new StudioWorkspacePrWaveExportStep
+                    {
+                        WaveIndex = w.WaveIndex,
+                        WaveId = w.WaveId,
+                        SuggestedBranch = w.SuggestedBranch,
+                        BaseBranch = w.BaseBranch,
+                        SuggestedTitle = w.SuggestedTitle,
+                        CommitMessage = commitMessage,
+                        FileCount = w.FileCount,
+                        TotalBytes = w.TotalBytes,
+                        UnsignedFileCount = unsignedInWave,
+                        RefusedFileCount = refusedInWave,
+                        ReadyToOpen = w.ReadyToOpen,
+                        Executable = executable,
+                        StackChainLabel = stackChainLabel,
+                        PrBodyMarkdown = bodySb.ToString(),
+                    };
+                    step.Domains.AddRange(w.Domains);
+                    step.FileIds.AddRange(w.FileIds);
+                    step.RepoPaths.AddRange(w.RepoPaths);
+                    step.SourcePaths.AddRange(sourcePaths);
+                    step.RequiresWaveIds.AddRange(w.RequiresWaveIds);
+                    rep.Steps.Add(step);
+
+                    if (refusedInWave > 0)
+                    {
+                        rep.Findings.Add(new StudioWorkspacePrWaveStackFinding
+                        {
+                            Severity = "error",
+                            Code = "BLOCKED_WAVE_REFUSALS",
+                            TargetId = w.WaveId,
+                            Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) contains {refusedInWave} refused file(s): {string.Join(", ", w.RefusedFileIds)}.",
+                        });
+                    }
+                    if (unsignedInWave > 0)
+                    {
+                        rep.Findings.Add(new StudioWorkspacePrWaveStackFinding
+                        {
+                            Severity = "warning",
+                            Code = "UNSIGNED_WAVE_FILES",
+                            TargetId = w.WaveId,
+                            Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) has {unsignedInWave} unchecked/unsigned file(s); run Check & Sign All before executing.",
+                        });
+                    }
+                    if (w.HasCycle)
+                    {
+                        rep.Findings.Add(new StudioWorkspacePrWaveStackFinding
+                        {
+                            Severity = "warning",
+                            Code = "CYCLIC_WAVE_GROUP",
+                            TargetId = w.WaveId,
+                            Message = $"Wave {w.WaveIndex} ({w.SuggestedBranch}) bundles a cyclic manifest dependency group atomically.",
+                        });
+                    }
+                }
+            }
+
+            int totalWaves = rep.Steps.Count;
+            int blockedWaveCount = totalWaves - executableWaveCount;
+            int errorCount = 0;
+            int warningCount = 0;
+            for (int fi = 0; fi < rep.Findings.Count; fi++)
+            {
+                if (string.Equals(rep.Findings[fi].Severity, "error", StringComparison.Ordinal)) errorCount++;
+                else warningCount++;
+            }
+
+            bool readyToExecute = totalWaves > 0 && errorCount == 0 && unsignedTotalCount == 0;
+            int exportScore = totalWaves == 0
+                ? 0
+                : Math.Max(0, Math.Min(100, 100 - errorCount * 20 - warningCount * 8));
+            string grade = ComputePrWaveGrade(exportScore);
+
+            // Bash script (LF)
+            var bashSb = new StringBuilder();
+            bashSb.Append("#!/usr/bin/env bash\n");
+            bashSb.Append("set -euo pipefail\n");
+            bashSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            for (int i = 0; i < rep.Steps.Count; i++)
+            {
+                var s = rep.Steps[i];
+                string draftFlag = draftPr ? " --draft" : string.Empty;
+                var addParts = new List<string>(s.SourcePaths.Count);
+                for (int pi = 0; pi < s.SourcePaths.Count; pi++)
+                    addParts.Add($"'{EscapeShellSingleQuote(s.SourcePaths[pi])}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                bashSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
+                if (!s.Executable)
+                {
+                    bashSb.Append($"\n# [blocked] Resolve {s.RefusedFileCount} refusal(s) and {s.UnsignedFileCount} unsigned file(s) before running this wave.");
+                    continue;
+                }
+                bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
+                bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
+                bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
+                bashSb.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
+                bashSb.Append("\nsleep 3");
+                bashSb.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
+            }
+
+            // Windows PowerShell 5.1 script (LF)
+            var psSb = new StringBuilder();
+            psSb.Append("$ErrorActionPreference = 'Stop'\n");
+            psSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            for (int i = 0; i < rep.Steps.Count; i++)
+            {
+                var s = rep.Steps[i];
+                string draftFlag = draftPr ? " --draft" : string.Empty;
+                var addParts = new List<string>(s.SourcePaths.Count);
+                for (int pi = 0; pi < s.SourcePaths.Count; pi++)
+                    addParts.Add($"'{EscapePowerShellSingleQuote(s.SourcePaths[pi])}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                psSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
+                if (!s.Executable)
+                {
+                    psSb.Append($"\n# [blocked] Resolve {s.RefusedFileCount} refusal(s) and {s.UnsignedFileCount} unsigned file(s) before running this wave.");
+                    continue;
+                }
+                psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append("\nStart-Sleep -Seconds 3");
+                psSb.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+            }
+
+            // Manifest JSON (matches JS JSON.stringify(obj, null, 2) byte-for-byte)
+            var mj = new StringBuilder();
+            mj.Append("{\n");
+            mj.Append("  \"schema\": \"tacsim.studio.pr_wave_stack.v1\",\n");
+            mj.Append($"  \"base_branch\": \"{EscapeJsonStr(normBase)}\",\n");
+            mj.Append($"  \"remote_name\": \"{EscapeJsonStr(normRemote)}\",\n");
+            mj.Append($"  \"content_prefix\": \"{EscapeJsonStr(normPrefix)}\",\n");
+            mj.Append($"  \"draft_pr\": {(draftPr ? "true" : "false")},\n");
+            mj.Append($"  \"ready_to_execute\": {(readyToExecute ? "true" : "false")},\n");
+            mj.Append($"  \"total_waves\": {totalWaves},\n");
+            mj.Append($"  \"executable_wave_count\": {executableWaveCount},\n");
+            mj.Append($"  \"blocked_wave_count\": {blockedWaveCount},\n");
+            mj.Append($"  \"total_files\": {plan.TotalFiles},\n");
+            mj.Append($"  \"total_bytes\": {plan.TotalBytes},\n");
+            if (rep.Steps.Count == 0)
+            {
+                mj.Append("  \"waves\": []\n");
+            }
+            else
+            {
+                mj.Append("  \"waves\": [\n");
+                for (int i = 0; i < rep.Steps.Count; i++)
+                {
+                    var s = rep.Steps[i];
+                    mj.Append("    {\n");
+                    mj.Append($"      \"wave_index\": {s.WaveIndex},\n");
+                    mj.Append($"      \"wave_id\": \"{EscapeJsonStr(s.WaveId)}\",\n");
+                    mj.Append($"      \"branch\": \"{EscapeJsonStr(s.SuggestedBranch)}\",\n");
+                    mj.Append($"      \"base_branch\": \"{EscapeJsonStr(s.BaseBranch)}\",\n");
+                    mj.Append($"      \"title\": \"{EscapeJsonStr(s.SuggestedTitle)}\",\n");
+                    mj.Append($"      \"commit_message\": \"{EscapeJsonStr(s.CommitMessage)}\",\n");
+                    mj.Append("      \"domains\": ");
+                    AppendJsonStringArray(mj, s.Domains, "      ");
+                    mj.Append(",\n");
+                    mj.Append("      \"source_paths\": ");
+                    AppendJsonStringArray(mj, s.SourcePaths, "      ");
+                    mj.Append(",\n");
+                    mj.Append("      \"requires_wave_ids\": ");
+                    AppendJsonStringArray(mj, s.RequiresWaveIds, "      ");
+                    mj.Append(",\n");
+                    mj.Append($"      \"executable\": {(s.Executable ? "true" : "false")}\n");
+                    mj.Append(i + 1 < rep.Steps.Count ? "    },\n" : "    }\n");
+                }
+                mj.Append("  ]\n");
+            }
+            mj.Append("}");
+
+            rep.TotalWaves = totalWaves;
+            rep.ExecutableWaveCount = executableWaveCount;
+            rep.BlockedWaveCount = blockedWaveCount;
+            rep.UnsignedTotalCount = unsignedTotalCount;
+            rep.RefusedTotalCount = refusedTotalCount;
+            rep.ReadyToExecute = readyToExecute;
+            rep.ErrorCount = errorCount;
+            rep.WarningCount = warningCount;
+            rep.ExportScore = exportScore;
+            rep.Grade = grade;
+            rep.BashScript = bashSb.ToString();
+            rep.PowershellScript = psSb.ToString();
+            rep.ManifestJson = mj.ToString();
+            rep.Summary = $"PR Wave Stack Export Grade {grade} ({exportScore}%) · {executableWaveCount}/{totalWaves} executable ({plan.IndependentWaveCount} parallel, {plan.StackedWaveCount} stacked) · {plan.TotalFiles} file(s) · {unsignedTotalCount} unsigned · {errorCount}e/{warningCount}w";
+            return rep;
+        }
     }
 }
