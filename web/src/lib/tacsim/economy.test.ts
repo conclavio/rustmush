@@ -575,6 +575,8 @@ import {
   buildTacticsIcCustodyRulesAdvisor,
   buildInventoryRecordLineageRulesAdvisor,
   buildInventoryPoolGuardRulesAdvisor,
+  buildTacticsUnitBoundsRulesAdvisor,
+  buildTacticsUnitViewProjectionRulesAdvisor,
   buildRecoveryHouseResaleRulesAdvisor,
   buildRecoveryHouseSweepRulesAdvisor,
   buildRegistryFineAndSeizureRulesAdvisor,
@@ -12966,5 +12968,41 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(pol.checkMarketCommand).toBe("+market");
     expect(pol.checkWorksCommand).toBe("+works");
     expect(pol.checkBayCommand).toBe("+bay ship");
+  });
+
+  it("Wave YL: exposes TacticalUnit anatomy bounds (256 sections, 8,192 cells, 4,096 components, scratch-clone apply) and unified UnitView projection (256 KiB cap, 64 viewers) rules", () => {
+    // 1. TacticalUnit Structural Bounds & Atomic Scratch-Clone Pipeline
+    const unt = buildTacticsUnitBoundsRulesAdvisor({});
+    expect(unt.status).toBe("tactics_unit_bounds_pipeline_rules_ready");
+    expect(unt.tacticalIdMax).toBe(64);
+    expect(unt.maxUnitCatalogDefinitions).toBe(4096);
+    expect(unt.maxUnitCatalogBytes).toBe(33554432);
+    expect(unt.maxUnitSpecBytes).toBe(1048576);
+    expect(unt.maxUnitSections).toBe(256);
+    expect(unt.maxUnitFacets).toBe(1024);
+    expect(unt.maxUnitSlots).toBe(2048);
+    expect(unt.maxUnitCells).toBe(8192);
+    expect(unt.maxUnitComponents).toBe(4096);
+    expect(unt.maxUnitCapabilities).toBe(4096);
+    expect(unt.maxUnitMobilityModes).toBe(128);
+    expect(unt.flatMutationPlanAppliesAtomicallyOnScratchClone).toBe(true);
+    expect(unt.strictCanonicalWireRejectsNonCanonicalIds).toBe(true);
+    expect(unt.rules).toHaveLength(3);
+    expect(unt.checkBayCommand).toBe("+bay ship");
+    expect(unt.checkTvCommand).toBe("+tv");
+    expect(unt.checkYardCommand).toBe("+yard");
+
+    // 2. Single-Source UnitView Projection & Existence-Hiding Refusal
+    const viw = buildTacticsUnitViewProjectionRulesAdvisor({});
+    expect(viw.status).toBe("tactics_unit_view_projection_rules_ready");
+    expect(viw.maxUnitViewBytes).toBe(262144);
+    expect(viw.maxUnitAudience).toBe(64);
+    expect(viw.threeReadersShareOneProjection).toBe(true);
+    expect(viw.authorityCheckedBeforeExistenceHidingUnauthorizedMissingDeployed).toBe(true);
+    expect(viw.privateRulesAndAssetIdsStrippedFromWire).toBe(true);
+    expect(viw.rules).toHaveLength(3);
+    expect(viw.checkTvCommand).toBe("+tv");
+    expect(viw.checkShipCommand).toBe("+ship");
+    expect(viw.checkBayCommand).toBe("+bay ship");
   });
 });
